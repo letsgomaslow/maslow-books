@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { journalEntries } from "../db/schema.ts";
 import { getCloseDate } from "./close.ts";
-import { type PostEntryInput, postEntry } from "./post.ts";
+import { EntryValidationError, type PostEntryInput, postEntry } from "./post.ts";
 
 function nextDay(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -27,7 +27,13 @@ export async function postPriorPeriodCorrection(
   if (!original) throw new Error(`Unknown entry ${input.correctsEntryId}`);
 
   const closeDate = await getCloseDate(db, companyId);
-  const date = input.date ?? (closeDate ? nextDay(closeDate) : original.entryDate);
+  if (closeDate === null || original.entryDate > closeDate) {
+    throw new EntryValidationError(
+      "NO_CLOSED_PERIOD",
+      "Corrections apply only to entries in a closed period; edit open-period entries directly",
+    );
+  }
+  const date = input.date ?? nextDay(closeDate);
   return postEntry(
     db,
     companyId,

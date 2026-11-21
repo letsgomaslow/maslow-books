@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { ledgers } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
@@ -23,9 +23,28 @@ export type LedgerNode = typeof ledgers.$inferSelect & { children: LedgerNode[] 
 
 const keyOf = (l: { extBooksId?: string | null; sortCode: string }) => l.extBooksId ?? l.sortCode;
 
+/** Fields the caller supplied; undefined ones are left untouched on update. */
+function suppliedFields(input: LedgerInput) {
+  const fields = {
+    sortCode: input.sortCode,
+    name: input.name,
+    type: input.type,
+    subType: input.subType,
+    normalSide: input.normalSide,
+    requiredPurpose: input.requiredPurpose,
+    financialAccountType: input.financialAccountType,
+    isRequired: input.isRequired,
+    reportCashFlow: input.reportCashFlow,
+    extBooksId: input.extBooksId,
+    openingBalanceCents: input.openingBalanceCents,
+  };
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Partial<typeof fields>;
+}
+
 /**
- * Insert or update ledgers (matched on extBooksId when given, else sortCode).
- * Returns key -> ledger id, keyed by extBooksId when present, else sortCode.
+ * Insert or update ledgers, matching an existing row by extBooksId first, then sortCode.
+ * Updates only touch fields the caller supplied. Returns key -> ledger id, keyed by
+ * extBooksId when present, else sortCode.
  */
 export async function upsertLedgers(
   db: BooksDb,
@@ -34,46 +53,36 @@ export async function upsertLedgers(
 ): Promise<Map<string, string>> {
   return db.transaction(async (tx) => {
     const existing = await tx.select().from(ledgers).where(eq(ledgers.companyId, companyId));
-    const ids = new Map<string, string>();
-    for (const e of existing) ids.set(keyOf(e), e.id);
+    const byExt = new Map<string, string>();
+    const bySort = new Map<string, string>();
+    const register = (id: string, ext: string | null | undefined, sortCode: string) => {
+      if (ext) byExt.set(ext, id);
+      bySort.set(sortCode, id);
+    };
+    for (const e of existing) register(e.id, e.extBooksId, e.sortCode);
+    const find = (ext: string | undefined, sortCode: string) =>
+      (ext ? byExt.get(ext) : undefined) ?? bySort.get(sortCode);
 
+    const result = new Map<string, string>();
     for (const input of inputs) {
-      const key = keyOf(input);
-      const values = {
-        sortCode: input.sortCode,
-        name: input.name,
-        type: input.type,
-        subType: input.subType,
-        normalSide: input.normalSide,
-        requiredPurpose: input.requiredPurpose ?? null,
-        financialAccountType: input.financialAccountType ?? null,
-        isRequired: input.isRequired ?? false,
-        reportCashFlow: input.reportCashFlow ?? false,
-        extBooksId: input.extBooksId ?? null,
-        openingBalanceCents: input.openingBalanceCents ?? 0n,
-      };
-      const existingId = ids.get(key);
-      if (existingId) {
-        await tx.update(ledgers).set(values).where(eq(ledgers.id, existingId));
+      const fields = suppliedFields(input);
+      let id = find(input.extBooksId, input.sortCode);
+      if (id) {
+        await tx.update(ledgers).set(fields).where(eq(ledgers.id, id));
       } else {
-        const id = crypto.randomUUID();
-        await tx.insert(ledgers).values({ id, companyId, ...values });
-        ids.set(key, id);
+        id = crypto.randomUUID();
+        await tx.insert(ledgers).values({ ...input, ...fields, id, companyId, extBooksId: input.extBooksId ?? null });
       }
+      register(id, input.extBooksId, input.sortCode);
+      result.set(keyOf(input), id);
     }
 
     for (const input of inputs) {
       if (input.parentKey === undefined) continue;
-      const parentId = ids.get(input.parentKey);
+      const parentId = byExt.get(input.parentKey) ?? bySort.get(input.parentKey);
       if (!parentId) throw new Error(`Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`);
-      await tx
-        .update(ledgers)
-        .set({ parentId })
-        .where(and(eq(ledgers.companyId, companyId), eq(ledgers.id, ids.get(keyOf(input))!)));
+      await tx.update(ledgers).set({ parentId }).where(eq(ledgers.id, result.get(keyOf(input))!));
     }
-
-    const result = new Map<string, string>();
-    for (const input of inputs) result.set(keyOf(input), ids.get(keyOf(input))!);
     return result;
   });
 }

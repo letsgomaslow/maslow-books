@@ -23,7 +23,11 @@ export type EntryValidationCode =
   | "TOO_FEW_LINES"
   | "UNKNOWN_LEDGER"
   | "ZERO_LINE"
-  | "CLOSED_PERIOD";
+  | "CLOSED_PERIOD"
+  | "INVALID_SOURCE"
+  | "NO_CLOSED_PERIOD";
+
+type CreationSource = (typeof journalEntries.creationSource.enumValues)[number];
 
 export class EntryValidationError extends Error {
   readonly code: EntryValidationCode;
@@ -32,6 +36,12 @@ export class EntryValidationError extends Error {
     this.name = "EntryValidationError";
     this.code = code;
   }
+}
+
+function validateSource(source: string): CreationSource {
+  const valid = journalEntries.creationSource.enumValues.find((v) => v === source);
+  if (!valid) throw new EntryValidationError("INVALID_SOURCE", `Unknown creation source "${source}"`);
+  return valid;
 }
 
 function validateLines(lines: PostEntryInput["lines"]): void {
@@ -50,6 +60,7 @@ export async function postEntry(
   input: PostEntryInput,
   actor: string,
 ): Promise<{ id: string }> {
+  const creationSource = validateSource(input.creationSource);
   validateLines(input.lines);
   return db.transaction(async (tx) => {
     const [company] = await tx
@@ -76,7 +87,7 @@ export async function postEntry(
       entryDate: input.date,
       entryAt: input.at ? new Date(input.at) : null,
       description: input.description,
-      creationSource: input.creationSource as typeof journalEntries.$inferInsert.creationSource,
+      creationSource,
       isOpeningBalance: input.isOpeningBalance ?? false,
       reviewStatus: input.reviewStatus ?? "unreviewed",
       categorizationMethod: input.categorizationMethod ?? null,

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { auditLog, journalEntries } from "../src/db/schema.ts";
+import { auditLog, journalEntries, ledgers } from "../src/db/schema.ts";
 import {
   EntryValidationError,
   createCompany,
@@ -156,5 +156,55 @@ describe("chart", () => {
       { extBooksId: "ext-1", sortCode: "1", name: "A", type: "asset", subType: "cash", normalSide: "debit" },
     ]);
     expect([...m.keys()]).toEqual(["ext-1"]);
+  });
+});
+
+describe("upsertLedgers partial updates and mixed keys", () => {
+  const base = { type: "asset" as const, subType: "cash", normalSide: "debit" as const };
+
+  it("keeps stored fields the re-run omits", async () => {
+    const { id } = await createCompany(db, { name: "C", booksStartDate: "2025-01-01" });
+    const m = await upsertLedgers(db, id, [
+      { ...base, sortCode: "1", name: "A", openingBalanceCents: 500n, isRequired: true, reportCashFlow: true, requiredPurpose: "uncatInflow", financialAccountType: "checking", extBooksId: "e1" },
+    ]);
+    await upsertLedgers(db, id, [{ ...base, sortCode: "1", name: "A2", extBooksId: "e1" }]);
+    const [row] = await db.select().from(ledgers).where(eq(ledgers.id, m.get("e1")!));
+    expect(row).toMatchObject({ name: "A2", openingBalanceCents: 500n, isRequired: true, reportCashFlow: true, requiredPurpose: "uncatInflow", financialAccountType: "checking", extBooksId: "e1" });
+  });
+
+  it("matches an extBooksId ledger by sortCode alone and resolves parentKey by either key", async () => {
+    const { id } = await createCompany(db, { name: "C", booksStartDate: "2025-01-01" });
+    const first = await upsertLedgers(db, id, [
+      { ...base, sortCode: "54000", name: "Opex", extBooksId: "ext-opex" },
+      { ...base, sortCode: "54020", name: "Sw" },
+    ]);
+    const second = await upsertLedgers(db, id, [
+      { ...base, sortCode: "54000", name: "Opex2" },
+      { ...base, sortCode: "54020", name: "Sw", parentKey: "ext-opex" },
+    ]);
+    expect(await db.select().from(ledgers)).toHaveLength(2);
+    expect(second.get("54000")).toBe(first.get("ext-opex"));
+    const third = await upsertLedgers(db, id, [{ ...base, sortCode: "54020", name: "Sw", parentKey: "54000" }]);
+    expect(third.get("54020")).toBe(first.get("54020"));
+    const tree = await ledgerTree(db, id);
+    expect(tree[0]?.children.map((c) => c.sortCode)).toEqual(["54020"]);
+  });
+});
+
+describe("creationSource and correction guards", () => {
+  it("rejects an unknown creationSource without writing", async () => {
+    const s = await seedBasicCompany(db);
+    const run = postEntry(db, s.companyId, { date: "2026-02-01", description: "x", creationSource: "bogus", lines: [{ ledgerId: s.cash, amountCents: 1n }, { ledgerId: s.revenue, amountCents: -1n }] }, "t");
+    expect(await codeOf(run)).toBe("INVALID_SOURCE");
+    expect(await db.select().from(journalEntries)).toHaveLength(0);
+  });
+
+  it("rejects corrections with no close date or for an entry after the close date", async () => {
+    const s = await seedBasicCompany(db);
+    const lines = [{ ledgerId: s.cash, amountCents: 5n }, { ledgerId: s.revenue, amountCents: -5n }];
+    const orig = await postEntry(db, s.companyId, { date: "2026-03-01", description: "o", creationSource: "manual", lines }, "t");
+    expect(await codeOf(postPriorPeriodCorrection(db, s.companyId, { correctsEntryId: orig.id, lines, note: "n" }, "t"))).toBe("NO_CLOSED_PERIOD");
+    await setCloseDate(db, s.companyId, "2025-12-31", "t");
+    expect(await codeOf(postPriorPeriodCorrection(db, s.companyId, { correctsEntryId: orig.id, lines, note: "n" }, "t"))).toBe("NO_CLOSED_PERIOD");
   });
 });
