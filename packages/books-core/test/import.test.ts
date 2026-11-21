@@ -1,0 +1,412 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BooksDb } from "../src/db/client.ts";
+import { autocatResults, journalEntries, ledgers, lineTags, paymentApplications } from "../src/db/schema.ts";
+import {
+  type ImportSummary,
+  type ReportRow,
+  balanceSheet,
+  cashFlowAnalysis,
+  createCompany,
+  getCloseDate,
+  importMercuryExport,
+  incomeStatement,
+  postEntry,
+  readMercuryExport,
+} from "../src/index.ts";
+import { newTestDb } from "./helpers.ts";
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
+const Q1 = { startDate: "2026-01-01", endDate: "2026-03-31", period: "monthly" } as const;
+const DOMAIN_TABLES = [
+  "ledgers",
+  "source_accounts",
+  "bank_transactions",
+  "journal_entries",
+  "journal_lines",
+  "autocat_results",
+  "tag_groups",
+  "tags",
+  "line_tags",
+  "customers",
+  "invoices",
+  "invoice_lines",
+  "payment_applications",
+  "audit_log",
+];
+
+async function tableCounts(db: BooksDb, companyId: string): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const table of DOMAIN_TABLES) {
+    const result = await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from ${sql.identifier(table)} where company_id = ${companyId}`,
+    );
+    counts[table] = result.rows[0]?.n ?? -1;
+  }
+  return counts;
+}
+
+/** Entries keyed by their fixture label ("E1" … "E9"), the first word of the description. */
+async function entriesByLabel(db: BooksDb, companyId: string) {
+  const rows = await db.select().from(journalEntries).where(eq(journalEntries.companyId, companyId));
+  return new Map(rows.map((r) => [(r.description ?? "").split(" ")[0] ?? "", r]));
+}
+
+function entry<T>(map: Map<string, T>, label: string): T {
+  const row = map.get(label);
+  if (!row) throw new Error(`No entry ${label}`);
+  return row;
+}
+
+function findRowOrNull(rows: ReportRow[], name: string): ReportRow | null {
+  for (const row of rows) {
+    if (row.name === name) return row;
+    const hit = findRowOrNull(row.children, name);
+    if (hit) return hit;
+  }
+  return null;
+}
+function findRow(rows: ReportRow[], name: string): ReportRow {
+  const row = findRowOrNull(rows, name);
+  if (!row) throw new Error(`Row "${name}" not found`);
+  return row;
+}
+
+async function importInto(db: BooksDb, mode: "mirror" | "working", exportDir = FIXTURE) {
+  const { id: companyId } = await createCompany(db, { name: `Mini ${mode}`, booksStartDate: "2025-01-01", kind: mode });
+  const summary = await importMercuryExport(db, { exportDir, companyId, mode, actor: "test" });
+  return { companyId, summary };
+}
+
+describe("readMercuryExport", () => {
+  it("reads every record type from the fixture", async () => {
+    const data = await readMercuryExport(FIXTURE);
+    expect(data.manifest.range).toEqual({ start: "2025-01-01", end: "2026-03-31" });
+    expect(data.ledgers).toHaveLength(15);
+    expect(data.sourceAccounts).toHaveLength(2);
+    expect(data.journalEntries.map((e) => e.description?.split(" ")[0])).toEqual([
+      "E1",
+      "E2",
+      "E3",
+      "E4",
+      "E5",
+      "E6",
+      "E7",
+      "E8",
+      "E9",
+    ]);
+    expect(data.transactions).toHaveLength(8);
+    expect(data.invoices).toHaveLength(1);
+    expect(data.tagGroups).toHaveLength(1);
+    expect(data.tags).toHaveLength(0);
+  });
+
+  it("names the file when a required field is missing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mercury-export-"));
+    try {
+      await cp(FIXTURE, dir, { recursive: true });
+      const list = JSON.parse(await readFile(join(dir, "ledgers.json"), "utf8")) as Record<string, unknown>[];
+      delete list[0]?.debitCredit;
+      await writeFile(join(dir, "ledgers.json"), JSON.stringify(list));
+      await expect(readMercuryExport(dir)).rejects.toThrow(/ledgers\.json/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("mirror import", () => {
+  let db: BooksDb;
+  let companyId: string;
+  let summary: ImportSummary;
+  beforeAll(async () => {
+    db = await newTestDb();
+    ({ companyId, summary } = await importInto(db, "mirror"));
+  });
+  afterAll(async () => {
+    await db.$client.close();
+  });
+
+  it("mirror import loads everything", async () => {
+    expect(summary).toEqual({
+      ledgers: 15,
+      sourceAccounts: 2,
+      entries: 9,
+      lines: 18,
+      bankTransactions: 8,
+      invoices: 1,
+      skippedExisting: 0,
+      closeDate: "2026-03-31",
+    });
+    const counts = await tableCounts(db, companyId);
+    expect(counts).toMatchObject({
+      ledgers: 15,
+      journal_entries: 9,
+      journal_lines: 18,
+      bank_transactions: 8,
+      invoices: 1,
+      tag_groups: 1,
+    });
+
+    const unbalanced = await db.execute(sql`
+      select journal_entry_id from journal_lines where company_id = ${companyId}
+      group by journal_entry_id having sum(amount_cents) <> 0 or count(*) < 2`);
+    expect(unbalanced.rows).toHaveLength(0);
+
+    for (const table of ["ledgers", "journal_entries", "journal_lines"]) {
+      const missing = await db.execute<{ n: number }>(
+        sql`select count(*)::int as n from ${sql.identifier(table)} where company_id = ${companyId} and ext_books_id is null`,
+      );
+      expect(missing.rows[0]?.n, table).toBe(0);
+    }
+  });
+
+  it("links bank transactions by Mercury's externalMetadataId", async () => {
+    const data = await readMercuryExport(FIXTURE);
+    const expected = new Map<string, string>();
+    for (const e of data.journalEntries) {
+      for (const l of e.lineEntries) {
+        if (l.transaction?.externalMetadataId) expected.set(l.transaction.id, l.transaction.externalMetadataId);
+      }
+    }
+    const rows = await db.execute<{ ext_books_id: string; ext_bank_id: string; linked: number }>(sql`
+      select b.ext_books_id, b.ext_bank_id,
+        (select count(*)::int from journal_lines l where l.bank_transaction_id = b.id) as linked
+      from bank_transactions b where b.company_id = ${companyId}`);
+    expect(rows.rows).toHaveLength(8);
+    for (const row of rows.rows) {
+      expect(row.ext_bank_id).toBe(expected.get(row.ext_books_id));
+      expect(row.linked).toBe(1);
+    }
+  });
+
+  it("stores signed bank amounts and debit-positive lines", async () => {
+    const amounts = await db.execute<{ ext_bank_id: string; amount_cents: string }>(sql`
+      select b.amount_cents::text as amount_cents, e.description as ext_bank_id
+      from bank_transactions b join journal_lines l on l.bank_transaction_id = b.id
+      join journal_entries e on e.id = l.journal_entry_id where b.company_id = ${companyId}
+      order by e.entry_date`);
+    expect(amounts.rows.map((r) => [r.ext_bank_id.split(" ")[0], BigInt(r.amount_cents)])).toEqual([
+      ["E2", 50000n],
+      ["E3", -4025n],
+      ["E4", -30000n],
+      ["E5", -10000n],
+      ["E6", -2000n],
+      ["E7", -15000n],
+      ["E8", -750n],
+      ["E9", 25000n],
+    ]);
+  });
+
+  it("keeps the ledger opening balance informational and reproduces the Task 4 reports", async () => {
+    const [checking] = await db.select().from(ledgers).where(eq(ledgers.name, "Checking"));
+    expect(checking?.openingBalanceCents).toBe(100000n);
+
+    const bs = await balanceSheet(db, companyId, Q1);
+    expect(findRow(bs.rows, "Checking").amounts).toEqual([110000n, 94250n, 119250n]);
+    expect(findRow(bs.rows, "Card").amounts).toEqual([6025n, 6025n, 6025n]);
+    expect(findRow(bs.rows, "Credit Cards Payable").totalAmounts).toEqual([-23975n, -23975n, -23975n]);
+    expect(bs.retainedEarnings.calculatedRetainedEarnings).toEqual([45975n, 45975n, 45975n]);
+    expect(findRow(bs.rows, "Equity").totalAmounts).toEqual([143975n, 143225n, 168225n]);
+
+    const pl = await incomeStatement(db, companyId, Q1);
+    expect(findRow(pl.rows, "Technology").totalAmounts).toEqual([2000n, 0n, 0n]);
+    expect(findRow(pl.rows, "Net Profit").amounts).toEqual([-2000n, -750n, 0n]);
+
+    const cf = await cashFlowAnalysis(db, companyId, Q1);
+    expect(cf.startingBalances.map((r) => r.name)).toEqual(["Cash and Cash Equivalents"]);
+    expect(cf.startingBalances[0]?.totalBalances).toEqual([110000n, 110000n, 94250n]);
+    expect(cf.endingBalances[0]?.totalBalances).toEqual([110000n, 94250n, 119250n]);
+  });
+
+  it("mirror close date", async () => {
+    expect(await getCloseDate(db, companyId)).toBe("2026-03-31");
+  });
+
+  it("keeps Mercury's review status in mirror mode", async () => {
+    const byLabel = await entriesByLabel(db, companyId);
+    expect(entry(byLabel, "E2").reviewStatus).toBe("unreviewed");
+    expect(entry(byLabel, "E6").reviewStatus).toBe("reviewed");
+  });
+
+  it("stores UTC entry dates and the original timestamp", async () => {
+    const byLabel = await entriesByLabel(db, companyId);
+    const e9 = entry(byLabel, "E9");
+    expect(e9.entryDate).toBe("2026-03-01");
+    expect(e9.entryAt?.toISOString()).toBe("2026-03-01T02:00:00.000Z");
+    expect(entry(byLabel, "E1")).toMatchObject({ creationSource: "manual", isOpeningBalance: true });
+  });
+
+  it("cash ledgers", async () => {
+    const report = JSON.parse(await readFile(join(FIXTURE, "reports/cash-flow_2026.json"), "utf8")) as {
+      startingBalances: { ledgerId: string; children: unknown[] }[];
+    };
+    const listed = new Set<string>();
+    const walk = (rows: { ledgerId: string; children: unknown[] }[]) => {
+      for (const r of rows) {
+        listed.add(r.ledgerId);
+        walk(r.children as { ledgerId: string; children: unknown[] }[]);
+      }
+    };
+    walk(report.startingBalances);
+    const data = await readMercuryExport(FIXTURE);
+    for (const l of data.ledgers) {
+      if (l.financialAccountType === "bankAccount" || l.financialAccountType === "treasury") listed.add(l.id);
+    }
+
+    const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, companyId));
+    const cash = rows.filter((r) => r.reportCashFlow);
+    expect(new Set(cash.map((r) => r.extBooksId))).toEqual(listed);
+    expect(cash.map((r) => r.sortCode).sort()).toEqual(["10000", "1101"]);
+  });
+
+  it("autocat recorded", async () => {
+    const byLabel = await entriesByLabel(db, companyId);
+    const e2 = entry(byLabel, "E2");
+    const rows = await db.select().from(autocatResults).where(eq(autocatResults.journalEntryId, e2.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ source: "mercury", method: "llmClassifier" });
+    expect(Number(rows[0]?.confidence)).toBe(0.97);
+    const [revenue] = await db.select().from(ledgers).where(eq(ledgers.name, "Sales Revenue"));
+    expect(rows[0]?.ledgerId).toBe(revenue?.id);
+
+    expect(e2.categorizationMethod).toBe("ai");
+    expect(entry(byLabel, "E6").categorizationMethod).toBe("similarity");
+    expect(entry(byLabel, "E7").categorizationMethod).toBe("transferBetweenAccounts");
+    expect(entry(byLabel, "E8").categorizationMethod).toBe("uncategorized");
+    expect(entry(byLabel, "E1").categorizationMethod).toBeNull();
+    const all = await db.select().from(autocatResults).where(eq(autocatResults.companyId, companyId));
+    expect(all).toHaveLength(7);
+  });
+
+  it("applies the paid invoice to E2's bank line", async () => {
+    const rows = await db.execute<{ matched: string; ledger: string; label: string; remaining: string }>(sql`
+      select p.matched_cents::text as matched, lg.name as ledger, e.description as label,
+        i.remaining_cents::text as remaining
+      from payment_applications p
+      join invoices i on i.id = p.invoice_id
+      join journal_lines l on l.id = p.journal_line_id
+      join ledgers lg on lg.id = l.ledger_id
+      join journal_entries e on e.id = l.journal_entry_id
+      where p.company_id = ${companyId}`);
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0]).toMatchObject({ matched: "50000", ledger: "Checking", remaining: "0" });
+    expect(rows.rows[0]?.label.startsWith("E2 ")).toBe(true);
+    expect(await tableCounts(db, companyId)).toMatchObject({ customers: 1, invoice_lines: 1 });
+  });
+
+  it("mirror import is idempotent", async () => {
+    const before = await tableCounts(db, companyId);
+    const again = await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "mirror", actor: "test" });
+    expect(again).toMatchObject({ entries: 0, skippedExisting: 9, lines: 0, bankTransactions: 0, invoices: 0 });
+    expect(await tableCounts(db, companyId)).toEqual(before);
+    expect(await getCloseDate(db, companyId)).toBe("2026-03-31");
+  });
+});
+
+describe("working import", () => {
+  let db: BooksDb;
+  let companyId: string;
+  let summary: ImportSummary;
+  beforeAll(async () => {
+    db = await newTestDb();
+    ({ companyId, summary } = await importInto(db, "working"));
+  });
+  afterAll(async () => {
+    await db.$client.close();
+  });
+
+  it("working import locks 2025 and sets review status", async () => {
+    expect(summary.closeDate).toBe("2025-12-31");
+    expect(await getCloseDate(db, companyId)).toBe("2025-12-31");
+
+    const byLabel = await entriesByLabel(db, companyId);
+    for (const label of ["E1", "E2", "E3", "E4", "E5"]) expect(entry(byLabel, label).reviewStatus, label).toBe("reviewed");
+    for (const label of ["E6", "E7", "E8", "E9"]) expect(entry(byLabel, label).reviewStatus, label).toBe("unreviewed");
+
+    const [cash] = await db.select().from(ledgers).where(eq(ledgers.name, "Checking"));
+    const [revenue] = await db.select().from(ledgers).where(eq(ledgers.name, "Sales Revenue"));
+    if (!cash || !revenue) throw new Error("ledgers missing");
+    await expect(
+      postEntry(
+        db,
+        companyId,
+        {
+          date: "2025-11-01",
+          description: "late 2025 sale",
+          creationSource: "manual",
+          lines: [
+            { ledgerId: cash.id, amountCents: 100n },
+            { ledgerId: revenue.id, amountCents: -100n },
+          ],
+        },
+        "test",
+      ),
+    ).rejects.toMatchObject({ code: "CLOSED_PERIOD" });
+  });
+
+  it("re-running the working import changes nothing, even with 2025 locked", async () => {
+    const before = await tableCounts(db, companyId);
+    const again = await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "working", actor: "test" });
+    expect(again).toMatchObject({ entries: 0, skippedExisting: 9 });
+    expect(await tableCounts(db, companyId)).toEqual(before);
+  });
+});
+
+describe("line tags", () => {
+  it("links line tags to imported tags", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mercury-export-"));
+    const db = await newTestDb();
+    try {
+      await cp(FIXTURE, dir, { recursive: true });
+      const groups = JSON.parse(await readFile(join(dir, "tag-groups.json"), "utf8")) as { id: string }[];
+      const tag = { id: "tag-ops", name: "Operations", tagGroupId: groups[0]?.id, tagGroupName: "Department", enabled: true };
+      await writeFile(join(dir, "tags.json"), JSON.stringify([tag]));
+      const file = join(dir, "journal-entries/2025-07.jsonl");
+      const e3 = JSON.parse((await readFile(file, "utf8")).trim()) as { lineEntries: { debitCredit: string; tags: unknown[] }[] };
+      for (const l of e3.lineEntries) if (l.debitCredit === "debit") l.tags = [tag];
+      await writeFile(file, `${JSON.stringify(e3)}\n`);
+
+      const { companyId } = await importInto(db, "mirror", dir);
+      const rows = await db.select().from(lineTags).where(eq(lineTags.companyId, companyId));
+      expect(rows).toHaveLength(1);
+      const apps = await db.select().from(paymentApplications).where(eq(paymentApplications.companyId, companyId));
+      expect(apps).toHaveLength(1);
+    } finally {
+      await db.$client.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("real-format timestamps", () => {
+  it("accepts microsecond timestamps and buckets them by UTC date", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mercury-export-"));
+    const db = await newTestDb();
+    try {
+      await cp(FIXTURE, dir, { recursive: true });
+      const micro = "2026-02-10T12:00:00.534588Z";
+      const data = await readMercuryExport(FIXTURE);
+      const checkingTx = data.transactions.find((t) => t.datetime === "2026-02-10T12:00:00Z");
+      if (!checkingTx) throw new Error("E8 transaction missing");
+      for (const rel of ["journal-entries/2026-02.jsonl", `transactions/${checkingTx.sourceAccountId}/2026.jsonl`]) {
+        const text = await readFile(join(dir, rel), "utf8");
+        await writeFile(join(dir, rel), text.replaceAll("2026-02-10T12:00:00Z", micro));
+      }
+      expect((await readMercuryExport(dir)).journalEntries.find((e) => e.datetime === micro)).toBeDefined();
+
+      const { companyId, summary } = await importInto(db, "mirror", dir);
+      expect(summary.entries).toBe(9);
+      const e8 = entry(await entriesByLabel(db, companyId), "E8");
+      expect(e8.entryDate).toBe("2026-02-10");
+      expect(e8.entryAt?.toISOString()).toBe("2026-02-10T12:00:00.534Z");
+    } finally {
+      await db.$client.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

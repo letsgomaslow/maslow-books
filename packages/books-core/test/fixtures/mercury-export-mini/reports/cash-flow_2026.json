@@ -1,0 +1,141 @@
+{
+  "columns": [
+    {
+      "label": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31",
+      "isPartial": false
+    },
+    {
+      "label": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28",
+      "isPartial": false
+    },
+    {
+      "label": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31",
+      "isPartial": true
+    }
+  ],
+  "ledgers": [
+    {
+      "ledgerId": "24467121-029f-42fd-a765-5f13c8db66e3",
+      "name": "Transfers Between Accounts",
+      "netCashFlows": [
+        0,
+        -150,
+        0
+      ],
+      "totalNetCashFlows": [
+        0,
+        -150,
+        0
+      ],
+      "children": []
+    },
+    {
+      "ledgerId": "9d7cf1cd-0987-45a2-a50a-282244ecbf32",
+      "name": "Owner Contributions",
+      "netCashFlows": [
+        0,
+        0,
+        250
+      ],
+      "totalNetCashFlows": [
+        0,
+        0,
+        250
+      ],
+      "children": []
+    },
+    {
+      "ledgerId": "7624bf6e-95ca-433d-a8ee-148674b76575",
+      "name": "Uncategorized Cash Outflow",
+      "netCashFlows": [
+        0,
+        -7.5,
+        0
+      ],
+      "totalNetCashFlows": [
+        0,
+        -7.5,
+        0
+      ],
+      "children": []
+    }
+  ],
+  "startingBalances": [
+    {
+      "ledgerId": "a84d8e41-41dc-45ab-a7b1-07eaf58c6a82",
+      "name": "Cash and Cash Equivalents",
+      "sortCode": "10000",
+      "balances": [
+        0,
+        0,
+        0
+      ],
+      "totalBalances": [
+        1100,
+        1100,
+        942.5
+      ],
+      "children": [
+        {
+          "ledgerId": "428e360b-85a4-48a3-aef5-625ca99cac7c",
+          "name": "Checking",
+          "sortCode": "1101",
+          "balances": [
+            1100,
+            1100,
+            942.5
+          ],
+          "totalBalances": [
+            1100,
+            1100,
+            942.5
+          ],
+          "children": []
+        }
+      ]
+    }
+  ],
+  "endingBalances": [
+    {
+      "ledgerId": "a84d8e41-41dc-45ab-a7b1-07eaf58c6a82",
+      "name": "Cash and Cash Equivalents",
+      "sortCode": "10000",
+      "balances": [
+        0,
+        0,
+        0
+      ],
+      "totalBalances": [
+        1100,
+        942.5,
+        1192.5
+      ],
+      "children": [
+        {
+          "ledgerId": "428e360b-85a4-48a3-aef5-625ca99cac7c",
+          "name": "Checking",
+          "sortCode": "1101",
+          "balances": [
+            1100,
+            942.5,
+            1192.5
+          ],
+          "totalBalances": [
+            1100,
+            942.5,
+            1192.5
+          ],
+          "children": []
+        }
+      ]
+    }
+  ],
+  "startingCashBalances": [],
+  "endingCashBalances": []
+}

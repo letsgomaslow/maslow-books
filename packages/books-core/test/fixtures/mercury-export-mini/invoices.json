@@ -1,0 +1,36 @@
+[
+  {
+    "id": "d5cff19f-b95f-48bb-a9d0-5002fee1a28f",
+    "referenceNumber": "INV-0001",
+    "customer": {
+      "id": "7d429d57-b9a4-4c14-ae8f-30c0539fc4f8",
+      "name": "Example Customer LLC",
+      "email": "billing@example.com"
+    },
+    "effectiveDate": "2025-06-01",
+    "dueDate": "2025-06-30",
+    "status": "paid",
+    "displayStatus": "Paid",
+    "grossAmount": 500,
+    "amountRemaining": 0,
+    "lines": [
+      {
+        "id": "aab04770-7c12-4805-a0b0-aa67defa0ac2",
+        "description": "Design services",
+        "ledgerId": "343612d9-e9eb-4f8f-a310-05caa625be2b",
+        "quantity": 1,
+        "unitPrice": 500,
+        "amount": 500
+      }
+    ],
+    "paymentApplications": [
+      {
+        "id": "acab7f30-23ad-4fee-a87c-f4ae156204ee",
+        "lineEntryId": "f05e6a24-ca5a-46d1-a149-273614a3bc72",
+        "amount": 500,
+        "status": "applied",
+        "appliedAt": "2025-06-10T15:00:00Z"
+      }
+    ]
+  }
+]

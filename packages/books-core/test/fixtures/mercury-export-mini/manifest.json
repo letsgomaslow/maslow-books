@@ -1,0 +1,32 @@
+{
+  "exportedAt": "2026-03-31T23:00:00Z",
+  "apiBase": "https://books.example.invalid/api/v1",
+  "range": {
+    "start": "2025-01-01",
+    "end": "2026-03-31"
+  },
+  "steps": [
+    "ledgers",
+    "source-accounts",
+    "tags",
+    "journal-entries",
+    "transactions",
+    "invoices",
+    "reports"
+  ],
+  "counts": {
+    "ledgers": 15,
+    "sourceAccounts": 2,
+    "journalEntries": 9,
+    "transactions": 8,
+    "invoices": 1,
+    "tagGroups": 1,
+    "tags": 0
+  },
+  "requests": 0,
+  "notes": [
+    "Synthetic fixture: the E1–E9 mini scenario in Mercury export format."
+  ],
+  "checks": [],
+  "files": []
+}

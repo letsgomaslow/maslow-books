@@ -1,0 +1,497 @@
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import type { BooksDb } from "../../db/client.ts";
+import {
+  autocatResults,
+  bankTransactions,
+  companies,
+  customers,
+  invoiceLines,
+  invoices,
+  journalEntries,
+  journalLines,
+  ledgers,
+  lineTags,
+  paymentApplications,
+  sourceAccounts,
+  tagGroups,
+  tags,
+} from "../../db/schema.ts";
+import { type Tx, writeAudit } from "../../ledger/audit.ts";
+import { type LedgerInput, upsertLedgers } from "../../ledger/chart.ts";
+import { setCloseDate } from "../../ledger/close.ts";
+import { toCents } from "../../money.ts";
+import {
+  type CashBalanceNode,
+  type MercuryExport,
+  type MercuryInvoice,
+  type MercuryJournalEntry,
+  readMercuryExport,
+} from "./read.ts";
+
+export type ImportMode = "mirror" | "working";
+
+export interface ImportOptions {
+  exportDir: string;
+  companyId: string;
+  mode: ImportMode;
+  actor: string;
+}
+
+/** Rows newly inserted by this run; `skippedExisting` counts entries already present by ext id. */
+export interface ImportSummary {
+  ledgers: number;
+  sourceAccounts: number;
+  entries: number;
+  lines: number;
+  bankTransactions: number;
+  invoices: number;
+  skippedExisting: number;
+  closeDate: string | null;
+}
+
+/** Working books are locked through the end of 2025 (history imported as reviewed). */
+export const WORKING_CLOSE_DATE = "2025-12-31";
+const CASH_ACCOUNT_TYPES = new Set(["bankAccount", "treasury"]);
+const CHUNK = 500;
+
+interface Ctx {
+  tx: Tx;
+  companyId: string;
+  data: MercuryExport;
+  mode: ImportMode;
+  closeDate: string;
+}
+
+type IdMap = Map<string, string>;
+
+/**
+ * Load a Mercury Books export into `companyId` in one transaction (period lock bypassed).
+ * Mirror mode keeps Mercury's review status and closes at the export end; working mode closes
+ * at 2025-12-31 and marks closed-period entries reviewed, later ones unreviewed.
+ * Idempotent: records already present by `ext_books_id` are skipped.
+ */
+export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Promise<ImportSummary> {
+  const data = await readMercuryExport(opts.exportDir);
+  const closeDate = opts.mode === "mirror" ? data.manifest.range.end : WORKING_CLOSE_DATE;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`set local books.bypass_lock = 'on'`);
+    const ctx: Ctx = { tx, companyId: opts.companyId, data, mode: opts.mode, closeDate };
+    const currentCloseDate = await companyCloseDate(ctx);
+    const ledger = await importLedgers(ctx);
+    const accounts = await importSourceAccounts(ctx, ledger.ids);
+    const bank = await importBankTransactions(ctx, accounts.ids);
+    const tagRows = await importTags(ctx);
+    const entries = await importEntries(ctx, { ledgers: ledger.ids, bank: bank.ids, tags: tagRows.ids });
+    const invoiceCount = await importInvoices(ctx, ledger.ids);
+    const summary: ImportSummary = {
+      ledgers: ledger.inserted,
+      sourceAccounts: accounts.inserted,
+      entries: entries.inserted,
+      lines: entries.lines,
+      bankTransactions: bank.inserted,
+      invoices: invoiceCount,
+      skippedExisting: entries.skipped,
+      closeDate,
+    };
+    const closeChanged = currentCloseDate !== closeDate;
+    if (closeChanged) await setCloseDate(tx, opts.companyId, closeDate, opts.actor);
+    // A no-op re-run leaves every table, audit_log included, unchanged.
+    const { ledgers: l, sourceAccounts: a, entries: e, bankTransactions: b, invoices: i } = summary;
+    if (closeChanged || l + a + e + b + i + tagRows.inserted > 0) {
+      await writeAudit(tx, opts.companyId, {
+        actor: opts.actor,
+        action: "import.mercury_export",
+        entityType: "company",
+        entityId: opts.companyId,
+        after: { mode: opts.mode, exportDir: opts.exportDir, ...summary },
+      });
+    }
+    return summary;
+  });
+}
+
+function required(map: IdMap, key: string, what: string): string {
+  const id = map.get(key);
+  if (!id) throw new Error(`Mercury export: unknown ${what} ${key}`);
+  return id;
+}
+
+async function inChunks<T>(rows: T[], insert: (chunk: T[]) => Promise<unknown>): Promise<void> {
+  for (let i = 0; i < rows.length; i += CHUNK) await insert(rows.slice(i, i + CHUNK));
+}
+
+type ExtTable =
+  | typeof sourceAccounts
+  | typeof bankTransactions
+  | typeof journalEntries
+  | typeof tagGroups
+  | typeof tags
+  | typeof customers
+  | typeof invoices;
+
+/** ext_books_id -> id for rows of `table` already in this company. */
+async function existingExtIds(ctx: Ctx, table: ExtTable): Promise<IdMap> {
+  const result = await ctx.tx.execute<{ id: string; ext: string }>(
+    sql`select id, ext_books_id as ext from ${table} where company_id = ${ctx.companyId} and ext_books_id is not null`,
+  );
+  return new Map(result.rows.map((r) => [r.ext, r.id]));
+}
+
+async function countLedgers(ctx: Ctx): Promise<number> {
+  const [row] = await ctx.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(ledgers)
+    .where(eq(ledgers.companyId, ctx.companyId));
+  return row?.n ?? 0;
+}
+
+/** Ledgers listed in any cash-flow report's startingBalances (with children), plus bank/treasury accounts. */
+function cashLedgerIds(data: MercuryExport): Set<string> {
+  const ids = new Set<string>();
+  const walk = (nodes: CashBalanceNode[]) => {
+    for (const n of nodes) {
+      ids.add(n.ledgerId);
+      walk(n.children ?? []);
+    }
+  };
+  for (const report of data.cashFlowReports) walk(report.startingBalances);
+  for (const l of data.ledgers) {
+    if (l.financialAccountType && CASH_ACCOUNT_TYPES.has(l.financialAccountType)) ids.add(l.id);
+  }
+  return ids;
+}
+
+async function importLedgers(ctx: Ctx): Promise<{ ids: IdMap; inserted: number }> {
+  const before = await countLedgers(ctx);
+  const cash = cashLedgerIds(ctx.data);
+  const inputs: LedgerInput[] = ctx.data.ledgers.map((l) => ({
+    extBooksId: l.id,
+    sortCode: l.sortCode,
+    name: l.name,
+    type: l.type,
+    subType: l.subType,
+    normalSide: l.debitCredit,
+    parentKey: l.parentId ?? undefined,
+    requiredPurpose: l.requiredLedgerPurpose ?? undefined,
+    financialAccountType: l.financialAccountType ?? undefined,
+    isRequired: l.isRequired ?? undefined,
+    reportCashFlow: cash.has(l.id),
+    // Informational only: opening balances are already journal entries in the export.
+    openingBalanceCents: toCents(l.openingBalance ?? 0),
+  }));
+  const ids = await upsertLedgers(ctx.tx, ctx.companyId, inputs);
+  return { ids, inserted: (await countLedgers(ctx)) - before };
+}
+
+async function importSourceAccounts(ctx: Ctx, ledgerIds: IdMap): Promise<{ ids: IdMap; inserted: number }> {
+  const ids = await existingExtIds(ctx, sourceAccounts);
+  const rows = ctx.data.sourceAccounts
+    .filter((a) => !ids.has(a.id))
+    .map((a) => ({
+      id: crypto.randomUUID(),
+      companyId: ctx.companyId,
+      name: a.name,
+      ledgerId: a.ledgerId ? required(ledgerIds, a.ledgerId, `ledger on source account ${a.id}:`) : null,
+      origin: a.origin,
+      normalSide: a.debitCredit ?? "debit",
+      businessPersonal: a.businessPersonal ?? null,
+      extBooksId: a.id,
+    }));
+  await inChunks(rows, (chunk) => ctx.tx.insert(sourceAccounts).values(chunk));
+  for (const r of rows) ids.set(r.extBooksId, r.id);
+  return { ids, inserted: rows.length };
+}
+
+/** Bank-feed details that live only on the journal line's embedded `transaction`, by transaction id. */
+function lineTransactionRefs(entries: MercuryJournalEntry[]) {
+  const refs = new Map<string, { externalMetadataId: string | null; customCategoryName: string | null }>();
+  for (const e of entries) {
+    for (const l of e.lineEntries) {
+      if (!l.transaction) continue;
+      refs.set(l.transaction.id, {
+        externalMetadataId: l.transaction.externalMetadataId ?? null,
+        customCategoryName: l.transaction.customCategoryName ?? null,
+      });
+    }
+  }
+  return refs;
+}
+
+async function importBankTransactions(ctx: Ctx, accountIds: IdMap): Promise<{ ids: IdMap; inserted: number }> {
+  const ids = await existingExtIds(ctx, bankTransactions);
+  const refs = lineTransactionRefs(ctx.data.journalEntries);
+  const rows = ctx.data.transactions
+    .filter((t) => !ids.has(t.id))
+    .map((t) => ({
+      id: crypto.randomUUID(),
+      companyId: ctx.companyId,
+      sourceAccountId: required(accountIds, t.sourceAccountId, `source account on transaction ${t.id}:`),
+      extBooksId: t.id,
+      extBankId: refs.get(t.id)?.externalMetadataId ?? null,
+      amountCents: toCents(t.amount),
+      postedAt: new Date(t.datetime),
+      postedStatus: t.postedStatus ?? null,
+      description: t.description ?? null,
+      counterparty: t.counterpartyName ?? null,
+      merchantType: t.merchantType ?? null,
+      methodKind: t.transactionMethodKind ?? null,
+      cardLast4: t.cardLastFourDigits ?? null,
+      teamMember: t.teamMemberName ?? null,
+      mercuryCategory: refs.get(t.id)?.customCategoryName ?? null,
+      note: t.note ?? null,
+      personal: t.personal ?? false,
+      raw: t.raw,
+    }));
+  await inChunks(rows, (chunk) => ctx.tx.insert(bankTransactions).values(chunk));
+  for (const r of rows) ids.set(r.extBooksId, r.id);
+  return { ids, inserted: rows.length };
+}
+
+/** Tag groups and tags; returns tag ext id -> id and how many groups and tags were new. */
+async function importTags(ctx: Ctx): Promise<{ ids: IdMap; inserted: number }> {
+  const groupIds = await existingExtIds(ctx, tagGroups);
+  const groups = ctx.data.tagGroups
+    .filter((g) => !groupIds.has(g.id))
+    .map((g) => ({ id: crypto.randomUUID(), companyId: ctx.companyId, name: g.name, extBooksId: g.id }));
+  await inChunks(groups, (chunk) => ctx.tx.insert(tagGroups).values(chunk));
+  for (const g of groups) groupIds.set(g.extBooksId, g.id);
+
+  const tagIds = await existingExtIds(ctx, tags);
+  const rows = ctx.data.tags
+    .filter((t) => !tagIds.has(t.id))
+    .map((t) => ({
+      id: crypto.randomUUID(),
+      companyId: ctx.companyId,
+      tagGroupId: t.tagGroupId ? (groupIds.get(t.tagGroupId) ?? null) : null,
+      name: t.name,
+      enabled: t.enabled ?? true,
+      extBooksId: t.id,
+    }));
+  await inChunks(rows, (chunk) => ctx.tx.insert(tags).values(chunk));
+  for (const t of rows) tagIds.set(t.extBooksId, t.id);
+  return { ids: tagIds, inserted: groups.length + rows.length };
+}
+
+interface EntryMaps {
+  ledgers: IdMap;
+  bank: IdMap;
+  tags: IdMap;
+}
+
+interface EntryRows {
+  entries: (typeof journalEntries.$inferInsert)[];
+  lines: (typeof journalLines.$inferInsert)[];
+  autocat: (typeof autocatResults.$inferInsert)[];
+  lineTags: (typeof lineTags.$inferInsert)[];
+}
+
+async function importEntries(ctx: Ctx, maps: EntryMaps): Promise<{ inserted: number; lines: number; skipped: number }> {
+  const existing = await existingExtIds(ctx, journalEntries);
+  const methods = new Map(ctx.data.transactions.map((t) => [t.id, t.categorizationMethod ?? null]));
+  const rows: EntryRows = { entries: [], lines: [], autocat: [], lineTags: [] };
+  let skipped = 0;
+  for (const e of ctx.data.journalEntries) {
+    if (existing.has(e.id)) skipped++;
+    else addEntry(ctx, e, maps, methods, rows);
+  }
+  const { tx } = ctx;
+  await inChunks(rows.entries, (chunk) => tx.insert(journalEntries).values(chunk));
+  await inChunks(rows.lines, (chunk) => tx.insert(journalLines).values(chunk));
+  await inChunks(rows.autocat, (chunk) => tx.insert(autocatResults).values(chunk));
+  await inChunks(rows.lineTags, (chunk) => tx.insert(lineTags).values(chunk));
+  return { inserted: rows.entries.length, lines: rows.lines.length, skipped };
+}
+
+/** UTC calendar date of an ISO-8601 timestamp (`datetime.slice(0, 10)` for `…Z` values). */
+const utcDate = (datetime: string): string => new Date(datetime).toISOString().slice(0, 10);
+
+function addEntry(
+  ctx: Ctx,
+  e: MercuryJournalEntry,
+  maps: EntryMaps,
+  methods: Map<string, string | null>,
+  rows: EntryRows,
+): void {
+  const id = crypto.randomUUID();
+  const entryDate = utcDate(e.datetime);
+  const lines = entryLines(ctx, e, id, maps, rows);
+  const txId = e.lineEntries.map((l) => l.transactionId ?? l.transaction?.id).find((t) => t && methods.has(t));
+  rows.entries.push({
+    id,
+    companyId: ctx.companyId,
+    entryDate,
+    entryAt: new Date(e.datetime),
+    description: e.description ?? null,
+    creationSource: e.creationSource,
+    isOpeningBalance: e.isOpeningBalance ?? false,
+    reviewStatus: reviewStatus(ctx, e, entryDate),
+    categorizationMethod: txId ? (methods.get(txId) ?? null) : null,
+    extBooksId: e.id,
+  });
+  rows.lines.push(...lines);
+  const ac = e.autocatResult;
+  if (ac && (ac.method || ac.ledgerId)) {
+    rows.autocat.push({
+      companyId: ctx.companyId,
+      journalEntryId: id,
+      method: ac.method ?? null,
+      confidence: ac.confidence == null ? null : String(ac.confidence),
+      ledgerId: ac.ledgerId ? (maps.ledgers.get(ac.ledgerId) ?? null) : null,
+      source: "mercury",
+      evidence: { mercuryAutocatId: ac.id ?? null, createdAt: ac.createdAt ?? null },
+      ...(ac.createdAt ? { createdAt: new Date(ac.createdAt) } : {}),
+    });
+  }
+}
+
+function reviewStatus(ctx: Ctx, e: MercuryJournalEntry, entryDate: string): "reviewed" | "unreviewed" {
+  if (ctx.mode === "working") return entryDate <= ctx.closeDate ? "reviewed" : "unreviewed";
+  return e.reviewStatus ?? "unreviewed";
+}
+
+/** Debit-positive lines for one entry (zero-amount lines dropped), validated to balance. */
+function entryLines(
+  ctx: Ctx,
+  e: MercuryJournalEntry,
+  entryId: string,
+  maps: EntryMaps,
+  rows: EntryRows,
+): (typeof journalLines.$inferInsert)[] {
+  const lines: (typeof journalLines.$inferInsert)[] = [];
+  e.lineEntries.forEach((l, i) => {
+    const amountCents = toCents(l.amount) * (l.debitCredit === "debit" ? 1n : -1n);
+    if (amountCents === 0n) return;
+    const id = crypto.randomUUID();
+    lines.push({
+      id,
+      companyId: ctx.companyId,
+      journalEntryId: entryId,
+      ledgerId: required(maps.ledgers, l.ledgerId, `ledger on line ${l.id}:`),
+      amountCents,
+      memo: l.description ?? null,
+      bankTransactionId: l.transaction ? (maps.bank.get(l.transaction.id) ?? null) : null,
+      sortOrder: l.sortOrder ?? i,
+      extBooksId: l.id,
+    });
+    // Line tag shapes are undocumented; references to tags not in tags.json are skipped.
+    const tagIds = new Set((l.tags ?? []).map((t) => maps.tags.get(t)).filter((t) => t !== undefined));
+    for (const tagId of tagIds) rows.lineTags.push({ companyId: ctx.companyId, journalLineId: id, tagId });
+  });
+  const sum = lines.reduce((acc, l) => acc + l.amountCents, 0n);
+  if (lines.length < 2 || sum !== 0n) {
+    throw new Error(`Mercury export: entry ${e.id} has ${lines.length} non-zero lines summing to ${sum} cents`);
+  }
+  return lines;
+}
+
+/** Mercury line ext id -> our line id, for lines already stored (this run included). */
+async function lineIdsByExt(ctx: Ctx, extIds: string[]): Promise<IdMap> {
+  if (extIds.length === 0) return new Map();
+  const rows = await ctx.tx
+    .select({ id: journalLines.id, ext: journalLines.extBooksId })
+    .from(journalLines)
+    .where(
+      and(
+        eq(journalLines.companyId, ctx.companyId),
+        isNotNull(journalLines.extBooksId),
+        inArray(journalLines.extBooksId, extIds),
+      ),
+    );
+  return new Map(rows.map((r) => [r.ext ?? "", r.id]));
+}
+
+/** Payment application id -> line ext id, from the lines' own `paymentApplications[]`. */
+function applicationLines(entries: MercuryJournalEntry[]): IdMap {
+  const map: IdMap = new Map();
+  for (const e of entries) {
+    for (const l of e.lineEntries) for (const a of l.paymentApplications ?? []) map.set(a.id, l.id);
+  }
+  return map;
+}
+
+async function importInvoices(ctx: Ctx, ledgerIds: IdMap): Promise<number> {
+  const existing = await existingExtIds(ctx, invoices);
+  const fresh = ctx.data.invoices.filter((inv) => !existing.has(inv.id));
+  if (fresh.length === 0) return 0;
+  const customerIds = await importCustomers(ctx, fresh);
+  const appLines = applicationLines(ctx.data.journalEntries);
+  const lineExt = (a: { id: string; lineEntryId?: string | null | undefined }) => a.lineEntryId ?? appLines.get(a.id);
+  const wanted = fresh.flatMap((inv) => (inv.paymentApplications ?? []).map(lineExt)).filter((x) => x !== undefined);
+  const lineIds = await lineIdsByExt(ctx, [...new Set(wanted)]);
+
+  for (const inv of fresh) {
+    const id = crypto.randomUUID();
+    await ctx.tx.insert(invoices).values({
+      id,
+      companyId: ctx.companyId,
+      referenceNumber: inv.referenceNumber ?? null,
+      customerId: inv.customer?.id ? (customerIds.get(inv.customer.id) ?? null) : null,
+      effectiveDate: inv.effectiveDate ? inv.effectiveDate.slice(0, 10) : null,
+      dueDate: inv.dueDate ? inv.dueDate.slice(0, 10) : null,
+      status: inv.status ?? null,
+      grossCents: toCents(inv.grossAmount ?? 0),
+      remainingCents: toCents(inv.amountRemaining ?? 0),
+      extBooksId: inv.id,
+    });
+    await insertInvoiceChildren(ctx, inv, id, ledgerIds, (a) => {
+      const ext = lineExt(a);
+      return ext ? lineIds.get(ext) : undefined;
+    });
+  }
+  return fresh.length;
+}
+
+/** Invoice lines with an amount, and payment applications whose journal line is known (others skipped). */
+async function insertInvoiceChildren(
+  ctx: Ctx,
+  inv: MercuryInvoice,
+  invoiceId: string,
+  ledgerIds: IdMap,
+  lineFor: (a: { id: string; lineEntryId?: string | null | undefined }) => string | undefined,
+): Promise<void> {
+  const lines = (inv.lines ?? []).flatMap((l) =>
+    l.amount == null
+      ? []
+      : [
+          {
+            companyId: ctx.companyId,
+            invoiceId,
+            ledgerId: l.ledgerId ? (ledgerIds.get(l.ledgerId) ?? null) : null,
+            description: l.description ?? null,
+            amountCents: toCents(l.amount),
+          },
+        ],
+  );
+  const apps = (inv.paymentApplications ?? []).flatMap((a) => {
+    const journalLineId = lineFor(a);
+    if (!journalLineId) return [];
+    const matchedCents = toCents(a.amount ?? 0);
+    return [{ companyId: ctx.companyId, invoiceId, journalLineId, matchedCents, status: a.status ?? null }];
+  });
+  if (lines.length > 0) await ctx.tx.insert(invoiceLines).values(lines);
+  if (apps.length > 0) await ctx.tx.insert(paymentApplications).values(apps);
+}
+
+/** Customers of new invoices, matched by Mercury customer id; returns customer ext id -> id. */
+async function importCustomers(ctx: Ctx, list: MercuryInvoice[]): Promise<IdMap> {
+  const ids = await existingExtIds(ctx, customers);
+  for (const inv of list) {
+    const c = inv.customer;
+    if (!c?.id || ids.has(c.id)) continue;
+    const id = crypto.randomUUID();
+    const name = c.name ?? inv.referenceNumber ?? c.id;
+    const email = c.email ?? null;
+    await ctx.tx.insert(customers).values({ id, companyId: ctx.companyId, name, email, extBooksId: c.id });
+    ids.set(c.id, id);
+  }
+  return ids;
+}
+
+async function companyCloseDate(ctx: Ctx): Promise<string | null> {
+  const [company] = await ctx.tx
+    .select({ closeDate: companies.closeDate })
+    .from(companies)
+    .where(eq(companies.id, ctx.companyId));
+  if (!company) throw new Error(`Unknown company ${ctx.companyId}`);
+  return company.closeDate;
+}

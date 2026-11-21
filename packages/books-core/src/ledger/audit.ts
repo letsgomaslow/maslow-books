@@ -4,6 +4,9 @@ import { auditLog } from "../db/schema.ts";
 /** A Drizzle transaction handle, as passed to `db.transaction` callbacks. */
 export type Tx = Parameters<Parameters<BooksDb["transaction"]>[0]>[0];
 
+/** The database, or an open transaction (services then run inside it as a savepoint). */
+export type DbOrTx = BooksDb | Tx;
+
 export interface AuditInput {
   actor: string;
   action: string;

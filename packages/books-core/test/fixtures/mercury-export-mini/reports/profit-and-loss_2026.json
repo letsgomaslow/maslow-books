@@ -1,0 +1,259 @@
+{
+  "columns": [
+    {
+      "label": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31",
+      "isPartial": false
+    },
+    {
+      "label": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28",
+      "isPartial": false
+    },
+    {
+      "label": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31",
+      "isPartial": true
+    }
+  ],
+  "rows": [
+    {
+      "name": "Operating Revenues",
+      "type": "revenue",
+      "subType": "operatingRevenues",
+      "debitCredit": "credit",
+      "rowKind": "summary",
+      "amounts": [
+        0,
+        0,
+        0
+      ],
+      "totalAmounts": [
+        0,
+        0,
+        0
+      ],
+      "children": [
+        {
+          "name": "Sales Revenue",
+          "type": "revenue",
+          "subType": "operatingRevenues",
+          "sortCode": "41000",
+          "ledgerId": "343612d9-e9eb-4f8f-a310-05caa625be2b",
+          "debitCredit": "credit",
+          "rowKind": "ledger",
+          "amounts": [
+            0,
+            0,
+            0
+          ],
+          "totalAmounts": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Cost Of Goods Sold",
+      "type": "expense",
+      "subType": "costOfGoodsSold",
+      "debitCredit": "debit",
+      "rowKind": "summary",
+      "amounts": [
+        0,
+        0,
+        0
+      ],
+      "totalAmounts": [
+        0,
+        0,
+        0
+      ],
+      "children": []
+    },
+    {
+      "name": "Gross Profit",
+      "debitCredit": "credit",
+      "rowKind": "computed",
+      "amounts": [
+        0,
+        0,
+        0
+      ],
+      "totalAmounts": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Operating Expenses",
+      "type": "expense",
+      "subType": "operatingExpenses",
+      "debitCredit": "debit",
+      "rowKind": "summary",
+      "amounts": [
+        20,
+        0,
+        0
+      ],
+      "totalAmounts": [
+        20,
+        0,
+        0
+      ],
+      "children": [
+        {
+          "name": "Technology",
+          "type": "expense",
+          "subType": "operatingExpenses",
+          "sortCode": "54000",
+          "ledgerId": "463bed92-4f57-4113-ad34-8b8297150e44",
+          "debitCredit": "debit",
+          "rowKind": "ledger",
+          "amounts": [
+            0,
+            0,
+            0
+          ],
+          "totalAmounts": [
+            20,
+            0,
+            0
+          ],
+          "children": [
+            {
+              "name": "Software and Subscriptions",
+              "type": "expense",
+              "subType": "operatingExpenses",
+              "sortCode": "54020",
+              "ledgerId": "d6e01831-d03b-46c3-a9a0-7508e65a3140",
+              "debitCredit": "debit",
+              "rowKind": "ledger",
+              "amounts": [
+                20,
+                0,
+                0
+              ],
+              "totalAmounts": [
+                20,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Meals",
+          "type": "expense",
+          "subType": "operatingExpenses",
+          "sortCode": "55500",
+          "ledgerId": "c110a462-c27e-4568-a530-a388f3eeb85b",
+          "debitCredit": "debit",
+          "rowKind": "ledger",
+          "amounts": [
+            0,
+            0,
+            0
+          ],
+          "totalAmounts": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Total Operating Profit",
+      "debitCredit": "credit",
+      "rowKind": "computed",
+      "amounts": [
+        -20,
+        0,
+        0
+      ],
+      "totalAmounts": [
+        -20,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Other Expenses",
+      "type": "expense",
+      "subType": "otherExpenses",
+      "debitCredit": "debit",
+      "rowKind": "summary",
+      "amounts": [
+        0,
+        7.5,
+        0
+      ],
+      "totalAmounts": [
+        0,
+        7.5,
+        0
+      ],
+      "children": [
+        {
+          "name": "Uncategorized Cash Outflow",
+          "type": "expense",
+          "subType": "otherExpenses",
+          "sortCode": "59900",
+          "ledgerId": "7624bf6e-95ca-433d-a8ee-148674b76575",
+          "debitCredit": "debit",
+          "rowKind": "ledger",
+          "amounts": [
+            0,
+            7.5,
+            0
+          ],
+          "totalAmounts": [
+            0,
+            7.5,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Other Income",
+      "type": "revenue",
+      "subType": "otherIncome",
+      "debitCredit": "credit",
+      "rowKind": "summary",
+      "amounts": [
+        0,
+        0,
+        0
+      ],
+      "totalAmounts": [
+        0,
+        0,
+        0
+      ],
+      "children": []
+    },
+    {
+      "name": "Net Profit",
+      "debitCredit": "credit",
+      "rowKind": "computed",
+      "amounts": [
+        -20,
+        -7.5,
+        0
+      ],
+      "totalAmounts": [
+        -20,
+        -7.5,
+        0
+      ]
+    }
+  ]
+}

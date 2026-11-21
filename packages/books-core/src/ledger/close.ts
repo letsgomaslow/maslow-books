@@ -1,9 +1,8 @@
 import { eq } from "drizzle-orm";
-import type { BooksDb } from "../db/client.ts";
 import { companies } from "../db/schema.ts";
-import { writeAudit } from "./audit.ts";
+import { type DbOrTx, writeAudit } from "./audit.ts";
 
-export async function getCloseDate(db: BooksDb, companyId: string): Promise<string | null> {
+export async function getCloseDate(db: DbOrTx, companyId: string): Promise<string | null> {
   const [row] = await db.select({ closeDate: companies.closeDate }).from(companies).where(eq(companies.id, companyId));
   if (!row) throw new Error(`Unknown company ${companyId}`);
   return row.closeDate;
@@ -11,7 +10,7 @@ export async function getCloseDate(db: BooksDb, companyId: string): Promise<stri
 
 /** Set (or clear with null) the period lock; entries dated on/before it become immutable. */
 export async function setCloseDate(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   date: string | null,
   actor: string,

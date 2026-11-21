@@ -1,6 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { ledgers } from "../db/schema.ts";
+import type { DbOrTx } from "./audit.ts";
 import type { Cents } from "../money.ts";
 
 export interface LedgerInput {
@@ -47,7 +48,7 @@ function suppliedFields(input: LedgerInput) {
  * extBooksId when present, else sortCode.
  */
 export async function upsertLedgers(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   inputs: LedgerInput[],
 ): Promise<Map<string, string>> {

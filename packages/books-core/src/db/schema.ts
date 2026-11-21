@@ -74,7 +74,8 @@ export const sourceAccounts = pgTable(
     companyId: companyId(),
     name: text("name").notNull(),
     ledgerId: text("ledger_id").references(() => ledgers.id),
-    origin: text("origin", { enum: ["mercury", "csv", "ofx", "manual"] }).notNull(),
+    /** Mercury exports also carry `plaid` and `rutterCommerce` feeds. */
+    origin: text("origin", { enum: ["mercury", "plaid", "rutterCommerce", "csv", "ofx", "manual"] }).notNull(),
     normalSide: text("normal_side", { enum: ["debit", "credit"] }).notNull().default("debit"),
     businessPersonal: text("business_personal"),
     invertAmounts: boolean("invert_amounts").notNull().default(false),
@@ -174,6 +175,7 @@ export const journalLines = pgTable(
   },
   (t) => [
     check("journal_lines_amount_nonzero", sql`${t.amountCents} <> 0`),
+    uniqueIndex("journal_lines_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
     index("journal_lines_entry_idx").on(t.journalEntryId),
     index("journal_lines_ledger_idx").on(t.ledgerId),
   ],
@@ -193,19 +195,29 @@ export const autocatResults = pgTable("autocat_results", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 });
 
-export const tagGroups = pgTable("tag_groups", {
-  id: id(),
-  companyId: companyId(),
-  name: text("name").notNull(),
-});
+export const tagGroups = pgTable(
+  "tag_groups",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    extBooksId: text("ext_books_id"),
+  },
+  (t) => [uniqueIndex("tag_groups_company_ext_books_id_uq").on(t.companyId, t.extBooksId)],
+);
 
-export const tags = pgTable("tags", {
-  id: id(),
-  companyId: companyId(),
-  tagGroupId: text("tag_group_id").references(() => tagGroups.id),
-  name: text("name").notNull(),
-  enabled: boolean("enabled").notNull().default(true),
-});
+export const tags = pgTable(
+  "tags",
+  {
+    id: id(),
+    companyId: companyId(),
+    tagGroupId: text("tag_group_id").references(() => tagGroups.id),
+    name: text("name").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    extBooksId: text("ext_books_id"),
+  },
+  (t) => [uniqueIndex("tags_company_ext_books_id_uq").on(t.companyId, t.extBooksId)],
+);
 
 export const lineTags = pgTable(
   "line_tags",
@@ -221,12 +233,17 @@ export const lineTags = pgTable(
   (t) => [primaryKey({ columns: [t.journalLineId, t.tagId] })],
 );
 
-export const customers = pgTable("customers", {
-  id: id(),
-  companyId: companyId(),
-  name: text("name").notNull(),
-  email: text("email"),
-});
+export const customers = pgTable(
+  "customers",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    email: text("email"),
+    extBooksId: text("ext_books_id"),
+  },
+  (t) => [uniqueIndex("customers_company_ext_books_id_uq").on(t.companyId, t.extBooksId)],
+);
 
 export const invoices = pgTable(
   "invoices",

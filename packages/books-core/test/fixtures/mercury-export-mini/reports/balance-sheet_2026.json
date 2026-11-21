@@ -1,0 +1,415 @@
+{
+  "columns": [
+    {
+      "label": "2026-01",
+      "startDate": "2026-01-01",
+      "endDate": "2026-01-31",
+      "isPartial": false
+    },
+    {
+      "label": "2026-02",
+      "startDate": "2026-02-01",
+      "endDate": "2026-02-28",
+      "isPartial": false
+    },
+    {
+      "label": "2026-03",
+      "startDate": "2026-03-01",
+      "endDate": "2026-03-31",
+      "isPartial": true
+    }
+  ],
+  "rows": [
+    {
+      "name": "Asset",
+      "type": "asset",
+      "debitCredit": "debit",
+      "rowKind": "summary",
+      "amounts": [
+        1100,
+        1092.5,
+        1342.5
+      ],
+      "totalAmounts": [
+        1100,
+        1092.5,
+        1342.5
+      ],
+      "children": [
+        {
+          "name": "Current Assets",
+          "type": "asset",
+          "subType": "currentAssets",
+          "debitCredit": "debit",
+          "rowKind": "summary",
+          "amounts": [
+            1100,
+            942.5,
+            1192.5
+          ],
+          "totalAmounts": [
+            1100,
+            942.5,
+            1192.5
+          ],
+          "children": [
+            {
+              "name": "Cash and Cash Equivalents",
+              "type": "asset",
+              "subType": "currentAssets",
+              "sortCode": "10000",
+              "ledgerId": "a84d8e41-41dc-45ab-a7b1-07eaf58c6a82",
+              "debitCredit": "debit",
+              "rowKind": "ledger",
+              "amounts": [
+                0,
+                0,
+                0
+              ],
+              "totalAmounts": [
+                1100,
+                942.5,
+                1192.5
+              ],
+              "children": [
+                {
+                  "name": "Checking",
+                  "type": "asset",
+                  "subType": "currentAssets",
+                  "sortCode": "1101",
+                  "ledgerId": "428e360b-85a4-48a3-aef5-625ca99cac7c",
+                  "debitCredit": "debit",
+                  "rowKind": "ledger",
+                  "amounts": [
+                    1100,
+                    942.5,
+                    1192.5
+                  ],
+                  "totalAmounts": [
+                    1100,
+                    942.5,
+                    1192.5
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Non-Current Assets",
+          "type": "asset",
+          "subType": "nonCurrentAssets",
+          "debitCredit": "debit",
+          "rowKind": "summary",
+          "amounts": [
+            0,
+            0,
+            0
+          ],
+          "totalAmounts": [
+            0,
+            0,
+            0
+          ],
+          "children": []
+        },
+        {
+          "name": "Transfers Between Accounts",
+          "type": "asset",
+          "subType": "transfersBetweenAccounts",
+          "debitCredit": "debit",
+          "rowKind": "summary",
+          "amounts": [
+            0,
+            150,
+            150
+          ],
+          "totalAmounts": [
+            0,
+            150,
+            150
+          ],
+          "children": [
+            {
+              "name": "Transfers Between Accounts",
+              "type": "asset",
+              "subType": "transfersBetweenAccounts",
+              "sortCode": "19000",
+              "ledgerId": "24467121-029f-42fd-a765-5f13c8db66e3",
+              "debitCredit": "debit",
+              "rowKind": "ledger",
+              "amounts": [
+                0,
+                150,
+                150
+              ],
+              "totalAmounts": [
+                0,
+                150,
+                150
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Liability",
+      "type": "liability",
+      "debitCredit": "credit",
+      "rowKind": "summary",
+      "amounts": [
+        -339.75,
+        -339.75,
+        -339.75
+      ],
+      "totalAmounts": [
+        -339.75,
+        -339.75,
+        -339.75
+      ],
+      "children": [
+        {
+          "name": "Current Liabilities",
+          "type": "liability",
+          "subType": "currentLiabilities",
+          "debitCredit": "credit",
+          "rowKind": "summary",
+          "amounts": [
+            -339.75,
+            -339.75,
+            -339.75
+          ],
+          "totalAmounts": [
+            -339.75,
+            -339.75,
+            -339.75
+          ],
+          "children": [
+            {
+              "name": "Credit Cards Payable",
+              "type": "liability",
+              "subType": "currentLiabilities",
+              "sortCode": "21000",
+              "ledgerId": "bd4f06d0-7287-4997-a4a1-d6e1b276dafa",
+              "debitCredit": "credit",
+              "rowKind": "ledger",
+              "amounts": [
+                -300,
+                -300,
+                -300
+              ],
+              "totalAmounts": [
+                -239.75,
+                -239.75,
+                -239.75
+              ],
+              "children": [
+                {
+                  "name": "Card",
+                  "type": "liability",
+                  "subType": "currentLiabilities",
+                  "sortCode": "2101",
+                  "ledgerId": "a6546feb-1f45-4661-a53b-8ab290fdf015",
+                  "debitCredit": "credit",
+                  "rowKind": "ledger",
+                  "amounts": [
+                    60.25,
+                    60.25,
+                    60.25
+                  ],
+                  "totalAmounts": [
+                    60.25,
+                    60.25,
+                    60.25
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Short Term Debt",
+              "type": "liability",
+              "subType": "currentLiabilities",
+              "sortCode": "24500",
+              "ledgerId": "93715ac9-db19-4759-aad9-61483101219f",
+              "debitCredit": "credit",
+              "rowKind": "ledger",
+              "amounts": [
+                -100,
+                -100,
+                -100
+              ],
+              "totalAmounts": [
+                -100,
+                -100,
+                -100
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Non-Current Liabilities",
+          "type": "liability",
+          "subType": "nonCurrentLiabilities",
+          "debitCredit": "credit",
+          "rowKind": "summary",
+          "amounts": [
+            0,
+            0,
+            0
+          ],
+          "totalAmounts": [
+            0,
+            0,
+            0
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "Equity",
+      "type": "equity",
+      "debitCredit": "credit",
+      "rowKind": "summary",
+      "amounts": [
+        1439.75,
+        1432.25,
+        1682.25
+      ],
+      "totalAmounts": [
+        1439.75,
+        1432.25,
+        1682.25
+      ],
+      "children": [
+        {
+          "name": "Equity",
+          "type": "equity",
+          "subType": "equity",
+          "debitCredit": "credit",
+          "rowKind": "summary",
+          "amounts": [
+            0,
+            0,
+            250
+          ],
+          "totalAmounts": [
+            0,
+            0,
+            250
+          ],
+          "children": [
+            {
+              "name": "Owner Contributions",
+              "type": "equity",
+              "subType": "equity",
+              "sortCode": "32200",
+              "ledgerId": "9d7cf1cd-0987-45a2-a50a-282244ecbf32",
+              "debitCredit": "credit",
+              "rowKind": "ledger",
+              "amounts": [
+                0,
+                0,
+                250
+              ],
+              "totalAmounts": [
+                0,
+                0,
+                250
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Retained Earnings",
+          "type": "equity",
+          "subType": "retainedEarnings",
+          "debitCredit": "credit",
+          "rowKind": "summary",
+          "amounts": [
+            1439.75,
+            1432.25,
+            1432.25
+          ],
+          "totalAmounts": [
+            1439.75,
+            1432.25,
+            1432.25
+          ],
+          "children": [
+            {
+              "name": "Opening Balance RE",
+              "type": "equity",
+              "subType": "retainedEarnings",
+              "sortCode": "80100",
+              "ledgerId": "ae3f24ad-1f08-4e51-a981-e1c39e8aca20",
+              "debitCredit": "credit",
+              "rowKind": "ledger",
+              "amounts": [
+                1000,
+                1000,
+                1000
+              ],
+              "totalAmounts": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "name": "Retained Earnings",
+              "type": "equity",
+              "subType": "retainedEarnings",
+              "sortCode": "80200",
+              "ledgerId": "95eb3e89-0d19-4730-a166-58f5ec72aa75",
+              "debitCredit": "credit",
+              "rowKind": "ledger",
+              "amounts": [
+                459.75,
+                459.75,
+                459.75
+              ],
+              "totalAmounts": [
+                459.75,
+                459.75,
+                459.75
+              ]
+            },
+            {
+              "name": "Current Year Earnings",
+              "type": "equity",
+              "subType": "retainedEarnings",
+              "sortCode": "80300",
+              "ledgerId": "41b0d895-02f2-414a-aac6-0be094098642",
+              "debitCredit": "credit",
+              "rowKind": "ledger",
+              "amounts": [
+                -20,
+                -27.5,
+                -27.5
+              ],
+              "totalAmounts": [
+                -20,
+                -27.5,
+                -27.5
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "retainedEarnings": {
+    "calculatedRetainedEarnings": [
+      459.75,
+      459.75,
+      459.75
+    ],
+    "calculatedCurrentYearEarnings": [
+      -20,
+      -27.5,
+      -27.5
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "7cba519f-8082-4bf6-a875-e6a93117e599",
+    "name": "Mercury Checking",
+    "ledgerId": "428e360b-85a4-48a3-aef5-625ca99cac7c",
+    "debitCredit": "debit",
+    "businessPersonal": "business",
+    "origin": "mercury"
+  },
+  {
+    "id": "a01c96e6-3972-46af-a321-5201774775ae",
+    "name": "Mercury Credit",
+    "ledgerId": "a6546feb-1f45-4661-a53b-8ab290fdf015",
+    "debitCredit": "credit",
+    "businessPersonal": "business",
+    "origin": "mercury"
+  }
+]
