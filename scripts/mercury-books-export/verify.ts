@@ -40,13 +40,38 @@ function activityByLedger(entries: JournalEntry[]): Map<string, number> {
   return totals;
 }
 
+/**
+ * Books never posts to Retained Earnings / Current Year Earnings; it computes them from net income
+ * (calendar fiscal year assumed). Return their expected credit-side activity so the tie-out can compare like with like.
+ */
+function computedEquityActivity(entries: JournalEntry[], ledgers: Ledger[], endDate: string): Map<string, number> {
+  const typeOf = new Map(ledgers.map((l) => [l.id, l.type]));
+  const yearStart = `${endDate.slice(0, 4)}-01-01`;
+  let priorYears = 0;
+  let currentYear = 0;
+  for (const je of entries) {
+    for (const l of je.lineEntries ?? []) {
+      if (!['revenue', 'expense'].includes(typeOf.get(l.ledgerId) ?? '')) continue;
+      const credit = -signedCents(l.amount, l.debitCredit); // net income is credit-positive
+      je.datetime.slice(0, 10) < yearStart ? (priorYears += credit) : (currentYear += credit);
+    }
+  }
+  const out = new Map<string, number>();
+  for (const l of ledgers) {
+    // Stored debit-positive like activityByLedger, so the natural-side flip below applies to them too.
+    if (l.requiredLedgerPurpose === 'retainedEarnings') out.set(l.id, -priorYears);
+    if (l.requiredLedgerPurpose === 'currentYearEarnings') out.set(l.id, -currentYear);
+  }
+  return out;
+}
+
 // Books may report balances on the ledger's natural side or debit-positive; accept either, but record which matched.
 function checkLedgerTieOut(dir: string, entries: JournalEntry[], ledgers: Ledger[]): Check {
   const file = join(dir, 'ledger-balances.json');
   if (!existsSync(file)) return { name: 'Ledger tie-out', passed: 'skipped', detail: 'ledger-balances.json not exported' };
-  const balances = readJson<{ ledgerBalances: LedgerBalance[] }>(file).ledgerBalances;
+  const { endDate, ledgerBalances: balances } = readJson<{ endDate: string; ledgerBalances: LedgerBalance[] }>(file);
   const side = new Map(ledgers.map((l) => [l.id, l.debitCredit]));
-  const activity = activityByLedger(entries);
+  const activity = new Map([...activityByLedger(entries), ...computedEquityActivity(entries, ledgers, endDate)]);
   const conventions = { natural: 0, debitPositive: 0 };
   const failures: unknown[] = [];
   for (const b of balances) {
