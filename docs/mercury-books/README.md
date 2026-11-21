@@ -46,7 +46,8 @@ every form opened (bill, journal entry, rule, ledger, manual account, tag, close
 
 1. **One Command conversation** was created by asking the suggested prompt "What's my profit margin…" (visible in Command history).
 2. **One AI-filter "recent"** ("Imported over $500") was recorded in the Transactions filter history.
-3. **"Download report"** was clicked once on the Balance Sheet, which may have saved a report file to the Chrome Downloads folder.
+3. **"Download report"** was clicked once on the Balance Sheet. It saved a balance-sheet `.xlsx` (Jan 31 – Nov 21, 2026) to `~/Downloads`.
+   The file contains real balances; keep it or delete it.
 4. A temporary in-page script recorded API *response shapes* (field names, never values). It was gone once the tab closed.
 
 ## 4. Reconciling conflicting findings
@@ -69,6 +70,13 @@ CSV column-mapping screen, editing a split, transfer match/unmatch, bulk-select 
 the Credit card tab, rule "more save options", the journal-entry CSV import template, and the subscription page. To see these safely, use Mercury's demo
 (`demo.mercury.com/books/signup`); signing up creates an account, so that's your call.
 
-## 6. Privacy note
+## 6. Status / next steps
+- **Done:** live walkthrough, 3 research streams, how-it-works analysis, rebuild blueprint, COA seed (branch `docs/mercury-books-reverse-engineering`, local commits, not pushed).
+- **Next (P0, before Dec 31, 2026):** export Books data through the Books MCP/API (blueprint §2), then decide whether to cancel before billing starts Jan 1, 2027.
+- **Caveat for seeding the categorizer:** this org has **no rules** and almost every categorization is `Auto`, with few human-reviewed entries.
+  Vendor memory will start thin, so plan an initial review pass of a month or two to build reliable labels.
+- **Open decisions:** blueprint §10. **Unverified API details:** research/01 §5, research/03 "Open questions".
+
+## 7. Privacy note
 These docs contain no account numbers beyond the last-4 digits Mercury itself displays, no customer or vendor contact details, and no real balances
 (illustrative figures only). Screenshots were viewed during research but deliberately **not saved**, because they show names, emails and addresses.
