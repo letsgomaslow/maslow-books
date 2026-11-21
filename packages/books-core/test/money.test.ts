@@ -15,6 +15,20 @@ describe("toCents", () => {
     expect(toCents("(42.10)")).toBe(-4210n);
   });
 
+  it("accepts structured currency formatting", () => {
+    expect(toCents("$1,234.50")).toBe(123450n);
+    expect(toCents("-$5.00")).toBe(-500n);
+    expect(toCents(" 12.30 ")).toBe(1230n);
+    expect(toCents("(1,234.50)")).toBe(-123450n);
+  });
+
+  it.each(["(42.10", "42.10)", "1,2,3.00", "1 2", "4(2)", "", "$", "(-5.00)", "$-5", "1,23.00"])(
+    "rejects malformed string %j",
+    (bad) => {
+      expect(() => toCents(bad)).toThrow(/Invalid amount/);
+    },
+  );
+
   it("rejects more than 2 real decimal places", () => {
     expect(() => toCents(1.234)).toThrow(/more than 2 decimal places/);
   });
