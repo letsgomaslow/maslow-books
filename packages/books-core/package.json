@@ -3,10 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "bin": { "books": "./src/cli.ts" },
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
+    "books": "node src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate"
