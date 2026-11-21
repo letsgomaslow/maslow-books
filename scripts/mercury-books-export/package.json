@@ -1,0 +1,17 @@
+{
+  "name": "mercury-books-export",
+  "private": true,
+  "type": "module",
+  "description": "Read-only export of Mercury Books data via the Books REST API (see docs/mercury-books/06-export-plan.md)",
+  "engines": { "node": ">=24.2" },
+  "scripts": {
+    "export": "node --env-file=../../.env.local export.ts",
+    "verify": "node verify.ts",
+    "test": "bash test/run.sh",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^5.9.0"
+  }
+}
