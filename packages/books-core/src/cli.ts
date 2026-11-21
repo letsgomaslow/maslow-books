@@ -56,9 +56,9 @@ async function findOrCreateCompany(db: BooksDb, name: string, kind: ImportMode, 
 
 /** Calendar date (UTC) of the earliest journal entry in the export. */
 async function earliestEntryDate(exportDir: string): Promise<string> {
-  const first = (await readMercuryExport(exportDir)).journalEntries[0];
-  if (!first) throw new Error(`export ${exportDir} has no journal entries`);
-  return new Date(first.datetime).toISOString().slice(0, 10);
+  const { journalEntries } = await readMercuryExport(exportDir);
+  if (journalEntries.length === 0) throw new Error(`export ${exportDir} has no journal entries`);
+  return journalEntries.map((e) => new Date(e.datetime).toISOString().slice(0, 10)).reduce((a, b) => (b < a ? b : a));
 }
 
 async function importInto(db: BooksDb, mode: ImportMode, exportDir: string): Promise<ImportSummary> {
@@ -182,6 +182,6 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   process.exitCode = await main(process.argv.slice(2));
 }

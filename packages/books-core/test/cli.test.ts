@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
+import { openDatabase, schema } from "../src/index.ts";
 
 const run = promisify(execFile);
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -23,9 +24,11 @@ interface Result {
   stderr: string;
 }
 
-async function books(...args: string[]): Promise<Result> {
+const books = (...args: string[]): Promise<Result> => booksAt(CLI, ...args);
+
+async function booksAt(script: string, ...args: string[]): Promise<Result> {
   try {
-    const { stdout, stderr } = await run("node", [CLI, ...args]);
+    const { stdout, stderr } = await run("node", [script, ...args]);
     return { code: 0, stdout, stderr };
   } catch (e) {
     const err = e as { code?: number; stdout?: string; stderr?: string };
@@ -75,4 +78,42 @@ describe("books CLI", () => {
     expect((await books("bogus")).code).toBe(1);
     expect((await books("import", "--mode", "x", "--export", FIXTURE)).code).toBe(1);
   }, 60_000);
+
+  it("runs when launched through a symlink (npm .bin style)", async () => {
+    const link = join(await tmp(), "books");
+    await symlink(CLI, link);
+    const r = await booksAt(link, "parity", "--export", FIXTURE);
+    expect(r.stdout).toContain("0 mismatches");
+    expect(r.code).toBe(0);
+  }, 60_000);
+
+  it("sets books_start_date to the earliest entry even when the export files are out of order", async () => {
+    const root = await tmp();
+    const exp = join(root, "export");
+    await cp(FIXTURE, exp, { recursive: true });
+    const dir = join(exp, "journal-entries");
+    const files = (await readdir(dir)).sort();
+    const first = files[0]!;
+    const lines = (await readFile(join(dir, first), "utf8")).trimEnd().split("\n");
+    await writeFile(join(dir, first), `${lines.reverse().join("\n")}\n`);
+    await rename(join(dir, first), join(dir, "zz-earliest.jsonl"));
+    const expected = await earliest(join(FIXTURE, "journal-entries", first));
+    const data = join(root, "books.db");
+    expect((await books("import", "--mode", "working", "--export", exp, "--data-dir", data)).code).toBe(0);
+    const db = await openDatabase({ dataDir: data });
+    try {
+      const rows = await db.select({ d: schema.companies.booksStartDate }).from(schema.companies);
+      expect(rows.map((r) => r.d)).toEqual([expected]);
+    } finally {
+      await db.$client.close();
+    }
+  }, 120_000);
 });
+
+async function earliest(file: string): Promise<string> {
+  const dates = (await readFile(file, "utf8"))
+    .trim()
+    .split("\n")
+    .map((l) => new Date((JSON.parse(l) as { datetime: string }).datetime).toISOString().slice(0, 10));
+  return dates.reduce((a, b) => (b < a ? b : a));
+}
