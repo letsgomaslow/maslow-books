@@ -278,7 +278,7 @@ Other ledgers in the scenario:
   - **balance sheet:**
     - Checking `[110000n, 94250n, 119250n]`; Transfers Between Accounts `[0n, 15000n, 15000n]`; Card `[6025n, 6025n, 6025n]`; CCP own `[-30000n, …]`; Short Term Debt `[-10000n, …]`
     - Owner Contributions `[0n, 0n, 25000n]`; Retained Earnings `[45975n, 45975n, 45975n]`; Current Year Earnings `[-2000n, -2750n, -2750n]`
-    - Asset total `[110000n, 109250n, 134250n]`; Liability total `[-33975n, -33975n, -33975n]`; Equity total `[143975n, 143250n, 168225n]`
+    - Asset total `[110000n, 109250n, 134250n]`; Liability total `[-33975n, -33975n, -33975n]`; Equity total `[143975n, 143225n, 168225n]`
     - `assets === liabilities + equity` for every column
   - **P&L:** Software and Subscriptions amounts `[2000n, 0n, 0n]`; Technology amounts `[0n, 0n, 0n]` and totalAmounts `[2000n, 0n, 0n]`; Uncategorized Cash Outflow `[0n, 750n, 0n]`; Net Profit `[-2000n, -750n, 0n]`
   - **`buckets by UTC date`:** E9 (`2026-03-01T02:00:00Z`) is in March. In the balance sheet, Owner Contributions is `0n` in February and `25000n` in March.
