@@ -50,6 +50,14 @@ const lineTransactionSchema = z.object({
 /** Line tag references are undocumented: accept a bare id or an object with an id. */
 const tagRef = z.union([z.string(), z.object({ id: z.string() })]).transform((t) => (typeof t === "string" ? t : t.id));
 
+/**
+ * A line's payment application. The real export names its id `paymentApplicationId`; `id` is also accepted.
+ * Resolved to `id` (undefined when neither is present).
+ */
+const lineApplicationSchema = z
+  .object({ id: optText, paymentApplicationId: optText })
+  .transform((a) => ({ id: a.id ?? a.paymentApplicationId ?? undefined }));
+
 const lineEntrySchema = z.object({
   id: z.string(),
   amount,
@@ -60,7 +68,7 @@ const lineEntrySchema = z.object({
   transaction: lineTransactionSchema.nullish(),
   tags: z.array(tagRef).nullish(),
   sortOrder: z.number().nullish(),
-  paymentApplications: z.array(z.object({ id: z.string() })).nullish(),
+  paymentApplications: z.array(lineApplicationSchema).nullish(),
 });
 
 const autocatSchema = z.object({
@@ -111,7 +119,8 @@ const invoiceSchema = z.object({
   amountRemaining: amount.nullish(),
   lines: z.array(z.object({ description: optText, ledgerId: optText, amount: amount.nullish() })).nullish(),
   paymentApplications: z
-    .array(z.object({ id: z.string(), lineEntryId: optText, amount: amount.nullish(), status: optText }))
+    // The real export's invoice applications carry only `amount` and `lineEntryId` (no id).
+    .array(z.object({ id: optText, lineEntryId: optText, amount: amount.nullish(), status: optText }))
     .nullish(),
 });
 

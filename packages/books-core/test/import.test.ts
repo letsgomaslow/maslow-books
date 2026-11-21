@@ -465,6 +465,61 @@ describe("payment applications", () => {
   });
 });
 
+describe("payment applications in the real export's shape", () => {
+  /** Real exports: invoice applications carry no `id`; line applications name it `paymentApplicationId`. */
+  const realShape = (opts: { dropInvoiceAppId: boolean; dropLineEntryId: boolean }) => async (dir: string) => {
+    const file = join(dir, "invoices.json");
+    const list = JSON.parse(await readFile(file, "utf8")) as { paymentApplications: Record<string, unknown>[] }[];
+    for (const inv of list) {
+      for (const app of inv.paymentApplications) {
+        if (opts.dropInvoiceAppId) delete app.id;
+        if (opts.dropLineEntryId) delete app.lineEntryId;
+      }
+    }
+    await writeFile(file, JSON.stringify(list));
+    const rel = "journal-entries/2025-06.jsonl";
+    const text = await readFile(join(dir, rel), "utf8");
+    if (!text.includes('"paymentApplications":[{"id":')) throw new Error("fixture changed: no line application");
+    const renamed = text.replaceAll('"paymentApplications":[{"id":', '"paymentApplications":[{"paymentApplicationId":');
+    await writeFile(join(dir, rel), renamed);
+  };
+
+  async function appliedLedgers(db: BooksDb, companyId: string) {
+    const rows = await db.execute<{ ledger: string }>(sql`
+      select lg.name as ledger from payment_applications p
+      join journal_lines l on l.id = p.journal_line_id
+      join ledgers lg on lg.id = l.ledger_id
+      where p.company_id = ${companyId}`);
+    return rows.rows.map((r) => r.ledger);
+  }
+
+  it("imports invoice applications without an id, linked by lineEntryId", async () => {
+    const db = await newTestDb();
+    try {
+      await withFixtureCopy(realShape({ dropInvoiceAppId: true, dropLineEntryId: false }), async (dir) => {
+        const { companyId, summary } = await importInto(db, "mirror", dir);
+        expect(summary.skipped.paymentApplications).toBe(0);
+        expect(await appliedLedgers(db, companyId)).toEqual(["Checking"]);
+      });
+    } finally {
+      await db.$client.close();
+    }
+  });
+
+  it("falls back to the line's paymentApplicationId when lineEntryId is absent", async () => {
+    const db = await newTestDb();
+    try {
+      await withFixtureCopy(realShape({ dropInvoiceAppId: false, dropLineEntryId: true }), async (dir) => {
+        const { companyId, summary } = await importInto(db, "mirror", dir);
+        expect(summary.skipped.paymentApplications).toBe(0);
+        expect(await appliedLedgers(db, companyId)).toEqual(["Checking"]);
+      });
+    } finally {
+      await db.$client.close();
+    }
+  });
+});
+
 describe("line tags", () => {
   it("links line tags to imported tags", async () => {
     const dir = await mkdtemp(join(tmpdir(), "mercury-export-"));

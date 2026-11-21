@@ -468,11 +468,16 @@ async function lineIdsByExt(ctx: Ctx, extIds: string[]): Promise<IdMap> {
   return new Map(rows.map((r) => [r.ext ?? "", r.id]));
 }
 
+/** An invoice's payment application: linked by `lineEntryId`, else by its id via the lines' own applications. */
+type InvoiceApplication = { id?: string | null | undefined; lineEntryId?: string | null | undefined };
+
 /** Payment application id -> line ext id, from the lines' own `paymentApplications[]`. */
 function applicationLines(entries: MercuryJournalEntry[]): IdMap {
   const map: IdMap = new Map();
   for (const e of entries) {
-    for (const l of e.lineEntries) for (const a of l.paymentApplications ?? []) map.set(a.id, l.id);
+    for (const l of e.lineEntries) {
+      for (const a of l.paymentApplications ?? []) if (a.id) map.set(a.id, l.id);
+    }
   }
   return map;
 }
@@ -483,7 +488,7 @@ async function importInvoices(ctx: Ctx, ledgerIds: IdMap): Promise<number> {
   if (fresh.length === 0) return 0;
   const customerIds = await importCustomers(ctx, fresh);
   const appLines = applicationLines(ctx.data.journalEntries);
-  const lineExt = (a: { id: string; lineEntryId?: string | null | undefined }) => a.lineEntryId ?? appLines.get(a.id);
+  const lineExt = (a: InvoiceApplication) => a.lineEntryId ?? (a.id ? appLines.get(a.id) : undefined);
   const wanted = fresh.flatMap((inv) => (inv.paymentApplications ?? []).map(lineExt)).filter((x) => x !== undefined);
   const lineIds = await lineIdsByExt(ctx, [...new Set(wanted)]);
 
@@ -515,7 +520,7 @@ async function insertInvoiceChildren(
   inv: MercuryInvoice,
   invoiceId: string,
   ledgerIds: IdMap,
-  lineFor: (a: { id: string; lineEntryId?: string | null | undefined }) => string | undefined,
+  lineFor: (a: InvoiceApplication) => string | undefined,
 ): Promise<void> {
   ctx.skipped.invoiceLines += (inv.lines ?? []).filter((l) => l.amount == null).length;
   const lines = (inv.lines ?? []).flatMap((l) =>
