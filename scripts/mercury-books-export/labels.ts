@@ -24,11 +24,15 @@ export interface Label {
  *   je.autocatResult?.method   'rule' | 'transactionKindDefaults' | 'similarity' | 'embedding' | 'llmClassifier' | 'transfersBetweenAccounts'
  *                              (missing when a person categorized it by hand)
  *   je.autocatResult?.confidence  0–1
- *   je.creationSource          'transaction' for bank-feed entries
+ *   targetTypes                account types of the category side, e.g. ['expense'] or ['liability']
+ *                              ('asset' | 'liability' | 'equity' | 'revenue' | 'expense')
  *
- * Context from this org: no rules exist and almost every entry was auto-categorized, with few reviewed.
+ * Measured on this org's export (2026-11-21), agreement with each merchant's usual category:
+ *   embedding 94–100% at any confidence · llmClassifier ≥0.95: 96%, 0.90–0.95: 81%, <0.90: ~67%
+ *   similarity 82% · transfersBetweenAccounts: structural (handled by the transfer matcher, not vendor memory)
+ *   0 entries reviewed. The AI also sent 76 card payments to Credit Cards Payable and 21 to owner equity.
  */
-export function isTrustedLabel(je: JournalEntry): boolean {
+export function isTrustedLabel(je: JournalEntry, targetTypes: string[]): boolean {
   // TODO(you): replace this placeholder with your policy (about 5–10 lines).
   return je.reviewStatus === 'reviewed';
 }
@@ -55,9 +59,16 @@ function toLabel(je: JournalEntry): Label | null {
   };
 }
 
-export function buildLabels(entries: JournalEntry[]): Label[] {
+/** Account types on the category side of a bank-feed entry (every line except the bank/card line). */
+function targetTypesOf(je: JournalEntry, typeOf: Map<string, string>): string[] {
+  const source = (je.lineEntries ?? []).find(isSourceLine);
+  return (je.lineEntries ?? []).filter((l) => l !== source).map((l) => typeOf.get(l.ledgerId) ?? 'unknown');
+}
+
+export function buildLabels(entries: JournalEntry[], ledgers: Array<{ id: string; type: string }>): Label[] {
+  const typeOf = new Map(ledgers.map((l) => [l.id, l.type]));
   return entries
-    .filter((je) => je.creationSource === 'transaction' && isTrustedLabel(je))
+    .filter((je) => je.creationSource === 'transaction' && isTrustedLabel(je, targetTypesOf(je, typeOf)))
     .map(toLabel)
     .filter((l): l is Label => l !== null);
 }

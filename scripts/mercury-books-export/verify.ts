@@ -162,7 +162,7 @@ export function runChecks(dir: string) {
   const ledgers = existsSync(join(dir, 'ledgers.json')) ? readJson<Ledger[]>(join(dir, 'ledgers.json')) : [];
   const checks = [checkBalanced(entries), checkLedgerTieOut(dir, entries, ledgers), checkTransactionLinks(dir, entries), checkBalanceSheet(dir)];
   const quality = qualityFindings(dir, entries, ledgers);
-  const labels = buildLabels(entries);
+  const labels = buildLabels(entries, ledgers);
   writeJsonl(join(dir, 'labels.jsonl'), labels);
   const summary = { passed: checks.every((c) => c.passed !== false), results: checks.map(({ name, passed, detail }) => ({ name, passed, detail })), labels: labels.length };
   writeJson(join(dir, 'verify-report.json'), { summary, checks, quality });
@@ -175,6 +175,7 @@ if (import.meta.main) {
   if (!dir) throw new Error('Usage: node scripts/mercury-books-export/verify.ts <export-dir>');
   const { summary } = runChecks(dir);
   for (const r of summary.results) console.log(`${r.passed === true ? '✔' : r.passed === 'skipped' ? '-' : '✘'} ${r.name}: ${r.detail}`);
-  console.log(`labels: ${summary.labels}`);
+  const byMethod = readJsonl<{ method: string }>(join(dir, 'labels.jsonl')).reduce<Record<string, number>>((acc, l) => ((acc[l.method] = (acc[l.method] ?? 0) + 1), acc), {});
+  console.log(`labels: ${summary.labels}  ${Object.entries(byMethod).map(([m, n]) => `${m} ${n}`).join(' · ')}`);
   if (!summary.passed) process.exitCode = 2;
 }
