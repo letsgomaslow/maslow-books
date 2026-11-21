@@ -121,7 +121,7 @@ function debtWithoutOrigination(ctx: Ctx): Promise<number> {
   );
 }
 
-/** Entries not categorized by the user that hit a non-system equity ledger. */
+/** Bank-feed entries not categorized by the user that hit a non-system equity ledger. */
 function automatedEquityCategorization(ctx: Ctx): Promise<number> {
   return insertTasks(
     ctx,
@@ -135,6 +135,7 @@ function automatedEquityCategorization(ctx: Ctx): Promise<number> {
     join journal_lines l on l.journal_entry_id = e.id
     join ledgers lg on lg.id = l.ledger_id
     where e.company_id = ${ctx.companyId} and e.entry_date <= ${ctx.asOf}::date
+      and e.creation_source = 'transaction'
       and e.categorization_method is distinct from 'user' and not e.is_opening_balance
       and lg.type = 'equity' and lg.required_purpose is null
     group by e.id, e.entry_date, e.description, e.categorization_method`,

@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { createCompany, detectCleanupTasks, importMercuryExport, type TaskRow } from "../src/index.ts";
+import { bankTransactions, ledgers, sourceAccounts, tasks } from "../src/db/schema.ts";
+import { createCompany, detectCleanupTasks, importMercuryExport, postEntry, postPriorPeriodCorrection, type TaskRow } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
@@ -16,21 +18,64 @@ const detail = (t: TaskRow): Detail => t.detail as Detail;
 
 describe("detectCleanupTasks", () => {
   let db: BooksDb;
-  let companyId: string;
   beforeAll(async () => {
     db = await newTestDb();
-    ({ id: companyId } = await createCompany(db, { name: "Mini working", booksStartDate: "2025-01-01", kind: "working" }));
-    await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "working", actor: "test" });
   });
   afterAll(async () => {
     await db.$client.close();
   });
 
+  let n = 0;
+  async function fresh(): Promise<string> {
+    const { id } = await createCompany(db, { name: `Mini working ${++n}`, booksStartDate: "2025-01-01", kind: "working" });
+    await importMercuryExport(db, { exportDir: FIXTURE, companyId: id, mode: "working", actor: "test" });
+    return id;
+  }
+  async function ledgerId(companyId: string, sortCode: string): Promise<string> {
+    const [row] = await db.select({ id: ledgers.id }).from(ledgers).where(and(eq(ledgers.companyId, companyId), eq(ledgers.sortCode, sortCode)));
+    if (!row) throw new Error(`no ledger ${sortCode}`);
+    return row.id;
+  }
+  /** A bank transaction on the source account whose ledger is `sortCode`. */
+  async function bankTx(companyId: string, sortCode: string): Promise<string> {
+    const [sa] = await db
+      .select({ id: sourceAccounts.id })
+      .from(sourceAccounts)
+      .where(and(eq(sourceAccounts.companyId, companyId), eq(sourceAccounts.ledgerId, await ledgerId(companyId, sortCode))));
+    if (!sa) throw new Error(`no source account for ${sortCode}`);
+    const [bt] = await db.insert(bankTransactions).values({ companyId, sourceAccountId: sa.id, amountCents: 1000n }).returning({ id: bankTransactions.id });
+    if (!bt) throw new Error("insert failed");
+    return bt.id;
+  }
+  async function post(
+    companyId: string,
+    o: { debit: string; credit: string; cents: bigint; method?: string; opening?: boolean; txSource?: string; date?: string },
+  ): Promise<void> {
+    const btId = o.txSource ? await bankTx(companyId, o.txSource) : undefined;
+    await postEntry(
+      db,
+      companyId,
+      {
+        date: o.date ?? "2026-03-10",
+        description: "extra",
+        creationSource: "transaction",
+        isOpeningBalance: o.opening ?? false,
+        categorizationMethod: o.method,
+        lines: [
+          { ledgerId: await ledgerId(companyId, o.debit), amountCents: o.cents, bankTransactionId: btId },
+          { ledgerId: await ledgerId(companyId, o.credit), amountCents: -o.cents },
+        ],
+      },
+      "test",
+    );
+  }
+  const kindsOf = (rows: TaskRow[]): string[] => rows.map((t) => t.kind).sort();
+
   it("raises exactly the five expected tasks, then nothing on a re-run", async () => {
+    const companyId = await fresh();
     const first = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
     expect(first.created).toBe(5);
-    const kinds = first.open.map((t) => t.kind).sort();
-    expect(kinds).toEqual([
+    expect(kindsOf(first.open)).toEqual([
       "automatedEquityCategorization",
       "cardPaymentToCardPayable",
       "clearingBalanceNonZero",
@@ -46,14 +91,68 @@ describe("detectCleanupTasks", () => {
 
     expect(detail(get("cardPaymentToCardPayable"))).toMatchObject({ amountCents: "30000", priorPeriod: true });
     expect(get("cardPaymentToCardPayable").periodDate).toBe("2025-08-01");
-    expect(detail(get("clearingBalanceNonZero"))).toMatchObject({ amountCents: "15000", ledgerName: "Transfers Between Accounts" });
+    expect(detail(get("clearingBalanceNonZero"))).toMatchObject({ amountCents: "15000", ledgerName: "Transfers Between Accounts", priorPeriod: false });
     expect(detail(get("uncategorizedBalance"))).toMatchObject({ amountCents: "750", priorPeriod: false });
+    expect(get("uncategorizedBalance").periodDate).toBe("2026-02-10");
     expect(detail(get("debtWithoutOrigination"))).toMatchObject({ amountCents: "-10000", ledgerName: "Short Term Debt" });
     expect(get("automatedEquityCategorization").periodDate).toBe("2026-03-01");
-    expect(detail(get("automatedEquityCategorization")).priorPeriod).toBe(false);
+    expect(detail(get("automatedEquityCategorization"))).toMatchObject({ amountCents: "25000", priorPeriod: false });
+    // the card payable (21000) carries a debit balance but is never a debtWithoutOrigination
+    const ccp = await ledgerId(companyId, "21000");
+    expect(first.open.filter((t) => t.ledgerId === ccp)).toHaveLength(0);
 
     const second = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
     expect(second.created).toBe(0);
     expect(second.open).toHaveLength(5);
+  });
+
+  it("does not over-fire on card-sourced, user-categorized, opening-balance or correction entries", async () => {
+    const companyId = await fresh();
+    await post(companyId, { debit: "21000", credit: "55500", cents: 1000n, method: "user", txSource: "2101" }); // card refund/charge touching 21000
+    await post(companyId, { debit: "1101", credit: "32200", cents: 500n, method: "user" });
+    await post(companyId, { debit: "1101", credit: "32200", cents: 600n, method: "ai", opening: true });
+    const e2 = (await db.execute<{ id: string }>(
+      sql`select id from journal_entries where company_id = ${companyId} and description like 'E2%'`,
+    )).rows[0];
+    await postPriorPeriodCorrection(
+      db,
+      companyId,
+      {
+        correctsEntryId: e2?.id ?? "",
+        note: "fix",
+        lines: [
+          { ledgerId: await ledgerId(companyId, "1101"), amountCents: 700n },
+          { ledgerId: await ledgerId(companyId, "32200"), amountCents: -700n },
+        ],
+      },
+      "test",
+    );
+    const { created } = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    expect(created).toBe(5);
+  });
+
+  it("scopes by company", async () => {
+    const a = await fresh();
+    const b = await fresh();
+    expect((await detectCleanupTasks(db, a, { asOf: "2026-03-31" })).created).toBe(5);
+    const rowsB = await db.select().from(tasks).where(eq(tasks.companyId, b));
+    expect(rowsB).toHaveLength(0);
+    const resB = await detectCleanupTasks(db, b, { asOf: "2026-03-31" });
+    expect(resB.created).toBe(5);
+    expect(resB.open.every((t) => t.companyId === b)).toBe(true);
+    expect((await detectCleanupTasks(db, a, { asOf: "2026-03-31" })).open).toHaveLength(5);
+  });
+
+  it("respects asOf: later entries are not raised", async () => {
+    const companyId = await fresh();
+    const { open } = await detectCleanupTasks(db, companyId, { asOf: "2026-01-31" });
+    expect(kindsOf(open)).toEqual(["cardPaymentToCardPayable", "debtWithoutOrigination"]);
+  });
+
+  it("marks balance tasks priorPeriod when asOf is on or before the close date", async () => {
+    const companyId = await fresh();
+    const { open } = await detectCleanupTasks(db, companyId, { asOf: "2025-12-31" });
+    const debt = open.find((t) => t.kind === "debtWithoutOrigination");
+    expect(debt && detail(debt)).toMatchObject({ amountCents: "-10000", priorPeriod: true });
   });
 });
