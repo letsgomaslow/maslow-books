@@ -31,6 +31,27 @@ function findJsonRow(rows: JsonRow[], name: string): JsonRow | undefined {
   return undefined;
 }
 
+/** Remove the row called `name` (wherever it sits) from a report's row tree; returns whether it was found. */
+function dropJsonRow(rows: JsonRow[], name: string): boolean {
+  const i = rows.findIndex((r) => r.name === name);
+  if (i >= 0) {
+    rows.splice(i, 1);
+    return true;
+  }
+  return rows.some((r) => dropJsonRow(r.children ?? [], name));
+}
+
+/** A copy of the fixture with `edit` applied to its 2026 P&L; removed by `rm` after use. */
+async function editedPnlCopy(edit: (report: { rows: JsonRow[] }) => void): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "parity-"));
+  await cp(FIXTURE, dir, { recursive: true });
+  const file = join(dir, "reports", "profit-and-loss_2026.json");
+  const report = JSON.parse(await readFile(file, "utf8")) as { rows: JsonRow[] };
+  edit(report);
+  await writeFile(file, JSON.stringify(report));
+  return dir;
+}
+
 describe("compareWithMercury (mini fixture)", () => {
   let db: BooksDb;
   let companyId: string;
@@ -38,14 +59,11 @@ describe("compareWithMercury (mini fixture)", () => {
   beforeAll(async () => {
     db = await newTestDb();
     companyId = await mirrorCompany(db);
-    tamperedDir = await mkdtemp(join(tmpdir(), "parity-"));
-    await cp(FIXTURE, tamperedDir, { recursive: true });
-    const file = join(tamperedDir, "reports", "profit-and-loss_2026.json");
-    const report = JSON.parse(await readFile(file, "utf8")) as { rows: JsonRow[] };
-    const row = findJsonRow(report.rows, "Uncategorized Cash Outflow");
-    if (!row || row.amounts[1] !== 7.5) throw new Error("fixture changed: expected 7.5 in 2026-02");
-    row.amounts[1] = 7.51;
-    await writeFile(file, JSON.stringify(report));
+    tamperedDir = await editedPnlCopy((report) => {
+      const row = findJsonRow(report.rows, "Uncategorized Cash Outflow");
+      if (!row || row.amounts[1] !== 7.5) throw new Error("fixture changed: expected 7.5 in 2026-02");
+      row.amounts[1] = 7.51;
+    });
   });
   afterAll(async () => {
     await db.$client.close();
@@ -78,6 +96,45 @@ describe("compareWithMercury (mini fixture)", () => {
       },
     ]);
     expect(result.byReport.profitAndLoss.mismatched).toBe(1);
+  });
+});
+
+describe("rows present on one side only", () => {
+  let db: BooksDb;
+  let companyId: string;
+  const dirs: string[] = [];
+  beforeAll(async () => {
+    db = await newTestDb();
+    companyId = await mirrorCompany(db);
+  });
+  afterAll(async () => {
+    await db.$client.close();
+    await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true })));
+  });
+  const without = async (name: string) => {
+    const dir = await editedPnlCopy((report) => {
+      if (!dropJsonRow(report.rows, name)) throw new Error(`fixture changed: no row ${name}`);
+    });
+    dirs.push(dir);
+    return compareWithMercury(db, companyId, dir);
+  };
+
+  it("accepts Mercury omitting a row that is zero in every column", async () => {
+    expect((await without("Meals")).mismatches).toEqual([]);
+  });
+
+  it("flags a non-zero row of ours that Mercury lacks, cell by cell", async () => {
+    const result = await without("Uncategorized Cash Outflow");
+    const cell = (field: "amounts" | "totalAmounts") => ({
+      report: "profitAndLoss",
+      column: "2026-02",
+      row: "Other Expenses / Uncategorized Cash Outflow",
+      ledgerExtId: "7624bf6e-95ca-433d-a8ee-148674b76575",
+      field,
+      mercury: 0n,
+      ours: 750n,
+    });
+    expect(result.mismatches).toEqual([cell("amounts"), cell("totalAmounts")]);
   });
 });
 
