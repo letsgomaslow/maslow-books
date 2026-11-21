@@ -242,9 +242,7 @@ async function readTransactions(dir: string): Promise<MercuryBooksTransaction[]>
 
 async function readCashFlowReports(dir: string): Promise<MercuryExport["cashFlowReports"]> {
   const files = await list(dir, "reports", /^cash-flow_.*\.json$/);
-  return Promise.all(
-    files.map(async (file) => ({ file, ...(await readJsonFile(dir, file, cashFlowReportSchema)) })),
-  );
+  return Promise.all(files.map(async (file) => ({ file, ...(await readJsonFile(dir, file, cashFlowReportSchema)) })));
 }
 
 /** Read and validate a Mercury Books export folder. */

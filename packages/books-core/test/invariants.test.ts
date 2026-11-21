@@ -124,10 +124,7 @@ describe("period lock", () => {
       db.execute(sql`update journal_lines set memo = 'x' where journal_entry_id = ${id}`),
       /closed period/,
     );
-    await expectPgError(
-      db.execute(sql`delete from journal_lines where journal_entry_id = ${id}`),
-      /closed period/,
-    );
+    await expectPgError(db.execute(sql`delete from journal_lines where journal_entry_id = ${id}`), /closed period/);
   });
 
   it("rejects moving an entry's date into a closed period", async () => {

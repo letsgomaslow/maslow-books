@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { auditLog, journalEntries, ledgers } from "../src/db/schema.ts";
 import {
-  EntryValidationError,
   createCompany,
+  EntryValidationError,
   ledgerTree,
   postEntry,
   postPriorPeriodCorrection,
@@ -61,17 +61,45 @@ describe("postEntry", () => {
       { ledgerId: a, amountCents: amt },
       { ledgerId: b, amountCents: -amt },
     ];
-    expect(await codeOf(postEntry(db, s.companyId, { ...base, lines: [{ ledgerId: s.cash, amountCents: 5n }] }, "t"))).toBe("TOO_FEW_LINES");
     expect(
-      await codeOf(postEntry(db, s.companyId, { ...base, lines: [{ ledgerId: s.cash, amountCents: 100n }, { ledgerId: s.revenue, amountCents: -90n }] }, "t")),
+      await codeOf(postEntry(db, s.companyId, { ...base, lines: [{ ledgerId: s.cash, amountCents: 5n }] }, "t")),
+    ).toBe("TOO_FEW_LINES");
+    expect(
+      await codeOf(
+        postEntry(
+          db,
+          s.companyId,
+          {
+            ...base,
+            lines: [
+              { ledgerId: s.cash, amountCents: 100n },
+              { ledgerId: s.revenue, amountCents: -90n },
+            ],
+          },
+          "t",
+        ),
+      ),
     ).toBe("UNBALANCED");
-    expect(await codeOf(postEntry(db, s.companyId, { ...base, lines: two(s.cash, other.revenue) }, "t"))).toBe("UNKNOWN_LEDGER");
-    expect(await codeOf(postEntry(db, s.companyId, { ...base, lines: two(s.cash, "nope") }, "t"))).toBe("UNKNOWN_LEDGER");
+    expect(await codeOf(postEntry(db, s.companyId, { ...base, lines: two(s.cash, other.revenue) }, "t"))).toBe(
+      "UNKNOWN_LEDGER",
+    );
+    expect(await codeOf(postEntry(db, s.companyId, { ...base, lines: two(s.cash, "nope") }, "t"))).toBe(
+      "UNKNOWN_LEDGER",
+    );
     expect(
-      await codeOf(postEntry(db, s.companyId, { ...base, lines: [...two(s.cash, s.revenue), { ledgerId: s.expense, amountCents: 0n }] }, "t")),
+      await codeOf(
+        postEntry(
+          db,
+          s.companyId,
+          { ...base, lines: [...two(s.cash, s.revenue), { ledgerId: s.expense, amountCents: 0n }] },
+          "t",
+        ),
+      ),
     ).toBe("ZERO_LINE");
     await setCloseDate(db, s.companyId, "2025-12-31", "t");
-    expect(await codeOf(postEntry(db, s.companyId, { ...base, date: "2025-12-31", lines: two(s.cash, s.revenue) }, "t"))).toBe("CLOSED_PERIOD");
+    expect(
+      await codeOf(postEntry(db, s.companyId, { ...base, date: "2025-12-31", lines: two(s.cash, s.revenue) }, "t")),
+    ).toBe("CLOSED_PERIOD");
 
     expect(await db.select().from(journalEntries)).toHaveLength(0);
     expect(await db.select().from(auditLog).where(eq(auditLog.action, "entry.post"))).toHaveLength(0);
@@ -109,11 +137,21 @@ describe("postPriorPeriodCorrection", () => {
 
   it("posts on the first open day, flagged, leaving the original untouched", async () => {
     const s = await seedBasicCompany(db);
-    const orig = await postEntry(db, s.companyId, { date: "2025-08-01", description: "Old", creationSource: "manual", lines: lines(s) }, "t");
+    const orig = await postEntry(
+      db,
+      s.companyId,
+      { date: "2025-08-01", description: "Old", creationSource: "manual", lines: lines(s) },
+      "t",
+    );
     await setCloseDate(db, s.companyId, "2025-12-31", "t");
     const before = await db.select().from(journalEntries).where(eq(journalEntries.id, orig.id));
 
-    const fix = await postPriorPeriodCorrection(db, s.companyId, { correctsEntryId: orig.id, lines: lines(s), note: "typo" }, "t");
+    const fix = await postPriorPeriodCorrection(
+      db,
+      s.companyId,
+      { correctsEntryId: orig.id, lines: lines(s), note: "typo" },
+      "t",
+    );
     const [row] = await db.select().from(journalEntries).where(eq(journalEntries.id, fix.id));
     expect(row?.entryDate).toBe("2026-01-01");
     expect(row?.priorPeriodCorrection).toBe(true);
@@ -125,10 +163,22 @@ describe("postPriorPeriodCorrection", () => {
 
   it("rejects an explicit date inside the closed period", async () => {
     const s = await seedBasicCompany(db);
-    const orig = await postEntry(db, s.companyId, { date: "2025-08-01", description: "Old", creationSource: "manual", lines: lines(s) }, "t");
+    const orig = await postEntry(
+      db,
+      s.companyId,
+      { date: "2025-08-01", description: "Old", creationSource: "manual", lines: lines(s) },
+      "t",
+    );
     await setCloseDate(db, s.companyId, "2025-12-31", "t");
     expect(
-      await codeOf(postPriorPeriodCorrection(db, s.companyId, { correctsEntryId: orig.id, date: "2025-12-15", lines: lines(s), note: "n" }, "t")),
+      await codeOf(
+        postPriorPeriodCorrection(
+          db,
+          s.companyId,
+          { correctsEntryId: orig.id, date: "2025-12-15", lines: lines(s), note: "n" },
+          "t",
+        ),
+      ),
     ).toBe("CLOSED_PERIOD");
   });
 });
@@ -137,11 +187,22 @@ describe("chart", () => {
   it("nests 54020 under 54000 via parentKey, and upsert does not duplicate", async () => {
     const { id } = await createCompany(db, { name: "C", booksStartDate: "2025-01-01" });
     const input = [
-      { sortCode: "54020", name: "Software", type: "expense" as const, subType: "opex", normalSide: "debit" as const, parentKey: "54000" },
+      {
+        sortCode: "54020",
+        name: "Software",
+        type: "expense" as const,
+        subType: "opex",
+        normalSide: "debit" as const,
+        parentKey: "54000",
+      },
       { sortCode: "54000", name: "Opex", type: "expense" as const, subType: "opex", normalSide: "debit" as const },
     ];
     const first = await upsertLedgers(db, id, input);
-    const second = await upsertLedgers(db, id, input.map((l) => ({ ...l, name: `${l.name}!` })));
+    const second = await upsertLedgers(
+      db,
+      id,
+      input.map((l) => ({ ...l, name: `${l.name}!` })),
+    );
     expect(second).toEqual(first);
     const tree = await ledgerTree(db, id);
     expect(tree).toHaveLength(1);
@@ -165,11 +226,32 @@ describe("upsertLedgers partial updates and mixed keys", () => {
   it("keeps stored fields the re-run omits", async () => {
     const { id } = await createCompany(db, { name: "C", booksStartDate: "2025-01-01" });
     const m = await upsertLedgers(db, id, [
-      { ...base, sortCode: "1", name: "A", openingBalanceCents: 500n, isRequired: true, reportCashFlow: true, requiredPurpose: "uncatInflow", financialAccountType: "checking", extBooksId: "e1" },
+      {
+        ...base,
+        sortCode: "1",
+        name: "A",
+        openingBalanceCents: 500n,
+        isRequired: true,
+        reportCashFlow: true,
+        requiredPurpose: "uncatInflow",
+        financialAccountType: "checking",
+        extBooksId: "e1",
+      },
     ]);
     await upsertLedgers(db, id, [{ ...base, sortCode: "1", name: "A2", extBooksId: "e1" }]);
-    const [row] = await db.select().from(ledgers).where(eq(ledgers.id, m.get("e1")!));
-    expect(row).toMatchObject({ name: "A2", openingBalanceCents: 500n, isRequired: true, reportCashFlow: true, requiredPurpose: "uncatInflow", financialAccountType: "checking", extBooksId: "e1" });
+    const [row] = await db
+      .select()
+      .from(ledgers)
+      .where(eq(ledgers.id, m.get("e1")!));
+    expect(row).toMatchObject({
+      name: "A2",
+      openingBalanceCents: 500n,
+      isRequired: true,
+      reportCashFlow: true,
+      requiredPurpose: "uncatInflow",
+      financialAccountType: "checking",
+      extBooksId: "e1",
+    });
   });
 
   it("matches an extBooksId ledger by sortCode alone and resolves parentKey by either key", async () => {
@@ -194,17 +276,42 @@ describe("upsertLedgers partial updates and mixed keys", () => {
 describe("creationSource and correction guards", () => {
   it("rejects an unknown creationSource without writing", async () => {
     const s = await seedBasicCompany(db);
-    const run = postEntry(db, s.companyId, { date: "2026-02-01", description: "x", creationSource: "bogus", lines: [{ ledgerId: s.cash, amountCents: 1n }, { ledgerId: s.revenue, amountCents: -1n }] }, "t");
+    const run = postEntry(
+      db,
+      s.companyId,
+      {
+        date: "2026-02-01",
+        description: "x",
+        creationSource: "bogus",
+        lines: [
+          { ledgerId: s.cash, amountCents: 1n },
+          { ledgerId: s.revenue, amountCents: -1n },
+        ],
+      },
+      "t",
+    );
     expect(await codeOf(run)).toBe("INVALID_SOURCE");
     expect(await db.select().from(journalEntries)).toHaveLength(0);
   });
 
   it("rejects corrections with no close date or for an entry after the close date", async () => {
     const s = await seedBasicCompany(db);
-    const lines = [{ ledgerId: s.cash, amountCents: 5n }, { ledgerId: s.revenue, amountCents: -5n }];
-    const orig = await postEntry(db, s.companyId, { date: "2026-03-01", description: "o", creationSource: "manual", lines }, "t");
-    expect(await codeOf(postPriorPeriodCorrection(db, s.companyId, { correctsEntryId: orig.id, lines, note: "n" }, "t"))).toBe("NO_CLOSED_PERIOD");
+    const lines = [
+      { ledgerId: s.cash, amountCents: 5n },
+      { ledgerId: s.revenue, amountCents: -5n },
+    ];
+    const orig = await postEntry(
+      db,
+      s.companyId,
+      { date: "2026-03-01", description: "o", creationSource: "manual", lines },
+      "t",
+    );
+    expect(
+      await codeOf(postPriorPeriodCorrection(db, s.companyId, { correctsEntryId: orig.id, lines, note: "n" }, "t")),
+    ).toBe("NO_CLOSED_PERIOD");
     await setCloseDate(db, s.companyId, "2025-12-31", "t");
-    expect(await codeOf(postPriorPeriodCorrection(db, s.companyId, { correctsEntryId: orig.id, lines, note: "n" }, "t"))).toBe("NO_CLOSED_PERIOD");
+    expect(
+      await codeOf(postPriorPeriodCorrection(db, s.companyId, { correctsEntryId: orig.id, lines, note: "n" }, "t")),
+    ).toBe("NO_CLOSED_PERIOD");
   });
 });

@@ -107,7 +107,10 @@ async function compareReport(
 ): Promise<Tally> {
   const { columns } = report.data;
   const opts = reportOptionsFor(columns);
-  const tally = new Tally(report.kind, columns.map((c) => c.label));
+  const tally = new Tally(
+    report.kind,
+    columns.map((c) => c.label),
+  );
   const cents = (values: (number | string)[], what: string): Cents[] => {
     if (values.length === columns.length) return values.map(toCents);
     throw new Error(`${report.file}: ${what} has ${values.length} values for ${columns.length} columns`);

@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { createCompany, importMercuryExport } from "../src/index.ts";
-import { type ParityMismatch, compareWithMercury } from "../src/parity/compare.ts";
+import { compareWithMercury, type ParityMismatch } from "../src/parity/compare.ts";
 import { newTestDb } from "./helpers.ts";
 
 /**

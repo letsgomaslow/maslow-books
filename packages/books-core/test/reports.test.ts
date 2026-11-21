@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import {
-  type CashBalanceRow,
-  type CashFlowLedgerRow,
-  type ReportRow,
   balanceSheet,
   buildPeriods,
+  type CashBalanceRow,
+  type CashFlowLedgerRow,
   cashFlowAnalysis,
   incomeStatement,
   postEntry,
+  type ReportRow,
   trialBalance,
 } from "../src/index.ts";
 import { newTestDb, seedMiniCompany } from "./helpers.ts";
@@ -229,7 +229,11 @@ describe("cashFlowAnalysis", () => {
   });
 
   it("leaves opening-balance entries out of net cash flows but in the balances (as Mercury does)", async () => {
-    const cf = await cashFlowAnalysis(db, companyId, { startDate: "2025-01-01", endDate: "2025-01-31", period: "monthly" });
+    const cf = await cashFlowAnalysis(db, companyId, {
+      startDate: "2025-01-01",
+      endDate: "2025-01-31",
+      period: "monthly",
+    });
     expect(find(cf.startingBalances, "Checking").balances).toEqual([0n]);
     expect(find(cf.endingBalances, "Checking").balances).toEqual([100000n]);
     expect(findOrNull<CashFlowLedgerRow>(cf.ledgers, "Opening Balance RE")).toBeNull();

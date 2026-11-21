@@ -9,14 +9,12 @@ export async function getCloseDate(db: DbOrTx, companyId: string): Promise<strin
 }
 
 /** Set (or clear with null) the period lock; entries dated on/before it become immutable. */
-export async function setCloseDate(
-  db: DbOrTx,
-  companyId: string,
-  date: string | null,
-  actor: string,
-): Promise<void> {
+export async function setCloseDate(db: DbOrTx, companyId: string, date: string | null, actor: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const [row] = await tx.select({ closeDate: companies.closeDate }).from(companies).where(eq(companies.id, companyId));
+    const [row] = await tx
+      .select({ closeDate: companies.closeDate })
+      .from(companies)
+      .where(eq(companies.id, companyId));
     if (!row) throw new Error(`Unknown company ${companyId}`);
     await tx.update(companies).set({ closeDate: date }).where(eq(companies.id, companyId));
     await writeAudit(tx, companyId, {

@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import type { Cents } from "../money.ts";
-import { type ColumnRange, type LedgerRecord, collect, columnValues, ledgerActivity, loadLedgers } from "./activity.ts";
+import { type ColumnRange, collect, columnValues, type LedgerRecord, ledgerActivity, loadLedgers } from "./activity.ts";
 import { addDays, buildPeriods } from "./periods.ts";
-import { type LedgerNode, buildForest, onSide } from "./rows.ts";
+import { buildForest, type LedgerNode, onSide } from "./rows.ts";
 import type { CashBalanceRow, CashFlowLedgerRow, ReportColumn, ReportOptions } from "./types.ts";
 
 /**
@@ -36,12 +36,20 @@ export async function cashFlowAnalysis(
     columns,
     startingBalances: buildForest(cash, slice(0), width).map(balanceRow),
     endingBalances: buildForest(cash, slice(width), width).map(balanceRow),
-    ledgers: flowRows(all.filter((l) => !l.reportCashFlow), flows, width),
+    ledgers: flowRows(
+      all.filter((l) => !l.reportCashFlow),
+      flows,
+      width,
+    ),
   };
 }
 
 /** One query: inflow-positive sums of non-cash lines in non-opening-balance entries that touch a cash ledger. */
-async function counterLedgerFlows(db: BooksDb, companyId: string, columns: ColumnRange[]): Promise<Map<string, Cents[]>> {
+async function counterLedgerFlows(
+  db: BooksDb,
+  companyId: string,
+  columns: ColumnRange[],
+): Promise<Map<string, Cents[]>> {
   if (columns.length === 0) return new Map();
   const result = await db.execute<{ ledger_id: string; idx: number; cents: string }>(sql`
     select l.ledger_id, c.idx, (-sum(l.amount_cents))::text as cents

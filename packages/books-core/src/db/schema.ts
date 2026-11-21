@@ -25,7 +25,9 @@ export const companies = pgTable("companies", {
   closeDate: date("close_date", { mode: "string" }),
   timezone: text("timezone").notNull().default("UTC"),
   /** `working` | `mirror` */
-  kind: text("kind", { enum: ["working", "mirror"] }).notNull().default("working"),
+  kind: text("kind", { enum: ["working", "mirror"] })
+    .notNull()
+    .default("working"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 });
 
@@ -76,7 +78,9 @@ export const sourceAccounts = pgTable(
     ledgerId: text("ledger_id").references(() => ledgers.id),
     /** Mercury exports also carry `plaid` and `rutterCommerce` feeds. */
     origin: text("origin", { enum: ["mercury", "plaid", "rutterCommerce", "csv", "ofx", "manual"] }).notNull(),
-    normalSide: text("normal_side", { enum: ["debit", "credit"] }).notNull().default("debit"),
+    normalSide: text("normal_side", { enum: ["debit", "credit"] })
+      .notNull()
+      .default("debit"),
     businessPersonal: text("business_personal"),
     invertAmounts: boolean("invert_amounts").notNull().default(false),
     extBooksId: text("ext_books_id"),

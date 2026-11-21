@@ -1,4 +1,4 @@
-import { type SQL, and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { tasks } from "../db/schema.ts";
 import { getCloseDate } from "../ledger/close.ts";
@@ -162,6 +162,9 @@ export async function detectCleanupTasks(
   ]) {
     created += await detector(ctx);
   }
-  const open = await db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.status, "open")));
+  const open = await db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.status, "open")));
   return { created, open };
 }

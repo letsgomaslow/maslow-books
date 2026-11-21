@@ -1,8 +1,8 @@
 import { asc, eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { ledgers } from "../db/schema.ts";
-import type { DbOrTx } from "./audit.ts";
 import type { Cents } from "../money.ts";
+import type { DbOrTx } from "./audit.ts";
 
 export interface LedgerInput {
   extBooksId?: string;
@@ -82,7 +82,10 @@ export async function upsertLedgers(
       if (input.parentKey === undefined) continue;
       const parentId = byExt.get(input.parentKey) ?? bySort.get(input.parentKey);
       if (!parentId) throw new Error(`Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`);
-      await tx.update(ledgers).set({ parentId }).where(eq(ledgers.id, result.get(keyOf(input))!));
+      await tx
+        .update(ledgers)
+        .set({ parentId })
+        .where(eq(ledgers.id, result.get(keyOf(input))!));
     }
     return result;
   });
@@ -90,11 +93,7 @@ export async function upsertLedgers(
 
 /** Chart of accounts as a forest nested by parent_id, siblings ordered by sort_code. */
 export async function ledgerTree(db: BooksDb, companyId: string): Promise<LedgerNode[]> {
-  const rows = await db
-    .select()
-    .from(ledgers)
-    .where(eq(ledgers.companyId, companyId))
-    .orderBy(asc(ledgers.sortCode));
+  const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, companyId)).orderBy(asc(ledgers.sortCode));
   const nodes = new Map<string, LedgerNode>(rows.map((r) => [r.id, { ...r, children: [] }]));
   const roots: LedgerNode[] = [];
   for (const node of nodes.values()) {

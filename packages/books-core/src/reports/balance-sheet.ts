@@ -3,7 +3,16 @@ import type { Cents } from "../money.ts";
 import { type ColumnRange, type LedgerRecord, ledgerActivity, loadLedgers } from "./activity.ts";
 import { isProfitAndLoss } from "./income-statement.ts";
 import { buildPeriods } from "./periods.ts";
-import { type LedgerNode, buildForest, groupBySubType, sectionRow, sumAll, summaryRow, visible, zeros } from "./rows.ts";
+import {
+  buildForest,
+  groupBySubType,
+  type LedgerNode,
+  sectionRow,
+  sumAll,
+  summaryRow,
+  visible,
+  zeros,
+} from "./rows.ts";
 import type { ReportColumn, ReportOptions, ReportRow } from "./types.ts";
 
 const BS_TYPES = [
@@ -59,9 +68,18 @@ export async function balanceSheet(
 
   const retainedEarnings = computeEarnings(all, raw, columns, yearEnds);
   const balances = withEarnings(all, raw, width, retainedEarnings);
-  const sheetLedgers = visible(all.filter((l) => !isProfitAndLoss(l.type)), balances);
+  const sheetLedgers = visible(
+    all.filter((l) => !isProfitAndLoss(l.type)),
+    balances,
+  );
   const forest = buildForest(sheetLedgers, balances, width);
-  const rows = BS_TYPES.map((t) => typeRow(t, forest.filter((n) => n.ledger.type === t.type), width));
+  const rows = BS_TYPES.map((t) =>
+    typeRow(
+      t,
+      forest.filter((n) => n.ledger.type === t.type),
+      width,
+    ),
+  );
   return { columns, rows, retainedEarnings };
 }
 
@@ -69,7 +87,14 @@ function typeRow(t: (typeof BS_TYPES)[number], roots: LedgerNode[], width: numbe
   const known = t.sections.map(([subType, name]) => ({ subType, name, type: t.type }));
   const sections = groupBySubType(roots, known).map((g) => sectionRow(g.def, g.nodes, width));
   const head = { name: t.name, type: t.type };
-  return summaryRow(head, sumAll(width, sections.map((s) => s.raw)), sections.map((s) => s.row)).row;
+  return summaryRow(
+    head,
+    sumAll(
+      width,
+      sections.map((s) => s.raw),
+    ),
+    sections.map((s) => s.row),
+  ).row;
 }
 
 /** Net income (credit-positive) before Jan 1 of each column's year, and from Jan 1 to the column end. */
@@ -80,7 +105,10 @@ function computeEarnings(
   yearEnds: string[],
 ): RetainedEarnings {
   const pl = all.filter((l) => isProfitAndLoss(l.type)).map((l) => raw.get(l.id));
-  const cumulative = sumAll(columns.length + yearEnds.length, pl.filter((v) => v !== undefined));
+  const cumulative = sumAll(
+    columns.length + yearEnds.length,
+    pl.filter((v) => v !== undefined),
+  );
   const netIncomeAt = (i: number): Cents => -(cumulative[i] ?? 0n);
   const prior = columns.map((c) => netIncomeAt(columns.length + yearEnds.indexOf(priorYearEnd(c.endDate))));
   return {
@@ -101,7 +129,10 @@ function withEarnings(
     const ledger = all.find((l) => l.requiredPurpose === purpose);
     if (!ledger) return;
     const own = balances.get(ledger.id) ?? zeros(width);
-    balances.set(ledger.id, own.map((v, i) => v - (amounts[i] ?? 0n)));
+    balances.set(
+      ledger.id,
+      own.map((v, i) => v - (amounts[i] ?? 0n)),
+    );
   };
   credit("retainedEarnings", earnings.calculatedRetainedEarnings);
   credit("currentYearEarnings", earnings.calculatedCurrentYearEarnings);

@@ -1,7 +1,7 @@
 import type { BooksDb } from "../db/client.ts";
 import { ledgerActivity, loadLedgers } from "./activity.ts";
 import { buildPeriods } from "./periods.ts";
-import { buildForest, computedRow, groupBySubType, sectionRow, sumAll, visible, type SectionDef } from "./rows.ts";
+import { buildForest, computedRow, groupBySubType, type SectionDef, sectionRow, sumAll, visible } from "./rows.ts";
 import type { ReportColumn, ReportOptions, ReportRow } from "./types.ts";
 
 /** Mercury's P&L sections, in its order ("Other Expenses" before "Other Income"). */
@@ -30,13 +30,23 @@ export async function incomeStatement(
     loadLedgers(db, companyId),
     ledgerActivity(db, companyId, columns, "activity"),
   ]);
-  const forest = buildForest(visible(all.filter((l) => isProfitAndLoss(l.type)), raw), raw, width);
+  const forest = buildForest(
+    visible(
+      all.filter((l) => isProfitAndLoss(l.type)),
+      raw,
+    ),
+    raw,
+    width,
+  );
   const sections = groupBySubType(forest, PL_SECTIONS).map((g) => sectionRow(g.def, g.nodes, width));
   const [revenue, cogs, opex, otherExpenses, otherIncome, ...extra] = sections;
   if (!revenue || !cogs || !opex || !otherExpenses || !otherIncome) throw new Error("P&L sections missing");
   const gross = sumAll(width, [revenue.raw, cogs.raw]);
   const operating = sumAll(width, [gross, opex.raw]);
-  const net = sumAll(width, sections.map((s) => s.raw));
+  const net = sumAll(
+    width,
+    sections.map((s) => s.raw),
+  );
   const rows = [
     revenue.row,
     cogs.row,

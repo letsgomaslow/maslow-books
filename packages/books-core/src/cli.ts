@@ -6,18 +6,18 @@ import { parseArgs } from "node:util";
 import { and, eq } from "drizzle-orm";
 import {
   type BooksDb,
-  type ImportMode,
-  type ImportSummary,
-  type ParityResult,
-  type TaskRow,
   compareWithMercury,
   createCompany,
   detectCleanupTasks,
   formatCents,
+  type ImportMode,
+  type ImportSummary,
   importMercuryExport,
   openDatabase,
+  type ParityResult,
   readMercuryExport,
   schema,
+  type TaskRow,
 } from "./index.ts";
 
 const MIRROR_NAME = "Mercury mirror";
@@ -48,9 +48,17 @@ function required(value: string | undefined, flag: string): string {
   return value;
 }
 
-async function findOrCreateCompany(db: BooksDb, name: string, kind: ImportMode, booksStartDate: string): Promise<string> {
+async function findOrCreateCompany(
+  db: BooksDb,
+  name: string,
+  kind: ImportMode,
+  booksStartDate: string,
+): Promise<string> {
   const { companies } = schema;
-  const [found] = await db.select({ id: companies.id }).from(companies).where(and(eq(companies.name, name), eq(companies.kind, kind)));
+  const [found] = await db
+    .select({ id: companies.id })
+    .from(companies)
+    .where(and(eq(companies.name, name), eq(companies.kind, kind)));
   return found?.id ?? (await createCompany(db, { name, booksStartDate, kind })).id;
 }
 
@@ -98,12 +106,17 @@ async function cmdImport(values: { mode?: string; export?: string; "data-dir"?: 
 }
 
 function formatParity(r: ParityResult): string {
-  const lines = Object.entries(r.byReport).map(([name, c]) => `${name.padEnd(16)}checked ${c.checked}, mismatched ${c.mismatched}`);
+  const lines = Object.entries(r.byReport).map(
+    ([name, c]) => `${name.padEnd(16)}checked ${c.checked}, mismatched ${c.mismatched}`,
+  );
   lines.push(`TOTAL: ${r.checked} cells checked, ${r.mismatches.length} mismatches`);
   for (const m of r.mismatches.slice(0, MAX_MISMATCHES_SHOWN)) {
-    lines.push(`  ${m.report} ${m.column} [${m.field}] ${m.row}: mercury ${formatCents(m.mercury)} vs ours ${formatCents(m.ours)}`);
+    lines.push(
+      `  ${m.report} ${m.column} [${m.field}] ${m.row}: mercury ${formatCents(m.mercury)} vs ours ${formatCents(m.ours)}`,
+    );
   }
-  if (r.mismatches.length > MAX_MISMATCHES_SHOWN) lines.push(`  ... ${r.mismatches.length - MAX_MISMATCHES_SHOWN} more`);
+  if (r.mismatches.length > MAX_MISMATCHES_SHOWN)
+    lines.push(`  ... ${r.mismatches.length - MAX_MISMATCHES_SHOWN} more`);
   return lines.join("\n");
 }
 
@@ -142,7 +155,10 @@ async function cmdTasks(values: { "as-of"?: string; "data-dir"?: string }): Prom
   const db = await openDatabase({ dataDir: resolve(values["data-dir"] ?? DEFAULT_DATA_DIR) });
   try {
     const { companies } = schema;
-    const [company] = await db.select({ id: companies.id }).from(companies).where(and(eq(companies.name, WORKING_NAME), eq(companies.kind, "working")));
+    const [company] = await db
+      .select({ id: companies.id })
+      .from(companies)
+      .where(and(eq(companies.name, WORKING_NAME), eq(companies.kind, "working")));
     if (!company) throw new Error(`no "${WORKING_NAME}" company yet; run "books import --mode working" first`);
     const { created, open } = await detectCleanupTasks(db, company.id, { asOf });
     return formatTasks(open, created, asOf);

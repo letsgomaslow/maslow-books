@@ -79,7 +79,14 @@ export function summaryRow(
 
 /** A summary over ledger roots, e.g. "Current Assets" or "Operating Expenses". */
 export function sectionRow(head: { name: string; type: string; subType?: string }, nodes: LedgerNode[], width: number) {
-  return summaryRow(head, sumAll(width, nodes.map((n) => n.total)), nodes.map(ledgerRow));
+  return summaryRow(
+    head,
+    sumAll(
+      width,
+      nodes.map((n) => n.total),
+    ),
+    nodes.map(ledgerRow),
+  );
 }
 
 /** Credit-side computed row (Gross Profit, Net Profit, …) from a debit-positive figure. */
@@ -102,7 +109,8 @@ export function groupBySubType(roots: LedgerNode[], known: SectionDef[]): { def:
   for (const node of roots) {
     const subType = node.ledger.subType ?? "other";
     let group = groups.get(subType);
-    if (!group) groups.set(subType, (group = { def: { subType, name: humanize(subType), type: node.ledger.type }, nodes: [] }));
+    if (!group)
+      groups.set(subType, (group = { def: { subType, name: humanize(subType), type: node.ledger.type }, nodes: [] }));
     group.nodes.push(node);
   }
   return [...groups.values()];

@@ -351,7 +351,10 @@ function lockedPeriodCount(ctx: Ctx, entries: { entryDate: string; extBooksId?: 
   if (prior === null) return 0;
   const locked = entries.filter((e) => e.entryDate <= prior);
   if (ctx.mode === "working" && locked.length > 0) {
-    const sample = locked.slice(0, 5).map((e) => `${e.extBooksId} (${e.entryDate})`).join(", ");
+    const sample = locked
+      .slice(0, 5)
+      .map((e) => `${e.extBooksId} (${e.entryDate})`)
+      .join(", ");
     throw new ImportError(
       "WORKING_REIMPORT_WOULD_CHANGE_LOCKED",
       `Working books are closed through ${prior}; this export would add ${locked.length} entries there: ${sample}`,

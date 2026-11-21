@@ -7,17 +7,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { autocatResults, journalEntries, ledgers, lineTags, paymentApplications } from "../src/db/schema.ts";
 import {
-  type ImportSummary,
-  type ReportRow,
   balanceSheet,
   cashFlowAnalysis,
   createCompany,
   getCloseDate,
-  setCloseDate,
+  type ImportSummary,
   importMercuryExport,
   incomeStatement,
   postEntry,
+  type ReportRow,
   readMercuryExport,
+  setCloseDate,
 } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 
@@ -328,7 +328,8 @@ describe("working import", () => {
     expect(await getCloseDate(db, companyId)).toBe("2025-12-31");
 
     const byLabel = await entriesByLabel(db, companyId);
-    for (const label of ["E1", "E2", "E3", "E4", "E5"]) expect(entry(byLabel, label).reviewStatus, label).toBe("reviewed");
+    for (const label of ["E1", "E2", "E3", "E4", "E5"])
+      expect(entry(byLabel, label).reviewStatus, label).toBe("reviewed");
     for (const label of ["E6", "E7", "E8", "E9"]) expect(entry(byLabel, label).reviewStatus, label).toBe("unreviewed");
 
     const [cash] = await db.select().from(ledgers).where(eq(ledgers.name, "Checking"));
@@ -527,10 +528,18 @@ describe("line tags", () => {
     try {
       await cp(FIXTURE, dir, { recursive: true });
       const groups = JSON.parse(await readFile(join(dir, "tag-groups.json"), "utf8")) as { id: string }[];
-      const tag = { id: "tag-ops", name: "Operations", tagGroupId: groups[0]?.id, tagGroupName: "Department", enabled: true };
+      const tag = {
+        id: "tag-ops",
+        name: "Operations",
+        tagGroupId: groups[0]?.id,
+        tagGroupName: "Department",
+        enabled: true,
+      };
       await writeFile(join(dir, "tags.json"), JSON.stringify([tag]));
       const file = join(dir, "journal-entries/2025-07.jsonl");
-      const e3 = JSON.parse((await readFile(file, "utf8")).trim()) as { lineEntries: { debitCredit: string; tags: unknown[] }[] };
+      const e3 = JSON.parse((await readFile(file, "utf8")).trim()) as {
+        lineEntries: { debitCredit: string; tags: unknown[] }[];
+      };
       for (const l of e3.lineEntries) if (l.debitCredit === "debit") l.tags = [tag, { id: "tag-not-exported" }];
       await writeFile(file, `${JSON.stringify(e3)}\n`);
 

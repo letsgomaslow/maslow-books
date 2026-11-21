@@ -14,7 +14,10 @@ export function columnValues(columns: ColumnRange[]): SQL {
 }
 
 /** Fold `(ledger_id, idx, cents)` rows into ledgerId -> per-column cents. */
-export function collect(rows: { ledger_id: string; idx: number; cents: string }[], width: number): Map<string, Cents[]> {
+export function collect(
+  rows: { ledger_id: string; idx: number; cents: string }[],
+  width: number,
+): Map<string, Cents[]> {
   const out = new Map<string, Cents[]>();
   for (const row of rows) {
     let values = out.get(row.ledger_id);

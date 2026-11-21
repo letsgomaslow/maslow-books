@@ -3,7 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "bin": { "books": "./src/cli.ts" },
+  "bin": {
+    "books": "./src/cli.ts"
+  },
   "exports": {
     ".": "./src/index.ts"
   },

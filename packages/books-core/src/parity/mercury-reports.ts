@@ -108,7 +108,8 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, file: string): T {
 async function readReport(dir: string, file: string, prefix: string): Promise<MercuryReport> {
   const value = await readJson(join(dir, "reports", file), file);
   if (prefix === "balance-sheet") return { kind: "balanceSheet", file, data: parse(balanceSheetSchema, value, file) };
-  if (prefix === "profit-and-loss") return { kind: "profitAndLoss", file, data: parse(profitAndLossSchema, value, file) };
+  if (prefix === "profit-and-loss")
+    return { kind: "profitAndLoss", file, data: parse(profitAndLossSchema, value, file) };
   return { kind: "cashFlow", file, data: parse(cashFlowSchema, value, file) };
 }
 
