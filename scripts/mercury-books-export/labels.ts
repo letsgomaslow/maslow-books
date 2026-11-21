@@ -33,8 +33,16 @@ export interface Label {
  *   0 entries reviewed. The AI also sent 76 card payments to Credit Cards Payable and 21 to owner equity.
  */
 export function isTrustedLabel(je: JournalEntry, targetTypes: string[]): boolean {
-  // TODO(you): replace this placeholder with your policy (about 5–10 lines).
-  return je.reviewStatus === 'reviewed';
+  if (je.reviewStatus === 'reviewed') return true; // a person confirmed it
+  // Balance-sheet targets (card payments, owner equity, loans) are where Mercury's AI went wrong;
+  // the transfer matcher and human review own those, so vendor memory never learns them.
+  if (targetTypes.some((t) => t !== 'expense' && t !== 'revenue')) return false;
+  const method = je.autocatResult?.method;
+  const confidence = je.autocatResult?.confidence ?? 0;
+  if (method === 'rule') return true;
+  if (method === 'embedding') return confidence >= 0.8; // 94–100% consistent; lower scores are mostly self-copies
+  if (method === 'llmClassifier') return confidence >= 0.95; // 96% consistent vs 81% just below
+  return false; // similarity (82%), transfers, uncategorized and unknown methods
 }
 
 const isSourceLine = (l: LineEntry) => Boolean(l.transactionId || l.transaction);
