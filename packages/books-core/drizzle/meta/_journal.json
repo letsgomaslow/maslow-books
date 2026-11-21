@@ -8,6 +8,20 @@
       "when": 1795298569416,
       "tag": "0000_lethal_kingpin",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795298876836,
+      "tag": "0001_common_shen",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795298877370,
+      "tag": "0002_invariants",
+      "breakpoints": true
     }
   ]
 }

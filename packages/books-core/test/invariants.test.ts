@@ -1,0 +1,135 @@
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type BooksDb, openDatabase } from "../src/db/client.ts";
+
+let db: BooksDb;
+
+beforeEach(async () => {
+  db = await openDatabase();
+});
+
+afterEach(async () => {
+  await db.$client.close();
+});
+
+async function seed(closeDate: string | null = null) {
+  const companyId = crypto.randomUUID();
+  const cash = crypto.randomUUID();
+  const revenue = crypto.randomUUID();
+  await db.execute(sql`insert into companies (id, name, books_start_date, close_date)
+    values (${companyId}, 'Acme', '2024-01-01', ${closeDate})`);
+  await db.execute(sql`insert into ledgers (id, company_id, sort_code, name, type, normal_side)
+    values (${cash}, ${companyId}, '1000', 'Cash', 'asset', 'debit'),
+           (${revenue}, ${companyId}, '4000', 'Revenue', 'revenue', 'credit')`);
+  return { companyId, cash, revenue };
+}
+
+/** Drizzle wraps statement errors as `Failed query`; the Postgres message is on `cause`. */
+async function expectPgError(run: Promise<unknown>, pattern: RegExp) {
+  const err = await run.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(Error);
+  const cause = (err as Error).cause;
+  expect(`${(err as Error).message} ${cause instanceof Error ? cause.message : ""}`).toMatch(pattern);
+}
+
+type Seed = Awaited<ReturnType<typeof seed>>;
+
+async function insertEntry(s: Seed, entryDate: string, amounts: bigint[], entryId = crypto.randomUUID()) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+      values (${entryId}, ${s.companyId}, ${entryDate}, 'test', 'manual')`);
+    for (const [i, amount] of amounts.entries()) {
+      await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents, sort_order)
+        values (${crypto.randomUUID()}, ${s.companyId}, ${entryId}, ${i % 2 === 0 ? s.cash : s.revenue}, ${amount}, ${i})`);
+    }
+  });
+  return entryId;
+}
+
+describe("balance invariant", () => {
+  it("rejects an unbalanced entry at commit", async () => {
+    const s = await seed();
+    await expect(insertEntry(s, "2026-01-05", [1000n, -999n])).rejects.toThrow(/journal entry .* does not balance/);
+  });
+
+  it("accepts a balanced entry", async () => {
+    const s = await seed();
+    await expect(insertEntry(s, "2026-01-05", [1000n, -1000n])).resolves.toBeTypeOf("string");
+  });
+
+  it("rejects a single-line entry", async () => {
+    const s = await seed();
+    await expect(insertEntry(s, "2026-01-05", [1000n])).rejects.toThrow(/at least two lines/);
+  });
+
+  it("rejects zero-amount lines", async () => {
+    const s = await seed();
+    await expect(insertEntry(s, "2026-01-05", [0n, 0n])).rejects.toThrow(/amount_cents|check/i);
+  });
+
+  it("allows deleting a whole entry (lines then entry) in one transaction", async () => {
+    const s = await seed();
+    const id = await insertEntry(s, "2026-01-05", [1000n, -1000n]);
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`delete from journal_lines where journal_entry_id = ${id}`);
+      await tx.execute(sql`delete from journal_entries where id = ${id}`);
+    });
+    const r = await db.execute(sql`select count(*)::int as n from journal_entries`);
+    expect(r.rows[0]).toEqual({ n: 0 });
+  });
+});
+
+describe("period lock", () => {
+  it("rejects an entry dated on the close date", async () => {
+    const s = await seed("2025-12-31");
+    await expectPgError(insertEntry(s, "2025-12-31", [1000n, -1000n]), /closed period/);
+  });
+
+  it("accepts an entry dated after the close date", async () => {
+    const s = await seed("2025-12-31");
+    await expect(insertEntry(s, "2026-01-01", [1000n, -1000n])).resolves.toBeTypeOf("string");
+  });
+
+  it("rejects updating or deleting lines of a closed-period entry", async () => {
+    const s = await seed("2025-12-31");
+    // Load locked history the way the importer does: with the bypass on.
+    const id = crypto.randomUUID();
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local books.bypass_lock = 'on'`);
+      await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+        values (${id}, ${s.companyId}, '2025-06-01', 'old', 'import')`);
+      await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents, sort_order)
+        values (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.cash}, 500, 0),
+               (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.revenue}, -500, 1)`);
+    });
+    await expectPgError(
+      db.execute(sql`update journal_lines set memo = 'x' where journal_entry_id = ${id}`),
+      /closed period/,
+    );
+    await expectPgError(
+      db.execute(sql`delete from journal_lines where journal_entry_id = ${id}`),
+      /closed period/,
+    );
+  });
+
+  it("rejects moving an entry's date into a closed period", async () => {
+    const s = await seed("2025-12-31");
+    const id = await insertEntry(s, "2026-02-01", [1000n, -1000n]);
+    await expectPgError(
+      db.execute(sql`update journal_entries set entry_date = '2025-11-01' where id = ${id}`),
+      /closed period/,
+    );
+  });
+
+  it("allows the bypass setting to skip the lock", async () => {
+    const s = await seed("2025-12-31");
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local books.bypass_lock = 'on'`);
+      await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+        values (${crypto.randomUUID()}, ${s.companyId}, '2025-01-01', 'old', 'import')`);
+    });
+  });
+});
