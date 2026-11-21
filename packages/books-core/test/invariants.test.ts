@@ -70,6 +70,21 @@ describe("balance invariant", () => {
     await expect(insertEntry(s, "2026-01-05", [0n, 0n])).rejects.toThrow(/amount_cents|check/i);
   });
 
+  it("rejects an entry with no lines at commit", async () => {
+    const s = await seed();
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+          values (${crypto.randomUUID()}, ${s.companyId}, '2026-01-05', 'empty', 'manual')`);
+      }),
+    ).rejects.toThrow(/at least two lines/);
+  });
+
+  it("commits an entry inserted together with two balanced lines", async () => {
+    const s = await seed();
+    await expect(insertEntry(s, "2026-01-05", [250n, -250n])).resolves.toBeTypeOf("string");
+  });
+
   it("allows deleting a whole entry (lines then entry) in one transaction", async () => {
     const s = await seed();
     const id = await insertEntry(s, "2026-01-05", [1000n, -1000n]);
@@ -128,8 +143,12 @@ describe("period lock", () => {
     const s = await seed("2025-12-31");
     await db.transaction(async (tx) => {
       await tx.execute(sql`set local books.bypass_lock = 'on'`);
+      const id = crypto.randomUUID();
       await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
-        values (${crypto.randomUUID()}, ${s.companyId}, '2025-01-01', 'old', 'import')`);
+        values (${id}, ${s.companyId}, '2025-01-01', 'old', 'import')`);
+      await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents, sort_order)
+        values (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.cash}, 500, 0),
+               (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.revenue}, -500, 1)`);
     });
   });
 });

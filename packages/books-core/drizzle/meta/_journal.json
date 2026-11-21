@@ -22,6 +22,13 @@
       "when": 1795298877370,
       "tag": "0002_invariants",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795299068941,
+      "tag": "0003_entry_min_lines",
+      "breakpoints": true
     }
   ]
 }
