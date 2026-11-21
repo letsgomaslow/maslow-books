@@ -110,7 +110,7 @@ describe("balanceSheet", () => {
     expect(assets).toEqual([110000n, 109250n, 134250n]);
     expect(liabilities).toEqual([-33975n, -33975n, -33975n]);
     expect(equity).toEqual([143975n, 143225n, 168225n]);
-    assets.forEach((a, i) => expect(a).toBe((liabilities[i] ?? 0n) + (equity[i] ?? 0n)));
+    for (const [i, a] of assets.entries()) expect(a).toBe((liabilities[i] ?? 0n) + (equity[i] ?? 0n));
   });
 
   it("buckets by UTC date: E9 at 2026-03-01T02:00Z lands in March", async () => {

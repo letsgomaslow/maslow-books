@@ -242,7 +242,7 @@ describe("upsertLedgers partial updates and mixed keys", () => {
     const [row] = await db
       .select()
       .from(ledgers)
-      .where(eq(ledgers.id, m.get("e1")!));
+      .where(eq(ledgers.id, m.get("e1") ?? ""));
     expect(row).toMatchObject({
       name: "A2",
       openingBalanceCents: 500n,

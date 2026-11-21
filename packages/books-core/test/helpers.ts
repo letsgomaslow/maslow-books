@@ -18,7 +18,11 @@ export async function seedBasicCompany(db: BooksDb, opts: { name?: string; books
     { sortCode: "40000", name: "Revenue", type: "revenue", subType: "sales", normalSide: "credit" },
     { sortCode: "54000", name: "Office Expense", type: "expense", subType: "operating", normalSide: "debit" },
   ]);
-  const ledger = (code: string) => ids.get(code)!;
+  const ledger = (code: string): string => {
+    const id = ids.get(code);
+    if (!id) throw new Error(`No ledger ${code}`);
+    return id;
+  };
   return { companyId, cash: ledger("10000"), revenue: ledger("40000"), expense: ledger("54000"), ids };
 }
 

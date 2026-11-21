@@ -75,7 +75,7 @@ describe("compareWithMercury (mini fixture)", () => {
     companyId = await mirrorCompany(db);
     tamperedDir = await editedPnlCopy((report) => {
       const row = findJsonRow(report.rows, "Uncategorized Cash Outflow");
-      if (!row || row.amounts[1] !== 7.5) throw new Error("fixture changed: expected 7.5 in 2026-02");
+      if (row?.amounts[1] !== 7.5) throw new Error("fixture changed: expected 7.5 in 2026-02");
       row.amounts[1] = 7.51;
     });
   });
@@ -173,7 +173,7 @@ describe("cash-flow totals and nesting", () => {
   it("compares rolled-up totals: a one-cent change to totalNetCashFlows is one mismatch on the (total) row", async () => {
     const result = await compareEdited((report) => {
       const row = report.ledgers.find((r) => r.name === "Owner Contributions");
-      if (!row?.totalNetCashFlows || row.totalNetCashFlows[2] !== 250) throw new Error("fixture changed");
+      if (row?.totalNetCashFlows?.[2] !== 250) throw new Error("fixture changed");
       row.totalNetCashFlows[2] = 250.01;
     });
     expect(result.mismatches).toEqual([

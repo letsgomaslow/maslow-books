@@ -66,7 +66,9 @@ async function findOrCreateCompany(
 async function earliestEntryDate(exportDir: string): Promise<string> {
   const { journalEntries } = await readMercuryExport(exportDir);
   if (journalEntries.length === 0) throw new Error(`export ${exportDir} has no journal entries`);
-  return journalEntries.map((e) => new Date(e.datetime).toISOString().slice(0, 10)).reduce((a, b) => (b < a ? b : a));
+  const dates = journalEntries.map((e) => new Date(e.datetime).toISOString().slice(0, 10));
+  // biome-ignore lint/complexity/useMathMinMax: ISO date strings, not numbers (Math.min would give NaN)
+  return dates.reduce((a, b) => (b < a ? b : a));
 }
 
 async function importInto(db: BooksDb, mode: ImportMode, exportDir: string): Promise<ImportSummary> {

@@ -109,8 +109,10 @@ export function groupBySubType(roots: LedgerNode[], known: SectionDef[]): { def:
   for (const node of roots) {
     const subType = node.ledger.subType ?? "other";
     let group = groups.get(subType);
-    if (!group)
-      groups.set(subType, (group = { def: { subType, name: humanize(subType), type: node.ledger.type }, nodes: [] }));
+    if (!group) {
+      group = { def: { subType, name: humanize(subType), type: node.ledger.type }, nodes: [] };
+      groups.set(subType, group);
+    }
     group.nodes.push(node);
   }
   return [...groups.values()];

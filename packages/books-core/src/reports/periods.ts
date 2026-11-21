@@ -52,6 +52,7 @@ export function buildPeriods(start: string, end: string, period: Period, asOf?: 
   let cursor = start;
   while (cursor <= last) {
     const { label, periodStart, periodEnd } = bucketOf(cursor, period);
+    // biome-ignore lint/complexity/useMathMinMax: ISO date strings, not numbers (Math.min would give NaN)
     const endDate = periodEnd < last ? periodEnd : last;
     columns.push({ label, startDate: cursor, endDate, isPartial: cursor > periodStart || endDate < periodEnd });
     cursor = addDays(periodEnd, 1);

@@ -93,7 +93,8 @@ describe("books CLI", () => {
     await cp(FIXTURE, exp, { recursive: true });
     const dir = join(exp, "journal-entries");
     const files = (await readdir(dir)).sort();
-    const first = files[0]!;
+    const first = files[0];
+    if (!first) throw new Error("fixture has no journal-entries files");
     const lines = (await readFile(join(dir, first), "utf8")).trimEnd().split("\n");
     await writeFile(join(dir, first), `${lines.reverse().join("\n")}\n`);
     await rename(join(dir, first), join(dir, "zz-earliest.jsonl"));
@@ -115,5 +116,6 @@ async function earliest(file: string): Promise<string> {
     .trim()
     .split("\n")
     .map((l) => new Date((JSON.parse(l) as { datetime: string }).datetime).toISOString().slice(0, 10));
+  // biome-ignore lint/complexity/useMathMinMax: ISO date strings, not numbers (Math.min would give NaN)
   return dates.reduce((a, b) => (b < a ? b : a));
 }

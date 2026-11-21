@@ -81,11 +81,9 @@ export async function upsertLedgers(
     for (const input of inputs) {
       if (input.parentKey === undefined) continue;
       const parentId = byExt.get(input.parentKey) ?? bySort.get(input.parentKey);
-      if (!parentId) throw new Error(`Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`);
-      await tx
-        .update(ledgers)
-        .set({ parentId })
-        .where(eq(ledgers.id, result.get(keyOf(input))!));
+      const id = result.get(keyOf(input));
+      if (!parentId || !id) throw new Error(`Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`);
+      await tx.update(ledgers).set({ parentId }).where(eq(ledgers.id, id));
     }
     return result;
   });

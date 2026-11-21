@@ -21,7 +21,10 @@ export function collect(
   const out = new Map<string, Cents[]>();
   for (const row of rows) {
     let values = out.get(row.ledger_id);
-    if (!values) out.set(row.ledger_id, (values = Array.from({ length: width }, () => 0n)));
+    if (!values) {
+      values = Array.from({ length: width }, () => 0n);
+      out.set(row.ledger_id, values);
+    }
     values[row.idx] = BigInt(row.cents);
   }
   return out;
