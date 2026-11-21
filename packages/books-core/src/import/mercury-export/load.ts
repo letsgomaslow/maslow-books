@@ -37,6 +37,18 @@ export interface ImportOptions {
   actor: string;
 }
 
+/** References in the export that could not be resolved and were left out (undocumented shapes). */
+export interface ImportSkips {
+  /** Invoice payment applications whose journal line is unknown. */
+  paymentApplications: number;
+  /** Line tag references to tags not in tags.json. */
+  lineTags: number;
+  /** Invoice lines without an amount. */
+  invoiceLines: number;
+  /** Lines referencing a bank transaction that is not in transactions/. */
+  unlinkedBankLines: number;
+}
+
 /** Rows newly inserted by this run; `skippedExisting` counts entries already present by ext id. */
 export interface ImportSummary {
   ledgers: number;
@@ -46,7 +58,22 @@ export interface ImportSummary {
   bankTransactions: number;
   invoices: number;
   skippedExisting: number;
+  /** New entries dated on or before the close date the company had before this run. */
+  insertedIntoLockedPeriod: number;
+  /** The company's close date after the import. */
   closeDate: string | null;
+  skipped: ImportSkips;
+}
+
+export type ImportErrorCode = "WORKING_REIMPORT_WOULD_CHANGE_LOCKED";
+
+export class ImportError extends Error {
+  readonly code: ImportErrorCode;
+  constructor(code: ImportErrorCode, message: string) {
+    super(message);
+    this.name = "ImportError";
+    this.code = code;
+  }
 }
 
 /** Working books are locked through the end of 2025 (history imported as reviewed). */
@@ -59,7 +86,11 @@ interface Ctx {
   companyId: string;
   data: MercuryExport;
   mode: ImportMode;
+  /** Close date this import targets (mirror: export end; working: 2025-12-31). */
   closeDate: string;
+  /** The company's close date before this run. */
+  priorCloseDate: string | null;
+  skipped: ImportSkips;
 }
 
 type IdMap = Map<string, string>;
@@ -68,21 +99,27 @@ type IdMap = Map<string, string>;
  * Load a Mercury Books export into `companyId` in one transaction (period lock bypassed).
  * Mirror mode keeps Mercury's review status and closes at the export end; working mode closes
  * at 2025-12-31 and marks closed-period entries reviewed, later ones unreviewed.
- * Idempotent: records already present by `ext_books_id` are skipped.
+ * Idempotent: records already present by `ext_books_id` are skipped. The close date only ever
+ * moves forward. The working-books history load is one-time: a working re-run that would add an
+ * entry on or before the existing close date throws `WORKING_REIMPORT_WOULD_CHANGE_LOCKED`.
  */
 export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Promise<ImportSummary> {
   const data = await readMercuryExport(opts.exportDir);
-  const closeDate = opts.mode === "mirror" ? data.manifest.range.end : WORKING_CLOSE_DATE;
+  const target = opts.mode === "mirror" ? data.manifest.range.end : WORKING_CLOSE_DATE;
   return db.transaction(async (tx) => {
     await tx.execute(sql`set local books.bypass_lock = 'on'`);
-    const ctx: Ctx = { tx, companyId: opts.companyId, data, mode: opts.mode, closeDate };
-    const currentCloseDate = await companyCloseDate(ctx);
+    const priorCloseDate = await companyCloseDate(tx, opts.companyId);
+    const skipped = { paymentApplications: 0, lineTags: 0, invoiceLines: 0, unlinkedBankLines: 0 };
+    const { companyId, mode } = opts;
+    const ctx: Ctx = { tx, companyId, data, mode, closeDate: target, priorCloseDate, skipped };
     const ledger = await importLedgers(ctx);
     const accounts = await importSourceAccounts(ctx, ledger.ids);
     const bank = await importBankTransactions(ctx, accounts.ids);
     const tagRows = await importTags(ctx);
     const entries = await importEntries(ctx, { ledgers: ledger.ids, bank: bank.ids, tags: tagRows.ids });
     const invoiceCount = await importInvoices(ctx, ledger.ids);
+    // Never move a close date backwards (that would unlock a closed period).
+    const closeDate = priorCloseDate !== null && priorCloseDate >= target ? priorCloseDate : target;
     const summary: ImportSummary = {
       ledgers: ledger.inserted,
       sourceAccounts: accounts.inserted,
@@ -91,9 +128,11 @@ export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Pro
       bankTransactions: bank.inserted,
       invoices: invoiceCount,
       skippedExisting: entries.skipped,
+      insertedIntoLockedPeriod: entries.locked,
       closeDate,
+      skipped,
     };
-    const closeChanged = currentCloseDate !== closeDate;
+    const closeChanged = priorCloseDate !== closeDate;
     if (closeChanged) await setCloseDate(tx, opts.companyId, closeDate, opts.actor);
     // A no-op re-run leaves every table, audit_log included, unchanged.
     const { ledgers: l, sourceAccounts: a, entries: e, bankTransactions: b, invoices: i } = summary;
@@ -285,7 +324,10 @@ interface EntryRows {
   lineTags: (typeof lineTags.$inferInsert)[];
 }
 
-async function importEntries(ctx: Ctx, maps: EntryMaps): Promise<{ inserted: number; lines: number; skipped: number }> {
+async function importEntries(
+  ctx: Ctx,
+  maps: EntryMaps,
+): Promise<{ inserted: number; lines: number; skipped: number; locked: number }> {
   const existing = await existingExtIds(ctx, journalEntries);
   const methods = new Map(ctx.data.transactions.map((t) => [t.id, t.categorizationMethod ?? null]));
   const rows: EntryRows = { entries: [], lines: [], autocat: [], lineTags: [] };
@@ -294,12 +336,28 @@ async function importEntries(ctx: Ctx, maps: EntryMaps): Promise<{ inserted: num
     if (existing.has(e.id)) skipped++;
     else addEntry(ctx, e, maps, methods, rows);
   }
+  const locked = lockedPeriodCount(ctx, rows.entries);
   const { tx } = ctx;
   await inChunks(rows.entries, (chunk) => tx.insert(journalEntries).values(chunk));
   await inChunks(rows.lines, (chunk) => tx.insert(journalLines).values(chunk));
   await inChunks(rows.autocat, (chunk) => tx.insert(autocatResults).values(chunk));
   await inChunks(rows.lineTags, (chunk) => tx.insert(lineTags).values(chunk));
-  return { inserted: rows.entries.length, lines: rows.lines.length, skipped };
+  return { inserted: rows.entries.length, lines: rows.lines.length, skipped, locked };
+}
+
+/** New entries dated on or before the prior close date; a working re-run may not add any. */
+function lockedPeriodCount(ctx: Ctx, entries: { entryDate: string; extBooksId?: string | null }[]): number {
+  const prior = ctx.priorCloseDate;
+  if (prior === null) return 0;
+  const locked = entries.filter((e) => e.entryDate <= prior);
+  if (ctx.mode === "working" && locked.length > 0) {
+    const sample = locked.slice(0, 5).map((e) => `${e.extBooksId} (${e.entryDate})`).join(", ");
+    throw new ImportError(
+      "WORKING_REIMPORT_WOULD_CHANGE_LOCKED",
+      `Working books are closed through ${prior}; this export would add ${locked.length} entries there: ${sample}`,
+    );
+  }
+  return locked.length;
 }
 
 /** UTC calendar date of an ISO-8601 timestamp (`datetime.slice(0, 10)` for `…Z` values). */
@@ -369,12 +427,14 @@ function entryLines(
       ledgerId: required(maps.ledgers, l.ledgerId, `ledger on line ${l.id}:`),
       amountCents,
       memo: l.description ?? null,
-      bankTransactionId: l.transaction ? (maps.bank.get(l.transaction.id) ?? null) : null,
+      bankTransactionId: bankLink(ctx, maps, l.transactionId ?? l.transaction?.id),
       sortOrder: l.sortOrder ?? i,
       extBooksId: l.id,
     });
-    // Line tag shapes are undocumented; references to tags not in tags.json are skipped.
-    const tagIds = new Set((l.tags ?? []).map((t) => maps.tags.get(t)).filter((t) => t !== undefined));
+    // Line tag shapes are undocumented; references to tags not in tags.json are skipped and counted.
+    const refs = (l.tags ?? []).map((t) => maps.tags.get(t));
+    ctx.skipped.lineTags += refs.filter((t) => t === undefined).length;
+    const tagIds = new Set(refs.filter((t) => t !== undefined));
     for (const tagId of tagIds) rows.lineTags.push({ companyId: ctx.companyId, journalLineId: id, tagId });
   });
   const sum = lines.reduce((acc, l) => acc + l.amountCents, 0n);
@@ -382,6 +442,14 @@ function entryLines(
     throw new Error(`Mercury export: entry ${e.id} has ${lines.length} non-zero lines summing to ${sum} cents`);
   }
   return lines;
+}
+
+/** Our bank transaction id for a line's Mercury transaction reference; unknown references are counted. */
+function bankLink(ctx: Ctx, maps: EntryMaps, transactionId: string | null | undefined): string | null {
+  if (!transactionId) return null;
+  const id = maps.bank.get(transactionId);
+  if (!id) ctx.skipped.unlinkedBankLines++;
+  return id ?? null;
 }
 
 /** Mercury line ext id -> our line id, for lines already stored (this run included). */
@@ -449,6 +517,7 @@ async function insertInvoiceChildren(
   ledgerIds: IdMap,
   lineFor: (a: { id: string; lineEntryId?: string | null | undefined }) => string | undefined,
 ): Promise<void> {
+  ctx.skipped.invoiceLines += (inv.lines ?? []).filter((l) => l.amount == null).length;
   const lines = (inv.lines ?? []).flatMap((l) =>
     l.amount == null
       ? []
@@ -464,7 +533,10 @@ async function insertInvoiceChildren(
   );
   const apps = (inv.paymentApplications ?? []).flatMap((a) => {
     const journalLineId = lineFor(a);
-    if (!journalLineId) return [];
+    if (!journalLineId) {
+      ctx.skipped.paymentApplications++;
+      return [];
+    }
     const matchedCents = toCents(a.amount ?? 0);
     return [{ companyId: ctx.companyId, invoiceId, journalLineId, matchedCents, status: a.status ?? null }];
   });
@@ -487,11 +559,11 @@ async function importCustomers(ctx: Ctx, list: MercuryInvoice[]): Promise<IdMap>
   return ids;
 }
 
-async function companyCloseDate(ctx: Ctx): Promise<string | null> {
-  const [company] = await ctx.tx
+async function companyCloseDate(tx: Tx, companyId: string): Promise<string | null> {
+  const [company] = await tx
     .select({ closeDate: companies.closeDate })
     .from(companies)
-    .where(eq(companies.id, ctx.companyId));
-  if (!company) throw new Error(`Unknown company ${ctx.companyId}`);
+    .where(eq(companies.id, companyId));
+  if (!company) throw new Error(`Unknown company ${companyId}`);
   return company.closeDate;
 }

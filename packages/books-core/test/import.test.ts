@@ -13,6 +13,7 @@ import {
   cashFlowAnalysis,
   createCompany,
   getCloseDate,
+  setCloseDate,
   importMercuryExport,
   incomeStatement,
   postEntry,
@@ -140,7 +141,9 @@ describe("mirror import", () => {
       bankTransactions: 8,
       invoices: 1,
       skippedExisting: 0,
+      insertedIntoLockedPeriod: 0,
       closeDate: "2026-03-31",
+      skipped: { paymentApplications: 0, lineTags: 0, invoiceLines: 0, unlinkedBankLines: 0 },
     });
     const counts = await tableCounts(db, companyId);
     expect(counts).toMatchObject({
@@ -355,6 +358,111 @@ describe("working import", () => {
     expect(again).toMatchObject({ entries: 0, skippedExisting: 9 });
     expect(await tableCounts(db, companyId)).toEqual(before);
   });
+
+  it("never moves an advanced close date backwards", async () => {
+    await setCloseDate(db, companyId, "2026-03-31", "test");
+    const again = await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "working", actor: "test" });
+    expect(again.closeDate).toBe("2026-03-31");
+    expect(await getCloseDate(db, companyId)).toBe("2026-03-31");
+  });
+});
+
+/** A temp copy of the fixture; `edit` may change it before the test uses it. */
+async function withFixtureCopy(edit: (dir: string) => Promise<void>, run: (dir: string) => Promise<void>) {
+  const dir = await mkdtemp(join(tmpdir(), "mercury-export-"));
+  try {
+    await cp(FIXTURE, dir, { recursive: true });
+    await edit(dir);
+    await run(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Adds "E10", a manual entry dated 2025-10-15 (inside the working books' locked period). */
+async function addLocked2025Entry(dir: string): Promise<void> {
+  const [l1, l2] = ["e10-line-1", "e10-line-2"];
+  const line = (id: string, side: string, ledgerId: string | undefined) => ({
+    id,
+    amount: 12.34,
+    debitCredit: side,
+    description: "E10 Late adjustment",
+    ledgerId,
+    transactionId: null,
+    tags: [],
+  });
+  const data = await readMercuryExport(dir);
+  const ledgerId = (code: string) => data.ledgers.find((l) => l.sortCode === code)?.id;
+  const e10 = {
+    id: "e10-entry",
+    description: "E10 Late adjustment",
+    datetime: "2025-10-15T12:00:00Z",
+    creationSource: "manual",
+    reviewStatus: "reviewed",
+    lineEntries: [line(l1, "debit", ledgerId("55500")), line(l2, "credit", ledgerId("1101"))],
+  };
+  await writeFile(join(dir, "journal-entries/2025-10.jsonl"), `${JSON.stringify(e10)}\n`);
+}
+
+describe("re-imports into a locked period", () => {
+  it("refuses a working re-run that would add an entry on or before the close date", async () => {
+    const db = await newTestDb();
+    try {
+      const { companyId } = await importInto(db, "working");
+      const before = await tableCounts(db, companyId);
+      await withFixtureCopy(addLocked2025Entry, async (dir) => {
+        await expect(
+          importMercuryExport(db, { exportDir: dir, companyId, mode: "working", actor: "test" }),
+        ).rejects.toMatchObject({ code: "WORKING_REIMPORT_WOULD_CHANGE_LOCKED" });
+      });
+      expect(await tableCounts(db, companyId)).toEqual(before);
+      expect(await getCloseDate(db, companyId)).toBe("2025-12-31");
+    } finally {
+      await db.$client.close();
+    }
+  });
+
+  it("lets a mirror re-run add it and reports the count", async () => {
+    const db = await newTestDb();
+    try {
+      const { companyId } = await importInto(db, "mirror");
+      await withFixtureCopy(addLocked2025Entry, async (dir) => {
+        const again = await importMercuryExport(db, { exportDir: dir, companyId, mode: "mirror", actor: "test" });
+        expect(again).toMatchObject({ entries: 1, lines: 2, skippedExisting: 9, insertedIntoLockedPeriod: 1 });
+      });
+    } finally {
+      await db.$client.close();
+    }
+  });
+});
+
+describe("payment applications", () => {
+  it("falls back to the line's own paymentApplications when lineEntryId is absent", async () => {
+    const db = await newTestDb();
+    try {
+      const strip = async (dir: string) => {
+        const file = join(dir, "invoices.json");
+        const list = JSON.parse(await readFile(file, "utf8")) as { paymentApplications: Record<string, unknown>[] }[];
+        for (const inv of list) for (const app of inv.paymentApplications) delete app.lineEntryId;
+        await writeFile(file, JSON.stringify(list));
+      };
+      await withFixtureCopy(strip, async (dir) => {
+        const { companyId, summary } = await importInto(db, "mirror", dir);
+        expect(summary.skipped.paymentApplications).toBe(0);
+        const rows = await db.execute<{ label: string; ledger: string }>(sql`
+          select e.description as label, lg.name as ledger from payment_applications p
+          join journal_lines l on l.id = p.journal_line_id
+          join journal_entries e on e.id = l.journal_entry_id
+          join ledgers lg on lg.id = l.ledger_id
+          where p.company_id = ${companyId}`);
+        expect(rows.rows).toHaveLength(1);
+        expect(rows.rows[0]?.ledger).toBe("Checking");
+        expect(rows.rows[0]?.label.startsWith("E2 ")).toBe(true);
+      });
+    } finally {
+      await db.$client.close();
+    }
+  });
 });
 
 describe("line tags", () => {
@@ -368,10 +476,11 @@ describe("line tags", () => {
       await writeFile(join(dir, "tags.json"), JSON.stringify([tag]));
       const file = join(dir, "journal-entries/2025-07.jsonl");
       const e3 = JSON.parse((await readFile(file, "utf8")).trim()) as { lineEntries: { debitCredit: string; tags: unknown[] }[] };
-      for (const l of e3.lineEntries) if (l.debitCredit === "debit") l.tags = [tag];
+      for (const l of e3.lineEntries) if (l.debitCredit === "debit") l.tags = [tag, { id: "tag-not-exported" }];
       await writeFile(file, `${JSON.stringify(e3)}\n`);
 
-      const { companyId } = await importInto(db, "mirror", dir);
+      const { companyId, summary } = await importInto(db, "mirror", dir);
+      expect(summary.skipped).toEqual({ paymentApplications: 0, lineTags: 1, invoiceLines: 0, unlinkedBankLines: 0 });
       const rows = await db.select().from(lineTags).where(eq(lineTags.companyId, companyId));
       expect(rows).toHaveLength(1);
       const apps = await db.select().from(paymentApplications).where(eq(paymentApplications.companyId, companyId));
