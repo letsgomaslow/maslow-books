@@ -216,33 +216,52 @@ interface TreeRow<T> {
   children?: T[] | null | undefined;
 }
 
-/** Flatten a ledger tree to `ext id -> { name, values }`. */
+/** A cash-flow tree row reduced to its own and rolled-up values, labelled by its path of names. */
+interface FlatRow {
+  label: string;
+  extId: string;
+  own: Cents[];
+  total: Cents[];
+}
+
+/**
+ * Flatten a ledger tree keyed by the ext-id path from the root (`a/b/c`), so a ledger nested under a
+ * different parent on each side becomes two one-sided rows instead of matching.
+ */
 function flatten<T extends TreeRow<T>>(
   rows: T[],
-  values: (row: T) => Cents[],
+  values: (row: T) => { own: Cents[]; total: Cents[] },
   extId: (id: string) => string,
-  out = new Map<string, { name: string; values: Cents[] }>(),
-): Map<string, { name: string; values: Cents[] }> {
+  parent = { key: "", label: "" },
+  out = new Map<string, FlatRow>(),
+): Map<string, FlatRow> {
   for (const row of rows) {
-    out.set(extId(row.ledgerId), { name: row.name, values: values(row) });
-    flatten(row.children ?? [], values, extId, out);
+    const id = extId(row.ledgerId);
+    const key = parent.key ? `${parent.key}/${id}` : id;
+    const label = parent.label ? `${parent.label} / ${row.name}` : row.name;
+    out.set(key, { label, extId: id, ...values(row) });
+    flatten(row.children ?? [], values, extId, { key, label }, out);
   }
   return out;
 }
 
-/** Same ledger set on both sides by id; a ledger listed on one side only compares as zeros. */
+/** Same ledger tree on both sides; own values under `field`, rolled-up values as `<row> (total)`. */
 function compareFlat(
   tally: Tally,
   section: string,
   field: ParityField,
-  theirs: Map<string, { name: string; values: Cents[] }>,
-  ours: Map<string, { name: string; values: Cents[] }>,
+  theirs: Map<string, FlatRow>,
+  ours: Map<string, FlatRow>,
 ): void {
-  const ids = [...theirs.keys(), ...[...ours.keys()].filter((k) => !theirs.has(k))];
-  for (const id of ids) {
-    const m = theirs.get(id);
-    const o = ours.get(id);
-    tally.compare(`${section} / ${(m ?? o)?.name ?? id}`, field, { mercury: m?.values, ours: o?.values }, id);
+  const keys = [...theirs.keys(), ...[...ours.keys()].filter((k) => !theirs.has(k))];
+  for (const key of keys) {
+    const m = theirs.get(key);
+    const o = ours.get(key);
+    const row = m ?? o;
+    if (!row) continue;
+    const label = `${section} / ${row.label}`;
+    tally.compare(label, field, { mercury: m?.own, ours: o?.own }, row.extId);
+    tally.compare(`${label} (total)`, field, { mercury: m?.total, ours: o?.total }, row.extId);
   }
 }
 
@@ -261,12 +280,16 @@ function compareCashFlow(
 ): void {
   const same = (id: string) => id;
   const ext = (id: string) => extIds.get(id) ?? `ours:${id}`;
+  const pair = (own: (number | string)[], total: (number | string)[], what: string) => ({
+    own: cents(own, what),
+    total: cents(total, `${what} (total)`),
+  });
   for (const section of ["startingBalances", "endingBalances"] as const) {
-    const m = flatten(theirs[section], (r) => cents(r.balances, `${section} ${r.name}`), same);
-    const o = flatten(ours[section], (r) => r.balances, ext);
+    const m = flatten(theirs[section], (r) => pair(r.balances, r.totalBalances, `${section} ${r.name}`), same);
+    const o = flatten(ours[section], (r) => ({ own: r.balances, total: r.totalBalances }), ext);
     compareFlat(tally, section, "balances", m, o);
   }
-  const m = flatten(theirs.ledgers, (r) => cents(r.netCashFlows, `ledgers ${r.name}`), same);
-  const o = flatten(ours.ledgers, (r) => r.netCashFlows, ext);
+  const m = flatten(theirs.ledgers, (r) => pair(r.netCashFlows, r.totalNetCashFlows, `ledgers ${r.name}`), same);
+  const o = flatten(ours.ledgers, (r) => ({ own: r.netCashFlows, total: r.totalNetCashFlows }), ext);
   compareFlat(tally, "ledgers", "netCashFlows", m, o);
 }

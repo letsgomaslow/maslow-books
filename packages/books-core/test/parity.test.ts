@@ -41,16 +41,30 @@ function dropJsonRow(rows: JsonRow[], name: string): boolean {
   return rows.some((r) => dropJsonRow(r.children ?? [], name));
 }
 
-/** A copy of the fixture with `edit` applied to its 2026 P&L; removed by `rm` after use. */
-async function editedPnlCopy(edit: (report: { rows: JsonRow[] }) => void): Promise<string> {
+/** A copy of the fixture with `edit` applied to one of its report files; removed by `rm` after use. */
+async function editedCopy<T>(report: string, edit: (data: T) => void): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "parity-"));
   await cp(FIXTURE, dir, { recursive: true });
-  const file = join(dir, "reports", "profit-and-loss_2026.json");
-  const report = JSON.parse(await readFile(file, "utf8")) as { rows: JsonRow[] };
-  edit(report);
-  await writeFile(file, JSON.stringify(report));
+  const file = join(dir, "reports", report);
+  const data = JSON.parse(await readFile(file, "utf8")) as T;
+  edit(data);
+  await writeFile(file, JSON.stringify(data));
   return dir;
 }
+
+const editedPnlCopy = (edit: (report: { rows: JsonRow[] }) => void) => editedCopy("profit-and-loss_2026.json", edit);
+
+interface JsonCashRow {
+  ledgerId: string;
+  name: string;
+  totalNetCashFlows?: number[];
+  children?: JsonCashRow[];
+}
+interface JsonCashFlow {
+  ledgers: JsonCashRow[];
+  endingBalances: JsonCashRow[];
+}
+const editedCashFlowCopy = (edit: (report: JsonCashFlow) => void) => editedCopy("cash-flow_2026.json", edit);
 
 describe("compareWithMercury (mini fixture)", () => {
   let db: BooksDb;
@@ -135,6 +149,64 @@ describe("rows present on one side only", () => {
       ours: 750n,
     });
     expect(result.mismatches).toEqual([cell("amounts"), cell("totalAmounts")]);
+  });
+});
+
+describe("cash-flow totals and nesting", () => {
+  let db: BooksDb;
+  let companyId: string;
+  const dirs: string[] = [];
+  beforeAll(async () => {
+    db = await newTestDb();
+    companyId = await mirrorCompany(db);
+  });
+  afterAll(async () => {
+    await db.$client.close();
+    await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true })));
+  });
+  const compareEdited = async (edit: (report: JsonCashFlow) => void) => {
+    const dir = await editedCashFlowCopy(edit);
+    dirs.push(dir);
+    return compareWithMercury(db, companyId, dir);
+  };
+
+  it("compares rolled-up totals: a one-cent change to totalNetCashFlows is one mismatch on the (total) row", async () => {
+    const result = await compareEdited((report) => {
+      const row = report.ledgers.find((r) => r.name === "Owner Contributions");
+      if (!row?.totalNetCashFlows || row.totalNetCashFlows[2] !== 250) throw new Error("fixture changed");
+      row.totalNetCashFlows[2] = 250.01;
+    });
+    expect(result.mismatches).toEqual([
+      {
+        report: "cashFlow",
+        column: "2026-03",
+        row: "ledgers / Owner Contributions (total)",
+        ledgerExtId: "9d7cf1cd-0987-45a2-a50a-282244ecbf32",
+        field: "netCashFlows",
+        mercury: 25001n,
+        ours: 25000n,
+      },
+    ]);
+  });
+
+  it("compares nesting: a cash ledger moved to another parent is a mismatch on both placements", async () => {
+    const result = await compareEdited((report) => {
+      const parent = report.endingBalances.find((r) => r.name === "Cash and Cash Equivalents");
+      const child = parent?.children?.find((r) => r.name === "Checking");
+      if (!parent || !child) throw new Error("fixture changed");
+      parent.children = [];
+      report.endingBalances.push(child);
+    });
+    const rows = new Set(result.mismatches.map((m) => m.row));
+    expect(rows).toEqual(
+      new Set([
+        "endingBalances / Checking",
+        "endingBalances / Checking (total)",
+        "endingBalances / Cash and Cash Equivalents / Checking",
+        "endingBalances / Cash and Cash Equivalents / Checking (total)",
+      ]),
+    );
+    expect(result.mismatches.every((m) => m.ledgerExtId === "428e360b-85a4-48a3-aef5-625ca99cac7c")).toBe(true);
   });
 });
 

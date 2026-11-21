@@ -42,16 +42,24 @@ export interface MercuryCashBalanceRow {
   ledgerId: string;
   name: string;
   balances: (number | string)[];
+  totalBalances: (number | string)[];
   children?: MercuryCashBalanceRow[] | null | undefined;
 }
 const cashBalanceSchema: z.ZodType<MercuryCashBalanceRow> = z.lazy(() =>
-  z.object({ ledgerId: z.string(), name: z.string(), balances: amounts, children: z.array(cashBalanceSchema).nullish() }),
+  z.object({
+    ledgerId: z.string(),
+    name: z.string(),
+    balances: amounts,
+    totalBalances: amounts,
+    children: z.array(cashBalanceSchema).nullish(),
+  }),
 );
 
 export interface MercuryCashFlowLedgerRow {
   ledgerId: string;
   name: string;
   netCashFlows: (number | string)[];
+  totalNetCashFlows: (number | string)[];
   children?: MercuryCashFlowLedgerRow[] | null | undefined;
 }
 const cashFlowLedgerSchema: z.ZodType<MercuryCashFlowLedgerRow> = z.lazy(() =>
@@ -59,6 +67,7 @@ const cashFlowLedgerSchema: z.ZodType<MercuryCashFlowLedgerRow> = z.lazy(() =>
     ledgerId: z.string(),
     name: z.string(),
     netCashFlows: amounts,
+    totalNetCashFlows: amounts,
     children: z.array(cashFlowLedgerSchema).nullish(),
   }),
 );
