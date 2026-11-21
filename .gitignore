@@ -3,3 +3,5 @@
 .env
 .env.*
 node_modules/
+# build-process scratch (task reports, progress ledger)
+.sdd/
