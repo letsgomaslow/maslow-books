@@ -1,0 +1,112 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BooksDb } from "../src/db/client.ts";
+import { buildPeriods, createCompany, importMercuryExport } from "../src/index.ts";
+import { compareWithMercury, reportOptionsFor } from "../src/parity/compare.ts";
+import { newTestDb } from "./helpers.ts";
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
+
+async function mirrorCompany(db: BooksDb): Promise<string> {
+  const { id } = await createCompany(db, { name: "Mini mirror", booksStartDate: "2025-01-01", kind: "mirror" });
+  await importMercuryExport(db, { exportDir: FIXTURE, companyId: id, mode: "mirror", actor: "test" });
+  return id;
+}
+
+interface JsonRow {
+  name: string;
+  amounts: number[];
+  children?: JsonRow[];
+}
+
+function findJsonRow(rows: JsonRow[], name: string): JsonRow | undefined {
+  for (const row of rows) {
+    if (row.name === name) return row;
+    const hit = findJsonRow(row.children ?? [], name);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+describe("compareWithMercury (mini fixture)", () => {
+  let db: BooksDb;
+  let companyId: string;
+  let tamperedDir: string;
+  beforeAll(async () => {
+    db = await newTestDb();
+    companyId = await mirrorCompany(db);
+    tamperedDir = await mkdtemp(join(tmpdir(), "parity-"));
+    await cp(FIXTURE, tamperedDir, { recursive: true });
+    const file = join(tamperedDir, "reports", "profit-and-loss_2026.json");
+    const report = JSON.parse(await readFile(file, "utf8")) as { rows: JsonRow[] };
+    const row = findJsonRow(report.rows, "Uncategorized Cash Outflow");
+    if (!row || row.amounts[1] !== 7.5) throw new Error("fixture changed: expected 7.5 in 2026-02");
+    row.amounts[1] = 7.51;
+    await writeFile(file, JSON.stringify(report));
+  });
+  afterAll(async () => {
+    await db.$client.close();
+    await rm(tamperedDir, { recursive: true, force: true });
+  });
+
+  it("matches the mirror-imported mini export to the cent", async () => {
+    const result = await compareWithMercury(db, companyId, FIXTURE);
+    expect(result.mismatches).toEqual([]);
+    expect(result.checked).toBeGreaterThan(50);
+    for (const kind of ["balanceSheet", "profitAndLoss", "cashFlow"] as const) {
+      expect(result.byReport[kind].checked).toBeGreaterThan(0);
+      expect(result.byReport[kind].mismatched).toBe(0);
+    }
+    const { balanceSheet, profitAndLoss, cashFlow } = result.byReport;
+    expect(balanceSheet.checked + profitAndLoss.checked + cashFlow.checked).toBe(result.checked);
+  });
+
+  it("reports a one-cent change as exactly one mismatch naming the row and column", async () => {
+    const result = await compareWithMercury(db, companyId, tamperedDir);
+    expect(result.mismatches).toEqual([
+      {
+        report: "profitAndLoss",
+        column: "2026-02",
+        row: "Other Expenses / Uncategorized Cash Outflow",
+        ledgerExtId: "7624bf6e-95ca-433d-a8ee-148674b76575",
+        field: "amounts",
+        mercury: 751n,
+        ours: 750n,
+      },
+    ]);
+    expect(result.byReport.profitAndLoss.mismatched).toBe(1);
+  });
+});
+
+describe("reportOptionsFor", () => {
+  const months = (labels: string[]) =>
+    labels.map((label) => {
+      const [y, m] = label.split("-").map(Number) as [number, number];
+      const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+      return { label, startDate: `${label}-01`, endDate: end, isPartial: false };
+    });
+
+  it("partial column ends at export end date", () => {
+    const columns = [
+      ...months(["2026-09", "2026-10"]),
+      { label: "2026-11", startDate: "2026-11-01", endDate: "2026-11-21", isPartial: true },
+    ];
+    const opts = reportOptionsFor(columns);
+    const ours = buildPeriods(opts.startDate, opts.endDate, opts.period, opts.asOf);
+    expect(ours.map((c) => [c.label, c.startDate, c.endDate])).toEqual([
+      ["2026-09", "2026-09-01", "2026-09-30"],
+      ["2026-10", "2026-10-01", "2026-10-31"],
+      ["2026-11", "2026-11-01", "2026-11-21"],
+    ]);
+    expect(ours.at(-1)?.isPartial).toBe(true);
+  });
+
+  it("starts mid-year when Mercury's first column does (books opened in November)", () => {
+    const opts = reportOptionsFor(months(["2022-11", "2022-12"]));
+    expect(opts).toMatchObject({ startDate: "2022-11-01", endDate: "2022-12-31", period: "monthly" });
+    expect(buildPeriods(opts.startDate, opts.endDate, opts.period, opts.asOf)).toHaveLength(2);
+  });
+});

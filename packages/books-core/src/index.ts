@@ -5,3 +5,4 @@ export * from "./ledger/index.ts";
 export * from "./reports/index.ts";
 export * from "./import/mercury-export/read.ts";
 export * from "./import/mercury-export/load.ts";
+export * from "./parity/compare.ts";
