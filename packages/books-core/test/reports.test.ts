@@ -8,6 +8,7 @@ import {
   buildPeriods,
   cashFlowAnalysis,
   incomeStatement,
+  postEntry,
   trialBalance,
 } from "../src/index.ts";
 import { newTestDb, seedMiniCompany } from "./helpers.ts";
@@ -131,6 +132,17 @@ describe("incomeStatement", () => {
     expect(top(rows, "Net Profit").rowKind).toBe("computed");
   });
 
+  it("gives summary rows no own amount (Mercury: amounts all zero, totals in totalAmounts)", async () => {
+    const pl = await incomeStatement(db, companyId, Q1);
+    expect(top(pl.rows, "Operating Expenses").amounts).toEqual([0n, 0n, 0n]);
+    expect(top(pl.rows, "Operating Expenses").totalAmounts).toEqual([2000n, 0n, 0n]);
+    expect(top(pl.rows, "Gross Profit").amounts).toEqual(top(pl.rows, "Gross Profit").totalAmounts);
+    const bs = await balanceSheet(db, companyId, Q1);
+    expect(top(bs.rows, "Asset").amounts).toEqual([0n, 0n, 0n]);
+    expect(find(bs.rows, "Current Assets").amounts).toEqual([0n, 0n, 0n]);
+    expect(find(bs.rows, "Current Assets").totalAmounts).toEqual([110000n, 94250n, 119250n]);
+  });
+
   it("parent totals include children once", async () => {
     const { rows } = await incomeStatement(db, companyId, Q1);
     expect(top(rows, "Operating Expenses").totalAmounts).toEqual([2000n, 0n, 0n]);
@@ -187,8 +199,40 @@ describe("cashFlowAnalysis", () => {
     expect(ccp.netCashFlows).toEqual([-30000n]);
     expect(ccp.totalNetCashFlows).toEqual([-30000n]);
     expect(find<CashFlowLedgerRow>(cf.ledgers, "Sales Revenue").netCashFlows).toEqual([50000n]);
-    expect(find<CashFlowLedgerRow>(cf.ledgers, "Opening Balance RE").netCashFlows).toEqual([100000n]);
     expect(findOrNull<CashFlowLedgerRow>(cf.ledgers, "Meals")).toBeNull();
+  });
+
+  it("lists a child in place of a parent with no cash flow of its own (as Mercury does)", async () => {
+    const own = await newTestDb();
+    try {
+      const mini = await seedMiniCompany(own);
+      await postEntry(
+        own,
+        mini.companyId,
+        {
+          date: "2026-05-04",
+          description: "Pay card from checking",
+          creationSource: "transaction",
+          lines: [
+            { ledgerId: mini.ledger("2101"), amountCents: 1000n },
+            { ledgerId: mini.ledger("1101"), amountCents: -1000n },
+          ],
+        },
+        "test",
+      );
+      const may = { startDate: "2026-05-01", endDate: "2026-05-31", period: "monthly" } as const;
+      const cf = await cashFlowAnalysis(own, mini.companyId, may);
+      expect(cf.ledgers.map((r) => [r.name, r.netCashFlows, r.children.length])).toEqual([["Card", [-1000n], 0]]);
+    } finally {
+      await own.$client.close();
+    }
+  });
+
+  it("leaves opening-balance entries out of net cash flows but in the balances (as Mercury does)", async () => {
+    const cf = await cashFlowAnalysis(db, companyId, { startDate: "2025-01-01", endDate: "2025-01-31", period: "monthly" });
+    expect(find(cf.startingBalances, "Checking").balances).toEqual([0n]);
+    expect(find(cf.endingBalances, "Checking").balances).toEqual([100000n]);
+    expect(findOrNull<CashFlowLedgerRow>(cf.ledgers, "Opening Balance RE")).toBeNull();
   });
 });
 

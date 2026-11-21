@@ -15,7 +15,8 @@ export type NormalSide = "debit" | "credit";
 /**
  * A P&L or balance-sheet row. Values are on the row's natural side.
  * `amounts` = the ledger's own figure; `totalAmounts` = own + all descendants.
- * Summary and computed rows have no own ledger, so their `amounts` equal `totalAmounts`.
+ * Summary rows have no own ledger: `amounts` are zero and `totalAmounts` hold the group total.
+ * Computed rows (Gross Profit, …) carry their figure in both. Both match Mercury's reports.
  */
 export interface ReportRow {
   name: string;

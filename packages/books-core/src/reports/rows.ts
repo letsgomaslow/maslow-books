@@ -56,15 +56,25 @@ export function ledgerRow(node: LedgerNode): ReportRow {
   };
 }
 
-/** A summary row and its debit-positive total. Summaries have no own figure: amounts = totalAmounts. */
+/**
+ * A summary row and its debit-positive total. Summaries have no own ledger, so (as in Mercury's reports)
+ * their `amounts` are zero and the group total is in `totalAmounts`.
+ */
 export function summaryRow(
   head: { name: string; type: string; subType?: string },
   raw: Cents[],
   children: ReportRow[],
 ): { row: ReportRow; raw: Cents[] } {
   const side = sideOfType(head.type);
-  const amounts = onSide(side, raw);
-  return { row: { ...head, rowKind: "summary", normalSide: side, amounts, totalAmounts: [...amounts], children }, raw };
+  const row: ReportRow = {
+    ...head,
+    rowKind: "summary",
+    normalSide: side,
+    amounts: zeros(raw.length),
+    totalAmounts: onSide(side, raw),
+    children,
+  };
+  return { row, raw };
 }
 
 /** A summary over ledger roots, e.g. "Current Assets" or "Operating Expenses". */

@@ -9,7 +9,8 @@ import type { CashBalanceRow, CashFlowLedgerRow, ReportColumn, ReportOptions } f
 /**
  * Cash flow analysis over the `report_cash_flow` ledgers: their balances at each column's start and end,
  * and, per counter-ledger, the inflow-positive cash it moved (`-amountCents` of each non-cash line in an
- * entry that touches a cash ledger).
+ * entry that touches a cash ledger). Opening-balance entries set balances but are not cash flows (as in
+ * Mercury), so they count in the balances and not in `ledgers`.
  */
 export async function cashFlowAnalysis(
   db: BooksDb,
@@ -39,7 +40,7 @@ export async function cashFlowAnalysis(
   };
 }
 
-/** One query: inflow-positive sums of non-cash lines in entries that touch a cash ledger. */
+/** One query: inflow-positive sums of non-cash lines in non-opening-balance entries that touch a cash ledger. */
 async function counterLedgerFlows(db: BooksDb, companyId: string, columns: ColumnRange[]): Promise<Map<string, Cents[]>> {
   if (columns.length === 0) return new Map();
   const result = await db.execute<{ ledger_id: string; idx: number; cents: string }>(sql`
@@ -48,7 +49,7 @@ async function counterLedgerFlows(db: BooksDb, companyId: string, columns: Colum
     join ledgers ll on ll.id = l.ledger_id and not ll.report_cash_flow
     join journal_entries e on e.id = l.journal_entry_id
     join ${columnValues(columns)} on e.entry_date between c.start_date and c.end_date
-    where l.company_id = ${companyId} and e.company_id = ${companyId}
+    where l.company_id = ${companyId} and e.company_id = ${companyId} and not e.is_opening_balance
       and exists (
         select 1 from journal_lines x join ledgers lx on lx.id = x.ledger_id
         where x.journal_entry_id = l.journal_entry_id and lx.report_cash_flow)
@@ -68,20 +69,25 @@ function balanceRow(node: LedgerNode): CashBalanceRow {
   };
 }
 
-/** Counter-ledgers that moved cash, nested by parent; ancestors are kept so the tree stays intact. */
+/**
+ * Counter-ledgers that moved cash, nested by parent. As in Mercury, a ledger with no cash flow of its own
+ * is left out and its children take its place; `totalNetCashFlows` still includes every descendant.
+ */
 function flowRows(list: LedgerRecord[], flows: Map<string, Cents[]>, width: number): CashFlowLedgerRow[] {
-  const toRow = (node: LedgerNode): CashFlowLedgerRow | null => {
-    const children = node.children.map(toRow).filter((r) => r !== null);
-    if (!flows.has(node.ledger.id) && children.length === 0) return null;
+  const toRows = (node: LedgerNode): CashFlowLedgerRow[] => {
+    const children = node.children.flatMap(toRows);
+    if (!flows.has(node.ledger.id)) return children;
     const { ledger } = node;
-    return {
-      ledgerId: ledger.id,
-      name: ledger.name,
-      sortCode: ledger.sortCode,
-      netCashFlows: node.own,
-      totalNetCashFlows: node.total,
-      children,
-    };
+    return [
+      {
+        ledgerId: ledger.id,
+        name: ledger.name,
+        sortCode: ledger.sortCode,
+        netCashFlows: node.own,
+        totalNetCashFlows: node.total,
+        children,
+      },
+    ];
   };
-  return buildForest(list, flows, width).map(toRow).filter((r) => r !== null);
+  return buildForest(list, flows, width).flatMap(toRows);
 }

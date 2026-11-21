@@ -26,9 +26,9 @@
       "debitCredit": "debit",
       "rowKind": "summary",
       "amounts": [
-        1100,
-        1092.5,
-        1342.5
+        0,
+        0,
+        0
       ],
       "totalAmounts": [
         1100,
@@ -43,9 +43,9 @@
           "debitCredit": "debit",
           "rowKind": "summary",
           "amounts": [
-            1100,
-            942.5,
-            1192.5
+            0,
+            0,
+            0
           ],
           "totalAmounts": [
             1100,
@@ -121,8 +121,8 @@
           "rowKind": "summary",
           "amounts": [
             0,
-            150,
-            150
+            0,
+            0
           ],
           "totalAmounts": [
             0,
@@ -159,9 +159,9 @@
       "debitCredit": "credit",
       "rowKind": "summary",
       "amounts": [
-        -339.75,
-        -339.75,
-        -339.75
+        0,
+        0,
+        0
       ],
       "totalAmounts": [
         -339.75,
@@ -176,9 +176,9 @@
           "debitCredit": "credit",
           "rowKind": "summary",
           "amounts": [
-            -339.75,
-            -339.75,
-            -339.75
+            0,
+            0,
+            0
           ],
           "totalAmounts": [
             -339.75,
@@ -273,9 +273,9 @@
       "debitCredit": "credit",
       "rowKind": "summary",
       "amounts": [
-        1439.75,
-        1432.25,
-        1682.25
+        0,
+        0,
+        0
       ],
       "totalAmounts": [
         1439.75,
@@ -292,7 +292,7 @@
           "amounts": [
             0,
             0,
-            250
+            0
           ],
           "totalAmounts": [
             0,
@@ -328,9 +328,9 @@
           "debitCredit": "credit",
           "rowKind": "summary",
           "amounts": [
-            1439.75,
-            1432.25,
-            1432.25
+            0,
+            0,
+            0
           ],
           "totalAmounts": [
             1439.75,
