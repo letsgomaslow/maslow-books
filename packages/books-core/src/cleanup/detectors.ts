@@ -53,7 +53,8 @@ async function insertTasks(ctx: Ctx, select: SQL): Promise<Pass> {
       detail = excluded.detail || (case when tasks.detail->>'userSet' = 'true' then '{"userSet": true}'::jsonb else '{}'::jsonb end),
       status = 'open',
       resolved_at = null
-    where tasks.status = 'open' or (tasks.status = 'resolved' and tasks.detail->>'autoResolved' = 'true')
+    where (tasks.status = 'open' or (tasks.status = 'resolved' and tasks.detail->>'autoResolved' = 'true'))
+      and (tasks.period_date is null or tasks.period_date <= excluded.period_date)
     returning id, (xmax = 0) as inserted`);
   return { seen: result.rows.map((r) => r.id), created: result.rows.filter((r) => r.inserted).length };
 }
@@ -184,12 +185,17 @@ const DETECTORS = [
   automatedEquityCategorization,
 ];
 
-/** Open tasks whose condition no longer holds become resolved by the system (`detail.autoResolved`). */
-async function autoResolve(tx: DbOrTx, companyId: string, seen: string[]): Promise<number> {
+/**
+ * Open tasks whose condition no longer holds become resolved by the system (`detail.autoResolved`). Only tasks
+ * dated on/before `asOf` are judged: the detectors cannot see later entries, and a balance task stamped later
+ * than `asOf` belongs to a later run.
+ */
+async function autoResolve(tx: DbOrTx, companyId: string, asOf: string, seen: string[]): Promise<number> {
   const result = await tx.execute(sql`
     update tasks set status = 'resolved', resolved_at = now(),
       detail = (coalesce(detail, '{}'::jsonb) - 'userSet') || '{"autoResolved": true}'::jsonb
-    where company_id = ${companyId} and status = 'open' ${seen.length > 0 ? sql`and id not in ${inList(seen)}` : sql``}
+    where company_id = ${companyId} and status = 'open'
+      and (period_date is null or period_date <= ${asOf}::date) ${seen.length > 0 ? sql`and id not in ${inList(seen)}` : sql``}
     returning id`);
   return result.rows.length;
 }
@@ -223,7 +229,7 @@ export async function detectCleanupTasks(
       seen.push(...pass.seen);
     }
     const reopened = seen.filter((id) => wasAuto.has(id)).length;
-    const autoResolved = await autoResolve(tx, companyId, seen);
+    const autoResolved = await autoResolve(tx, companyId, opts.asOf, seen);
     const open = await tx
       .select()
       .from(tasks)

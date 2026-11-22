@@ -95,6 +95,25 @@ describe("task lifecycle and month close", () => {
     expect(detailOf(back).autoResolved).toBeUndefined();
   });
 
+  it("leaves tasks dated after asOf untouched when detecting at an earlier date", async () => {
+    const cid = await make();
+    await detectCleanupTasks(db, cid, ASOF);
+    const before = await listTasks(db, cid);
+    const early = await detectCleanupTasks(db, cid, { asOf: "2026-01-31" });
+    expect(early.autoResolved).toBe(0);
+    expect(early.reopened).toBe(0);
+    const after = await listTasks(db, cid);
+    expect(after.map((t) => [t.id, t.status, t.periodDate, t.detail])).toEqual(
+      before.map((t) => [t.id, t.status, t.periodDate, t.detail]),
+    );
+    expect((await task(cid, "uncategorizedBalance")).status).toBe("open");
+    expect((await task(cid, "automatedEquityCategorization")).periodDate).toBe("2026-03-01");
+    expect((await task(cid, "clearingBalanceNonZero")).periodDate).toBe("2026-03-31");
+    const again = await detectCleanupTasks(db, cid, ASOF);
+    expect(again).toMatchObject({ autoResolved: 0, reopened: 0, created: 0 });
+    expect(again.open).toHaveLength(5);
+  });
+
   it("never reopens what the user dismissed or resolved", async () => {
     const cid = await make();
     await detectCleanupTasks(db, cid, ASOF);
