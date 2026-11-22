@@ -430,6 +430,41 @@ export interface CloseChecklist {
   canClose: boolean;
 }
 
+// ---- Invoices (read-only) ----
+
+export interface InvoiceFilter {
+  /** The stored (Mercury) status, e.g. `paid`. */
+  status?: string;
+  customerId?: string;
+}
+
+export interface InvoiceRow {
+  id: string;
+  number: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  issueDate: IsoDate | null;
+  dueDate: IsoDate | null;
+  status: string | null;
+  /** Gross amount. */
+  amountCents: CentsString;
+  /** Amount still owed. */
+  balanceCents: CentsString;
+  paidCents: CentsString;
+}
+
+// ---- Tags (read-only) ----
+
+export interface TagGroup {
+  id: string;
+  name: string;
+  tags: { id: string; name: string; enabled: boolean }[];
+}
+
+export interface TagGroupList {
+  groups: TagGroup[];
+}
+
 /** `{ error }` body of every failed API call. */
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown };

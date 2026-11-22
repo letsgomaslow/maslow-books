@@ -85,6 +85,10 @@ export const dateBody = z.object({ date: isoDate });
 export const taskListQuery = z.object({ status: z.enum(["open", "resolved", "dismissed"]).optional() });
 export const taskPatchBody = z.object({ status: z.enum(["open", "resolved", "dismissed"]) });
 export const refreshBody = z.object({ asOf: isoDate.optional() }).default({});
+export const invoiceQuery = z.object({
+  status: z.string().min(1).optional(),
+  customerId: z.string().min(1).optional(),
+});
 
 const split = z.object({
   ledgerId: z.string().min(1),

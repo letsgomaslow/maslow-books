@@ -1,8 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter, useLocation } from "react-router";
+import { createMemoryRouter, MemoryRouter, Outlet, type RouteObject, RouterProvider, useLocation } from "react-router";
 import { vi } from "vitest";
-import { BooksApiProvider } from "../src/index";
+import { AppShell, BOOKS_NAV, BooksApiProvider, type LedgerNode } from "../src/index";
 
 export const WORKING = {
   id: "co-working",
@@ -25,18 +26,45 @@ export interface Call {
   body: unknown;
 }
 
-/** A `fetch` that answers by `METHOD /path` (query string ignored) and records every call. */
+/** A non-200 answer for `mockFetch` (opt-in: plain route values answer 200). */
+export class MockReply {
+  readonly status: number;
+  readonly body: unknown;
+  constructor(status: number, body: unknown) {
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** The API's `{ error }` answer with `status`. */
+export const apiError = (status: number, code: string, message: string): MockReply =>
+  new MockReply(status, { error: { code, message } });
+
+function toResponse(value: unknown, call: Call): Response {
+  const answer = typeof value === "function" ? (value as (c: Call) => unknown)(call) : value;
+  const status = answer instanceof MockReply ? answer.status : 200;
+  const body = answer instanceof MockReply ? answer.body : answer;
+  if (status === 204 || body === undefined) return new Response(null, { status: status === 200 ? 204 : status });
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+/**
+ * A `fetch` that answers by `METHOD /path` (query string ignored) and records every call. A route's value is
+ * the JSON of a 200, a `MockReply`, or a function of the call returning either (e.g. to answer differently
+ * each time).
+ */
 export function mockFetch(routes: Record<string, unknown>) {
   const calls: Call[] = [];
   const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     const method = init?.method ?? "GET";
-    calls.push({ method, path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const call = { method, path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    calls.push(call);
     const key = `${method} ${url.pathname}`;
     if (!(key in routes)) {
       return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: key } }), { status: 404 });
     }
-    return new Response(JSON.stringify(routes[key]), { status: 200, headers: { "content-type": "application/json" } });
+    return toResponse(routes[key], call);
   });
   return { fetch: fn as unknown as typeof fetch, calls };
 }
@@ -80,4 +108,63 @@ export function TestProviders(props: { children: ReactNode; fetch: typeof fetch;
       </BooksApiProvider>
     </MemoryRouter>
   );
+}
+
+/** Renders `screens` (child routes of `/`) inside the app shell at `path`, answering API calls from `routes`. */
+export function renderInShell(path: string, routes: Record<string, unknown>, screens: RouteObject[]) {
+  const { fetch, calls } = mockFetch(routes);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: (
+          <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
+            <AppShell nav={BOOKS_NAV}>
+              <Outlet />
+            </AppShell>
+            <LocationProbe />
+          </BooksApiProvider>
+        ),
+        children: screens,
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  render(<RouterProvider router={router} />);
+  return { calls, router, fetch };
+}
+
+/** Every URL `fetch` was called with (path and query), in order. */
+export const requestedUrls = (fetch: typeof globalThis.fetch): string[] =>
+  vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+
+/** A chart-of-accounts node with defaults (no parent, zero balances, normal side from the type). */
+export function ledgerNode(
+  id: string,
+  sortCode: string,
+  name: string,
+  type: LedgerNode["type"],
+  over: Partial<LedgerNode> = {},
+): LedgerNode {
+  return {
+    id,
+    companyId: WORKING.id,
+    sortCode,
+    name,
+    type,
+    subType: null,
+    normalSide: type === "asset" || type === "expense" ? "debit" : "credit",
+    parentId: null,
+    requiredPurpose: null,
+    financialAccountType: null,
+    isRequired: false,
+    reportCashFlow: false,
+    archived: false,
+    extBooksId: null,
+    openingBalanceCents: "0",
+    balanceCents: "0",
+    children: [],
+    ...over,
+  };
 }

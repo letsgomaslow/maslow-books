@@ -8,10 +8,12 @@ import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
 import { entryRoutes } from "./routes/entries.ts";
+import { invoiceRoutes } from "./routes/invoices.ts";
 import { journalRoutes } from "./routes/journal.ts";
 import { ledgerRoutes } from "./routes/ledgers.ts";
 import { lineRoutes } from "./routes/lines.ts";
 import { reportRoutes } from "./routes/reports.ts";
+import { tagRoutes } from "./routes/tags.ts";
 import { taskRoutes } from "./routes/tasks.ts";
 import { transactionRoutes } from "./routes/transactions.ts";
 import { companyScope } from "./scope.ts";
@@ -34,6 +36,8 @@ function scopedRoutes(db: BooksDb): express.Router {
     dashboardRoutes,
     taskRoutes,
     closeRoutes,
+    invoiceRoutes,
+    tagRoutes,
   ]) {
     router.use(routes(db));
   }

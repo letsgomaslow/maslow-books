@@ -74,3 +74,21 @@ function wrapTab(container: HTMLElement, e: KeyboardEvent): void {
     first.focus();
   }
 }
+
+/**
+ * When a dialog or panel keyed by `openValue` closes and focus had nowhere to return (it opened from a link,
+ * or its trigger left the page), focus the screen's heading. Runs after the overlay's own focus return.
+ */
+export function useFocusHeadingOnClose(openValue: string | null): void {
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (openValue !== null) {
+      wasOpen.current = true;
+      return;
+    }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) document.querySelector<HTMLElement>("h1")?.focus();
+  }, [openValue]);
+}

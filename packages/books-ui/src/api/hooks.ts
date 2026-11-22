@@ -12,6 +12,7 @@ import { useBooksApi, useCompany } from "./provider";
 import type {
   CorrectionInput,
   DateRange,
+  InvoiceFilter,
   IsoDate,
   JournalFilter,
   LedgerCreateInput,
@@ -162,6 +163,23 @@ export function useChecklist(date: IsoDate | null) {
     queryKey: queryKeys.checklist(c ?? "", date ?? undefined),
     queryFn: c && date ? () => client.checklist(c, date) : skipToken,
   });
+}
+
+/** Imported invoices (read-only until Plan 3). */
+export function useInvoices(filter: InvoiceFilter = {}) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoices(c ?? "", filter),
+    queryFn: c ? () => client.invoices(c, filter) : skipToken,
+  });
+}
+
+/** Tag groups and their tags (read-only). */
+export function useTags() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({ queryKey: queryKeys.tags(c ?? ""), queryFn: c ? () => client.tags(c) : skipToken });
 }
 
 // ---------- Mutations ----------

@@ -1,0 +1,228 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import { ChartOfAccountsScreen, COMPANY_STORAGE_KEY, type LedgerNode } from "../src/index";
+import { apiError, type Call, ledgerNode, MIRROR, renderInShell, WORKING } from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+const LOCKED_NOTE = "Locked: this account has activity in a closed period";
+
+const opex = { subType: "operatingExpenses" };
+const LEDGERS: LedgerNode[] = [
+  ledgerNode("cash", "10000", "Cash and Cash Equivalents", "asset", {
+    subType: "currentAssets",
+    balanceCents: "119350",
+    children: [
+      ledgerNode("checking", "1101", "Checking", "asset", {
+        subType: "currentAssets",
+        parentId: "cash",
+        balanceCents: "119350",
+      }),
+    ],
+  }),
+  ledgerNode("ccp", "21000", "Credit Cards Payable", "liability", { subType: "currentLiabilities" }),
+  ledgerNode("re", "80200", "Retained Earnings", "equity", {
+    subType: "retainedEarnings",
+    isRequired: true,
+    requiredPurpose: "retainedEarnings",
+  }),
+  ledgerNode("sales", "41000", "Sales Revenue", "revenue", { subType: "operatingRevenues", balanceCents: "50000" }),
+  ledgerNode("tech", "54000", "Technology", "expense", {
+    ...opex,
+    children: [
+      ledgerNode("software", "54020", "Software and Subscriptions", "expense", {
+        ...opex,
+        parentId: "tech",
+        balanceCents: "2000",
+      }),
+    ],
+  }),
+  ledgerNode("uncat", "59900", "Uncategorized Cash Outflow", "expense", {
+    subType: "otherExpenses",
+    requiredPurpose: "uncatOutflow",
+  }),
+];
+
+function chartRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    "GET /api/companies": [WORKING, MIRROR],
+    [`GET ${co}/tasks`]: [],
+    [`GET ${co}/ledgers`]: LEDGERS,
+    [`POST ${co}/ledgers`]: { id: "new-ledger" },
+    [`PUT ${co}/ledgers/tech`]: { id: "tech" },
+    [`GET /api/companies/${MIRROR.id}/tasks`]: [],
+    [`GET /api/companies/${MIRROR.id}/ledgers`]: LEDGERS,
+    ...extra,
+  };
+}
+
+const renderChart = (routes = chartRoutes(), path = "/chart-of-accounts") =>
+  renderInShell(path, routes, [{ path: "chart-of-accounts", element: <ChartOfAccountsScreen /> }]);
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
+
+async function row(code: string): Promise<HTMLElement> {
+  const table = await screen.findByRole("table", { name: "Chart of accounts" });
+  const cell = await within(table).findByText(code);
+  const tr = cell.closest("tr");
+  if (!tr) throw new Error(`no row ${code}`);
+  return tr;
+}
+const codes = () =>
+  within(screen.getByRole("table", { name: "Chart of accounts" }))
+    .getAllByRole("row")
+    .slice(1)
+    .map((r) => r.querySelector("td")?.textContent);
+
+async function openLedger(code: string, name: string) {
+  await userEvent.click(within(await row(code)).getByRole("button", { name }));
+  return screen.findByRole("dialog", { name: `${code} ${name}` });
+}
+
+describe("Chart of accounts", () => {
+  test("renders the tree, 54020 nested under 54000, with type, subtype, side and balance", async () => {
+    renderChart();
+    expect(await screen.findByRole("heading", { level: 1, name: "Chart of accounts" })).toBeInTheDocument();
+    const parent = await row("54000");
+    const child = await row("54020");
+    expect(parent.nextElementSibling).toBe(child);
+    expect(parent).toHaveAttribute("data-depth", "0");
+    expect(child).toHaveAttribute("data-depth", "1");
+    expect(within(child).getByText("Expense")).toBeInTheDocument();
+    expect(within(child).getByText("Operating expenses")).toBeInTheDocument();
+    expect(within(child).getByText("Debit")).toBeInTheDocument();
+    expect(within(child).getByText("20.00")).toBeInTheDocument();
+    expect(within(await row("1101")).getByText("1,193.50")).toBeInTheDocument();
+  });
+
+  test("type tabs filter the tree", async () => {
+    renderChart();
+    await row("54020");
+    await userEvent.click(screen.getByRole("tab", { name: "Expenses" }));
+    expect(codes()).toEqual(["54000", "54020", "59900"]);
+    await userEvent.click(screen.getByRole("tab", { name: "Assets" }));
+    expect(codes()).toEqual(["10000", "1101"]);
+    await userEvent.click(screen.getByRole("tab", { name: "All" }));
+    expect(codes()).toHaveLength(8);
+  });
+
+  test("Add account posts a ledger whose parent (same type only) is sent by its code", async () => {
+    const { calls } = renderChart();
+    await row("54000");
+    await userEvent.click(screen.getByRole("button", { name: "Add account" }));
+    const panel = await screen.findByRole("dialog", { name: "Add account" });
+    await userEvent.type(within(panel).getByLabelText("Code"), "56000");
+    await userEvent.type(within(panel).getByLabelText("Name"), "Travel");
+    await userEvent.selectOptions(within(panel).getByLabelText("Type"), "expense");
+    expect(within(panel).getByLabelText("Subtype")).toHaveValue("operatingExpenses");
+    expect(within(panel).getByLabelText("Normal side")).toHaveValue("debit");
+    const parent = within(panel).getByRole("combobox", { name: "Parent account" });
+    await userEvent.type(parent, "Checking");
+    expect(within(panel).getByText("No matching ledger accounts")).toBeInTheDocument();
+    await userEvent.clear(parent);
+    await userEvent.type(parent, "Techno");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        {
+          method: "POST",
+          path: `${co}/ledgers`,
+          body: {
+            sortCode: "56000",
+            name: "Travel",
+            type: "expense",
+            subType: "operatingExpenses",
+            normalSide: "debit",
+            parentKey: "54000",
+          },
+        },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("LEDGER_LOCKED disables the structural fields and shows the note, keeping the name edit", async () => {
+    let puts = 0;
+    const lockedOnce = () =>
+      ++puts === 1 ? apiError(409, "LEDGER_LOCKED", "closed period: ledger Technology (54000) …") : { id: "tech" };
+    const { calls } = renderChart(chartRoutes({ [`PUT ${co}/ledgers/tech`]: lockedOnce }));
+    const panel = await openLedger("54000", "Technology");
+    const name = within(panel).getByLabelText("Name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Tech and Software");
+    await userEvent.selectOptions(within(panel).getByLabelText("Subtype"), "costOfGoodsSold");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save" }));
+
+    expect(await within(panel).findByText(LOCKED_NOTE)).toBeInTheDocument();
+    expect(writes(calls)).toEqual([
+      { method: "PUT", path: `${co}/ledgers/tech`, body: { name: "Tech and Software", subType: "costOfGoodsSold" } },
+    ]);
+    for (const label of ["Type", "Subtype", "Normal side"]) expect(within(panel).getByLabelText(label)).toBeDisabled();
+    expect(within(panel).getByRole("combobox", { name: "Parent account" })).toBeDisabled();
+    expect(within(panel).getByLabelText("Subtype")).toHaveValue("operatingExpenses");
+    expect(within(panel).getByLabelText("Name")).toHaveValue("Tech and Software");
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls).at(-1)).toEqual({
+        method: "PUT",
+        path: `${co}/ledgers/tech`,
+        body: { name: "Tech and Software" },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("Archive is offered only on non-required accounts and shows the API's refusal inline", async () => {
+    const { calls } = renderChart(
+      chartRoutes({
+        [`POST ${co}/ledgers/tech/archive`]: apiError(
+          409,
+          "LEDGER_HAS_CHILDREN",
+          "Ledger Technology has ledgers nested under it",
+        ),
+      }),
+    );
+    const required = await openLedger("80200", "Retained Earnings");
+    expect(within(required).queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const purpose = await openLedger("59900", "Uncategorized Cash Outflow");
+    expect(within(purpose).queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const panel = await openLedger("54000", "Technology");
+    await userEvent.click(within(panel).getByRole("button", { name: "Archive" }));
+    const confirm = await screen.findByRole("dialog", { name: "Archive 54000 Technology?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Archive" }));
+    const panelAgain = await screen.findByRole("dialog", { name: "54000 Technology" });
+    expect(await within(panelAgain).findByRole("alert")).toHaveTextContent(
+      "Ledger Technology has ledgers nested under it",
+    );
+    expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/ledgers/tech/archive`, body: undefined }]);
+  });
+
+  test("closing the panel returns focus to the row's button", async () => {
+    renderChart();
+    await openLedger("54020", "Software and Subscriptions");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Software and Subscriptions" })).toHaveFocus();
+  });
+
+  test("the read-only mirror shows the chart with no write controls", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    const { calls } = renderChart();
+    await row("54000");
+    expect(screen.queryByRole("button", { name: "Add account" })).not.toBeInTheDocument();
+    const panel = await openLedger("54000", "Technology");
+    for (const label of ["Name", "Type", "Subtype", "Normal side"]) {
+      expect(within(panel).getByLabelText(label)).toBeDisabled();
+    }
+    expect(within(panel).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    expect(writes(calls)).toEqual([]);
+  });
+});

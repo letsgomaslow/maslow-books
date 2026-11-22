@@ -2,10 +2,14 @@ import {
   AppShell,
   BOOKS_NAV,
   BooksApiProvider,
+  ChartOfAccountsScreen,
   GeneralLedgerScreen,
   HomeScreen,
+  InvoicesScreen,
+  JournalEntriesScreen,
   PlaceholderScreen,
   ReportScreen,
+  SettingsScreen,
   TasksScreen,
   TransactionsScreen,
   TrialBalanceScreen,
@@ -22,14 +26,6 @@ function Root() {
   );
 }
 
-/** URL → placeholder screen, until its task lands (Task 11 replaces these elements). */
-const screens: { path: string; title: string }[] = [
-  { path: "journal-entries", title: "Journal entries" },
-  { path: "invoices", title: "Invoices" },
-  { path: "chart-of-accounts", title: "Chart of accounts" },
-  { path: "settings", title: "Settings" },
-];
-
 export const routes: RouteObject[] = [
   {
     path: "/",
@@ -43,7 +39,10 @@ export const routes: RouteObject[] = [
       { path: "reports/cash-flow", element: <ReportScreen kind="cash-flow" /> },
       { path: "reports/general-ledger", element: <GeneralLedgerScreen /> },
       { path: "reports/trial-balance", element: <TrialBalanceScreen /> },
-      ...screens.map((s) => ({ path: s.path, element: <PlaceholderScreen title={s.title} /> })),
+      { path: "journal-entries", element: <JournalEntriesScreen /> },
+      { path: "invoices", element: <InvoicesScreen /> },
+      { path: "chart-of-accounts", element: <ChartOfAccountsScreen /> },
+      { path: "settings", element: <SettingsScreen /> },
       { path: "reports", element: <Navigate to="/reports/balance-sheet" replace /> },
       { path: "*", element: <PlaceholderScreen title="Page not found" /> },
     ],

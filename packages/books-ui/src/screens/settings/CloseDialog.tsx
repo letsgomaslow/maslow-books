@@ -1,0 +1,122 @@
+import { useState } from "react";
+import { Link } from "react-router";
+import { useChecklist, useCloseBooks } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
+import type { ChecklistItem, IsoDate } from "../../api/types";
+import { Button } from "../../components/Button";
+import { Dialog } from "../../components/Dialog";
+import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
+import { formatCents } from "../../format/money";
+import { DateField, ErrorAlert, useCloseDateWrite } from "./closeShared";
+
+export interface CloseDialogProps {
+  /** Today's date (`YYYY-MM-DD`); the picker opens on the last day of the month before it. */
+  today: IsoDate;
+  /** The mirror: show the checklist only, with no Close button. */
+  readOnly: boolean;
+  onClose: () => void;
+}
+
+/** The last day of the month before `today`, by string date math. */
+export const previousMonthEnd = (today: IsoDate): IsoDate => lastDay(addMonths(monthOf(today), -1));
+
+/** Where to fix a failing item: the screen filtered to the window being closed. */
+function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string; label: string } {
+  const range = `from=${from}&to=${to}`;
+  if (item.key === "unreviewed")
+    return { to: `/transactions?review=unreviewed&${range}`, label: "Review transactions" };
+  if (item.key === "uncategorized") {
+    return { to: `/transactions?method=uncategorized&${range}`, label: "View uncategorized" };
+  }
+  return { to: "/cleanup-tasks", label: "View cleanup tasks" };
+}
+
+/**
+ * Close the books through a chosen date: the four readiness checks with ✓ / ✗, counts, amounts and links to fix
+ * them. "Close books" is enabled only when the server says `canClose`; a refusal shows the server's message.
+ */
+export function CloseDialog({ today, readOnly, onClose }: CloseDialogProps) {
+  const company = useCompany().company;
+  const [date, setDate] = useState(() => previousMonthEnd(today));
+  const valid = isIsoDate(date);
+  const checklist = useChecklist(valid ? date : null);
+  const close = useCloseDateWrite(useCloseBooks(), (d) => `Books closed through ${formatDate(d, "long")}`, onClose);
+  const data = checklist.data?.date === date ? checklist.data : undefined;
+  const current = data?.currentCloseDate ?? company?.closeDate ?? null;
+  const from = current ? nextDay(current) : (company?.booksStartDate ?? date);
+  const footer = (
+    <>
+      <Button onClick={onClose}>{readOnly ? "Done" : "Cancel"}</Button>
+      {readOnly ? null : (
+        <Button variant="primary" disabled={!data?.canClose || close.pending} onClick={() => close.run(date)}>
+          {close.pending ? "Closing…" : "Close books"}
+        </Button>
+      )}
+    </>
+  );
+  const status = current ? `Books are closed through ${formatDate(current, "long")}.` : "No period is closed yet.";
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      size="md"
+      title={readOnly ? "Close checklist" : "Close books"}
+      description={`${status} Closing locks every entry up to the date you choose.`}
+      footer={footer}
+    >
+      <DateField
+        label="Close books through"
+        className="mb-close__date"
+        value={date}
+        onChange={(next) => {
+          setDate(next);
+          close.clearError();
+        }}
+      />
+      <ChecklistBody query={checklist} items={data?.items} valid={valid} from={from} to={date} />
+      <ErrorAlert message={close.error} />
+    </Dialog>
+  );
+}
+
+interface ChecklistBodyProps {
+  query: ReturnType<typeof useChecklist>;
+  items: ChecklistItem[] | undefined;
+  valid: boolean;
+  from: IsoDate;
+  to: IsoDate;
+}
+
+function ChecklistBody({ query, items, valid, from, to }: ChecklistBodyProps) {
+  if (!valid) return <p className="mb-report__note">Choose a date to see the checklist.</p>;
+  if (query.error) {
+    return <p role="alert" className="mb-report__error">{`Could not load the checklist: ${query.error.message}`}</p>;
+  }
+  if (!items) return <p className="mb-report__loading">Checking…</p>;
+  return (
+    <ul className="mb-close__items" aria-label="Close checklist">
+      {items.map((item) => (
+        <ChecklistRow key={item.key} item={item} from={from} to={to} />
+      ))}
+    </ul>
+  );
+}
+
+/** `✓ Open cleanup tasks 0`, or `✗ Transactions to review 1` with a link to fix it. */
+function ChecklistRow({ item, from, to }: { item: ChecklistItem; from: IsoDate; to: IsoDate }) {
+  const link = item.ok ? null : itemLink(item, from, to);
+  return (
+    <li className="mb-close__item" data-ok={item.ok || undefined}>
+      <span className="mb-close__mark">{item.ok ? "✓" : "✗"}</span>{" "}
+      <span className="mb-close__label">{item.label}</span> <span className="mb-close__count mb-num">{item.count}</span>
+      {item.amountCents !== null && item.count > 0 ? (
+        <span className="mb-close__amount mb-num">{` · ${formatCents(item.amountCents)}`}</span>
+      ) : null}
+      {link ? (
+        <Link className="mb-close__link" to={link.to}>
+          {link.label}
+        </Link>
+      ) : null}
+    </li>
+  );
+}

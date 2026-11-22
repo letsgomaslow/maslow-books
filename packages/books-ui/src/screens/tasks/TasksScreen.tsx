@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef } from "react";
+import { useCallback, useId } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useRefreshTasks, useSetTaskStatus, useTasks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -6,6 +6,7 @@ import type { Task, TaskStatus } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
+import { useFocusHeadingOnClose } from "../../components/focus";
 import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
@@ -83,24 +84,6 @@ export function TasksScreen() {
       ) : null}
     </div>
   );
-}
-
-/**
- * When the dialog closes and focus had nowhere to return (it opened from a link, or its trigger row left the
- * list), focus the screen's heading. Runs after the dialog's own focus return.
- */
-function useFocusHeadingOnClose(openValue: string | null) {
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (openValue !== null) {
-      wasOpen.current = true;
-      return;
-    }
-    if (!wasOpen.current) return;
-    wasOpen.current = false;
-    const active = document.activeElement;
-    if (active === null || active === document.body) document.querySelector<HTMLElement>("h1")?.focus();
-  }, [openValue]);
 }
 
 function RecheckButton() {

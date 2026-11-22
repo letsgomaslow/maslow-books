@@ -291,7 +291,8 @@ function ReviewToggle({ detail }: { detail: EntryDetail }) {
   );
 }
 
-function JournalTab({ detail }: { detail: EntryDetail }) {
+/** The entry's lines as a debit / credit table with totals. */
+export function JournalTab({ detail }: { detail: EntryDetail }) {
   const debit = (c: string) => (toBigCents(c) > 0n ? formatCents(c) : "");
   const credit = (c: string) => (toBigCents(c) < 0n ? formatCents(-toBigCents(c)) : "");
   const debits = sumCents(detail.lines.map((l) => l.amountCents).filter((c) => toBigCents(c) > 0n));

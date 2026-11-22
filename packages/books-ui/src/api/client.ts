@@ -6,6 +6,8 @@ import type {
   Dashboard,
   DateRange,
   EntryDetail,
+  InvoiceFilter,
+  InvoiceRow,
   IsoDate,
   JournalFilter,
   JournalRow,
@@ -20,6 +22,7 @@ import type {
   Reports,
   ReviewStatus,
   SplitInput,
+  TagGroupList,
   Task,
   TaskRefreshResult,
   TaskStatus,
@@ -142,6 +145,9 @@ export function createBooksClient(opts: ClientOptions) {
     checklist: (c: string, date: IsoDate) => call<CloseChecklist>("GET", co(c, `/close/checklist${toQuery({ date })}`)),
     closeBooks: (c: string, date: IsoDate) => call<{ closeDate: IsoDate }>("POST", co(c, "/close"), { date }),
     reopenBooks: (c: string, date: IsoDate) => call<{ closeDate: IsoDate }>("POST", co(c, "/close/reopen"), { date }),
+    invoices: (c: string, filter: InvoiceFilter = {}) =>
+      call<InvoiceRow[]>("GET", co(c, `/invoices${toQuery(filter)}`)),
+    tags: (c: string) => call<TagGroupList>("GET", co(c, "/tags")),
   };
 }
 

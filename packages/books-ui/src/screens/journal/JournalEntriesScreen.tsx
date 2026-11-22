@@ -1,0 +1,146 @@
+import { useState } from "react";
+import { useJournalEntries } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
+import type { IsoDate, JournalFilter, JournalRow, LedgerType } from "../../api/types";
+import { Badge } from "../../components/Badge";
+import { Button } from "../../components/Button";
+import { EmptyState } from "../../components/EmptyState";
+import { useFocusHeadingOnClose } from "../../components/focus";
+import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
+import { PageHeader } from "../../components/shell/PageHeader";
+import { useUrlPeriod } from "../../components/shell/period";
+import { Tabs } from "../../components/Tabs";
+import { formatDate, todayIso } from "../../format/date";
+import { formatCents } from "../../format/money";
+import { LEDGER_TYPES } from "../chart/ledgerOptions";
+import { EntryDetailPanel } from "./EntryDetailPanel";
+import { JournalEntryForm } from "./JournalEntryForm";
+
+type TabId = "all" | LedgerType;
+const TABS: { id: TabId; label: string }[] = [
+  { id: "all", label: "All" },
+  ...LEDGER_TYPES.map((t) => ({ id: t.type, label: t.plural })),
+];
+/** Manual entries and prior-period corrections; imported and bank entries live on Transactions. */
+const SOURCES = ["manual", "correction"];
+const PAGE_SIZE = 500;
+const NO_ROWS: JournalRow[] = [];
+
+/**
+ * Journal entries: manual entries and corrections in the period, by ledger-type tab. `?entry=<id>` opens any
+ * entry's panel (reports and tasks link here); New journal entry opens `JournalEntryForm`.
+ */
+export function JournalEntriesScreen({ today }: { today?: IsoDate }) {
+  const now = today ?? todayIso();
+  const { readOnly } = useCompany();
+  const period = useUrlPeriod("thisYear", now);
+  const [tab, setTab] = useState<TabId>("all");
+  const filter: JournalFilter = {
+    creationSources: SOURCES,
+    ledgerType: tab === "all" ? undefined : tab,
+    from: period.from,
+    to: period.to,
+    limit: PAGE_SIZE,
+  };
+  const journal = useJournalEntries(filter);
+  const panel = useSidePanelParam("entry");
+  const [creating, setCreating] = useState(false);
+  useFocusHeadingOnClose(panel.value);
+  const total = journal.data?.total;
+  return (
+    <div className="mb-report">
+      <PageHeader
+        title="Journal entries"
+        meta={total === undefined ? undefined : `${total} ${total === 1 ? "entry" : "entries"}`}
+        actions={
+          readOnly ? null : (
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              New journal entry
+            </Button>
+          )
+        }
+      />
+      <Tabs
+        label="Ledger type"
+        value={tab}
+        onChange={(id) => setTab(id as TabId)}
+        tabs={TABS.map((t) => ({
+          ...t,
+          content: t.id === tab ? <JournalList journal={journal} onOpen={panel.open} /> : null,
+        }))}
+      />
+      <EntryDetailPanel key={panel.value ?? ""} entryId={panel.value} onClose={panel.close} />
+      <SidePanel open={creating && !readOnly} onClose={() => setCreating(false)} title="New journal entry" width={820}>
+        <JournalEntryForm defaultDate={now} onSaved={() => setCreating(false)} onCancel={() => setCreating(false)} />
+      </SidePanel>
+    </div>
+  );
+}
+
+function JournalList({
+  journal,
+  onOpen,
+}: {
+  journal: ReturnType<typeof useJournalEntries>;
+  onOpen: (id: string) => void;
+}) {
+  if (journal.error) {
+    return (
+      <p role="alert" className="mb-report__error">{`Could not load journal entries: ${journal.error.message}`}</p>
+    );
+  }
+  if (journal.isPending) return <p className="mb-report__loading">Loading journal entries…</p>;
+  const rows = journal.data?.rows ?? NO_ROWS;
+  if (rows.length === 0) return <EmptyState title="No journal entries in this period" />;
+  const total = journal.data?.total ?? rows.length;
+  return (
+    <>
+      {total > rows.length ? (
+        <p className="mb-report__note">{`Showing the newest ${rows.length} of ${total} entries; narrow the period to see the rest.`}</p>
+      ) : null}
+      <JournalTable rows={rows} onOpen={onOpen} />
+    </>
+  );
+}
+
+const HEADERS = [
+  ["Date", "mb-journal__date"],
+  ["Description", ""],
+  ["Debit accounts", ""],
+  ["Credit accounts", ""],
+  ["Amount", "mb-num"],
+] as const;
+
+function JournalTable({ rows, onOpen }: { rows: JournalRow[]; onOpen: (id: string) => void }) {
+  return (
+    <table className="mb-journal" aria-label="Journal entries">
+      <thead>
+        <tr>
+          {HEADERS.map(([label, className]) => (
+            <th key={label} scope="col" className={className}>
+              {label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.entryId}>
+            <td className="mb-journal__date">{formatDate(r.date, "grid")}</td>
+            <th scope="row" className="mb-journal__description">
+              <button type="button" className="mb-coa__open" onClick={() => onOpen(r.entryId)}>
+                {r.description || "(no description)"}
+              </button>
+              {r.priorPeriodCorrection || r.creationSource === "correction" ? (
+                <Badge tone="warning">Correction</Badge>
+              ) : null}
+            </th>
+            <td>{r.debitLedgerNames.join(", ")}</td>
+            <td>{r.creditLedgerNames.join(", ")}</td>
+            <td className="mb-num">{formatCents(r.amountCents)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

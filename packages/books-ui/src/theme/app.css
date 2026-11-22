@@ -2138,6 +2138,297 @@ kbd {
   resize: vertical;
 }
 
+/* ---------- Chart of accounts, journal entries, invoices ---------- */
+
+.mb-coa,
+.mb-journal,
+.mb-entry-lines {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-coa thead th,
+.mb-journal thead th,
+.mb-entry-lines thead th {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: nowrap;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-coa thead th.mb-num,
+.mb-journal thead th.mb-num,
+.mb-entry-lines thead th.mb-num {
+  text-align: right;
+}
+
+.mb-coa tbody td,
+.mb-coa tbody th,
+.mb-journal tbody td,
+.mb-journal tbody th,
+.mb-entry-lines tbody td {
+  height: var(--app-row-height);
+  padding: 4px 12px;
+  font-weight: 400;
+  text-align: left;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-coa tbody td.mb-num,
+.mb-journal tbody td.mb-num {
+  text-align: right;
+}
+
+.mb-coa__row {
+  cursor: pointer;
+}
+
+.mb-coa__row[data-archived] > * {
+  color: var(--text-secondary);
+}
+
+.mb-coa__row:hover > *,
+.mb-journal tbody tr:hover > * {
+  background: var(--app-hover);
+}
+
+.mb-coa__code,
+.mb-journal__date {
+  width: 112px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mb-coa__name,
+.mb-journal__description {
+  color: var(--text-heading);
+}
+
+.mb-coa__name .mb-badge,
+.mb-journal__description .mb-badge {
+  margin-left: 8px;
+}
+
+/* A row's name: looks like text, opens the row's panel. */
+.mb-coa__open {
+  padding: 0;
+  font-weight: 600;
+  color: var(--text-heading);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.mb-coa__open:hover {
+  text-decoration: underline;
+}
+
+.mb-ledger-form,
+.mb-entry-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mb-ledger-form__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+.mb-ledger-form__parent {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.mb-ledger-form__parent .mb-combobox {
+  flex: 1;
+}
+
+/* A created ledger's code: shown, never edited. */
+.mb-ledger-form .mb-input:read-only {
+  color: var(--text-secondary);
+  background: var(--surface-alt);
+}
+
+.mb-ledger-form__locked {
+  padding: 8px 12px;
+  font-weight: 600;
+  color: var(--text-heading);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 3px 0 0 var(--tone-warning);
+}
+
+.mb-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.mb-form-actions__start {
+  margin-right: auto;
+}
+
+.mb-entry-form__head {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 12px 16px;
+}
+
+.mb-entry-form__add {
+  display: flex;
+}
+
+/* Fixed columns so the row never overflows the panel: account, two amounts, memo, remove. */
+.mb-entry-lines {
+  table-layout: fixed;
+}
+
+.mb-entry-lines thead th:first-child {
+  width: 38%;
+}
+
+.mb-entry-lines thead th:nth-child(2),
+.mb-entry-lines thead th:nth-child(3) {
+  width: 120px;
+}
+
+.mb-entry-lines thead th:last-child {
+  width: 88px;
+}
+
+.mb-entry-lines tbody td {
+  padding-inline: 4px;
+}
+
+.mb-entry-lines .mb-input {
+  width: 100%;
+}
+
+.mb-entry-lines__amount {
+  text-align: right;
+}
+
+.mb-entry__flags {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mb-invoices__customers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 640px;
+  margin-top: 16px;
+}
+
+/* ---------- Settings and month close ---------- */
+
+.mb-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  max-width: 760px;
+}
+
+.mb-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mb-settings__title {
+  padding-bottom: 8px;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--border-structural);
+}
+
+.mb-settings__facts .mb-facts__row {
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+
+.mb-settings__text {
+  color: var(--text-secondary);
+}
+
+.mb-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mb-settings__tag-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mb-settings__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-close__date {
+  max-width: 220px;
+  margin-bottom: 16px;
+}
+
+.mb-close__items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.mb-close__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-close__mark {
+  width: 16px;
+  font-weight: 700;
+  color: var(--tone-negative);
+}
+
+.mb-close__item[data-ok] .mb-close__mark {
+  color: var(--tone-positive);
+}
+
+.mb-close__label {
+  color: var(--text-heading);
+}
+
+.mb-close__count,
+.mb-close__amount {
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.mb-close__link {
+  margin-left: auto;
+}
+
 @media (max-width: 960px) {
   :root {
     --app-sidebar-width: 196px;
