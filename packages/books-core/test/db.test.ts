@@ -1,11 +1,24 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { closeDatabase, DatabaseLockedError, openDatabase } from "../src/db/client.ts";
+import { closeDatabase, DatabaseLockedError, openDatabase, takeOverStale } from "../src/db/client.ts";
+
+function runChild(script: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [script, ...args], { stdio: ["ignore", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => {
+      out += d.toString();
+    });
+    child.on("error", reject);
+    child.on("close", () => resolve(out));
+  });
+}
 
 it("opens an in-memory database with migrations applied", async () => {
   const db = await openDatabase();
@@ -69,19 +82,38 @@ describe("one process at a time per data directory", () => {
     expect(existsSync(lockFile(dir))).toBe(true);
   }, 60_000);
 
-  it("two concurrent stale takeovers yield exactly one owner", async () => {
+  it("racing processes taking over one stale lock yield exactly one owner", async () => {
     const dir = await dataDir();
     const dead = spawnSync(process.execPath, ["-e", ""]).pid;
     if (!dead) throw new Error("could not spawn a child process");
     await mkdir(dir, { recursive: true });
     await writeFile(lockFile(dir), String(dead));
-    const results = await Promise.allSettled([openDatabase({ dataDir: dir }), openDatabase({ dataDir: dir })]);
-    const winners = results.filter((r) => r.status === "fulfilled");
-    const losers = results.filter((r) => r.status === "rejected");
-    expect(winners).toHaveLength(1);
-    expect(losers).toHaveLength(1);
-    expect((losers[0] as PromiseRejectedResult).reason).toBeInstanceOf(DatabaseLockedError);
-    await closeDatabase((winners[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof openDatabase>>>).value);
+    const barrier = join(dirname(dir), "go");
+    const script = fileURLToPath(new URL("./lock-child.ts", import.meta.url));
+    const children = Array.from({ length: 6 }, () => runChild(script, [dir, barrier, "1500"]));
+    await new Promise((resolve) => setTimeout(resolve, 1500)); // let every child reach the barrier
+    await writeFile(barrier, "");
+    const outputs = (await Promise.all(children)).map((o) => o.trim());
+    expect(outputs.filter((o) => o === "OWNER")).toHaveLength(1);
+    expect(outputs.filter((o) => o === "LOCKED")).toHaveLength(5);
+  }, 60_000);
+
+  it("never moves a lock that turned live while a takeover was pending", async () => {
+    const dir = await dataDir();
+    await mkdir(dir, { recursive: true });
+    await writeFile(lockFile(dir), String(process.pid)); // a live holder that appeared after the stale read
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+    if (!dead) throw new Error("could not spawn a child process");
+    let err: unknown;
+    try {
+      takeOverStale(dir, lockFile(dir), dead);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(DatabaseLockedError);
+    expect((err as DatabaseLockedError).pid).toBe(process.pid);
+    expect((await readFile(lockFile(dir), "utf8")).trim()).toBe(String(process.pid));
+    expect((await readdir(dir)).filter((f) => f !== ".books.lock" && f.startsWith(".books.lock"))).toEqual([]);
   }, 60_000);
 
   it("locked error explains how to clear a stuck lock", async () => {

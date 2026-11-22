@@ -850,8 +850,15 @@ describe("seeded earnings ledgers and imports", () => {
       .set({ sortCode: "89999" })
       .where(and(eq(ledgers.companyId, companyId), eq(ledgers.sortCode, "80200")));
     await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "mirror", actor: "test" });
+    const mercury = (await readMercuryExport(FIXTURE)).ledgers.find(
+      (l) => l.requiredLedgerPurpose === "retainedEarnings",
+    );
+    if (!mercury) throw new Error("fixture has no retainedEarnings ledger");
     const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, companyId));
-    expect(rows.filter((r) => r.requiredPurpose === "retainedEarnings")).toHaveLength(1);
+    const holders = rows.filter((r) => r.requiredPurpose === "retainedEarnings");
+    expect(holders).toHaveLength(1);
+    expect(holders[0]).toMatchObject({ extBooksId: mercury.id, name: mercury.name, sortCode: mercury.sortCode });
+    expect(rows.filter((r) => r.sortCode === "89999")).toHaveLength(0);
     expect(rows).toHaveLength(15);
     await db.$client.close();
   });

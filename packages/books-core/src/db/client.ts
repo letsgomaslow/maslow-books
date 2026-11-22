@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
@@ -65,31 +65,49 @@ function holderOf(file: string): number | null | "gone" {
   return /^\d+$/.test(text) && Number.isSafeInteger(pid) && pid > 0 ? pid : null;
 }
 
-/**
- * Take over a lock whose process is dead: rename it aside (atomic, so only one contender moves it), then
- * race on `wx`; whoever creates the file owns it. If the file we moved turns out to be a live lock someone
- * else just took, put it back and report it as held.
- */
-function takeOverStale(dataDir: string, file: string, stalePid: number): boolean {
-  const aside = `${file}.stale-${process.pid}-${crypto.randomUUID()}`;
-  try {
-    renameSync(file, aside);
-  } catch (e) {
-    if (!isEnoent(e)) throw e;
-    return tryCreate(file);
-  }
-  const moved = holderOf(aside);
-  if (moved !== stalePid) {
+/** A takeover mutex older than this is a crashed contender's leftover and is cleared. */
+const TAKEOVER_MUTEX_STALE_MS = 30_000;
+
+/** Take the takeover mutex (an atomically created directory), clearing one a crashed contender left behind. */
+function tryTakeMutex(mutex: string): boolean {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      linkSync(aside, file);
-    } catch {
-      // Someone created a newer lock meanwhile; theirs stands.
+      mkdirSync(mutex);
+      return true;
+    } catch (e) {
+      if (!isEexist(e)) throw e;
+      try {
+        if (Date.now() - statSync(mutex).mtimeMs < TAKEOVER_MUTEX_STALE_MS) return false;
+        rmSync(mutex, { recursive: true, force: true });
+      } catch (inner) {
+        if (!isEnoent(inner)) throw inner;
+      }
     }
-    rmSync(aside, { force: true });
-    throw new DatabaseLockedError(dataDir, typeof moved === "number" ? moved : null);
   }
-  rmSync(aside, { force: true });
-  return tryCreate(file);
+  return false;
+}
+
+/**
+ * Take over a lock whose process (`stalePid`) is dead. Contenders serialize on a mutex directory, so a
+ * live lock is never moved: the winner re-reads the lock, and only if it still names the dead pid does it
+ * rename it aside (a unique name) and race on `wx`; whoever creates the file owns it. A contender that
+ * loses the mutex, or finds the lock now held by a live process, gets `DatabaseLockedError`.
+ */
+export function takeOverStale(dataDir: string, file: string, stalePid: number): boolean {
+  const mutex = `${file}.takeover`;
+  if (!tryTakeMutex(mutex)) throw new DatabaseLockedError(dataDir, holderPid(file));
+  try {
+    const current = holderOf(file);
+    if (current !== "gone" && current !== stalePid) throw new DatabaseLockedError(dataDir, holderPid(file));
+    if (current === stalePid) {
+      const aside = `${file}.stale-${process.pid}-${crypto.randomUUID()}`;
+      renameSync(file, aside);
+      rmSync(aside, { force: true });
+    }
+    return tryCreate(file);
+  } finally {
+    rmSync(mutex, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -97,7 +115,7 @@ function takeOverStale(dataDir: string, file: string, stalePid: number): boolean
  * A lock with an empty or unparseable pid is treated as held, never taken over. Returns the release
  * function (it only removes a lock this process still holds).
  */
-function acquireLock(dataDir: string): () => void {
+export function acquireLock(dataDir: string): () => void {
   mkdirSync(dataDir, { recursive: true });
   const file = join(dataDir, LOCK_FILE);
   if (!claim(dataDir, file)) throw new DatabaseLockedError(dataDir, holderPid(file));
