@@ -161,17 +161,18 @@ describe("task lifecycle and month close", () => {
     expect(audit.rows.map((r) => r.action)).toEqual(["task.status"]);
   });
 
-  it("keeps a user-reopened task open and refreshed, and resolves it automatically only when it clears", async () => {
+  it("keeps a user-reopened task open and refreshed, even after its condition clears", async () => {
     const cid = await make();
     await detectCleanupTasks(db, cid, ASOF);
     const t = await task(cid, "uncategorizedBalance");
     await setTaskStatus(db, cid, t.id, "dismissed", "me");
     await setTaskStatus(db, cid, t.id, "open", "me");
     expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ autoResolved: 0, reopened: 0 });
+    // The user's reopen wins: detection never resolves what the user set, even once the problem is gone.
     await recat(cid, "E8", "Meals", 750n);
-    expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ autoResolved: 1 });
-    await recat(cid, "E8", "Uncategorized Cash Outflow", 750n);
-    expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ reopened: 1 });
+    expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ autoResolved: 0 });
+    expect(await task(cid, "uncategorizedBalance")).toMatchObject({ status: "open", resolvedAt: null });
+    expect(detailOf(await task(cid, "uncategorizedBalance")).userSet).toBe(true);
   });
 
   it("flags balance tasks priorPeriod by their balance at the close date", async () => {

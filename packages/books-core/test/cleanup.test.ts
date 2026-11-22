@@ -9,6 +9,7 @@ import {
   importMercuryExport,
   postEntry,
   postPriorPeriodCorrection,
+  setTaskStatus,
   type TaskRow,
 } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
@@ -239,6 +240,23 @@ describe("detectCleanupTasks", () => {
     expect(rerun).toMatchObject({ created: 0, reopened: 0 });
     expect(rerun.open.filter((t) => t.journalEntryId === e4)).toEqual([]);
     expect((await tasksOf(companyId, e4)).map((t) => t.status)).toEqual(["resolved"]);
+  });
+
+  it("a task the user reopens after a correction resolved it stays open across a re-check", async () => {
+    const companyId = await fresh();
+    await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    const e4 = await entryId(companyId, "E4");
+    await correctE4(companyId);
+    const [resolved] = await tasksOf(companyId, e4);
+    expect(resolved?.status).toBe("resolved");
+
+    await setTaskStatus(db, companyId, resolved?.id ?? "", "open", "me");
+    const rerun = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    expect(rerun.autoResolved).toBe(0);
+    expect(rerun.open.map((t) => t.id)).toContain(resolved?.id);
+    const [kept] = await tasksOf(companyId, e4);
+    expect(kept).toMatchObject({ status: "open", resolvedAt: null });
+    expect(kept?.detail).toMatchObject({ userSet: true });
   });
 
   it("a correction that fails leaves the entry's tasks open", async () => {

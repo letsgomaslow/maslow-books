@@ -44,7 +44,8 @@ interface Pass {
 
 /**
  * Upserts the rows of `select` (kind, period_date, title, detail, journal_entry_id, ledger_id) into `tasks`.
- * Open and auto-resolved rows are refreshed (auto-resolved ones reopen); rows the user set are left alone.
+ * Open rows (a user-reopened one keeps `userSet`) and auto-resolved rows are refreshed (auto-resolved ones
+ * reopen); rows the user resolved or dismissed are left alone.
  */
 async function insertTasks(ctx: Ctx, select: SQL): Promise<Pass> {
   const result = await ctx.db.execute<{ id: string; inserted: boolean }>(sql`
@@ -193,15 +194,17 @@ const DETECTORS = [
 ];
 
 /**
- * Open tasks whose condition no longer holds become resolved by the system (`detail.autoResolved`). Only tasks
- * dated on/before `asOf` are judged: the detectors cannot see later entries, and a balance task stamped later
- * than `asOf` belongs to a later run.
+ * Open tasks whose condition no longer holds become resolved by the system (`detail.autoResolved`). A task the
+ * user reopened (`detail.userSet`) is the user's call and stays open. Only tasks dated on/before `asOf` are
+ * judged: the detectors cannot see later entries, and a balance task stamped later than `asOf` belongs to a
+ * later run.
  */
 async function autoResolve(tx: DbOrTx, companyId: string, asOf: string, seen: string[]): Promise<number> {
   const result = await tx.execute(sql`
     update tasks set status = 'resolved', resolved_at = now(),
-      detail = (coalesce(detail, '{}'::jsonb) - 'userSet') || '{"autoResolved": true}'::jsonb
+      detail = coalesce(detail, '{}'::jsonb) || '{"autoResolved": true}'::jsonb
     where company_id = ${companyId} and status = 'open'
+      and coalesce(detail->>'userSet', 'false') <> 'true'
       and (period_date is null or period_date <= ${asOf}::date) ${seen.length > 0 ? sql`and id not in ${inList(seen)}` : sql``}
     returning id`);
   return result.rows.length;
@@ -209,8 +212,10 @@ async function autoResolve(tx: DbOrTx, companyId: string, asOf: string, seen: st
 
 /**
  * Raises and maintains cleanup tasks for known Mercury categorization problems, in one transaction.
- * Open tasks that still apply are refreshed; open tasks that no longer apply auto-resolve; auto-resolved tasks
- * reopen when they apply again; tasks the user resolved, dismissed or reopened are never touched by the system.
+ * Open tasks that still apply are refreshed (title, date, detail); open tasks that no longer apply auto-resolve;
+ * auto-resolved tasks reopen when they apply again. The user's status wins in both directions: a task the user
+ * resolved or dismissed is never reopened, and one the user reopened is refreshed but never auto-resolved.
+ * Entries with a posted correction are not detected again (the correction is the user's decision about them).
  * The Mercury mirror is read-only: `READ_ONLY_COMPANY`.
  */
 export async function detectCleanupTasks(
