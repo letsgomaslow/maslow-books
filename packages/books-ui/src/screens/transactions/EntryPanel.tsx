@@ -24,6 +24,8 @@ export interface EntryPanelProps {
   onPostCorrection: (entryId: string) => void;
   /** Whether the split editor holds unsaved edits (for the screen's leave and unload guards). */
   onSplitDirtyChange?: (dirty: boolean) => void;
+  /** The split editor saved this entry's categories (a grid edit staged for it is now stale). */
+  onSplitSaved?: (entryId: string) => void;
 }
 
 // Where j/k are typed text, not shortcuts (checkboxes and switches are not text fields).
@@ -76,7 +78,12 @@ export function EntryPanel(props: EntryPanelProps) {
                 id: "transaction",
                 label: "Transaction",
                 content: (
-                  <TransactionTab detail={detail} onPostCorrection={onPostCorrection} onSplitDirty={guard.report} />
+                  <TransactionTab
+                    detail={detail}
+                    onPostCorrection={onPostCorrection}
+                    onSplitDirty={guard.report}
+                    onSplitSaved={props.onSplitSaved}
+                  />
                 ),
               },
               { id: "journal", label: "Journal entry", content: <JournalTab detail={detail} /> },
@@ -173,9 +180,10 @@ interface TransactionTabProps {
   detail: EntryDetail;
   onPostCorrection: (id: string) => void;
   onSplitDirty: (dirty: boolean) => void;
+  onSplitSaved?: (entryId: string) => void;
 }
 
-function TransactionTab({ detail, onPostCorrection, onSplitDirty }: TransactionTabProps) {
+function TransactionTab({ detail, onPostCorrection, onSplitDirty, onSplitSaved }: TransactionTabProps) {
   const { company, readOnly } = useCompany();
   const ledgers = useLedgers().data ?? [];
   const total = bankTotal(detail);
@@ -202,7 +210,13 @@ function TransactionTab({ detail, onPostCorrection, onSplitDirty }: TransactionT
       ) : null}
       <TransactionFacts detail={detail} />
       {editable ? (
-        <SplitEditor key={detail.entry.id} detail={detail} ledgers={ledgers} onDirtyChange={onSplitDirty} />
+        <SplitEditor
+          key={detail.entry.id}
+          detail={detail}
+          ledgers={ledgers}
+          onDirtyChange={onSplitDirty}
+          onSaved={onSplitSaved}
+        />
       ) : (
         <CategoryLines detail={detail} />
       )}

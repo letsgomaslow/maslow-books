@@ -521,6 +521,97 @@ describe("Transactions screen", () => {
     expect(screen.getByTestId("location")).not.toHaveTextContent("entry=");
   });
 
+  test("switching company drops the other company's ids from the URL and keeps the period and filters", async () => {
+    renderAt(`/transactions?${PERIOD}&review=unreviewed&method=auto&category=meals&account=sa-checking&entry=e10`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    });
+    await screen.findByRole("dialog", { name: "Entry e10" });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Company" }), MIRROR.id);
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        `/transactions?${PERIOD}&review=unreviewed&method=auto`,
+        { normalizeWhitespace: true },
+      ),
+    );
+    expect(screen.getByTestId("location").textContent).toBe(`/transactions?${PERIOD}&review=unreviewed&method=auto`);
+    await findRow("E9 Owner deposit");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("Entry not found")).not.toBeInTheDocument();
+  });
+
+  test("browser Back with unsaved split edits asks first; Cancel keeps the editor and its values", async () => {
+    const { router } = renderAt(`/transactions?${PERIOD}`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e9`]: entryDetail("e9", { bankCents: "25000", splitCents: "-25000" }),
+    });
+    await userEvent.click(within(await findRow("E9 Owner deposit")).getByText("E9 Owner deposit"));
+    const panel = await screen.findByRole("dialog", { name: "Entry e9" });
+    expect(screen.getByTestId("location")).toHaveTextContent("entry=e9");
+    const splits = await within(panel).findByRole("group", { name: "Splits" });
+    const amount = within(splits).getByRole("textbox", { name: "Amount, split 1" });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "100.00");
+
+    await act(() => router.navigate(-1));
+    let prompt = await screen.findByRole("dialog", { name: "Discard unsaved split changes?" });
+    expect(screen.getAllByRole("dialog", { name: "Discard unsaved split changes?" })).toHaveLength(1);
+    await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Discard unsaved split changes?" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("entry=e9");
+    expect(within(splits).getByRole("textbox", { name: "Amount, split 1" })).toHaveValue("100.00");
+
+    // Discard lets Back through: the panel closes, with one prompt only.
+    await act(() => router.navigate(-1));
+    prompt = await screen.findByRole("dialog", { name: "Discard unsaved split changes?" });
+    await userEvent.click(within(prompt).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByTestId("location")).not.toHaveTextContent("entry=");
+  });
+
+  test("Next with unsaved split edits asks once; Discard moves on", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e9`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e9`]: entryDetail("e9", { bankCents: "25000", splitCents: "-25000" }),
+      [`GET ${co}/entries/e6`]: entryDetail("e6", { bankCents: "-2000", splitCents: "2000" }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e9" });
+    const splits = await within(panel).findByRole("group", { name: "Splits" });
+    await userEvent.clear(within(splits).getByRole("textbox", { name: "Amount, split 1" }));
+    await userEvent.type(within(splits).getByRole("textbox", { name: "Amount, split 1" }), "1.00");
+    await userEvent.click(within(panel).getByRole("button", { name: "Next transaction" }));
+    const prompt = await screen.findByRole("dialog", { name: "Discard unsaved split changes?" });
+    await userEvent.click(within(prompt).getByRole("button", { name: "Discard changes" }));
+    expect(await screen.findByRole("dialog", { name: "Entry e6" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Discard unsaved split changes?" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("entry=e6");
+  });
+
+  test("saving splits in the panel drops that entry's stale pending grid edit", async () => {
+    const saved = entryDetail("e9", {
+      bankCents: "25000",
+      splitCents: "-25000",
+      split: { ledgerId: "sales", ledgerName: "Sales Revenue", ledgerCode: "40100" },
+    });
+    const { calls } = renderAt(`/transactions?${PERIOD}`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e9`]: entryDetail("e9", { bankCents: "25000", splitCents: "-25000" }),
+      [`PUT ${co}/entries/e9/categorization`]: saved,
+    });
+    await stageCategory("E9 Owner deposit", "Meals");
+    expect(await screen.findByText("1 pending")).toBeInTheDocument();
+
+    await userEvent.click(within(await findRow("E9 Owner deposit")).getByText("E9 Owner deposit"));
+    const panel = await screen.findByRole("dialog", { name: "Entry e9" });
+    const splits = await within(panel).findByRole("group", { name: "Splits" });
+    await userEvent.type(within(splits).getByRole("combobox", { name: "Ledger account, split 1" }), "Sales");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(within(splits).getByRole("button", { name: "Save splits" }));
+    await waitFor(() => expect(screen.queryByText("1 pending")).not.toBeInTheDocument());
+    expect(writes(calls)).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /^Save$/ })).not.toBeInTheDocument();
+  });
+
   test("Save for several staged rows sends one PUT each and refreshes the data once", async () => {
     const rows = [ROWS[0], ROWS[1], txRow({ entryId: "e12", description: "E12 Office chair" })].filter(
       (r): r is TransactionRow => r !== undefined,

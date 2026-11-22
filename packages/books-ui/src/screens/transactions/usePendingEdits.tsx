@@ -1,5 +1,5 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { useBlocker } from "react-router";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type Location, useBlocker, useLocation } from "react-router";
 import { useRecategorizeMany } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { CentsString } from "../../api/types";
@@ -24,13 +24,18 @@ export const discardPrompt = (n: number): string => `Discard ${n} unsaved change
 
 type Edits = Map<string, PendingEdit>;
 
+/** The split prompt's wording (the panel's own guard asks the same). */
+export const SPLIT_DISCARD_PROMPT = "Discard unsaved split changes?";
+
 /**
  * Staged category edits for the Transactions grid (Mercury's "N pending · Save · Discard"), saved as one
- * `PUT …/categorization` per entry. While any are pending (or `splitDirty`: the panel's split editor has
- * unsaved edits, counted as one), leaving the screen, switching company or closing the tab asks first;
- * `prompt` is the dialog to render.
+ * `PUT …/categorization` per entry. While any are pending (or the panel's split editor has unsaved edits, reported
+ * through `setSplitDirty` and counted as one), leaving the screen, switching company or closing the tab asks
+ * first; while the split editor is dirty, so does any navigation that changes the `entry` param (Back, Forward, an
+ * edited URL). `prompt` is the dialog to render.
  */
-export function usePendingEdits(splitDirty = false) {
+export function usePendingEdits() {
+  const split = useSplitDirty();
   const [edits, setEdits] = useState<Edits>(() => new Map());
   const stage = useCallback((list: PendingEdit[]) => {
     setEdits((prev) => {
@@ -52,8 +57,23 @@ export function usePendingEdits(splitDirty = false) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the company id changes
   useEffect(() => discard(), [company?.id, discard]);
   const { save, saving } = useSave(edits, setEdits);
-  const prompt = useLeavePrompt(edits.size + (splitDirty ? 1 : 0), discard);
-  return { edits, count: edits.size, stage, unstage, discard, save, saving, prompt };
+  const prompt = useLeavePrompt(edits.size + (split.dirty ? 1 : 0), discard, split.ref);
+  return { edits, count: edits.size, stage, unstage, discard, save, saving, prompt, setSplitDirty: split.set };
+}
+
+/**
+ * Whether the panel's split editor is dirty, as state (for the prompt's count) and as a ref the navigation blocker
+ * reads at navigation time: the panel's own guard reports "clean" and navigates in the same event, before React
+ * re-renders, and the blocker must already see it.
+ */
+function useSplitDirty() {
+  const [dirty, setDirty] = useState(false);
+  const ref = useRef(false);
+  const set = useCallback((next: boolean) => {
+    ref.current = next;
+    setDirty(next);
+  }, []);
+  return { dirty, ref, set };
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : "Save failed");
@@ -102,32 +122,44 @@ interface LeaveRequest {
   cancel: () => void;
 }
 
-/** Asks "Discard N unsaved changes?" before an in-app navigation, a company switch or a tab close. */
-function useLeavePrompt(count: number, discard: () => void): ReactNode {
+const entryOf = (l: Pick<Location, "search">): string | null => new URLSearchParams(l.search).get("entry");
+
+/**
+ * Asks "Discard N unsaved changes?" before an in-app navigation to another screen, a company switch or a tab
+ * close; and "Discard unsaved split changes?" before a navigation that changes or drops the `entry` param while
+ * the split editor is dirty (that one leaves the staged grid edits alone).
+ */
+function useLeavePrompt(count: number, discard: () => void, splitDirty: RefObject<boolean>): ReactNode {
   const companyRequest = useCompanyGuard(count);
-  // Search-param changes (filters, the panel, the period) stay on this screen: only a new path leaves.
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => count > 0 && currentLocation.pathname !== nextLocation.pathname,
-  );
-  const request: LeaveRequest | null =
-    blocker.state === "blocked" ? { proceed: blocker.proceed, cancel: blocker.reset } : companyRequest;
+  const { pathname } = useLocation();
+  // Other search-param changes (filters, the period) stay on this screen with the panel open.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (currentLocation.pathname !== nextLocation.pathname) return count > 0;
+    return splitDirty.current && entryOf(currentLocation) !== entryOf(nextLocation);
+  });
+  const blocked = blocker.state === "blocked" ? blocker : null;
+  const splitOnly = blocked !== null && blocked.location.pathname === pathname;
+  const request: LeaveRequest | null = blocked ? { proceed: blocked.proceed, cancel: blocked.reset } : companyRequest;
+  const confirm = () => {
+    if (!splitOnly) discard();
+    splitDirty.current = false;
+    request?.proceed();
+  };
   return (
     <Dialog
       open={request !== null}
       onClose={() => request?.cancel()}
       size="sm"
-      title={discardPrompt(count)}
-      description="Category or split changes you made have not been saved."
+      title={splitOnly ? SPLIT_DISCARD_PROMPT : discardPrompt(count)}
+      description={
+        splitOnly
+          ? "The split changes you made to this transaction have not been saved."
+          : "Category or split changes you made have not been saved."
+      }
       footer={
         <>
           <Button onClick={() => request?.cancel()}>Cancel</Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              discard();
-              request?.proceed();
-            }}
-          >
+          <Button variant="primary" onClick={confirm}>
             Discard changes
           </Button>
         </>

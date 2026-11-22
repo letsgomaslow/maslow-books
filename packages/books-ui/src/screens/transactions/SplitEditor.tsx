@@ -22,6 +22,8 @@ export interface SplitEditorProps {
   ledgers: LedgerNode[];
   /** Reports unsaved edits (true while dirty; false again on save, reset or unmount). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** The splits were saved (with the entry's id). */
+  onSaved?: (entryId: string) => void;
 }
 
 /**
@@ -30,7 +32,7 @@ export interface SplitEditorProps {
  * when the remainder is exactly 0, computed in bigint. Remount it (`key`) per entry; new lines from the
  * server replace the rows only while there are no unsaved edits.
  */
-export function SplitEditor({ detail, ledgers, onDirtyChange }: SplitEditorProps) {
+export function SplitEditor({ detail, ledgers, onDirtyChange, onSaved }: SplitEditorProps) {
   const id = useId();
   const toast = useToast();
   const recategorize = useRecategorize();
@@ -41,7 +43,10 @@ export function SplitEditor({ detail, ledgers, onDirtyChange }: SplitEditorProps
   const save = () => {
     split.adoptNextLines();
     recategorize.mutateAsync({ entryId: detail.entry.id, splits: split.toSplits() }).then(
-      () => toast.show("Categories saved", { tone: "success" }),
+      () => {
+        onSaved?.(detail.entry.id);
+        toast.show("Categories saved", { tone: "success" });
+      },
       (e: Error) => {
         split.keepLines();
         toast.show(`Could not save: ${e.message}`, { tone: "error" });

@@ -56,8 +56,7 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   const data = useTransactionData(filters.filter);
   const ledgers = useLedgers().data ?? NO_LEDGERS;
   const accounts = useSeenAccounts(data.rows, company?.id ?? null);
-  const [splitDirty, setSplitDirty] = useState(false);
-  const pending = usePendingEdits(splitDirty);
+  const pending = usePendingEdits();
   const gridApi = useRef<DataGridApi>(null);
   const nav = useEntryNavigation(data.rows, gridApi);
   const selection = useRowSelection(data.rows, JSON.stringify(filters.filter), company?.id ?? null);
@@ -103,7 +102,12 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
         ledgers={ledgers}
         onStage={pending.stage}
       />
-      <EntryPanel {...nav.panelProps} onPostCorrection={postCorrection} onSplitDirtyChange={setSplitDirty} />
+      <EntryPanel
+        {...nav.panelProps}
+        onPostCorrection={postCorrection}
+        onSplitDirtyChange={pending.setSplitDirty}
+        onSplitSaved={pending.unstage}
+      />
       {pending.prompt}
     </div>
   );
