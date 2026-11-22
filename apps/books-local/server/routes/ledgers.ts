@@ -4,6 +4,7 @@ import {
   createLedger,
   type LedgerNode,
   ledgerTree,
+  localToday,
   trialBalance,
   updateLedger,
 } from "@maslow/books-core";
@@ -13,8 +14,6 @@ import { ledgerCreateBody, ledgerUpdateBody, parse } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 type BalancedNode = Omit<LedgerNode, "children"> & { balanceCents: bigint; children: BalancedNode[] };
-
-const todayUtc = (): string => new Date().toISOString().slice(0, 10);
 
 /** Attach each ledger's balance on its normal side (a credit-normal ledger with credits reads positive). */
 function withBalances(nodes: LedgerNode[], debitPositive: Map<string, bigint>): BalancedNode[] {
@@ -35,7 +34,7 @@ export function ledgerRoutes(db: BooksDb): Router {
     const companyId = companyOf(res).id;
     const [tree, tb] = await Promise.all([
       ledgerTree(db, companyId),
-      trialBalance(db, companyId, { asOf: todayUtc() }),
+      trialBalance(db, companyId, { asOf: localToday() }),
     ]);
     sendJson(res, withBalances(tree, new Map(tb.rows.map((r) => [r.ledgerId, r.debitCents - r.creditCents]))));
   });

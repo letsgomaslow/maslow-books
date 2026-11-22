@@ -4,3 +4,12 @@ export function isIsoDate(date: string): boolean {
   const ms = Date.parse(`${date}T00:00:00Z`);
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date;
 }
+
+/**
+ * Today as `YYYY-MM-DD` on the owner's wall clock (the machine's local calendar date). The books are kept by one
+ * person on one machine, so this is "today" everywhere: the server and the UI agree on it. `now` is a test seam.
+ */
+export function localToday(now: Date = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
