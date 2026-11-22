@@ -45,7 +45,7 @@ export async function cashFlowAnalysis(
 }
 
 /** One query: inflow-positive sums of non-cash lines in non-opening-balance entries that touch a cash ledger. */
-async function counterLedgerFlows(
+export async function counterLedgerFlows(
   db: BooksDb,
   companyId: string,
   columns: ColumnRange[],

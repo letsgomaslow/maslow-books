@@ -1,0 +1,85 @@
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BooksDb } from "../src/db/client.ts";
+import { createCompany, dashboardMetrics, importMercuryExport } from "../src/index.ts";
+import { newTestDb } from "./helpers.ts";
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
+const FEB = { from: "2026-02-01", to: "2026-02-28" };
+
+describe("dashboardMetrics (mini fixture, February 2026)", () => {
+  let db: BooksDb;
+  let companyId: string;
+  beforeAll(async () => {
+    db = await newTestDb();
+    ({ id: companyId } = await createCompany(db, {
+      name: "Mini working",
+      booksStartDate: "2025-01-01",
+      kind: "working",
+    }));
+    await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "working", actor: "test" });
+  });
+  afterAll(async () => {
+    await db.$client.close();
+  });
+
+  it("computes cash figures", async () => {
+    const d = await dashboardMetrics(db, companyId, FEB);
+    expect(d.period).toEqual(FEB);
+    expect(d.prior).toEqual({ from: "2026-01-04", to: "2026-01-31" });
+    expect(d.cash.netCents).toBe(-15750n);
+    expect(d.cash.inCents).toBe(0n);
+    expect(d.cash.outCents).toBe(15750n);
+    expect(d.cash.endingCents).toBe(94250n);
+    expect(d.cash.monthlyBuildCents).toBe(-15750n);
+    expect(d.cash.coverageMonths).toBe(6.0);
+    expect(d.cash.netChangePct).toBeNull();
+    expect(d.cash.byAccount.map((a) => [a.name, a.balanceCents])).toEqual([["Checking", 94250n]]);
+  });
+
+  it("computes expenses and revenue", async () => {
+    const d = await dashboardMetrics(db, companyId, FEB);
+    expect(d.expenses.totalCents).toBe(750n);
+    expect(d.expenses.changePct).toBe(-62.5);
+    expect(d.expenses.byLedger.map((l) => [l.name, l.cents, l.sharePct])).toEqual([
+      ["Uncategorized Cash Outflow", 750n, 100],
+    ]);
+    expect(d.revenue.totalCents).toBe(0n);
+    expect(d.revenue.changePct).toBeNull();
+    expect(d.revenue.byLedger).toEqual([]);
+    expect(d.expenses.netMarginPct).toBeNull();
+    expect(d.expenses.expenseRatioPct).toBeNull();
+  });
+
+  it("counts attention items", async () => {
+    const d = await dashboardMetrics(db, companyId, FEB);
+    expect(d.attention.unreviewed).toBe(2);
+    expect(typeof d.attention.openTasks).toBe("number");
+    expect(d.attention.uncategorizedCents).toBe(750n);
+  });
+
+  it("builds Monday-based weekly series covering every overlapping week", async () => {
+    const d = await dashboardMetrics(db, companyId, FEB);
+    expect(d.cash.weekly.map((w) => w.weekStart)).toEqual([
+      "2026-01-26",
+      "2026-02-02",
+      "2026-02-09",
+      "2026-02-16",
+      "2026-02-23",
+    ]);
+    expect(d.cash.weekly.map((w) => w.netCents)).toEqual([-15000n, 0n, -750n, 0n, 0n]);
+    expect(d.cash.weekly.map((w) => w.outCents)).toEqual([15000n, 0n, 750n, 0n, 0n]);
+    expect(d.revenue.weekly).toHaveLength(5);
+    expect(d.revenue.weekly.every((w) => w.cents === 0n)).toBe(true);
+  });
+
+  it("computes revenue, margin and growth in a revenue period", async () => {
+    const d = await dashboardMetrics(db, companyId, { from: "2025-06-01", to: "2025-06-30" });
+    expect(d.revenue.totalCents).toBe(50000n);
+    expect(d.revenue.byLedger[0]?.sharePct).toBe(100);
+    expect(d.expenses.netMarginPct).toBe(100);
+    expect(d.expenses.expenseRatioPct).toBe(0);
+    expect(d.cash.inCents).toBe(50000n);
+    expect(d.cash.coverageMonths).toBeNull();
+  });
+});

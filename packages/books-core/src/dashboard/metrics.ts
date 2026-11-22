@@ -1,0 +1,222 @@
+import { sql } from "drizzle-orm";
+import { UNCATEGORIZED_LEDGER_SQL } from "../cleanup/detectors.ts";
+import { countUnreviewed, ledgerBalances } from "../close/checklist.ts";
+import type { BooksDb } from "../db/client.ts";
+import type { Cents } from "../money.ts";
+import { type LedgerRecord, ledgerActivity, loadLedgers } from "../reports/activity.ts";
+import { counterLedgerFlows } from "../reports/cash-flow.ts";
+import { addDays, assertIsoDate } from "../reports/periods.ts";
+
+export interface DateRange {
+  from: string;
+  to: string;
+}
+export interface LedgerShare {
+  ledgerId: string;
+  name: string;
+  cents: Cents;
+  sharePct: number;
+}
+export interface Dashboard {
+  period: DateRange;
+  prior: DateRange;
+  cash: {
+    netCents: Cents;
+    inCents: Cents;
+    outCents: Cents;
+    netChangePct: number | null;
+    endingCents: Cents;
+    coverageMonths: number | null;
+    monthlyBuildCents: Cents;
+    weekly: { weekStart: string; netCents: Cents; inCents: Cents; outCents: Cents }[];
+    byAccount: { ledgerId: string; name: string; balanceCents: Cents }[];
+  };
+  expenses: {
+    totalCents: Cents;
+    changePct: number | null;
+    netMarginPct: number | null;
+    expenseRatioPct: number | null;
+    byLedger: LedgerShare[];
+  };
+  revenue: {
+    totalCents: Cents;
+    changePct: number | null;
+    weekly: { weekStart: string; cents: Cents }[];
+    byLedger: LedgerShare[];
+  };
+  attention: { unreviewed: number; openTasks: number; uncategorizedCents: Cents };
+}
+
+const TOP_LEDGERS = 15;
+const DAY_MS = 86_400_000;
+
+/** `num / |den|` to one decimal, rounded half away from zero in bigint, then converted; null when `den` is 0. */
+function ratio1(num: Cents, den: Cents): number | null {
+  if (den === 0n) return null;
+  const abs = den < 0n ? -den : den;
+  const scaled = num * 20n;
+  return Number((scaled + (scaled < 0n ? -abs : abs)) / (2n * abs)) / 10;
+}
+
+/** `num / |den| × 100` to one decimal; null when `den` is 0. */
+const pct = (num: Cents, den: Cents): number | null => ratio1(num * 100n, den);
+
+const absCents = (v: Cents): Cents => (v < 0n ? -v : v);
+const sum = (values: Cents[]): Cents => values.reduce((a, b) => a + b, 0n);
+
+/** ISO weeks (Monday starts) overlapping the period; `start`/`end` are the week clipped to the period. */
+export function weeksOf(range: DateRange): { weekStart: string; start: string; end: string }[] {
+  const dow = new Date(Date.parse(`${range.from}T00:00:00Z`)).getUTCDay();
+  const weeks: { weekStart: string; start: string; end: string }[] = [];
+  for (let ws = addDays(range.from, -((dow + 6) % 7)); ws <= range.to; ws = addDays(ws, 7)) {
+    const we = addDays(ws, 6);
+    // biome-ignore lint/complexity/useMathMinMax: ISO date strings, not numbers (Math.min would give NaN)
+    const start = ws < range.from ? range.from : ws;
+    // biome-ignore lint/complexity/useMathMinMax: ISO date strings, not numbers
+    const end = we > range.to ? range.to : we;
+    weeks.push({ weekStart: ws, start, end });
+  }
+  return weeks;
+}
+
+/** Same length as `range`, ending the day before it starts. */
+function priorOf(range: DateRange): DateRange {
+  const days = Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / DAY_MS) + 1;
+  return { from: addDays(range.from, -days), to: addDays(range.from, -1) };
+}
+
+/** Calendar months the period touches (at least 1). */
+function monthsSpanned(range: DateRange): bigint {
+  const [fy, fm] = range.from.split("-").map(Number);
+  const [ty, tm] = range.to.split("-").map(Number);
+  return BigInt(Math.max(1, ((ty ?? 0) - (fy ?? 0)) * 12 + (tm ?? 0) - (fm ?? 0) + 1));
+}
+
+/** Natural-side (own, not rolled-up) activity of `type` ledgers in column `idx`. */
+function naturalActivity(
+  ledgers: LedgerRecord[],
+  activity: Map<string, Cents[]>,
+  type: string,
+  idx: number,
+): { ledger: LedgerRecord; cents: Cents }[] {
+  return ledgers
+    .filter((l) => l.type === type)
+    .map((ledger) => {
+      const raw = activity.get(ledger.id)?.[idx] ?? 0n;
+      return { ledger, cents: ledger.normalSide === "credit" ? -raw : raw };
+    });
+}
+
+/**
+ * Top ledgers by own activity. Ranking uses each ledger's OWN activity (leaf-level figures from
+ * `ledgerActivity`, never rolled-up parent totals), so a parent never outranks its children;
+ * `sharePct` is the ledger's share of the overall total.
+ */
+function topLedgers(rows: { ledger: LedgerRecord; cents: Cents }[], total: Cents): LedgerShare[] {
+  return rows
+    .filter((r) => r.cents !== 0n)
+    .sort((a, b) => (a.cents === b.cents ? 0 : a.cents > b.cents ? -1 : 1))
+    .slice(0, TOP_LEDGERS)
+    .map((r) => ({ ledgerId: r.ledger.id, name: r.ledger.name, cents: r.cents, sharePct: pct(r.cents, total) ?? 0 }));
+}
+
+async function cashSection(db: BooksDb, companyId: string, range: DateRange, prior: DateRange, all: LedgerRecord[]) {
+  const weeks = weeksOf(range);
+  const columns = [
+    { startDate: range.from, endDate: range.to },
+    { startDate: prior.from, endDate: prior.to },
+    ...weeks.map((w) => ({ startDate: w.start, endDate: w.end })),
+  ];
+  const cashLedgers = all.filter((l) => l.reportCashFlow);
+  const [flows, balances] = await Promise.all([
+    counterLedgerFlows(db, companyId, columns),
+    ledgerActivity(db, companyId, [{ startDate: range.from, endDate: range.to }], "balance"),
+  ]);
+  /** Inflow (positive counter-ledger nets) and outflow (|negative| nets) in column `idx`. */
+  const inOut = (idx: number) => {
+    let inCents = 0n;
+    let outCents = 0n;
+    for (const v of flows.values()) {
+      const c = v[idx] ?? 0n;
+      if (c > 0n) inCents += c;
+      else outCents += absCents(c);
+    }
+    return { inCents, outCents, netCents: inCents - outCents };
+  };
+  const main = inOut(0);
+  // Group ledgers (a cash ledger with cash children) hold no balance of their own; list the accounts.
+  const parents = new Set(cashLedgers.map((l) => l.parentId));
+  const byAccount = cashLedgers
+    .filter((l) => !parents.has(l.id))
+    .map((l) => {
+      const raw = balances.get(l.id)?.[0] ?? 0n;
+      return { ledgerId: l.id, name: l.name, balanceCents: l.normalSide === "credit" ? -raw : raw };
+    });
+  const endingCents = sum(byAccount.map((a) => a.balanceCents));
+  const monthlyBuildCents = main.netCents / monthsSpanned(range);
+  return {
+    ...main,
+    netChangePct: pct(main.netCents - inOut(1).netCents, inOut(1).netCents),
+    endingCents,
+    coverageMonths: main.netCents < 0n ? ratio1(endingCents, absCents(monthlyBuildCents)) : null,
+    monthlyBuildCents,
+    weekly: weeks.map((w, i) => ({ weekStart: w.weekStart, ...inOut(i + 2) })),
+    byAccount,
+  };
+}
+
+/** Everything the Home screen shows for `range` (inclusive ISO dates), versus the equal-length period before it. */
+export async function dashboardMetrics(db: BooksDb, companyId: string, range: DateRange): Promise<Dashboard> {
+  assertIsoDate(range.from);
+  assertIsoDate(range.to);
+  const period = { from: range.from, to: range.to };
+  const prior = priorOf(period);
+  const weeks = weeksOf(period);
+  const all = await loadLedgers(db, companyId);
+  const activity = await ledgerActivity(
+    db,
+    companyId,
+    [
+      { startDate: period.from, endDate: period.to },
+      { startDate: prior.from, endDate: prior.to },
+      ...weeks.map((w) => ({ startDate: w.start, endDate: w.end })),
+    ],
+    "activity",
+  );
+  const exp = naturalActivity(all, activity, "expense", 0);
+  const rev = naturalActivity(all, activity, "revenue", 0);
+  const expTotal = sum(exp.map((r) => r.cents));
+  const revTotal = sum(rev.map((r) => r.cents));
+  const priorExp = sum(naturalActivity(all, activity, "expense", 1).map((r) => r.cents));
+  const priorRev = sum(naturalActivity(all, activity, "revenue", 1).map((r) => r.cents));
+  const openTasks = await db.execute<{ n: string }>(
+    sql`select count(*) as n from tasks where company_id = ${companyId} and status = 'open'`,
+  );
+  const uncat = await ledgerBalances(db, companyId, period.to, UNCATEGORIZED_LEDGER_SQL);
+  return {
+    period,
+    prior,
+    cash: await cashSection(db, companyId, period, prior, all),
+    expenses: {
+      totalCents: expTotal,
+      changePct: pct(expTotal - priorExp, priorExp),
+      netMarginPct: pct(revTotal - expTotal, revTotal),
+      expenseRatioPct: pct(expTotal, revTotal),
+      byLedger: topLedgers(exp, expTotal),
+    },
+    revenue: {
+      totalCents: revTotal,
+      changePct: pct(revTotal - priorRev, priorRev),
+      weekly: weeks.map((w, i) => ({
+        weekStart: w.weekStart,
+        cents: sum(naturalActivity(all, activity, "revenue", i + 2).map((r) => r.cents)),
+      })),
+      byLedger: topLedgers(rev, revTotal),
+    },
+    attention: {
+      unreviewed: await countUnreviewed(db, companyId, addDays(period.from, -1), period.to),
+      openTasks: Number(openTasks.rows[0]?.n ?? 0),
+      uncategorizedCents: uncat.amount,
+    },
+  };
+}

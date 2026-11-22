@@ -43,8 +43,19 @@ async function count(db: DbOrTx, query: SQL): Promise<number> {
   return Number(r.rows[0]?.n ?? 0);
 }
 
+/** Unreviewed bank-feed entries dated after `after` (exclusive) through `to` (inclusive). */
+export async function countUnreviewed(db: DbOrTx, companyId: string, after: string, to: string): Promise<number> {
+  return count(
+    db,
+    sql`select count(*) as n from journal_entries e
+      where e.company_id = ${companyId} and e.review_status = 'unreviewed'
+        and e.entry_date > ${after}::date and e.entry_date <= ${to}::date
+        and exists (select 1 from journal_lines l where l.journal_entry_id = e.id and l.bank_transaction_id is not null)`,
+  );
+}
+
 /** Ledgers (alias `lg`, matched by `where`) with a non-zero balance at `date`: how many, and the sum of |balance|. */
-async function ledgerBalances(
+export async function ledgerBalances(
   db: DbOrTx,
   companyId: string,
   date: string,
@@ -65,13 +76,7 @@ export async function closeChecklist(db: DbOrTx, companyId: string, date: string
   validateDate(date);
   const current = await getCloseDate(db, companyId);
   const from = current ?? "0001-01-01";
-  const unreviewed = await count(
-    db,
-    sql`select count(*) as n from journal_entries e
-      where e.company_id = ${companyId} and e.review_status = 'unreviewed'
-        and e.entry_date > ${from}::date and e.entry_date <= ${date}::date
-        and exists (select 1 from journal_lines l where l.journal_entry_id = e.id and l.bank_transaction_id is not null)`,
-  );
+  const unreviewed = await countUnreviewed(db, companyId, from, date);
   const openTasks = await count(
     db,
     sql`select count(*) as n from tasks t
