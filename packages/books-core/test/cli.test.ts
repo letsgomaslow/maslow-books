@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import { closeDatabase, openDatabase, schema } from "../src/index.ts";
+import { recategorizeExportEntry } from "./helpers.ts";
 
 const run = promisify(execFile);
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -79,6 +80,27 @@ describe("books CLI", () => {
     const t = await books("tasks", "--data-dir", dir, "--as-of", "2026-03-31");
     expect(t.code).toBe(0);
     for (const kind of KINDS) expect(t.stdout).toContain(kind);
+  }, 120_000);
+
+  it("changes reports Mercury's 2026 recategorizations; a working re-run refuses with the same report", async () => {
+    const root = await tmp();
+    const data = join(root, "books.db");
+    expect((await books("import", "--mode", "working", "--export", FIXTURE, "--data-dir", data)).code).toBe(0);
+    const same = await books("changes", "--export", FIXTURE, "--data-dir", data);
+    expect(same.code).toBe(0);
+    expect(same.stdout).toContain("0 changes");
+    const exp = join(root, "export");
+    await cp(FIXTURE, exp, { recursive: true });
+    await recategorizeExportEntry(exp, "E8", "59900", "55500");
+    const report = await books("changes", "--export", exp, "--data-dir", data);
+    expect(report.code).toBe(0);
+    const line = report.stdout.split("\n").find((l) => l.includes("E8"));
+    expect(line).toContain("recategorized");
+    expect(report.stdout).toContain("1 changes");
+    const rerun = await books("import", "--mode", "working", "--export", exp, "--data-dir", data);
+    expect(rerun.code).toBe(1);
+    expect(rerun.stderr).toContain("Nothing was written");
+    expect(rerun.stderr).toContain(line);
   }, 120_000);
 
   it("refuses a data directory another process has open", async () => {

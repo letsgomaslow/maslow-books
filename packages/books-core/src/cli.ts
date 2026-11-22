@@ -12,12 +12,17 @@ import {
   type DetectResult,
   detectCleanupTasks,
   formatCents,
+  ImportError,
   type ImportMode,
   type ImportSummary,
   importMercuryExport,
+  type LineKey,
+  type MercuryChange,
+  type MercuryChangeReport,
   openDatabase,
   type ParityResult,
   readMercuryExport,
+  reportMercuryChanges,
   schema,
   type TaskRow,
 } from "./index.ts";
@@ -34,6 +39,7 @@ class UsageError extends Error {}
 const USAGE = `Usage:
   books import --mode mirror|working --export <dir> [--data-dir <dir>]
   books parity --export <dir>
+  books changes --export <dir> [--data-dir <dir>]
   books tasks [--as-of YYYY-MM-DD] [--data-dir <dir>]
 Global: --verbose (print stack traces)`;
 
@@ -156,19 +162,64 @@ function amountSuffix(detail: unknown): string {
   return typeof cents === "string" ? `  [${formatCents(BigInt(cents))}]` : "";
 }
 
+async function workingCompanyId(db: BooksDb): Promise<string> {
+  const { companies } = schema;
+  const [company] = await db
+    .select({ id: companies.id })
+    .from(companies)
+    .where(and(eq(companies.name, WORKING_NAME), eq(companies.kind, "working")));
+  if (!company) throw new Error(`no "${WORKING_NAME}" company yet; run "books import --mode working" first`);
+  return company.id;
+}
+
 async function cmdTasks(values: { "as-of"?: string; "data-dir"?: string }): Promise<string> {
   const asOf = values["as-of"] ?? new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new UsageError(`--as-of must be YYYY-MM-DD, got "${asOf}"`);
   const db = await openDatabase({ dataDir: resolve(values["data-dir"] ?? DEFAULT_DATA_DIR) });
   try {
-    const { companies } = schema;
-    const [company] = await db
-      .select({ id: companies.id })
-      .from(companies)
-      .where(and(eq(companies.name, WORKING_NAME), eq(companies.kind, "working")));
-    if (!company) throw new Error(`no "${WORKING_NAME}" company yet; run "books import --mode working" first`);
-    const result = await detectCleanupTasks(db, company.id, { asOf });
+    const result = await detectCleanupTasks(db, await workingCompanyId(db), { asOf });
     return formatTasks(result.open, result, asOf);
+  } finally {
+    await closeDatabase(db);
+  }
+}
+
+const KIND_LABELS: Record<MercuryChange["kind"], string> = {
+  recategorized: "recategorized",
+  editedInApp: "edited in the app",
+  missingFromExport: "missing from the export",
+};
+
+const formatLines = (lines: LineKey[]): string =>
+  lines.length === 0
+    ? "(none)"
+    : lines.map((l) => `${l.ledgerCode} ${l.ledgerName} ${formatCents(l.amountCents)}`).join(", ");
+
+function formatChange(c: MercuryChange): string {
+  const theirs = c.kind === "missingFromExport" ? "(not in the export)" : formatLines(c.theirs);
+  const flags = c.locked ? `${c.kind}, locked` : c.kind;
+  return `  ${c.date} ${c.description ?? "(no description)"}  ours: ${formatLines(c.ours)}  →  Mercury: ${theirs}  [${flags}]`;
+}
+
+/** One line per change, then the counts (`<n> changes` first). */
+function formatChanges(r: MercuryChangeReport): string {
+  const lines = [`Mercury changes to the working books since ${r.since} (export through ${r.exportEnd})`];
+  lines.push(...r.changes.map(formatChange));
+  const byKind = (Object.keys(KIND_LABELS) as MercuryChange["kind"][]).map(
+    (k) => `${r.changes.filter((c) => c.kind === k).length} ${KIND_LABELS[k]}`,
+  );
+  const n = r.newInExport;
+  const range = n.firstDate ? ` (${n.firstDate} to ${n.lastDate})` : "";
+  lines.push(`${r.changes.length} changes (${byKind.join(", ")}); ${r.unchanged} unchanged`);
+  lines.push(`${n.count} new in the export${range}, not imported into the working books`);
+  return lines.join("\n");
+}
+
+async function cmdChanges(values: { export?: string; "data-dir"?: string }): Promise<string> {
+  const exportDir = resolve(required(values.export, "export"));
+  const db = await openDatabase({ dataDir: resolve(values["data-dir"] ?? DEFAULT_DATA_DIR) });
+  try {
+    return formatChanges(await reportMercuryChanges(db, await workingCompanyId(db), exportDir));
   } finally {
     await closeDatabase(db);
   }
@@ -192,6 +243,9 @@ export async function main(argv: string[]): Promise<number> {
       case "tasks":
         console.log(await cmdTasks(values));
         return 0;
+      case "changes":
+        console.log(await cmdChanges(values));
+        return 0;
       default:
         throw new UsageError(positionals[0] ? `unknown command "${positionals[0]}"` : "missing command");
     }
@@ -200,6 +254,7 @@ export async function main(argv: string[]): Promise<number> {
     const oneLine = message.split("\n")[0] ?? message;
     console.error(`books: ${oneLine}${e instanceof UsageError ? " (see usage below)" : ""}`);
     if (e instanceof UsageError) console.error(USAGE);
+    if (e instanceof ImportError && e.details) console.error(formatChanges(e.details.report));
     if (verbose && e instanceof Error && e.stack) console.error(e.stack);
     return 1;
   }

@@ -1,4 +1,4 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -247,4 +247,75 @@ export async function editLedger(
   if (!ledger) throw new Error(`fixture changed: no ledger ${sortCode}`);
   Object.assign(ledger, patch);
   await writeFile(file, JSON.stringify(list, null, 2));
+}
+
+interface ExportLedger {
+  id: string;
+  sortCode: string;
+  name: string;
+}
+
+async function exportLedger(dir: string, sortCode: string): Promise<ExportLedger> {
+  const list = JSON.parse(await readFile(join(dir, "ledgers.json"), "utf8")) as ExportLedger[];
+  const ledger = list.find((l) => l.sortCode === sortCode);
+  if (!ledger) throw new Error(`fixture changed: no ledger ${sortCode}`);
+  return ledger;
+}
+
+interface ExportLine {
+  ledgerId: string;
+  ledgerName?: string;
+}
+
+/** Moves export entry `label`'s line(s) on ledger `fromCode` to `toCode` (Mercury recategorized it). */
+export async function recategorizeExportEntry(
+  dir: string,
+  label: string,
+  fromCode: string,
+  toCode: string,
+): Promise<void> {
+  const [from, to] = [await exportLedger(dir, fromCode), await exportLedger(dir, toCode)];
+  const entriesDir = join(dir, "journal-entries");
+  for (const name of await readdir(entriesDir)) {
+    const file = join(entriesDir, name);
+    const records = (await readFile(file, "utf8")).split("\n").filter((l) => l.trim() !== "");
+    const entries = records.map((r) => JSON.parse(r) as { description?: string; lineEntries: ExportLine[] });
+    const target = entries.find((e) => (e.description ?? "").split(" ")[0] === label);
+    if (!target) continue;
+    const moved = target.lineEntries.filter((l) => l.ledgerId === from.id);
+    if (moved.length === 0) throw new Error(`fixture changed: ${label} has no line on ${fromCode}`);
+    for (const line of moved) Object.assign(line, { ledgerId: to.id, ledgerName: to.name });
+    await writeFile(file, `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`);
+    return;
+  }
+  throw new Error(`fixture changed: no entry ${label}`);
+}
+
+/** Appends a manual entry `label` dated `date` to the copy (Mercury activity the working books lack). */
+export async function addExportEntry(
+  dir: string,
+  entry: { label: string; date: string; lines: [code: string, debitCredit: "debit" | "credit", amount: number][] },
+): Promise<void> {
+  const description = `${entry.label} New in this export`;
+  const lineEntries = [];
+  for (const [i, [code, debitCredit, amount]] of entry.lines.entries()) {
+    const ledgerId = (await exportLedger(dir, code)).id;
+    const id = `${entry.label.toLowerCase()}-line-${i + 1}`;
+    lineEntries.push({ id, amount, debitCredit, description, ledgerId, transactionId: null, tags: [] });
+  }
+  const record = {
+    id: `${entry.label.toLowerCase()}-entry`,
+    description,
+    datetime: `${entry.date}T12:00:00Z`,
+    creationSource: "manual",
+    reviewStatus: "unreviewed",
+    lineEntries,
+  };
+  const file = join(dir, "journal-entries", `${entry.date.slice(0, 7)}.jsonl`);
+  const existing = await readFile(file, "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return "";
+    throw e;
+  });
+  const kept = existing.trimEnd();
+  await writeFile(file, `${kept === "" ? "" : `${kept}\n`}${JSON.stringify(record)}\n`);
 }

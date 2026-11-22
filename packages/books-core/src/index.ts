@@ -5,6 +5,13 @@ export * from "./dashboard/metrics.ts";
 export { isIsoDate, localToday } from "./dates.ts";
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
+export {
+  type LineKey,
+  type MercuryChange,
+  type MercuryChangeKind,
+  type MercuryChangeReport,
+  reportMercuryChanges,
+} from "./import/mercury-export/changes.ts";
 export * from "./import/mercury-export/load.ts";
 export * from "./import/mercury-export/read.ts";
 export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/errors.ts";

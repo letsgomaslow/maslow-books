@@ -19,6 +19,8 @@ import type { LedgerInput } from "../../ledger/chart.ts";
 import { loadCompany, writeCloseDate } from "../../ledger/company-state.ts";
 import { applyLedgerUpserts } from "../../ledger/upsert.ts";
 import { toCents } from "../../money.ts";
+import { compareWithExport, type MercuryChangeReport } from "./changes.ts";
+import { ImportError, utcDate, WORKING_CLOSE_DATE } from "./common.ts";
 import {
   type CashBalanceNode,
   type MercuryExport,
@@ -71,19 +73,8 @@ export interface ImportSummary {
   replacedExisting: boolean;
 }
 
-export type ImportErrorCode = "WORKING_REIMPORT_WOULD_CHANGE" | "COMPANY_KIND_MISMATCH";
+export { ImportError, type ImportErrorCode, WORKING_CLOSE_DATE } from "./common.ts";
 
-export class ImportError extends Error {
-  readonly code: ImportErrorCode;
-  constructor(code: ImportErrorCode, message: string) {
-    super(message);
-    this.name = "ImportError";
-    this.code = code;
-  }
-}
-
-/** Working books are locked through the end of 2025 (history imported as reviewed). */
-export const WORKING_CLOSE_DATE = "2025-12-31";
 const CASH_ACCOUNT_TYPES = new Set(["bankAccount", "treasury"]);
 const CHUNK = 500;
 
@@ -112,7 +103,9 @@ type IdMap = Map<string, string>;
  * 2025-12-31 and marks closed-period entries reviewed, later ones unreviewed. Records already present by
  * `ext_books_id` are skipped, and the close date only ever moves forward. The working books are never
  * overwritten: once they hold imported entries, a working run must be a pure no-op, and one that would
- * insert any row or change any ledger throws `WORKING_REIMPORT_WOULD_CHANGE` with nothing written.
+ * insert any row or change any ledger, or whose export recategorized or dropped a 2026 entry (see
+ * `reportMercuryChanges`), throws `WORKING_REIMPORT_WOULD_CHANGE` with nothing written and the change report
+ * in `details.report`. Entries the owner edited here and Mercury changed too do not refuse on their own.
  */
 export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Promise<ImportSummary> {
   const data = await readMercuryExport(opts.exportDir);
@@ -122,16 +115,18 @@ export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Pro
     const { companyId, mode, actor } = opts;
     const priorCloseDate = await companyCloseDate(tx, companyId, mode);
     const workingRerun = mode === "working" && (await hasImportedEntries(tx, companyId));
+    // Before any write: rows this run inserts must not count as already in the working books.
+    const report = workingRerun ? await compareWithExport(tx, companyId, opts.exportDir, data) : null;
     const replacedEntries = mode === "mirror" ? await clearMirror(tx, companyId) : null;
     const skipped = { paymentApplications: 0, lineTags: 0, invoiceLines: 0, unlinkedBankLines: 0 };
     const ctx: Ctx = { tx, companyId, data, mode, actor, closeDate: target, priorCloseDate, replacedEntries, skipped };
-    const writes = await loadExport(ctx);
+    const writes = await withReport(report, () => loadExport(ctx));
     const exportLedgerIds = data.ledgers.map((l) => l.id);
     const removedLedgers = replacedEntries ? await removeDroppedLedgers(tx, companyId, exportLedgerIds) : 0;
     // Never move a close date backwards (that would unlock a closed period).
     const closeDate = priorCloseDate !== null && priorCloseDate >= target ? priorCloseDate : target;
     const closeChanged = priorCloseDate !== closeDate;
-    if (workingRerun) assertNoChange(writes, closeChanged);
+    if (report) assertNoChange(writes, closeChanged, report);
     const summary = summarize(writes, closeDate, skipped, replacedEntries !== null);
     if (closeChanged) await writeCloseDate(tx, companyId, closeDate, actor);
     // A no-op re-run leaves every table, audit_log included, unchanged.
@@ -194,15 +189,38 @@ const CHANGE_KEYS = [
 
 const changeCount = (w: ImportWrites): number => CHANGE_KEYS.reduce((n, k) => n + w[k], 0);
 
-/** A working re-run may not change anything; the transaction rolls back what it wrote. */
-function assertNoChange(writes: ImportWrites, closeChanged: boolean): void {
-  if (!closeChanged && changeCount(writes) === 0) return;
+/** Mercury-side differences that refuse a working re-run (the owner's own edits alone do not). */
+const REFUSING_KINDS = ["recategorized", "missingFromExport"] as const;
+
+/**
+ * A working re-run may not change anything, nor run on an export that recategorized or dropped one of its
+ * entries; the transaction rolls back what it wrote. The refusal carries the change report.
+ */
+function assertNoChange(writes: ImportWrites, closeChanged: boolean, report: MercuryChangeReport): void {
   const parts = CHANGE_KEYS.filter((k) => writes[k] > 0).map((k) => `${k}: ${writes[k]}`);
   if (closeChanged) parts.push("close date");
+  for (const kind of REFUSING_KINDS) {
+    const n = report.changes.filter((c) => c.kind === kind).length;
+    if (n > 0) parts.push(`${kind}: ${n}`);
+  }
+  if (parts.length === 0) return;
   throw new ImportError(
     "WORKING_REIMPORT_WOULD_CHANGE",
-    `The working books already hold imported history and are never overwritten; this export would change them (${parts.join(", ")}). Nothing was written.`,
+    `The working books already hold imported history and are never overwritten; this export differs from them (${parts.join(", ")}). Nothing was written.`,
+    { report },
   );
+}
+
+/** Runs `load`; a working re-run's refusal from inside it gets the change report attached. */
+async function withReport<T>(report: MercuryChangeReport | null, load: () => Promise<T>): Promise<T> {
+  try {
+    return await load();
+  } catch (e) {
+    if (report && e instanceof ImportError && e.code === "WORKING_REIMPORT_WOULD_CHANGE" && !e.details) {
+      throw new ImportError(e.code, e.message, { report });
+    }
+    throw e;
+  }
 }
 
 function summarize(w: ImportWrites, closeDate: string, skipped: ImportSkips, replaced: boolean): ImportSummary {
@@ -453,9 +471,6 @@ function lockedPeriodCount(ctx: Ctx, entries: { entryDate: string; extBooksId?: 
   }
   return locked.length;
 }
-
-/** UTC calendar date of an ISO-8601 timestamp (`datetime.slice(0, 10)` for `…Z` values). */
-const utcDate = (datetime: string): string => new Date(datetime).toISOString().slice(0, 10);
 
 function addEntry(
   ctx: Ctx,
