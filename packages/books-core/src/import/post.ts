@@ -6,6 +6,8 @@ import { bankTransactions, importBatches, importRows, ledgers } from "../db/sche
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { postEntry } from "../ledger/post.ts";
+import { matchRule, recordRuleCategory } from "../rules/apply.ts";
+import { addRuleHits, listRules, type RuleView } from "../rules/rules.ts";
 import {
   type BatchRecord,
   type ImportAccount,
@@ -33,6 +35,8 @@ export interface PostResult {
 /** What posting changed beyond the batch's own rows, kept on the batch so undo can reverse it. */
 export interface BatchEffects {
   repoints: Repoint[];
+  /** Rows each rule categorized (undo takes the hits back). */
+  ruleHits?: Record<string, number>;
 }
 
 interface PostContext {
@@ -44,6 +48,7 @@ interface PostContext {
   uncategorized: Map<string, string>;
   fingerprints: Map<string, Occurrence>;
   settle: SettleContext;
+  rules: Map<string, RuleView>;
   result: PostResult;
   effects: BatchEffects;
 }
@@ -114,7 +119,19 @@ async function postRow(ctx: PostContext, row: RowRecord): Promise<{ bankTransact
     ctx.actor,
   );
   await tx.update(importRows).set({ postedBankTransactionId: bankTransactionId }).where(eq(importRows.id, row.id));
+  await countRule(ctx, row, entryId);
   return { bankTransactionId, entryId };
+}
+
+/** A rule-categorized row gets its "Rule" evidence, and the rule a hit. */
+async function countRule(ctx: PostContext, row: RowRecord, entryId: string): Promise<void> {
+  const rule = row.categorySource === "rule" && row.ruleId ? ctx.rules.get(row.ruleId) : undefined;
+  if (!rule) return;
+  const matched = matchRule(rule, { ...row, sourceAccountId: ctx.batch.sourceAccountId });
+  await recordRuleCategory(ctx.tx, ctx.companyId, entryId, rule, matched);
+  const hits = ctx.effects.ruleHits ?? {};
+  hits[rule.id] = (hits[rule.id] ?? 0) + 1;
+  ctx.effects.ruleHits = hits;
 }
 
 async function assertCanPost(tx: Tx, companyId: string, batchId: string): Promise<BatchRecord> {
@@ -172,10 +189,12 @@ export async function postBatch(db: BooksDb, companyId: string, batchId: string,
       uncategorized: await uncategorizedLedgers(tx, companyId),
       fingerprints: new Map(),
       settle: { tx, companyId, batchId: batch.id, closeDate, actor },
+      rules: new Map((await listRules(tx, companyId)).map((r) => [r.id, r])),
       result: { posted: 0, skipped: 0, held: 0, transfersMatched: 0, entriesRepointed: 0, needsCorrection: [] },
-      effects: { repoints: [] },
+      effects: { repoints: [], ruleHits: {} },
     };
     await postRows(ctx);
+    await addRuleHits(tx, ctx.effects.ruleHits ?? {}, 1);
     await tx
       .update(importBatches)
       .set({ status: "posted", postedAt: new Date(), effects: ctx.effects })

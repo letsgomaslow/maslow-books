@@ -7,6 +7,7 @@ import {
   LedgerEditError,
   NotFoundError,
   ProfileFieldError,
+  RuleError,
   SourceAccountFieldError,
 } from "@maslow/books-core";
 import type { ErrorRequestHandler, RequestHandler, Response } from "express";
@@ -75,6 +76,7 @@ export function toErrorBody(e: unknown): ErrorBody {
     return { status: 409, error: { code: e.code, message: e.message, details: e.details } };
   }
   if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
+  if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
   if (e instanceof EntryValidationError) {
     return { status: CONFLICT_CODES.has(e.code) ? 409 : 422, error: { code: e.code, message: e.message } };
   }

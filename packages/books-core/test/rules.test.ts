@@ -1,0 +1,290 @@
+import { and, eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { BooksDb } from "../src/db/client.ts";
+import { autocatResults, journalEntries } from "../src/db/schema.ts";
+import {
+  applyRuleToExisting,
+  categorizeGroup,
+  createCompany,
+  deleteRule,
+  editRow,
+  firstMatchingRule,
+  getBatchReview,
+  listRules,
+  listTransactions,
+  postBatch,
+  previewRule,
+  reorderRules,
+  ruleFromCategorization,
+  rulesSuggester,
+  saveRule,
+  setCloseDate,
+  setReviewStatus,
+  undoBatch,
+} from "../src/index.ts";
+import { newTestDb } from "./helpers.ts";
+import { type Books, row, starterBooks } from "./import-helpers.ts";
+
+let db: BooksDb;
+let books: Books;
+let checking: { id: string; ledgerId: string };
+
+beforeEach(async () => {
+  db = await newTestDb();
+  books = await starterBooks(db);
+  checking = await books.account("Checking", "checking");
+});
+afterEach(async () => {
+  await books.close();
+});
+
+const rule = async (name: string, terms: string[], code: string, extra: Record<string, unknown> = {}) =>
+  saveRule(
+    db,
+    books.companyId,
+    { name, match: { descriptionContains: terms }, ledgerId: await books.ledger(code), ...extra },
+    "test",
+  );
+
+const review = (batchId: string) => getBatchReview(db, books.companyId, batchId);
+
+async function transactionsOf(description: string) {
+  const { rows } = await listTransactions(db, books.companyId, { limit: 500 });
+  return rows.filter((r) => r.description === description);
+}
+
+describe("matching", () => {
+  it("priority decides", async () => {
+    const software = await rule("Northwind", ["NORTHWIND"], "54020", { priority: 10 });
+    const hosting = await rule("Northwind hosting", ["northwind cloud"], "53930", { priority: 5 });
+    const rules = await listRules(db, books.companyId);
+    expect(rules.map((r) => r.id)).toEqual([hosting.id, software.id]);
+    const hit = firstMatchingRule(rules, {
+      description: "NORTHWIND CLOUD 8812",
+      amountCents: -1000n,
+      sourceAccountId: "a",
+    });
+    expect(hit?.id).toBe(hosting.id);
+    expect(
+      firstMatchingRule(rules, { description: "Northwind Analytics", amountCents: -1n, sourceAccountId: "a" })?.id,
+    ).toBe(software.id);
+    expect(firstMatchingRule(rules, { description: "NORTHWINDS", amountCents: -1n, sourceAccountId: "a" })).toBeNull();
+  });
+
+  it("direction, amount bounds and account filter as specified; disabled rules never match", async () => {
+    const r = await rule("Mid-size outflows", ["ACME"], "55620", {
+      match: {
+        descriptionContains: ["ACME"],
+        direction: "out",
+        minCents: 1000n,
+        maxCents: 5000n,
+        sourceAccountId: "a",
+      },
+    });
+    const at = (amountCents: bigint, sourceAccountId = "a") =>
+      firstMatchingRule([r], { description: "ACME SUPPLY", amountCents, sourceAccountId })?.id ?? null;
+    expect(at(-2000n)).toBe(r.id);
+    expect(at(-1000n)).toBe(r.id);
+    expect(at(-5000n)).toBe(r.id);
+    expect(at(2000n)).toBeNull();
+    expect(at(-500n)).toBeNull();
+    expect(at(-6000n)).toBeNull();
+    expect(at(-2000n, "b")).toBeNull();
+    expect(
+      firstMatchingRule([{ ...r, enabled: false }], { description: "ACME", amountCents: -2000n, sourceAccountId: "a" }),
+    ).toBeNull();
+    const suggestions = await rulesSuggester([r]).suggest([
+      { description: "ACME SUPPLY", amountCents: -2000n },
+      { description: "OTHER", amountCents: -2000n },
+    ]);
+    expect(suggestions[1]).toBeNull();
+  });
+});
+
+describe("saving rules", () => {
+  it("validates, numbers new rules after the last, reorders and deletes, all audited", async () => {
+    await expect(rule("Empty", ["  "], "55500")).rejects.toMatchObject({ code: "RULE_EMPTY" });
+    await expect(
+      saveRule(db, books.companyId, { name: "X", match: { descriptionContains: ["X"] }, ledgerId: "nope" }, "t"),
+    ).rejects.toMatchObject({ code: "UNKNOWN_LEDGER" });
+    const a = await rule("A", ["ALPHA"], "55500");
+    const b = await rule("B", ["BRAVO"], "55500");
+    expect([a.priority, b.priority]).toEqual([10, 20]);
+    expect(a).toMatchObject({
+      enabled: true,
+      hitCount: 0,
+      ledgerName: "Meals",
+      match: { descriptionContains: ["ALPHA"] },
+    });
+    const renamed = await saveRule(
+      db,
+      books.companyId,
+      { id: a.id, name: "Alpha", match: a.match, ledgerId: a.ledgerId },
+      "t",
+    );
+    expect(renamed).toMatchObject({ id: a.id, name: "Alpha", priority: 10 });
+    await reorderRules(db, books.companyId, [b.id, a.id], "test");
+    expect((await listRules(db, books.companyId)).map((r) => r.name)).toEqual(["B", "Alpha"]);
+    await deleteRule(db, books.companyId, b.id, "test");
+    expect((await listRules(db, books.companyId)).map((r) => r.name)).toEqual(["Alpha"]);
+    expect(await books.auditCount("rule.save")).toBe(3);
+    expect(await books.auditCount("rule.reorder")).toBe(1);
+    expect(await books.auditCount("rule.delete")).toBe(1);
+  });
+
+  it("the mirror is read-only", async () => {
+    const { id } = await createCompany(db, { name: "Mirror", booksStartDate: "2025-01-01", kind: "mirror" });
+    await expect(
+      saveRule(db, id, { name: "X", match: { descriptionContains: ["X"] }, ledgerId: "l" }, "t"),
+    ).rejects.toMatchObject({ code: "READ_ONLY_COMPANY" });
+  });
+});
+
+describe("rules on import", () => {
+  it("rules apply on import and show as Rule", async () => {
+    const r = await rule("Bistro", ["CORNER BISTRO"], "55500");
+    const batchId = await books.stage(checking.id, [row("2026-03-03", "POS CORNER BISTRO #12", -1875n)]);
+    expect((await review(batchId)).rows[0]?.category).toMatchObject({
+      source: "rule",
+      ruleId: r.id,
+      ledgerName: "Meals",
+    });
+    await postBatch(db, books.companyId, batchId, "test");
+    const [tx] = await transactionsOf("POS CORNER BISTRO #12");
+    expect(tx?.badge).toBe("rule");
+    expect(tx?.categories.map((c) => c.ledgerName)).toEqual(["Meals"]);
+    const [autocat] = await db
+      .select()
+      .from(autocatResults)
+      .where(eq(autocatResults.journalEntryId, tx?.entryId ?? ""));
+    expect(autocat).toMatchObject({
+      source: "rule",
+      method: "rule",
+      evidence: { ruleId: r.id, ruleName: "Bistro", matched: "CORNER BISTRO" },
+    });
+    expect(Number(autocat?.confidence)).toBe(1);
+    const [after] = await listRules(db, books.companyId);
+    expect(after?.hitCount).toBe(1);
+    expect(after?.lastAppliedAt).not.toBeNull();
+  });
+
+  it("undo takes the rule's hit and its evidence back", async () => {
+    await rule("Bistro", ["CORNER BISTRO"], "55500");
+    const batchId = await books.stage(checking.id, [row("2026-03-03", "CORNER BISTRO", -1875n)]);
+    await postBatch(db, books.companyId, batchId, "test");
+    expect((await listRules(db, books.companyId))[0]?.hitCount).toBe(1);
+    await undoBatch(db, books.companyId, batchId, "test");
+    expect((await listRules(db, books.companyId))[0]?.hitCount).toBe(0);
+    expect(await db.$count(autocatResults)).toBe(0);
+  });
+
+  it("a saved rule categorizes rows already staged; a user category and a transfer win over rules", async () => {
+    const card = await books.account("Card", "creditCard");
+    const out = await books.stage(checking.id, [
+      row("2026-03-03", "CORNER BISTRO", -1875n),
+      row("2026-03-04", "CORNER BISTRO", -900n),
+      row("2026-03-05", "CARD PAYMENT", -50000n),
+    ]);
+    await books.stage(card.id, [row("2026-03-06", "PAYMENT THANK YOU", 50000n)], { kind: "card" });
+    const [, second] = (await review(out)).rows;
+    await editRow(db, books.companyId, out, second?.id ?? "", { ledgerId: await books.ledger("55600") }, "test");
+    await rule("Bistro", ["CORNER BISTRO"], "55500");
+    await rule("Payments", ["PAYMENT"], "59000");
+    const rows = (await review(out)).rows;
+    expect(rows.map((r) => [r.category.source, r.category.ledgerName])).toEqual([
+      ["rule", "Meals"],
+      ["user", "Entertainment"],
+      ["transfer", "Credit Card Payments in Transit"],
+    ]);
+  });
+
+  it("group categorize with save rule", async () => {
+    const bistro = Array.from({ length: 12 }, (_, i) =>
+      row(`2026-03-${String(i + 2).padStart(2, "0")}`, `CORNER BISTRO #${i + 1}`, -1000n - BigInt(i)),
+    );
+    const batchId = await books.stage(checking.id, [...bistro, row("2026-03-20", "NORTHWIND CLOUD", -5000n)]);
+    const before = await review(batchId);
+    expect(before.groups[0]).toEqual({
+      payeeKey: "CORNER BISTRO",
+      label: "Corner Bistro",
+      count: 12,
+      totalCents: -12066n,
+      ledgerId: null,
+    });
+    const meals = await books.ledger("55500");
+    const result = await categorizeGroup(
+      db,
+      books.companyId,
+      batchId,
+      { payeeKey: "CORNER BISTRO", ledgerId: meals, saveRule: true },
+      "test",
+    );
+    expect(result.updated).toBe(12);
+    expect(result.rule?.match.descriptionContains).toEqual(["CORNER BISTRO"]);
+    const after = await review(batchId);
+    expect(after.rows.filter((r) => r.category.ledgerId === meals && r.category.source === "user")).toHaveLength(12);
+    expect(after.groups.map((g) => g.payeeKey)).toEqual(["NORTHWIND CLOUD"]);
+    expect(await listRules(db, books.companyId)).toHaveLength(1);
+    expect(await books.auditCount("import.categorize_group")).toBe(1);
+  });
+});
+
+describe("existing transactions", () => {
+  it("apply to existing never touches reviewed or locked entries", async () => {
+    const batchId = await books.stage(checking.id, [
+      row("2026-01-15", "CORNER BISTRO", -1100n),
+      row("2026-03-02", "CORNER BISTRO", -1200n),
+      row("2026-03-03", "CORNER BISTRO", -1300n),
+      row("2026-03-04", "CORNER BISTRO", -1400n),
+      row("2026-03-05", "SOMETHING ELSE", -1500n),
+    ]);
+    const rows = (await review(batchId)).rows;
+    await editRow(db, books.companyId, batchId, rows[3]?.id ?? "", { ledgerId: await books.ledger("55600") }, "test");
+    await postBatch(db, books.companyId, batchId, "test");
+    const bistro = await transactionsOf("CORNER BISTRO");
+    const byDate = (d: string) => bistro.find((t) => t.date === d)?.entryId ?? "";
+    await setReviewStatus(db, books.companyId, [byDate("2026-03-03")], "reviewed", "test");
+    await setCloseDate(db, books.companyId, "2026-01-31", "test");
+
+    const r = await rule("Bistro", ["CORNER BISTRO"], "55500");
+    const preview = await previewRule(db, books.companyId, r.match);
+    expect(preview.count).toBe(1);
+    expect(preview.sample.map((s) => s.date)).toEqual(["2026-03-02"]);
+    expect(await applyRuleToExisting(db, books.companyId, r.id, "test")).toEqual({ updated: 1 });
+    const after = await transactionsOf("CORNER BISTRO");
+    const category = (d: string) => after.find((t) => t.date === d)?.categories.map((c) => c.ledgerName);
+    expect(category("2026-03-02")).toEqual(["Meals"]);
+    expect(after.find((t) => t.date === "2026-03-02")?.badge).toBe("rule");
+    expect(category("2026-01-15")).toEqual(["Uncategorized Cash Outflow"]);
+    expect(category("2026-03-03")).toEqual(["Uncategorized Cash Outflow"]);
+    expect(category("2026-03-04")).toEqual(["Entertainment"]);
+    const [entry] = await db
+      .select()
+      .from(journalEntries)
+      .where(eq(journalEntries.id, byDate("2026-03-02")));
+    expect(entry?.categorizationMethod).toBe("rule");
+    expect((await listRules(db, books.companyId))[0]?.hitCount).toBe(1);
+    expect(await books.auditCount("rule.apply")).toBe(1);
+  });
+
+  it("rule from a categorization", async () => {
+    const batchId = await books.stage(checking.id, [row("2026-03-02", "BLUEBIRD OFFICE SUPPLY #4411", -4599n)]);
+    const [only] = (await review(batchId)).rows;
+    const supplies = await books.ledger("55620");
+    await editRow(db, books.companyId, batchId, only?.id ?? "", { ledgerId: supplies }, "test");
+    await postBatch(db, books.companyId, batchId, "test");
+    const [tx] = await transactionsOf("BLUEBIRD OFFICE SUPPLY #4411");
+    expect(await ruleFromCategorization(db, books.companyId, tx?.entryId ?? "")).toEqual({
+      suggested: {
+        name: "Bluebird Office Supply",
+        match: { descriptionContains: ["BLUEBIRD OFFICE SUPPLY"], direction: "out" },
+        ledgerId: supplies,
+      },
+    });
+    const stored = await db
+      .select()
+      .from(autocatResults)
+      .where(and(eq(autocatResults.companyId, books.companyId)));
+    expect(stored).toEqual([]);
+  });
+});

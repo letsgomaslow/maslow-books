@@ -82,6 +82,20 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("rules: an empty table; the books, batches and matches are untouched", async () => {
+    const { db, close } = await upgradeFrom(13, seedWithBankFeed);
+    try {
+      const n = await db.execute<{ n: number }>(sql`select count(*)::int as n from rules`);
+      expect(n.rows[0]?.n).toBe(0);
+      const lines = await db.execute<{ n: number }>(sql`select count(*)::int as n from journal_lines`);
+      expect(lines.rows[0]?.n).toBe(2);
+      const closed = await db.execute<{ close_date: string }>(sql`select close_date from companies where id = 'w'`);
+      expect(closed.rows[0]?.close_date).toBe("2025-12-31");
+    } finally {
+      await close();
+    }
+  });
+
   it("transfer_matches: an empty table on books that already have bank transactions and batches", async () => {
     const { db, close } = await upgradeFrom(12, async (old) => {
       await seedWithBankFeed(old);

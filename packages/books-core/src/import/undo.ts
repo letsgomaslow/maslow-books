@@ -16,6 +16,7 @@ import {
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { isLocked } from "../ledger/entry-validation.ts";
+import { addRuleHits } from "../rules/rules.ts";
 import { type BatchRecord, loadBatch, loadStagedBatch } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
 import type { BatchEffects } from "./post.ts";
@@ -82,6 +83,7 @@ export async function undoBatch(
     );
     await tx.delete(bankTransactions).where(eq(bankTransactions.importBatchId, batch.id));
     await reverseRepoints(tx, companyId, effects.repoints, actor);
+    await addRuleHits(tx, effects.ruleHits ?? {}, -1);
     await tx
       .update(importRows)
       .set({ postedBankTransactionId: null, postedEntryId: null })

@@ -2,6 +2,7 @@
 import { eq } from "drizzle-orm";
 import { importRows } from "../db/schema.ts";
 import type { Tx } from "../ledger/audit.ts";
+import { rulesAnalysis } from "../rules/apply.ts";
 import { type BatchRecord, defaultDecision, loadRows, type RowRecord } from "./batch-data.ts";
 import { dedupeAnalysis } from "./dedupe.ts";
 import { holdAnalysis } from "./held.ts";
@@ -23,6 +24,8 @@ export const ROW_ANALYSES: RowAnalysis[] = [
   { name: "hold", crossBatch: false, run: holdAnalysis },
   { name: "dedupe", crossBatch: false, run: dedupeAnalysis },
   { name: "transfers", crossBatch: true, run: transferAnalysis },
+  // Rules follow transfers (a row with a transfer proposal is never rule-categorized), so they re-run with them.
+  { name: "rules", crossBatch: true, run: rulesAnalysis },
 ];
 
 const ANALYZED = [

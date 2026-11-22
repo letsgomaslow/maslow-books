@@ -518,3 +518,24 @@ export const transferMatches = pgTable(
     uniqueIndex("transfer_matches_to_uq").on(t.toBankTransactionId),
   ],
 );
+
+/** A categorization rule: the first enabled rule (by priority) whose match fits a statement row sets its category. */
+export const rules = pgTable(
+  "rules",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    priority: integer("priority").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    /** `RuleMatch`, with cents bounds as integer strings. */
+    match: jsonb("match").notNull(),
+    ledgerId: text("ledger_id")
+      .notNull()
+      .references(() => ledgers.id),
+    hitCount: integer("hit_count").notNull().default(0),
+    lastAppliedAt: timestamp("last_applied_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("rules_company_priority_idx").on(t.companyId, t.priority)],
+);

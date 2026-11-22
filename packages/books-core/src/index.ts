@@ -50,3 +50,6 @@ export * from "./parity/compare.ts";
 export * from "./profile/index.ts";
 export * from "./queries/index.ts";
 export * from "./reports/index.ts";
+export * from "./rules/apply.ts";
+export * from "./rules/rules.ts";
+export * from "./rules/suggest.ts";

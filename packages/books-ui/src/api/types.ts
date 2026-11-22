@@ -574,6 +574,54 @@ export interface TagGroupList {
   groups: TagGroup[];
 }
 
+// ---- Categorization rules ----
+
+/** What a rule looks for: any of the words (whole words, compared case-insensitively), and optional filters. */
+export interface RuleMatch {
+  descriptionContains: string[];
+  direction?: "in" | "out";
+  sourceAccountId?: string;
+  /** Bounds on the absolute amount. */
+  minCents?: CentsString;
+  maxCents?: CentsString;
+}
+
+export interface Rule {
+  id: string;
+  name: string;
+  /** Rules are tried lowest first. */
+  priority: number;
+  enabled: boolean;
+  match: RuleMatch;
+  ledgerId: string;
+  ledgerName: string;
+  hitCount: number;
+  lastAppliedAt: IsoTimestamp | null;
+  createdAt: IsoTimestamp;
+}
+
+/** `POST /rules/preview`: the unreviewed, open-period, uncategorized transactions a rule would change (10 shown). */
+export interface RulePreview {
+  count: number;
+  sample: TransactionRow[];
+}
+
+/** `POST /rules/:id/apply`. */
+export interface RuleApplyResult {
+  updated: number;
+}
+
+/** `GET /entries/:entryId/rule-suggestion`: a rule prefilled from how the entry is categorized. */
+export interface RuleSuggestion {
+  suggested: { name: string; match: RuleMatch; ledgerId: string };
+}
+
+/** `POST /imports/:batchId/groups`: rows categorized, and the rule saved (when asked). */
+export interface GroupCategorizeResult {
+  updated: number;
+  rule: Rule | null;
+}
+
 /** `{ error }` body of every failed API call. */
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown };

@@ -1,13 +1,16 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { importBatches, importRows } from "../db/schema.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { assertLedgersExist, validateDate } from "../ledger/entry-validation.ts";
 import type { Cents } from "../money.ts";
+import { type RuleView, saveRule } from "../rules/rules.ts";
+import { payeeKey, titleCase } from "../rules/suggest.ts";
 import { analyzeBatch } from "./analyses.ts";
 import { type BatchRecord, loadRow, loadRows, loadStagedBatch, type RowRecord } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
+import { groupable } from "./review.ts";
 import { refreshOtherBatches } from "./stage.ts";
 import {
   candidatesOf,
@@ -219,4 +222,53 @@ async function chosenTransfer(
   }
   node.fixed = paired.other.key;
   return proposalFor(graph, node, { edge: { ...paired.edge, fixed: true }, other: paired.other }, new Map());
+}
+
+export interface GroupCategorizeInput {
+  payeeKey: string;
+  ledgerId: string;
+  /** Also save a rule `descriptionContains [payeeKey]` for future imports. */
+  saveRule: boolean;
+}
+
+/**
+ * Categorizes every uncategorized new row of a payee group (`category_source 'user'`), and with `saveRule` saves the
+ * matching rule. Audited `import.categorize_group` (and `rule.save`).
+ */
+export async function categorizeGroup(
+  db: BooksDb,
+  companyId: string,
+  batchId: string,
+  input: GroupCategorizeInput,
+  actor: string,
+): Promise<{ updated: number; rule: RuleView | null }> {
+  return editing(db, companyId, batchId, async (tx, batch) => {
+    await assertLedgersExist(tx, companyId, [input.ledgerId]);
+    const rows = (await loadRows(tx, batch.id)).filter(
+      (r) => groupable(r) && payeeKey(r.description) === input.payeeKey,
+    );
+    if (rows.length > 0) {
+      await tx
+        .update(importRows)
+        .set({ ledgerId: input.ledgerId, categorySource: "user", ruleId: null })
+        .where(
+          inArray(
+            importRows.id,
+            rows.map((r) => r.id),
+          ),
+        );
+    }
+    const match = { descriptionContains: [input.payeeKey] };
+    const rule = input.saveRule
+      ? await saveRule(tx, companyId, { name: titleCase(input.payeeKey), match, ledgerId: input.ledgerId }, actor)
+      : null;
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.categorize_group",
+      entityType: "import_batch",
+      entityId: batch.id,
+      after: { payeeKey: input.payeeKey, ledgerId: input.ledgerId, rows: rows.length, ruleId: rule?.id ?? null },
+    });
+    return { updated: rows.length, rule };
+  });
 }

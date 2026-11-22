@@ -129,6 +129,29 @@ export const sourceAccountUpdateBody = z.object({
   openingBalance: openingBalance.nullable().optional(),
 });
 
+/** A rule's match: words to look for, plus optional direction, account and absolute-amount bounds (cents strings). */
+const ruleMatch = z.object({
+  descriptionContains: z.array(z.string().max(120)).max(50),
+  direction: z.enum(["in", "out"]).optional(),
+  sourceAccountId: z.string().min(1).optional(),
+  minCents: cents.optional(),
+  maxCents: cents.optional(),
+});
+export const ruleBody = z.object({
+  name: z.string().trim().max(120, "Use at most 120 characters"),
+  priority: z.number().int().optional(),
+  enabled: z.boolean().optional(),
+  match: ruleMatch,
+  ledgerId: z.string().min(1),
+});
+export const rulePreviewBody = z.object({ match: ruleMatch });
+export const ruleReorderBody = z.object({ ids: z.array(z.string().min(1)) });
+export const groupCategorizeBody = z.object({
+  payeeKey: z.string().min(1),
+  ledgerId: z.string().min(1),
+  saveRule: z.boolean(),
+});
+
 /** `PUT /taxes-filed-through`: the date is required; `null` clears it. */
 export const taxesFiledBody = z.object({ date: isoDate.nullable() });
 export const taskListQuery = z.object({ status: z.enum(["open", "resolved", "dismissed"]).optional() });

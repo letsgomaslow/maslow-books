@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
 import { bankTransactions, files, importBatches, importRows, ledgers, sourceAccounts } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
+import { payeeKey, titleCase } from "../rules/suggest.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
 import type { ImportBlocker } from "./errors.ts";
 import { type Continuity, continuity, type TieOut, tieOut } from "./gate.ts";
@@ -199,6 +200,24 @@ function toReviewRow(r: RowRecord, l: Lookups): ReviewRow {
   };
 }
 
+/** A row the review offers to categorize with its payee group: new, posting and still uncategorized. */
+export const groupable = (r: RowRecord): boolean =>
+  !r.excluded && r.status === "new" && r.decision === "post" && r.ledgerId === null;
+
+/** Uncategorized new rows grouped by payee (the first two words of the normalized description), largest first. */
+function groupsOf(rows: readonly RowRecord[]): ReviewGroup[] {
+  const groups = new Map<string, ReviewGroup>();
+  for (const r of rows.filter(groupable)) {
+    const key = payeeKey(r.description);
+    if (key === "") continue;
+    const g = groups.get(key) ?? { payeeKey: key, label: titleCase(key), count: 0, totalCents: 0n, ledgerId: null };
+    g.count++;
+    g.totalCents += r.amountCents;
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count || a.payeeKey.localeCompare(b.payeeKey));
+}
+
 function countsOf(rows: readonly ReviewRow[]): BatchReview["counts"] {
   const live = rows.filter((r) => !r.excluded);
   const n = (f: (r: ReviewRow) => boolean) => live.filter(f).length;
@@ -297,7 +316,7 @@ export async function getBatchReview(db: DbOrTx, companyId: string, batchId: str
     tieOut: tie,
     continuity: await continuity(db, companyId, batch.sourceAccountId, balances, batch.statementKind),
     rows,
-    groups: [],
+    groups: groupsOf(records),
     counts,
     canPost: batch.status === "staged" && blockers.length === 0,
     blockers,
