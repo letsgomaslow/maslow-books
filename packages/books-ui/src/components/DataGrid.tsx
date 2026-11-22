@@ -130,6 +130,9 @@ export function DataGrid<T>(props: DataGridProps<T>) {
     scrollPaddingStart: rowHeight,
   });
   const focus = useRowFocus(scrollRef, tableRows.length, (i) => virtualizer.scrollToIndex(i));
+  const virtualItems = virtualizer.getVirtualItems();
+  // Exactly one rendered row is tabbable: the active one, or the first in view once it has scrolled away.
+  const tabbable = virtualItems.some((v) => v.index === focus.active) ? focus.active : virtualItems[0]?.index;
 
   const activate = (row: Row<T>) => props.onActivate?.(row.original);
   const onRowKeyDown = (e: KeyboardEvent<HTMLTableRowElement>, row: Row<T>, index: number) => {
@@ -181,7 +184,7 @@ export function DataGrid<T>(props: DataGridProps<T>) {
           ))}
         </thead>
         <tbody className="mb-grid__body" style={{ height: virtualizer.getTotalSize() }}>
-          {virtualizer.getVirtualItems().map((v) => {
+          {virtualItems.map((v) => {
             const row = tableRows[v.index];
             if (!row) return null;
             const label = props.rowLabel?.(row.original) ?? row.id;
@@ -192,9 +195,10 @@ export function DataGrid<T>(props: DataGridProps<T>) {
                 aria-rowindex={v.index + 2}
                 aria-selected={selectable ? row.getIsSelected() : undefined}
                 data-open={props.activeRowId === row.id || undefined}
-                tabIndex={v.index === focus.active ? 0 : -1}
+                tabIndex={v.index === tabbable ? 0 : -1}
                 className="mb-grid__row mb-grid__row--body"
                 style={{ gridTemplateColumns: template, height: rowHeight, transform: `translateY(${v.start}px)` }}
+                onFocus={(e) => e.target === e.currentTarget && focus.setActive(v.index)}
                 onKeyDown={(e) => onRowKeyDown(e, row, v.index)}
                 onClick={(e) => onRowClick(e, row, v.index)}
               >

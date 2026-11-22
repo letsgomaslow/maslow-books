@@ -1,11 +1,4 @@
-import {
-  keepPreviousData,
-  type QueryClient,
-  skipToken,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { type QueryClient, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, type BooksClient } from "./client";
 import { queryKeys, type Scope } from "./keys";
 import { useBooksApi, useCompany } from "./provider";
@@ -33,6 +26,16 @@ function useCompanyId(): string | null {
   return useCompany().company?.id ?? null;
 }
 
+/**
+ * `placeholderData` that keeps the previous page on screen while a new filter or page loads, but only
+ * within one company: after a company switch nothing is shown until the new company's data arrives, so
+ * one company's rows (and their ids) never appear under the other's write controls.
+ */
+const keepWithinCompany =
+  (companyId: string | null) =>
+  <T>(previous: T | undefined, previousQuery: { queryKey: readonly unknown[] } | undefined): T | undefined =>
+    companyId !== null && previousQuery?.queryKey[2] === companyId ? previous : undefined;
+
 // ---------- Queries ----------
 
 export function useCompanies() {
@@ -47,7 +50,7 @@ export function useTransactions(filter: TransactionFilter) {
   return useQuery({
     queryKey: queryKeys.transactions(c ?? "", filter),
     queryFn: c ? () => client.transactions(c, filter) : skipToken,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinCompany(c),
   });
 }
 
@@ -67,7 +70,7 @@ export function useJournalEntries(filter: JournalFilter = {}) {
   return useQuery({
     queryKey: queryKeys.journal(c ?? "", filter),
     queryFn: c ? () => client.journalEntries(c, filter) : skipToken,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinCompany(c),
   });
 }
 
@@ -85,7 +88,7 @@ export function useReport<K extends ReportKind>(kind: K, params: Reports[K]["par
   return useQuery({
     queryKey: queryKeys.reports(c ?? "", kind, params ?? {}),
     queryFn: c && params ? () => client.report(c, kind, params) : skipToken,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinCompany(c),
   });
 }
 
@@ -96,7 +99,7 @@ export function useLineEntries(filter: LineFilter | null) {
   return useQuery({
     queryKey: queryKeys.lineEntries(c ?? "", filter ?? undefined),
     queryFn: c && filter ? () => client.lineEntries(c, filter) : skipToken,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinCompany(c),
   });
 }
 
@@ -106,7 +109,7 @@ export function useDashboard(range: DateRange | null) {
   return useQuery({
     queryKey: queryKeys.dashboard(c ?? "", range ?? undefined),
     queryFn: c && range ? () => client.dashboard(c, range) : skipToken,
-    placeholderData: keepPreviousData,
+    placeholderData: keepWithinCompany(c),
   });
 }
 

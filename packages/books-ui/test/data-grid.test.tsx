@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { DataGrid, formatCents, type GridColumn } from "../src/index";
@@ -77,6 +77,19 @@ describe("DataGrid", () => {
     expect(document.activeElement).toHaveAttribute("aria-rowindex", "3");
     await userEvent.keyboard("{Enter}");
     expect(onActivate).toHaveBeenCalledWith(ROWS[1]);
+  });
+
+  test("stays in the Tab order after the focused row scrolls out of view", async () => {
+    render(<DataGrid ariaLabel="Scrolled" rows={ROWS} columns={COLUMNS} getRowId={(r) => r.id} height={720} />);
+    const grid = screen.getByRole("grid", { name: "Scrolled" });
+    const scroller = grid.parentElement as HTMLElement;
+    act(() => {
+      scroller.scrollTop = 36 * 500;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    await waitFor(() => expect(bodyRows(grid)[0]).not.toHaveAttribute("aria-rowindex", "2"));
+    const tabbable = bodyRows(grid).filter((r) => r.tabIndex === 0);
+    expect(tabbable).toHaveLength(1);
   });
 
   test("right-aligns numeric columns and sorts from the header", async () => {
