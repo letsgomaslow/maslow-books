@@ -128,11 +128,18 @@ const ledgerFields = {
   subType: z.string().min(1),
   normalSide: z.enum(["debit", "credit"]),
   parentKey: z.string().min(1).optional(),
-  financialAccountType: z.string().min(1).optional(),
   reportCashFlow: z.boolean().optional(),
-  openingBalanceCents: cents.optional(),
 };
-export const ledgerCreateBody = z.object({ sortCode: z.string().min(1), ...ledgerFields });
+export const ledgerCreateBody = z.object({
+  sortCode: z.string().min(1),
+  ...ledgerFields,
+  financialAccountType: z.string().min(1).optional(),
+  openingBalanceCents: cents.optional(),
+});
+/**
+ * Editing the opening balance and the account type (Bank vs Card tab, and what the card-payment detector sees,
+ * even for closed-period rows) waits for Plan 3: like any unknown field, they are stripped here.
+ */
 export const ledgerUpdateBody = z.object(ledgerFields).partial();
 
 /** Parses `data` or throws a ZodError (mapped to HTTP 400 by the error handler). */

@@ -327,6 +327,26 @@ describe("ledgers", () => {
   });
 });
 
+describe("ledger update fields deferred to Plan 3", () => {
+  it("PUT /ledgers/:id ignores openingBalanceCents and financialAccountType (stripped, like any unknown field)", async () => {
+    const meals = await ledgerByCode("55500");
+    const full = flatten((await call<(Node & Record<string, unknown>)[]>(h, "GET", w("/ledgers"))).body);
+    const before = full.find((n) => n.id === meals.id) as Node & Record<string, unknown>;
+    const put = await call(h, "PUT", w(`/ledgers/${meals.id}`), {
+      name: "Meals and Entertainment",
+      openingBalanceCents: "5000",
+      financialAccountType: "creditCard",
+    });
+    expect(put.status).toBe(200);
+    const after = flatten((await call<(Node & Record<string, unknown>)[]>(h, "GET", w("/ledgers"))).body).find(
+      (n) => n.id === meals.id,
+    ) as Node & Record<string, unknown>;
+    expect(after.name).toBe("Meals and Entertainment");
+    expect(after.openingBalanceCents).toBe(before.openingBalanceCents);
+    expect(after.financialAccountType).toBe(before.financialAccountType);
+  });
+});
+
 describe("reports, lines and dashboard", () => {
   const range = "start=2025-01-01&end=2026-03-31&period=quarterly";
 

@@ -210,7 +210,8 @@ export interface LedgerFields {
   openingBalanceCents?: CentsString;
 }
 export type LedgerCreateInput = LedgerFields & { sortCode: string };
-export type LedgerUpdateInput = Partial<LedgerFields>;
+/** Opening balance and account type are set at creation only (their editing waits for Plan 3). */
+export type LedgerUpdateInput = Partial<Omit<LedgerFields, "financialAccountType" | "openingBalanceCents">>;
 
 // ---- Line entries (general ledger) ----
 
