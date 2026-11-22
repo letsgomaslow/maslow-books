@@ -160,7 +160,9 @@ async function openCloseDialog(page: Page, date: string): Promise<Locator> {
 const checklistItem = (dialog: Locator, label: string): Locator =>
   dialog.getByRole("list", { name: "Close checklist" }).getByRole("listitem").filter({ hasText: label });
 
-test("5. a close blocked by a transaction to review succeeds once it is reviewed", async ({ page }) => {
+test("5. a close blocked by a transaction to review succeeds once reviewed; filed taxes then floor a reopen", async ({
+  page,
+}) => {
   await openTransactions(page);
   let dialog = await openCloseDialog(page, "2026-01-31");
   await expect(checklistItem(dialog, "Transactions to review")).toHaveText(/^✗ Transactions to review 1/);
@@ -184,6 +186,21 @@ test("5. a close blocked by a transaction to review succeeds once it is reviewed
   const company = page.getByRole("region", { name: "Company" });
   const closedThrough = company.getByRole("term").filter({ hasText: "Books closed through" }).locator("..");
   await expect(closedThrough.getByRole("definition")).toHaveText("Jan 31, 2026");
+
+  // Mark 2025's taxes filed (the default is the last Dec 31 closed): Reopen then stops at that date.
+  const taxes = company.getByRole("term").filter({ hasText: "Taxes filed through" }).locator("..");
+  await expect(taxes.getByRole("definition")).toContainText("Not set");
+  await taxes.getByRole("button", { name: "Change taxes filed through" }).click();
+  const taxesDialog = page.getByRole("dialog", { name: "Taxes filed through" });
+  await expect(taxesDialog.getByLabel("Taxes filed through")).toHaveValue("2025-12-31");
+  await taxesDialog.getByRole("button", { name: "Save" }).click();
+  await expect(taxesDialog).toHaveCount(0);
+  await expect(taxes.getByRole("definition")).toContainText("Dec 31, 2025");
+  await page.getByRole("button", { name: "Reopen period" }).click();
+  const reopen = page.getByRole("dialog", { name: "Reopen period" });
+  await expect(reopen.getByText("Taxes are filed through Dec 31, 2025; earlier years stay locked.")).toBeVisible();
+  await expect(reopen.getByLabel("Keep books closed through")).toHaveAttribute("min", "2025-12-31");
+  await reopen.getByRole("button", { name: "Cancel" }).click();
 
   // In-app navigation (no reload), so this also checks the client dropped its cached, editable E6.
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Transactions" }).click();
