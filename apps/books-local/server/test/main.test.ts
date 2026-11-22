@@ -14,18 +14,27 @@ function start(dir: string): ChildProcess {
   });
 }
 
-const output = (child: ChildProcess, stream: "stdout" | "stderr", until: RegExp): Promise<string> =>
-  new Promise((resolve, reject) => {
-    let text = "";
-    child[stream]?.on("data", (d: Buffer) => {
-      text += d.toString();
-      if (until.test(text)) resolve(text);
-    });
-    child.on("exit", () => reject(new Error(`exited before ${until}: ${text}`)));
+/** Collects a child's output; `done` resolves once the child has closed, so stdio is fully flushed. */
+function collect(child: ChildProcess): { out(): string; err(): string; done: Promise<number | null> } {
+  let out = "";
+  let err = "";
+  child.stdout?.on("data", (d: Buffer) => {
+    out += d.toString();
   });
+  child.stderr?.on("data", (d: Buffer) => {
+    err += d.toString();
+  });
+  const done = new Promise<number | null>((resolve) => child.on("close", (code) => resolve(code)));
+  return { out: () => out, err: () => err, done };
+}
 
-const exited = (child: ChildProcess): Promise<number | null> =>
-  new Promise((resolve) => child.on("exit", (code) => resolve(code)));
+async function until(read: () => string, pattern: RegExp): Promise<string> {
+  for (let i = 0; i < 600; i++) {
+    if (pattern.test(read())) return read();
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`timed out waiting for ${pattern}; saw: ${read()}`);
+}
 
 describe("main", () => {
   const children: ChildProcess[] = [];
@@ -40,18 +49,17 @@ describe("main", () => {
     dirs.push(dir);
     const first = start(dir);
     children.push(first);
-    const banner = await output(first, "stdout", /listening on http:\/\/127\.0\.0\.1:\d+/);
-    expect(banner).toContain("127.0.0.1");
+    const firstOut = collect(first);
+    expect(await until(firstOut.out, /listening on http:\/\/127\.0\.0\.1:\d+/)).toContain("127.0.0.1");
 
     const second = start(dir);
     children.push(second);
-    const stderr = output(second, "stderr", /in use by process/).catch((e: Error) => e.message);
-    expect(await exited(second)).toBe(1);
-    const message = await stderr;
-    expect(message).toContain(`process ${first.pid}`);
-    expect(message.trim().split("\n")).toHaveLength(1);
+    const secondOut = collect(second);
+    expect(await secondOut.done).toBe(1);
+    expect(secondOut.err()).toContain(`process ${first.pid}`);
+    expect(secondOut.err().trim().split("\n")).toHaveLength(1);
 
     first.kill("SIGTERM");
-    expect(await exited(first)).toBe(0);
+    expect(await firstOut.done).toBe(0);
   });
 });

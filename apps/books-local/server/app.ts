@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { BooksDb } from "@maslow/books-core";
 import express from "express";
 import { errorHandler, notFoundHandler } from "./errors.ts";
+import { loopbackOnly } from "./host-guard.ts";
 import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
@@ -51,6 +52,7 @@ function serveClient(app: express.Express, dir: string): void {
 export function createApp(db: BooksDb, opts: AppOptions = {}): express.Express {
   const app = express();
   app.disable("x-powered-by");
+  app.use(loopbackOnly);
   app.use(express.json({ limit: "1mb" }));
   app.use("/api/companies", companyRoutes(db));
   app.use("/api/companies/:companyId", scopedRoutes(db));

@@ -185,7 +185,10 @@ describe("task lifecycle and month close", () => {
   it("setTaskStatus: NOT_FOUND and READ_ONLY_COMPANY", async () => {
     const cid = await make();
     await expect(setTaskStatus(db, cid, "nope", "open", "t")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    // detection refuses the mirror, so seed its task while it is briefly a working company
+    await db.execute(sql`update companies set kind = 'working' where id = ${mirrorId}`);
     await detectCleanupTasks(db, mirrorId, ASOF);
+    await db.execute(sql`update companies set kind = 'mirror' where id = ${mirrorId}`);
     const [m] = await listTasks(db, mirrorId);
     await expect(setTaskStatus(db, mirrorId, m?.id ?? "", "dismissed", "t")).rejects.toMatchObject({
       code: "READ_ONLY_COMPANY",
@@ -194,6 +197,12 @@ describe("task lifecycle and month close", () => {
     await detectCleanupTasks(db, cid, ASOF);
     const [mine] = await listTasks(db, cid);
     await expect(setTaskStatus(db, mirrorId, mine?.id ?? "", "open", "t")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("detectCleanupTasks refuses the read-only mirror and writes nothing", async () => {
+    const before = (await listTasks(db, mirrorId)).length;
+    await expect(detectCleanupTasks(db, mirrorId, ASOF)).rejects.toMatchObject({ code: "READ_ONLY_COMPANY" });
+    expect((await listTasks(db, mirrorId)).length).toBe(before);
   });
 
   it("walks the month-close checklist", async () => {

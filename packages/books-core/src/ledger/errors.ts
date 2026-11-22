@@ -24,7 +24,12 @@ export class EntryValidationError extends Error {
   }
 }
 
-export type LedgerEditCode = "LEDGER_LOCKED" | "LEDGER_REQUIRED" | "LEDGER_HAS_CHILDREN" | "LEDGER_HAS_BALANCE";
+export type LedgerEditCode =
+  | "LEDGER_LOCKED"
+  | "LEDGER_EXISTS"
+  | "LEDGER_REQUIRED"
+  | "LEDGER_HAS_CHILDREN"
+  | "LEDGER_HAS_BALANCE";
 
 export class LedgerEditError extends Error {
   readonly code: LedgerEditCode;

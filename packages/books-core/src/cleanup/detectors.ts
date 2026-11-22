@@ -3,6 +3,7 @@ import type { BooksDb } from "../db/client.ts";
 import { tasks } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { getCloseDate } from "../ledger/close.ts";
+import { loadWritableCompany } from "../ledger/company-state.ts";
 import { inList } from "../queries/shared.ts";
 
 export type TaskRow = typeof tasks.$inferSelect;
@@ -204,6 +205,7 @@ async function autoResolve(tx: DbOrTx, companyId: string, asOf: string, seen: st
  * Raises and maintains cleanup tasks for known Mercury categorization problems, in one transaction.
  * Open tasks that still apply are refreshed; open tasks that no longer apply auto-resolve; auto-resolved tasks
  * reopen when they apply again; tasks the user resolved, dismissed or reopened are never touched by the system.
+ * The Mercury mirror is read-only: `READ_ONLY_COMPANY`.
  */
 export async function detectCleanupTasks(
   db: BooksDb,
@@ -211,6 +213,7 @@ export async function detectCleanupTasks(
   opts: { asOf: string },
 ): Promise<DetectResult> {
   return db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
     const ctx: Ctx = { db: tx, companyId, asOf: opts.asOf, closeDate: await getCloseDate(tx, companyId) };
     const before = await tx
       .select({ id: tasks.id, status: tasks.status, detail: tasks.detail })

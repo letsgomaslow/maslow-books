@@ -2,8 +2,74 @@ import { and, eq, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { journalLines, ledgers } from "../db/schema.ts";
 import { writeAudit } from "./audit.ts";
+import type { LedgerInput } from "./chart.ts";
 import { loadWritableCompany } from "./company-state.ts";
 import { LedgerEditError, NotFoundError } from "./errors.ts";
+import { applyLedgerUpserts } from "./upsert.ts";
+
+/**
+ * Create a ledger (optionally under `parentKey`, a parent's sort code or external id). Checks, in order:
+ * READ_ONLY_COMPANY, LEDGER_EXISTS (the sort code is taken). A structure-lock refusal surfaces as LEDGER_LOCKED.
+ */
+export async function createLedger(
+  db: BooksDb,
+  companyId: string,
+  input: LedgerInput,
+  actor: string,
+): Promise<{ id: string }> {
+  return db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    const [taken] = await tx
+      .select({ id: ledgers.id })
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, companyId), eq(ledgers.sortCode, input.sortCode)));
+    if (taken) throw new LedgerEditError("LEDGER_EXISTS", `A ledger with code ${input.sortCode} already exists`);
+    const { ids } = await applyLedgerUpserts(tx, companyId, [input], actor);
+    const id = ids.get(input.extBooksId ?? input.sortCode);
+    if (!id) throw new Error(`Ledger ${input.sortCode} was not created`);
+    return { id };
+  });
+}
+
+/** Fields `updateLedger` can change; the sort code identifies the ledger and stays. */
+export type LedgerPatch = Partial<Omit<LedgerInput, "sortCode" | "extBooksId">>;
+
+/**
+ * Change the supplied fields of one ledger. Checks, in order: NOT_FOUND, READ_ONLY_COMPANY; a structure-lock
+ * refusal surfaces as LEDGER_LOCKED. A parent can be set but not cleared.
+ */
+export async function updateLedger(
+  db: BooksDb,
+  companyId: string,
+  ledgerId: string,
+  patch: LedgerPatch,
+  actor: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, companyId), eq(ledgers.id, ledgerId)));
+    if (!row) throw new NotFoundError(`Ledger ${ledgerId} not found`);
+    await loadWritableCompany(tx, companyId);
+    await applyLedgerUpserts(
+      tx,
+      companyId,
+      [
+        {
+          ...patch,
+          sortCode: row.sortCode,
+          extBooksId: row.extBooksId ?? undefined,
+          name: patch.name ?? row.name,
+          type: patch.type ?? row.type,
+          subType: patch.subType ?? row.subType ?? "",
+          normalSide: patch.normalSide ?? row.normalSide,
+        },
+      ],
+      actor,
+    );
+  });
+}
 
 /**
  * Archive a ledger. Refused, in order, with LEDGER_REQUIRED (required or purpose ledger), LEDGER_HAS_CHILDREN

@@ -394,6 +394,13 @@ describe("tasks and close", () => {
     expect((await call(h, "POST", w("/tasks/refresh"))).status).toBe(200);
   });
 
+  it("refresh on the mirror is refused with 409 READ_ONLY_COMPANY", async () => {
+    const r = await call<ErrorBody>(h, "POST", m("/tasks/refresh"), { asOf: "2026-03-31" });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("READ_ONLY_COMPANY");
+    expect((await call<unknown[]>(h, "GET", m("/tasks"))).body).toEqual([]);
+  });
+
   it("close checklist lists items and POST /close blocked returns 409 with items", async () => {
     const cl = await call<{ canClose: boolean; items: { key: string }[] }>(
       h,
