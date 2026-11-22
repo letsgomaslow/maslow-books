@@ -1,12 +1,21 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { tasks } from "../db/schema.ts";
+import type { DbOrTx } from "../ledger/audit.ts";
 import { getCloseDate } from "../ledger/close.ts";
+import { inList } from "../queries/shared.ts";
 
 export type TaskRow = typeof tasks.$inferSelect;
 
+/** Ledger aliased `lg` that is a transfer-clearing ledger (shared with the close checklist). */
+export const CLEARING_LEDGER_SQL = sql`(lg.sub_type = 'transfersBetweenAccounts' or lg.required_purpose = 'accountTransfers'
+  or (lg.type = 'asset' and lg.sort_code = '10400'))`;
+
+/** Ledger aliased `lg` that is an uncategorized inflow/outflow ledger. */
+export const UNCATEGORIZED_LEDGER_SQL = sql`lg.required_purpose in ('uncatInflow', 'uncatOutflow')`;
+
 interface Ctx {
-  db: BooksDb;
+  db: DbOrTx;
   companyId: string;
   asOf: string;
   closeDate: string | null;
@@ -17,22 +26,40 @@ function prior(ctx: Ctx, dateExpr: SQL): SQL {
   return sql`coalesce(${dateExpr} <= ${ctx.closeDate}::date, false)`;
 }
 
+/** `detail.priorPeriod` of a balance task: the ledger `lg` has a non-zero balance at the close date. */
+function priorBalance(ctx: Ctx): SQL {
+  return sql`coalesce((select sum(pl.amount_cents) from journal_lines pl join journal_entries pe on pe.id = pl.journal_entry_id
+    where pl.ledger_id = lg.id and pe.company_id = ${ctx.companyId} and pe.entry_date <= ${ctx.closeDate}::date) <> 0, false)`;
+}
+
+/** What one detector pass did: ids of every task whose condition holds, and how many rows were new. */
+interface Pass {
+  seen: string[];
+  created: number;
+}
+
 /**
- * Runs an `insert … select … on conflict do nothing` into `tasks`; `select` yields
- * (kind, period_date, title, detail, journal_entry_id, ledger_id). Returns rows created.
+ * Upserts the rows of `select` (kind, period_date, title, detail, journal_entry_id, ledger_id) into `tasks`.
+ * Open and auto-resolved rows are refreshed (auto-resolved ones reopen); rows the user set are left alone.
  */
-async function insertTasks(ctx: Ctx, select: SQL): Promise<number> {
-  const result = await ctx.db.execute(sql`
+async function insertTasks(ctx: Ctx, select: SQL): Promise<Pass> {
+  const result = await ctx.db.execute<{ id: string; inserted: boolean }>(sql`
     insert into tasks (id, company_id, kind, period_date, title, detail, journal_entry_id, ledger_id)
     select gen_random_uuid()::text, ${ctx.companyId}, s.kind, s.period_date, s.title, s.detail, s.journal_entry_id, s.ledger_id
     from (${select}) s
-    on conflict (company_id, kind, (coalesce(journal_entry_id, ledger_id))) do nothing
-    returning id`);
-  return result.rows.length;
+    on conflict (company_id, kind, (coalesce(journal_entry_id, ledger_id))) do update set
+      title = excluded.title,
+      period_date = excluded.period_date,
+      detail = excluded.detail || (case when tasks.detail->>'userSet' = 'true' then '{"userSet": true}'::jsonb else '{}'::jsonb end),
+      status = 'open',
+      resolved_at = null
+    where tasks.status = 'open' or (tasks.status = 'resolved' and tasks.detail->>'autoResolved' = 'true')
+    returning id, (xmax = 0) as inserted`);
+  return { seen: result.rows.map((r) => r.id), created: result.rows.filter((r) => r.inserted).length };
 }
 
 /** Entry paid from a non-card source account but posted to a card liability ledger. */
-function cardPaymentToCardPayable(ctx: Ctx): Promise<number> {
+function cardPaymentToCardPayable(ctx: Ctx): Promise<Pass> {
   return insertTasks(
     ctx,
     sql`
@@ -58,14 +85,14 @@ function cardPaymentToCardPayable(ctx: Ctx): Promise<number> {
 }
 
 /** One task per clearing ledger whose natural balance is non-zero at asOf. */
-function clearingBalanceNonZero(ctx: Ctx): Promise<number> {
+function clearingBalanceNonZero(ctx: Ctx): Promise<Pass> {
   return insertTasks(
     ctx,
     sql`
     select 'clearingBalanceNonZero' as kind, ${ctx.asOf}::date as period_date,
       'Clearing balance not zero: ' || lg.name as title,
       jsonb_build_object('amountCents', bal.natural::text, 'ledgerName', lg.name,
-        'priorPeriod', ${prior(ctx, sql`${ctx.asOf}::date`)}) as detail,
+        'priorPeriod', ${priorBalance(ctx)}) as detail,
       null::text as journal_entry_id, lg.id as ledger_id
     from ledgers lg
     cross join lateral (
@@ -73,13 +100,12 @@ function clearingBalanceNonZero(ctx: Ctx): Promise<number> {
       from journal_lines l join journal_entries e on e.id = l.journal_entry_id
       where l.ledger_id = lg.id and e.company_id = ${ctx.companyId} and e.entry_date <= ${ctx.asOf}::date) bal
     where lg.company_id = ${ctx.companyId} and bal.natural <> 0
-      and (lg.sub_type = 'transfersBetweenAccounts' or lg.required_purpose = 'accountTransfers'
-        or (lg.type = 'asset' and lg.sort_code = '10400'))`,
+      and ${CLEARING_LEDGER_SQL}`,
   );
 }
 
 /** One task per entry with activity on an uncategorized inflow/outflow ledger. */
-function uncategorizedBalance(ctx: Ctx): Promise<number> {
+function uncategorizedBalance(ctx: Ctx): Promise<Pass> {
   return insertTasks(
     ctx,
     sql`
@@ -92,20 +118,20 @@ function uncategorizedBalance(ctx: Ctx): Promise<number> {
     join journal_lines l on l.journal_entry_id = e.id
     join ledgers lg on lg.id = l.ledger_id
     where e.company_id = ${ctx.companyId} and e.entry_date <= ${ctx.asOf}::date
-      and lg.required_purpose in ('uncatInflow', 'uncatOutflow')
+      and ${UNCATEGORIZED_LEDGER_SQL}
     group by e.id, e.entry_date, e.description`,
   );
 }
 
 /** Non-card liability ledgers with a debit (negative natural) balance: repayments with no origination. */
-function debtWithoutOrigination(ctx: Ctx): Promise<number> {
+function debtWithoutOrigination(ctx: Ctx): Promise<Pass> {
   return insertTasks(
     ctx,
     sql`
     select 'debtWithoutOrigination' as kind, ${ctx.asOf}::date as period_date,
       'Debt with no origination: ' || lg.name as title,
       jsonb_build_object('amountCents', bal.natural::text, 'ledgerName', lg.name,
-        'priorPeriod', ${prior(ctx, sql`${ctx.asOf}::date`)}) as detail,
+        'priorPeriod', ${priorBalance(ctx)}) as detail,
       null::text as journal_entry_id, lg.id as ledger_id
     from ledgers lg
     cross join lateral (
@@ -122,7 +148,7 @@ function debtWithoutOrigination(ctx: Ctx): Promise<number> {
 }
 
 /** Bank-feed entries not categorized by the user that hit a non-system equity ledger. */
-function automatedEquityCategorization(ctx: Ctx): Promise<number> {
+function automatedEquityCategorization(ctx: Ctx): Promise<Pass> {
   return insertTasks(
     ctx,
     sql`
@@ -142,29 +168,66 @@ function automatedEquityCategorization(ctx: Ctx): Promise<number> {
   );
 }
 
+export interface DetectResult {
+  created: number;
+  updated: number;
+  autoResolved: number;
+  reopened: number;
+  open: TaskRow[];
+}
+
+const DETECTORS = [
+  cardPaymentToCardPayable,
+  clearingBalanceNonZero,
+  uncategorizedBalance,
+  debtWithoutOrigination,
+  automatedEquityCategorization,
+];
+
+/** Open tasks whose condition no longer holds become resolved by the system (`detail.autoResolved`). */
+async function autoResolve(tx: DbOrTx, companyId: string, seen: string[]): Promise<number> {
+  const result = await tx.execute(sql`
+    update tasks set status = 'resolved', resolved_at = now(),
+      detail = (coalesce(detail, '{}'::jsonb) - 'userSet') || '{"autoResolved": true}'::jsonb
+    where company_id = ${companyId} and status = 'open' ${seen.length > 0 ? sql`and id not in ${inList(seen)}` : sql``}
+    returning id`);
+  return result.rows.length;
+}
+
 /**
- * Raises cleanup tasks for known Mercury categorization problems. Idempotent through the
- * tasks unique key; returns the number newly created and every open task for the company.
+ * Raises and maintains cleanup tasks for known Mercury categorization problems, in one transaction.
+ * Open tasks that still apply are refreshed; open tasks that no longer apply auto-resolve; auto-resolved tasks
+ * reopen when they apply again; tasks the user resolved, dismissed or reopened are never touched by the system.
  */
 export async function detectCleanupTasks(
   db: BooksDb,
   companyId: string,
   opts: { asOf: string },
-): Promise<{ created: number; open: TaskRow[] }> {
-  const ctx: Ctx = { db, companyId, asOf: opts.asOf, closeDate: await getCloseDate(db, companyId) };
-  let created = 0;
-  for (const detector of [
-    cardPaymentToCardPayable,
-    clearingBalanceNonZero,
-    uncategorizedBalance,
-    debtWithoutOrigination,
-    automatedEquityCategorization,
-  ]) {
-    created += await detector(ctx);
-  }
-  const open = await db
-    .select()
-    .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.status, "open")));
-  return { created, open };
+): Promise<DetectResult> {
+  return db.transaction(async (tx) => {
+    const ctx: Ctx = { db: tx, companyId, asOf: opts.asOf, closeDate: await getCloseDate(tx, companyId) };
+    const before = await tx
+      .select({ id: tasks.id, status: tasks.status, detail: tasks.detail })
+      .from(tasks)
+      .where(eq(tasks.companyId, companyId));
+    const wasAuto = new Set(
+      before
+        .filter((t) => t.status === "resolved" && (t.detail as { autoResolved?: boolean } | null)?.autoResolved)
+        .map((t) => t.id),
+    );
+    const seen: string[] = [];
+    let created = 0;
+    for (const detector of DETECTORS) {
+      const pass = await detector(ctx);
+      created += pass.created;
+      seen.push(...pass.seen);
+    }
+    const reopened = seen.filter((id) => wasAuto.has(id)).length;
+    const autoResolved = await autoResolve(tx, companyId, seen);
+    const open = await tx
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.status, "open")));
+    return { created, updated: seen.length - created - reopened, autoResolved, reopened, open };
+  });
 }

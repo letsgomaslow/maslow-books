@@ -1,0 +1,205 @@
+import { fileURLToPath } from "node:url";
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BooksDb } from "../src/db/client.ts";
+import { auditLog, ledgers } from "../src/db/schema.ts";
+import {
+  type ChecklistItem,
+  CloseBlockedError,
+  closeBooks,
+  closeChecklist,
+  createCompany,
+  detectCleanupTasks,
+  getCloseDate,
+  importMercuryExport,
+  listTasks,
+  recategorizeEntry,
+  reopenBooks,
+  setReviewStatus,
+  setTaskStatus,
+  type TaskView,
+} from "../src/index.ts";
+import { newTestDb } from "./helpers.ts";
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
+const ASOF = { asOf: "2026-03-31" };
+
+describe("task lifecycle and month close", () => {
+  let db: BooksDb;
+  let mirrorId: string;
+  let n = 0;
+  async function make(kind: "working" | "mirror" = "working"): Promise<string> {
+    const { id } = await createCompany(db, { name: `Life ${kind} ${++n}`, booksStartDate: "2025-01-01", kind });
+    await importMercuryExport(db, { exportDir: FIXTURE, companyId: id, mode: kind, actor: "test" });
+    return id;
+  }
+  beforeAll(async () => {
+    db = await newTestDb();
+    mirrorId = await make("mirror");
+  });
+  afterAll(async () => {
+    await db.$client.close();
+  });
+
+  const ledgerId = async (cid: string, name: string): Promise<string> => {
+    const [row] = await db
+      .select({ id: ledgers.id })
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, cid), eq(ledgers.name, name)));
+    if (!row) throw new Error(`no ledger ${name}`);
+    return row.id;
+  };
+  const entryId = async (cid: string, prefix: string): Promise<string> => {
+    const r = await db.execute<{ id: string }>(
+      sql`select id from journal_entries where company_id = ${cid} and description like ${`${prefix} %`}`,
+    );
+    const id = r.rows[0]?.id;
+    if (!id) throw new Error(`no entry ${prefix}`);
+    return id;
+  };
+  const task = async (cid: string, kind: string): Promise<TaskView> => {
+    const t = (await listTasks(db, cid)).find((x) => x.kind === kind);
+    if (!t) throw new Error(`no task ${kind}`);
+    return t;
+  };
+  const detailOf = (t: TaskView): Record<string, unknown> => t.detail as Record<string, unknown>;
+  const recat = async (cid: string, e: string, to: string, cents: bigint): Promise<void> =>
+    recategorizeEntry(db, cid, await entryId(cid, e), [{ ledgerId: await ledgerId(cid, to), amountCents: cents }], "t");
+  const item = (items: ChecklistItem[], key: ChecklistItem["key"]): ChecklistItem => {
+    const i = items.find((x) => x.key === key);
+    if (!i) throw new Error(key);
+    return i;
+  };
+
+  it("auto-resolves a task whose condition cleared, and reopens it when it comes back", async () => {
+    const cid = await make();
+    const first = await detectCleanupTasks(db, cid, ASOF);
+    expect(first).toMatchObject({ created: 5, updated: 0, autoResolved: 0, reopened: 0 });
+
+    await recat(cid, "E8", "Meals", 750n);
+    const second = await detectCleanupTasks(db, cid, ASOF);
+    expect(second).toMatchObject({ created: 0, autoResolved: 1, reopened: 0 });
+    expect(second.open).toHaveLength(4);
+    const resolved = await task(cid, "uncategorizedBalance");
+    expect(resolved.status).toBe("resolved");
+    expect(resolved.resolvedAt).not.toBeNull();
+    expect(detailOf(resolved)).toMatchObject({ autoResolved: true });
+    expect(resolved.entryDescription).toMatch(/^E8/);
+
+    await recat(cid, "E8", "Uncategorized Cash Outflow", 750n);
+    const third = await detectCleanupTasks(db, cid, ASOF);
+    expect(third).toMatchObject({ created: 0, reopened: 1, autoResolved: 0, updated: 4 });
+    const back = await task(cid, "uncategorizedBalance");
+    expect(back.status).toBe("open");
+    expect(back.resolvedAt).toBeNull();
+    expect(detailOf(back).autoResolved).toBeUndefined();
+  });
+
+  it("never reopens what the user dismissed or resolved", async () => {
+    const cid = await make();
+    await detectCleanupTasks(db, cid, ASOF);
+    const clearing = await task(cid, "clearingBalanceNonZero");
+    await setTaskStatus(db, cid, clearing.id, "dismissed", "me");
+    const debt = await task(cid, "debtWithoutOrigination");
+    await setTaskStatus(db, cid, debt.id, "resolved", "me");
+    const again = await detectCleanupTasks(db, cid, ASOF);
+    expect(again).toMatchObject({ created: 0, autoResolved: 0, reopened: 0 });
+    expect((await task(cid, "clearingBalanceNonZero")).status).toBe("dismissed");
+    expect((await task(cid, "debtWithoutOrigination")).status).toBe("resolved");
+    expect(detailOf(await task(cid, "clearingBalanceNonZero")).userSet).toBe(true);
+    expect((await listTasks(db, cid, { status: "dismissed" })).map((t) => t.id)).toEqual([clearing.id]);
+    const audit = await db.execute<{ action: string }>(
+      sql`select action from audit_log where company_id = ${cid} and entity_id = ${clearing.id}`,
+    );
+    expect(audit.rows.map((r) => r.action)).toEqual(["task.status"]);
+  });
+
+  it("keeps a user-reopened task open and refreshed, and resolves it automatically only when it clears", async () => {
+    const cid = await make();
+    await detectCleanupTasks(db, cid, ASOF);
+    const t = await task(cid, "uncategorizedBalance");
+    await setTaskStatus(db, cid, t.id, "dismissed", "me");
+    await setTaskStatus(db, cid, t.id, "open", "me");
+    expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ autoResolved: 0, reopened: 0 });
+    await recat(cid, "E8", "Meals", 750n);
+    expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ autoResolved: 1 });
+    await recat(cid, "E8", "Uncategorized Cash Outflow", 750n);
+    expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ reopened: 1 });
+  });
+
+  it("flags balance tasks priorPeriod by their balance at the close date", async () => {
+    const cid = await make();
+    await detectCleanupTasks(db, cid, ASOF);
+    expect(detailOf(await task(cid, "debtWithoutOrigination")).priorPeriod).toBe(true);
+    expect(detailOf(await task(cid, "clearingBalanceNonZero")).priorPeriod).toBe(false);
+    expect(detailOf(await task(cid, "cardPaymentToCardPayable")).priorPeriod).toBe(true);
+  });
+
+  it("setTaskStatus: NOT_FOUND and READ_ONLY_COMPANY", async () => {
+    const cid = await make();
+    await expect(setTaskStatus(db, cid, "nope", "open", "t")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await detectCleanupTasks(db, mirrorId, ASOF);
+    const [m] = await listTasks(db, mirrorId);
+    await expect(setTaskStatus(db, mirrorId, m?.id ?? "", "dismissed", "t")).rejects.toMatchObject({
+      code: "READ_ONLY_COMPANY",
+    });
+    // another company's task is not found
+    await detectCleanupTasks(db, cid, ASOF);
+    const [mine] = await listTasks(db, cid);
+    await expect(setTaskStatus(db, mirrorId, mine?.id ?? "", "open", "t")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("walks the month-close checklist", async () => {
+    const cid = await make();
+    const jan = await closeChecklist(db, cid, "2026-01-31");
+    expect(jan).toMatchObject({ date: "2026-01-31", currentCloseDate: "2025-12-31", canClose: false });
+    expect(jan.items.map((i) => i.label)).toEqual([
+      "Transactions to review",
+      "Open cleanup tasks",
+      "Uncategorized balance",
+      "Transfer clearing balance",
+    ]);
+    expect(item(jan.items, "unreviewed")).toMatchObject({ count: 1, ok: false });
+    await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toBeInstanceOf(CloseBlockedError);
+    await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toMatchObject({ code: "CLOSE_BLOCKED" });
+    expect(await getCloseDate(db, cid)).toBe("2025-12-31");
+
+    await setReviewStatus(db, cid, [await entryId(cid, "E6")], "reviewed", "me");
+    expect((await closeChecklist(db, cid, "2026-01-31")).canClose).toBe(true);
+    await closeBooks(db, cid, "2026-01-31", "me");
+    expect(await getCloseDate(db, cid)).toBe("2026-01-31");
+
+    const feb = await closeChecklist(db, cid, "2026-02-28");
+    expect(item(feb.items, "unreviewed").count).toBe(2);
+    expect(item(feb.items, "uncategorized")).toMatchObject({ amountCents: 750n, count: 1, ok: false });
+    expect(item(feb.items, "clearing")).toMatchObject({ amountCents: 15000n, count: 1, ok: false });
+    expect(feb.canClose).toBe(false);
+
+    await expect(closeBooks(db, cid, "2025-06-30", "me")).rejects.toMatchObject({ code: "CLOSE_NOT_FORWARD" });
+    await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toMatchObject({ code: "CLOSE_NOT_FORWARD" });
+
+    await reopenBooks(db, cid, "2025-12-31", "me");
+    expect(await getCloseDate(db, cid)).toBe("2025-12-31");
+    const actions = await db.select({ action: auditLog.action }).from(auditLog).where(eq(auditLog.companyId, cid));
+    expect(actions.map((a) => a.action)).toContain("close.reopen");
+  });
+
+  it("counts open, current-period tasks in the checklist; prior-period ones do not block", async () => {
+    const cid = await make();
+    await detectCleanupTasks(db, cid, ASOF);
+    // E8 uncategorized task (2026-02-10, current period) is in the Feb window; the 2025 card task is prior-period
+    const feb = await closeChecklist(db, cid, "2026-02-28");
+    expect(item(feb.items, "openTasks").count).toBe(1);
+    const jan = await closeChecklist(db, cid, "2026-01-31");
+    expect(item(jan.items, "openTasks")).toMatchObject({ count: 0, ok: true });
+  });
+
+  it("guards close and reopen: mirror, order and bad dates", async () => {
+    const cid = await make();
+    await expect(closeBooks(db, mirrorId, "2026-12-31", "me")).rejects.toMatchObject({ code: "READ_ONLY_COMPANY" });
+    await expect(reopenBooks(db, mirrorId, "2024-01-01", "me")).rejects.toMatchObject({ code: "READ_ONLY_COMPANY" });
+    await expect(reopenBooks(db, cid, "2025-12-31", "me")).rejects.toMatchObject({ code: "CLOSE_NOT_BACKWARD" });
+    await expect(reopenBooks(db, cid, "2026-06-30", "me")).rejects.toMatchObject({ code: "CLOSE_NOT_BACKWARD" });
+    await expect(closeBooks(db, cid, "nonsense", "me")).rejects.toMatchObject({ code: "INVALID_DATE" });
+  });
+});

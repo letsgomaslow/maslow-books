@@ -6,6 +6,8 @@ export type EntryValidationCode =
   | "CLOSED_PERIOD"
   | "INVALID_SOURCE"
   | "NO_CLOSED_PERIOD"
+  | "CLOSE_NOT_FORWARD"
+  | "CLOSE_NOT_BACKWARD"
   | "READ_ONLY_COMPANY"
   | "INVALID_DATE"
   | "NOT_A_BANK_ENTRY"

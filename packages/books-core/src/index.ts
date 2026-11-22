@@ -1,4 +1,6 @@
 export * from "./cleanup/detectors.ts";
+export * from "./cleanup/lifecycle.ts";
+export * from "./close/checklist.ts";
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
 export * from "./import/mercury-export/load.ts";

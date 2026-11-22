@@ -9,6 +9,7 @@ import {
   closeDatabase,
   compareWithMercury,
   createCompany,
+  type DetectResult,
   detectCleanupTasks,
   formatCents,
   type ImportMode,
@@ -137,10 +138,12 @@ async function cmdParity(values: { export?: string }): Promise<{ output: string;
   }
 }
 
-function formatTasks(open: TaskRow[], created: number, asOf: string): string {
+function formatTasks(open: TaskRow[], r: DetectResult, asOf: string): string {
   const byKind = new Map<string, TaskRow[]>();
   for (const t of open) byKind.set(t.kind, [...(byKind.get(t.kind) ?? []), t]);
-  const lines = [`Cleanup tasks as of ${asOf}: ${open.length} open (${created} newly created)`];
+  const lines = [
+    `Cleanup tasks as of ${asOf}: ${open.length} open (${r.created} created, ${r.reopened} reopened, ${r.autoResolved} auto-resolved)`,
+  ];
   for (const [kind, rows] of [...byKind].sort(([a], [b]) => a.localeCompare(b))) {
     lines.push("", `${kind} (${rows.length})`);
     for (const t of rows) lines.push(`  ${t.periodDate ?? "          "}  ${t.title}${amountSuffix(t.detail)}`);
@@ -164,8 +167,8 @@ async function cmdTasks(values: { "as-of"?: string; "data-dir"?: string }): Prom
       .from(companies)
       .where(and(eq(companies.name, WORKING_NAME), eq(companies.kind, "working")));
     if (!company) throw new Error(`no "${WORKING_NAME}" company yet; run "books import --mode working" first`);
-    const { created, open } = await detectCleanupTasks(db, company.id, { asOf });
-    return formatTasks(open, created, asOf);
+    const result = await detectCleanupTasks(db, company.id, { asOf });
+    return formatTasks(result.open, result, asOf);
   } finally {
     await closeDatabase(db);
   }
