@@ -57,6 +57,13 @@
       "when": 1795370635891,
       "tag": "0007_taxes_filed_through",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795372150763,
+      "tag": "0008_business_profile",
+      "breakpoints": true
     }
   ]
 }

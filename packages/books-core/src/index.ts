@@ -11,5 +11,6 @@ export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/er
 export * from "./ledger/index.ts";
 export * from "./money.ts";
 export * from "./parity/compare.ts";
+export * from "./profile/index.ts";
 export * from "./queries/index.ts";
 export * from "./reports/index.ts";
