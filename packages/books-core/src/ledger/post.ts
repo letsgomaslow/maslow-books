@@ -1,4 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { isIsoDate } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { journalEntries, journalLines, ledgers } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
@@ -46,6 +47,9 @@ export async function postEntry(
   input: PostEntryInput,
   actor: string,
 ): Promise<{ id: string }> {
+  if (!isIsoDate(input.date)) {
+    throw new EntryValidationError("INVALID_DATE", `Invalid entry date "${input.date}" (expected YYYY-MM-DD)`);
+  }
   const creationSource = validateSource(input.creationSource);
   validateLines(input.lines);
   return db.transaction(async (tx) => {

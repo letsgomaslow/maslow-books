@@ -1,3 +1,4 @@
+import { isIsoDate } from "../dates.ts";
 import type { Period, ReportColumn } from "./types.ts";
 
 const DAY_MS = 86_400_000;
@@ -7,9 +8,8 @@ function toIso(ms: number): string {
 }
 
 function parse(date: string): number {
-  const ms = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : Number.NaN;
-  if (Number.isNaN(ms) || toIso(ms) !== date) throw new Error(`Invalid date "${date}" (expected YYYY-MM-DD)`);
-  return ms;
+  if (!isIsoDate(date)) throw new Error(`Invalid date "${date}" (expected YYYY-MM-DD)`);
+  return Date.parse(`${date}T00:00:00Z`);
 }
 
 export function assertIsoDate(date: string): void {

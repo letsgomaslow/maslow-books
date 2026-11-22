@@ -6,7 +6,8 @@ export type EntryValidationCode =
   | "CLOSED_PERIOD"
   | "INVALID_SOURCE"
   | "NO_CLOSED_PERIOD"
-  | "READ_ONLY_COMPANY";
+  | "READ_ONLY_COMPANY"
+  | "INVALID_DATE";
 
 export class EntryValidationError extends Error {
   readonly code: EntryValidationCode;

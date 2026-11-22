@@ -106,6 +106,22 @@ describe("postEntry", () => {
   });
 });
 
+describe("postEntry dates", () => {
+  it("rejects a date that is not a real YYYY-MM-DD calendar date with INVALID_DATE", async () => {
+    const s = await seedBasicCompany(db);
+    await setCloseDate(db, s.companyId, "2025-12-31", "t");
+    const lines = [
+      { ledgerId: s.cash, amountCents: 100n },
+      { ledgerId: s.revenue, amountCents: -100n },
+    ];
+    for (const date of ["2025-6-1", "2026-02-30", "2026-13-01", "20260201", "2026-02-01T00:00:00Z", ""]) {
+      const run = postEntry(db, s.companyId, { date, description: "x", creationSource: "manual", lines }, "t");
+      expect(await codeOf(run), date).toBe("INVALID_DATE");
+    }
+    expect(await db.select().from(journalEntries)).toHaveLength(0);
+  });
+});
+
 describe("setCloseDate", () => {
   it("audits before/after and locks the period; null clears it", async () => {
     const s = await seedBasicCompany(db);
