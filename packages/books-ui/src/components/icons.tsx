@@ -1,0 +1,41 @@
+/** 16px line icons (1.5px stroke, currentColor). Decorative: always paired with a text label. */
+const PATHS = {
+  home: "M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H9.5V10h-3v3.5H3a.5.5 0 0 1-.5-.5Z",
+  transactions: "M3 5h10M3 5l2.5-2.5M3 5l2.5 2.5M13 11H3m10 0-2.5-2.5M13 11l-2.5 2.5",
+  tasks: "M3 3.5h10v9H3zM5.5 8l1.75 1.75L10.5 6.5",
+  journal: "M4 2.5h7.5a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4zM4 2.5v11M6.5 5.5h4M6.5 8h4",
+  invoice: "M4 2.5h5.5L12 5v8.5H4zM9.5 2.5V5H12M6 8h4M6 10.5h4",
+  reports: "M3 13.5V8m3.5 5.5V5m3.5 8.5V9.5m3.5 4V3",
+  chart: "M3 3.5h10M3 6.5h10M3 9.5h10M3 12.5h10M6 3.5v9",
+  settings:
+    "M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 1.75v1.5m0 9.5v1.5M1.75 8h1.5m9.5 0h1.5M3.6 3.6l1 1m6.8 6.8 1 1m0-8.8-1 1m-6.8 6.8-1 1",
+  close: "M4 4l8 8M12 4l-8 8",
+  chevronDown: "M4 6l4 4 4-4",
+  sortAsc: "M8 12V4M5 7l3-3 3 3",
+  sortDesc: "M8 4v8M5 9l3 3 3-3",
+  sortNone: "M5.5 6 8 3.5 10.5 6M5.5 10 8 12.5 10.5 10",
+  lock: "M4.5 7.5h7v6h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2",
+  calendar: "M3 4h10v9.5H3zM3 7h10M5.5 2.5v3M10.5 2.5v3",
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      className="mb-icon"
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

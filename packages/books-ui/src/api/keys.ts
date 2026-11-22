@@ -1,0 +1,39 @@
+import type { DateRange, IsoDate, JournalFilter, LineFilter, ReportKind, TaskStatus, TransactionFilter } from "./types";
+
+/**
+ * Stable TanStack Query keys. Every company-scoped key starts `['books', 'company', id, <scope>]`, so
+ * `queryKeys.<scope>(id)` without its last argument is the prefix that invalidates all of that scope.
+ */
+const company = (companyId: string) => ["books", "company", companyId] as const;
+function scoped<P>(scope: Scope) {
+  return (companyId: string, params?: P): readonly unknown[] =>
+    params === undefined ? [...company(companyId), scope] : [...company(companyId), scope, params];
+}
+
+export const queryKeys = {
+  all: ["books"] as const,
+  companies: () => ["books", "companies"] as const,
+  company,
+  transactions: scoped<TransactionFilter>("transactions"),
+  entry: scoped<string>("entry"),
+  journal: scoped<JournalFilter>("journal"),
+  ledgers: scoped<never>("ledgers"),
+  lineEntries: scoped<LineFilter>("lineEntries"),
+  reports: (companyId: string, kind?: ReportKind, params?: object): readonly unknown[] =>
+    kind === undefined ? [...company(companyId), "reports"] : [...company(companyId), "reports", kind, params ?? {}],
+  dashboard: scoped<DateRange>("dashboard"),
+  tasks: scoped<{ status?: TaskStatus }>("tasks"),
+  checklist: scoped<IsoDate>("checklist"),
+};
+
+/** Query scopes a write can make stale. */
+export type Scope =
+  | "transactions"
+  | "entry"
+  | "journal"
+  | "ledgers"
+  | "lineEntries"
+  | "reports"
+  | "dashboard"
+  | "tasks"
+  | "checklist";

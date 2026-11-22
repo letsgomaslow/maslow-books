@@ -1,0 +1,30 @@
+/** Integer cents as the API sends them (`"-123450"`) or as a bigint. Never a `number`. */
+export type CentsInput = string | bigint;
+
+const INTEGER = /^-?\d+$/;
+
+/** Parses an integer cents string to bigint; throws on anything else (decimals, blanks, exponents). */
+export function toBigCents(cents: CentsInput): bigint {
+  if (typeof cents === "bigint") return cents;
+  if (!INTEGER.test(cents)) throw new Error(`Not an integer cents string: ${JSON.stringify(cents)}`);
+  return BigInt(cents);
+}
+
+/**
+ * `-1,234.50`: exact bigint arithmetic, no currency symbol, a leading minus for negatives.
+ * `sign: 'always'` also marks positives with `+` (zero stays unsigned).
+ */
+export function formatCents(cents: CentsInput, opts: { sign?: "auto" | "always" } = {}): string {
+  const value = toBigCents(cents);
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const whole = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const fraction = (abs % 100n).toString().padStart(2, "0");
+  const sign = negative ? "-" : opts.sign === "always" && abs > 0n ? "+" : "";
+  return `${sign}${whole}.${fraction}`;
+}
+
+/** Sum of cent strings, in bigint. */
+export function sumCents(values: readonly CentsInput[]): bigint {
+  return values.reduce<bigint>((acc, v) => acc + toBigCents(v), 0n);
+}

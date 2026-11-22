@@ -10,6 +10,9 @@
     "node": ">=24.2"
   },
   "scripts": {
+    "dev": "npm run dev -w @maslow/books-local",
+    "build": "npm run build -w @maslow/books-local",
+    "start": "npm run build -w @maslow/books-local && npm run start -w @maslow/books-local",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "biome check",

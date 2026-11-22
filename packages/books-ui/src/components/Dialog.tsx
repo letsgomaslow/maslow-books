@@ -1,0 +1,55 @@
+import { type ReactNode, useId, useRef } from "react";
+import { createPortal } from "react-dom";
+import { useFocusTrap } from "./focus";
+import { Icon } from "./icons";
+
+export interface DialogProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description?: ReactNode;
+  children?: ReactNode;
+  /** Action buttons, right-aligned; put the primary action last. */
+  footer?: ReactNode;
+  size?: "sm" | "md" | "lg";
+}
+
+/** Modal dialog: traps focus, closes on Esc or the scrim, returns focus to the trigger. */
+export function Dialog({ open, onClose, title, description, children, footer, size = "md" }: DialogProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  useFocusTrap(ref, open, onClose);
+  if (!open) return null;
+  return createPortal(
+    <div className="mb-overlay">
+      <div className="mb-scrim" onClick={onClose} aria-hidden="true" />
+      <div
+        ref={ref}
+        className={`mb-dialog mb-dialog--${size}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        tabIndex={-1}
+      >
+        <div className="mb-dialog__header">
+          <h2 id={titleId} className="mb-dialog__title">
+            {title}
+          </h2>
+          <button type="button" className="mb-icon-button" onClick={onClose} aria-label="Close dialog">
+            <Icon name="close" />
+          </button>
+        </div>
+        {description ? (
+          <p id={descriptionId} className="mb-dialog__description">
+            {description}
+          </p>
+        ) : null}
+        <div className="mb-dialog__body">{children}</div>
+        {footer ? <div className="mb-dialog__footer">{footer}</div> : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}

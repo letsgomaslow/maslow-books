@@ -1,0 +1,58 @@
+/* Generated-compatible aliases for Maslow Brand OS 1.1.0. Canonical source: src/tokens.json */
+:root {
+  /* Brand */
+  --maslow-dark-navy: #192332;
+  --maslow-band-navy: #121D35;
+  --maslow-darkish-purple: #401877;
+  --maslow-hot-pink: #EE7BB3;
+  --maslow-accent-pink: var(--maslow-hot-pink); /* legacy name; signal only */
+  --maslow-accent-teal: #73C1AE;
+  --maslow-accent-orange: #EBA93D;
+  --maslow-accent-purple: #A070A6;
+  --maslow-label-purple: #654C8F;
+  --maslow-bright-yellow: #FFF860;
+  /* Neutrals */
+  --maslow-white: #FFFFFF;
+  --maslow-off-white: #F6F7F9;
+  --maslow-light-grey: #F1F1F1;
+  --maslow-border-grey: #E1E1E1;
+  --maslow-nav-border: #E6EAF3;
+  --maslow-body-grey: #838383;
+  --maslow-text-grey: #666666;
+  --maslow-meta-grey: #A5A5A5;
+  --maslow-near-black: #1A1A1A;
+  --maslow-black: #333333; /* never #000000 */
+  /* Status */
+  --maslow-open-green: #2CD552;
+  --maslow-closed-red: #D52C2C;
+  /* Dark-surface neutrals */
+  --maslow-dark-surface: #1A2847;
+  --maslow-dark-surface-alt: #243356;
+  --maslow-dark-border: #3A4A6B;
+  --maslow-dark-text-secondary: #B8C4D9;
+  /* Semantic aliases */
+  --text-body: var(--maslow-black);
+  --text-secondary: var(--maslow-text-grey);
+  --text-meta: var(--maslow-meta-grey);
+  --text-heading: var(--maslow-dark-navy);
+  --surface-page: var(--maslow-white);
+  --surface-alt: var(--maslow-off-white);
+  --surface-dark: var(--maslow-band-navy);
+  --border-hairline: var(--maslow-border-grey);
+  --border-structural: var(--maslow-dark-navy);
+  --action-button: var(--maslow-dark-navy);
+  --action-button-ink: var(--maslow-white);
+  --action-button-hover: var(--maslow-band-navy);
+  --action-inverse: var(--maslow-white);
+  --action-inverse-ink: var(--maslow-dark-navy);
+  --action-link: #9D4B8E;
+  --action-link-hover: #654C8F;
+  --action-signal: var(--maslow-hot-pink);
+  --focus-ring: #401877;
+  /* Pillar mapping */
+  --pillar-strategy: var(--maslow-accent-purple);
+  --pillar-technology: var(--maslow-accent-teal);
+  --pillar-design: var(--maslow-accent-orange);
+  /* Gradients */
+  --gradient-card-teal-pink: linear-gradient(180deg, #86E8CE 0%, #E686B5 100%); /* @kind color */
+}

@@ -5,6 +5,9 @@
     "includes": [
       "packages/books-core/**",
       "apps/**",
+      "packages/books-ui/**",
+      "!packages/books-ui/src/theme/maslow",
+      "!apps/books-local/dist",
       "!packages/books-core/drizzle/meta",
       "!packages/books-core/test/fixtures",
       "package.json",

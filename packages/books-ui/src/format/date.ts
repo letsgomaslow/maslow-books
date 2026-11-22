@@ -1,0 +1,75 @@
+/**
+ * Calendar dates are `YYYY-MM-DD` strings and are handled by string arithmetic only. Nothing here calls
+ * `new Date("YYYY-MM-DD")`, which parses as UTC midnight and shifts a day in timezones west of UTC.
+ */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export interface YearMonth {
+  year: number;
+  /** 1-12. */
+  month: number;
+}
+
+const pad = (n: number, width = 2): string => String(n).padStart(width, "0");
+const isLeap = (y: number): boolean => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
+export function daysInMonth(year: number, month: number): number {
+  if (month === 2) return isLeap(year) ? 29 : 28;
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+/** Splits a real `YYYY-MM-DD` date into numbers; throws on malformed or impossible dates. */
+export function parseIsoDate(iso: string): { year: number; month: number; day: number } {
+  const m = ISO.exec(iso);
+  if (!m) throw new Error(`Not a YYYY-MM-DD date: ${JSON.stringify(iso)}`);
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
+    throw new Error(`Not a calendar date: ${iso}`);
+  }
+  return { year, month, day };
+}
+
+export function isIsoDate(value: string): boolean {
+  try {
+    parseIsoDate(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `'grid'` → `03/01/2026`; `'long'` → `Mar 1, 2026`. */
+export function formatDate(iso: string, style: "grid" | "long"): string {
+  const { year, month, day } = parseIsoDate(iso);
+  if (style === "grid") return `${pad(month)}/${pad(day)}/${pad(year, 4)}`;
+  return `${MONTHS[month - 1]} ${day}, ${year}`;
+}
+
+/** `Mar 2026`. */
+export const formatMonth = (ym: YearMonth): string => `${MONTHS[ym.month - 1]} ${ym.year}`;
+
+export const monthOf = (iso: string): YearMonth => {
+  const { year, month } = parseIsoDate(iso);
+  return { year, month };
+};
+export const firstDay = (ym: YearMonth): string => `${pad(ym.year, 4)}-${pad(ym.month)}-01`;
+export const lastDay = (ym: YearMonth): string =>
+  `${pad(ym.year, 4)}-${pad(ym.month)}-${pad(daysInMonth(ym.year, ym.month))}`;
+
+export function addMonths(ym: YearMonth, n: number): YearMonth {
+  const index = ym.year * 12 + (ym.month - 1) + n;
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+}
+
+/** Every month from `from` through `to`, inclusive. */
+export function monthsBetween(from: YearMonth, to: YearMonth): YearMonth[] {
+  const out: YearMonth[] = [];
+  for (let ym = from; ym.year * 12 + ym.month <= to.year * 12 + to.month; ym = addMonths(ym, 1)) out.push(ym);
+  return out;
+}
+
+/** Today's calendar date on this machine's clock: "now" is local, unlike stored dates. */
+export function todayIso(now: Date = new Date()): string {
+  return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}

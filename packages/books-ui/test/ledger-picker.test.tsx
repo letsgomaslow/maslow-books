@@ -1,0 +1,116 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { describe, expect, test } from "vitest";
+import { type LedgerNode, LedgerPicker } from "../src/index";
+
+function ledger(
+  id: string,
+  sortCode: string,
+  name: string,
+  type: LedgerNode["type"],
+  extra: Partial<LedgerNode> = {},
+): LedgerNode {
+  return {
+    id,
+    companyId: "c",
+    sortCode,
+    name,
+    type,
+    subType: null,
+    normalSide: type === "asset" || type === "expense" ? "debit" : "credit",
+    parentId: null,
+    requiredPurpose: null,
+    financialAccountType: null,
+    isRequired: false,
+    reportCashFlow: false,
+    archived: false,
+    extBooksId: null,
+    openingBalanceCents: "0",
+    balanceCents: "0",
+    children: [],
+    ...extra,
+  };
+}
+
+// Deliberately out of type order, with a nested child and an archived ledger.
+const LEDGERS: LedgerNode[] = [
+  ledger("exp", "60000", "Operating expenses", "expense", {
+    children: [
+      ledger("soft", "60100", "Software", "expense", { parentId: "exp" }),
+      ledger("rent", "60200", "Rent", "expense", { parentId: "exp" }),
+      ledger("old", "60900", "Old subscriptions", "expense", { parentId: "exp", archived: true }),
+    ],
+  }),
+  ledger("rev", "40100", "Sales revenue", "revenue"),
+  ledger("chk", "10100", "Mercury Checking", "asset"),
+  ledger("eq", "30100", "Owner equity", "equity"),
+  ledger("cc", "20100", "Mercury Credit", "liability"),
+];
+
+function Harness() {
+  const [value, setValue] = useState<string | null>(null);
+  return (
+    <>
+      <LedgerPicker label="Ledger account" ledgers={LEDGERS} value={value} onChange={setValue} />
+      <output data-testid="value">{value ?? "none"}</output>
+    </>
+  );
+}
+
+const optionNames = () => screen.queryAllByRole("option").map((o) => o.textContent);
+
+describe("LedgerPicker", () => {
+  test("shows group headings in type order and hides archived ledgers", async () => {
+    render(<Harness />);
+    await userEvent.click(screen.getByRole("combobox", { name: "Ledger account" }));
+    const listbox = screen.getByRole("listbox");
+    const groups = within(listbox).getAllByRole("group");
+    const order = ["Asset", "Liability", "Equity", "Revenue", "Expense"];
+    expect(groups).toHaveLength(order.length);
+    order.forEach((name, i) => {
+      expect(groups[i]).toBe(within(listbox).getByRole("group", { name }));
+    });
+    expect(within(groups[4] as HTMLElement).getAllByRole("option")).toHaveLength(3);
+    expect(screen.queryByRole("option", { name: /Old subscriptions/ })).not.toBeInTheDocument();
+  });
+
+  test("filters by typing a name or a code", async () => {
+    render(<Harness />);
+    const input = screen.getByRole("combobox", { name: "Ledger account" });
+    await userEvent.type(input, "soft");
+    expect(optionNames()).toEqual(["60100Software"]);
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "201");
+    expect(optionNames()).toEqual(["20100Mercury Credit"]);
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "zzz");
+    expect(optionNames()).toEqual([]);
+    expect(screen.getByText("No matching ledger accounts")).toBeInTheDocument();
+  });
+
+  test("Enter selects the active option; arrows move it", async () => {
+    render(<Harness />);
+    const input = screen.getByRole("combobox", { name: "Ledger account" });
+    await userEvent.type(input, "mercury");
+    await userEvent.keyboard("{ArrowDown}");
+    const active = input.getAttribute("aria-activedescendant");
+    expect(active && document.getElementById(active)?.textContent).toBe("20100Mercury Credit");
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByTestId("value")).toHaveTextContent("cc");
+    expect(input).toHaveValue("20100 Mercury Credit");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  test("Escape closes without changing the value", async () => {
+    render(<Harness />);
+    const input = screen.getByRole("combobox", { name: "Ledger account" });
+    await userEvent.type(input, "rent");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByTestId("value")).toHaveTextContent("none");
+  });
+});

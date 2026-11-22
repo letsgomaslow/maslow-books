@@ -5,3 +5,5 @@
 node_modules/
 # build-process scratch (task reports, progress ledger)
 .sdd/
+# Vite client build output
+apps/books-local/dist/

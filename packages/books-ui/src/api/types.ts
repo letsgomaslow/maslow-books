@@ -1,0 +1,434 @@
+/**
+ * JSON shapes of the local API (`apps/books-local/server/routes`). Mirrors books-core's types with every
+ * bigint cent amount as an integer string (`"-123450"`). Defined here, not imported, because books-core's
+ * runtime (PGlite) must never reach the browser bundle.
+ */
+
+/** Integer cents as a string. Format with `formatCents`; do arithmetic only via `BigInt`. */
+export type CentsString = string;
+/** `YYYY-MM-DD`. */
+export type IsoDate = string;
+/** ISO-8601 UTC timestamp. */
+export type IsoTimestamp = string;
+
+export type LedgerType = "asset" | "liability" | "equity" | "revenue" | "expense";
+export type NormalSide = "debit" | "credit";
+export type ReviewStatus = "reviewed" | "unreviewed";
+export type Badge = "auto" | "rule" | "manual" | "matched" | "uncategorized";
+export type TaskStatus = "open" | "resolved" | "dismissed";
+
+export interface Company {
+  id: string;
+  name: string;
+  kind: "working" | "mirror";
+  closeDate: IsoDate | null;
+  booksStartDate: IsoDate;
+}
+
+export interface ListResult<T> {
+  rows: T[];
+  total: number;
+}
+
+// ---- Transactions ----
+
+export interface TransactionFilter {
+  tab?: "all" | "bank" | "card";
+  review?: ReviewStatus;
+  badges?: Badge[];
+  from?: IsoDate;
+  to?: IsoDate;
+  ledgerId?: string;
+  sourceAccountId?: string;
+  search?: string;
+  /** Compared against the absolute amount. */
+  minCents?: CentsString;
+  maxCents?: CentsString;
+  sort?: "dateDesc" | "dateAsc" | "amountDesc" | "amountAsc";
+  /** Server default 100, max 500. */
+  limit?: number;
+  offset?: number;
+}
+
+export interface TransactionCategory {
+  ledgerId: string;
+  ledgerName: string;
+  ledgerCode: string;
+  amountCents: CentsString;
+}
+
+export interface TransactionRow {
+  bankTransactionId: string;
+  entryId: string;
+  date: IsoDate;
+  sourceAccountId: string;
+  sourceAccountName: string;
+  sourceKind: "bank" | "card";
+  description: string;
+  counterparty: string | null;
+  /** The row's own bank line, debit-positive. */
+  amountCents: CentsString;
+  categories: TransactionCategory[];
+  badge: Badge;
+  reviewStatus: ReviewStatus;
+  locked: boolean;
+}
+
+// ---- Entry detail ----
+
+export interface EntryLine {
+  id: string;
+  ledgerId: string;
+  ledgerName: string;
+  ledgerCode: string;
+  amountCents: CentsString;
+  memo: string | null;
+  bankTransactionId: string | null;
+  tags: string[];
+}
+
+export interface EntryBankTransaction {
+  id: string;
+  sourceAccountName: string;
+  amountCents: CentsString;
+  postedAt: IsoTimestamp | null;
+  description: string | null;
+  counterparty: string | null;
+  merchantType: string | null;
+  methodKind: string | null;
+  cardLast4: string | null;
+  teamMember: string | null;
+  mercuryCategory: string | null;
+  note: string | null;
+}
+
+export interface EntryDetail {
+  entry: {
+    id: string;
+    date: IsoDate;
+    at: IsoTimestamp | null;
+    description: string;
+    creationSource: string;
+    reviewStatus: ReviewStatus;
+    /** Null when the entry has no bank-linked line (e.g. a manual entry). */
+    badge: Badge | null;
+    isOpeningBalance: boolean;
+    priorPeriodCorrection: boolean;
+    correctsEntryId: string | null;
+    /** Dated on or before the close date: read-only; only a correcting entry may be posted. */
+    locked: boolean;
+  };
+  lines: EntryLine[];
+  bankTransactions: EntryBankTransaction[];
+  autocat: { source: string; method: string; confidence: number | null; ledgerName: string | null } | null;
+  history: { at: IsoTimestamp; actor: string; action: string; before: unknown; after: unknown }[];
+}
+
+export interface SplitInput {
+  ledgerId: string;
+  amountCents: CentsString;
+  memo?: string;
+  tagIds?: string[];
+}
+
+// ---- Journal entries ----
+
+export interface JournalFilter {
+  creationSources?: string[];
+  ledgerType?: LedgerType;
+  from?: IsoDate;
+  to?: IsoDate;
+  limit?: number;
+  offset?: number;
+}
+
+export interface JournalRow {
+  entryId: string;
+  date: IsoDate;
+  createdAt: IsoTimestamp;
+  description: string;
+  debitLedgerNames: string[];
+  creditLedgerNames: string[];
+  /** Σ debits. */
+  amountCents: CentsString;
+  creationSource: string;
+  locked: boolean;
+  priorPeriodCorrection: boolean;
+}
+
+export interface EntryLineInput {
+  ledgerId: string;
+  amountCents: CentsString;
+  memo?: string;
+}
+
+export interface ManualEntryInput {
+  date: IsoDate;
+  description: string;
+  reviewStatus?: ReviewStatus;
+  lines: (EntryLineInput & { tagIds?: string[] })[];
+}
+
+export interface CorrectionInput {
+  correctsEntryId: string;
+  date?: IsoDate;
+  lines: EntryLineInput[];
+  note: string;
+}
+
+// ---- Ledgers (chart of accounts) ----
+
+export interface LedgerNode {
+  id: string;
+  companyId: string;
+  sortCode: string;
+  name: string;
+  type: LedgerType;
+  subType: string | null;
+  normalSide: NormalSide;
+  parentId: string | null;
+  requiredPurpose: string | null;
+  financialAccountType: string | null;
+  isRequired: boolean;
+  reportCashFlow: boolean;
+  archived: boolean;
+  extBooksId: string | null;
+  openingBalanceCents: CentsString;
+  /** Balance today on the ledger's normal side. */
+  balanceCents: CentsString;
+  children: LedgerNode[];
+}
+
+export interface LedgerFields {
+  name: string;
+  type: LedgerType;
+  subType: string;
+  normalSide: NormalSide;
+  parentKey?: string;
+  financialAccountType?: string;
+  reportCashFlow?: boolean;
+  openingBalanceCents?: CentsString;
+}
+export type LedgerCreateInput = LedgerFields & { sortCode: string };
+export type LedgerUpdateInput = Partial<LedgerFields>;
+
+// ---- Line entries (general ledger) ----
+
+export interface LineFilter {
+  from: IsoDate;
+  to: IsoDate;
+  ledgerId?: string;
+  includeDescendants?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface LineRow {
+  lineId: string;
+  entryId: string;
+  date: IsoDate;
+  ledgerId: string;
+  ledgerName: string;
+  ledgerCode: string;
+  contraLedgerNames: string[];
+  memo: string | null;
+  description: string;
+  counterparty: string | null;
+  debitCents: CentsString;
+  creditCents: CentsString;
+  /** Natural-side running balance; null when no ledger is selected. */
+  runningBalanceCents: CentsString | null;
+}
+
+export interface LineResult extends ListResult<LineRow> {
+  openingBalanceCents: CentsString | null;
+}
+
+// ---- Reports ----
+
+export type ReportPeriod = "monthly" | "quarterly" | "yearly" | "total";
+
+export interface ReportParams {
+  start: IsoDate;
+  end: IsoDate;
+  period: ReportPeriod;
+  /** Caps the last (partial) column. */
+  asOf?: IsoDate;
+}
+
+/** Inclusive dates. Labels: `2026-01`, `2026-Q1`, `2026`, `Total`. */
+export interface ReportColumn {
+  label: string;
+  startDate: IsoDate;
+  endDate: IsoDate;
+  isPartial: boolean;
+}
+
+export interface ReportRow {
+  name: string;
+  rowKind: "summary" | "ledger" | "computed";
+  ledgerId?: string;
+  sortCode?: string;
+  type?: string;
+  subType?: string;
+  normalSide: NormalSide;
+  /** The ledger's own figure per column, on its natural side. */
+  amounts: CentsString[];
+  /** Own + all descendants. */
+  totalAmounts: CentsString[];
+  children: ReportRow[];
+}
+
+export interface BalanceSheet {
+  columns: ReportColumn[];
+  rows: ReportRow[];
+  retainedEarnings: { calculatedRetainedEarnings: CentsString[]; calculatedCurrentYearEarnings: CentsString[] };
+}
+
+export interface ProfitAndLoss {
+  columns: ReportColumn[];
+  rows: ReportRow[];
+}
+
+export interface CashBalanceRow {
+  ledgerId: string;
+  name: string;
+  sortCode: string;
+  balances: CentsString[];
+  totalBalances: CentsString[];
+  children: CashBalanceRow[];
+}
+
+export interface CashFlowLedgerRow {
+  ledgerId: string;
+  name: string;
+  sortCode: string;
+  /** Inflow-positive. */
+  netCashFlows: CentsString[];
+  totalNetCashFlows: CentsString[];
+  children: CashFlowLedgerRow[];
+}
+
+export interface CashFlow {
+  columns: ReportColumn[];
+  startingBalances: CashBalanceRow[];
+  endingBalances: CashBalanceRow[];
+  ledgers: CashFlowLedgerRow[];
+}
+
+export interface TrialBalanceRow {
+  ledgerId: string;
+  sortCode: string;
+  name: string;
+  debitCents: CentsString;
+  creditCents: CentsString;
+}
+
+export interface TrialBalance {
+  rows: TrialBalanceRow[];
+  totalDebits: CentsString;
+  totalCredits: CentsString;
+}
+
+/** Report kind → its query params and JSON result. */
+export interface Reports {
+  "balance-sheet": { params: ReportParams; result: BalanceSheet };
+  "profit-and-loss": { params: ReportParams; result: ProfitAndLoss };
+  "cash-flow": { params: ReportParams; result: CashFlow };
+  "trial-balance": { params: { asOf: IsoDate }; result: TrialBalance };
+}
+export type ReportKind = keyof Reports;
+
+// ---- Dashboard ----
+
+export interface DateRange {
+  from: IsoDate;
+  to: IsoDate;
+}
+
+export interface LedgerShare {
+  ledgerId: string;
+  name: string;
+  cents: CentsString;
+  sharePct: number;
+}
+
+/** Weekly in/out are netted per counter-ledger per week: only weekly nets reconcile to the period net. */
+export interface Dashboard {
+  period: DateRange;
+  prior: DateRange;
+  cash: {
+    netCents: CentsString;
+    inCents: CentsString;
+    outCents: CentsString;
+    netChangePct: number | null;
+    endingCents: CentsString;
+    coverageMonths: number | null;
+    monthlyBuildCents: CentsString;
+    weekly: { weekStart: IsoDate; netCents: CentsString; inCents: CentsString; outCents: CentsString }[];
+    byAccount: { ledgerId: string; name: string; balanceCents: CentsString }[];
+  };
+  expenses: {
+    totalCents: CentsString;
+    changePct: number | null;
+    netMarginPct: number | null;
+    expenseRatioPct: number | null;
+    byLedger: LedgerShare[];
+  };
+  revenue: {
+    totalCents: CentsString;
+    changePct: number | null;
+    weekly: { weekStart: IsoDate; cents: CentsString }[];
+    byLedger: LedgerShare[];
+  };
+  attention: { unreviewed: number; openTasks: number; uncategorizedCents: CentsString };
+}
+
+// ---- Cleanup tasks ----
+
+export interface Task {
+  id: string;
+  companyId: string;
+  kind: string;
+  status: TaskStatus;
+  periodDate: IsoDate | null;
+  title: string;
+  detail: unknown;
+  journalEntryId: string | null;
+  ledgerId: string | null;
+  createdAt: IsoTimestamp | null;
+  resolvedAt: IsoTimestamp | null;
+  entryDescription: string | null;
+  ledgerName: string | null;
+}
+
+/** `POST /tasks/refresh`: `open` rows carry no entry/ledger names. */
+export interface TaskRefreshResult {
+  created: number;
+  updated: number;
+  autoResolved: number;
+  reopened: number;
+  open: Omit<Task, "entryDescription" | "ledgerName">[];
+}
+
+// ---- Month close ----
+
+export interface ChecklistItem {
+  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing";
+  label: string;
+  count: number;
+  amountCents: CentsString | null;
+  ok: boolean;
+}
+
+export interface CloseChecklist {
+  date: IsoDate;
+  currentCloseDate: IsoDate | null;
+  items: ChecklistItem[];
+  canClose: boolean;
+}
+
+/** `{ error }` body of every failed API call. */
+export interface ApiErrorBody {
+  error: { code: string; message: string; details?: unknown };
+}

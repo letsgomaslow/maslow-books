@@ -1,0 +1,44 @@
+// Public surface of @maslow/books-ui. Never import @maslow/books-core here: its runtime (PGlite) must not
+// reach the browser bundle (ruling R3).
+
+export { ApiError, type BooksClient, createBooksClient, toQuery } from "./api/client";
+export * from "./api/hooks";
+export {
+  BooksApiProvider,
+  type BooksApiProviderProps,
+  COMPANY_STORAGE_KEY,
+  type CompanyContextValue,
+  createBooksQueryClient,
+  DEFAULT_COMPANY_NAME,
+  useBooksApi,
+  useCompany,
+} from "./api/provider";
+export type * from "./api/types";
+export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
+export { Button, type ButtonProps, type ButtonVariant } from "./components/Button";
+export { DataGrid, type DataGridProps, type GridColumn, type GridSort } from "./components/DataGrid";
+export { Dialog, type DialogProps } from "./components/Dialog";
+export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
+export { focusableIn, useFocusTrap } from "./components/focus";
+export { Icon, type IconName } from "./components/icons";
+export { LedgerPicker, type LedgerPickerProps, ledgerLabel } from "./components/LedgerPicker";
+export { SidePanel, type SidePanelProps, useSidePanelParam } from "./components/SidePanel";
+export { AppShell, type AppShellProps, MIRROR_BANNER } from "./components/shell/AppShell";
+export { CompanySwitcher } from "./components/shell/CompanySwitcher";
+export { activeNavItem, BOOKS_NAV, type NavItem } from "./components/shell/nav";
+export { PageHeader, type PageHeaderProps } from "./components/shell/PageHeader";
+export { PeriodPicker, type PeriodPickerProps } from "./components/shell/PeriodPicker";
+export {
+  DEFAULT_PRESET,
+  type Period,
+  type PeriodKind,
+  type PeriodPreset,
+  periodKind,
+  presetPeriod,
+  usePeriod,
+} from "./components/shell/period";
+export { type TabItem, Tabs, type TabsProps } from "./components/Tabs";
+export { ToastProvider, type ToastTone, useToast } from "./components/Toast";
+export * from "./format/date";
+export { type CentsInput, formatCents, sumCents, toBigCents } from "./format/money";
+export { PlaceholderScreen } from "./screens/PlaceholderScreen";
