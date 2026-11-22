@@ -402,15 +402,20 @@ export interface Task {
   resolvedAt: IsoTimestamp | null;
   entryDescription: string | null;
   ledgerName: string | null;
+  /**
+   * About a closed period (fixed by a correcting entry), judged by the server against the current close date.
+   * Read this, not `detail.priorPeriod`, which is only as fresh as the last detection.
+   */
+  priorPeriod: boolean;
 }
 
-/** `POST /tasks/refresh`: `open` rows carry no entry/ledger names. */
+/** `POST /tasks/refresh`: `open` rows carry no entry/ledger names or live prior-period flag. */
 export interface TaskRefreshResult {
   created: number;
   updated: number;
   autoResolved: number;
   reopened: number;
-  open: Omit<Task, "entryDescription" | "ledgerName">[];
+  open: Omit<Task, "entryDescription" | "ledgerName" | "priorPeriod">[];
 }
 
 // ---- Month close ----

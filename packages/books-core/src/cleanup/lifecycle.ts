@@ -2,13 +2,28 @@ import { and, asc, eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { journalEntries, ledgers, tasks } from "../db/schema.ts";
 import { writeAudit } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { TaskRow } from "./detectors.ts";
 
 export type TaskStatus = TaskRow["status"];
 
-export type TaskView = TaskRow & { entryDescription: string | null; ledgerName: string | null };
+export type TaskView = TaskRow & {
+  entryDescription: string | null;
+  ledgerName: string | null;
+  /**
+   * The task is about a closed period, so it is fixed by a correcting entry: an entry task whose entry is dated
+   * on/before the current close date (judged now, not at detection), or a balance task whose ledger already had
+   * the balance at the close date (`detail.priorPeriod`, as of the last detection).
+   */
+  priorPeriod: boolean;
+};
+
+function isPriorPeriod(task: TaskRow, entryDate: string | null, closeDate: string | null): boolean {
+  if (task.journalEntryId === null) return (task.detail as { priorPeriod?: boolean } | null)?.priorPeriod === true;
+  const date = entryDate ?? task.periodDate;
+  return closeDate !== null && date !== null && date <= closeDate;
+}
 
 /** The company's tasks (optionally one status), oldest period first, with the entry/ledger they point at. */
 export async function listTasks(
@@ -16,14 +31,25 @@ export async function listTasks(
   companyId: string,
   opts: { status?: TaskStatus } = {},
 ): Promise<TaskView[]> {
+  const { closeDate } = await loadCompany(db, companyId);
   const rows = await db
-    .select({ task: tasks, entryDescription: journalEntries.description, ledgerName: ledgers.name })
+    .select({
+      task: tasks,
+      entryDescription: journalEntries.description,
+      entryDate: journalEntries.entryDate,
+      ledgerName: ledgers.name,
+    })
     .from(tasks)
     .leftJoin(journalEntries, eq(journalEntries.id, tasks.journalEntryId))
     .leftJoin(ledgers, eq(ledgers.id, tasks.ledgerId))
     .where(and(eq(tasks.companyId, companyId), opts.status ? eq(tasks.status, opts.status) : undefined))
     .orderBy(asc(tasks.periodDate), asc(tasks.kind), asc(tasks.id));
-  return rows.map((r) => ({ ...r.task, entryDescription: r.entryDescription, ledgerName: r.ledgerName }));
+  return rows.map((r) => ({
+    ...r.task,
+    entryDescription: r.entryDescription,
+    ledgerName: r.ledgerName,
+    priorPeriod: isPriorPeriod(r.task, r.entryDate, closeDate),
+  }));
 }
 
 /**

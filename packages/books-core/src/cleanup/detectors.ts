@@ -223,31 +223,34 @@ export async function detectCleanupTasks(
   companyId: string,
   opts: { asOf: string },
 ): Promise<DetectResult> {
-  return db.transaction(async (tx) => {
-    await loadWritableCompany(tx, companyId);
-    const ctx: Ctx = { db: tx, companyId, asOf: opts.asOf, closeDate: await getCloseDate(tx, companyId) };
-    const before = await tx
-      .select({ id: tasks.id, status: tasks.status, detail: tasks.detail })
-      .from(tasks)
-      .where(eq(tasks.companyId, companyId));
-    const wasAuto = new Set(
-      before
-        .filter((t) => t.status === "resolved" && (t.detail as { autoResolved?: boolean } | null)?.autoResolved)
-        .map((t) => t.id),
-    );
-    const seen: string[] = [];
-    let created = 0;
-    for (const detector of DETECTORS) {
-      const pass = await detector(ctx);
-      created += pass.created;
-      seen.push(...pass.seen);
-    }
-    const reopened = seen.filter((id) => wasAuto.has(id)).length;
-    const autoResolved = await autoResolve(tx, companyId, opts.asOf, seen);
-    const open = await tx
-      .select()
-      .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.status, "open")));
-    return { created, updated: seen.length - created - reopened, autoResolved, reopened, open };
-  });
+  return db.transaction((tx) => detectInTransaction(tx, companyId, opts.asOf));
+}
+
+/** `detectCleanupTasks` for a caller already inside a transaction (the close checklist and close). */
+export async function detectInTransaction(tx: DbOrTx, companyId: string, asOf: string): Promise<DetectResult> {
+  await loadWritableCompany(tx, companyId);
+  const ctx: Ctx = { db: tx, companyId, asOf, closeDate: await getCloseDate(tx, companyId) };
+  const before = await tx
+    .select({ id: tasks.id, status: tasks.status, detail: tasks.detail })
+    .from(tasks)
+    .where(eq(tasks.companyId, companyId));
+  const wasAuto = new Set(
+    before
+      .filter((t) => t.status === "resolved" && (t.detail as { autoResolved?: boolean } | null)?.autoResolved)
+      .map((t) => t.id),
+  );
+  const seen: string[] = [];
+  let created = 0;
+  for (const detector of DETECTORS) {
+    const pass = await detector(ctx);
+    created += pass.created;
+    seen.push(...pass.seen);
+  }
+  const reopened = seen.filter((id) => wasAuto.has(id)).length;
+  const autoResolved = await autoResolve(tx, companyId, asOf, seen);
+  const open = await tx
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.status, "open")));
+  return { created, updated: seen.length - created - reopened, autoResolved, reopened, open };
 }

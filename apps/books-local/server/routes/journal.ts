@@ -8,6 +8,7 @@ import {
 } from "@maslow/books-core";
 import { Router } from "express";
 import { sendJson } from "../json.ts";
+import { redetect } from "../redetect.ts";
 import { correctionBody, journalQuery, manualEntryBody, manualEntryUpdateBody, parse } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
@@ -18,19 +19,29 @@ export function journalRoutes(db: BooksDb): Router {
   });
   router.post("/journal-entries", async (req, res) => {
     const input = parse(manualEntryBody, req.body);
-    sendJson(res, await postEntry(db, companyOf(res).id, { ...input, creationSource: "manual" }, ACTOR), 201);
+    const companyId = companyOf(res).id;
+    const posted = await postEntry(db, companyId, { ...input, creationSource: "manual" }, ACTOR);
+    await redetect(db, companyId);
+    sendJson(res, posted, 201);
   });
   router.put("/journal-entries/:id", async (req, res) => {
     const input = parse(manualEntryUpdateBody, req.body);
-    await updateManualEntry(db, companyOf(res).id, req.params.id, { ...input, creationSource: "manual" }, ACTOR);
+    const companyId = companyOf(res).id;
+    await updateManualEntry(db, companyId, req.params.id, { ...input, creationSource: "manual" }, ACTOR);
+    await redetect(db, companyId);
     sendJson(res, { id: req.params.id });
   });
   router.delete("/journal-entries/:id", async (req, res) => {
-    await deleteManualEntry(db, companyOf(res).id, req.params.id, ACTOR);
+    const companyId = companyOf(res).id;
+    await deleteManualEntry(db, companyId, req.params.id, ACTOR);
+    await redetect(db, companyId);
     res.status(204).end();
   });
   router.post("/corrections", async (req, res) => {
-    sendJson(res, await postPriorPeriodCorrection(db, companyOf(res).id, parse(correctionBody, req.body), ACTOR), 201);
+    const companyId = companyOf(res).id;
+    const posted = await postPriorPeriodCorrection(db, companyId, parse(correctionBody, req.body), ACTOR);
+    await redetect(db, companyId);
+    sendJson(res, posted, 201);
   });
   return router;
 }

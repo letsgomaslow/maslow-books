@@ -158,9 +158,9 @@ function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string)
       <td className="mb-tasks-table__date">{task.periodDate ? formatDate(task.periodDate, "grid") : ""}</td>
       <td className="mb-tasks-table__label">{taskLabel(task)}</td>
       <td className="mb-num">{facts.amountCents === null ? "" : formatCents(facts.amountCents)}</td>
-      <td>{facts.priorPeriod ? <Badge tone="warning">Prior period</Badge> : null}</td>
+      <td>{task.priorPeriod ? <Badge tone="warning">Prior period</Badge> : null}</td>
       <td className="mb-tasks-table__actions">
-        <TaskActions task={task} locked={facts.priorPeriod} onCorrect={onCorrect} />
+        <TaskActions task={task} locked={task.priorPeriod} onCorrect={onCorrect} />
       </td>
     </tr>
   );

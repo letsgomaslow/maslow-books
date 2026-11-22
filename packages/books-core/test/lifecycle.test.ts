@@ -25,6 +25,8 @@ import { newTestDb } from "./helpers.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
 const ASOF = { asOf: "2026-03-31" };
+/** The clock the checklist and close detect with. */
+const TODAY = { today: "2026-03-31" };
 
 describe("task lifecycle and month close", () => {
   let db: BooksDb;
@@ -249,6 +251,53 @@ describe("task lifecycle and month close", () => {
     expect(item(feb.items, "openTasks").count).toBe(1);
     const jan = await closeChecklist(db, cid, "2026-01-31");
     expect(item(jan.items, "openTasks")).toMatchObject({ count: 0, ok: true });
+  });
+
+  it("re-detects before counting: a task fixed by recategorizing no longer blocks the close", async () => {
+    const cid = await make();
+    await detectCleanupTasks(db, cid, ASOF);
+    expect(item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "openTasks").count).toBe(1);
+    await recat(cid, "E8", "Meals", 750n);
+    const feb = await closeChecklist(db, cid, "2026-02-28", TODAY);
+    expect(item(feb.items, "openTasks")).toMatchObject({ count: 0, ok: true });
+    const e8 = await task(cid, "uncategorizedBalance");
+    expect(e8.status).toBe("resolved");
+    expect(detailOf(e8)).toMatchObject({ autoResolved: true });
+  });
+
+  it("judges prior period from the current close date: after a reopen, a 2025 task blocks the 2025 close", async () => {
+    const cid = await make();
+    await detectCleanupTasks(db, cid, ASOF);
+    await reopenBooks(db, cid, "2025-06-30", "me");
+    const dec = await closeChecklist(db, cid, "2025-12-31", TODAY);
+    // E4's card-payment task (2025-08-01) is in the reopened window now.
+    expect(item(dec.items, "openTasks")).toMatchObject({ count: 1, ok: false });
+    const e4 = await task(cid, "cardPaymentToCardPayable");
+    expect(e4.priorPeriod).toBe(false);
+    await expect(closeBooks(db, cid, "2025-12-31", "me", TODAY)).rejects.toMatchObject({ code: "CLOSE_BLOCKED" });
+  });
+
+  it("lists a task's prior-period flag from the current close date", async () => {
+    const cid = await make();
+    await detectCleanupTasks(db, cid, ASOF);
+    expect((await task(cid, "cardPaymentToCardPayable")).priorPeriod).toBe(true);
+    expect((await task(cid, "uncategorizedBalance")).priorPeriod).toBe(false);
+    // A reopen moves the close date without any detection run: the list still reads it live.
+    await db.execute(sql`update companies set close_date = '2025-06-30' where id = ${cid}`);
+    expect((await task(cid, "cardPaymentToCardPayable")).priorPeriod).toBe(false);
+  });
+
+  it("the mirror's checklist reads stored state and writes nothing", async () => {
+    const before = await db.execute(sql`select count(*)::int as n from tasks where company_id = ${mirrorId}`);
+    const audit = await db.execute(sql`select count(*)::int as n from audit_log where company_id = ${mirrorId}`);
+    const list = await closeChecklist(db, mirrorId, "2026-02-28", TODAY);
+    expect(list.items).toHaveLength(4);
+    expect((await db.execute(sql`select count(*)::int as n from tasks where company_id = ${mirrorId}`)).rows).toEqual(
+      before.rows,
+    );
+    expect(
+      (await db.execute(sql`select count(*)::int as n from audit_log where company_id = ${mirrorId}`)).rows,
+    ).toEqual(audit.rows);
   });
 
   it("guards close and reopen: mirror, order and bad dates", async () => {

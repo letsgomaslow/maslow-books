@@ -30,6 +30,7 @@ function task(over: Partial<Task> & Pick<Task, "id" | "kind">): Task {
     resolvedAt: null,
     entryDescription: null,
     ledgerName: null,
+    priorPeriod: false,
     ...over,
   };
 }
@@ -40,6 +41,7 @@ const E4_TASK = task({
   kind: "cardPaymentToCardPayable",
   periodDate: "2025-08-01",
   detail: { amountCents: "30000", ledgerName: "Credit Cards Payable", priorPeriod: true },
+  priorPeriod: true,
   journalEntryId: "e4",
   entryDescription: "E4 Card payment",
 });
@@ -65,6 +67,7 @@ const DEBT_TASK = task({
   status: "dismissed",
   periodDate: "2026-11-20",
   detail: { amountCents: "-10000", ledgerName: "Short Term Debt", priorPeriod: true },
+  priorPeriod: true,
   ledgerId: "debt",
   ledgerName: "Short Term Debt",
 });
@@ -274,6 +277,16 @@ describe("Cleanup tasks", () => {
     await userEvent.click(within(e8).getByRole("button", { name: "Fix E8 Coffee" }));
     expect(await screen.findByText("Transactions screen")).toBeInTheDocument();
     expect(location()).toBe("/transactions?entry=e8");
+  });
+
+  test("Fix vs correct follows the task's current prior-period flag, not the one stored at detection", async () => {
+    // After a reopen, E4's period is open again: the API says priorPeriod false, though `detail` still says true.
+    const reopened = { ...E4_TASK, priorPeriod: false };
+    renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [reopened, E8_TASK] }));
+    const e4 = await row("E4 Card payment");
+    expect(within(e4).getByRole("button", { name: "Fix E4 Card payment" })).toBeInTheDocument();
+    expect(within(e4).queryByRole("button", { name: /^Post correcting entry/ })).not.toBeInTheDocument();
+    expect(within(e4).queryByText("Prior period")).not.toBeInTheDocument();
   });
 
   test("a ledger task opens the general ledger for that ledger", async () => {

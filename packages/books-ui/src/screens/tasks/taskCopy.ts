@@ -45,19 +45,16 @@ export function kindsOf(tasks: Task[]): string[] {
 export interface TaskFacts {
   /** The flagged amount (entry tasks) or ledger balance (balance tasks); null when the detail has none. */
   amountCents: CentsString | null;
-  /** Dated on or before the close date when last checked (a balance task: non-zero at the close date). */
-  priorPeriod: boolean;
 }
 
-/** Reads the detector's `detail` JSON defensively: it is typed `unknown` by the API. */
+/**
+ * Reads the detector's `detail` JSON defensively: it is typed `unknown` by the API. (Whether a task is prior-period
+ * is `Task.priorPeriod`, judged live by the server, not the detail's snapshot.)
+ */
 export function taskFacts(detail: unknown): TaskFacts {
-  if (typeof detail !== "object" || detail === null) return { amountCents: null, priorPeriod: false };
+  if (typeof detail !== "object" || detail === null) return { amountCents: null };
   const amount = "amountCents" in detail ? detail.amountCents : undefined;
-  const prior = "priorPeriod" in detail ? detail.priorPeriod : undefined;
-  return {
-    amountCents: typeof amount === "string" && /^-?\d+$/.test(amount) ? amount : null,
-    priorPeriod: prior === true,
-  };
+  return { amountCents: typeof amount === "string" && /^-?\d+$/.test(amount) ? amount : null };
 }
 
 /** What a row is about: the entry's description, else the ledger's name, else the task title. */
