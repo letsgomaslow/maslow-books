@@ -67,7 +67,14 @@ describe("listInvoices and listTags", () => {
     expect(rows.map((r) => r.number)).toEqual(["INV-0002", "INV-0001", "INV-DRAFT"]);
     expect(rows[0]).toMatchObject({ customerName: "Acme Corp", amountCents: 120050n, balanceCents: 20050n });
     expect(rows[0]?.paidCents).toBe(100000n);
-    expect(rows[2]).toMatchObject({ customerId: null, customerName: null, issueDate: null, dueDate: null });
+    expect(rows[2]).toMatchObject({
+      status: "draft",
+      customerId: null,
+      customerName: null,
+      issueDate: null,
+      dueDate: null,
+    });
+    expect(rows[0]?.status).toBe("open");
   });
 
   it("filters by status and customer, within the company only", async () => {

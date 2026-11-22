@@ -36,6 +36,17 @@ const INVOICES: InvoiceRow[] = [
     balanceCents: "0",
     paidCents: "50000",
   }),
+  // Not live receivables: listed under All only, with their own status, and never in an open balance.
+  invoice("inv-5", { customerId: "initech", customerName: "Initech", status: "draft", dueDate: "2026-10-01" }),
+  invoice("inv-6", { customerId: "initech", customerName: "Initech", status: "cancelled", balanceCents: "0" }),
+  // A Mercury status outside the plain set keeps its label but stays a receivable.
+  invoice("inv-7", {
+    customerId: "initech",
+    customerName: "Initech",
+    status: "processing",
+    balanceCents: "10000",
+    dueDate: "2026-12-31",
+  }),
 ];
 
 const renderInvoices = () =>
@@ -61,7 +72,7 @@ describe("Invoices", () => {
     renderInvoices();
     expect(await screen.findByRole("heading", { level: 1, name: "Invoices" })).toBeInTheDocument();
     await screen.findByRole("table", { name: "Invoices" });
-    expect(numbers()).toEqual(["INV-4", "INV-3", "INV-2", "INV-1"]);
+    expect(numbers()).toEqual(["INV-4", "INV-3", "INV-2", "INV-1", "INV-5", "INV-6", "INV-7"]);
     const partly = within(table()).getByText("INV-4").closest("tr") as HTMLElement;
     for (const text of ["Acme Corp", "11/15/2026", "11/22/2026", "1,000.00", "750.00", "250.00", "Open"]) {
       expect(within(partly).getByText(text)).toBeInTheDocument();
@@ -78,9 +89,23 @@ describe("Invoices", () => {
     await userEvent.click(screen.getByRole("tab", { name: /^Overdue/ }));
     expect(numbers()).toEqual(["INV-3"]);
     await userEvent.click(screen.getByRole("tab", { name: /^Open/ }));
-    expect(numbers()).toEqual(["INV-4", "INV-3", "INV-2"]);
+    expect(numbers()).toEqual(["INV-4", "INV-3", "INV-2", "INV-7"]);
     await userEvent.click(screen.getByRole("tab", { name: /^Paid/ }));
     expect(numbers()).toEqual(["INV-1"]);
+  });
+
+  test("draft and cancelled invoices show their stored status under All only; processing keeps its label", async () => {
+    renderInvoices();
+    await screen.findByRole("table", { name: "Invoices" });
+    const row = (n: string) => within(table()).getByText(n).closest("tr") as HTMLElement;
+    expect(within(row("INV-5")).getByText("Draft")).toBeInTheDocument();
+    expect(within(row("INV-6")).getByText("Cancelled")).toBeInTheDocument();
+    expect(within(row("INV-7")).getByText("Processing")).toBeInTheDocument();
+    for (const tab of [/^Open/, /^Paid/, /^Overdue/]) {
+      await userEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(numbers()).not.toContain("INV-5");
+      expect(numbers()).not.toContain("INV-6");
+    }
   });
 
   test("the Customers summary counts invoices and open balance per customer", async () => {
@@ -92,5 +117,9 @@ describe("Invoices", () => {
     const globex = within(summary).getByText("Globex").closest("tr") as HTMLElement;
     expect(within(globex).getByText("2")).toBeInTheDocument();
     expect(within(globex).getByText("1,000.00")).toBeInTheDocument();
+    // The draft's 1,000.00 is not owed: only the processing invoice counts.
+    const initech = within(summary).getByText("Initech").closest("tr") as HTMLElement;
+    expect(within(initech).getByText("3")).toBeInTheDocument();
+    expect(within(initech).getByText("100.00")).toBeInTheDocument();
   });
 });

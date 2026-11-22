@@ -138,6 +138,28 @@ describe("Settings", () => {
     );
   });
 
+  test("closing the close and reopen dialogs (Cancel or Esc) returns focus to their trigger", async () => {
+    renderSettings();
+    const closeTrigger = await screen.findByRole("button", { name: "Close books through…" });
+    for (const close of ["cancel", "escape"] as const) {
+      await userEvent.click(closeTrigger);
+      const dialog = await screen.findByRole("dialog", { name: "Close books" });
+      if (close === "cancel") await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      else await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(closeTrigger).toHaveFocus();
+    }
+    const reopenTrigger = screen.getByRole("button", { name: "Reopen period" });
+    for (const close of ["cancel", "escape"] as const) {
+      await userEvent.click(reopenTrigger);
+      const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
+      if (close === "cancel") await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      else await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(reopenTrigger).toHaveFocus();
+    }
+  });
+
   test("the read-only mirror shows the checklist but no close or reopen", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     const { calls } = renderSettings();

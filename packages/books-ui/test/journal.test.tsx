@@ -157,6 +157,22 @@ describe("Journal entries", () => {
     expect(location()).toBe(`/journal-entries?${YEAR}`);
   });
 
+  test("Esc on the delete confirmation closes only the confirmation, not the panel", async () => {
+    const { calls } = renderJournal(`/journal-entries?${YEAR}&entry=je-rent`);
+    const panel = await screen.findByRole("dialog", { name: "Accrue March rent" });
+    const remove = await within(panel).findByRole("button", { name: "Delete" });
+    await userEvent.click(remove);
+    await screen.findByRole("dialog", { name: "Delete this journal entry?" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Delete this journal entry?" })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("dialog", { name: "Accrue March rent" })).toBeInTheDocument();
+    expect(location()).toContain("entry=je-rent");
+    expect(remove).toHaveFocus();
+    expect(writes(calls)).toEqual([]);
+  });
+
   test("a locked entry offers only a correcting entry", async () => {
     renderJournal(`/journal-entries?${YEAR}&entry=je-old`);
     const panel = await screen.findByRole("dialog", { name: "June accrual" });

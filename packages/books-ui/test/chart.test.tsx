@@ -22,7 +22,11 @@ const LEDGERS: LedgerNode[] = [
       }),
     ],
   }),
-  ledgerNode("ccp", "21000", "Credit Cards Payable", "liability", { subType: "currentLiabilities" }),
+  // A debit balance on a credit-normal ledger reads negative.
+  ledgerNode("ccp", "21000", "Credit Cards Payable", "liability", {
+    subType: "currentLiabilities",
+    balanceCents: "-30000",
+  }),
   ledgerNode("re", "80200", "Retained Earnings", "equity", {
     subType: "retainedEarnings",
     isRequired: true,
@@ -94,6 +98,14 @@ describe("Chart of accounts", () => {
     expect(within(child).getByText("Debit")).toBeInTheDocument();
     expect(within(child).getByText("20.00")).toBeInTheDocument();
     expect(within(await row("1101")).getByText("1,193.50")).toBeInTheDocument();
+  });
+
+  test("balances show as the API sends them, on the normal side: credit balances read positive", async () => {
+    renderChart();
+    // GET /ledgers flips credit-normal ledgers to their natural side (apps/books-local ledgers route).
+    expect(within(await row("41000")).getByText("500.00")).toBeInTheDocument();
+    expect(within(await row("41000")).getByText("Credit")).toBeInTheDocument();
+    expect(within(await row("21000")).getByText("-300.00")).toBeInTheDocument();
   });
 
   test("type tabs filter the tree", async () => {

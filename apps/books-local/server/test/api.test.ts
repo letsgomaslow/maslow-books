@@ -274,6 +274,9 @@ describe("ledgers", () => {
     expect((await ledgerByCode("1101")).balanceCents).toBe("119350");
     // Credit-normal ledgers report on their natural side: Sales Revenue is E2 50000 plus the 100 credit-side correction line
     expect((await ledgerByCode("41000")).balanceCents).toBe("50100");
+    // A liability with a credit balance (E3 40.25 + E6 20.00 on the card) reads positive; a debit balance reads negative.
+    expect((await ledgerByCode("2101")).balanceCents).toBe("6025");
+    expect((await ledgerByCode("21000")).balanceCents).toBe("-30000");
   });
 
   it("creates, edits and archives a ledger; refuses a duplicate code and a ledger with a balance", async () => {
