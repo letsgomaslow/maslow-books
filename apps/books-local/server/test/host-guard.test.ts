@@ -44,12 +44,28 @@ describe("DNS-rebinding guard", () => {
     expect((await raw({ Host: "evil.example" }, "/api/nothing")).status).toBe(403);
   });
 
-  it("allows loopback hosts on any port and loopback origins", async () => {
-    for (const host of ["localhost:5173", "127.0.0.1:5180", "[::1]:5180", "localhost"]) {
+  it("allows loopback hosts and origins on the server's own port and the Vite dev port 5173", async () => {
+    const port = new URL(h.base).port;
+    for (const host of ["localhost:5173", `127.0.0.1:${port}`, `[::1]:${port}`, `localhost:${port}`]) {
       expect((await raw({ Host: host })).status).toBe(200);
     }
     expect((await raw({ Origin: "http://localhost:5173" })).status).toBe(200);
-    expect((await raw({ Origin: "http://127.0.0.1:5180" })).status).toBe(200);
+    expect((await raw({ Origin: `http://127.0.0.1:${port}` })).status).toBe(200);
+    expect((await raw({ Origin: `http://localhost:${port}` })).status).toBe(200);
+  });
+
+  it("refuses loopback hosts and origins on any other port", async () => {
+    const other = String(Number(new URL(h.base).port) === 8080 ? 8081 : 8080);
+    for (const host of [`localhost:${other}`, `127.0.0.1:${other}`, "localhost"]) {
+      const r = await raw({ Host: host });
+      expect(r.status, host).toBe(403);
+      expect(JSON.parse(r.body).error.code).toBe("FORBIDDEN_HOST");
+    }
+    for (const origin of [`http://localhost:${other}`, "http://127.0.0.1:3000", "http://localhost"]) {
+      const r = await raw({ Origin: origin });
+      expect(r.status, origin).toBe(403);
+      expect(JSON.parse(r.body).error.code).toBe("FORBIDDEN_ORIGIN");
+    }
   });
 
   it("rejects a lookalike hostname and an opaque origin", async () => {
