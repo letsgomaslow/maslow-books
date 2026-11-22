@@ -26,6 +26,7 @@ export { LedgerPicker, type LedgerPickerProps, ledgerLabel } from "./components/
 export { SidePanel, type SidePanelProps, useSidePanelParam } from "./components/SidePanel";
 export { AppShell, type AppShellProps, MIRROR_BANNER } from "./components/shell/AppShell";
 export { CompanySwitcher } from "./components/shell/CompanySwitcher";
+export { COMPANY_ID_PARAMS, useSwitchCompany, withoutCompanyIds } from "./components/shell/companySwitch";
 export { activeNavItem, BOOKS_NAV, type NavItem } from "./components/shell/nav";
 export { PageHeader, type PageHeaderProps } from "./components/shell/PageHeader";
 export { PeriodPicker, type PeriodPickerProps } from "./components/shell/PeriodPicker";

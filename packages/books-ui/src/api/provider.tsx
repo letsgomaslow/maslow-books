@@ -25,8 +25,11 @@ export interface CompanyContextValue {
   error: Error | null;
   /** True for the Mercury mirror (and while no company is known): hide or disable every write control. */
   readOnly: boolean;
-  /** Switches company, after the registered leave guard (if any) lets it proceed. */
-  setCompanyId: (id: string) => void;
+  /**
+   * Switches company, after the registered leave guard (if any) lets it proceed; `onSwitched` runs with the switch
+   * (never when the guard cancels it).
+   */
+  setCompanyId: (id: string, onSwitched?: () => void) => void;
   /**
    * Registers the guard consulted before a company switch (e.g. a screen holding unsaved edits), or
    * clears it with null. The guard calls `proceed` once the switch may happen, or never to cancel it.
@@ -79,10 +82,11 @@ function CompanyProvider({ children }: { children: ReactNode }) {
   const setLeaveGuard = useCallback((next: LeaveGuard | null) => {
     guard.current = next;
   }, []);
-  const setCompanyId = useCallback((id: string) => {
+  const setCompanyId = useCallback((id: string, onSwitched?: () => void) => {
     const apply = () => {
       setSelectedId(id);
       storeId(id);
+      onSwitched?.();
     };
     if (guard.current) guard.current(apply);
     else apply();

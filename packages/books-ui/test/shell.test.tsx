@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
-import { AppShell, BOOKS_NAV, COMPANY_STORAGE_KEY, useCompany, useSetReview } from "../src/index";
+import { AppShell, BOOKS_NAV, COMPANY_STORAGE_KEY, useCompany, useSetReview, withoutCompanyIds } from "../src/index";
 import { defaultRoutes, MIRROR, mockFetch, TestProviders, WORKING } from "./helpers";
 
 const BANNER = "Mercury mirror — read-only copy for comparison";
@@ -97,5 +97,18 @@ describe("AppShell and company selection", () => {
     const { fetch } = mockFetch(defaultRoutes());
     renderShell(fetch);
     await waitFor(() => expect(screen.getByText("company:Working books readOnly:false")).toBeInTheDocument());
+  });
+});
+
+describe("withoutCompanyIds", () => {
+  test("drops every id that belongs to one company and keeps the period, tabs and filters", () => {
+    const params = new URLSearchParams(
+      "from=2026-01-01&to=2026-03-31&entry=e1&correct=e4&category=meals&account=sa-1&ledger=l1&page=3" +
+        "&tab=card&review=unreviewed&method=auto&status=resolved&freq=quarterly&q=coffee",
+    );
+    expect(withoutCompanyIds(params).toString()).toBe(
+      "from=2026-01-01&to=2026-03-31&tab=card&review=unreviewed&method=auto&status=resolved&freq=quarterly&q=coffee",
+    );
+    expect(params.get("entry")).toBe("e1");
   });
 });
