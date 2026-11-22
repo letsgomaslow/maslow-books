@@ -54,10 +54,14 @@ type Jsonify<T> = T extends bigint
 type Served<F extends (...args: never[]) => Promise<unknown>> = Jsonify<Awaited<ReturnType<F>>>;
 type Assignable<From, To> = [From] extends [To] ? true : false;
 type Expect<T extends true> = T;
+/** Both ways: a field neither side may drop or retype, even where extra properties would pass `Assignable`. */
+type Same<A, B> = Assignable<A, B> extends true ? Assignable<B, A> : false;
+type ServedCompany = Served<typeof listCompanies>[number];
 
 /** One entry per response shape; a `false` here is a type error. */
 export type ApiContract = [
   Expect<Assignable<Served<typeof listCompanies>, Company[]>>,
+  Expect<Same<ServedCompany["taxesFiledThrough"], Company["taxesFiledThrough"]>>,
   Expect<Assignable<Served<typeof listTransactions>, ListResult<TransactionRow>>>,
   Expect<Assignable<Served<typeof getEntryDetail>, EntryDetail>>,
   Expect<Assignable<Served<typeof listJournalEntries>, ListResult<JournalRow>>>,

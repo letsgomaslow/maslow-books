@@ -341,6 +341,22 @@ describe("Taxes filed through", () => {
     expect(within(dialog).getByRole("button", { name: "Reopen" })).toBeDisabled();
   });
 
+  test("with taxes filed through the close date, the Reopen dialog says nothing can be reopened", async () => {
+    const { calls } = renderSettings(withTaxes("2025-12-31"));
+    await waitFor(async () => expect(within(await taxesRow()).getAllByText("Dec 31, 2025")).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Reopen period" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
+    expect(
+      within(dialog).getByText(
+        'Taxes are filed through Dec 31, 2025, the close date, so nothing can be reopened. To reopen, change "Taxes filed through" first.',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).queryByLabelText("Keep books closed through")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Choose a date/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Reopen" })).toBeDisabled();
+    expect(writes(calls)).toEqual([]);
+  });
+
   test("the Reopen dialog shows a server TAXES_FILED refusal inline", async () => {
     const message =
       'Taxes are filed through Dec 31, 2025, so those years stay locked. To reopen them, change "Taxes filed through" in Settings first.';
