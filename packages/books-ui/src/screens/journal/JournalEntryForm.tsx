@@ -3,6 +3,7 @@ import { useLedgers, useManualEntry } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { EntryDetail, LedgerNode } from "../../api/types";
 import { Button } from "../../components/Button";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { useToast } from "../../components/Toast";
 import { formatCents } from "../../format/money";
@@ -58,11 +59,7 @@ export function JournalEntryForm({ entry, defaultDate, onSaved, onCancel }: Jour
       </div>
       <Totals debit={check.debit} credit={check.credit} difference={check.difference} />
       {check.blocker ? <p className="mb-correction__hint">{check.blocker}</p> : null}
-      {submit.error ? (
-        <p role="alert" className="mb-report__error">
-          {submit.error}
-        </p>
-      ) : null}
+      <ErrorAlert message={submit.error} />
       <div className="mb-form-actions">
         <Button onClick={onCancel}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={check.blocker !== null || submit.pending}>

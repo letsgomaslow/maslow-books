@@ -4,7 +4,9 @@ import { useCompany } from "../../api/provider";
 import type { EntryDetail } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
+import { ClosedPeriodNote } from "../../components/ClosedPeriodNote";
 import { Dialog } from "../../components/Dialog";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { Icon } from "../../components/icons";
 import { SidePanel } from "../../components/SidePanel";
 import { Tabs } from "../../components/Tabs";
@@ -67,7 +69,7 @@ export function EntryPanel(props: EntryPanelProps) {
         onKeyDown={onKeyDown}
         actions={<PrevNext onPrev={onPrev} onNext={onNext} />}
       >
-        {entry.isError ? <p role="alert">{entry.error.message}</p> : null}
+        <ErrorAlert message={entry.error?.message} />
         {detail ? (
           <Tabs
             label="Entry details"
@@ -184,7 +186,7 @@ interface TransactionTabProps {
 }
 
 function TransactionTab({ detail, onPostCorrection, onSplitDirty, onSplitSaved }: TransactionTabProps) {
-  const { company, readOnly } = useCompany();
+  const { readOnly } = useCompany();
   const ledgers = useLedgers().data ?? [];
   const total = bankTotal(detail);
   const { locked } = detail.entry;
@@ -197,10 +199,7 @@ function TransactionTab({ detail, onPostCorrection, onSplitDirty, onSplitSaved }
       </div>
       {locked ? (
         <div className="mb-entry__locked">
-          <p className="mb-entry__note">
-            <Icon name="lock" />
-            {`This period is closed (books closed through ${company?.closeDate ? formatDate(company.closeDate, "long") : "—"})`}
-          </p>
+          <ClosedPeriodNote />
           {readOnly ? null : (
             <Button variant="primary" onClick={() => onPostCorrection(detail.entry.id)}>
               Post correcting entry

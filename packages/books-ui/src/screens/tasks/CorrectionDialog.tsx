@@ -5,6 +5,7 @@ import type { EntryDetail, EntryLineInput, LedgerNode } from "../../api/types";
 import { Button } from "../../components/Button";
 import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { useToast } from "../../components/Toast";
 import { formatDate, isIsoDate, nextDay } from "../../format/date";
@@ -172,11 +173,7 @@ export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
       <Balance debit={sums.debit} credit={sums.credit} valid={sums.valid} />
       <NoteField value={draft.note} onChange={draft.setNote} />
       {missing ? <p className="mb-correction__hint">{missing}</p> : null}
-      {submit.error ? (
-        <p role="alert" className="mb-report__error">
-          {submit.error}
-        </p>
-      ) : null}
+      <ErrorAlert message={submit.error} />
     </Dialog>
   );
 }

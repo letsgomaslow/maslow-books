@@ -3,6 +3,7 @@ import { useInvoices } from "../../api/hooks";
 import type { InvoiceRow, IsoDate } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { EmptyState } from "../../components/EmptyState";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { formatDate, todayIso } from "../../format/date";
@@ -32,7 +33,7 @@ export function InvoicesScreen({ today }: { today?: IsoDate }) {
   const withStatus: Row[] = all.map((inv) => ({ inv, status: invoiceStatus(inv, now) }));
   const content = () => {
     if (invoices.error) {
-      return <p role="alert" className="mb-report__error">{`Could not load invoices: ${invoices.error.message}`}</p>;
+      return <ErrorAlert message={`Could not load invoices: ${invoices.error.message}`} />;
     }
     if (invoices.isPending) return <p className="mb-report__loading">Loading invoices…</p>;
     const rows = withStatus.filter((r) => inTab(tab, r.status.kind));

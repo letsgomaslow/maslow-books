@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { useCreateLedger, useUpdateLedger } from "../../api/hooks";
 import type { LedgerNode, LedgerType, LedgerUpdateInput, NormalSide } from "../../api/types";
 import { Button } from "../../components/Button";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { useToast } from "../../components/Toast";
 import { ArchiveLedgerButton } from "./ArchiveLedgerButton";
@@ -152,11 +153,7 @@ export function LedgerForm(props: LedgerFormProps) {
       />
       {blocker && !readOnly ? <p className="mb-correction__hint">{blocker}</p> : null}
       {ledger ? <LedgerFacts ledger={ledger} /> : null}
-      {saver.error ? (
-        <p role="alert" className="mb-report__error">
-          {saver.error}
-        </p>
-      ) : null}
+      <ErrorAlert message={saver.error} />
       <div className="mb-form-actions">
         {readOnly ? (
           <Button onClick={props.onDone}>Close</Button>

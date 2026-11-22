@@ -5,15 +5,17 @@ import { useCompany } from "../../api/provider";
 import type { EntryDetail } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
+import { ClosedPeriodNote } from "../../components/ClosedPeriodNote";
 import { Dialog } from "../../components/Dialog";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { focusableIn } from "../../components/focus";
-import { Icon } from "../../components/icons";
 import { SidePanel } from "../../components/SidePanel";
 import { useToast } from "../../components/Toast";
 import { formatDate, todayIso } from "../../format/date";
 import { useOpenEntry } from "../reports/useOpenEntry";
 import { JournalTab } from "../transactions/EntryPanel";
 import { CORRECTION_PATH } from "../transactions/TransactionsScreen";
+import { isCorrection } from "./correction";
 import { JournalEntryForm } from "./JournalEntryForm";
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -27,9 +29,6 @@ const SOURCE_LABEL: Record<string, string> = {
   legacy: "Legacy entry",
 };
 export const sourceLabel = (source: string): string => SOURCE_LABEL[source] ?? source;
-
-export const isCorrection = (e: EntryDetail["entry"]): boolean =>
-  e.priorPeriodCorrection || e.correctsEntryId !== null || e.creationSource === "correction";
 
 export interface EntryDetailPanelProps {
   /** `?entry=`: any journal entry, not only manual ones; null keeps the panel closed. */
@@ -60,7 +59,7 @@ export function EntryDetailPanel({ entryId, onClose }: EntryDetailPanelProps) {
     >
       <div ref={body}>
         {/* A refetch that fails after a delete keeps the old data: only a first load's failure is shown. */}
-        {entry.isError && !detail ? <p role="alert">{entry.error.message}</p> : null}
+        <ErrorAlert message={detail ? null : entry.error?.message} />
         {detail && editing ? (
           <JournalEntryForm
             entry={detail}
@@ -88,7 +87,7 @@ function useFocusOnModeChange(editing: boolean) {
 }
 
 function EntryView({ detail, onEdit, onDeleted }: { detail: EntryDetail; onEdit: () => void; onDeleted: () => void }) {
-  const { company, readOnly } = useCompany();
+  const { readOnly } = useCompany();
   const openEntry = useOpenEntry();
   const { entry } = detail;
   const correctsEntryId = entry.correctsEntryId;
@@ -109,12 +108,7 @@ function EntryView({ detail, onEdit, onDeleted }: { detail: EntryDetail; onEdit:
           ) : null}
         </div>
       ) : null}
-      {entry.locked ? (
-        <p className="mb-entry__note">
-          <Icon name="lock" />
-          {`This period is closed (books closed through ${company?.closeDate ? formatDate(company.closeDate, "long") : "—"})`}
-        </p>
-      ) : null}
+      {entry.locked ? <ClosedPeriodNote /> : null}
       <JournalTab detail={detail} />
       {readOnly ? null : <EntryActions detail={detail} onEdit={onEdit} onDeleted={onDeleted} />}
     </div>
@@ -200,11 +194,7 @@ function DeleteEntry({ entryId, onDeleted }: { entryId: string; onDeleted: () =>
         description="It is removed from the books and every report. This cannot be undone."
         footer={footer}
       >
-        {error ? (
-          <p role="alert" className="mb-report__error">
-            {error}
-          </p>
-        ) : null}
+        <ErrorAlert message={error} />
       </Dialog>
     </>
   );

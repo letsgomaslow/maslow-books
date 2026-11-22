@@ -5,6 +5,7 @@ import type { IsoDate, JournalFilter, JournalRow, LedgerType } from "../../api/t
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
@@ -13,6 +14,7 @@ import { Tabs } from "../../components/Tabs";
 import { formatDate, todayIso } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { LEDGER_TYPES } from "../chart/ledgerOptions";
+import { isCorrection } from "./correction";
 import { EntryDetailPanel } from "./EntryDetailPanel";
 import { JournalEntryForm } from "./JournalEntryForm";
 
@@ -85,9 +87,7 @@ function JournalList({
   onOpen: (id: string) => void;
 }) {
   if (journal.error) {
-    return (
-      <p role="alert" className="mb-report__error">{`Could not load journal entries: ${journal.error.message}`}</p>
-    );
+    return <ErrorAlert message={`Could not load journal entries: ${journal.error.message}`} />;
   }
   if (journal.isPending) return <p className="mb-report__loading">Loading journal entries…</p>;
   const rows = journal.data?.rows ?? NO_ROWS;
@@ -131,9 +131,7 @@ function JournalTable({ rows, onOpen }: { rows: JournalRow[]; onOpen: (id: strin
               <button type="button" className="mb-coa__open" onClick={() => onOpen(r.entryId)}>
                 {r.description || "(no description)"}
               </button>
-              {r.priorPeriodCorrection || r.creationSource === "correction" ? (
-                <Badge tone="warning">Correction</Badge>
-              ) : null}
+              {isCorrection(r) ? <Badge tone="warning">Correction</Badge> : null}
             </th>
             <td>{r.debitLedgerNames.join(", ")}</td>
             <td>{r.creditLedgerNames.join(", ")}</td>

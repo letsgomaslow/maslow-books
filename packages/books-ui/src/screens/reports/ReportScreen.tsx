@@ -4,6 +4,7 @@ import { useCompany } from "../../api/provider";
 import type { CentsString, LedgerNode, ReportParams, ReportPeriod } from "../../api/types";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { csvFileName, downloadCsv, reportCsv } from "./csv";
@@ -108,11 +109,7 @@ interface BodyProps {
 
 function ReportBody({ title, report, collapsed, onToggle, onDrill }: BodyProps) {
   if (report.error) {
-    return (
-      <p role="alert" className="mb-report__error">
-        {`Could not load the ${title.toLowerCase()}: ${report.error.message}`}
-      </p>
-    );
+    return <ErrorAlert message={`Could not load the ${title.toLowerCase()}: ${report.error.message}`} />;
   }
   if (!report.model) return <p className="mb-report__loading">Loading report…</p>;
   if (report.model.columns.length === 0) {

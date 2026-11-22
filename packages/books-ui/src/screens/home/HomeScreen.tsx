@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useDashboard } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Dashboard, LedgerShare } from "../../api/types";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { type Period, useUrlPeriod } from "../../components/shell/period";
 import { formatDate } from "../../format/date";
@@ -48,9 +49,7 @@ export function HomeScreen({ today }: { today?: string }) {
   return (
     <div className="mb-home">
       <PageHeader title="Home" meta={meta} />
-      {dashboard.error ? (
-        <p role="alert" className="mb-report__error">{`Could not load the dashboard: ${dashboard.error.message}`}</p>
-      ) : null}
+      {dashboard.error ? <ErrorAlert message={`Could not load the dashboard: ${dashboard.error.message}`} /> : null}
       {data ? (
         <div className="mb-home__grid">
           <AttentionCard data={data} period={period} />

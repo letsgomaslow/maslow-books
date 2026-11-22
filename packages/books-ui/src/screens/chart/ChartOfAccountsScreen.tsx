@@ -5,6 +5,7 @@ import type { LedgerNode, LedgerType } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
@@ -44,8 +45,7 @@ export function ChartOfAccountsScreen() {
   const all = ledgers.data ?? NO_LEDGERS;
   const roots = byTypeThenCode(tab === "all" ? all : filterByType(all, tab));
   const content = () => {
-    if (ledgers.error)
-      return <p role="alert" className="mb-report__error">{`Could not load accounts: ${ledgers.error.message}`}</p>;
+    if (ledgers.error) return <ErrorAlert message={`Could not load accounts: ${ledgers.error.message}`} />;
     if (ledgers.isPending) return <p className="mb-report__loading">Loading accounts…</p>;
     if (roots.length === 0) return <EmptyState title="No accounts of this type" />;
     return <ChartTable roots={roots} onOpen={panel.open} />;

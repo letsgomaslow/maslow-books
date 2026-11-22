@@ -6,9 +6,10 @@ import type { ChecklistItem, IsoDate } from "../../api/types";
 import { Button } from "../../components/Button";
 import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
-import { ErrorAlert, useCloseDateWrite } from "./closeShared";
+import { useCloseDateWrite } from "./closeShared";
 
 export interface CloseDialogProps {
   /** Today's date (`YYYY-MM-DD`); the picker opens on the last day of the month before it. */
@@ -91,7 +92,7 @@ interface ChecklistBodyProps {
 function ChecklistBody({ query, items, valid, from, to }: ChecklistBodyProps) {
   if (!valid) return <p className="mb-report__note">Choose a date to see the checklist.</p>;
   if (query.error) {
-    return <p role="alert" className="mb-report__error">{`Could not load the checklist: ${query.error.message}`}</p>;
+    return <ErrorAlert message={`Could not load the checklist: ${query.error.message}`} />;
   }
   if (!items) return <p className="mb-report__loading">Checking…</p>;
   return (

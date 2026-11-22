@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import { useReport } from "../../api/hooks";
 import type { IsoDate, TrialBalance } from "../../api/types";
 import { Button } from "../../components/Button";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, isIsoDate, todayIso } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
@@ -64,7 +65,7 @@ export function TrialBalanceScreen({ today }: { today?: IsoDate }) {
         <p className="mb-report__note">{TRIAL_BALANCE_NOTE}</p>
       </div>
       {report.error ? (
-        <p role="alert" className="mb-report__error">{`Could not load the trial balance: ${report.error.message}`}</p>
+        <ErrorAlert message={`Could not load the trial balance: ${report.error.message}`} />
       ) : tb ? (
         <TrialBalanceTable tb={tb} />
       ) : (

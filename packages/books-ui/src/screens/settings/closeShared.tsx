@@ -25,11 +25,3 @@ export function useCloseDateWrite(write: CloseDateWrite, done: (date: IsoDate) =
   };
   return { run, error, clearError: () => setError(null), pending: write.isPending };
 }
-
-export function ErrorAlert({ message }: { message: string | null }) {
-  return message ? (
-    <p role="alert" className="mb-report__error">
-      {message}
-    </p>
-  ) : null;
-}
