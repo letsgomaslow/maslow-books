@@ -13,7 +13,7 @@ import { sendJson } from "../json.ts";
 import { ledgerCreateBody, ledgerUpdateBody, parse } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
-type BalancedNode = Omit<LedgerNode, "children"> & { balanceCents: bigint; children: BalancedNode[] };
+export type BalancedNode = Omit<LedgerNode, "children"> & { balanceCents: bigint; children: BalancedNode[] };
 
 /** Attach each ledger's balance on its normal side (a credit-normal ledger with credits reads positive). */
 function withBalances(nodes: LedgerNode[], debitPositive: Map<string, bigint>): BalancedNode[] {

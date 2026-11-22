@@ -1,0 +1,76 @@
+/**
+ * Type-only contract test: what the server sends (books-core's results, as JSON) must be assignable to the JSON
+ * types books-ui declares for itself (ruling R3 keeps them separate, so this is the link). Nothing here runs:
+ * `npm run typecheck` fails when the two drift apart. books-ui still never imports books-core.
+ */
+import type {
+  balanceSheet,
+  cashFlowAnalysis,
+  closeChecklist,
+  dashboardMetrics,
+  detectCleanupTasks,
+  getEntryDetail,
+  incomeStatement,
+  listCompanies,
+  listInvoices,
+  listJournalEntries,
+  listLineEntries,
+  listTags,
+  listTasks,
+  listTransactions,
+  trialBalance,
+} from "@maslow/books-core";
+import type {
+  CloseChecklist,
+  Company,
+  Dashboard,
+  EntryDetail,
+  InvoiceRow,
+  JournalRow,
+  LedgerNode,
+  LineResult,
+  ListResult,
+  Reports,
+  TagGroupList,
+  Task,
+  TaskRefreshResult,
+  TransactionRow,
+} from "@maslow/books-ui";
+import type { BalancedNode } from "../server/routes/ledgers.ts";
+
+/** What `JSON.stringify` with the server's replacer (`server/json.ts`) makes of a value's type. */
+type Jsonify<T> = T extends bigint
+  ? string
+  : T extends Date
+    ? string
+    : T extends string | number | boolean | null | undefined
+      ? T
+      : T extends readonly (infer U)[]
+        ? Jsonify<U>[]
+        : T extends object
+          ? { [K in keyof T]: Jsonify<T[K]> }
+          : T;
+
+type Served<F extends (...args: never[]) => Promise<unknown>> = Jsonify<Awaited<ReturnType<F>>>;
+type Assignable<From, To> = [From] extends [To] ? true : false;
+type Expect<T extends true> = T;
+
+/** One entry per response shape; a `false` here is a type error. */
+export type ApiContract = [
+  Expect<Assignable<Served<typeof listCompanies>, Company[]>>,
+  Expect<Assignable<Served<typeof listTransactions>, ListResult<TransactionRow>>>,
+  Expect<Assignable<Served<typeof getEntryDetail>, EntryDetail>>,
+  Expect<Assignable<Served<typeof listJournalEntries>, ListResult<JournalRow>>>,
+  Expect<Assignable<Served<typeof listLineEntries>, LineResult>>,
+  Expect<Assignable<Served<typeof dashboardMetrics>, Dashboard>>,
+  Expect<Assignable<Served<typeof listTasks>, Task[]>>,
+  Expect<Assignable<Served<typeof detectCleanupTasks>, TaskRefreshResult>>,
+  Expect<Assignable<Served<typeof closeChecklist>, CloseChecklist>>,
+  Expect<Assignable<Served<typeof listInvoices>, InvoiceRow[]>>,
+  Expect<Assignable<Served<typeof listTags>, TagGroupList>>,
+  Expect<Assignable<Served<typeof balanceSheet>, Reports["balance-sheet"]["result"]>>,
+  Expect<Assignable<Served<typeof incomeStatement>, Reports["profit-and-loss"]["result"]>>,
+  Expect<Assignable<Served<typeof cashFlowAnalysis>, Reports["cash-flow"]["result"]>>,
+  Expect<Assignable<Served<typeof trialBalance>, Reports["trial-balance"]["result"]>>,
+  Expect<Assignable<Jsonify<BalancedNode[]>, LedgerNode[]>>,
+];
