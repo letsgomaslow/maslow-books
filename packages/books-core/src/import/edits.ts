@@ -1,0 +1,158 @@
+import { eq, sql } from "drizzle-orm";
+import type { BooksDb } from "../db/client.ts";
+import { importBatches, importRows } from "../db/schema.ts";
+import { type Tx, writeAudit } from "../ledger/audit.ts";
+import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertLedgersExist, validateDate } from "../ledger/entry-validation.ts";
+import type { Cents } from "../money.ts";
+import { analyzeBatch } from "./analyses.ts";
+import { type BatchRecord, loadRow, loadStagedBatch, type RowRecord } from "./batch-data.ts";
+import { ImportBatchError } from "./errors.ts";
+import { refreshOtherBatches } from "./stage.ts";
+
+export interface BalancesPatch {
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  beginningCents?: Cents | null;
+  endingCents?: Cents | null;
+}
+
+export interface RowPatch {
+  date?: string;
+  description?: string;
+  amountCents?: Cents;
+  excluded?: boolean;
+  decision?: "post" | "skip";
+  /** The row's category; null clears the user's choice (rules may categorize it again). */
+  ledgerId?: string | null;
+}
+
+const json = (v: unknown): unknown =>
+  JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? x.toString() : x)));
+
+/** A staged batch of a writable company, for an edit; the edit then re-runs the analyses. */
+async function editing<T>(
+  db: BooksDb,
+  companyId: string,
+  batchId: string,
+  edit: (tx: Tx, batch: BatchRecord) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    const batch = await loadStagedBatch(tx, companyId, batchId);
+    const result = await edit(tx, batch);
+    await analyzeBatch(tx, batch);
+    await refreshOtherBatches(tx, companyId, batch.id);
+    return result;
+  });
+}
+
+/** The user types or fixes the statement's balances (source becomes `user`), audited `import.set_balances`. */
+export async function setBalances(
+  db: BooksDb,
+  companyId: string,
+  batchId: string,
+  patch: BalancesPatch,
+  actor: string,
+): Promise<void> {
+  await editing(db, companyId, batchId, async (tx, batch) => {
+    for (const d of [patch.periodStart, patch.periodEnd]) if (d) validateDate(d);
+    const changes = { ...patch, balanceSource: "user" as const };
+    await tx.update(importBatches).set(changes).where(eq(importBatches.id, batch.id));
+    const before = {
+      periodStart: batch.periodStart,
+      periodEnd: batch.periodEnd,
+      beginningCents: batch.beginningCents,
+      endingCents: batch.endingCents,
+    };
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.set_balances",
+      entityType: "import_batch",
+      entityId: batch.id,
+      before: json(before),
+      after: json(patch),
+    });
+  });
+}
+
+async function rowChanges(tx: Tx, companyId: string, row: RowRecord, patch: RowPatch): Promise<Partial<RowRecord>> {
+  const changes: Partial<RowRecord> = {};
+  if (patch.date !== undefined) validateDate(patch.date);
+  for (const k of ["date", "description", "amountCents"] as const) {
+    if (patch[k] !== undefined && patch[k] !== row[k]) Object.assign(changes, { [k]: patch[k], edited: true });
+  }
+  if (patch.excluded !== undefined) changes.excluded = patch.excluded;
+  if (patch.decision !== undefined) {
+    if (row.status === "held" && patch.decision === "post") {
+      throw new ImportBatchError("ROW_HELD", "A held row is in a closed period: dismiss it or post a correction");
+    }
+    changes.decision = patch.decision;
+  }
+  if (patch.ledgerId !== undefined) {
+    if (patch.ledgerId !== null) await assertLedgersExist(tx, companyId, [patch.ledgerId]);
+    changes.ledgerId = patch.ledgerId;
+    changes.categorySource = patch.ledgerId === null ? null : "user";
+    changes.ruleId = null;
+  }
+  return changes;
+}
+
+/** Fix a row, exclude junk, decide a duplicate, or set its category; audited `import.edit_row`. */
+export async function editRow(
+  db: BooksDb,
+  companyId: string,
+  batchId: string,
+  rowId: string,
+  patch: RowPatch,
+  actor: string,
+): Promise<void> {
+  await editing(db, companyId, batchId, async (tx, batch) => {
+    const row = await loadRow(tx, batch, rowId);
+    const changes = await rowChanges(tx, companyId, row, patch);
+    if (Object.keys(changes).length > 0) await tx.update(importRows).set(changes).where(eq(importRows.id, row.id));
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.edit_row",
+      entityType: "import_row",
+      entityId: row.id,
+      before: json({ date: row.date, description: row.description, amountCents: row.amountCents }),
+      after: json({ batchId, ...patch }),
+    });
+  });
+}
+
+/** Add a row the file missed (it goes after the file's rows), audited `import.edit_row`. */
+export async function addRow(
+  db: BooksDb,
+  companyId: string,
+  batchId: string,
+  row: { date: string; description: string; amountCents: Cents },
+  actor: string,
+): Promise<{ rowId: string }> {
+  validateDate(row.date);
+  return editing(db, companyId, batchId, async (tx, batch) => {
+    const [max] = await tx
+      .select({ idx: sql<number | null>`max(${importRows.idx})` })
+      .from(importRows)
+      .where(eq(importRows.batchId, batch.id));
+    const id = crypto.randomUUID();
+    await tx.insert(importRows).values({
+      id,
+      batchId: batch.id,
+      companyId,
+      idx: (max?.idx ?? -1) + 1,
+      ...row,
+      added: true,
+      decision: "post",
+    });
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.edit_row",
+      entityType: "import_row",
+      entityId: id,
+      after: json({ batchId, added: true, ...row }),
+    });
+    return { rowId: id };
+  });
+}

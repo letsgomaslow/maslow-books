@@ -1,0 +1,206 @@
+import { and, eq, ne } from "drizzle-orm";
+import type { BooksDb } from "../db/client.ts";
+import { importBatches, importRows } from "../db/schema.ts";
+import type { FileStore } from "../files/store.ts";
+import { type Tx, writeAudit } from "../ledger/audit.ts";
+import { loadWritableCompany } from "../ledger/company-state.ts";
+import { validateDate } from "../ledger/entry-validation.ts";
+import { analyzeBatch } from "./analyses.ts";
+import { assertKindMatches, type BatchRecord, loadImportAccount } from "./batch-data.ts";
+import type {
+  CsvPreview,
+  Extract,
+  Extractor,
+  ExtractResult,
+  ImportFormat,
+  NormalizedRow,
+  ParseFailureReason,
+  StatementBalances,
+  StatementKind,
+} from "./types.ts";
+
+export interface StageRowsInput {
+  sourceAccountId: string;
+  statementKind: StatementKind;
+  format: ImportFormat;
+  extractor: Extractor;
+  rows: NormalizedRow[];
+  balances: StatementBalances;
+  warnings?: string[];
+  /** The stored original; null for rows that come without a file (the Mercury sync). */
+  fileId?: string | null;
+  aiProviderId?: string | null;
+}
+
+export interface StageStatementInput {
+  sourceAccountId: string;
+  statementKind: StatementKind;
+  fileName: string;
+  mediaType: string;
+  bytes: Uint8Array;
+}
+
+interface ParseFailure {
+  reason: ParseFailureReason;
+  message: string;
+  csv?: CsvPreview;
+}
+
+const NO_BALANCES: StatementBalances = {
+  periodStart: null,
+  periodEnd: null,
+  beginningCents: null,
+  endingCents: null,
+  source: null,
+};
+
+/** Runs the cross-batch analyses (transfers) again on the company's other staged batches. */
+export async function refreshOtherBatches(tx: Tx, companyId: string, exceptBatchId: string): Promise<void> {
+  const others = await tx
+    .select()
+    .from(importBatches)
+    .where(
+      and(
+        eq(importBatches.companyId, companyId),
+        eq(importBatches.status, "staged"),
+        ne(importBatches.id, exceptBatchId),
+      ),
+    );
+  for (const other of others) await analyzeBatch(tx, other, { crossBatchOnly: true });
+}
+
+async function createBatch(
+  tx: Tx,
+  companyId: string,
+  input: StageRowsInput,
+  failure: ParseFailure | null,
+  actor: string,
+): Promise<BatchRecord> {
+  await loadWritableCompany(tx, companyId);
+  assertKindMatches(await loadImportAccount(tx, companyId, input.sourceAccountId), input.statementKind);
+  for (const r of input.rows) validateDate(r.date);
+  const [batch] = await tx
+    .insert(importBatches)
+    .values({
+      companyId,
+      sourceAccountId: input.sourceAccountId,
+      statementKind: input.statementKind,
+      format: input.format,
+      extractor: input.extractor,
+      fileId: input.fileId ?? null,
+      periodStart: input.balances.periodStart,
+      periodEnd: input.balances.periodEnd,
+      beginningCents: input.balances.beginningCents,
+      endingCents: input.balances.endingCents,
+      balanceSource: input.balances.source,
+      csvMapping: failure?.csv ? { preview: failure.csv } : null,
+      parseReason: failure?.reason ?? null,
+      parseMessage: failure?.message ?? null,
+      warnings: input.warnings ?? [],
+      aiProviderId: input.aiProviderId ?? null,
+    })
+    .returning();
+  if (!batch) throw new Error("import batch was not created");
+  if (input.rows.length > 0) {
+    await tx.insert(importRows).values(
+      input.rows.map((r) => ({
+        batchId: batch.id,
+        companyId,
+        idx: r.index,
+        date: r.date,
+        description: r.description,
+        amountCents: r.amountCents,
+        runningBalanceCents: r.runningBalanceCents,
+        bankRef: r.bankRef,
+        page: r.page,
+        decision: "post" as const,
+      })),
+    );
+  }
+  await analyzeBatch(tx, batch);
+  await refreshOtherBatches(tx, companyId, batch.id);
+  await writeAudit(tx, companyId, {
+    actor,
+    action: "import.stage",
+    entityType: "import_batch",
+    entityId: batch.id,
+    after: { sourceAccountId: input.sourceAccountId, format: input.format, rows: input.rows.length, failure },
+  });
+  return batch;
+}
+
+/**
+ * Stages already-normalized rows (no file bytes): the Mercury sync and AI extraction enter here. Checks
+ * READ_ONLY_COMPANY, NOT_FOUND (account) and ACCOUNT_KIND_MISMATCH, then runs the row analyses. Audited `import.stage`.
+ */
+export async function stageRows(
+  db: BooksDb,
+  companyId: string,
+  input: StageRowsInput,
+  actor: string,
+): Promise<{ batchId: string }> {
+  const batch = await db.transaction((tx) => createBatch(tx, companyId, input, null, actor));
+  return { batchId: batch.id };
+}
+
+function failureOf(result: Exclude<ExtractResult, { kind: "rows" }>): ParseFailure {
+  switch (result.kind) {
+    case "needsMapping":
+      return {
+        reason: "needsMapping",
+        message: "Choose which columns hold the date, description and amount",
+        csv: result.csv,
+      };
+    case "imageOnly":
+      return {
+        reason: "imageOnly",
+        message: `This PDF is a scanned image (${result.pages} pages) with no text to read`,
+      };
+    default:
+      return { reason: result.kind, message: result.reason };
+  }
+}
+
+const formatOf = (input: StageStatementInput): "csv" | "pdf" =>
+  input.mediaType === "application/pdf" || input.fileName.toLowerCase().endsWith(".pdf") ? "pdf" : "csv";
+
+/**
+ * Stores the file, reads it with `extract`, and stages its rows for review (a file that can't be read stages as a
+ * parse failure, which can't post). Nothing reaches the books until the batch ties out and is posted.
+ */
+export async function stageStatement(
+  db: BooksDb,
+  store: FileStore,
+  companyId: string,
+  input: StageStatementInput,
+  extract: Extract,
+  actor: string,
+): Promise<{ batchId: string }> {
+  await db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    assertKindMatches(await loadImportAccount(tx, companyId, input.sourceAccountId), input.statementKind);
+  });
+  const file = await store.put(companyId, input.bytes, { fileName: input.fileName, mediaType: input.mediaType });
+  const { sourceAccountId, statementKind, fileName, mediaType } = input;
+  const result = await extract(input.bytes, { companyId, sourceAccountId, statementKind, fileName, mediaType });
+  const format = formatOf(input);
+  const base = { sourceAccountId, statementKind, format, fileId: file.id };
+  const staged =
+    result.kind === "rows"
+      ? {
+          ...base,
+          extractor: result.extractor,
+          rows: result.rows,
+          balances: result.balances,
+          warnings: result.warnings,
+        }
+      : {
+          ...base,
+          extractor: format === "pdf" ? ("pdfLocal" as const) : ("csv" as const),
+          rows: [],
+          balances: NO_BALANCES,
+        };
+  const failure = result.kind === "rows" ? null : failureOf(result);
+  const batch = await db.transaction((tx) => createBatch(tx, companyId, staged, failure, actor));
+  return { batchId: batch.id };
+}

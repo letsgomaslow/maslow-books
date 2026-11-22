@@ -22,7 +22,7 @@ export function accountClass(kind: SourceAccountKind): AccountClass {
 }
 
 /** A Mercury-imported account has no kind: its ledger's `financial_account_type` says what it is. */
-function classOf(kind: SourceAccountKind | null, financialAccountType: string | null): AccountClass {
+export function classOf(kind: SourceAccountKind | null, financialAccountType: string | null): AccountClass {
   if (kind) return accountClass(kind);
   if (financialAccountType === "creditCard") return "card";
   if (financialAccountType === "loan") return "loan";

@@ -136,9 +136,15 @@ export const bankTransactions = pgTable(
     note: text("note"),
     personal: boolean("personal").notNull().default(false),
     raw: jsonb("raw"),
+    /** The statement import batch that posted this row; null for Mercury-export and manual rows. */
+    importBatchId: text("import_batch_id"),
+    /** sha256 of account | date | amount | normalized description (dedupe), with its 1-based occurrence in its file. */
+    fingerprint: text("fingerprint"),
+    fingerprintOccurrence: integer("fingerprint_occurrence"),
   },
   (t) => [
     uniqueIndex("bank_transactions_company_ext_bank_id_uq").on(t.companyId, t.extBankId),
+    index("bank_transactions_import_batch_idx").on(t.importBatchId),
     uniqueIndex("bank_transactions_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
     index("bank_transactions_source_account_idx").on(t.sourceAccountId),
   ],
@@ -174,9 +180,12 @@ export const journalEntries = pgTable(
     priorPeriodCorrection: boolean("prior_period_correction").notNull().default(false),
     correctsEntryId: text("corrects_entry_id"),
     extBooksId: text("ext_books_id"),
+    /** The statement import batch that posted this entry (undo removes it with the batch). */
+    importBatchId: text("import_batch_id"),
   },
   (t) => [
     uniqueIndex("journal_entries_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
+    index("journal_entries_import_batch_idx").on(t.importBatchId),
     index("journal_entries_company_date_idx").on(t.companyId, t.entryDate),
     /** Target of journal_lines' (company_id, journal_entry_id) key. */
     unique("journal_entries_company_id_id_uq").on(t.companyId, t.id),
@@ -387,3 +396,95 @@ export const auditLog = pgTable("audit_log", {
   before: jsonb("before"),
   after: jsonb("after"),
 });
+
+/** Uploaded originals (statements, receipts), stored by content hash under `BOOKS_FILES_DIR`. */
+export const files = pgTable(
+  "files",
+  {
+    id: id(),
+    companyId: companyId(),
+    sha256: text("sha256").notNull(),
+    fileName: text("file_name").notNull(),
+    mediaType: text("media_type").notNull(),
+    byteSize: integer("byte_size").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("files_company_sha256_uq").on(t.companyId, t.sha256)],
+);
+
+/**
+ * One statement (or one sync window) staged for review: nothing reaches the books until it ties out and is posted.
+ * `effects` records what posting changed beyond the batch's own rows (repointed entries), so undo can reverse it.
+ */
+export const importBatches = pgTable(
+  "import_batches",
+  {
+    id: id(),
+    companyId: companyId(),
+    sourceAccountId: text("source_account_id")
+      .notNull()
+      .references(() => sourceAccounts.id),
+    statementKind: text("statement_kind", { enum: ["bank", "card"] }).notNull(),
+    format: text("format", { enum: ["csv", "pdf", "mercuryApi"] }).notNull(),
+    extractor: text("extractor", { enum: ["csv", "pdfLocal", "ai", "mercuryApi"] }).notNull(),
+    /** Null for rows staged without a file (the Mercury sync). */
+    fileId: text("file_id").references(() => files.id),
+    status: text("status", { enum: ["staged", "posted", "discarded", "undone"] })
+      .notNull()
+      .default("staged"),
+    periodStart: date("period_start", { mode: "string" }),
+    periodEnd: date("period_end", { mode: "string" }),
+    beginningCents: cents("beginning_cents"),
+    endingCents: cents("ending_cents"),
+    balanceSource: text("balance_source", { enum: ["file", "user"] }),
+    csvMapping: jsonb("csv_mapping"),
+    profileId: text("profile_id"),
+    effects: jsonb("effects"),
+    /** Set when the file could not be read into rows (`imageOnly`, `unrecognized`, `unreadable`, `needsMapping`, `aiFailed`). */
+    parseReason: text("parse_reason"),
+    parseMessage: text("parse_message"),
+    warnings: jsonb("warnings").$type<string[]>(),
+    aiProviderId: text("ai_provider_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (t) => [index("import_batches_company_account_idx").on(t.companyId, t.sourceAccountId)],
+);
+
+/** A statement row in a batch. Pointers to bank transactions carry no foreign key: undo of another batch may remove them. */
+export const importRows = pgTable(
+  "import_rows",
+  {
+    id: id(),
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => importBatches.id),
+    companyId: companyId(),
+    idx: integer("idx").notNull(),
+    date: date("date", { mode: "string" }).notNull(),
+    description: text("description").notNull(),
+    amountCents: cents("amount_cents").notNull(),
+    runningBalanceCents: cents("running_balance_cents"),
+    bankRef: text("bank_ref"),
+    page: integer("page"),
+    excluded: boolean("excluded").notNull().default(false),
+    edited: boolean("edited").notNull().default(false),
+    added: boolean("added").notNull().default(false),
+    status: text("status", { enum: ["new", "duplicate", "probableDuplicate", "held"] })
+      .notNull()
+      .default("new"),
+    decision: text("decision", { enum: ["post", "skip"] }),
+    duplicateOfBankTransactionId: text("duplicate_of_bank_transaction_id"),
+    /** A probable duplicate of a row staged in another batch of the same account. */
+    duplicateOfImportRowId: text("duplicate_of_import_row_id"),
+    ledgerId: text("ledger_id"),
+    categorySource: text("category_source", { enum: ["rule", "user", "transfer"] }),
+    ruleId: text("rule_id"),
+    transfer: jsonb("transfer"),
+    postedBankTransactionId: text("posted_bank_transaction_id"),
+    /** The prior-period correction posted for a held row. */
+    postedEntryId: text("posted_entry_id"),
+  },
+  (t) => [index("import_rows_batch_idx").on(t.batchId, t.idx)],
+);

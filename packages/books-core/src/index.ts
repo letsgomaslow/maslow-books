@@ -21,6 +21,11 @@ export * from "./dashboard/metrics.ts";
 export { isIsoDate, localToday } from "./dates.ts";
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
+export { createFileStore, defaultFilesDir, type FileStore, type StoredFile } from "./files/store.ts";
+export * from "./import/edits.ts";
+export * from "./import/errors.ts";
+export * from "./import/gate.ts";
+export * from "./import/held.ts";
 export {
   type LineKey,
   type MercuryChange,
@@ -30,6 +35,11 @@ export {
 } from "./import/mercury-export/changes.ts";
 export * from "./import/mercury-export/load.ts";
 export * from "./import/mercury-export/read.ts";
+export * from "./import/post.ts";
+export * from "./import/review.ts";
+export * from "./import/stage.ts";
+export * from "./import/types.ts";
+export * from "./import/undo.ts";
 export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/errors.ts";
 export * from "./ledger/index.ts";
 export * from "./money.ts";

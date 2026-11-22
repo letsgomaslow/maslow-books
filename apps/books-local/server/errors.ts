@@ -2,6 +2,8 @@ import {
   CloseBlockedError,
   CompanyNameError,
   EntryValidationError,
+  ImportBatchError,
+  ImportGateError,
   LedgerEditError,
   NotFoundError,
   ProfileFieldError,
@@ -69,6 +71,10 @@ export function toErrorBody(e: unknown): ErrorBody {
     return { status: 409, error: { code: e.code, message: e.message, details: { items: e.items } } };
   }
   if (e instanceof LedgerEditError) return { status: 409, error: { code: e.code, message: e.message } };
+  if (e instanceof ImportGateError) {
+    return { status: 409, error: { code: e.code, message: e.message, details: e.details } };
+  }
+  if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
   if (e instanceof EntryValidationError) {
     return { status: CONFLICT_CODES.has(e.code) ? 409 : 422, error: { code: e.code, message: e.message } };
   }

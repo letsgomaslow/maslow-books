@@ -60,7 +60,57 @@ async function seedPlan2Books(db: ReturnType<typeof drizzle>): Promise<void> {
   await db.execute(sql`update companies set close_date = '2025-12-31' where id = 'w'`);
 }
 
+/** Plan 2 books plus a Mercury-export bank transaction on the closed-period entry. */
+async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
+  await db.execute(
+    sql`insert into companies (id, name, books_start_date, kind) values ('w', 'Working books', '2025-01-01', 'working')`,
+  );
+  await db.execute(sql`insert into ledgers (id, company_id, sort_code, name, type, sub_type, normal_side, financial_account_type) values
+    ('l-cash', 'w', '1101', 'Checking', 'asset', 'currentAssets', 'debit', 'bankAccount'),
+    ('l-card', 'w', '2101', 'Card', 'liability', 'currentLiabilities', 'credit', 'creditCard')`);
+  await db.execute(sql`insert into source_accounts (id, company_id, name, ledger_id, origin, normal_side)
+    values ('sa-1', 'w', 'Mercury Checking', 'l-cash', 'mercury', 'debit')`);
+  await db.execute(sql`insert into bank_transactions (id, company_id, source_account_id, ext_bank_id, amount_cents, description)
+    values ('bt-1', 'w', 'sa-1', 'mercury-ext-1', -5000, 'Card payment')`);
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+      values ('e1', 'w', '2025-06-01', 'Card payment', 'transaction')`);
+    await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents, bank_transaction_id) values
+      ('j1', 'w', 'e1', 'l-card', 5000, null), ('j2', 'w', 'e1', 'l-cash', -5000, 'bt-1')`);
+  });
+  await db.execute(sql`update companies set close_date = '2025-12-31' where id = 'w'`);
+}
+
 describe("migrations upgrade a database that already holds books", () => {
+  it("import_batches: existing bank transactions and entries keep their data, with no batch or fingerprint", async () => {
+    const { db, close } = await upgradeFrom(11, seedWithBankFeed);
+    try {
+      const bts = await db.execute(
+        sql`select id, ext_bank_id, amount_cents::text as cents, import_batch_id, fingerprint, fingerprint_occurrence from bank_transactions`,
+      );
+      expect(bts.rows).toEqual([
+        {
+          id: "bt-1",
+          ext_bank_id: "mercury-ext-1",
+          cents: "-5000",
+          import_batch_id: null,
+          fingerprint: null,
+          fingerprint_occurrence: null,
+        },
+      ]);
+      const entries = await db.execute(sql`select id, entry_date::text as d, import_batch_id from journal_entries`);
+      expect(entries.rows).toEqual([{ id: "e1", d: "2025-06-01", import_batch_id: null }]);
+      for (const table of ["files", "import_batches", "import_rows"]) {
+        const n = await db.execute<{ n: number }>(sql`select count(*)::int as n from ${sql.identifier(table)}`);
+        expect(n.rows[0]?.n).toBe(0);
+      }
+      const lines = await db.execute<{ n: number }>(sql`select count(*)::int as n from journal_lines`);
+      expect(lines.rows[0]?.n).toBe(2);
+    } finally {
+      await close();
+    }
+  });
+
   it("company_onboarding_tax_category: defaults, Mercury roles by name, data untouched", async () => {
     const { db, close } = await upgradeFrom(9, seedPlan2Books);
     try {

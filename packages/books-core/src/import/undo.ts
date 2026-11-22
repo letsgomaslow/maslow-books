@@ -1,0 +1,111 @@
+import { eq, inArray } from "drizzle-orm";
+import { detectInTransaction } from "../cleanup/detectors.ts";
+import { localToday } from "../dates.ts";
+import type { BooksDb } from "../db/client.ts";
+import {
+  autocatResults,
+  bankTransactions,
+  importBatches,
+  importRows,
+  journalEntries,
+  journalLines,
+  lineTags,
+  tasks,
+} from "../db/schema.ts";
+import { type Tx, writeAudit } from "../ledger/audit.ts";
+import { loadWritableCompany } from "../ledger/company-state.ts";
+import { isLocked } from "../ledger/entry-validation.ts";
+import { type BatchRecord, loadBatch, loadStagedBatch } from "./batch-data.ts";
+import { ImportBatchError } from "./errors.ts";
+import type { BatchEffects } from "./post.ts";
+
+/** Entries the batch posted (its bank-feed rows and held-row corrections). */
+async function batchEntries(tx: Tx, batchId: string) {
+  return tx
+    .select({ id: journalEntries.id, date: journalEntries.entryDate })
+    .from(journalEntries)
+    .where(eq(journalEntries.importBatchId, batchId));
+}
+
+async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, entries: { date: string }[]) {
+  const { closeDate } = await loadWritableCompany(tx, companyId);
+  if (batch.status !== "posted") {
+    throw new ImportBatchError("BATCH_NOT_POSTED", `Import batch ${batch.id} is ${batch.status}, not posted`);
+  }
+  if (entries.some((e) => isLocked(e.date, closeDate))) {
+    throw new ImportBatchError("UNDO_LOCKED", "The books are closed over this batch, so it can't be undone");
+  }
+}
+
+/** Removes entries with their lines (and the tags, autocat results and tasks hanging off them). */
+async function removeEntries(tx: Tx, entryIds: string[]): Promise<void> {
+  if (entryIds.length === 0) return;
+  const lines = await tx
+    .select({ id: journalLines.id })
+    .from(journalLines)
+    .where(inArray(journalLines.journalEntryId, entryIds));
+  const lineIds = lines.map((l) => l.id);
+  if (lineIds.length > 0) await tx.delete(lineTags).where(inArray(lineTags.journalLineId, lineIds));
+  await tx.delete(tasks).where(inArray(tasks.journalEntryId, entryIds));
+  await tx.delete(autocatResults).where(inArray(autocatResults.journalEntryId, entryIds));
+  await tx.delete(journalLines).where(inArray(journalLines.journalEntryId, entryIds));
+  await tx.delete(journalEntries).where(inArray(journalEntries.id, entryIds));
+}
+
+/**
+ * Takes a posted batch back out of the books: its entries, lines and bank transactions go, and what posting changed
+ * elsewhere (`effects`) is reversed. `UNDO_LOCKED` once any of it is on or before the close date. Audited
+ * `import.undo`; the cleanup detectors run afterwards.
+ */
+export async function undoBatch(
+  db: BooksDb,
+  companyId: string,
+  batchId: string,
+  actor: string,
+): Promise<{ removed: number }> {
+  return db.transaction(async (tx) => {
+    const batch = await loadBatch(tx, companyId, batchId);
+    const entries = await batchEntries(tx, batch.id);
+    await assertUndoable(tx, companyId, batch, entries);
+    const effects = (batch.effects as BatchEffects | null) ?? { repoints: [] };
+    await removeEntries(
+      tx,
+      entries.map((e) => e.id),
+    );
+    await tx.delete(bankTransactions).where(eq(bankTransactions.importBatchId, batch.id));
+    await tx
+      .update(importRows)
+      .set({ postedBankTransactionId: null, postedEntryId: null })
+      .where(eq(importRows.batchId, batch.id));
+    await tx
+      .update(importBatches)
+      .set({ status: "undone", undoneAt: new Date() })
+      .where(eq(importBatches.id, batch.id));
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.undo",
+      entityType: "import_batch",
+      entityId: batch.id,
+      after: { removedEntries: entries.length, restoredEntries: effects.repoints.length },
+    });
+    await detectInTransaction(tx, companyId, localToday());
+    return { removed: entries.length };
+  });
+}
+
+/** Drops a staged batch without posting anything, audited `import.discard`. */
+export async function discardBatch(db: BooksDb, companyId: string, batchId: string, actor: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    const batch = await loadStagedBatch(tx, companyId, batchId);
+    await tx.update(importBatches).set({ status: "discarded" }).where(eq(importBatches.id, batch.id));
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.discard",
+      entityType: "import_batch",
+      entityId: batch.id,
+      before: { status: "staged" },
+      after: { status: "discarded" },
+    });
+  });
+}

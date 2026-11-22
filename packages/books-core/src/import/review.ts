@@ -1,0 +1,289 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { bankTransactions, files, importRows, ledgers, sourceAccounts } from "../db/schema.ts";
+import type { DbOrTx } from "../ledger/audit.ts";
+import type { Cents } from "../money.ts";
+import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
+import type { ImportBlocker } from "./errors.ts";
+import { type Continuity, continuity, type TieOut, tieOut } from "./gate.ts";
+import type {
+  CategorySource,
+  CsvPreview,
+  Extractor,
+  ImportFormat,
+  ParseFailureReason,
+  RowDecision,
+  RowStatus,
+  StatementBalances,
+  StatementKind,
+  TransferProposal,
+} from "./types.ts";
+
+export interface DuplicateOf {
+  /** The posted bank transaction this row repeats; null when it repeats a row staged in another batch. */
+  bankTransactionId: string | null;
+  importRowId: string | null;
+  date: string;
+  description: string;
+  amountCents: Cents;
+  batchId: string | null;
+}
+
+export interface ReviewRow {
+  id: string;
+  index: number;
+  date: string;
+  description: string;
+  amountCents: Cents;
+  runningBalanceCents: Cents | null;
+  excluded: boolean;
+  edited: boolean;
+  added: boolean;
+  status: RowStatus;
+  decision: RowDecision | null;
+  duplicateOf: DuplicateOf | null;
+  transfer: TransferProposal | null;
+  category: {
+    ledgerId: string | null;
+    ledgerName: string | null;
+    source: CategorySource | null;
+    ruleId: string | null;
+  };
+  /** A held row's prior-period correction, once posted. */
+  correctionEntryId: string | null;
+}
+
+export interface ReviewGroup {
+  payeeKey: string;
+  label: string;
+  count: number;
+  totalCents: Cents;
+  ledgerId: string | null;
+}
+
+export interface BatchReview {
+  batch: {
+    id: string;
+    sourceAccountId: string;
+    sourceAccountName: string;
+    statementKind: StatementKind;
+    format: ImportFormat;
+    extractor: Extractor;
+    fileName: string | null;
+    status: BatchRecord["status"];
+    createdAt: Date;
+    postedAt: Date | null;
+    sameFileBatch: { id: string; createdAt: Date } | null;
+  };
+  parse: { ok: true } | { ok: false; reason: ParseFailureReason; message: string };
+  csv: CsvPreview | null;
+  balances: StatementBalances;
+  tieOut: TieOut;
+  continuity: Continuity;
+  rows: ReviewRow[];
+  groups: ReviewGroup[];
+  counts: {
+    total: number;
+    toPost: number;
+    duplicates: number;
+    probable: number;
+    held: number;
+    transfers: number;
+    undecided: number;
+  };
+  canPost: boolean;
+  blockers: ImportBlocker[];
+}
+
+export const balancesOf = (b: BatchRecord): StatementBalances => ({
+  periodStart: b.periodStart,
+  periodEnd: b.periodEnd,
+  beginningCents: b.beginningCents,
+  endingCents: b.endingCents,
+  source: b.balanceSource,
+});
+
+/** The tie-out over every row still on the statement: duplicates and held rows count, excluded rows don't. */
+export function batchTieOut(batch: BatchRecord, rows: readonly RowRecord[]): TieOut {
+  const onStatement = rows.filter((r) => !r.excluded).map((r) => ({ ...r, index: r.idx }));
+  return tieOut(onStatement, balancesOf(batch), batch.statementKind);
+}
+
+async function bankDuplicates(db: DbOrTx, ids: string[]): Promise<Map<string, DuplicateOf>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({
+      id: bankTransactions.id,
+      description: bankTransactions.description,
+      amountCents: bankTransactions.amountCents,
+      batchId: bankTransactions.importBatchId,
+      date: sql<string>`coalesce((select e.entry_date::text from journal_lines l join journal_entries e
+        on e.id = l.journal_entry_id where l.bank_transaction_id = ${bankTransactions.id} limit 1),
+        to_char(${bankTransactions.postedAt} at time zone 'UTC', 'YYYY-MM-DD'))`,
+    })
+    .from(bankTransactions)
+    .where(inArray(bankTransactions.id, ids));
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        bankTransactionId: r.id,
+        importRowId: null,
+        date: r.date,
+        description: r.description ?? "",
+        amountCents: r.amountCents,
+        batchId: r.batchId,
+      },
+    ]),
+  );
+}
+
+async function stagedDuplicates(db: DbOrTx, ids: string[]): Promise<Map<string, DuplicateOf>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db.select().from(importRows).where(inArray(importRows.id, ids));
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        bankTransactionId: null,
+        importRowId: r.id,
+        date: r.date,
+        description: r.description,
+        amountCents: r.amountCents,
+        batchId: r.batchId,
+      },
+    ]),
+  );
+}
+
+async function ledgerNames(db: DbOrTx, companyId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: ledgers.id, name: ledgers.name })
+    .from(ledgers)
+    .where(eq(ledgers.companyId, companyId));
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+interface Lookups {
+  bank: Map<string, DuplicateOf>;
+  staged: Map<string, DuplicateOf>;
+  names: Map<string, string>;
+}
+
+/** Stored transfer state (Plan 3 Task 6 fills it in). */
+const transferOf = (r: RowRecord): TransferProposal | null =>
+  (r.transfer as { proposal?: TransferProposal | null } | null)?.proposal ?? null;
+
+function toReviewRow(r: RowRecord, l: Lookups): ReviewRow {
+  const duplicateOf =
+    (r.duplicateOfBankTransactionId && l.bank.get(r.duplicateOfBankTransactionId)) ||
+    (r.duplicateOfImportRowId && l.staged.get(r.duplicateOfImportRowId)) ||
+    null;
+  return {
+    id: r.id,
+    index: r.idx,
+    date: r.date,
+    description: r.description,
+    amountCents: r.amountCents,
+    runningBalanceCents: r.runningBalanceCents,
+    excluded: r.excluded,
+    edited: r.edited,
+    added: r.added,
+    status: r.status,
+    decision: r.decision,
+    duplicateOf,
+    transfer: transferOf(r),
+    category: {
+      ledgerId: r.ledgerId,
+      ledgerName: r.ledgerId ? (l.names.get(r.ledgerId) ?? null) : null,
+      source: r.categorySource,
+      ruleId: r.ruleId,
+    },
+    correctionEntryId: r.postedEntryId,
+  };
+}
+
+function countsOf(rows: readonly ReviewRow[]): BatchReview["counts"] {
+  const live = rows.filter((r) => !r.excluded);
+  const n = (f: (r: ReviewRow) => boolean) => live.filter(f).length;
+  return {
+    total: live.length,
+    toPost: n((r) => r.status !== "held" && r.decision === "post"),
+    duplicates: n((r) => r.status === "duplicate"),
+    probable: n((r) => r.status === "probableDuplicate"),
+    held: n((r) => r.status === "held"),
+    transfers: n((r) => r.transfer !== null),
+    undecided: n((r) => r.status !== "held" && r.decision === null),
+  };
+}
+
+function blockersOf(batch: BatchRecord, tie: TieOut, counts: BatchReview["counts"]): ImportBlocker[] {
+  const blockers: ImportBlocker[] = [];
+  if (batch.parseReason) blockers.push("PARSE_FAILED");
+  if (tie.status === "needsBalances") blockers.push("NEEDS_BALANCES");
+  if (tie.status === "difference") blockers.push("NOT_TIED_OUT");
+  if (counts.undecided > 0) blockers.push("UNDECIDED_ROWS");
+  return blockers;
+}
+
+async function header(db: DbOrTx, batch: BatchRecord): Promise<BatchReview["batch"]> {
+  const [account] = await db
+    .select({ name: sourceAccounts.name })
+    .from(sourceAccounts)
+    .where(eq(sourceAccounts.id, batch.sourceAccountId));
+  const [file] = batch.fileId
+    ? await db
+        .select({ name: files.fileName })
+        .from(files)
+        .where(and(eq(files.id, batch.fileId)))
+    : [];
+  return {
+    id: batch.id,
+    sourceAccountId: batch.sourceAccountId,
+    sourceAccountName: account?.name ?? "",
+    statementKind: batch.statementKind,
+    format: batch.format,
+    extractor: batch.extractor,
+    fileName: file?.name ?? null,
+    status: batch.status,
+    createdAt: batch.createdAt,
+    postedAt: batch.postedAt,
+    sameFileBatch: null,
+  };
+}
+
+/** Everything the review screen shows for a batch, and whether it may post (`canPost`, `blockers`). */
+export async function getBatchReview(db: DbOrTx, companyId: string, batchId: string): Promise<BatchReview> {
+  const batch = await loadBatch(db, companyId, batchId);
+  const records = await loadRows(db, batch.id);
+  const lookups: Lookups = {
+    bank: await bankDuplicates(
+      db,
+      records.flatMap((r) => r.duplicateOfBankTransactionId ?? []),
+    ),
+    staged: await stagedDuplicates(
+      db,
+      records.flatMap((r) => r.duplicateOfImportRowId ?? []),
+    ),
+    names: await ledgerNames(db, companyId),
+  };
+  const rows = records.map((r) => toReviewRow(r, lookups));
+  const tie = batchTieOut(batch, records);
+  const counts = countsOf(rows);
+  const blockers = blockersOf(batch, tie, counts);
+  const balances = balancesOf(batch);
+  return {
+    batch: await header(db, batch),
+    parse: batch.parseReason
+      ? { ok: false, reason: batch.parseReason as ParseFailureReason, message: batch.parseMessage ?? "" }
+      : { ok: true },
+    csv: (batch.csvMapping as { preview?: CsvPreview } | null)?.preview ?? null,
+    balances,
+    tieOut: tie,
+    continuity: await continuity(db, companyId, batch.sourceAccountId, balances, batch.statementKind),
+    rows,
+    groups: [],
+    counts,
+    canPost: batch.status === "staged" && blockers.length === 0,
+    blockers,
+  };
+}

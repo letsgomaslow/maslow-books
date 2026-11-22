@@ -18,6 +18,8 @@ export interface PostEntryInput {
   extBooksId?: string;
   priorPeriodCorrection?: boolean;
   correctsEntryId?: string;
+  /** The statement import batch posting this entry (undo removes it with the batch). */
+  importBatchId?: string;
 }
 
 /** Validate in TypeScript, then write entry + lines + audit row in one transaction (a savepoint inside `tx`). */
@@ -53,6 +55,7 @@ export async function postEntry(
       priorPeriodCorrection: input.priorPeriodCorrection ?? false,
       correctsEntryId: input.correctsEntryId ?? null,
       extBooksId: input.extBooksId ?? null,
+      importBatchId: input.importBatchId ?? null,
     });
     await tx.insert(journalLines).values(
       input.lines.map((l, i) => ({
