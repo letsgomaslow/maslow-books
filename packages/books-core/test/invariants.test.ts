@@ -248,3 +248,56 @@ describe("ledger structure lock", () => {
     expect(r.rows[0]).toEqual({ name: "Sales", sub_type: "otherIncome" });
   });
 });
+
+describe("period lock on stored closed-period entries", () => {
+  /** A closed-period entry loaded with the bypass on, as the importer does; returns its id. */
+  async function closedEntry(s: Seed): Promise<string> {
+    const id = crypto.randomUUID();
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local books.bypass_lock = 'on'`);
+      await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+        values (${id}, ${s.companyId}, '2025-06-01', 'old', 'import')`);
+      await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents, sort_order)
+        values (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.cash}, 500, 0),
+               (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.revenue}, -500, 1)`);
+    });
+    return id;
+  }
+
+  it("rejects updating or deleting the entry row itself", async () => {
+    const s = await seed("2025-12-31");
+    const id = await closedEntry(s);
+    await expectPgError(
+      db.execute(sql`update journal_entries set description = 'x' where id = ${id}`),
+      /closed period/,
+    );
+    await expectPgError(
+      db.execute(sql`update journal_entries set entry_date = '2026-02-01' where id = ${id}`),
+      /closed period/,
+    );
+    await expectPgError(db.execute(sql`delete from journal_entries where id = ${id}`), /closed period/);
+  });
+
+  it("rejects adding lines to an existing closed entry", async () => {
+    const s = await seed("2025-12-31");
+    const id = await closedEntry(s);
+    await expectPgError(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents, sort_order)
+          values (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.cash}, 100, 2),
+                 (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.revenue}, -100, 3)`);
+      }),
+      /closed period/,
+    );
+  });
+
+  it("SET LOCAL books.bypass_lock ends with its transaction", async () => {
+    const s = await seed("2025-12-31");
+    await closedEntry(s);
+    const setting = await db.execute<{ v: string | null }>(sql`select current_setting('books.bypass_lock', true) as v`);
+    expect(setting.rows[0]?.v ?? "").not.toBe("on");
+    await expectPgError(insertEntry(s, "2025-06-02", [1000n, -1000n]), /closed period/);
+    const n = await db.execute<{ n: number }>(sql`select count(*)::int as n from journal_entries`);
+    expect(n.rows[0]?.n).toBe(1);
+  });
+});
