@@ -149,3 +149,42 @@ describe("period lock", () => {
     });
   });
 });
+
+describe("company isolation", () => {
+  /** One balanced entry for `entryCompany` whose lines carry the given company and ledger ids. */
+  async function insertMixed(entryCompany: string, lines: { companyId: string; ledgerId: string; cents: bigint }[]) {
+    await db.transaction(async (tx) => {
+      const entryId = crypto.randomUUID();
+      await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+        values (${entryId}, ${entryCompany}, '2026-01-05', 'mixed', 'manual')`);
+      for (const [i, l] of lines.entries()) {
+        await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents, sort_order)
+          values (${crypto.randomUUID()}, ${l.companyId}, ${entryId}, ${l.ledgerId}, ${l.cents}, ${i})`);
+      }
+    });
+  }
+
+  it("rejects a line booked to another company's ledger", async () => {
+    const a = await seed();
+    const b = await seed();
+    await expectPgError(
+      insertMixed(a.companyId, [
+        { companyId: a.companyId, ledgerId: a.cash, cents: 100n },
+        { companyId: a.companyId, ledgerId: b.revenue, cents: -100n },
+      ]),
+      /foreign key|violates/i,
+    );
+  });
+
+  it("rejects a line whose company differs from its entry's", async () => {
+    const a = await seed();
+    const b = await seed();
+    await expectPgError(
+      insertMixed(a.companyId, [
+        { companyId: a.companyId, ledgerId: a.cash, cents: 100n },
+        { companyId: b.companyId, ledgerId: b.revenue, cents: -100n },
+      ]),
+      /foreign key|violates/i,
+    );
+  });
+});

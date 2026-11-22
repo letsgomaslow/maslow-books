@@ -6,6 +6,7 @@ import {
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -14,6 +15,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -66,6 +68,8 @@ export const ledgers = pgTable(
   (t) => [
     uniqueIndex("ledgers_company_sort_code_uq").on(t.companyId, t.sortCode),
     uniqueIndex("ledgers_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
+    /** Target of journal_lines' (company_id, ledger_id) key. */
+    unique("ledgers_company_id_id_uq").on(t.companyId, t.id),
   ],
 );
 
@@ -156,6 +160,8 @@ export const journalEntries = pgTable(
   (t) => [
     uniqueIndex("journal_entries_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
     index("journal_entries_company_date_idx").on(t.companyId, t.entryDate),
+    /** Target of journal_lines' (company_id, journal_entry_id) key. */
+    unique("journal_entries_company_id_id_uq").on(t.companyId, t.id),
   ],
 );
 
@@ -182,6 +188,17 @@ export const journalLines = pgTable(
     uniqueIndex("journal_lines_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
     index("journal_lines_entry_idx").on(t.journalEntryId),
     index("journal_lines_ledger_idx").on(t.ledgerId),
+    // A line belongs to the same company as its entry and its ledger.
+    foreignKey({
+      name: "journal_lines_entry_same_company_fk",
+      columns: [t.companyId, t.journalEntryId],
+      foreignColumns: [journalEntries.companyId, journalEntries.id],
+    }),
+    foreignKey({
+      name: "journal_lines_ledger_same_company_fk",
+      columns: [t.companyId, t.ledgerId],
+      foreignColumns: [ledgers.companyId, ledgers.id],
+    }),
   ],
 );
 
