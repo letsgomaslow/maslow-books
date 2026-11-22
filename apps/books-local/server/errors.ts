@@ -1,0 +1,70 @@
+import { CloseBlockedError, EntryValidationError, LedgerEditError, NotFoundError } from "@maslow/books-core";
+import type { ErrorRequestHandler, RequestHandler, Response } from "express";
+import { ZodError } from "zod";
+import { sendJson } from "./json.ts";
+
+/** An error the route layer raises itself (bad input, unknown company). */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details?: unknown;
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+/** `EntryValidationError` codes that mean "the request is valid but the books say no"; every other code is 422. */
+const CONFLICT_CODES = new Set([
+  "CLOSED_PERIOD",
+  "READ_ONLY_COMPANY",
+  "CLOSE_NOT_FORWARD",
+  "CLOSE_NOT_BACKWARD",
+  "NO_CLOSED_PERIOD",
+]);
+
+export interface ErrorBody {
+  status: number;
+  error: { code: string; message: string; details?: unknown };
+}
+
+function bodyParserStatus(e: unknown): number | undefined {
+  if (typeof e !== "object" || e === null || !("status" in e) || typeof e.status !== "number") return undefined;
+  return e.status >= 400 && e.status < 500 ? e.status : undefined;
+}
+
+/** Maps anything thrown below the routes to an HTTP status and the `{ error }` payload. */
+export function toErrorBody(e: unknown): ErrorBody {
+  if (e instanceof ApiError)
+    return { status: e.status, error: { code: e.code, message: e.message, details: e.details } };
+  if (e instanceof ZodError) {
+    const issues = e.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+    return { status: 400, error: { code: "VALIDATION_ERROR", message: "Invalid request", details: { issues } } };
+  }
+  if (e instanceof NotFoundError) return { status: 404, error: { code: e.code, message: e.message } };
+  if (e instanceof CloseBlockedError) {
+    return { status: 409, error: { code: e.code, message: e.message, details: { items: e.items } } };
+  }
+  if (e instanceof LedgerEditError) return { status: 409, error: { code: e.code, message: e.message } };
+  if (e instanceof EntryValidationError) {
+    return { status: CONFLICT_CODES.has(e.code) ? 409 : 422, error: { code: e.code, message: e.message } };
+  }
+  const status = bodyParserStatus(e);
+  if (status !== undefined) {
+    return { status: 400, error: { code: "VALIDATION_ERROR", message: "Request body could not be read" } };
+  }
+  return { status: 500, error: { code: "INTERNAL_ERROR", message: "Internal server error" } };
+}
+
+export const errorHandler: ErrorRequestHandler = (e: unknown, _req, res: Response, _next) => {
+  const { status, error } = toErrorBody(e);
+  if (status === 500) console.error(e);
+  sendJson(res, { error }, status);
+};
+
+export const notFoundHandler: RequestHandler = (req, res) => {
+  sendJson(res, { error: { code: "NOT_FOUND", message: `No route for ${req.method} ${req.path}` } }, 404);
+};

@@ -1,0 +1,138 @@
+import { assertIsoDate } from "@maslow/books-core";
+import { z } from "zod";
+
+const INT64_MAX = 2n ** 63n - 1n;
+
+function isRealDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  try {
+    assertIsoDate(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `YYYY-MM-DD`, a real calendar date. */
+export const isoDate = z.string().refine(isRealDate, "expected a date as YYYY-MM-DD");
+
+/** An integer cent amount as a string (`"-123450"`), converted to bigint; must fit a Postgres bigint. */
+export const cents = z
+  .string()
+  .regex(/^-?\d+$/, "expected an integer string of cents")
+  .transform((v) => BigInt(v))
+  .refine((v) => v <= INT64_MAX && v >= -INT64_MAX, "amount out of range");
+
+const nonNegativeInt = z
+  .string()
+  .regex(/^\d+$/, "expected a non-negative integer")
+  .transform(Number)
+  .refine(Number.isSafeInteger, "integer out of range");
+
+const bool = z.enum(["true", "false"]).transform((v) => v === "true");
+
+const csv = <T extends z.ZodType<unknown, string>>(item: T) =>
+  z
+    .string()
+    .transform((v) => v.split(",").filter((s) => s.length > 0))
+    .pipe(z.array(item));
+
+export const paging = { limit: nonNegativeInt.optional(), offset: nonNegativeInt.optional() };
+
+export const transactionQuery = z.object({
+  tab: z.enum(["all", "bank", "card"]).optional(),
+  review: z.enum(["reviewed", "unreviewed"]).optional(),
+  badges: csv(z.enum(["auto", "rule", "manual", "matched", "uncategorized"])).optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  ledgerId: z.string().min(1).optional(),
+  sourceAccountId: z.string().min(1).optional(),
+  search: z.string().optional(),
+  minCents: cents.optional(),
+  maxCents: cents.optional(),
+  sort: z.enum(["dateDesc", "dateAsc", "amountDesc", "amountAsc"]).optional(),
+  ...paging,
+});
+
+export const journalQuery = z.object({
+  creationSources: csv(z.string().min(1)).optional(),
+  ledgerType: z.enum(["asset", "liability", "equity", "revenue", "expense"]).optional(),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  ...paging,
+});
+
+export const lineQuery = z.object({
+  from: isoDate,
+  to: isoDate,
+  ledgerId: z.string().min(1).optional(),
+  includeDescendants: bool.optional(),
+  ...paging,
+});
+
+export const reportQuery = z.object({
+  start: isoDate,
+  end: isoDate,
+  period: z.enum(["monthly", "quarterly", "yearly", "total"]),
+  asOf: isoDate.optional(),
+});
+
+export const trialBalanceQuery = z.object({ asOf: isoDate });
+export const dashboardQuery = z.object({ from: isoDate, to: isoDate });
+export const dateQuery = z.object({ date: isoDate });
+export const dateBody = z.object({ date: isoDate });
+export const taskListQuery = z.object({ status: z.enum(["open", "resolved", "dismissed"]).optional() });
+export const taskPatchBody = z.object({ status: z.enum(["open", "resolved", "dismissed"]) });
+export const refreshBody = z.object({ asOf: isoDate.optional() }).default({});
+
+const split = z.object({
+  ledgerId: z.string().min(1),
+  amountCents: cents,
+  memo: z.string().optional(),
+  tagIds: z.array(z.string().min(1)).optional(),
+});
+export const categorizationBody = z.object({ splits: z.array(split).min(1) });
+
+export const reviewBody = z.object({
+  entryIds: z.array(z.string().min(1)).min(1),
+  status: z.enum(["reviewed", "unreviewed"]),
+});
+
+const line = z.object({ ledgerId: z.string().min(1), amountCents: cents, memo: z.string().optional() });
+const entryFields = {
+  date: isoDate,
+  description: z.string(),
+  reviewStatus: z.enum(["reviewed", "unreviewed"]).optional(),
+};
+export const manualEntryBody = z.object({ ...entryFields, lines: z.array(line) });
+export const manualEntryUpdateBody = z.object({
+  ...entryFields,
+  lines: z.array(line.extend({ tagIds: z.array(z.string().min(1)).optional() })),
+});
+
+export const correctionBody = z.object({
+  correctsEntryId: z.string().min(1),
+  date: isoDate.optional(),
+  lines: z.array(line),
+  note: z.string().min(1),
+});
+
+const ledgerFields = {
+  name: z.string().min(1),
+  type: z.enum(["asset", "liability", "equity", "revenue", "expense"]),
+  subType: z.string().min(1),
+  normalSide: z.enum(["debit", "credit"]),
+  parentKey: z.string().min(1).optional(),
+  financialAccountType: z.string().min(1).optional(),
+  reportCashFlow: z.boolean().optional(),
+  openingBalanceCents: cents.optional(),
+};
+export const ledgerCreateBody = z.object({ sortCode: z.string().min(1), ...ledgerFields });
+export const ledgerUpdateBody = z.object(ledgerFields).partial();
+
+/** Parses `data` or throws a ZodError (mapped to HTTP 400 by the error handler). */
+export function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T> {
+  const result = schema.safeParse(data);
+  if (!result.success) throw result.error;
+  return result.data;
+}

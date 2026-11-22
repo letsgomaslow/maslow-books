@@ -4,6 +4,7 @@
   "files": {
     "includes": [
       "packages/books-core/**",
+      "apps/**",
       "!packages/books-core/drizzle/meta",
       "!packages/books-core/test/fixtures",
       "package.json",
