@@ -110,9 +110,9 @@ type IdMap = Map<string, string>;
  * at the export end; a mirror that already holds data is replaced by the export (ledgers upserted so
  * their ids stay stable, ledgers the export dropped removed once unused). Working mode closes at
  * 2025-12-31 and marks closed-period entries reviewed, later ones unreviewed. Records already present by
- * `ext_books_id` are skipped, and the close date only ever moves forward. The working books are never overwritten: once they hold imported entries, a working
- * run must be a pure no-op, and one that would insert any row or change any ledger throws
- * `WORKING_REIMPORT_WOULD_CHANGE` with nothing written.
+ * `ext_books_id` are skipped, and the close date only ever moves forward. The working books are never
+ * overwritten: once they hold imported entries, a working run must be a pure no-op, and one that would
+ * insert any row or change any ledger throws `WORKING_REIMPORT_WOULD_CHANGE` with nothing written.
  */
 export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Promise<ImportSummary> {
   const data = await readMercuryExport(opts.exportDir);
@@ -126,13 +126,8 @@ export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Pro
     const skipped = { paymentApplications: 0, lineTags: 0, invoiceLines: 0, unlinkedBankLines: 0 };
     const ctx: Ctx = { tx, companyId, data, mode, actor, closeDate: target, priorCloseDate, replacedEntries, skipped };
     const writes = await loadExport(ctx);
-    const removedLedgers = replacedEntries
-      ? await removeDroppedLedgers(
-          tx,
-          companyId,
-          data.ledgers.map((l) => l.id),
-        )
-      : 0;
+    const exportLedgerIds = data.ledgers.map((l) => l.id);
+    const removedLedgers = replacedEntries ? await removeDroppedLedgers(tx, companyId, exportLedgerIds) : 0;
     // Never move a close date backwards (that would unlock a closed period).
     const closeDate = priorCloseDate !== null && priorCloseDate >= target ? priorCloseDate : target;
     const closeChanged = priorCloseDate !== closeDate;

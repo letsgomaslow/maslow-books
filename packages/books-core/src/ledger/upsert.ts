@@ -110,7 +110,8 @@ function assertNoParentCycle(chart: Chart, wanted: Map<string, string>): void {
 
 /**
  * Insert or update ledgers, matching an existing row by extBooksId first, then sortCode. Updates write
- * only supplied fields that differ, each audited as `ledger.update`; a parent cycle throws before any write.
+ * only supplied fields that differ, each audited as `ledger.update`; a parent cycle throws and the whole
+ * upsert rolls back.
  */
 export async function applyLedgerUpserts(
   db: DbOrTx,
