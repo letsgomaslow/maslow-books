@@ -7,3 +7,6 @@ node_modules/
 .sdd/
 # Vite client build output
 apps/books-local/dist/
+# Playwright output
+test-results/
+playwright-report/

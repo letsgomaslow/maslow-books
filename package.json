@@ -14,6 +14,7 @@
     "build": "npm run build -w @maslow/books-local",
     "start": "npm run build -w @maslow/books-local && npm run start -w @maslow/books-local",
     "test": "npm test --workspaces --if-present",
+    "e2e": "npm run e2e -w @maslow/books-local",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "biome check",
     "format": "biome format --write"

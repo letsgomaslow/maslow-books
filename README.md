@@ -19,7 +19,24 @@ npm install
 npm test             # vitest (books-core)
 npm run typecheck    # tsc
 npm run lint         # biome check (lint + format check); `npm run format` rewrites formatting
+npm run e2e          # Playwright browser tests (headless Chromium) over the built app
 ```
+
+## Run the app
+
+```sh
+npm run dev          # development: API on 127.0.0.1:5180, Vite client with hot reload on localhost:5173
+npm start            # production build: builds the client, then serves app and API at http://127.0.0.1:5180
+```
+
+- The app listens on 127.0.0.1 only, at `http://127.0.0.1:5180` (`BOOKS_PORT` changes the port, `BOOKS_DATA_DIR`
+  the data folder).
+- First time: import your export with `books import --mode mirror|working` (see [CLI](#cli)), once per mode.
+- Stop the app before running CLI imports (one process per data folder): the running app holds the data folder's
+  lock, so an import started alongside it fails with "database in use".
+- `npm run e2e` runs the browser tests. Each test imports the synthetic mini fixture into its own temp data
+  folder and starts the production server on its own port (5199 and up); your `.data/` is never touched. The first
+  run on a machine may need `npx playwright install chromium` (in `apps/books-local`).
 
 ## CLI
 
