@@ -17,3 +17,14 @@ export class EntryValidationError extends Error {
     this.code = code;
   }
 }
+
+export type LedgerEditCode = "LEDGER_LOCKED" | "LEDGER_REQUIRED" | "LEDGER_HAS_CHILDREN" | "LEDGER_HAS_BALANCE";
+
+export class LedgerEditError extends Error {
+  readonly code: LedgerEditCode;
+  constructor(code: LedgerEditCode, message: string) {
+    super(message);
+    this.name = "LedgerEditError";
+    this.code = code;
+  }
+}

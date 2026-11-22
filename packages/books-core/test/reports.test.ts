@@ -1,5 +1,7 @@
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
+import { ledgers } from "../src/db/schema.ts";
 import {
   balanceSheet,
   buildPeriods,
@@ -253,9 +255,15 @@ describe("trialBalance", () => {
   });
 });
 
+const EARNINGS_PURPOSES = ["retainedEarnings", "currentYearEarnings"];
+
 describe("balanceSheet without the system equity ledgers", () => {
   it("names the missing retained-earnings or current-year-earnings ledger instead of going out of balance", async () => {
     const s = await seedBasicCompany(db, { name: "No RE" });
+    // createCompany seeds both earnings ledgers; drop them to model a chart that lacks them.
+    await db
+      .delete(ledgers)
+      .where(and(eq(ledgers.companyId, s.companyId), inArray(ledgers.requiredPurpose, EARNINGS_PURPOSES)));
     await expect(balanceSheet(db, s.companyId, Q1)).rejects.toThrow(/retainedEarnings/);
     await upsertLedgers(db, s.companyId, [
       {

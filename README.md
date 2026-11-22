@@ -47,5 +47,6 @@ The database defaults to `.data/books.db` and exports live under `.data/mercury-
 real financial data and is git-ignored; never commit anything from it, and keep test fixtures synthetic.
 
 One process at a time per data directory: opening a database takes a lock file (`.books.lock`) in it, and a
-second process gets a "database in use" error until the first one closes. A lock left by a process that has
-exited is taken over.
+second process gets a "database in use" error (naming the holder's pid) until the first one closes. A lock
+left by a process that has exited is taken over; a lock file with no readable pid is treated as held. If no
+books process is running and the error persists, delete `<data dir>/.books.lock` by hand.

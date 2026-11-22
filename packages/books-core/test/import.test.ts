@@ -14,6 +14,7 @@ import {
   type ImportSummary,
   importMercuryExport,
   incomeStatement,
+  listCompanies,
   postEntry,
   postPriorPeriodCorrection,
   type ReportRow,
@@ -817,5 +818,54 @@ describe("real-format timestamps", () => {
       await db.$client.close();
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("seeded earnings ledgers and imports", () => {
+  it("earnings ledgers are never duplicated", async () => {
+    const db = await newTestDb();
+    const mirror = await importInto(db, "mirror");
+    const working = await importInto(db, "working");
+    for (const { companyId } of [mirror, working]) {
+      const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, companyId));
+      for (const [code, purpose] of [
+        ["80200", "retainedEarnings"],
+        ["80300", "currentYearEarnings"],
+      ] as const) {
+        expect(rows.filter((r) => r.sortCode === code)).toHaveLength(1);
+        const holders = rows.filter((r) => r.requiredPurpose === purpose);
+        expect(holders).toHaveLength(1);
+        expect(holders[0]?.extBooksId).not.toBeNull();
+      }
+      await expect(balanceSheet(db, companyId, Q1)).resolves.toBeDefined();
+    }
+    await db.$client.close();
+  });
+
+  it("adopts a seeded earnings ledger whose sort code differs from Mercury's", async () => {
+    const db = await newTestDb();
+    const { id: companyId } = await createCompany(db, { name: "X", booksStartDate: "2025-01-01", kind: "mirror" });
+    await db
+      .update(ledgers)
+      .set({ sortCode: "89999" })
+      .where(and(eq(ledgers.companyId, companyId), eq(ledgers.sortCode, "80200")));
+    await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "mirror", actor: "test" });
+    const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, companyId));
+    expect(rows.filter((r) => r.requiredPurpose === "retainedEarnings")).toHaveLength(1);
+    expect(rows).toHaveLength(15);
+    await db.$client.close();
+  });
+
+  it("listCompanies returns both companies after both imports", async () => {
+    const db = await newTestDb();
+    await importInto(db, "mirror");
+    await importInto(db, "working");
+    const list = await listCompanies(db);
+    expect(list.map((c) => [c.name, c.kind])).toEqual([
+      ["Mini working", "working"],
+      ["Mini mirror", "mirror"],
+    ]);
+    expect(list.map((c) => c.closeDate)).toEqual(["2025-12-31", "2026-03-31"]);
+    await db.$client.close();
   });
 });

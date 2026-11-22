@@ -58,4 +58,40 @@ describe("one process at a time per data directory", () => {
     await db.$client.close();
     expect(existsSync(lockFile(dir))).toBe(false);
   }, 60_000);
+
+  it("lock with empty pid is treated as held", async () => {
+    const dir = await dataDir();
+    await mkdir(dir, { recursive: true });
+    await writeFile(lockFile(dir), "");
+    await expect(openDatabase({ dataDir: dir })).rejects.toBeInstanceOf(DatabaseLockedError);
+    await writeFile(lockFile(dir), "not-a-pid");
+    await expect(openDatabase({ dataDir: dir })).rejects.toBeInstanceOf(DatabaseLockedError);
+    expect(existsSync(lockFile(dir))).toBe(true);
+  }, 60_000);
+
+  it("two concurrent stale takeovers yield exactly one owner", async () => {
+    const dir = await dataDir();
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+    if (!dead) throw new Error("could not spawn a child process");
+    await mkdir(dir, { recursive: true });
+    await writeFile(lockFile(dir), String(dead));
+    const results = await Promise.allSettled([openDatabase({ dataDir: dir }), openDatabase({ dataDir: dir })]);
+    const winners = results.filter((r) => r.status === "fulfilled");
+    const losers = results.filter((r) => r.status === "rejected");
+    expect(winners).toHaveLength(1);
+    expect(losers).toHaveLength(1);
+    expect((losers[0] as PromiseRejectedResult).reason).toBeInstanceOf(DatabaseLockedError);
+    await closeDatabase((winners[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof openDatabase>>>).value);
+  }, 60_000);
+
+  it("locked error explains how to clear a stuck lock", async () => {
+    const dir = await dataDir();
+    const first = await openDatabase({ dataDir: dir });
+    const err = await openDatabase({ dataDir: dir }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DatabaseLockedError);
+    const message = (err as Error).message;
+    expect(message).toContain(String(process.pid));
+    expect(message).toContain(`If no books process is running, delete ${lockFile(dir)}`);
+    await closeDatabase(first);
+  }, 60_000);
 });

@@ -3,6 +3,7 @@ export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "
 export * as schema from "./db/schema.ts";
 export * from "./import/mercury-export/load.ts";
 export * from "./import/mercury-export/read.ts";
+export { type LedgerEditCode, LedgerEditError } from "./ledger/errors.ts";
 export * from "./ledger/index.ts";
 export * from "./money.ts";
 export * from "./parity/compare.ts";

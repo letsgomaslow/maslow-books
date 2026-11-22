@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { auditLog, journalEntries, ledgers } from "../src/db/schema.ts";
 import {
+  balanceSheet,
   createCompany,
   EntryValidationError,
+  LedgerEditError,
   ledgerTree,
+  listCompanies,
   postEntry,
   postPriorPeriodCorrection,
   setCloseDate,
@@ -220,7 +223,7 @@ describe("chart", () => {
       input.map((l) => ({ ...l, name: `${l.name}!` })),
     );
     expect(second).toEqual(first);
-    const tree = await ledgerTree(db, id);
+    const tree = (await ledgerTree(db, id)).filter((n) => n.requiredPurpose === null);
     expect(tree).toHaveLength(1);
     expect(tree[0]?.sortCode).toBe("54000");
     expect(tree[0]?.name).toBe("Opex!");
@@ -280,11 +283,12 @@ describe("upsertLedgers partial updates and mixed keys", () => {
       { ...base, sortCode: "54000", name: "Opex2" },
       { ...base, sortCode: "54020", name: "Sw", parentKey: "ext-opex" },
     ]);
-    expect(await db.select().from(ledgers)).toHaveLength(2);
+    // Two upserted ledgers plus the two seeded earnings ledgers.
+    expect(await db.select().from(ledgers)).toHaveLength(4);
     expect(second.get("54000")).toBe(first.get("ext-opex"));
     const third = await upsertLedgers(db, id, [{ ...base, sortCode: "54020", name: "Sw", parentKey: "54000" }]);
     expect(third.get("54020")).toBe(first.get("54020"));
-    const tree = await ledgerTree(db, id);
+    const tree = (await ledgerTree(db, id)).filter((n) => n.requiredPurpose === null);
     expect(tree[0]?.children.map((c) => c.sortCode)).toEqual(["54020"]);
   });
 });
@@ -387,6 +391,79 @@ describe("upsertLedgers parent cycles", () => {
       /cycle/,
     );
     expect(await db.select().from(ledgers).where(eq(ledgers.companyId, id))).toEqual(before);
-    expect((await ledgerTree(db, id)).map((n) => n.sortCode)).toEqual(["1"]);
+    expect((await ledgerTree(db, id)).map((n) => n.sortCode)).toEqual(["1", "80200", "80300"]);
+  });
+});
+
+describe("seeded earnings ledgers", () => {
+  it("createCompany seeds earnings ledgers", async () => {
+    const s = await seedBasicCompany(db);
+    await postEntry(
+      db,
+      s.companyId,
+      {
+        date: "2025-02-01",
+        description: "sale",
+        creationSource: "manual",
+        lines: [
+          { ledgerId: s.cash, amountCents: 500n },
+          { ledgerId: s.revenue, amountCents: -500n },
+        ],
+      },
+      "t",
+    );
+    const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, s.companyId));
+    const byPurpose = new Map(rows.map((r) => [r.requiredPurpose, r]));
+    expect(byPurpose.get("retainedEarnings")).toMatchObject({
+      sortCode: "80200",
+      name: "Retained Earnings",
+      type: "equity",
+      subType: "retainedEarnings",
+      normalSide: "credit",
+      isRequired: true,
+    });
+    expect(byPurpose.get("currentYearEarnings")).toMatchObject({ sortCode: "80300", isRequired: true });
+    await expect(
+      balanceSheet(db, s.companyId, { startDate: "2025-01-01", endDate: "2025-03-31", period: "monthly" }),
+    ).resolves.toBeDefined();
+  });
+});
+
+describe("listCompanies", () => {
+  it("orders working before mirror and reports close dates", async () => {
+    const mirror = await createCompany(db, { name: "Mirror", booksStartDate: "2025-01-01", kind: "mirror" });
+    const working = await createCompany(db, { name: "Working", booksStartDate: "2025-01-01" });
+    await setCloseDate(db, working.id, "2025-12-31", "t");
+    expect(await listCompanies(db)).toEqual([
+      { id: working.id, name: "Working", kind: "working", closeDate: "2025-12-31", booksStartDate: "2025-01-01" },
+      { id: mirror.id, name: "Mirror", kind: "mirror", closeDate: null, booksStartDate: "2025-01-01" },
+    ]);
+  });
+});
+
+describe("structure lock", () => {
+  it("structure lock surfaces LEDGER_LOCKED", async () => {
+    const s = await seedBasicCompany(db);
+    await postEntry(
+      db,
+      s.companyId,
+      {
+        date: "2025-02-01",
+        description: "sale",
+        creationSource: "manual",
+        lines: [
+          { ledgerId: s.cash, amountCents: 500n },
+          { ledgerId: s.revenue, amountCents: -500n },
+        ],
+      },
+      "t",
+    );
+    await setCloseDate(db, s.companyId, "2025-12-31", "t");
+    const err = await upsertLedgers(db, s.companyId, [
+      { sortCode: "40000", name: "Revenue", type: "expense", subType: "sales", normalSide: "debit" },
+    ]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LedgerEditError);
+    expect((err as LedgerEditError).code).toBe("LEDGER_LOCKED");
+    expect((err as Error).message).toMatch(/closed period/);
   });
 });

@@ -1,9 +1,10 @@
 // Internal (not re-exported from the package): the ledger upsert behind `upsertLedgers`, with change counts
 // the importer needs to tell a no-op re-run from one that would change the chart.
 import { eq } from "drizzle-orm";
-import { ledgers } from "../db/schema.ts";
+import { journalLines, ledgers } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
 import type { LedgerInput } from "./chart.ts";
+import { LedgerEditError } from "./errors.ts";
 
 type LedgerRow = typeof ledgers.$inferSelect;
 
@@ -57,6 +58,13 @@ class Chart {
   find(ext: string | null | undefined, sortCode: string): LedgerRow | undefined {
     return (ext ? this.byExt.get(ext) : undefined) ?? this.bySort.get(sortCode);
   }
+  /** A seeded ledger (no external id) holding `purpose`, the one an imported ledger with that purpose replaces. */
+  seededWithPurpose(purpose: string): LedgerRow | undefined {
+    for (const row of this.byId.values()) {
+      if (row.requiredPurpose === purpose && !row.extBooksId) return row;
+    }
+    return undefined;
+  }
 }
 
 /** Write the fields of `row` that differ from `wanted`, auditing before/after; returns whether any did. */
@@ -108,10 +116,40 @@ function assertNoParentCycle(chart: Chart, wanted: Map<string, string>): void {
   }
 }
 
+/** The structure-lock trigger's message when `e` (or the driver error it is wrapped in) is that error. */
+function structureLockMessage(e: unknown): string | undefined {
+  for (let err: unknown = e; err instanceof Error; err = err.cause) {
+    if (err.message.startsWith("closed period: ledger")) return err.message;
+  }
+  return undefined;
+}
+
+/** The seeded ledger an imported ledger replaces: same purpose, no external id, no journal lines. */
+async function adoptableSeed(tx: Tx, chart: Chart, input: LedgerInput): Promise<LedgerRow | undefined> {
+  if (!input.extBooksId || !input.requiredPurpose || chart.find(input.extBooksId, "")) return undefined;
+  const seed = chart.seededWithPurpose(input.requiredPurpose);
+  if (!seed) return undefined;
+  const lines = await tx
+    .select({ id: journalLines.id })
+    .from(journalLines)
+    .where(eq(journalLines.ledgerId, seed.id))
+    .limit(1);
+  return lines.length === 0 ? seed : undefined;
+}
+
+/** Take over a seeded ledger with the imported ledger's fields (not audited: it counts as the import's insert). */
+async function adopt(tx: Tx, seed: LedgerRow, fields: Fields): Promise<LedgerRow> {
+  await tx.update(ledgers).set(fields).where(eq(ledgers.id, seed.id));
+  Object.assign(seed, fields);
+  return seed;
+}
+
 /**
- * Insert or update ledgers, matching an existing row by extBooksId first, then sortCode. Updates write
- * only supplied fields that differ, each audited as `ledger.update`; a parent cycle throws and the whole
- * upsert rolls back.
+ * Insert or update ledgers, matching an existing row by extBooksId first, then sortCode. An imported
+ * ledger (with an extBooksId and a requiredPurpose) adopts a line-free seeded ledger holding that purpose
+ * instead of adding a second one. Updates write only supplied fields that differ, each audited as
+ * `ledger.update`; a parent cycle throws and the whole upsert rolls back. A change the structure lock
+ * refuses surfaces as `LedgerEditError` `LEDGER_LOCKED`.
  */
 export async function applyLedgerUpserts(
   db: DbOrTx,
@@ -119,39 +157,69 @@ export async function applyLedgerUpserts(
   inputs: LedgerInput[],
   actor: string,
 ): Promise<LedgerUpsertResult> {
-  return db.transaction(async (tx) => {
-    const chart = new Chart(await tx.select().from(ledgers).where(eq(ledgers.companyId, companyId)));
-    const ids = new Map<string, string>();
-    const created = new Set<string>();
-    const changed = new Set<string>();
-    for (const input of inputs) {
-      const fields = suppliedFields(input);
-      let row = chart.find(input.extBooksId, input.sortCode);
-      if (row) {
-        if (await updateChanged(tx, row, fields, actor)) changed.add(row.id);
-      } else {
-        const values = {
-          ...input,
-          ...fields,
-          id: crypto.randomUUID(),
-          companyId,
-          extBooksId: input.extBooksId ?? null,
-        };
-        [row] = await tx.insert(ledgers).values(values).returning();
-        if (!row) throw new Error(`Ledger ${input.sortCode} was not inserted`);
-        created.add(row.id);
-      }
-      chart.register(row);
-      ids.set(keyOf(input), row.id);
-    }
-    const parents = wantedParents(inputs, chart, ids);
-    assertNoParentCycle(chart, parents);
-    for (const [id, parentId] of parents) {
-      const row = chart.byId.get(id);
-      if (row && (await updateParent(tx, row, parentId, created.has(id), actor))) changed.add(id);
-    }
-    return { ids, inserted: created.size, updated: [...changed].filter((id) => !created.has(id)).length };
-  });
+  try {
+    return await db.transaction((tx) => upsertInTransaction(tx, companyId, inputs, actor));
+  } catch (e) {
+    const locked = structureLockMessage(e);
+    throw locked === undefined ? e : new LedgerEditError("LEDGER_LOCKED", locked);
+  }
+}
+
+interface UpsertRun {
+  companyId: string;
+  actor: string;
+  created: Set<string>;
+  changed: Set<string>;
+}
+
+/** Adopt, update or insert one input, recording what happened in the run's created/changed sets. */
+async function upsertOne(tx: Tx, chart: Chart, input: LedgerInput, run: UpsertRun): Promise<LedgerRow> {
+  const fields = suppliedFields(input);
+  const seed = await adoptableSeed(tx, chart, input);
+  if (seed) {
+    run.created.add(seed.id);
+    return adopt(tx, seed, fields);
+  }
+  const existing = chart.find(input.extBooksId, input.sortCode);
+  if (existing) {
+    if (await updateChanged(tx, existing, fields, run.actor)) run.changed.add(existing.id);
+    return existing;
+  }
+  const values = {
+    ...input,
+    ...fields,
+    id: crypto.randomUUID(),
+    companyId: run.companyId,
+    extBooksId: input.extBooksId ?? null,
+  };
+  const [row] = await tx.insert(ledgers).values(values).returning();
+  if (!row) throw new Error(`Ledger ${input.sortCode} was not inserted`);
+  run.created.add(row.id);
+  return row;
+}
+
+async function upsertInTransaction(
+  tx: Tx,
+  companyId: string,
+  inputs: LedgerInput[],
+  actor: string,
+): Promise<LedgerUpsertResult> {
+  const chart = new Chart(await tx.select().from(ledgers).where(eq(ledgers.companyId, companyId)));
+  const ids = new Map<string, string>();
+  const created = new Set<string>();
+  const changed = new Set<string>();
+  for (const input of inputs) {
+    const row = await upsertOne(tx, chart, input, { companyId, actor, created, changed });
+    chart.register(row);
+    ids.set(keyOf(input), row.id);
+  }
+  const parents = wantedParents(inputs, chart, ids);
+  assertNoParentCycle(chart, parents);
+  for (const [id, parentId] of parents) {
+    const row = chart.byId.get(id);
+    if (row && (await updateParent(tx, row, parentId, created.has(id), actor))) changed.add(id);
+  }
+  return { ids, inserted: created.size, updated: [...changed].filter((id) => !created.has(id)).length };
 }
 
 /** Set a parent; a new ledger's first parent is part of its creation and is not audited as an update. */
