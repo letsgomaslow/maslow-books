@@ -219,6 +219,8 @@ export interface LineFilter {
   to: IsoDate;
   ledgerId?: string;
   includeDescendants?: boolean;
+  /** Only lines in entries the cash flow analysis counts as cash movement (the report's own predicate). */
+  cashMovement?: boolean;
   limit?: number;
   offset?: number;
 }

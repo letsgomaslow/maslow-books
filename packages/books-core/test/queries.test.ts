@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { autocatResults, journalEntries, ledgers } from "../src/db/schema.ts";
 import {
+  type CashFlowLedgerRow,
+  cashFlowAnalysis,
   createCompany,
   getEntryDetail,
   importMercuryExport,
@@ -182,6 +184,33 @@ describe("read queries", () => {
       includeDescendants: true,
     });
     expect(tree.total).toBe(7);
+  });
+
+  it("listLineEntries cashMovement keeps exactly the lines the cash flow analysis counts", async () => {
+    const range = { from: "2025-01-01", to: "2026-03-31" };
+    // E6 is a card purchase (Dr Software, Cr Card): it touches no cash ledger, so it moved no cash.
+    const software = await ledgerId(companyId, "Software and Subscriptions");
+    const every = await listLineEntries(db, companyId, { ...range, ledgerId: software });
+    const cash = await listLineEntries(db, companyId, { ...range, ledgerId: software, cashMovement: true });
+    expect(every.rows.map((r) => r.description)).toEqual(["E6 Placeholder Software"]);
+    expect(cash.total).toBe(0);
+    expect(cash.rows).toEqual([]);
+
+    // Every counter-ledger's filtered lines total the report's figure (inflow-positive = credit - debit).
+    const cf = await cashFlowAnalysis(db, companyId, { startDate: range.from, endDate: range.to, period: "total" });
+    const flat = (rows: CashFlowLedgerRow[]): CashFlowLedgerRow[] => rows.flatMap((r) => [r, ...flat(r.children)]);
+    expect(flat(cf.ledgers).length).toBeGreaterThan(0);
+    for (const flow of flat(cf.ledgers)) {
+      const lines = await listLineEntries(db, companyId, {
+        ...range,
+        ledgerId: flow.ledgerId,
+        includeDescendants: true,
+        cashMovement: true,
+        limit: 500,
+      });
+      const inflow = lines.rows.reduce((acc, r) => acc + r.creditCents - r.debitCents, 0n);
+      expect({ ledger: flow.name, inflow }).toEqual({ ledger: flow.name, inflow: flow.totalNetCashFlows[0] });
+    }
   });
 
   it("listJournalEntries filters by creation source and ledger type", async () => {

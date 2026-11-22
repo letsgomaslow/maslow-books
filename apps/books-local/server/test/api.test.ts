@@ -370,6 +370,19 @@ describe("reports, lines and dashboard", () => {
     expect((await call(h, "GET", w("/line-entries?from=2025-01-01&to=2026-01-01&ledgerId=zzz"))).status).toBe(404);
   });
 
+  it("line-entries cashMovement=true drops lines in entries that move no cash", async () => {
+    const card = await ledgerByCode("2101");
+    const path = `/line-entries?from=2025-01-01&to=2026-12-31&ledgerId=${card.id}`;
+    const every = await call<{ total: number }>(h, "GET", w(path));
+    const cash = await call<{ total: number }>(h, "GET", w(`${path}&cashMovement=true`));
+    expect(every.status).toBe(200);
+    expect(cash.status).toBe(200);
+    // Card purchases (Dr expense, Cr Card) touch no cash ledger.
+    expect(every.body.total).toBeGreaterThan(0);
+    expect(cash.body.total).toBe(0);
+    expect((await call(h, "GET", w(`${path}&cashMovement=yes`))).status).toBe(400);
+  });
+
   it("dashboard returns string cents", async () => {
     const r = await call<{ cash: { netCents: unknown } }>(h, "GET", w("/dashboard?from=2026-01-01&to=2026-03-31"));
     expect(r.status).toBe(200);

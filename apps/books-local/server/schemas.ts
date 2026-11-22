@@ -67,6 +67,7 @@ export const lineQuery = z.object({
   to: isoDate,
   ledgerId: z.string().min(1).optional(),
   includeDescendants: bool.optional(),
+  cashMovement: bool.optional(),
   ...paging,
 });
 

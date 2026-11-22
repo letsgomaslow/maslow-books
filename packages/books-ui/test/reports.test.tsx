@@ -8,6 +8,7 @@ import {
   type BalanceSheet,
   BOOKS_NAV,
   BooksApiProvider,
+  type CashFlow,
   type EntryDetail,
   GeneralLedgerScreen,
   type LedgerNode,
@@ -174,9 +175,38 @@ function ledgerNode(id: string, name: string, requiredPurpose: string | null = n
 const LEDGERS: LedgerNode[] = [
   { ...ledgerNode("checking", "Checking"), type: "asset", normalSide: "debit", sortCode: "10100" },
   { ...ledgerNode("software", "Software and Subscriptions"), type: "expense", normalSide: "debit", sortCode: "60100" },
+  { ...ledgerNode("transfers", "Transfers Between Accounts"), type: "asset", normalSide: "debit", sortCode: "19000" },
   ledgerNode("re", "Retained Earnings", "retainedEarnings"),
   ledgerNode("cye", "Current Year Earnings", "currentYearEarnings"),
 ];
+
+const cashRow = (balances: string[]) => ({
+  ledgerId: "checking",
+  name: "Checking",
+  sortCode: "1101",
+  balances,
+  totalBalances: balances,
+  children: [],
+});
+const flowRow = (ledgerId: string, name: string, flows: string[]) => ({
+  ledgerId,
+  name,
+  sortCode: "19000",
+  netCashFlows: flows,
+  totalNetCashFlows: flows,
+  children: [],
+});
+
+/** Mercury's mini export, Jan–Feb 2026: 1,100.00 → -150.00 transfer, -7.50 uncategorized → 942.50. */
+const CASH_FLOW: CashFlow = {
+  columns: [JAN, FEB],
+  startingBalances: [cashRow(["110000", "110000"])],
+  endingBalances: [cashRow(["110000", "94250"])],
+  ledgers: [
+    flowRow("transfers", "Transfers Between Accounts", ["0", "-15000"]),
+    flowRow("uncat", "Uncategorized Cash Outflow", ["0", "-750"]),
+  ],
+};
 
 function line(over: Partial<LineRow> & Pick<LineRow, "lineId" | "entryId">): LineRow {
   return {
@@ -208,6 +238,26 @@ const SOFTWARE_FEB: LineResult = {
       description: "Adjustment",
       debitCents: "500",
       runningBalanceCents: "4000",
+    }),
+  ],
+};
+
+/** The Feb transfer out of Checking, on Transfers Between Accounts (debit-normal): cash out 150.00. */
+const TRANSFERS_FEB: LineResult = {
+  total: 1,
+  openingBalanceCents: "0",
+  rows: [
+    line({
+      lineId: "t1",
+      entryId: "e7",
+      date: "2026-02-01",
+      ledgerId: "transfers",
+      ledgerName: "Transfers Between Accounts",
+      ledgerCode: "19000",
+      contraLedgerNames: ["Checking"],
+      description: "Transfer to Savings",
+      debitCents: "15000",
+      runningBalanceCents: "15000",
     }),
   ],
 };
@@ -268,6 +318,7 @@ function routesWith(extra: Record<string, unknown> = {}): Record<string, unknown
     [`GET ${co}/ledgers`]: LEDGERS,
     [`GET ${co}/reports/balance-sheet`]: BALANCE_SHEET,
     [`GET ${co}/reports/profit-and-loss`]: PROFIT_AND_LOSS,
+    [`GET ${co}/reports/cash-flow`]: CASH_FLOW,
     [`GET ${co}/line-entries`]: SOFTWARE_FEB,
     [`GET ${co}/entries/e6`]: entry("e6", true),
     [`GET ${co}/entries/e7`]: entry("e7", false),
@@ -301,6 +352,7 @@ function renderAt(path: string, routes: Record<string, unknown> = routesWith()) 
           { path: "journal-entries", element: <p>Journal entries screen</p> },
           { path: "reports/balance-sheet", element: <ReportScreen kind="balance-sheet" /> },
           { path: "reports/profit-and-loss", element: <ReportScreen kind="profit-and-loss" /> },
+          { path: "reports/cash-flow", element: <ReportScreen kind="cash-flow" /> },
           { path: "reports/general-ledger", element: <GeneralLedgerScreen /> },
           { path: "reports/trial-balance", element: <TrialBalanceScreen /> },
         ],
@@ -468,6 +520,24 @@ describe("Drill-down", () => {
     expect(screen.getByText("Transactions screen")).toBeInTheDocument();
   });
 
+  test("past the page limit the drawer requests the latest page, so the running balance still ends at the cell", async () => {
+    const { urls } = renderAt(
+      `/reports/profit-and-loss?${RANGE}`,
+      routesWith({ [`GET ${co}/line-entries`]: { ...SOFTWARE_FEB, total: 620 } }),
+    );
+    const table = await screen.findByRole("table", { name: "Profit & loss" });
+    await userEvent.click(within(table).getByRole("button", { name: /Software and Subscriptions, Feb 2026/ }));
+    await waitFor(() => expect(lineRequests(urls)).toHaveLength(2));
+    const [first, latest] = lineRequests(urls).map((u) => u.searchParams);
+    expect([first?.get("offset"), first?.get("limit")]).toEqual([null, "500"]);
+    expect([latest?.get("offset"), latest?.get("limit")]).toEqual(["120", "500"]);
+    const drawer = await screen.findByRole("dialog", { name: "Software and Subscriptions" });
+    expect(await within(drawer).findByText(/^Showing the latest \d+ of 620 lines\./)).toBeInTheDocument();
+    const rows = await within(within(drawer).getByRole("grid", { name: "Lines" })).findAllByRole("row");
+    const last = rows.at(-1) as HTMLElement;
+    expect(within(last).getAllByRole("cell").at(-1)).toHaveTextContent(/^20\.00$/);
+  });
+
   test("the P&L Total column sums the periods and drills over the whole range", async () => {
     const { urls } = renderAt(`/reports/profit-and-loss?${RANGE}`);
     const table = await screen.findByRole("table", { name: "Profit & loss" });
@@ -477,6 +547,50 @@ describe("Drill-down", () => {
     await waitFor(() => expect(lineRequests(urls)).toHaveLength(1));
     const q = lineRequests(urls)[0]?.searchParams;
     expect([q?.get("from"), q?.get("to")]).toEqual(["2026-01-01", "2026-02-28"]);
+  });
+});
+
+describe("Cash flow", () => {
+  test("a starting balance drills to the day before the column; movement drills only cash-moving lines", async () => {
+    const { urls } = renderAt(`/reports/cash-flow?${RANGE}`, routesWith({ [`GET ${co}/line-entries`]: TRANSFERS_FEB }));
+    const table = await screen.findByRole("table", { name: "Cash flow" });
+    expect(rowNames(table)).toEqual([
+      "Starting balance",
+      "Checking",
+      "Movement",
+      "Transfers Between Accounts",
+      "Uncategorized Cash Outflow",
+      "Ending balance",
+      "Checking",
+    ]);
+
+    await userEvent.click(within(table).getByRole("button", { name: /^Checking starting balance, Jan 2026/ }));
+    await waitFor(() => expect(lineRequests(urls)).toHaveLength(1));
+    const start = lineRequests(urls)[0]?.searchParams;
+    expect([start?.get("ledgerId"), start?.get("from"), start?.get("to")]).toEqual([
+      "checking",
+      WORKING.booksStartDate,
+      "2025-12-31",
+    ]);
+    expect(start?.has("cashMovement")).toBe(false);
+    await screen.findByRole("dialog", { name: "Checking" });
+    await userEvent.keyboard("{Escape}");
+
+    const cell = within(table).getByRole("button", { name: /^Transfers Between Accounts, Feb 2026/ });
+    await userEvent.click(cell);
+    await waitFor(() => expect(lineRequests(urls)).toHaveLength(2));
+    const move = lineRequests(urls)[1]?.searchParams;
+    expect(move?.get("cashMovement")).toBe("true");
+    expect([move?.get("ledgerId"), move?.get("from"), move?.get("to")]).toEqual([
+      "transfers",
+      "2026-02-01",
+      "2026-02-28",
+    ]);
+    const drawer = await screen.findByRole("dialog", { name: "Transfers Between Accounts" });
+    const grid = within(drawer).getByRole("grid", { name: "Lines" });
+    const last = (await within(grid).findAllByRole("row")).at(-1) as HTMLElement;
+    expect(within(last).getAllByRole("cell").at(-1)).toHaveTextContent(/^-150\.00$/);
+    expect(within(drawer).queryByText(/The lines end at/)).not.toBeInTheDocument();
   });
 });
 

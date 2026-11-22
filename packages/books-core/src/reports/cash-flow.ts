@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import type { Cents } from "../money.ts";
 import { type ColumnRange, collect, columnValues, type LedgerRecord, ledgerActivity, loadLedgers } from "./activity.ts";
@@ -44,6 +44,18 @@ export async function cashFlowAnalysis(
   };
 }
 
+/**
+ * The journal entry aliased `entry` is cash movement in the cash flow analysis: not an opening-balance
+ * entry, and at least one of its lines is on a `report_cash_flow` ledger. The one definition, shared by the
+ * report and by `listLineEntries({ cashMovement })`, so a drill lists exactly the lines the report counted.
+ */
+export function cashMovementEntrySql(entry: string): SQL {
+  const e = sql.identifier(entry);
+  return sql`(not ${e}.is_opening_balance and exists (
+    select 1 from journal_lines x join ledgers lx on lx.id = x.ledger_id
+    where x.journal_entry_id = ${e}.id and lx.report_cash_flow))`;
+}
+
 /** One query: inflow-positive sums of non-cash lines in non-opening-balance entries that touch a cash ledger. */
 export async function counterLedgerFlows(
   db: BooksDb,
@@ -57,10 +69,7 @@ export async function counterLedgerFlows(
     join ledgers ll on ll.id = l.ledger_id and not ll.report_cash_flow
     join journal_entries e on e.id = l.journal_entry_id
     join ${columnValues(columns)} on e.entry_date between c.start_date and c.end_date
-    where l.company_id = ${companyId} and e.company_id = ${companyId} and not e.is_opening_balance
-      and exists (
-        select 1 from journal_lines x join ledgers lx on lx.id = x.ledger_id
-        where x.journal_entry_id = l.journal_entry_id and lx.report_cash_flow)
+    where l.company_id = ${companyId} and e.company_id = ${companyId} and ${cashMovementEntrySql("e")}
     group by l.ledger_id, c.idx`);
   return collect(result.rows, columns.length);
 }

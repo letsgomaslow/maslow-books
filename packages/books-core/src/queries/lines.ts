@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
+import { cashMovementEntrySql } from "../reports/cash-flow.ts";
 import { clampLimit, clampOffset, toCents } from "./shared.ts";
 
 export interface LineFilter {
@@ -9,6 +10,8 @@ export interface LineFilter {
   to: string;
   ledgerId?: string;
   includeDescendants?: boolean;
+  /** Only lines in entries the cash flow analysis counts as cash movement (same predicate as the report). */
+  cashMovement?: boolean;
   /** Default 100, max 500. */
   limit?: number;
   offset?: number;
@@ -42,6 +45,13 @@ function ledgerScope(companyId: string, f: LineFilter): SQL {
     select id from scope)`;
 }
 
+/** Line scope for entry alias `e`: the ledger filter and, with `cashMovement`, the report's cash predicate. */
+function lineScope(companyId: string, f: LineFilter): SQL {
+  return f.cashMovement
+    ? sql`${ledgerScope(companyId, f)} and ${cashMovementEntrySql("e")}`
+    : ledgerScope(companyId, f);
+}
+
 /** +1 when the selected ledger is debit-normal, -1 when credit-normal. */
 const sideSign = (ledgerId: string): SQL =>
   sql`(select case when normal_side = 'credit' then -1 else 1 end from ledgers where id = ${ledgerId})`;
@@ -52,7 +62,7 @@ interface Summary {
 }
 
 async function summarize(db: BooksDb, companyId: string, f: LineFilter): Promise<Summary> {
-  const scope = ledgerScope(companyId, f);
+  const scope = lineScope(companyId, f);
   if (f.ledgerId) {
     const known = await db.execute(sql`select 1 from ledgers where id = ${f.ledgerId} and company_id = ${companyId}`);
     if (known.rows.length === 0) throw new NotFoundError(`Ledger ${f.ledgerId} not found`);
@@ -110,7 +120,7 @@ export async function listLineEntries(
       from journal_lines l join journal_entries e on e.id = l.journal_entry_id
         join ledgers lg on lg.id = l.ledger_id
       where l.company_id = ${companyId} and e.company_id = ${companyId}
-        and e.entry_date between ${filter.from}::date and ${filter.to}::date and ${ledgerScope(companyId, filter)}
+        and e.entry_date between ${filter.from}::date and ${filter.to}::date and ${lineScope(companyId, filter)}
     ) q order by q.d, q.eid, q.so, q.lid limit ${limit} offset ${offset}`);
   return {
     total,

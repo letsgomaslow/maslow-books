@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { useLineEntries } from "../../api/hooks";
-import type { CentsString, IsoDate, LineRow } from "../../api/types";
+import { useLedgers, useLineEntries } from "../../api/hooks";
+import type { CentsString, IsoDate, LedgerNode, LineFilter, LineRow, NormalSide } from "../../api/types";
 import { DataGrid, type GridColumn } from "../../components/DataGrid";
 import { SidePanel } from "../../components/SidePanel";
 import { formatDate } from "../../format/date";
@@ -23,8 +23,8 @@ export interface DrillDrawerProps {
   onClose: () => void;
 }
 
-/** The API's largest page: a drawer shows up to this many lines and links to the general ledger for more. */
-const DRILL_LIMIT = 500;
+/** The API's largest page. A longer drill shows its latest lines, so the running balance still ends at the cell. */
+export const DRILL_LIMIT = 500;
 
 interface DrillLine {
   line: LineRow;
@@ -32,21 +32,45 @@ interface DrillLine {
 }
 
 /**
- * Running balance in the cell's own terms, so the last line ends at the cell: a balance as the API gives
- * it (from books start, opening included); activity net of the opening balance; cash inflow-positive.
+ * Running balance in the cell's own terms, so the last line ends at the cell. The API's running balance
+ * is on the ledger's natural side and includes everything before the first line shown (opening included):
+ * a balance uses it as is; activity nets out the opening balance; cash movement is that activity turned
+ * inflow-positive (a debit-normal ledger's activity is cash out).
  */
-export function drillRunning(lines: LineRow[], mode: DrillMode, opening: CentsString | null): (CentsString | null)[] {
-  if (mode === "cash") {
-    let acc = 0n;
-    return lines.map((l) => {
-      acc += toBigCents(l.creditCents) - toBigCents(l.debitCents);
-      return acc.toString();
-    });
-  }
-  const base = mode === "activity" ? toBigCents(opening ?? "0") : 0n;
+export function drillRunning(
+  lines: LineRow[],
+  mode: DrillMode,
+  opening: CentsString | null,
+  normalSide: NormalSide | null,
+): (CentsString | null)[] {
+  const base = mode === "activity" || mode === "cash" ? toBigCents(opening ?? "0") : 0n;
+  const sign = mode !== "cash" ? 1n : normalSide === "debit" ? -1n : normalSide === "credit" ? 1n : null;
   return lines.map((l) =>
-    l.runningBalanceCents === null ? null : (toBigCents(l.runningBalanceCents) - base).toString(),
+    l.runningBalanceCents === null || sign === null
+      ? null
+      : (sign * (toBigCents(l.runningBalanceCents) - base)).toString(),
   );
+}
+
+function normalSideOf(nodes: LedgerNode[], id: string | undefined): NormalSide | null {
+  for (const n of nodes) {
+    if (n.id === id) return n.normalSide;
+    const found = normalSideOf(n.children, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The drill's lines: one page, or, past `DRILL_LIMIT`, the latest page (still in date order). */
+function useLatestLines(filter: LineFilter | null) {
+  const first = useLineEntries(filter);
+  const total = first.isPlaceholderData ? undefined : first.data?.total;
+  const tailOffset = filter && total !== undefined && total > DRILL_LIMIT ? total - DRILL_LIMIT : null;
+  const tail = useLineEntries(filter && tailOffset !== null ? { ...filter, offset: tailOffset } : null);
+  const source = tailOffset === null ? first : tail;
+  // Another cell's lines (kept as placeholder while these load) must never show under this cell.
+  const data = source.isPlaceholderData ? undefined : source.data;
+  return { data, error: first.error ?? tail.error };
 }
 
 const amount = (cents: CentsString): string => (toBigCents(cents) === 0n ? "" : formatCents(cents));
@@ -76,23 +100,33 @@ const COLUMNS: GridColumn<DrillLine>[] = [
   },
 ];
 
+/** Lines of the cell's ledger and its sub-ledgers; a cash movement cell counts only cash-moving entries. */
+const drillFilter = (target: DrillTarget, range: { from: IsoDate; to: IsoDate }): LineFilter => ({
+  ...range,
+  ledgerId: target.row.ledgerId,
+  includeDescendants: true,
+  ...(target.mode === "cash" ? { cashMovement: true } : {}),
+  limit: DRILL_LIMIT,
+});
+
+const emptyText = (error: Error | null, loaded: boolean): string =>
+  error ? `Could not load lines: ${error.message}` : loaded ? "No lines in this period" : "Loading lines…";
+
 /**
  * The lines behind one report cell, in a side panel (focus trapped, Esc closes, focus returns to the
  * cell). A line opens its entry: bank-linked ones on Transactions, others on Journal entries.
  */
 export function DrillDrawer({ target, booksStartDate, onClose }: DrillDrawerProps) {
   const range = target ? drillRange(target.mode, target.column, booksStartDate) : null;
-  const query = useLineEntries(
-    target && range ? { ...range, ledgerId: target.row.ledgerId, includeDescendants: true, limit: DRILL_LIMIT } : null,
-  );
+  const query = useLatestLines(target && range ? drillFilter(target, range) : null);
+  const normalSide = normalSideOf(useLedgers().data ?? [], target?.row.ledgerId);
   const openEntry = useOpenEntry();
-  // Another cell's lines (kept as placeholder while these load) must never show under this cell.
-  const data = query.isPlaceholderData ? undefined : query.data;
+  const data = query.data;
   const lines = useMemo(() => {
     if (!data || !target) return [];
-    const running = drillRunning(data.rows, target.mode, data.openingBalanceCents);
+    const running = drillRunning(data.rows, target.mode, data.openingBalanceCents, normalSide);
     return data.rows.map((line, i) => ({ line, running: running[i] ?? null }));
-  }, [data, target]);
+  }, [data, target, normalSide]);
   if (!target || !range) return null;
   return (
     <SidePanel
@@ -113,13 +147,7 @@ export function DrillDrawer({ target, booksStartDate, onClose }: DrillDrawerProp
             rowCount={data?.total}
             onActivate={(r) => void openEntry(r.line.entryId)}
             rowLabel={(r) => r.line.description}
-            empty={
-              query.error
-                ? `Could not load lines: ${query.error.message}`
-                : !data
-                  ? "Loading lines…"
-                  : "No lines in this period"
-            }
+            empty={emptyText(query.error, data !== undefined)}
           />
         </div>
         <DrillNotes target={target} range={range} lines={lines} total={data?.total ?? 0} />
@@ -152,23 +180,27 @@ interface NotesProps {
   total: number;
 }
 
-/** Says when the list is cut off, or when its running balance does not end at the report amount. */
+/**
+ * Says when only the latest lines are shown (with a link to the full history). A running balance that
+ * does not end at the report amount should not happen; if it does, say so rather than hide it.
+ */
 function DrillNotes({ target, range, lines, total }: NotesProps) {
-  if (total > lines.length) {
-    const params = new URLSearchParams({ from: range.from, to: range.to, ledger: target.row.ledgerId ?? "" });
-    return (
-      <p className="mb-drill__note">
-        {`Showing the first ${lines.length} of ${total} lines. `}
-        <Link to={`/reports/general-ledger?${params.toString()}`}>Open in General ledger</Link>
-      </p>
-    );
-  }
   const end = lines.at(-1)?.running ?? null;
-  if (end === null || toBigCents(end) === toBigCents(target.value)) return null;
+  const mismatch = end !== null && toBigCents(end) !== toBigCents(target.value);
+  const params = new URLSearchParams({ from: range.from, to: range.to, ledger: target.row.ledgerId ?? "" });
   return (
-    <p className="mb-drill__note" role="status">
-      {`The lines total ${formatCents(end)}, not ${formatCents(target.value)}.`}
-      {target.mode === "cash" ? " Some of these lines are in entries that do not move cash." : null}
-    </p>
+    <>
+      {total > lines.length ? (
+        <p className="mb-drill__note">
+          {`Showing the latest ${lines.length} of ${total} lines. `}
+          <Link to={`/reports/general-ledger?${params.toString()}`}>Open in General ledger</Link>
+        </p>
+      ) : null}
+      {mismatch ? (
+        <p className="mb-drill__note" role="status">
+          {`The lines end at ${formatCents(end)}, not ${formatCents(target.value)}.`}
+        </p>
+      ) : null}
+    </>
   );
 }
