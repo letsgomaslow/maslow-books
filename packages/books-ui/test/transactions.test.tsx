@@ -45,7 +45,15 @@ const LEDGERS: LedgerNode[] = [
   ledger("sales", "40100", "Sales Revenue", "revenue"),
   ledger("software", "60100", "Software and Subscriptions", "expense"),
   ledger("meals", "60300", "Meals", "expense"),
+  { ...ledger("oldsoft", "60900", "Old Software", "expense"), archived: true },
 ];
+
+/** A row (and entry) still categorized to the archived ledger. */
+const LEGACY = txRow({
+  entryId: "e11",
+  description: "E11 Legacy tool",
+  categories: [{ ledgerId: "oldsoft", ledgerName: "Old Software", ledgerCode: "60900", amountCents: "1000" }],
+});
 
 function txRow(over: Partial<TransactionRow> & Pick<TransactionRow, "entryId" | "description">): TransactionRow {
   return {
@@ -100,7 +108,14 @@ const ROWS: TransactionRow[] = [
   }),
 ];
 
-function entryDetail(id: string, opts: { locked?: boolean; bankCents: string; splitCents: string }): EntryDetail {
+interface DetailOptions {
+  locked?: boolean;
+  bankCents: string;
+  splitCents: string;
+  split?: { ledgerId: string; ledgerName: string; ledgerCode: string };
+}
+
+function entryDetail(id: string, opts: DetailOptions): EntryDetail {
   return {
     entry: {
       id,
@@ -128,9 +143,7 @@ function entryDetail(id: string, opts: { locked?: boolean; bankCents: string; sp
       },
       {
         id: `${id}-split`,
-        ledgerId: "software",
-        ledgerName: "Software and Subscriptions",
-        ledgerCode: "60100",
+        ...(opts.split ?? { ledgerId: "software", ledgerName: "Software and Subscriptions", ledgerCode: "60100" }),
         amountCents: opts.splitCents,
         memo: null,
         bankTransactionId: null,
@@ -267,11 +280,12 @@ describe("Transactions screen", () => {
   });
 
   test("split editor balances in bigint", async () => {
-    const { calls } = renderAt(`/transactions?${PERIOD}&entry=e10`, {
+    const routes = {
       ...screenRoutes(),
       [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
       [`PUT ${co}/entries/e10/categorization`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
-    });
+    };
+    const { calls } = renderAt(`/transactions?${PERIOD}&entry=e10`, routes);
     const panel = await screen.findByRole("dialog", { name: "Entry e10" });
     const splits = await within(panel).findByRole("group", { name: "Splits" });
     const amount1 = within(splits).getByRole("textbox", { name: "Amount, split 1" });
@@ -298,6 +312,39 @@ describe("Transactions screen", () => {
     const body = writes(calls)[0]?.body as { splits: { ledgerId: string; amountCents: string }[] };
     expect(body.splits.map((s) => s.amountCents)).toEqual(["600", "400"]);
     expect(body.splits.map((s) => s.ledgerId)).toEqual(["software", "meals"]);
+  });
+
+  test("after a save the split editor takes the server's new lines and is clean again", async () => {
+    const split = { ledgerId: "software", ledgerName: "Software and Subscriptions", ledgerCode: "60100" };
+    const saved = entryDetail("e10", { bankCents: "-1000", splitCents: "600", split });
+    saved.lines.push({
+      ...saved.lines[1],
+      id: "e10-split2",
+      ledgerId: "meals",
+      ledgerName: "Meals",
+      ledgerCode: "60300",
+      amountCents: "400",
+    } as EntryDetail["lines"][number]);
+    const routes: Record<string, unknown> = {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+      [`PUT ${co}/entries/e10/categorization`]: saved,
+    };
+    renderAt(`/transactions?${PERIOD}&entry=e10`, routes);
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    const splits = await within(panel).findByRole("group", { name: "Splits" });
+    await userEvent.clear(within(splits).getByRole("textbox", { name: "Amount, split 1" }));
+    await userEvent.type(within(splits).getByRole("textbox", { name: "Amount, split 1" }), "6.00");
+    await userEvent.click(within(splits).getByRole("button", { name: "Add split" }));
+    await userEvent.type(within(splits).getByRole("combobox", { name: "Ledger account, split 2" }), "Meals");
+    await userEvent.keyboard("{Enter}");
+    routes[`GET ${co}/entries/e10`] = saved; // what the refetch after the PUT returns
+    await userEvent.click(within(splits).getByRole("button", { name: "Save splits" }));
+    await waitFor(() => expect(within(splits).queryByRole("button", { name: "Discard" })).not.toBeInTheDocument());
+    expect(within(splits).getByRole("textbox", { name: "Amount, split 2" })).toHaveValue("4.00");
+    await userEvent.click(within(panel).getByRole("button", { name: "Close panel" }));
+    expect(screen.queryByRole("dialog", { name: "Discard unsaved split changes?" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   test("bulk review: two selected rows are marked reviewed in one POST", async () => {
@@ -410,6 +457,68 @@ describe("Transactions screen", () => {
     } finally {
       restoreTall();
     }
+  });
+
+  test("an archived ledger keeps its name in the split editor and the category filter", async () => {
+    const split = { ledgerId: "oldsoft", ledgerName: "Old Software", ledgerCode: "60900" };
+    renderAt(`/transactions?${PERIOD}&category=oldsoft&entry=e11`, {
+      ...screenRoutes(),
+      [`GET ${co}/transactions`]: { rows: [LEGACY], total: 1 },
+      [`GET ${co}/entries/e11`]: entryDetail("e11", { bankCents: "-1000", splitCents: "1000", split }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e11" });
+    const splits = await within(panel).findByRole("group", { name: "Splits" });
+    expect(within(splits).getByRole("combobox", { name: "Ledger account, split 1" })).toHaveValue("60900 Old Software");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("60900 Old Software"));
+  });
+
+  test("an archived ledger keeps its name in the category popover", async () => {
+    renderAt(`/transactions?${PERIOD}`, {
+      ...screenRoutes(),
+      [`GET ${co}/transactions`]: { rows: [LEGACY], total: 1 },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /^Change category for E11 Legacy tool/ }));
+    const picker = await screen.findByRole("combobox", { name: "Category for E11 Legacy tool" });
+    expect(picker).toHaveAttribute("placeholder", "60900 Old Software");
+  });
+
+  test("unsaved split edits ask before the panel closes, moves on or the tab unloads", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e9`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e9`]: entryDetail("e9", { bankCents: "25000", splitCents: "-25000" }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e9" });
+    const splits = await within(panel).findByRole("group", { name: "Splits" });
+    const amount = within(splits).getByRole("textbox", { name: "Amount, split 1" });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "100.00");
+
+    // Esc (focus in the amount field) asks; Cancel keeps the panel and the typed value.
+    await userEvent.keyboard("{Escape}");
+    let prompt = await screen.findByRole("dialog", { name: "Discard unsaved split changes?" });
+    await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Discard unsaved split changes?" })).not.toBeInTheDocument();
+    expect(within(splits).getByRole("textbox", { name: "Amount, split 1" })).toHaveValue("100.00");
+
+    // j (focus on a button) asks too; Cancel stays on the same entry.
+    act(() => within(panel).getByRole("button", { name: "Next transaction" }).focus());
+    await userEvent.keyboard("j");
+    prompt = await screen.findByRole("dialog", { name: "Discard unsaved split changes?" });
+    await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("entry=e9");
+    expect(within(splits).getByRole("textbox", { name: "Amount, split 1" })).toHaveValue("100.00");
+
+    // Closing the tab is guarded while the editor is dirty.
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    // Discard proceeds: the panel closes.
+    await userEvent.click(within(panel).getByRole("button", { name: "Close panel" }));
+    prompt = await screen.findByRole("dialog", { name: "Discard unsaved split changes?" });
+    await userEvent.click(within(prompt).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByTestId("location")).not.toHaveTextContent("entry=");
   });
 
   test("the Mercury mirror shows no write controls", async () => {

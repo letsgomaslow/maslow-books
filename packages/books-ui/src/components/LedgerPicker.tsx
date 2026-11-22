@@ -55,6 +55,11 @@ export interface LedgerPickerProps {
   hideLabel?: boolean;
   /** Start with the option list open (e.g. a picker that pops up from a grid cell). */
   defaultOpen?: boolean;
+  /**
+   * Shown for `value` when it is not among the offered ledgers (an archived ledger), e.g. `60900 Old
+   * Software` from the entry line, so a selected-but-archived ledger never shows as blank.
+   */
+  selectedLabel?: string;
 }
 
 /** Combobox over the chart of accounts: typeahead on code or name, grouped Asset → Expense. */
@@ -72,7 +77,8 @@ export function LedgerPicker(props: LedgerPickerProps) {
     return TYPE_ORDER.flatMap((g) => hits.filter((i) => i.type === g.type));
   }, [items, q]);
   const selected = items.find((i) => i.id === value);
-  const selectedText = selected ? ledgerLabel({ sortCode: selected.code, name: selected.name }) : "";
+  const fallback = value ? (props.selectedLabel ?? "") : "";
+  const selectedText = selected ? ledgerLabel({ sortCode: selected.code, name: selected.name }) : fallback;
   const optionId = (i: number) => `${base}-opt-${i}`;
 
   const close = () => {

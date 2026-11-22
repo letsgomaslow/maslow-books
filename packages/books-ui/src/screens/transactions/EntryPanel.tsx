@@ -1,9 +1,10 @@
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useCallback, useState } from "react";
 import { useEntry, useLedgers, useSetReview } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { EntryDetail } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
+import { Dialog } from "../../components/Dialog";
 import { Icon } from "../../components/icons";
 import { SidePanel } from "../../components/SidePanel";
 import { Tabs } from "../../components/Tabs";
@@ -21,6 +22,8 @@ export interface EntryPanelProps {
   onNext?: () => void;
   /** "Post correcting entry" on a locked entry (Task 10's CorrectionDialog). */
   onPostCorrection: (entryId: string) => void;
+  /** Whether the split editor holds unsaved edits (for the screen's leave and unload guards). */
+  onSplitDirtyChange?: (dirty: boolean) => void;
 }
 
 // Where j/k are typed text, not shortcuts (checkboxes and switches are not text fields).
@@ -32,10 +35,17 @@ const isTextField = (target: EventTarget): boolean =>
  * The entry side panel (Mercury's transaction detail): tabs Transaction / Journal entry / Why. Prev/Next
  * buttons and `j`/`k` step through the grid's order. Locked entries and the read-only mirror show no edits.
  */
-export function EntryPanel({ entryId, onClose, onPrev, onNext, onPostCorrection }: EntryPanelProps) {
+export function EntryPanel(props: EntryPanelProps) {
+  const { entryId, onPostCorrection } = props;
   const entry = useEntry(entryId);
   const [tab, setTab] = useState("transaction");
+  const guard = useSplitGuard(props.onSplitDirtyChange);
   const detail = entry.data?.entry.id === entryId ? entry.data : undefined;
+  // Everything that would unmount a dirty split editor asks first.
+  const onClose = () => guard.run(props.onClose);
+  const { onPrev: prev, onNext: next } = props;
+  const onPrev = prev ? () => guard.run(prev) : undefined;
+  const onNext = next ? () => guard.run(next) : undefined;
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || isTextField(e.target)) return;
     const move = { j: onNext, k: onPrev }[e.key];
@@ -46,33 +56,76 @@ export function EntryPanel({ entryId, onClose, onPrev, onNext, onPostCorrection 
   };
   const title = detail?.entry.description || (entry.isError ? "Entry not found" : "Loading entry");
   return (
-    <SidePanel
-      open={entryId !== null}
-      onClose={onClose}
-      title={title}
-      subtitle={detail ? panelSubtitle(detail) : undefined}
-      onKeyDown={onKeyDown}
-      actions={<PrevNext onPrev={onPrev} onNext={onNext} />}
-    >
-      {entry.isError ? <p role="alert">{entry.error.message}</p> : null}
-      {detail ? (
-        <Tabs
-          label="Entry details"
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            {
-              id: "transaction",
-              label: "Transaction",
-              content: <TransactionTab detail={detail} onPostCorrection={onPostCorrection} />,
-            },
-            { id: "journal", label: "Journal entry", content: <JournalTab detail={detail} /> },
-            { id: "why", label: "Why", content: <WhyTab detail={detail} /> },
-          ]}
-        />
-      ) : null}
-    </SidePanel>
+    <>
+      <SidePanel
+        open={entryId !== null}
+        onClose={onClose}
+        title={title}
+        subtitle={detail ? panelSubtitle(detail) : undefined}
+        onKeyDown={onKeyDown}
+        actions={<PrevNext onPrev={onPrev} onNext={onNext} />}
+      >
+        {entry.isError ? <p role="alert">{entry.error.message}</p> : null}
+        {detail ? (
+          <Tabs
+            label="Entry details"
+            value={tab}
+            onChange={(id) => guard.run(() => setTab(id))}
+            tabs={[
+              {
+                id: "transaction",
+                label: "Transaction",
+                content: (
+                  <TransactionTab detail={detail} onPostCorrection={onPostCorrection} onSplitDirty={guard.report} />
+                ),
+              },
+              { id: "journal", label: "Journal entry", content: <JournalTab detail={detail} /> },
+              { id: "why", label: "Why", content: <WhyTab detail={detail} /> },
+            ]}
+          />
+        ) : null}
+      </SidePanel>
+      {/* Outside the panel's tree, so its keys never reach the panel's j/k handler. */}
+      {guard.prompt}
+    </>
   );
+}
+
+/** Tracks the split editor's unsaved edits; `run(action)` asks "Discard unsaved split changes?" first. */
+function useSplitGuard(onDirtyChange: ((dirty: boolean) => void) | undefined) {
+  const [dirty, setDirty] = useState(false);
+  const [waiting, setWaiting] = useState<{ action: () => void } | null>(null);
+  const report = useCallback(
+    (d: boolean) => {
+      setDirty(d);
+      onDirtyChange?.(d);
+    },
+    [onDirtyChange],
+  );
+  const run = (action: () => void) => (dirty ? setWaiting({ action }) : action());
+  const discard = () => {
+    const action = waiting?.action;
+    setWaiting(null);
+    report(false);
+    action?.();
+  };
+  const prompt = (
+    <Dialog
+      open={waiting !== null}
+      onClose={() => setWaiting(null)}
+      size="sm"
+      title="Discard unsaved split changes?"
+      footer={
+        <>
+          <Button onClick={() => setWaiting(null)}>Cancel</Button>
+          <Button variant="primary" onClick={discard}>
+            Discard changes
+          </Button>
+        </>
+      }
+    />
+  );
+  return { run, report, prompt };
 }
 
 function PrevNext({ onPrev, onNext }: { onPrev?: () => void; onNext?: () => void }) {
@@ -116,13 +169,18 @@ const humanize = (key: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-function TransactionTab({ detail, onPostCorrection }: { detail: EntryDetail; onPostCorrection: (id: string) => void }) {
+interface TransactionTabProps {
+  detail: EntryDetail;
+  onPostCorrection: (id: string) => void;
+  onSplitDirty: (dirty: boolean) => void;
+}
+
+function TransactionTab({ detail, onPostCorrection, onSplitDirty }: TransactionTabProps) {
   const { company, readOnly } = useCompany();
   const ledgers = useLedgers().data ?? [];
   const total = bankTotal(detail);
   const { locked } = detail.entry;
   const editable = !locked && !readOnly && detail.bankTransactions.length > 0;
-  const linesKey = detail.lines.map((l) => `${l.id}:${l.ledgerId}:${l.amountCents}:${l.memo ?? ""}`).join("|");
   return (
     <div className="mb-entry">
       <div className="mb-entry__amount">
@@ -144,7 +202,7 @@ function TransactionTab({ detail, onPostCorrection }: { detail: EntryDetail; onP
       ) : null}
       <TransactionFacts detail={detail} />
       {editable ? (
-        <SplitEditor key={`${detail.entry.id}|${linesKey}`} detail={detail} ledgers={ledgers} />
+        <SplitEditor key={detail.entry.id} detail={detail} ledgers={ledgers} onDirtyChange={onSplitDirty} />
       ) : (
         <CategoryLines detail={detail} />
       )}

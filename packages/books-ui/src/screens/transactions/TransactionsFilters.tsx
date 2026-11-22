@@ -137,6 +137,8 @@ export interface TransactionsFiltersProps {
   /** Source accounts to offer (there is no account list route: the screen collects them from rows). */
   accounts: { id: string; name: string }[];
   ledgers: LedgerNode[];
+  /** `code name` of the filtered category, shown if that ledger is archived (and so not offered). */
+  categoryLabel?: string;
 }
 
 /** Tabs All / Bank / Credit card, the search box, and the filter bar (Mercury's Transactions toolbar). */
@@ -170,7 +172,7 @@ const REVIEW_OPTIONS = [
   { value: "reviewed", label: "Reviewed" },
 ];
 
-function FilterBar({ values, update, clear, active, accounts, ledgers }: TransactionsFiltersProps) {
+function FilterBar({ values, update, clear, active, accounts, ledgers, categoryLabel }: TransactionsFiltersProps) {
   return (
     <fieldset className="mb-tx-filters">
       <legend className="mb-sr-only">Filters</legend>
@@ -187,7 +189,12 @@ function FilterBar({ values, update, clear, active, accounts, ledgers }: Transac
         options={[{ value: "", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
         onChange={(account) => update({ account })}
       />
-      <CategoryFilter value={values.category} ledgers={ledgers} onChange={(category) => update({ category })} />
+      <CategoryFilter
+        value={values.category}
+        label={categoryLabel}
+        ledgers={ledgers}
+        onChange={(category) => update({ category })}
+      />
       <AmountFilter min={values.min} max={values.max} update={update} />
       {active ? (
         <Button variant="ghost" size="sm" className="mb-tx-filters__clear" onClick={clear}>
@@ -273,13 +280,21 @@ function AmountFilter(props: { min: string; max: string; update: (patch: FilterP
   );
 }
 
-function CategoryFilter(props: { value: string | null; ledgers: LedgerNode[]; onChange: (id: string | null) => void }) {
+interface CategoryFilterProps {
+  value: string | null;
+  label: string | undefined;
+  ledgers: LedgerNode[];
+  onChange: (id: string | null) => void;
+}
+
+function CategoryFilter(props: CategoryFilterProps) {
   return (
     <div className="mb-tx-category-filter">
       <LedgerPicker
         label="Category"
         ledgers={props.ledgers}
         value={props.value}
+        selectedLabel={props.label}
         onChange={props.onChange}
         placeholder="Any category"
       />

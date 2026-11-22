@@ -115,6 +115,29 @@ describe("LedgerPicker", () => {
     expect(screen.getByTestId("value")).toHaveTextContent("none");
   });
 
+  test("a selected archived ledger shows its selectedLabel, not a blank field", async () => {
+    const { rerender } = render(
+      <LedgerPicker label="Ledger account" ledgers={LEDGERS} value="old" onChange={() => {}} />,
+    );
+    // Without a label there is nothing to show (archived ledgers are not offered).
+    expect(screen.getByRole("combobox", { name: "Ledger account" })).toHaveValue("");
+    rerender(
+      <LedgerPicker
+        label="Ledger account"
+        ledgers={LEDGERS}
+        value="old"
+        selectedLabel="60900 Old subscriptions"
+        onChange={() => {}}
+      />,
+    );
+    const input = screen.getByRole("combobox", { name: "Ledger account" });
+    expect(input).toHaveValue("60900 Old subscriptions");
+    // Opened, the label is the placeholder and archived ledgers are still not offered.
+    await userEvent.click(input);
+    expect(input).toHaveAttribute("placeholder", "60900 Old subscriptions");
+    expect(optionNames()).not.toContain("60900Old subscriptions");
+  });
+
   test("typing over a selected ledger, without clicking first, searches for the new text", async () => {
     render(<Harness initial="chk" />);
     const input = screen.getByRole("combobox", { name: "Ledger account" }) as HTMLInputElement;

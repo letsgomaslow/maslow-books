@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRecategorize } from "../../api/hooks";
 import type { EntryDetail, LedgerNode, SplitInput } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -10,6 +10,8 @@ import { formatCents, parseDecimalCents, sumCents, toBigCents } from "../../form
 interface SplitRow {
   key: number;
   ledgerId: string | null;
+  /** `code name` from the entry line: what the picker shows if that ledger is archived (not offered). */
+  label: string;
   /** Dollars as typed, shown positive for the transaction's own direction. */
   amount: string;
   memo: string;
@@ -18,25 +20,32 @@ interface SplitRow {
 export interface SplitEditorProps {
   detail: EntryDetail;
   ledgers: LedgerNode[];
+  /** Reports unsaved edits (true while dirty; false again on save, reset or unmount). */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /**
  * The bank entry's category lines as editable splits (ledger, amount, memo). Amounts are shown positive;
  * on save they get the stored sign so that Σ splits = −Σ bank lines (debit-positive). Save is enabled only
- * when the remainder is exactly 0, computed in bigint. Remount it (`key`) when the entry or its lines change.
+ * when the remainder is exactly 0, computed in bigint. Remount it (`key`) per entry; new lines from the
+ * server replace the rows only while there are no unsaved edits.
  */
-export function SplitEditor({ detail, ledgers }: SplitEditorProps) {
+export function SplitEditor({ detail, ledgers, onDirtyChange }: SplitEditorProps) {
   const id = useId();
   const toast = useToast();
   const recategorize = useRecategorize();
   const split = useSplitRows(detail);
+  useReportDirty(split.dirty, onDirtyChange);
   const { rows, amounts, remaining } = split;
   const canSave = split.dirty && split.complete && remaining === 0n && !recategorize.isPending;
   const save = () => {
-    // Not `mutate` callbacks: a save reloads the lines and remounts this editor, which would drop them.
+    split.adoptNextLines();
     recategorize.mutateAsync({ entryId: detail.entry.id, splits: split.toSplits() }).then(
       () => toast.show("Categories saved", { tone: "success" }),
-      (e: Error) => toast.show(`Could not save: ${e.message}`, { tone: "error" }),
+      (e: Error) => {
+        split.keepLines();
+        toast.show(`Could not save: ${e.message}`, { tone: "error" });
+      },
     );
   };
   return (
@@ -105,30 +114,60 @@ function SplitFooter({ remaining, dirty, canSave, onAdd, onReset, onSave }: Spli
   );
 }
 
+function useReportDirty(dirty: boolean, onDirtyChange: ((dirty: boolean) => void) | undefined) {
+  const report = useRef(onDirtyChange);
+  useEffect(() => {
+    report.current = onDirtyChange;
+  });
+  useEffect(() => report.current?.(dirty), [dirty]);
+  useEffect(() => () => report.current?.(false), []);
+}
+
+const linesSignature = (detail: EntryDetail): string =>
+  detail.lines.map((l) => `${l.id}:${l.ledgerId}:${l.amountCents}:${l.memo ?? ""}`).join("|");
+
 /** The editable rows and their bigint math: parsed amounts, the remainder, and the stored-sign splits. */
 function useSplitRows(detail: EntryDetail) {
   const bankTotal = sumCents(detail.lines.filter((l) => l.bankTransactionId !== null).map((l) => l.amountCents));
   // Money out (bank line negative) shows its splits as positive debits; money in flips them.
   const sign = bankTotal < 0n ? 1n : -1n;
-  const initial = useRef(initialRows(detail, sign));
-  const nextKey = useRef(initial.current.length);
-  const [rows, setRows] = useState(initial.current);
+  const linesKey = linesSignature(detail);
+  const [base, setBase] = useState(() => ({ linesKey, rows: initialRows(detail, sign) }));
+  const [rows, setRows] = useState(base.rows);
+  const nextKey = useRef(base.rows.length);
+  // Set while a save is in flight: the lines it produces replace the (saved) rows.
+  const adopt = useRef(false);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(base.rows);
+  if (base.linesKey !== linesKey && (!dirty || adopt.current)) {
+    // New lines from the server: take them, unless that would silently drop unsaved edits.
+    const fresh = initialRows(detail, sign);
+    adopt.current = false;
+    nextKey.current = Math.max(nextKey.current, fresh.length);
+    setBase({ linesKey, rows: fresh });
+    setRows(fresh);
+  }
   const amounts = rows.map((r) => parseDecimalCents(r.amount));
   const remaining = -bankTotal * sign - amounts.reduce<bigint>((sum, a) => sum + (a ?? 0n), 0n);
   return {
     rows,
     amounts,
     remaining,
+    dirty,
     complete: rows.length > 0 && rows.every((r, i) => r.ledgerId !== null && amounts[i] !== null),
-    dirty: JSON.stringify(rows) !== JSON.stringify(initial.current),
     change: (key: number, patch: Partial<SplitRow>) =>
       setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r))),
     remove: (key: number) => setRows((all) => all.filter((r) => r.key !== key)),
-    reset: () => setRows(initial.current),
+    reset: () => setRows(base.rows),
     add: () => {
       const key = nextKey.current++;
       const amount = remaining > 0n ? formatCents(remaining) : "";
-      setRows((all) => [...all, { key, ledgerId: null, amount, memo: "" }]);
+      setRows((all) => [...all, { key, ledgerId: null, label: "", amount, memo: "" }]);
+    },
+    adoptNextLines: () => {
+      adopt.current = true;
+    },
+    keepLines: () => {
+      adopt.current = false;
     },
     toSplits: (): SplitInput[] =>
       rows.map((r, i) => ({
@@ -145,6 +184,7 @@ function initialRows(detail: EntryDetail, sign: bigint): SplitRow[] {
     .map((l, i) => ({
       key: i,
       ledgerId: l.ledgerId,
+      label: `${l.ledgerCode} ${l.ledgerName}`,
       amount: formatCents(toBigCents(l.amountCents) * sign),
       memo: l.memo ?? "",
     }));
@@ -167,6 +207,7 @@ function SplitLine({ id, n, row, invalid, ledgers, onChange, onRemove }: SplitLi
         label={`Ledger account, split ${n}`}
         hideLabel
         ledgers={ledgers}
+        selectedLabel={row.label}
         value={row.ledgerId}
         onChange={(ledgerId) => onChange({ ledgerId })}
         placeholder="Choose ledger account"

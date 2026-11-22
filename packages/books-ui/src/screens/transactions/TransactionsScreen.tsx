@@ -3,7 +3,14 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { useLedgers, useSetReview, useTransactionPages } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
-import type { Badge as BadgeKind, LedgerNode, ReviewStatus, TransactionFilter, TransactionRow } from "../../api/types";
+import type {
+  Badge as BadgeKind,
+  LedgerNode,
+  ReviewStatus,
+  TransactionCategory,
+  TransactionFilter,
+  TransactionRow,
+} from "../../api/types";
 import { Badge, type BadgeTone } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { DataGrid, type DataGridApi, type GridColumn, type GridSort } from "../../components/DataGrid";
@@ -49,7 +56,8 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   const data = useTransactionData(filters.filter);
   const ledgers = useLedgers().data ?? NO_LEDGERS;
   const accounts = useSeenAccounts(data.rows, company?.id ?? null);
-  const pending = usePendingEdits();
+  const [splitDirty, setSplitDirty] = useState(false);
+  const pending = usePendingEdits(splitDirty);
   const gridApi = useRef<DataGridApi>(null);
   const nav = useEntryNavigation(data.rows, gridApi);
   const selection = useRowSelection(data.rows, JSON.stringify(filters.filter), company?.id ?? null);
@@ -62,7 +70,12 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   return (
     <div className="mb-tx">
       <ScreenHeader total={data.isPending ? null : data.total} onHelp={() => setDialog("shortcuts")} />
-      <TransactionsFilters {...filters} accounts={accounts} ledgers={ledgers} />
+      <TransactionsFilters
+        {...filters}
+        accounts={accounts}
+        ledgers={ledgers}
+        categoryLabel={filterCategoryLabel(data.rows, filters.values.category)}
+      />
       <GridSection
         data={data}
         columns={columns}
@@ -90,7 +103,7 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
         ledgers={ledgers}
         onStage={pending.stage}
       />
-      <EntryPanel {...nav.panelProps} onPostCorrection={postCorrection} />
+      <EntryPanel {...nav.panelProps} onPostCorrection={postCorrection} onSplitDirtyChange={setSplitDirty} />
       {pending.prompt}
     </div>
   );
@@ -192,6 +205,16 @@ function useTransactionData(filter: Omit<TransactionFilter, "limit" | "offset">)
     retry: () => void fetchNextPage(),
     onEndReached,
   };
+}
+
+/** The filtered category's label from the loaded rows (an archived ledger is not in the picker's list). */
+function filterCategoryLabel(rows: TransactionRow[], ledgerId: string | null): string | undefined {
+  if (!ledgerId) return undefined;
+  for (const r of rows) {
+    const hit = r.categories.find((c) => c.ledgerId === ledgerId);
+    if (hit) return categoryLabel(hit);
+  }
+  return undefined;
 }
 
 /** Source accounts seen in loaded rows, per company (no route lists them), for the Account filter. */
@@ -417,6 +440,10 @@ function useColumns(
   );
 }
 
+/** `code name` of a row's category, for a picker whose ledger may be archived (and so not offered). */
+const categoryLabel = (c: TransactionCategory | undefined): string | undefined =>
+  c ? `${c.ledgerCode} ${c.ledgerName}` : undefined;
+
 /** The category as the row reports it (not via LedgerPicker, so an archived ledger still shows its name). */
 function categoryName(row: TransactionRow): string {
   if (row.categories.length > 1) return `Split (${row.categories.length})`;
@@ -516,6 +543,7 @@ function CategoryPopover({ target, ledgers, picker }: { target: PickerTarget; le
         defaultOpen
         ledgers={ledgers}
         value={picker.value ?? target.row.categories[0]?.ledgerId ?? null}
+        selectedLabel={categoryLabel(target.row.categories[0])}
         onChange={picker.choose}
       />
     </div>,

@@ -26,10 +26,11 @@ type Edits = Map<string, PendingEdit>;
 
 /**
  * Staged category edits for the Transactions grid (Mercury's "N pending · Save · Discard"), saved as one
- * `PUT …/categorization` per entry. While any are pending, leaving the screen, switching company or
- * closing the tab asks first; `prompt` is the dialog to render.
+ * `PUT …/categorization` per entry. While any are pending (or `splitDirty`: the panel's split editor has
+ * unsaved edits, counted as one), leaving the screen, switching company or closing the tab asks first;
+ * `prompt` is the dialog to render.
  */
-export function usePendingEdits() {
+export function usePendingEdits(splitDirty = false) {
   const [edits, setEdits] = useState<Edits>(() => new Map());
   const stage = useCallback((list: PendingEdit[]) => {
     setEdits((prev) => {
@@ -51,7 +52,7 @@ export function usePendingEdits() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the company id changes
   useEffect(() => discard(), [company?.id, discard]);
   const { save, saving } = useSave(edits, setEdits);
-  const prompt = useLeavePrompt(edits.size, discard);
+  const prompt = useLeavePrompt(edits.size + (splitDirty ? 1 : 0), discard);
   return { edits, count: edits.size, stage, unstage, discard, save, saving, prompt };
 }
 
@@ -110,7 +111,7 @@ function useLeavePrompt(count: number, discard: () => void): ReactNode {
       onClose={() => request?.cancel()}
       size="sm"
       title={discardPrompt(count)}
-      description="Category changes you staged in the grid have not been saved."
+      description="Category or split changes you made have not been saved."
       footer={
         <>
           <Button onClick={() => request?.cancel()}>Cancel</Button>
