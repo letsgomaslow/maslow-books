@@ -6,8 +6,8 @@ import type { Company } from "./types";
 
 /** `localStorage` key holding the selected company id. */
 export const COMPANY_STORAGE_KEY = "maslow-books.companyId";
-/** The company the app opens on when nothing (valid) is stored. */
-export const DEFAULT_COMPANY_NAME = "Working books";
+/** `localStorage` key holding `"on"` while demo mode is on (only demo businesses are shown). */
+export const DEMO_MODE_STORAGE_KEY = "maslow-books.demoMode";
 
 const ClientContext = createContext<BooksClient | null>(null);
 
@@ -25,11 +25,13 @@ export interface CompanyContextValue {
   error: Error | null;
   /** True for the Mercury mirror (and while no company is known): hide or disable every write control. */
   readOnly: boolean;
+  /** Demo mode is on and a demo business is open: only demo businesses are listed. */
+  demoMode: boolean;
   /**
    * Switches company, after the registered leave guard (if any) lets it proceed; `onSwitched` runs with the switch
-   * (never when the guard cancels it).
+   * (never when the guard cancels it). `demoMode`, when given, turns demo mode on or off with the same switch.
    */
-  setCompanyId: (id: string, onSwitched?: () => void) => void;
+  setCompanyId: (id: string, onSwitched?: () => void, demoMode?: boolean) => void;
   /**
    * Registers the guard consulted before a company switch (e.g. a screen holding unsaved edits), or
    * clears it with null. The guard calls `proceed` once the switch may happen, or never to cancel it.
@@ -48,44 +50,62 @@ export function useCompany(): CompanyContextValue {
   return value;
 }
 
+/** The selected company's context, or null outside `<BooksApiProvider>` (e.g. a screen rendered on its own). */
+export function useOptionalCompany(): CompanyContextValue | null {
+  return useContext(CompanyContext);
+}
+
 // Storage can be unavailable (private mode, blocked site data); the choice then lasts for the session only.
-function readStoredId(): string | null {
+function readStored(key: string): string | null {
   try {
-    return localStorage.getItem(COMPANY_STORAGE_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
-function storeId(id: string): void {
+function store(key: string, value: string | null): void {
   try {
-    localStorage.setItem(COMPANY_STORAGE_KEY, id);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
   } catch {
-    // Ignored: see readStoredId.
+    // Ignored: see readStored.
   }
 }
 
-function pickCompany(companies: Company[], id: string | null): Company | null {
-  return (
-    companies.find((c) => c.id === id) ??
-    companies.find((c) => c.name === DEFAULT_COMPANY_NAME && c.kind === "working") ??
-    companies.find((c) => c.kind === "working") ??
-    companies[0] ??
-    null
-  );
+/**
+ * The company the app shows. In demo mode: the stored company if it is a demo, else the first demo. Otherwise
+ * (or with no demo at all): the stored company if it exists and is not a demo, else the first non-demo working
+ * company, else the first non-demo company. A demo is never the default; null (no real business) means
+ * `/welcome`.
+ */
+export function pickCompany(companies: Company[], storedId: string | null, demoMode: boolean): Company | null {
+  const stored = companies.find((c) => c.id === storedId);
+  if (demoMode) {
+    const demo = stored?.isDemo ? stored : companies.find((c) => c.isDemo);
+    if (demo) return demo;
+  }
+  const real = companies.filter((c) => !c.isDemo);
+  if (stored && !stored.isDemo) return stored;
+  return real.find((c) => c.kind === "working") ?? real[0] ?? null;
 }
 
 function CompanyProvider({ children }: { children: ReactNode }) {
   const client = useBooksApi();
   const query = useQuery({ queryKey: queryKeys.companies(), queryFn: ({ signal }) => client.companies(signal) });
-  const [selectedId, setSelectedId] = useState<string | null>(readStoredId);
+  const [selectedId, setSelectedId] = useState<string | null>(() => readStored(COMPANY_STORAGE_KEY));
+  const [demoOn, setDemoOn] = useState(() => readStored(DEMO_MODE_STORAGE_KEY) === "on");
   const guard = useRef<LeaveGuard | null>(null);
   const setLeaveGuard = useCallback((next: LeaveGuard | null) => {
     guard.current = next;
   }, []);
-  const setCompanyId = useCallback((id: string, onSwitched?: () => void) => {
+  const setCompanyId = useCallback((id: string, onSwitched?: () => void, demoMode?: boolean) => {
     const apply = () => {
       setSelectedId(id);
-      storeId(id);
+      store(COMPANY_STORAGE_KEY, id);
+      if (demoMode !== undefined) {
+        setDemoOn(demoMode);
+        store(DEMO_MODE_STORAGE_KEY, demoMode ? "on" : null);
+      }
       onSwitched?.();
     };
     if (guard.current) guard.current(apply);
@@ -93,17 +113,18 @@ function CompanyProvider({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo<CompanyContextValue>(() => {
     const companies = query.data ?? [];
-    const company = pickCompany(companies, selectedId);
+    const company = pickCompany(companies, selectedId, demoOn);
     return {
       company,
       companies,
       isLoading: query.isPending,
       error: query.error,
       readOnly: company === null || company.kind === "mirror",
+      demoMode: demoOn && company?.isDemo === true,
       setCompanyId,
       setLeaveGuard,
     };
-  }, [query.data, query.isPending, query.error, selectedId, setCompanyId, setLeaveGuard]);
+  }, [query.data, query.isPending, query.error, selectedId, demoOn, setCompanyId, setLeaveGuard]);
   return <CompanyContext.Provider value={value}>{children}</CompanyContext.Provider>;
 }
 

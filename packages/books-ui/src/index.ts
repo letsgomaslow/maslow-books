@@ -9,10 +9,12 @@ export {
   COMPANY_STORAGE_KEY,
   type CompanyContextValue,
   createBooksQueryClient,
-  DEFAULT_COMPANY_NAME,
+  DEMO_MODE_STORAGE_KEY,
   type LeaveGuard,
+  pickCompany,
   useBooksApi,
   useCompany,
+  useOptionalCompany,
 } from "./api/provider";
 export type * from "./api/types";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
@@ -25,8 +27,11 @@ export { Icon, type IconName } from "./components/icons";
 export { LedgerPicker, type LedgerPickerProps, ledgerLabel } from "./components/LedgerPicker";
 export { SidePanel, type SidePanelProps, useSidePanelParam } from "./components/SidePanel";
 export { AppShell, type AppShellProps, MIRROR_BANNER } from "./components/shell/AppShell";
-export { CompanySwitcher } from "./components/shell/CompanySwitcher";
+export { CompanySwitcher, companyLabel } from "./components/shell/CompanySwitcher";
+export { CreateBusinessDialog, defaultBooksStart } from "./components/shell/CreateBusinessDialog";
 export { COMPANY_ID_PARAMS, useSwitchCompany, withoutCompanyIds } from "./components/shell/companySwitch";
+export { DEMO_BANNER, DemoBanner } from "./components/shell/DemoBanner";
+export { type DemoMode, useDemoMode } from "./components/shell/demoMode";
 export { activeNavItem, BOOKS_NAV, type NavItem } from "./components/shell/nav";
 export { PageHeader, type PageHeaderProps } from "./components/shell/PageHeader";
 export { PeriodPicker, type PeriodPickerProps } from "./components/shell/PeriodPicker";
@@ -48,6 +53,7 @@ export { ChartOfAccountsScreen } from "./screens/chart/ChartOfAccountsScreen";
 export { HomeScreen } from "./screens/home/HomeScreen";
 export { InvoicesScreen } from "./screens/invoices/InvoicesScreen";
 export { JournalEntriesScreen } from "./screens/journal/JournalEntriesScreen";
+export { OnboardingScreen, WelcomeScreen } from "./screens/onboarding/placeholders";
 export { PlaceholderScreen } from "./screens/PlaceholderScreen";
 export { GeneralLedgerScreen } from "./screens/reports/GeneralLedgerScreen";
 export { ReportScreen, type ReportScreenProps, type StatementKind } from "./screens/reports/ReportScreen";

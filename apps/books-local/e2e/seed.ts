@@ -14,7 +14,10 @@ export const FIXTURE = fileURLToPath(
   new URL("../../../packages/books-core/test/fixtures/mercury-export-mini", import.meta.url),
 );
 
-/** The CLI's company names and kinds (the UI opens on "Working books"). */
+/**
+ * The CLI's company names, kinds and Mercury roles. The UI opens on the first real (non-demo) working business, so
+ * "Working books" here; nothing in the app keys on the name.
+ */
 const COMPANIES: { name: string; kind: ImportMode }[] = [
   { name: "Working books", kind: "working" },
   { name: "Mercury mirror", kind: "mirror" },

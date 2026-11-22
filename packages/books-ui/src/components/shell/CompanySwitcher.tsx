@@ -1,29 +1,152 @@
-import { useId } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useCompany } from "../../api/provider";
+import type { Company } from "../../api/types";
 import { formatDate } from "../../format/date";
+import { Button } from "../Button";
+import { CreateBusinessDialog } from "./CreateBusinessDialog";
 import { useSwitchCompany } from "./companySwitch";
+import { useDemoMode } from "./demoMode";
 
-/** Header company switcher (Working books / Mercury mirror), with the close date as context. */
+/** How a business reads in the switcher: the mirror and demos say what they are. */
+export function companyLabel(c: Company): string {
+  if (c.kind === "mirror") return `${c.name} (Mercury mirror, read-only)`;
+  if (c.isDemo) return `${c.name} (Demo)`;
+  return c.name;
+}
+
+const byName = (a: Company, b: Company) => a.name.localeCompare(b.name);
+
+/** Real businesses by name, then the mirror, then demos; in demo mode, demos only. */
+function listed(companies: Company[], demoMode: boolean): Company[] {
+  if (demoMode) return companies.filter((c) => c.isDemo).sort(byName);
+  const real = companies.filter((c) => !c.isDemo && c.kind !== "mirror").sort(byName);
+  const mirror = companies.filter((c) => c.kind === "mirror").sort(byName);
+  return [...real, ...mirror, ...companies.filter((c) => c.isDemo).sort(byName)];
+}
+
+/**
+ * Header business switcher: a select when there is a choice (one business alone shows as text), the close date as
+ * context, and the "Businesses" menu (create a business, open or exit the demo).
+ */
 export function CompanySwitcher() {
   const id = useId();
   const { company, companies } = useCompany();
+  const demo = useDemoMode();
   const switchCompany = useSwitchCompany();
+  const [creating, setCreating] = useState(false);
   if (!company) return null;
+  const options = listed(companies, demo.on);
   return (
     <div className="mb-company">
-      <label htmlFor={id} className="mb-sr-only">
-        Company
-      </label>
-      <select id={id} className="mb-select" value={company.id} onChange={(e) => switchCompany(e.target.value)}>
-        {companies.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.kind === "mirror" ? `${c.name} (read-only)` : c.name}
-          </option>
-        ))}
-      </select>
+      {options.length > 1 ? (
+        <>
+          <label htmlFor={id} className="mb-sr-only">
+            Company
+          </label>
+          <select id={id} className="mb-select" value={company.id} onChange={(e) => switchCompany(e.target.value)}>
+            {options.map((c) => (
+              <option key={c.id} value={c.id}>
+                {companyLabel(c)}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : (
+        <span className="mb-company__name">{company.name}</span>
+      )}
       <span className="mb-company__meta">
         {company.closeDate ? `Closed through ${formatDate(company.closeDate, "long")}` : "No closed periods"}
       </span>
+      <BusinessesMenu companies={companies} onCreate={() => setCreating(true)} />
+      {creating ? <CreateBusinessDialog onClose={() => setCreating(false)} /> : null}
+    </div>
+  );
+}
+
+interface MenuAction {
+  label: string;
+  run: () => void;
+}
+
+function useMenuActions(companies: Company[], onCreate: () => void): MenuAction[] {
+  const demo = useDemoMode();
+  if (demo.on) return [{ label: "Exit demo mode", run: demo.exit }];
+  const firstDemo = companies.find((c) => c.isDemo);
+  const actions: MenuAction[] = [{ label: "Create a business…", run: onCreate }];
+  // Creating the demo business arrives with demo seeding (Plan 3 Task 27); until then it opens one that exists.
+  if (firstDemo) actions.push({ label: "Open the demo business", run: () => demo.enter(firstDemo.id) });
+  return actions;
+}
+
+/** A menu button: arrow keys move between items, Esc or Tab closes it, and focus returns to the button. */
+function BusinessesMenu({ companies, onCreate }: { companies: Company[]; onCreate: () => void }) {
+  const menuId = useId();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const actions = useMenuActions(companies, onCreate);
+  useEffect(() => {
+    if (open) menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [open]);
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) button.current?.focus();
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close(true);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      items[(at + step + items.length) % items.length]?.focus();
+    } else if (e.key === "Tab") {
+      close(false);
+    }
+  };
+  return (
+    <div className="mb-menu">
+      <Button
+        ref={button}
+        size="sm"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        Businesses
+      </Button>
+      {open ? (
+        <>
+          <div className="mb-menu__scrim" aria-hidden="true" onClick={() => close(false)} />
+          <div
+            id={menuId}
+            ref={menu}
+            role="menu"
+            aria-label="Businesses"
+            className="mb-menu__list"
+            onKeyDown={onKeyDown}
+          >
+            {actions.map((a) => (
+              <button
+                key={a.label}
+                type="button"
+                role="menuitem"
+                className="mb-menu__item"
+                onClick={() => {
+                  close(false);
+                  a.run();
+                }}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

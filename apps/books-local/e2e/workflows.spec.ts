@@ -240,7 +240,9 @@ test("6. every report opens, and a balance sheet drill ties out to the clicked c
 
 test("7. the Mercury mirror is read-only: banner shown, no save or review controls", async ({ page }) => {
   await openTransactions(page);
-  await page.getByRole("combobox", { name: "Company" }).selectOption({ label: "Mercury mirror (read-only)" });
+  await page
+    .getByRole("combobox", { name: "Company" })
+    .selectOption({ label: "Mercury mirror (Mercury mirror, read-only)" });
   await expect(page.getByRole("note")).toHaveText("Mercury mirror — read-only copy for comparison");
   await expect(txRow(page, "E9 Owner deposit")).toBeVisible();
   await expect(bodyRows(page)).toHaveCount(8);

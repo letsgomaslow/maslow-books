@@ -40,6 +40,14 @@ export function InvoicesScreen({ today }: { today?: IsoDate }) {
     if (rows.length === 0) return <EmptyState title="No invoices here" />;
     return <InvoiceTable rows={rows} />;
   };
+  if (invoices.data && all.length === 0) {
+    return (
+      <div className="mb-report">
+        <PageHeader title="Invoices" meta="Read-only: imported from Mercury" />
+        <EmptyState title="No invoices" description="Invoices imported from Mercury Books appear here." />
+      </div>
+    );
+  }
   return (
     <div className="mb-report">
       <PageHeader title="Invoices" meta="Read-only: imported from Mercury" />

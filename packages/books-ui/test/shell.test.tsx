@@ -2,7 +2,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
-import { AppShell, BOOKS_NAV, COMPANY_STORAGE_KEY, useCompany, useSetReview, withoutCompanyIds } from "../src/index";
+import {
+  AppShell,
+  BOOKS_NAV,
+  COMPANY_STORAGE_KEY,
+  pickCompany,
+  useCompany,
+  useSetReview,
+  withoutCompanyIds,
+} from "../src/index";
 import { defaultRoutes, MIRROR, mockFetch, TestProviders, WORKING } from "./helpers";
 
 const BANNER = "Mercury mirror — read-only copy for comparison";
@@ -110,5 +118,24 @@ describe("withoutCompanyIds", () => {
       "from=2026-01-01&to=2026-03-31&tab=card&review=unreviewed&method=auto&status=resolved&freq=quarterly&q=coffee",
     );
     expect(params.get("entry")).toBe("e1");
+  });
+});
+
+describe("pickCompany", () => {
+  const acme = { ...WORKING, id: "acme", name: "Acme" };
+  const demo = { ...WORKING, id: "demo", name: "Demo", isDemo: true };
+  test("a stored real business wins; a stored demo outside demo mode does not", () => {
+    expect(pickCompany([acme, MIRROR, demo], MIRROR.id, false)?.id).toBe(MIRROR.id);
+    expect(pickCompany([demo, acme], "demo", false)?.id).toBe("acme");
+  });
+  test("demo mode opens the stored demo, else the first demo, else falls back to real books", () => {
+    expect(pickCompany([acme, demo], "acme", true)?.id).toBe("demo");
+    expect(pickCompany([acme], "acme", true)?.id).toBe("acme");
+  });
+  test("the first non-demo working company, else the first non-demo, else null", () => {
+    expect(pickCompany([MIRROR, acme], null, false)?.id).toBe("acme");
+    expect(pickCompany([MIRROR, demo], null, false)?.id).toBe(MIRROR.id);
+    expect(pickCompany([demo], null, false)).toBeNull();
+    expect(pickCompany([], null, false)).toBeNull();
   });
 });

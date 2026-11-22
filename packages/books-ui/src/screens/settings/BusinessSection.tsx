@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { useBusinessProfile } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
 import type { BusinessProfile } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
@@ -13,14 +14,20 @@ import {
   TAX_READY_NOTE,
   US_STATE_NAMES,
 } from "./businessProfile";
+import { RenameBusinessDialog } from "./RenameBusinessDialog";
 import { Section } from "./Section";
 
 const NOT_SET = "Not set";
 
-/** The owner's business details, read-only until "Edit details" (which the mirror does not offer). */
+/**
+ * The owner's business details, read-only until "Edit details"; "Rename business" changes the name the switcher
+ * shows (prefilled with the legal name). The mirror offers neither.
+ */
 export function BusinessSection({ readOnly }: { readOnly: boolean }) {
   const profile = useBusinessProfile();
+  const { company } = useCompany();
   const [editing, setEditing] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   let body: ReactNode;
   if (profile.error) body = <ErrorAlert message={`Could not load business details: ${profile.error.message}`} />;
   else if (!profile.data) body = <p className="mb-report__loading">Loading business details…</p>;
@@ -31,8 +38,15 @@ export function BusinessSection({ readOnly }: { readOnly: boolean }) {
       {readOnly || !profile.data ? null : (
         <div className="mb-settings__actions">
           <Button onClick={() => setEditing(true)}>Edit details</Button>
+          <Button onClick={() => setRenaming(true)}>Rename business</Button>
         </div>
       )}
+      {renaming && company ? (
+        <RenameBusinessDialog
+          initialName={profile.data?.legalName ?? company.name}
+          onClose={() => setRenaming(false)}
+        />
+      ) : null}
       <SidePanel open={editing} onClose={() => setEditing(false)} title="Business details" width={560}>
         {profile.data ? <BusinessProfileForm profile={profile.data} onDone={() => setEditing(false)} /> : null}
       </SidePanel>

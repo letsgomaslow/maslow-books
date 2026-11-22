@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { NavLink, useLocation } from "react-router";
+import { Navigate, NavLink, useLocation } from "react-router";
 import { useTasks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import { Icon } from "../icons";
 import { ToastProvider } from "../Toast";
 import { CompanySwitcher } from "./CompanySwitcher";
+import { DemoBanner } from "./DemoBanner";
 import { activeNavItem, type NavItem } from "./nav";
 import { PageTitleSlot } from "./PageHeader";
 import { PeriodPicker } from "./PeriodPicker";
@@ -17,12 +18,22 @@ export interface AppShellProps {
   children?: ReactNode;
 }
 
-/** App frame: left nav, header (title slot, company switcher, period), mirror banner, main content. */
+/** Paths that work with no business at all (the welcome screen and onboarding); never redirected. */
+const NO_BUSINESS_PATHS = ["/welcome", "/onboarding"];
+
+/**
+ * App frame: left nav, header (title slot, company switcher, period), mirror or demo banner, main content. With no
+ * business at all (the list loaded, and empty) it sends the user to `/welcome`.
+ */
 export function AppShell({ nav, children }: AppShellProps) {
-  const { company } = useCompany();
+  const { company, isLoading, error } = useCompany();
   const { pathname } = useLocation();
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
   const showPeriod = activeNavItem(nav, pathname)?.usesPeriod === true && company !== null;
+  const noBusiness = !isLoading && !error && company === null;
+  if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return <Navigate to="/welcome" replace />;
+  }
   return (
     <ToastProvider>
       <div className="mb-app">
@@ -45,6 +56,7 @@ export function AppShell({ nav, children }: AppShellProps) {
               <span>{MIRROR_BANNER}</span>
             </div>
           ) : null}
+          {company?.isDemo ? <DemoBanner /> : null}
           <header className="mb-header">
             <div className="mb-header__title" ref={setTitleSlot} />
             <div className="mb-header__tools">

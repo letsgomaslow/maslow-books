@@ -2501,3 +2501,63 @@ kbd {
     display: none;
   }
 }
+
+/* ---------- Businesses (switcher name, menu, demo banner) ---------- */
+
+.mb-company__name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mb-menu {
+  position: relative;
+}
+
+.mb-menu__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.mb-menu__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 41;
+  min-width: 220px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.mb-menu__item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-body);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mb-menu__item:hover,
+.mb-menu__item:focus-visible {
+  background: var(--surface-alt);
+}
+
+.mb-banner__action {
+  margin-left: auto;
+}
+
+.mb-welcome {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 64px 24px;
+}

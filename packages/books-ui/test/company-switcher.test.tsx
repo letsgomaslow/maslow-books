@@ -1,0 +1,281 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
+import { beforeEach, describe, expect, test } from "vitest";
+import {
+  AppShell,
+  BOOKS_NAV,
+  ChartOfAccountsScreen,
+  type Company,
+  GeneralLedgerScreen,
+  HomeScreen,
+  InvoicesScreen,
+  JournalEntriesScreen,
+  ReportScreen,
+  SettingsScreen,
+  TasksScreen,
+  TransactionsScreen,
+  TrialBalanceScreen,
+  useCompany,
+} from "../src/index";
+import { type Call, MIRROR, mockFetch, renderInShell, TestProviders, WORKING } from "./helpers";
+
+const MIRROR_BANNER = "Mercury mirror — read-only copy for comparison";
+const DEMO_BANNER = "Demo business — sample data, not real books";
+
+const business = (id: string, name: string, over: Partial<Company> = {}): Company => ({
+  id,
+  name,
+  kind: "working",
+  closeDate: null,
+  taxesFiledThrough: null,
+  booksStartDate: "2026-01-01",
+  isDemo: false,
+  onboardedAt: "2026-01-02T00:00:00.000Z",
+  ...over,
+});
+const ACME = business("co-acme", "Acme");
+const DEMO = business("co-demo", "Pawsome Demo Co", { isDemo: true });
+
+const NO_PROFILE = {
+  legalName: null,
+  tradeName: null,
+  legalStructure: null,
+  taxClassification: null,
+  ein: null,
+  formationState: null,
+  dateFormed: null,
+  registeredStates: [],
+  naicsCode: null,
+  addressStreet: null,
+  addressCity: null,
+  addressState: null,
+  addressZip: null,
+};
+
+/** Answers every company-scoped read with that company's empty state (no ledgers, entries, tasks or invoices). */
+function emptyAnswer(path: string): unknown {
+  const scope = path.replace(/^\/api\/companies\/[^/]+/, "");
+  const columns = [{ label: "2026-01", startDate: "2026-01-01", endDate: "2026-01-31", isPartial: false }];
+  if (scope === "/tasks" || scope === "/invoices" || scope === "/ledgers") return [];
+  if (scope === "/tags") return { groups: [] };
+  if (scope === "/business-profile") return NO_PROFILE;
+  if (scope === "/transactions" || scope === "/journal-entries") return { rows: [], total: 0 };
+  if (scope === "/line-entries") return { rows: [], total: 0, openingBalanceCents: "0", closingBalanceCents: "0" };
+  if (scope === "/reports/balance-sheet")
+    return {
+      columns,
+      rows: [],
+      retainedEarnings: { calculatedRetainedEarnings: ["0"], calculatedCurrentYearEarnings: ["0"] },
+    };
+  if (scope === "/reports/profit-and-loss") return { columns, rows: [] };
+  if (scope === "/reports/cash-flow") return { columns, startingBalances: [], endingBalances: [], ledgers: [] };
+  if (scope === "/reports/trial-balance") return { rows: [], totalDebits: "0", totalCredits: "0" };
+  if (scope === "/dashboard") return emptyDashboard();
+  return undefined;
+}
+
+function emptyDashboard() {
+  const range = { from: "2026-01-01", to: "2026-01-31" };
+  return {
+    period: range,
+    prior: { from: "2025-12-01", to: "2025-12-31" },
+    cash: {
+      netCents: "0",
+      inCents: "0",
+      outCents: "0",
+      netChangePct: null,
+      endingCents: "0",
+      coverageMonths: null,
+      monthlyBuildCents: "0",
+      weekly: [],
+      byAccount: [],
+    },
+    expenses: { totalCents: "0", changePct: null, netMarginPct: null, expenseRatioPct: null, byLedger: [] },
+    revenue: { totalCents: "0", changePct: null, weekly: [], byLedger: [] },
+    attention: { unreviewed: 0, openTasks: 0, uncategorizedCents: "0" },
+  };
+}
+
+/** `mockFetch` routes for `companies`, with every company's reads answered empty. */
+function routesFor(companies: Company[] | ((c: Call) => Company[]), extra: Record<string, unknown> = {}) {
+  const routes: Record<string, unknown> = { "GET /api/companies": companies, ...extra };
+  return new Proxy(routes, {
+    has: (target, key) => key in target || (typeof key === "string" && emptyAnswer(key.slice(4)) !== undefined),
+    get: (target, key) => (key in target ? target[key as string] : emptyAnswer(String(key).slice(4))),
+  });
+}
+
+function Probe() {
+  const { company } = useCompany();
+  return <p>{`company:${company?.name ?? "none"}`}</p>;
+}
+
+function renderShell(companies: Company[], extra: Record<string, unknown> = {}) {
+  const mocked = mockFetch(routesFor(companies, extra));
+  render(
+    <TestProviders fetch={mocked.fetch}>
+      <AppShell nav={BOOKS_NAV}>
+        <Probe />
+      </AppShell>
+    </TestProviders>,
+  );
+  return mocked;
+}
+
+const header = () => screen.getByRole("banner");
+const businessesMenu = () => within(header()).getByRole("button", { name: "Businesses" });
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+describe("company switcher", () => {
+  test("opens on the only business, whatever its name", async () => {
+    renderShell([ACME]);
+    expect(await screen.findByText("company:Acme")).toBeInTheDocument();
+    expect(within(header()).getByText("Acme")).toBeInTheDocument();
+    expect(within(header()).queryByRole("combobox", { name: "Company" })).not.toBeInTheDocument();
+    expect(businessesMenu()).toBeInTheDocument();
+    expect(screen.queryByText(MIRROR_BANNER)).not.toBeInTheDocument();
+  });
+
+  test("mirror pair still works", async () => {
+    renderShell([WORKING, MIRROR]);
+    expect(await screen.findByText("company:Working books")).toBeInTheDocument();
+    const select = within(header()).getByRole("combobox", { name: "Company" });
+    expect(
+      within(select).getByRole("option", { name: "Mercury mirror (Mercury mirror, read-only)" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(MIRROR_BANNER)).not.toBeInTheDocument();
+    await userEvent.selectOptions(select, MIRROR.id);
+    expect(await screen.findByText(MIRROR_BANNER)).toBeInTheDocument();
+  });
+
+  test("demo mode hides real businesses", async () => {
+    renderShell([ACME, DEMO]);
+    expect(await screen.findByText("company:Acme")).toBeInTheDocument();
+    expect(screen.queryByText(DEMO_BANNER)).not.toBeInTheDocument();
+    await userEvent.click(businessesMenu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open the demo business" }));
+    expect(await screen.findByText("company:Pawsome Demo Co")).toBeInTheDocument();
+    expect(screen.getByText(DEMO_BANNER)).toBeInTheDocument();
+    expect(within(header()).queryByRole("combobox", { name: "Company" })).not.toBeInTheDocument();
+    expect(within(header()).queryByText("Acme")).not.toBeInTheDocument();
+    await userEvent.click(businessesMenu());
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Exit demo mode"]);
+    await userEvent.keyboard("{Escape}");
+    expect(businessesMenu()).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Exit demo mode" }));
+    expect(await screen.findByText("company:Acme")).toBeInTheDocument();
+    expect(screen.queryByText(DEMO_BANNER)).not.toBeInTheDocument();
+  });
+
+  test("demo mode survives a reload; the demo is never opened by default", async () => {
+    localStorage.setItem("maslow-books.companyId", DEMO.id);
+    renderShell([DEMO, ACME]);
+    expect(await screen.findByText("company:Acme")).toBeInTheDocument();
+  });
+
+  test("no companies redirects to /welcome", async () => {
+    renderShell([]);
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/welcome"));
+  });
+
+  test("create a business switches to it", async () => {
+    let created: Company | null = null;
+    const { calls } = renderShell([], {
+      "GET /api/companies": () => (created ? [ACME, created] : [ACME]),
+      "POST /api/companies": (c: Call) => {
+        const body = c.body as { name: string; booksStartDate: string };
+        created = business("co-new", body.name, { booksStartDate: body.booksStartDate, onboardedAt: null });
+        return created;
+      },
+    });
+    await screen.findByText("company:Acme");
+    await userEvent.click(businessesMenu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Create a business…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create a business" });
+    const year = new Date().getFullYear();
+    expect(within(dialog).getByLabelText("Books start date")).toHaveValue(`${year}-01-01`);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create business" }));
+    expect(await within(dialog).findByText("Enter a business name")).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText("Business name"), "Fictional Studio");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create business" }));
+    expect(await screen.findByText("company:Fictional Studio")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      name: "Fictional Studio",
+      booksStartDate: `${year}-01-01`,
+    });
+    expect(within(header()).getByRole("combobox", { name: "Company" })).toHaveDisplayValue("Fictional Studio");
+    expect(screen.getByTestId("location")).toHaveTextContent("/onboarding/details");
+  });
+});
+
+const SCREENS: [string, ReactElement][] = [
+  ["/", <HomeScreen key="home" />],
+  ["/transactions", <TransactionsScreen key="tx" />],
+  ["/cleanup-tasks", <TasksScreen key="tasks" />],
+  ["/journal-entries", <JournalEntriesScreen key="journal" />],
+  ["/invoices", <InvoicesScreen key="invoices" />],
+  ["/reports/balance-sheet", <ReportScreen key="bs" kind="balance-sheet" />],
+  ["/reports/profit-and-loss", <ReportScreen key="pl" kind="profit-and-loss" />],
+  ["/reports/cash-flow", <ReportScreen key="cf" kind="cash-flow" />],
+  ["/reports/general-ledger", <GeneralLedgerScreen key="gl" />],
+  ["/reports/trial-balance", <TrialBalanceScreen key="tb" />],
+  ["/chart-of-accounts", <ChartOfAccountsScreen key="chart" />],
+  ["/settings", <SettingsScreen key="settings" />],
+];
+
+describe("every screen renders for an empty business", () => {
+  test.each(SCREENS)("%s", async (path, element) => {
+    const route = path === "/" ? { index: true, element } : { path: path.slice(1), element };
+    renderInShell(path, routesFor([ACME]), [route]);
+    const h1 = await screen.findByRole("heading", { level: 1 });
+    expect(h1).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(".mb-report__loading")).toBeNull());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    if (path === "/invoices") expect(screen.getByText("No invoices")).toBeInTheDocument();
+  });
+});
+
+describe("rename business", () => {
+  const settings = [{ path: "settings", element: <SettingsScreen /> }];
+
+  test("the dialog sends PUT …/name, prefilled with the legal name; the switcher shows the new name", async () => {
+    let name = "Working books";
+    const { calls } = renderInShell(
+      "/settings",
+      routesFor(() => [{ ...WORKING, name }, MIRROR], {
+        [`GET /api/companies/${WORKING.id}/business-profile`]: { ...NO_PROFILE, legalName: "Fictional Studio LLC" },
+        [`PUT /api/companies/${WORKING.id}/name`]: (c: Call) => {
+          name = (c.body as { name: string }).name;
+          return { ...WORKING, name };
+        },
+      }),
+      settings,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Rename business" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rename business" });
+    expect(within(dialog).getByLabelText("Business name")).toHaveValue("Fictional Studio LLC");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save name" }));
+    await waitFor(() =>
+      expect(within(header()).getByRole("combobox", { name: "Company" })).toHaveDisplayValue("Fictional Studio LLC"),
+    );
+    expect(calls.find((c) => c.method === "PUT")).toMatchObject({
+      path: `/api/companies/${WORKING.id}/name`,
+      body: { name: "Fictional Studio LLC" },
+    });
+    expect(screen.queryByRole("dialog", { name: "Rename business" })).not.toBeInTheDocument();
+    expect(document.title).toBe("Settings · Fictional Studio LLC · Maslow Books");
+    expect(screen.queryByText(/Working books/)).not.toBeInTheDocument();
+  });
+
+  test("no Rename action for the mirror", async () => {
+    localStorage.setItem("maslow-books.companyId", MIRROR.id);
+    renderInShell("/settings", routesFor([WORKING, MIRROR]), settings);
+    expect(await screen.findByText(MIRROR_BANNER)).toBeInTheDocument();
+    await screen.findByText("Legal business name");
+    expect(screen.queryByRole("button", { name: "Rename business" })).not.toBeInTheDocument();
+  });
+});

@@ -18,13 +18,24 @@ export function withoutCompanyIds(params: URLSearchParams): URLSearchParams {
 
 /**
  * Switches company and, once the switch goes ahead, drops the other company's ids from the URL (replacing the
- * history entry, so Back never restores them under the new company).
+ * history entry, so Back never restores them under the new company). Opening a demo turns demo mode on; any
+ * other business turns it off. `then` runs after the switch (never when the leave guard cancels it).
  */
-export function useSwitchCompany(): (id: string) => void {
-  const { setCompanyId } = useCompany();
+export function useSwitchCompany(): (id: string, then?: () => void) => void {
+  const { setCompanyId, companies } = useCompany();
   const [, setParams] = useSearchParams();
   return useCallback(
-    (id: string) => setCompanyId(id, () => setParams((prev) => withoutCompanyIds(prev), { replace: true })),
-    [setCompanyId, setParams],
+    (id: string, then?: () => void) => {
+      const isDemo = companies.find((c) => c.id === id)?.isDemo === true;
+      setCompanyId(
+        id,
+        () => {
+          setParams((prev) => withoutCompanyIds(prev), { replace: true });
+          then?.();
+        },
+        isDemo,
+      );
+    },
+    [setCompanyId, setParams, companies],
   );
 }
