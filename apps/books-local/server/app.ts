@@ -14,6 +14,7 @@ import { journalRoutes } from "./routes/journal.ts";
 import { ledgerRoutes } from "./routes/ledgers.ts";
 import { lineRoutes } from "./routes/lines.ts";
 import { reportRoutes } from "./routes/reports.ts";
+import { sourceAccountRoutes } from "./routes/source-accounts.ts";
 import { tagRoutes } from "./routes/tags.ts";
 import { taskRoutes } from "./routes/tasks.ts";
 import { transactionRoutes } from "./routes/transactions.ts";
@@ -40,6 +41,7 @@ function scopedRoutes(db: BooksDb): express.Router {
     invoiceRoutes,
     tagRoutes,
     businessProfileRoutes,
+    sourceAccountRoutes,
   ]) {
     router.use(routes(db));
   }

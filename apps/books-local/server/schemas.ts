@@ -1,4 +1,4 @@
-import { assertIsoDate } from "@maslow/books-core";
+import { assertIsoDate, SOURCE_ACCOUNT_KINDS } from "@maslow/books-core";
 import { z } from "zod";
 
 const INT64_MAX = 2n ** 63n - 1n;
@@ -108,6 +108,26 @@ export const businessProfileBody = z.object({
 const companyName = z.string().trim().min(1, "Enter a business name").max(120, "Use at most 120 characters");
 export const companyCreateBody = z.object({ name: companyName, booksStartDate: isoDate });
 export const companyRenameBody = z.object({ name: companyName });
+
+const accountName = z.string().trim().min(1, "Enter an account name").max(120, "Use at most 120 characters");
+const last4 = z.string().regex(/^\d{4}$/, "Last 4 must be exactly 4 digits");
+/** In statement terms: the bank balance, or the amount owed on a card or loan. */
+const openingBalance = z.object({ date: isoDate, amountCents: cents });
+export const sourceAccountCreateBody = z.object({
+  name: accountName,
+  kind: z.enum(SOURCE_ACCOUNT_KINDS),
+  institution: z.string().max(120).optional(),
+  last4: last4.optional(),
+  openingBalance: openingBalance.optional(),
+});
+/** The kind (and so the ledger's account type) is not editable; null clears institution, last 4 or the opening balance. */
+export const sourceAccountUpdateBody = z.object({
+  name: accountName.optional(),
+  institution: z.string().max(120).nullable().optional(),
+  last4: last4.nullable().optional(),
+  archived: z.boolean().optional(),
+  openingBalance: openingBalance.nullable().optional(),
+});
 
 /** `PUT /taxes-filed-through`: the date is required; `null` clears it. */
 export const taxesFiledBody = z.object({ date: isoDate.nullable() });

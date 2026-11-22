@@ -36,6 +36,7 @@ export const queryKeys = {
   invoices: scoped<InvoiceFilter>("invoices"),
   tags: scoped<never>("tags"),
   businessProfile: scoped<never>("businessProfile"),
+  sourceAccounts: scoped<never>("sourceAccounts"),
 };
 
 /** Query scopes a write can make stale. */
@@ -51,4 +52,5 @@ export type Scope =
   | "checklist"
   | "invoices"
   | "tags"
-  | "businessProfile";
+  | "businessProfile"
+  | "sourceAccounts";

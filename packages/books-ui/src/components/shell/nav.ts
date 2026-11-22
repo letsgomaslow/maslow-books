@@ -16,6 +16,7 @@ export interface NavItem {
 export const BOOKS_NAV: NavItem[] = [
   { label: "Home", to: "/", icon: "home", usesPeriod: true },
   { label: "Transactions", to: "/transactions", icon: "transactions", usesPeriod: true },
+  { label: "Accounts", to: "/accounts", icon: "bank" },
   { label: "Cleanup tasks", to: "/cleanup-tasks", icon: "tasks", badge: "openTasks" },
   { label: "Journal entries", to: "/journal-entries", icon: "journal", usesPeriod: true },
   { label: "Invoices", to: "/invoices", icon: "invoice" },

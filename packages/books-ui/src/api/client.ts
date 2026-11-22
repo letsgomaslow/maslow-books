@@ -24,6 +24,9 @@ import type {
   ReportKind,
   Reports,
   ReviewStatus,
+  SourceAccount,
+  SourceAccountCreateInput,
+  SourceAccountUpdateInput,
   SplitInput,
   TagGroupList,
   Task,
@@ -170,6 +173,11 @@ export function createBooksClient(opts: ClientOptions) {
     businessProfile: (c: string, signal?: AbortSignal) => get<BusinessProfile>(co(c, "/business-profile"), signal),
     updateBusinessProfile: (c: string, patch: BusinessProfilePatch) =>
       call<BusinessProfile>("PUT", co(c, "/business-profile"), patch),
+    sourceAccounts: (c: string, signal?: AbortSignal) => get<SourceAccount[]>(co(c, "/source-accounts"), signal),
+    createSourceAccount: (c: string, input: SourceAccountCreateInput) =>
+      call<SourceAccount>("POST", co(c, "/source-accounts"), input),
+    updateSourceAccount: (c: string, accountId: string, input: SourceAccountUpdateInput) =>
+      call<SourceAccount>("PUT", co(c, `/source-accounts/${id(accountId)}`), input),
   };
 }
 

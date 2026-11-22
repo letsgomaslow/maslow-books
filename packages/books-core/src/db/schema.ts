@@ -101,6 +101,12 @@ export const sourceAccounts = pgTable(
     invertAmounts: boolean("invert_amounts").notNull().default(false),
     extBooksId: text("ext_books_id"),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    /** What the user said the account is; null for accounts imported from Mercury (their ledger's type says). */
+    kind: text("kind", { enum: ["checking", "savings", "creditCard", "loan", "cash", "other"] }),
+    institution: text("institution"),
+    /** Last 4 digits of the account number, for display only. */
+    last4: text("last4"),
+    archived: boolean("archived").notNull().default(false),
   },
   (t) => [uniqueIndex("source_accounts_company_ext_books_id_uq").on(t.companyId, t.extBooksId)],
 );

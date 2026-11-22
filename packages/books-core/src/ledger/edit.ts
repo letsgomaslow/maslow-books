@@ -348,7 +348,7 @@ export async function updateManualEntry(
 }
 
 /** Delete a manual entry with its lines (and the tags, autocat results and tasks hanging off it). */
-export async function deleteManualEntry(db: BooksDb, companyId: string, entryId: string, actor: string): Promise<void> {
+export async function deleteManualEntry(db: DbOrTx, companyId: string, entryId: string, actor: string): Promise<void> {
   await mapDbErrors(() =>
     db.transaction(async (tx) => {
       const { entry, lines } = await loadManualEntry(tx, companyId, entryId);

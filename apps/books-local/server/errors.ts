@@ -5,6 +5,7 @@ import {
   LedgerEditError,
   NotFoundError,
   ProfileFieldError,
+  SourceAccountFieldError,
 } from "@maslow/books-core";
 import type { ErrorRequestHandler, RequestHandler, Response } from "express";
 import { ZodError } from "zod";
@@ -33,6 +34,7 @@ const CONFLICT_CODES = new Set([
   "NO_CLOSED_PERIOD",
   "TAXES_FILED",
   "TAXES_FILED_AFTER_CLOSE",
+  "MISSING_OPENING_LEDGER",
 ]);
 
 export interface ErrorBody {
@@ -53,7 +55,7 @@ export function toErrorBody(e: unknown): ErrorBody {
     const issues = e.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
     return { status: 400, error: { code: "VALIDATION_ERROR", message: "Invalid request", details: { issues } } };
   }
-  if (e instanceof ProfileFieldError) {
+  if (e instanceof ProfileFieldError || e instanceof SourceAccountFieldError) {
     // Same shape as a zod failure, so the client reads field errors one way.
     const issues = [{ path: e.field, message: e.message }];
     return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };

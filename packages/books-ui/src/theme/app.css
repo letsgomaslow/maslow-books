@@ -2561,3 +2561,31 @@ kbd {
   margin: 0 auto;
   padding: 64px 24px;
 }
+
+/* ---------- Accounts ---------- */
+
+.mb-accounts__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mb-accounts__kind-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mb-accounts__kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mb-accounts__kind:has(input:checked) {
+  border-color: var(--surface-dark);
+}

@@ -85,4 +85,27 @@ describe("migrations upgrade a database that already holds books", () => {
       await close();
     }
   });
+
+  it("source_account_kind: existing source accounts keep their data, with no kind and not archived", async () => {
+    const { db, close } = await upgradeFrom(10, seedPlan2Books);
+    try {
+      const rows = await db.execute(
+        sql`select id, name, ledger_id, origin, kind, institution, last4, archived from source_accounts`,
+      );
+      expect(rows.rows).toEqual([
+        {
+          id: "sa-1",
+          name: "Mercury Checking",
+          ledger_id: "l-cash",
+          origin: "mercury",
+          kind: null,
+          institution: null,
+          last4: null,
+          archived: false,
+        },
+      ]);
+    } finally {
+      await close();
+    }
+  });
 });

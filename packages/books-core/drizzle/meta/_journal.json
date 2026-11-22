@@ -71,6 +71,13 @@
       "when": 1795385533304,
       "tag": "0009_company_onboarding_tax_category",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795386572389,
+      "tag": "0010_source_account_kind",
+      "breakpoints": true
     }
   ]
 }

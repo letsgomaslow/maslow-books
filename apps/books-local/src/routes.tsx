@@ -1,4 +1,5 @@
 import {
+  AccountsScreen,
   AppShell,
   BOOKS_NAV,
   BooksApiProvider,
@@ -38,6 +39,7 @@ function Shell() {
 const shellRoutes: RouteObject[] = [
   { index: true, element: <HomeScreen /> },
   { path: "transactions", element: <TransactionsScreen /> },
+  { path: "accounts", element: <AccountsScreen /> },
   { path: "cleanup-tasks", element: <TasksScreen /> },
   { path: "reports/balance-sheet", element: <ReportScreen kind="balance-sheet" /> },
   { path: "reports/profit-and-loss", element: <ReportScreen kind="profit-and-loss" /> },

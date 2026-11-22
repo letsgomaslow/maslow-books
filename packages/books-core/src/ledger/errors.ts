@@ -15,7 +15,8 @@ export type EntryValidationCode =
   | "NOT_MANUAL"
   | "UNKNOWN_TAG"
   | "TAXES_FILED"
-  | "TAXES_FILED_AFTER_CLOSE";
+  | "TAXES_FILED_AFTER_CLOSE"
+  | "MISSING_OPENING_LEDGER";
 
 export class EntryValidationError extends Error {
   readonly code: EntryValidationCode;

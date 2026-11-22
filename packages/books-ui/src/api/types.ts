@@ -77,6 +77,54 @@ export interface BusinessProfile {
 /** `PUT /business-profile`: only the fields that changed; null clears one. */
 export type BusinessProfilePatch = Partial<BusinessProfile>;
 
+// ---- Accounts (source accounts) ----
+
+export type SourceAccountKind = "checking" | "savings" | "creditCard" | "loan" | "cash" | "other";
+export type AccountClass = "bank" | "card" | "loan";
+
+/** `GET /source-accounts`: an account the books are kept for, with its own ledger. */
+export interface SourceAccount {
+  id: string;
+  name: string;
+  /** Null for accounts imported from Mercury (`accountClass` comes from their ledger). */
+  kind: SourceAccountKind | null;
+  accountClass: AccountClass;
+  origin: string;
+  institution: string | null;
+  /** Last 4 digits, display only. */
+  last4: string | null;
+  ledgerId: string | null;
+  ledgerCode: string | null;
+  /** Statement terms: the bank balance, or the amount owed on a card or loan. */
+  balanceCents: CentsString;
+  /** The latest import batch; null until the account has one. */
+  lastImport: { batchId: string; date: IsoDate; periodEnd: IsoDate | null } | null;
+  archived: boolean;
+}
+
+/** An opening balance in statement terms, on `date`. */
+export interface OpeningBalanceInput {
+  date: IsoDate;
+  amountCents: CentsString;
+}
+
+export interface SourceAccountCreateInput {
+  name: string;
+  kind: SourceAccountKind;
+  institution?: string;
+  last4?: string;
+  openingBalance?: OpeningBalanceInput;
+}
+
+/** `PUT /source-accounts/:id`: only the fields that change; null clears one (the kind is not editable). */
+export interface SourceAccountUpdateInput {
+  name?: string;
+  institution?: string | null;
+  last4?: string | null;
+  archived?: boolean;
+  openingBalance?: OpeningBalanceInput | null;
+}
+
 export interface ListResult<T> {
   rows: T[];
   total: number;

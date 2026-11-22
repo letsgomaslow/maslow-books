@@ -1,3 +1,17 @@
+export {
+  type AccountClass,
+  accountClass,
+  createSourceAccount,
+  listSourceAccounts,
+  type OpeningBalance,
+  SOURCE_ACCOUNT_KINDS,
+  SourceAccountFieldError,
+  type SourceAccountInput,
+  type SourceAccountKind,
+  type SourceAccountPatch,
+  type SourceAccountView,
+  updateSourceAccount,
+} from "./accounts/source-accounts.ts";
 export { STARTER_CHART, type StarterLedger } from "./chart/starter.ts";
 export { TAX_CATEGORIES, type TaxCategory } from "./chart/tax-categories.ts";
 export * from "./cleanup/detectors.ts";

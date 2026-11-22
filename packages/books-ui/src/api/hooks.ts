@@ -24,6 +24,8 @@ import type {
   ReportKind,
   Reports,
   ReviewStatus,
+  SourceAccountCreateInput,
+  SourceAccountUpdateInput,
   SplitInput,
   TaskStatus,
   TransactionFilter,
@@ -201,6 +203,16 @@ export function useBusinessProfile() {
   });
 }
 
+/** The accounts the books are kept for, each with its ledger, class and balance. */
+export function useSourceAccounts() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.sourceAccounts(c ?? ""),
+    queryFn: c ? ({ signal }) => client.sourceAccounts(c, signal) : skipToken,
+  });
+}
+
 // ---------- Mutations ----------
 
 /** A write to the books can change any figure: the scopes every ledger-affecting mutation invalidates. */
@@ -347,3 +359,15 @@ export const useRenameCompany = () =>
 /** Marks the selected business's onboarding finished (once). */
 export const useCompleteOnboarding = () =>
   useCompanyWrite((api, c, _v: undefined) => api.completeOnboarding(c), "company");
+
+/** An account adds a ledger and maybe an opening entry: every figure may change. */
+const ACCOUNT_WRITE: Scope[] = [...LEDGER_WRITE, "sourceAccounts"];
+
+export const useCreateSourceAccount = () =>
+  useCompanyWrite((api, c, v: SourceAccountCreateInput) => api.createSourceAccount(c, v), ACCOUNT_WRITE);
+
+export const useUpdateSourceAccount = () =>
+  useCompanyWrite(
+    (api, c, v: { id: string; input: SourceAccountUpdateInput }) => api.updateSourceAccount(c, v.id, v.input),
+    ACCOUNT_WRITE,
+  );
