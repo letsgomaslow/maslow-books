@@ -1,4 +1,10 @@
-import { CloseBlockedError, EntryValidationError, LedgerEditError, NotFoundError } from "@maslow/books-core";
+import {
+  CloseBlockedError,
+  EntryValidationError,
+  LedgerEditError,
+  NotFoundError,
+  ProfileFieldError,
+} from "@maslow/books-core";
 import type { ErrorRequestHandler, RequestHandler, Response } from "express";
 import { ZodError } from "zod";
 import { sendJson } from "./json.ts";
@@ -45,6 +51,11 @@ export function toErrorBody(e: unknown): ErrorBody {
   if (e instanceof ZodError) {
     const issues = e.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
     return { status: 400, error: { code: "VALIDATION_ERROR", message: "Invalid request", details: { issues } } };
+  }
+  if (e instanceof ProfileFieldError) {
+    // Same shape as a zod failure, so the client reads field errors one way.
+    const issues = [{ path: e.field, message: e.message }];
+    return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };
   }
   if (e instanceof NotFoundError) return { status: 404, error: { code: e.code, message: e.message } };
   if (e instanceof CloseBlockedError) {

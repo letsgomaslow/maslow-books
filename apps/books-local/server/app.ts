@@ -4,6 +4,7 @@ import type { BooksDb } from "@maslow/books-core";
 import express from "express";
 import { errorHandler, notFoundHandler } from "./errors.ts";
 import { loopbackOnly } from "./host-guard.ts";
+import { businessProfileRoutes } from "./routes/business-profile.ts";
 import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
@@ -38,6 +39,7 @@ function scopedRoutes(db: BooksDb): express.Router {
     closeRoutes,
     invoiceRoutes,
     tagRoutes,
+    businessProfileRoutes,
   ]) {
     router.use(routes(db));
   }

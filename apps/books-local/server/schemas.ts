@@ -82,6 +82,28 @@ export const trialBalanceQuery = z.object({ asOf: isoDate });
 export const dashboardQuery = z.object({ from: isoDate, to: isoDate });
 export const dateQuery = z.object({ date: isoDate });
 export const dateBody = z.object({ date: isoDate });
+const profileText = z.string().nullable().optional();
+
+/**
+ * `PUT /business-profile`: any subset of fields; null or blank clears one. Only types are checked here: formats
+ * and allowed values are the engine's (`ProfileFieldError`, also a 400 naming the field). Unknown keys are stripped.
+ */
+export const businessProfileBody = z.object({
+  legalName: profileText,
+  tradeName: profileText,
+  legalStructure: profileText,
+  taxClassification: profileText,
+  ein: profileText,
+  formationState: profileText,
+  dateFormed: profileText,
+  registeredStates: z.array(z.string()).optional(),
+  naicsCode: profileText,
+  addressStreet: profileText,
+  addressCity: profileText,
+  addressState: profileText,
+  addressZip: profileText,
+});
+
 /** `PUT /taxes-filed-through`: the date is required; `null` clears it. */
 export const taxesFiledBody = z.object({ date: isoDate.nullable() });
 export const taskListQuery = z.object({ status: z.enum(["open", "resolved", "dismissed"]).optional() });
