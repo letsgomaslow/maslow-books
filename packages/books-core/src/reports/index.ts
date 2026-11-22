@@ -1,7 +1,7 @@
-export * from "./activity.ts";
-export * from "./balance-sheet.ts";
-export * from "./cash-flow.ts";
-export * from "./income-statement.ts";
+// Public report API; the query and row-building helpers behind it stay internal.
+export { balanceSheet, type RetainedEarnings } from "./balance-sheet.ts";
+export { cashFlowAnalysis } from "./cash-flow.ts";
+export { incomeStatement } from "./income-statement.ts";
 export { addDays, assertIsoDate, buildPeriods } from "./periods.ts";
-export * from "./trial-balance.ts";
+export { type TrialBalanceRow, trialBalance } from "./trial-balance.ts";
 export type * from "./types.ts";
