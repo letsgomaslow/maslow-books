@@ -26,7 +26,7 @@ Also read:
 - `docs/mercury-books/research/00-live-app-walkthrough.md`: Mercury's layouts and interaction patterns.
 
 **Out of scope (later plans):**
-- Plan 3: Mercury API sync, CSV/OFX upload, Reconciliation screen, import history/undo, invoice sync.
+- Plan 3: Mercury API sync, CSV/OFX upload, the Accounts screen (connections, balances, last sync), Reconciliation screen, import history/undo, invoice sync and invoice editing.
 - Plan 4: Rules screen, "make this a rule", vendor memory, AI suggestions, ⌘K search.
 - Hosting, auth, Neon.
 
@@ -128,8 +128,9 @@ maslow-books/
 **Interfaces:**
 - Produces:
   - `listCompanies(db): Promise<{ id: string; name: string; kind: 'working'|'mirror'; closeDate: string|null; booksStartDate: string }[]>`, ordered working first.
+  - **Merge rule:** when an imported ledger carries a `required_purpose` that the company already holds on a seeded ledger (no Mercury external id, no lines), the importer adopts the seeded ledger, setting its external id and Mercury's fields, instead of inserting a second one.
   - `createCompany` now also inserts `80200 Retained Earnings` (`equity/retainedEarnings`, credit, `required_purpose='retainedEarnings'`, `is_required`) and `80300 Current Year Earnings` (`currentYearEarnings`), unless ledgers with those purposes already exist.
-  - `class LedgerEditError extends Error { code: 'LEDGER_LOCKED'|'LEDGER_REQUIRED'|'LEDGER_HAS_BALANCE' }`. `upsertLedgers` rethrows the structure-lock trigger's error as `LEDGER_LOCKED`.
+  - `class LedgerEditError extends Error { code: 'LEDGER_LOCKED'|'LEDGER_REQUIRED'|'LEDGER_HAS_CHILDREN'|'LEDGER_HAS_BALANCE' }`. `upsertLedgers` rethrows the structure-lock trigger's error as `LEDGER_LOCKED`.
   - Lock behaviour: a lock file with an empty or unparseable pid is treated as **held** (never taken over). A stale lock is taken over atomically: rename the stale file to a unique name, then retry `wx` once, and whoever wins the `wx` owns it. ENOENT while reading the holder → retry the open once. The `DatabaseLockedError` message includes the pid and the hint `If no books process is running, delete <dir>/.books.lock`.
 
 - [ ] **Step 1: Write failing tests:**
@@ -137,7 +138,7 @@ maslow-books/
   - `two concurrent stale takeovers yield exactly one owner`: `Promise.all` of two `openDatabase` calls on a dir with a dead-pid lock; exactly one resolves and one rejects with `DatabaseLockedError`
   - `locked error explains how to clear a stuck lock` (message contains `.books.lock`)
   - `createCompany seeds earnings ledgers`: `balanceSheet` on a fresh company with one posted entry does not throw
-  - `earnings ledgers are never duplicated`: `upsertLedgers` of the fixture's ledgers (which include 80200/80300) into a `createCompany` company leaves exactly one ledger per `required_purpose` `retainedEarnings`/`currentYearEarnings`
+  - `earnings ledgers are never duplicated`: mirror and working imports of the mini fixture (whose ledgers include 80200/80300 with `requiredLedgerPurpose`) into `createCompany` companies leave exactly one ledger with sort code 80200, one with 80300, and one per purpose `retainedEarnings`/`currentYearEarnings`; `balanceSheet` still works and Plan 1's import ledger-count and parity assertions pass unchanged
   - `listCompanies returns both companies after both imports`
   - `structure lock surfaces LEDGER_LOCKED`: re-type a ledger with closed-period lines via `upsertLedgers` → `LedgerEditError` with `code === 'LEDGER_LOCKED'`
 - [ ] **Step 2:** `npm test -w packages/books-core` → the new tests FAIL.
@@ -157,14 +158,16 @@ maslow-books/
     - `type Badge = 'auto'|'rule'|'manual'|'matched'|'uncategorized'`. Derived per entry, first match wins:
       1. any non-bank line on a ledger whose `required_purpose` is `uncatInflow`/`uncatOutflow` → `uncategorized`;
       2. `creation_source='paymentApplication'` or method `matched` → `matched`;
-      3. method `user` or `manual` → `manual`;
-      4. method `rule`/`rules` → `rule`;
+      3. `journal_entries.categorization_method` `user` or `manual` → `manual`;
+      4. an `autocat_results` row with `source='rule'` or method `rule`/`rules` → `rule`;
       5. otherwise → `auto`.
+    - Real data (copy of `.data/books.db`): `categorization_method` is `null` (778 per company), `transferBetweenAccounts` (523) or `user` (1); `creation_source` is `transaction`, `paymentApplication` or `manual`; autocat methods are `transfersBetweenAccounts`, `llmClassifier`, `embedding`, `similarity` (all `source='mercury'`). Every value not listed in rules 1–4 maps to `auto`.
     - `type TransactionFilter = { tab?: 'all'|'bank'|'card'; review?: 'reviewed'|'unreviewed'; badges?: Badge[]; from?: string; to?: string; ledgerId?: string; sourceAccountId?: string; search?: string; minCents?: Cents; maxCents?: Cents; sort?: 'dateDesc'|'dateAsc'|'amountDesc'|'amountAsc'; limit?: number /*default 100, max 500*/; offset?: number }`
       - `search` is case-insensitive over description and counterparty.
       - `min`/`max` compare the absolute amount.
       - `ledgerId` matches any category line.
-    - `type TransactionRow = { bankTransactionId: string; entryId: string; date: string; sourceAccountId: string; sourceAccountName: string; sourceKind: 'bank'|'card'; description: string; counterparty: string|null; amountCents: Cents /* + money in, from the source account's view */; categories: { ledgerId: string; ledgerName: string; ledgerCode: string; amountCents: Cents }[]; badge: Badge; reviewStatus: 'reviewed'|'unreviewed'; locked: boolean }`
+    - `amountCents` is the row's own bank line, debit-positive. That equals Mercury's `transaction.amount` for both bank and card (E3 card spend → `-4025n`; E2 deposit → `50000n`). It is never flipped to the ledger's natural side, so a full-amount split is always `−amountCents`.
+    - `type TransactionRow = { bankTransactionId: string; entryId: string; date: string; sourceAccountId: string; sourceAccountName: string; sourceKind: 'bank'|'card'; description: string; counterparty: string|null; amountCents: Cents; categories: { ledgerId: string; ledgerName: string; ledgerCode: string; amountCents: Cents }[]; badge: Badge; reviewStatus: 'reviewed'|'unreviewed'; locked: boolean }`
       - **One row per bank transaction**, so an internal transfer with two bank sides shows twice, like Mercury.
       - `categories` = the entry's lines other than this row's own bank line, debit-positive.
       - `sourceKind='card'` when the source ledger's `financial_account_type='creditCard'`.
@@ -247,10 +250,11 @@ maslow-books/
     - Audit actions: `entry.update` and `entry.delete`.
   - **`archiveLedger`**
     - `archiveLedger(db, companyId, ledgerId, actor): Promise<void>`
-    - Errors (`LedgerEditError`):
+    - Errors (`LedgerEditError`, checked in this order):
       - `LEDGER_REQUIRED`: `is_required` or `required_purpose` is set;
-      - `LEDGER_HAS_BALANCE`: the all-time balance is non-zero;
-      - `LEDGER_LOCKED`: the ledger has children that are not archived.
+      - `LEDGER_HAS_CHILDREN`: the ledger has children that are not archived;
+      - `LEDGER_HAS_BALANCE`: the all-time balance is non-zero.
+    - `archived` is not a structure-locked column (migration 0006), so archiving a zero-balance ledger with closed-period lines succeeds.
     - Sets `archived=true` and writes audit `ledger.archive`. Archived ledgers still appear in reports when they have activity.
 
 - [ ] **Step 1: Write failing tests:**
@@ -468,6 +472,7 @@ maslow-books/
     - Transactions
     - Cleanup tasks
     - Journal entries
+    - Invoices
     - Reports
       - Balance sheet
       - Profit & loss
@@ -488,7 +493,7 @@ maslow-books/
     - `formatDate is timezone-proof`: `'2026-03-01'` → `03/01/2026` and `Mar 1, 2026`, with the books-ui test script running under `TZ=America/Los_Angeles`.
   - **Shell and company:** `mirror banner and disabled writes`: with a mirror company selected, the banner is visible and `useCompany().readOnly` is true.
   - **`LedgerPicker`:** filters by typing a name or a code; shows group headings; Enter selects.
-  - **`DataGrid`:** with 1,000 rows it renders ≤ 60 row elements, and ArrowDown moves focus.
+  - **`DataGrid`:** with 1,000 rows and a mocked 720px-tall scroll container (`initialRect` or a stubbed `getBoundingClientRect`), it renders between 10 and 60 row elements, and ArrowDown moves focus.
   - **`SidePanel`:** Esc closes it and returns focus to the trigger.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement. Apply the Global Constraints' Maslow rules; fonts load from the vendored files.
@@ -630,9 +635,9 @@ maslow-books/
 - [ ] **Step 4:** Tests, typecheck and lint pass.
 - [ ] **Step 5:** Commit `feat(ui): home dashboard, cleanup tasks and prior-period corrections`.
 
-### Task 11: Chart of accounts, journal entries, settings and month close
+### Task 11: Chart of accounts, journal entries, invoices, settings and month close
 
-**Files:** Create `packages/books-ui/src/screens/{chart/ChartOfAccountsScreen,chart/LedgerForm,journal/JournalEntriesScreen,journal/JournalEntryForm,settings/SettingsScreen,settings/CloseDialog}.tsx`. Tests: `test/chart.test.tsx`, `test/journal.test.tsx`, `test/settings.test.tsx`.
+**Files:** Create `packages/books-ui/src/screens/{chart/ChartOfAccountsScreen,chart/LedgerForm,journal/JournalEntriesScreen,journal/JournalEntryForm,invoices/InvoicesScreen,settings/SettingsScreen,settings/CloseDialog}.tsx`; books-core `src/queries/invoices.ts` and `src/queries/tags.ts`; routes `invoices.ts`, `tags.ts`. Tests: `test/chart.test.tsx`, `test/journal.test.tsx`, `test/invoices.test.tsx`, `test/settings.test.tsx`, books-core `test/invoices.test.ts`.
 
 **Interfaces:**
 - Consumes: `useLedgers`, ledger mutations, `useJournalEntries`, `useManualEntry`, `useChecklist`, `useCloseBooks`, `useReopenBooks`.
@@ -642,12 +647,16 @@ maslow-books/
   - "Add account" and a row click open `LedgerForm` in a side panel.
   - `LedgerForm` fields: code, name, type, subtype (options depend on type), normal side, and parent (a `LedgerPicker` filtered to the same type).
     - When the API returns `LEDGER_LOCKED`, the structural fields show disabled, with the note "Locked: this account has activity in a closed period".
-    - Archive appears only for non-required accounts. It shows the API's `LEDGER_HAS_BALANCE` and `LEDGER_REQUIRED` messages inline.
+    - Archive appears only for non-required accounts. It shows the API's `LEDGER_HAS_BALANCE`, `LEDGER_HAS_CHILDREN` and `LEDGER_REQUIRED` messages inline.
 - **Journal entries:**
   - Tabs All / Assets / Liabilities / Equity / Revenue / Expenses, listing manual entries and corrections.
   - Columns: Date, Description, Debit accounts, Credit accounts, Amount, and a `Correction` badge.
   - "New journal entry" opens `JournalEntryForm`: date, description, line rows (ledger, debit, credit, memo). It shows the totals and the difference, and Save is enabled only when the difference is 0.00 and there are ≥ 2 lines.
   - Edit and delete are available only on unlocked manual entries; delete asks for confirmation.
+- **Invoices (read-only; editing is Plan 3):**
+  - books-core `listInvoices(db, companyId, { status?: string; customerId?: string }): Promise<{ id; number; customerName; issueDate; dueDate; status; amountCents; balanceCents; paidCents }[]>` over the imported invoices and customers, newest first; route `GET /invoices?status&customerId`.
+  - `InvoicesScreen`: tabs All / Open / Paid / Overdue (overdue = unpaid and due date before today), columns Number, Customer, Issue date, Due date, Amount, Paid, Balance, Status (text badge), and a Customers summary panel (customer, invoice count, open balance).
+  - Nav: add "Invoices" after Journal entries.
 - **Settings:**
   - **Company section:** name, books start date, accounting basis (Cash), the data folder path (from `/api/companies` meta or a static note), and the current close date.
   - **Close section:**
@@ -658,6 +667,7 @@ maslow-books/
   - **Tags:** a read-only list of tag groups and tags. This task adds books-core `listTags(db, companyId): Promise<{ groups: { id; name; tags: { id; name; enabled }[] }[] }>` and a thin `GET /tags` route.
 
 - [ ] **Step 1: Write failing tests:**
+  - **Invoices:** books-core `listInvoices` on the mini fixture returns its invoices with string-safe cents; the screen's Overdue tab shows only unpaid invoices due before a fixed `today`.
   - **Chart of accounts:** the tree renders 54020 under 54000; a `LEDGER_LOCKED` response disables the structural fields and shows the note.
   - **Journal entry form:** Save is disabled at difference 0.01 and enabled at 0.00; the posted body lines are debit-positive strings.
   - **Settings:**
