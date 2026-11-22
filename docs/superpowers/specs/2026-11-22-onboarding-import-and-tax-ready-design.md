@@ -1,8 +1,9 @@
 # Maslow Books: onboarding, import and tax-ready books (design addendum)
 
 Date: 2026-11-22 · Status: ready for owner review · Extends `2026-11-21-maslow-books-local-design.md` (the "base spec").
-Incorporates the owner's two updates of 2026-11-22: Mercury connection deferred; receipts; import chooser; demo-readiness;
-and AI as a pluggable provider layer (local subscription CLIs and API keys).
+Incorporates the owner's updates of 2026-11-22: receipts; import chooser; demo-readiness; AI as a pluggable provider layer
+(local subscription CLIs and API keys); and the owner's answers to the open decisions, which bring the **Mercury banking-API
+daily sync and a shadow comparison with Mercury Books** forward into Plan 3 as a high priority (§6 O1–O5, §7.12–7.13).
 
 Plans: `plans/2026-11-22-plan-3a-mercury-refresh-carryovers.md` (before Dec 28), `plans/2026-11-22-plan-3-onboarding-and-import.md`
 (ships first), `plans/2026-11-22-plan-4-tax-ready-books.md` (after Plan 3).
@@ -23,8 +24,11 @@ a CPA. Mercury Books ends Dec 31, 2026, so the mirror's final refresh (Dec 28) m
 
 ## 2. Goals
 
+0. **Mercury daily sync for the owner (first):** the working books pull Mercury's banking accounts and transactions every
+   day with the owner's Read Only token, never double-booking the 1,299 exported transactions, and compare our categories
+   with Mercury Books' in shadow until Mercury Books ends on Dec 31, 2026, to learn where our assumptions differ.
 1. **Blank-slate onboarding:** create a business → business details → add accounts → bring in data. Mercury is offered
-   ("Connect Mercury — coming soon"), never assumed. Most users upload files.
+   ("Connect Mercury"), never assumed. Most users upload files.
 2. **Any bank, by file:** CSV and PDF bank and card statements, with an **accuracy gate**: a statement posts only when
    beginning balance + Σ transactions = ending balance.
 3. **Correct accounting across sources:** dedupe overlapping uploads; match a card payment seen in the checking file and in the
@@ -42,7 +46,8 @@ a CPA. Mercury Books ends Dec 31, 2026, so the mirror's final refresh (Dec 28) m
 
 ## 3. Non-goals and anti-goals
 
-**Non-goals (this round):** the Mercury API connection (deferred, §9); OFX/QFX (deferred, §9); OCR as its own engine (an AI
+**Non-goals (this round):** syncing while the app is closed (launchd, §9); Mercury Treasury accounts, webhooks and any write to
+Mercury; OFX/QFX (deferred, §9); OCR as its own engine (an AI
 provider reads scanned pages instead); signing in to a subscription through a web OAuth flow (Later); automatic AI
 categorization (suggestions only, on request); tax calculation, tax filing or e-filing 1099s; hosting, sign-in, Clerk, Neon.
 
@@ -63,11 +68,11 @@ categorization (suggestions only, on request); tax calculation, tax filing or e-
 |---|---|
 | §3 "AI chat… planned next"; §10.4 AI needs an Anthropic key in `.env.local` | AI reads files through a pluggable `AiProvider` layer (§7.8): local subscription CLIs or API keys, chosen by the user. |
 | §5 secrets in `.env.local` | AI keys live in a `SecretStore` (macOS Keychain). `.env.local` stays only for the existing export script until the final Dec 28 run; the Mercury token moves to the `SecretStore` when the connection is built. |
-| §9.2 Mercury banking API sync | **Deferred** (§9). The export importer and mirror/working pair keep working. |
+| §9.2 Mercury banking API sync (every 15 min) | Plan 3, Tasks 8–13: at app start and daily while the app runs, plus "Sync now"; through the staged-import pipeline. The export importer and mirror/working pair keep working. |
 | §9.3 CSV / OFX / QFX | CSV and PDF now; **OFX/QFX deferred**. |
 | §11 Accounts screen | Built in Plan 3 (source accounts, import history, undo). |
 | §12.4 CSV fixtures "from two banks" | Synthetic generator, ≥ 4 statement layouts, measured pass rate (§7.10). |
-| §14 side-by-side month (Nov 22–30 via API by Dec 10) | No API this round: open owner decision 1 (§10). |
+| §14 side-by-side month (Nov 22–30 via API by Dec 10) | Nov 22 onward arrives through the daily sync (from the export end + 1); the shadow comparison is the side-by-side; the Dec 28 mirror refresh is the final reconciliation (owner O4). |
 
 ## 5. Approaches considered
 
@@ -114,7 +119,12 @@ categorization (suggestions only, on request); tax calculation, tax filing or e-
 
 | # | Decision | By |
 |---|---|---|
-| 1 | Mercury API connection, token flow and `SecretStore` are deferred to "Later"; onboarding shows "Connect Mercury (coming soon)" | Owner |
+| O1 | The owner's business files **Form 1120-S** (S corporation). Plan 4 builds the 1120-S map and summary first and most polished; the other forms follow | Owner |
+| O2 | The CPA package always masks the EIN and contractor TINs; there is no option to include them | Owner |
+| O3 | Rename "Working books" to the business's name: a Settings action to rename a company's display name, audited; the mirror keeps its name. "Fill from Mercury" prefills the name and business profile from the API where Mercury provides the fields | Owner |
+| O4 | Nov 22–Dec 31 activity arrives through the daily sync; the Dec 28 refresh becomes the final reconciliation | Owner |
+| O5 | **Mercury connection moves into Plan 3, high priority:** the banking API with the owner's existing Read Only token syncs accounts and transactions into the working books daily; a shadow comparison with Mercury Books runs until Dec 31, 2026. The sync tasks come right after their prerequisites (Plan 3 Tasks 1–7), as Tasks 8–13 | Owner |
+| 1 | (Superseded by O5.) Connection was deferred; onboarding now offers a working "Connect Mercury" | Owner |
 | 2 | The app has no LLM integration today; AI arrives only through `AiProvider`, every provider off until the user turns it on. Turning a provider on is the user's consent; each shows where files go ("Files are sent to Anthropic") | Owner / Controller |
 | 2a | Providers: local subscription CLIs (Claude Code `claude`, Codex `codex`, Gemini CLI `gemini`) detected on PATH and shown as "Connected", "Installed — not signed in" or "Not installed", each with a one-line sign-in instruction; API-key providers (Anthropic `@anthropic-ai/sdk`, default model `claude-opus-5-5`, user-selectable; OpenAI; Gemini). Each declares capabilities: PDF input, image input, structured JSON, usage reporting. An input a provider can't take headlessly is marked unsupported, never faked | Owner |
 | 2b | A default provider plus optional overrides for statement reading, receipt reading and category suggestions; usage (tokens, cost when known) recorded per run and summarized per provider in Settings | Owner |
@@ -135,7 +145,13 @@ categorization (suggestions only, on request); tax calculation, tax filing or e-
 | 15 | Starter chart for new businesses (~60 ledgers from Mercury's template, same codes), each with a form-neutral **tax category** hint. Mercury-import companies keep today's seeding (earnings ledgers only) | Planner |
 | 16 | Tax-line maps are keyed by **tax year and form**. Shipped: 2025 for all four forms, 2026 for Schedule C (published). A year without a published map uses the latest earlier year, labelled "based on the <year> form" | Planner |
 | 17 | 1099 thresholds are data by tax year: $600 for 2025 payments, $2,000 for 2026 payments; card and payment-app payments are excluded | Planner (from IRS, §8) |
-| 18 | CPA package masks EIN and TINs by default; an explicit per-download checkbox includes them in full | Planner |
+| 18 | CPA package always masks EIN and TINs (owner O2) | Owner |
+| 23 | The sync uses the banking API (`/accounts`, `/credit`, `/transactions`, statements), not `/books/*`; `/books` is read only for the shadow comparison until Dec 31. Mercury transaction ids dedupe against `bank_transactions.ext_bank_id`, which the Books export already fills from `externalMetadataId` | Planner |
+| 24 | Card amount sign is confirmed before any card row posts: against card transactions already in the books (same id) and against a closed credit statement's tie-out; ambiguous or disagreeing evidence pauses that card with a clear message. No manual override this round | Planner |
+| 25 | Sync batches post automatically when nothing needs a decision and the tie-out is `tiesOut` (a closed statement covers the window) or `notVerifiable` (the current month); file imports still require `tiesOut`. Monthly statement checks raise a cleanup task on a mismatch | Planner |
+| 26 | Pending transactions are never posted; a change to an already-posted transaction (amount, date, reversal) raises a review task and never edits the books silently | Planner |
+| 27 | The Mercury HTTP client is ported into books-core from `scripts/mercury-books-export/client.ts` (GET only, base-URL allowlist, 429 retry); the export script stays unchanged for the Dec 28 run | Planner |
+| 28 | The token moves to the Keychain through a one-time "Import token from .env.local" (reads only `MERCURY_API_TOKEN` from the fixed path); `.env.local` is deleted after the Dec 28 export run, which still reads it. The same token stays active in Mercury for the daily sync | Planner |
 | 19 | Uploads use `express.raw` on the upload routes (no multipart dependency); originals and receipts are stored by content hash under `BOOKS_FILES_DIR` (default `.data/files/`) | Planner |
 | 20 | Local CLIs run without a shell, in an empty temp directory holding only a copy of the file, read-only, with a timeout; API-key variables are removed from their environment so they use the subscription login. `claude -p` runs without `--bare` (bare mode doesn't use subscription login) with `--tools Read`, no MCP, no slash commands, no session persistence and a turn cap. `codex exec` runs with `--sandbox read-only`, `--ephemeral`, `--skip-git-repo-check`, `--output-schema` and `--image` (images only: Codex's docs document no PDF input, so Codex is unsupported for PDF statements) | Planner (from docs, §8) |
 | 21 | Output schemas are written once in zod and converted to JSON Schema in the strict style (every property required, nullable by type union, no extra properties), so one schema serves Claude, Codex and OpenAI strict mode | Planner |
@@ -144,7 +160,9 @@ categorization (suggestions only, on request); tax calculation, tax filing or e-
 ## 7. Design
 
 ### 7.1 Businesses and the company model
-- `companies` gains `is_demo boolean` and `onboarded_at timestamptz`. `kind` stays `working | mirror`.
+- `companies` gains `is_demo boolean`, `onboarded_at timestamptz` and `mercury_role` (`working|mirror`, so the CLI finds the
+  Mercury companies after a rename). `kind` stays `working | mirror`.
+- **Rename:** Settings → Business details → "Rename business", audited `company.rename`; the mirror can't be renamed.
 - The app opens on the stored company, else the first non-demo working company, else `/welcome`. Nothing keys on the name
   "Working books". The mirror banner and read-only rules key on `kind='mirror'` only.
 - The switcher lists businesses, marks the mirror "(Mercury mirror, read-only)" and demos "(Demo)", and ends with
@@ -254,6 +272,7 @@ out; **≥ 98%** of 200 seeded noisy PDF variants tie out with the local parser;
 stopped by the gate); image-only detected 100%. The same generator seeds the Demo business.
 
 ### 7.11 Tax-ready books (Plan 4)
+- Form 1120-S first and most polished (owner O1); then Schedule C, 1065 and 1120.
 - Line catalog per form and tax year (§8 citations); ledger → line mapping, suggested from `tax_category`, editable, audited.
 - Tax summary per tax year and classification: totals per line, drill-down, CSV; meals at 50% show full and deductible
   amounts with the cited rule.
@@ -262,8 +281,35 @@ stopped by the gate); image-only detected 100%. The same generator seeds the Dem
 - 1099: payees marked contractor, TIN masked like the EIN, totals per tax year against that year's threshold, card payments
   excluded, a "file by Jan 31" list.
 - CPA package (zip): P&L, balance sheet, trial balance, tax summary, GL CSV, 1099 list, business details, prior-period
-  corrections, optional receipts, README.
+  corrections, optional receipts, README. EIN and TINs always masked (owner O2).
 - Estimated tax card: IRS due dates for the year, by classification; no calculation.
+
+### 7.12 Mercury connection and daily sync (Plan 3 Tasks 8–12)
+- **Token:** Settings → Mercury connection explains creating a **Read Only** token (no IP allowlist), stores it in the
+  Keychain (`SecretStore`), shows it masked, and can import it once from `.env.local`. A daily sync keeps the token in use
+  (Mercury deletes tokens unused for 45 days).
+- **Fill from Mercury:** `GET /organization` gives `legalBusinessName`, `dbas` (default DBA → trade name) and `ein` (nullable,
+  shown masked); the latest depository statement's `companyLegalAddress` gives the address. Legal structure, tax
+  classification, formation state and date, and NAICS code are not in Mercury's API; the owner fills them. The owner confirms
+  each field before it saves.
+- **Accounts:** `/accounts` (type `mercury`, active) and `/credit`; each maps to a source account. Mapping is automatic when
+  the account's recent transactions match exported transactions by banking id; otherwise suggested by name/last 4 or created.
+- **Card sign:** confirmed against overlapping exported card transactions and a closed credit statement's tie-out (credit
+  statements' balances are signed account amounts, owed negative); otherwise the card pauses.
+- **Transactions:** a lookback window by `postedStart` plus all `pending`, unioned by id; snapshots keyed by Mercury id make
+  every run idempotent. Posted (`sent`) rows go through the staged pipeline: closed-period hold, dedupe (banking id first),
+  transfers (Mercury's own links first), rules, the gate, then auto-post. Pending rows wait; cancelled rows never post; a
+  change after posting raises a review task.
+- **Schedule:** at server start, then an hourly check that runs any company whose last good sync is ≥ 24 h old, plus
+  "Sync now"; status and errors in Settings and the header. Never for the mirror or demo businesses.
+
+### 7.13 Shadow comparison with Mercury Books (Plan 3 Task 13)
+- Daily until Dec 31, 2026, the sync also reads Mercury Books' journal entries for the synced window (the export's request);
+  each line's `externalMetadataId` ties Mercury's categorization to our synced entry. After Mercury Books ends, the comparison
+  freezes; the Dec 28 mirror refresh backfills anything a daily pull missed.
+- The report shows the agreement rate, agreement by Mercury method and by our source (rule, user, transfer, AI suggestion,
+  uncategorized), and the disagreements, each with **Use Mercury's**, **Keep ours** or **Make a rule**: the comparison
+  becomes product tuning.
 
 ## 8. Facts verified on the web (2026-11-22)
 
@@ -272,6 +318,11 @@ stopped by the gate); image-only detected 100%. The same generator seeds the Dem
 | Read Only Mercury tokens need no IP allowlist; Read and Write tokens need one; tokens unused for 45 days are deleted | docs.mercury.com/docs/getting-started, docs.mercury.com/docs/api-token-security-policies |
 | Banking API: `GET /api/v1/accounts`, `/credit`, `/transactions` (`postedStart`/`postedEnd`, cursor paging); `/account/{id}/statements` has `endingBalance`, no starting balance; credit statements are separate. The credit-card `amount` sign and the card-to-`/credit` link are **not documented** | docs.mercury.com/reference/getaccounts.md, /reference/listcredit.md, /reference/listtransactions, /reference/getaccountstatements.md |
 | Books MCP requires "an active Books subscription"; the Books API reference names only user permissions | docs.mercury.com/reference/books-mcp-setup.md, /reference/books.md |
+| `GET /organization` returns `id`, `kind`, `legalBusinessName`, `dbas[]` (`dbaName`, `dbaIsDefault`), `ein` (nullable), `subscriptionTier`, `billingCadence`; **no** address, formation state/date, entity type or NAICS | docs.mercury.com/reference/getorganization.md |
+| Depository statements carry `companyLegalName`, `companyLegalAddress` (`address1`, `address2`, `city`, `region`, `postalCode`, `country`) and `ein` (nullable); periods filter by start date, ≤ 3 months per query | docs.mercury.com/reference/getaccountstatements.md |
+| Credit statements: `GET /credit/{accountId}/statements`; `details.accountDetails.startingBalance`, `endingBalance`, a `transactions[]` id list; "balances use signed account amounts, so amounts owed are negative" | docs.mercury.com/reference/getcreditaccountstatements.md |
+| `GET /cards`: `id`, `accountId`, `lastFour`, `kind` (`debit`/`credit`), `status`; no documented link from a card to a `/credit` account | docs.mercury.com/reference/listcards.md |
+| `GET /transactions` statuses: `pending`, `sent`, `cancelled`, `failed`, `reversed`, `blocked`; `postedAt` nullable; `relatedTransactions[]`; `kind` includes `creditCardTransaction`, `creditCardCredit`, `internalTransfer` | docs.mercury.com/reference/listtransactions |
 | `claude -p --output-format json --json-schema` returns `structured_output`; `--tools`, `--strict-mcp-config`, `--no-session-persistence`, `--max-turns`, `--permission-prompts none`; `--bare` does not use subscription login; `claude auth status` gives JSON with `authMethod` | code.claude.com/docs/en/headless, code.claude.com/docs/en/cli-reference.md |
 | "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products" | code.claude.com/docs/en/agent-sdk/overview.md |
 | `codex exec`: `--json` (JSONL; `turn.completed` carries `usage` with input/cached/output/reasoning tokens), `--output-schema <file>`, `--sandbox read-only|workspace-write|danger-full-access` (exec defaults to read-only), `--image/-i` (images; no PDF input documented), `--ephemeral`, `--skip-git-repo-check`, `-C/--cd`, `-m/--model`; reuses saved CLI auth, `CODEX_API_KEY` switches to key auth; `codex login status` exits 0 when logged in | learn.chatgpt.com/docs/non-interactive-mode, learn.chatgpt.com/docs/developer-commands?surface=cli (redirected from developers.openai.com/codex/…) |
@@ -287,10 +338,7 @@ stopped by the gate); image-only detected 100%. The same generator seeds the Dem
 | Business meals: generally 50% deductible | irs.gov/publications/p463 (2025) |
 
 ## 9. Later (deferred, with hosting carry-overs)
-- **Mercury API connection:** guided Read Only token creation (no allowlist), test connection, account mapping, sync of
-  accounts and transactions from the banking API (not `/books/*`, which needs a Books subscription that ends Dec 31), through
-  the same staged batches and gate; the token stored in the `SecretStore`. Plan a sandbox probe for the credit-card sign
-  before relying on it.
+- **Sync while the app is closed** (a launchd job); Mercury webhooks; Treasury accounts (`/treasury`).
 - **Subscription sign-in through a web UI (OAuth)** instead of the CLIs' own login.
 - **Gemini CLI adapter** (once headless PDF/image input is verified; Google's docs say Gemini CLI was replaced by
   Antigravity CLI on 2026-06-18, so the successor CLI should be evaluated instead) and the Gemini API adapter if the Plan 3
@@ -302,12 +350,12 @@ stopped by the gate); image-only detected 100%. The same generator seeds the Dem
 - OFX/QFX import; automatic AI categorization; vendor memory; XLSX export, a Tags column and receipt links from Mercury
   (Plan 2 carry-overs).
 
-## 10. Open owner decisions
-1. **November side-by-side:** with the API deferred, should Nov 22–Dec 31 Mercury activity enter the working books by uploading
-   Mercury's CSV/PDF statements (Plan 3 supports it), or wait for the API? Base spec §14's Dec 10 target depends on this.
-2. **The 74 card-payment tasks:** which card(s) were paid, and is each already one of the 18 Mercury source accounts? This
-   decides whether uploading card statements resolves them (§7.7).
-3. **Full tax IDs in the CPA package:** keep masked-by-default with a per-download opt-in, or always mask?
-4. **Tax classification** of the owner's business (Settings → Business details), needed to pick the tax-line map.
-5. **Real company name:** rename "Working books" to the business's name before demos? (Cosmetic; the app no longer depends on
-   the name.)
+## 10. Owner decisions (answered 2026-11-22) and what remains open
+Answered: 1120-S (O1); always mask tax IDs (O2); rename with Fill from Mercury (O3); Nov 22 onward through the daily sync
+with the Dec 28 refresh as final reconciliation (O4); Mercury sync in Plan 3 (O5).
+
+Still open:
+1. **The 74 card-payment tasks:** which card(s) were paid, and is each already one of the 18 Mercury source accounts? This
+   decides whether card data (uploaded, or now synced from `/credit`) resolves them (§7.7).
+2. **Go-live of the sync on the real books:** the plan has the controller show a dry run on a copy first (Plan 3 Task 12);
+   the owner says go before it writes to `.data/`.

@@ -9,6 +9,8 @@
 - **apps/books-local/server** adds thin routes; the package streams as `application/zip`.
 - **books-ui** adds a "Taxes" nav group (Tax summary, Tax mapping, 1099 contractors, Year end), an estimated-tax card on Home and a Prior-period corrections report.
 
+**Form priority (owner decision O1):** the owner files **Form 1120-S**. Build, test and polish the 1120-S catalog, suggestions and summary first (Tasks 1–3 lead with it, and the e2e runs on it); Schedule C, 1065 and 1120 follow in the same tasks with the same structure but lighter test coverage.
+
 **Tech Stack:** as Plan 3, plus `fflate` (zip writing, pinned exactly, at least two weeks old).
 
 **Spec:** `docs/superpowers/specs/2026-11-22-onboarding-import-and-tax-ready-design.md` (binding: §7.11, §8 IRS facts, decisions 16–18) and the base spec `docs/superpowers/specs/2026-11-21-maslow-books-local-design.md` (§13 prior-period corrections report). Plan 3 must be done first (`tax_category`, payees from bank data, receipts, the Demo business).
@@ -29,7 +31,7 @@
 - **UI:** Maslow design tokens and the app density layer (Plan 2 Global Constraints). Status is always shown as text. Every control is keyboard-operable and labelled. Dialogs and panels trap focus, close on Esc, and return focus. One `h1` per screen.
 - **Data safety:** tests never touch `.data/`, and no real financial data is ever committed. TINs and EINs in tests are fictional (`00-0000000`, `000-00-0000` patterns).
 - **Commits:** Conventional Commits, each ending with `Authored-By: Rakesh David <rakesh@maslow.ai>`. Stage only `maslow-books/` paths, by explicit path.
-- **Tax IDs:** a payee TIN is stored in full only in its own column and leaves the server only through the explicit reveal route; everywhere else (lists, audit rows, logs, errors, exports by default) it is masked like the EIN (`•••-••-1234` / `••-•••1234`).
+- **Tax IDs:** a payee TIN is stored in full only in its own column and leaves the server only through the explicit reveal route; everywhere else (lists, audit rows, logs, errors, and **always** in exports and the CPA package, owner decision O2) it is masked like the EIN (`•••-••-1234` / `••-•••1234`).
 - **IRS facts are data with a source:** every catalog line, threshold and due date carries its tax year and source URL. Nothing is typed from memory.
 
 ## Review Focus
@@ -42,8 +44,8 @@
    *Pinned in:* Task 4 `card payments are excluded with a reason`.
 4. **The threshold year boundary.** $1,500 paid in 2025 is reportable ($600); the same in 2026 is not ($2,000).
    *Pinned in:* Task 4 `threshold follows the payment year`.
-5. **A TIN leaking through the CPA package or an error.** The default package masks it; only the explicit "include full tax IDs" option writes it, and that choice is audited without the value.
-   *Pinned in:* Task 7 `tax ids are masked unless explicitly included`.
+5. **A TIN or EIN leaking through the CPA package or an error.** The package always masks both (owner decision); there is no option to include them.
+   *Pinned in:* Task 7 `tax ids are always masked`.
 
 ---
 
@@ -85,7 +87,7 @@ apps/books-local/e2e/taxes.spec.ts
   catalogFor(form: TaxForm, taxYear: number): { catalog: FormCatalog; basedOnYear: number; exact: boolean }
   ```
   `catalogFor` returns the exact year when present, else the latest earlier year with `exact: false`; before the earliest year → `TAX_YEAR_UNSUPPORTED`.
-- **Catalogs to ship** (labels as printed on the form; sources fetched 2026-11-22):
+- **Catalogs to ship** (labels as printed on the form; sources fetched 2026-11-22). **Build Form 1120-S first** (owner decision O1); it is listed third only to keep the forms in IRS order:
   - **Schedule C 2025** (source `irs.gov/pub/irs-prior/f1040sc--2025.pdf`, instructions `irs.gov/instructions/i1040sc`): 1 Gross receipts or sales · 2 Returns and allowances · 4 Cost of goods sold · 6 Other income · 8 Advertising · 9 Car and truck expenses · 10 Commissions and fees · 11 Contract labor · 12 Depletion · 13 Depreciation and section 179 expense deduction · 14 Employee benefit programs · 15 Insurance (other than health) · 16a Interest: Mortgage (paid to banks, etc.) · 16b Interest: Other · 17 Legal and professional services · 18 Office expense · 19 Pension and profit-sharing plans · 20a Rent or lease: Vehicles, machinery, and equipment · 20b Rent or lease: Other business property · 21 Repairs and maintenance · 22 Supplies · 23 Taxes and licenses · 24a Travel · 24b Deductible meals (`deductiblePct 50`, rule "Generally only 50% of business meal expenses is deductible", source the 2025 Schedule C instructions, line 24b) · 25 Utilities · 26 Wages · 27a Energy efficient commercial bldgs deduction · 27b Other expenses (from line 48) · 30 Expenses for business use of your home.
   - **Schedule C 2026** (source `irs.gov/pub/irs-pdf/f1040sc.pdf`, final form created 5/15/26): as 2025 except **16a Mortgage (paid to banks, etc.) · 16b Vehicle loan · 16c Other** and 27a "Energy efficient commercial buildings deduction". Meals rule source: the 2025 instructions until the 2026 instructions publish (note says so).
   - **Form 1065 2025** (source `irs.gov/pub/irs-pdf/f1065.pdf`, instructions `irs.gov/instructions/i1065`): 1a Gross receipts or sales · 1b Returns and allowances · 2 Cost of goods sold · 7 Other income (loss) · 9 Salaries and wages (other than to partners) · 10 Guaranteed payments to partners · 11 Repairs and maintenance · 12 Bad debts · 13 Rent · 14 Taxes and licenses · 15 Interest · 16a Depreciation · 17 Depletion · 18 Retirement plans, etc. · 19 Employee benefit programs · 20 Energy efficient commercial buildings deduction · 21 Other deductions; Schedule K: 5 Interest income · 13a Cash contributions · 18c Nondeductible expenses · 19a Distributions of cash and marketable securities.
@@ -110,6 +112,7 @@ apps/books-local/e2e/taxes.spec.ts
   - `a missing year falls back with a visible label`: 1120-S 2026 → `basedOnYear 2025, exact false`; 1065 2019 → `TAX_YEAR_UNSUPPORTED`.
   - `starter chart maps with no reviews needed` for Schedule C 2026 except ledgers with activity in `notOnForm`/`review` (the uncategorized ledgers map to `review`).
   - `user mapping wins and is audited`; unknown key → `UNKNOWN_TAX_LINE`.
+  - **1120-S first:** `starter chart maps cleanly to 1120-S 2026 (based on 2025)`: Officers' Salaries → 7, Salaries and Wages → 8, Rent → 11, Payroll Taxes → 12, Interest Paid → 13, Depreciation → 14, Advertising → 16, Retirement → 17, Benefits → 18, Meals → 20 at 50% with the non-deductible half on K16c, Charitable → K12a, Interest Income → K4, Owner Draws/Distributions → K16d, every other expense → 20; nothing with activity maps to `review` except the uncategorized ledgers.
   - Server: `GET /tax/mapping` returns the disclaimer text verbatim; mirror `PUT` → 409.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement.
@@ -135,6 +138,7 @@ apps/books-local/e2e/taxes.spec.ts
 - Route `GET /tax/summary?year&form` (JSON) and `GET /tax/summary.csv?year&form` (`text/csv`, `Content-Disposition` filename `tax-summary-<form>-<year>.csv`).
 
 - [ ] **Step 1: Write failing tests** (a starter company with posted 2026 entries: Sales 10,000.00; Meals 400.00; Contractors 2,500.00; Software 300.00; one uncategorized 50.00):
+  - **1120-S 2026 (based on 2025), the primary case:** 1a = 10,000.00; 20 Other deductions = 200.00 (meals, deductible) + 2,500.00 (contractors) + 300.00 (software) with each ledger listed; K16c Nondeductible expenses = 200.00 (meals) with the rule; `exact false` and "Based on the 2025 form"; officer compensation on 7 and distributions on K16d when posted; `totals` exclude K items from deductions.
   - Schedule C 2026: line 1 = 10,000.00; 24b amount 400.00, deductible 200.00, `deductiblePct 50`, the rule source URL; 11 = 2,500.00; 27b = 300.00 (+ 50.00 under `review`, and `uncategorizedCents 5000n`).
   - 1065 2026 (based on 2025): meals on 21 deductible 200.00 and K18c non-deductible 200.00; `exact false`.
   - `totals.incomeCents − totals.deductionsCents` equals the P&L net income for 2026.
@@ -240,27 +244,27 @@ apps/books-local/e2e/taxes.spec.ts
 
 **Interfaces:**
 - `listPriorPeriodCorrections(db, companyId, { from?: string; to?: string }): Promise<{ entryId; date; originalEntryId: string | null; originalDate: string | null; originalDescription: string | null; note: string; lines: { ledgerName; amountCents }[]; heldImportRow: boolean }[]>` (base spec §13; includes Plan 3's held-row corrections, which have no original entry). Screen: table with links to both entries; CSV export.
-- `buildCpaPackage(db, files: FileStore, companyId, opts: { taxYear: number; includeTaxIds: boolean; includeReceipts: boolean }, actor): Promise<{ fileName: string; bytes: Uint8Array }>`, zip (`fflate.zipSync`, fixed mtimes so the bytes are stable for a given input) named `<business-slug>-<year>-cpa-package.zip`, containing:
+- `buildCpaPackage(db, files: FileStore, companyId, opts: { taxYear: number; includeReceipts: boolean }, actor): Promise<{ fileName: string; bytes: Uint8Array }>`, zip (`fflate.zipSync`, fixed mtimes so the bytes are stable for a given input) named `<business-slug>-<year>-cpa-package.zip`, containing:
   - `README.txt`: business name, form, tax year, generated date (`localToday`), the disclaimer, the year-end checklist with ✓/✗, the list of files and what each is, "Amounts are cash basis, in US dollars", and whether tax IDs are masked;
-  - `business-details.txt` (EIN masked unless `includeTaxIds`);
+  - `business-details.txt` (EIN always masked);
   - `reports/profit-and-loss-<year>.csv`, `reports/balance-sheet-<year>-12-31.csv`, `reports/trial-balance-<year>-12-31.csv` (monthly columns for P&L; `tax/csv.ts` writers matching books-ui's CSV format: decimals `-1234.50`);
   - `tax/tax-summary-<form>-<year>.csv` (Task 2);
   - `ledger/general-ledger-<year>.csv` (every line in the year: date, entry id, description, account code, account, debit, credit, memo, counterparty);
-  - `1099/contractors-<year>.csv` (name, entity type, TIN masked unless `includeTaxIds`, W-9 date, address, reportable, excluded, status);
+  - `1099/contractors-<year>.csv` (name, entity type, TIN always masked, W-9 date, address, reportable, excluded, status);
   - `corrections/prior-period-corrections.csv`;
   - with `includeReceipts`: `receipts/<YYYY-MM-DD>_<merchant-slug>_<amount>.<ext>` for every receipt attached to an entry dated in the year, plus `receipts/index.csv` (file, entry date, description, amount, account).
-  - Audit `cpa_package.download` with `{ taxYear, includeTaxIds, includeReceipts, fileCount }` (never a value).
-- Route `GET /cpa-package?year&includeTaxIds&includeReceipts` → `application/zip` with `Content-Disposition: attachment`. Works for the mirror (read-only data) and the Demo business.
-- `PackageDialog` (from Year end and Tax summary): checkboxes "Include receipts" (default on) and "Include full EIN and contractor tax IDs" (default off; when ticked, the text "Anyone with this file can see these numbers. Send it only to your tax professional, through a secure channel."), then Download.
+  - Audit `cpa_package.download` with `{ taxYear, includeReceipts, fileCount }` (never a value).
+- Route `GET /cpa-package?year&includeReceipts` (an `includeTaxIds` parameter is rejected with 400) → `application/zip` with `Content-Disposition: attachment`. Works for the mirror (read-only data) and the Demo business.
+- `PackageDialog` (from Year end and Tax summary): the checkbox "Include receipts" (default on), the line "Tax ID numbers are shown masked (last 4 digits). Your tax professional will ask you for the full numbers directly.", then Download.
 
 - [ ] **Step 1: Write failing tests:**
   - `corrections report lists corrections with their originals` (a Plan 2-style correction and a Plan 3 held-row correction).
   - `package contains the promised files` (unzip with `fflate.unzipSync`): exact file list for a Demo business for its last full year; README mentions the disclaimer and the checklist; P&L CSV net income equals `incomeStatement`.
-  - `tax ids are masked unless explicitly included`: with a payee TIN `000-00-1234` and EIN `00-0000000`, the default zip's every file contains neither full value; with `includeTaxIds` both appear only in `business-details.txt` and the 1099 CSV; the audit row holds no value.
+  - `tax ids are always masked`: with a payee TIN `000-00-1234` and EIN `00-0000123`, no file in the zip contains either full value (the masked `•••-••-1234` and `••-•••0123` appear); `?includeTaxIds=true` → 400; the audit row holds no value.
   - `receipts are included on request`, named by date/merchant/amount; excluded when off.
   - `package bytes are stable` for the same data and day.
   - Server: content type `application/zip`; the filename slug; mirror allowed.
-  - UI: the tax-ID checkbox shows the warning text; Download requests the right query.
+  - UI: the masked-tax-ID line is shown; there is no tax-ID option; Download requests `?year&includeReceipts`.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Tests, typecheck and lint pass.
@@ -288,14 +292,14 @@ apps/books-local/e2e/taxes.spec.ts
 
 **Files:** Create `apps/books-local/e2e/taxes.spec.ts`. Modify `README.md`.
 
-- [ ] **Step 1: Write the e2e spec** (empty data dir → Demo business, whose profile is `schedule_c`):
-  1. Taxes → Tax summary for the demo's last full year: the disclaimer is visible; the Meals row shows the full and deductible amounts and the IRS link; clicking line 11 opens the drill drawer.
-  2. Tax mapping: move "Software and Subscriptions" to line 18 "Office expense" for every year → the summary's line 18 grows by that amount.
+- [ ] **Step 1: Write the e2e spec** (empty data dir → Demo business, whose profile is `s_corp_1120s`, matching the owner):
+  1. Taxes → Tax summary for the demo's last full year shows "Form 1120-S" and "Based on the 2025 form"; the disclaimer is visible; the Meals entry under line 20 shows the full and deductible amounts with the IRS link and K16c shows the non-deductible half; clicking line 20 opens the drill drawer.
+  2. Tax mapping: move "Software and Subscriptions" to line 9 "Repairs and maintenance" for this year only (a mechanics check, not advice) → line 9 grows and line 20 shrinks by that amount.
   3. 1099 contractors: Find contractors → mark "Ada Contracting" → the row says "Missing: TIN, W-9"; add a TIN and W-9 date → "Needs a 1099"; the TIN shows masked; Show TIN reveals it.
-  4. Year end: items show ✗ where expected; Download CPA package with defaults → the downloaded zip (Playwright `download`) contains `README.txt` and `tax/tax-summary-schedule_c-<year>.csv`, and no file contains the full TIN.
+  4. Year end: items show ✗ where expected; Download CPA package with defaults → the downloaded zip (Playwright `download`) contains `README.txt` and `tax/tax-summary-s_corp_1120s-<year>.csv`, and no file contains the full TIN.
   5. Home shows "Estimated tax dates" with "Maslow Books doesn't calculate tax".
 - [ ] **Step 2:** `npm run e2e` → all pass.
-- [ ] **Step 3:** README "Tax-ready books": the disclaimer, how mappings are suggested and edited, 1099 rules and sources, the CPA package contents and the tax-ID option, and that 2026 entity-form lines are based on 2025 forms until the IRS publishes 2026 (re-verify then).
+- [ ] **Step 3:** README "Tax-ready books": the disclaimer, how mappings are suggested and edited, 1099 rules and sources, the CPA package contents (tax IDs always masked), and that 2026 entity-form lines are based on 2025 forms until the IRS publishes 2026 (re-verify then).
 - [ ] **Step 4:** Full suite green: `npm test`, `npm run typecheck`, `npm run lint`, `npm run e2e`.
 - [ ] **Step 5:** Commit `test(local): tax-ready year end to end; document it`.
 
