@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BooksDb } from "@maslow/books-core";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { redetect } from "../redetect.ts";
 import { call, type Harness, journalEntryId, startHarness, transactionEntryId } from "./helpers.ts";
 
 /** Every write that can change what the detectors see re-runs detection in the same request. */
@@ -76,5 +78,15 @@ describe("cleanup tasks stay current after writes", () => {
     });
     expect(r.status).toBe(201);
     expect((await clearing())?.detail.amountCents).toBe("45000");
+  });
+});
+
+describe("redetect", () => {
+  it("logs a detection failure instead of failing the already-committed write", async () => {
+    const broken = { transaction: () => Promise.reject(new Error("detector broke")) } as unknown as BooksDb;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(redetect(broken, "c1")).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledWith("books: cleanup-task detection after a write failed", expect.any(Error));
+    log.mockRestore();
   });
 });
