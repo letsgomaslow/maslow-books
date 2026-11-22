@@ -1,4 +1,4 @@
-import { AppShell, BOOKS_NAV, BooksApiProvider, PlaceholderScreen } from "@maslow/books-ui";
+import { AppShell, BOOKS_NAV, BooksApiProvider, PlaceholderScreen, TransactionsScreen } from "@maslow/books-ui";
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 
 function Root() {
@@ -11,9 +11,8 @@ function Root() {
   );
 }
 
-/** URL → screen. Every screen is a placeholder until its task lands (Tasks 8–11 replace these elements). */
+/** URL → placeholder screen, until its task lands (Tasks 9–11 replace these elements). */
 const screens: { path: string; title: string }[] = [
-  { path: "transactions", title: "Transactions" },
   { path: "cleanup-tasks", title: "Cleanup tasks" },
   { path: "journal-entries", title: "Journal entries" },
   { path: "invoices", title: "Invoices" },
@@ -32,6 +31,7 @@ export const routes: RouteObject[] = [
     element: <Root />,
     children: [
       { index: true, element: <PlaceholderScreen title="Home" /> },
+      { path: "transactions", element: <TransactionsScreen /> },
       ...screens.map((s) => ({ path: s.path, element: <PlaceholderScreen title={s.title} /> })),
       { path: "reports", element: <Navigate to="/reports/balance-sheet" replace /> },
       { path: "*", element: <PlaceholderScreen title="Page not found" /> },

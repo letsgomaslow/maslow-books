@@ -28,3 +28,19 @@ export function formatCents(cents: CentsInput, opts: { sign?: "auto" | "always" 
 export function sumCents(values: readonly CentsInput[]): bigint {
   return values.reduce<bigint>((acc, v) => acc + toBigCents(v), 0n);
 }
+
+// Optional minus; whole part plain or comma-grouped (or absent, as in ".99"); at most two decimals.
+const DECIMAL = /^(-)?(\d{1,3}(?:,\d{3})+|\d+)?(?:\.(\d{0,2}))?$/;
+
+/**
+ * Typed dollars (`1,234.5`, `-40`, `.99`) to bigint cents, by string handling only (no float).
+ * Null when empty or malformed, including more than two decimals.
+ */
+export function parseDecimalCents(input: string): bigint | null {
+  const m = DECIMAL.exec(input.trim());
+  if (!m) return null;
+  const [, minus, whole, fraction] = m;
+  if (whole === undefined && !fraction) return null;
+  const cents = BigInt((whole ?? "0").replaceAll(",", "")) * 100n + BigInt((fraction ?? "").padEnd(2, "0"));
+  return minus ? -cents : cents;
+}

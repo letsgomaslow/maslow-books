@@ -53,6 +53,8 @@ export interface LedgerPickerProps {
   disabled?: boolean;
   /** Visually hide the label (it stays the accessible name), e.g. inside a grid cell. */
   hideLabel?: boolean;
+  /** Start with the option list open (e.g. a picker that pops up from a grid cell). */
+  defaultOpen?: boolean;
 }
 
 /** Combobox over the chart of accounts: typeahead on code or name, grouped Asset → Expense. */
@@ -60,7 +62,7 @@ export function LedgerPicker(props: LedgerPickerProps) {
   const { label, ledgers, value, onChange, placeholder = "Search code or name", disabled, hideLabel } = props;
   const base = useId();
   const items = useMemo(() => flatten(ledgers), [ledgers]);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(props.defaultOpen === true);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
 

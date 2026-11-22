@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import type { Badge, LedgerNode, ReviewStatus, TransactionFilter } from "../../api/types";
+import { Button } from "../../components/Button";
+import { Icon } from "../../components/icons";
+import { LedgerPicker } from "../../components/LedgerPicker";
+import { usePeriod } from "../../components/shell/period";
+import { Tabs } from "../../components/Tabs";
+import { parseDecimalCents } from "../../format/money";
+
+export const BADGE_LABEL: Record<Badge, string> = {
+  auto: "Auto",
+  rule: "Rule",
+  manual: "Manual",
+  matched: "Matched",
+  uncategorized: "Uncategorized",
+};
+const METHODS = Object.keys(BADGE_LABEL) as Badge[];
+
+type Tab = NonNullable<TransactionFilter["tab"]>;
+export type TransactionSort = NonNullable<TransactionFilter["sort"]>;
+const TABS: { id: Tab; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "bank", label: "Bank" },
+  { id: "card", label: "Credit card" },
+];
+const SORTS: TransactionSort[] = ["dateDesc", "dateAsc", "amountDesc", "amountAsc"];
+
+/** The filter state, as kept in the URL search params of the same names. */
+export interface FilterValues {
+  tab: Tab;
+  review: ReviewStatus | null;
+  /** `method=auto,rule` */
+  methods: Badge[];
+  /** Source account id. */
+  account: string | null;
+  /** Ledger id of the category. */
+  category: string | null;
+  /** Description / counterparty search. */
+  q: string;
+  /** Amounts as typed (dollars), compared against the absolute amount. */
+  min: string;
+  max: string;
+  sort: TransactionSort;
+}
+type ParamName = "tab" | "review" | "method" | "account" | "category" | "q" | "min" | "max" | "sort";
+export type FilterPatch = Partial<Record<ParamName, string | null>>;
+
+const oneOf = <T extends string>(options: readonly T[], value: string | null): T | null =>
+  options.find((o) => o === value) ?? null;
+
+function readValues(p: URLSearchParams): FilterValues {
+  return {
+    tab: oneOf(["all", "bank", "card"] as const, p.get("tab")) ?? "all",
+    review: oneOf(["reviewed", "unreviewed"] as const, p.get("review")),
+    methods: (p.get("method") ?? "").split(",").flatMap((m) => oneOf(METHODS, m) ?? []),
+    account: p.get("account") || null,
+    category: p.get("category") || null,
+    q: p.get("q") ?? "",
+    min: p.get("min") ?? "",
+    max: p.get("max") ?? "",
+    sort: oneOf(SORTS, p.get("sort")) ?? "dateDesc",
+  };
+}
+
+/** Absolute cents of a typed amount, as the API's integer string; undefined when blank or malformed. */
+function centsParam(typed: string): string | undefined {
+  const cents = parseDecimalCents(typed);
+  if (cents === null) return undefined;
+  return (cents < 0n ? -cents : cents).toString();
+}
+
+function toFilter(v: FilterValues, from: string, to: string): Omit<TransactionFilter, "limit" | "offset"> {
+  return {
+    from,
+    to,
+    tab: v.tab === "all" ? undefined : v.tab,
+    review: v.review ?? undefined,
+    badges: v.methods.length > 0 ? v.methods : undefined,
+    sourceAccountId: v.account ?? undefined,
+    ledgerId: v.category ?? undefined,
+    search: v.q.trim() || undefined,
+    minCents: centsParam(v.min),
+    maxCents: centsParam(v.max),
+    sort: v.sort,
+  };
+}
+
+/**
+ * The Transactions filters, read from and written to the URL (with the shell's period `from`/`to`), so a
+ * filtered view is a link. Updates replace the history entry rather than pushing one per keystroke.
+ */
+export function useTransactionFilters() {
+  const [params, setParams] = useSearchParams();
+  const { from, to } = usePeriod();
+  const search = params.toString();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `search` is the value of `params`
+  const values = useMemo(() => readValues(params), [search]);
+  const filter = useMemo(() => toFilter(values, from, to), [values, from, to]);
+  const update = useCallback(
+    (patch: FilterPatch) =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const [key, value] of Object.entries(patch)) {
+            if (value) next.set(key, value);
+            else next.delete(key);
+          }
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  const active =
+    values.tab !== "all" ||
+    values.review !== null ||
+    values.methods.length > 0 ||
+    values.account !== null ||
+    values.category !== null ||
+    values.q !== "" ||
+    values.min !== "" ||
+    values.max !== "";
+  const clear = useCallback(
+    () =>
+      update({ tab: null, review: null, method: null, account: null, category: null, q: null, min: null, max: null }),
+    [update],
+  );
+  return { values, filter, update, clear, active };
+}
+
+export interface TransactionsFiltersProps {
+  values: FilterValues;
+  update: (patch: FilterPatch) => void;
+  clear: () => void;
+  active: boolean;
+  /** Source accounts to offer (there is no account list route: the screen collects them from rows). */
+  accounts: { id: string; name: string }[];
+  ledgers: LedgerNode[];
+}
+
+/** Tabs All / Bank / Credit card, the search box, and the filter bar (Mercury's Transactions toolbar). */
+export function TransactionsFilters(props: TransactionsFiltersProps) {
+  const { values, update } = props;
+  return (
+    <div className="mb-tx-toolbar">
+      <div className="mb-tx-toolbar__top">
+        <Tabs
+          label="Account type"
+          tabs={TABS}
+          value={values.tab}
+          onChange={(id) => update({ tab: id === "all" ? null : id })}
+        />
+        <TypedFilter
+          label="Search description"
+          type="search"
+          placeholder="Search description or counterparty"
+          value={values.q}
+          onCommit={(q) => update({ q })}
+        />
+      </div>
+      <FilterBar {...props} />
+    </div>
+  );
+}
+
+function FilterBar({ values, update, clear, active, accounts, ledgers }: TransactionsFiltersProps) {
+  const id = useId();
+  const toggleMethod = (m: Badge) => {
+    const next = values.methods.includes(m) ? values.methods.filter((x) => x !== m) : [...values.methods, m];
+    update({ method: METHODS.filter((x) => next.includes(x)).join(",") });
+  };
+  return (
+    <fieldset className="mb-tx-filters">
+      <legend className="mb-sr-only">Filters</legend>
+      <div className="mb-field">
+        <label htmlFor={`${id}-review`} className="mb-field__label">
+          Review
+        </label>
+        <select
+          id={`${id}-review`}
+          className="mb-select"
+          value={values.review ?? ""}
+          onChange={(e) => update({ review: e.target.value })}
+        >
+          <option value="">All</option>
+          <option value="unreviewed">To review</option>
+          <option value="reviewed">Reviewed</option>
+        </select>
+      </div>
+      <fieldset className="mb-field">
+        <legend className="mb-field__label">Categorization method</legend>
+        <div className="mb-tx-chips">
+          {METHODS.map((m) => (
+            <button
+              key={m}
+              type="button"
+              className="mb-chip"
+              aria-pressed={values.methods.includes(m)}
+              onClick={() => toggleMethod(m)}
+            >
+              {BADGE_LABEL[m]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <div className="mb-field">
+        <label htmlFor={`${id}-account`} className="mb-field__label">
+          Account
+        </label>
+        <select
+          id={`${id}-account`}
+          className="mb-select"
+          value={values.account ?? ""}
+          onChange={(e) => update({ account: e.target.value })}
+        >
+          <option value="">All accounts</option>
+          {accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <CategoryFilter value={values.category} ledgers={ledgers} onChange={(category) => update({ category })} />
+      <fieldset className="mb-field">
+        <legend className="mb-field__label">Amount</legend>
+        <div className="mb-tx-range">
+          <TypedFilter
+            label="Minimum amount"
+            placeholder="Min"
+            value={values.min}
+            amount
+            onCommit={(min) => update({ min })}
+          />
+          <TypedFilter
+            label="Maximum amount"
+            placeholder="Max"
+            value={values.max}
+            amount
+            onCommit={(max) => update({ max })}
+          />
+        </div>
+      </fieldset>
+      {active ? (
+        <Button variant="ghost" size="sm" className="mb-tx-filters__clear" onClick={clear}>
+          Clear filters
+        </Button>
+      ) : null}
+    </fieldset>
+  );
+}
+
+function CategoryFilter(props: { value: string | null; ledgers: LedgerNode[]; onChange: (id: string | null) => void }) {
+  return (
+    <div className="mb-tx-category-filter">
+      <LedgerPicker
+        label="Category"
+        ledgers={props.ledgers}
+        value={props.value}
+        onChange={props.onChange}
+        placeholder="Any category"
+      />
+      {props.value ? (
+        <button
+          type="button"
+          className="mb-icon-button mb-tx-category-filter__clear"
+          aria-label="Clear category filter"
+          onClick={() => props.onChange(null)}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+interface TypedFilterProps {
+  label: string;
+  value: string;
+  onCommit: (value: string) => void;
+  placeholder?: string;
+  type?: "search" | "text";
+  /** Validates the text as an amount (dollars, up to two decimals). */
+  amount?: boolean;
+}
+
+/** A text filter that writes to the URL 250ms after typing stops (and at once on Enter). */
+function TypedFilter({ label, value, onCommit, placeholder, type = "text", amount = false }: TypedFilterProps) {
+  const id = useId();
+  const [text, setText] = useState(value);
+  const commit = useRef(onCommit);
+  useEffect(() => {
+    commit.current = onCommit;
+  });
+  useEffect(() => setText(value), [value]);
+  const invalid = amount && text.trim() !== "" && parseDecimalCents(text) === null;
+  useEffect(() => {
+    if (text === value || invalid) return;
+    const timer = setTimeout(() => commit.current(text), 250);
+    return () => clearTimeout(timer);
+  }, [text, value, invalid]);
+  return (
+    <div className={amount ? "mb-tx-amount" : "mb-tx-search"}>
+      <label htmlFor={id} className="mb-sr-only">
+        {label}
+      </label>
+      <input
+        id={id}
+        className="mb-input"
+        type={type}
+        inputMode={amount ? "decimal" : undefined}
+        placeholder={placeholder}
+        value={text}
+        aria-invalid={invalid || undefined}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !invalid) onCommit(text);
+        }}
+      />
+    </div>
+  );
+}

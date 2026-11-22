@@ -10,13 +10,14 @@ export {
   type CompanyContextValue,
   createBooksQueryClient,
   DEFAULT_COMPANY_NAME,
+  type LeaveGuard,
   useBooksApi,
   useCompany,
 } from "./api/provider";
 export type * from "./api/types";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
 export { Button, type ButtonProps, type ButtonVariant } from "./components/Button";
-export { DataGrid, type DataGridProps, type GridColumn, type GridSort } from "./components/DataGrid";
+export { DataGrid, type DataGridApi, type DataGridProps, type GridColumn, type GridSort } from "./components/DataGrid";
 export { Dialog, type DialogProps } from "./components/Dialog";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
 export { focusableIn, useFocusTrap } from "./components/focus";
@@ -40,5 +41,6 @@ export {
 export { type TabItem, Tabs, type TabsProps } from "./components/Tabs";
 export { ToastProvider, type ToastTone, useToast } from "./components/Toast";
 export * from "./format/date";
-export { type CentsInput, formatCents, sumCents, toBigCents } from "./format/money";
+export { type CentsInput, formatCents, parseDecimalCents, sumCents, toBigCents } from "./format/money";
 export { PlaceholderScreen } from "./screens/PlaceholderScreen";
+export { TransactionsScreen } from "./screens/transactions/TransactionsScreen";

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useId, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router";
 import { useFocusTrap } from "./focus";
@@ -16,10 +16,13 @@ export interface SidePanelProps {
   /** Sticky footer, e.g. Save / Discard. */
   footer?: ReactNode;
   width?: number;
+  /** Keys pressed anywhere in the panel (header included), e.g. j/k to move between records. */
+  onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
 }
 
 /** Right-hand detail panel (Mercury-style). Traps focus, closes on Esc, returns focus to the trigger. */
-export function SidePanel({ open, onClose, title, subtitle, actions, children, footer, width = 520 }: SidePanelProps) {
+export function SidePanel(props: SidePanelProps) {
+  const { open, onClose, title, subtitle, actions, children, footer, width = 520, onKeyDown } = props;
   const ref = useRef<HTMLElement>(null);
   const titleId = useId();
   useFocusTrap(ref, open, onClose);
@@ -35,6 +38,7 @@ export function SidePanel({ open, onClose, title, subtitle, actions, children, f
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
+        onKeyDown={onKeyDown}
       >
         <header className="mb-panel__header">
           <div className="mb-panel__heading">

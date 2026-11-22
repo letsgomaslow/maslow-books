@@ -1,0 +1,322 @@
+import { type KeyboardEvent, useState } from "react";
+import { useEntry, useLedgers, useSetReview } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
+import type { EntryDetail } from "../../api/types";
+import { Badge } from "../../components/Badge";
+import { Button } from "../../components/Button";
+import { Icon } from "../../components/icons";
+import { SidePanel } from "../../components/SidePanel";
+import { Tabs } from "../../components/Tabs";
+import { useToast } from "../../components/Toast";
+import { formatDate } from "../../format/date";
+import { formatCents, sumCents, toBigCents } from "../../format/money";
+import { SplitEditor } from "./SplitEditor";
+
+export interface EntryPanelProps {
+  /** The open entry (`?entry=`); null keeps the panel closed. */
+  entryId: string | null;
+  onClose: () => void;
+  /** Move to the previous / next entry in grid order; omitted at either end (the button disables). */
+  onPrev?: () => void;
+  onNext?: () => void;
+  /** "Post correcting entry" on a locked entry (Task 10's CorrectionDialog). */
+  onPostCorrection: (entryId: string) => void;
+}
+
+const isTextField = (target: EventTarget): boolean =>
+  target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']") !== null;
+
+/**
+ * The entry side panel (Mercury's transaction detail): tabs Transaction / Journal entry / Why. Prev/Next
+ * buttons and `j`/`k` step through the grid's order. Locked entries and the read-only mirror show no edits.
+ */
+export function EntryPanel({ entryId, onClose, onPrev, onNext, onPostCorrection }: EntryPanelProps) {
+  const entry = useEntry(entryId);
+  const [tab, setTab] = useState("transaction");
+  const detail = entry.data?.entry.id === entryId ? entry.data : undefined;
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || isTextField(e.target)) return;
+    const move = { j: onNext, k: onPrev }[e.key];
+    if (move) {
+      e.preventDefault();
+      move();
+    }
+  };
+  const title = detail?.entry.description || (entry.isError ? "Entry not found" : "Loading entry");
+  return (
+    <SidePanel
+      open={entryId !== null}
+      onClose={onClose}
+      title={title}
+      subtitle={detail ? panelSubtitle(detail) : undefined}
+      onKeyDown={onKeyDown}
+      actions={
+        <>
+          <button
+            type="button"
+            className="mb-icon-button"
+            aria-label="Previous transaction"
+            aria-keyshortcuts="k"
+            disabled={!onPrev}
+            onClick={onPrev}
+          >
+            <Icon name="chevronUp" />
+          </button>
+          <button
+            type="button"
+            className="mb-icon-button"
+            aria-label="Next transaction"
+            aria-keyshortcuts="j"
+            disabled={!onNext}
+            onClick={onNext}
+          >
+            <Icon name="chevronDown" />
+          </button>
+        </>
+      }
+    >
+      {entry.isError ? <p role="alert">{entry.error.message}</p> : null}
+      {detail ? (
+        <Tabs
+          label="Entry details"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            {
+              id: "transaction",
+              label: "Transaction",
+              content: <TransactionTab detail={detail} onPostCorrection={onPostCorrection} />,
+            },
+            { id: "journal", label: "Journal entry", content: <JournalTab detail={detail} /> },
+            { id: "why", label: "Why", content: <WhyTab detail={detail} /> },
+          ]}
+        />
+      ) : null}
+    </SidePanel>
+  );
+}
+
+function panelSubtitle(detail: EntryDetail): string {
+  const account = detail.bankTransactions[0]?.sourceAccountName;
+  return [formatDate(detail.entry.date, "long"), account].filter(Boolean).join(" · ");
+}
+
+const bankTotal = (detail: EntryDetail): bigint =>
+  sumCents(detail.lines.filter((l) => l.bankTransactionId !== null).map((l) => l.amountCents));
+
+/** `creditCardTransaction` → `Credit card transaction`. */
+const humanize = (key: string): string => {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+function TransactionTab({ detail, onPostCorrection }: { detail: EntryDetail; onPostCorrection: (id: string) => void }) {
+  const { company, readOnly } = useCompany();
+  const ledgers = useLedgers().data ?? [];
+  const total = bankTotal(detail);
+  const { locked } = detail.entry;
+  const editable = !locked && !readOnly && detail.bankTransactions.length > 0;
+  const linesKey = detail.lines.map((l) => `${l.id}:${l.ledgerId}:${l.amountCents}:${l.memo ?? ""}`).join("|");
+  return (
+    <div className="mb-entry">
+      <div className="mb-entry__amount">
+        <span className="mb-entry__figure mb-num">{formatCents(total < 0n ? -total : total)}</span>
+        <Badge tone={total > 0n ? "positive" : "neutral"}>{total > 0n ? "Money in" : "Money out"}</Badge>
+      </div>
+      {locked ? (
+        <div className="mb-entry__locked">
+          <p className="mb-entry__note">
+            <Icon name="lock" />
+            {`This period is closed (books closed through ${company?.closeDate ? formatDate(company.closeDate, "long") : "—"})`}
+          </p>
+          {readOnly ? null : (
+            <Button variant="primary" onClick={() => onPostCorrection(detail.entry.id)}>
+              Post correcting entry
+            </Button>
+          )}
+        </div>
+      ) : null}
+      <TransactionFacts detail={detail} />
+      {editable ? (
+        <SplitEditor key={`${detail.entry.id}|${linesKey}`} detail={detail} ledgers={ledgers} />
+      ) : (
+        <CategoryLines detail={detail} />
+      )}
+      {!locked && !readOnly ? <ReviewToggle detail={detail} /> : null}
+    </div>
+  );
+}
+
+function TransactionFacts({ detail }: { detail: EntryDetail }) {
+  const bt = detail.bankTransactions[0];
+  const facts: [string, string | null | undefined][] = [
+    ["Account", bt?.sourceAccountName],
+    ["Date", formatDate(detail.entry.date, "long")],
+    ["Description", detail.entry.description],
+    ["Counterparty", bt?.counterparty],
+    ["Type", bt?.methodKind ? humanize(bt.methodKind) : null],
+    ["Card", bt?.cardLast4 ? `••${bt.cardLast4}` : null],
+    ["Team member", bt?.teamMember],
+    ["Mercury category", bt?.mercuryCategory],
+    ["Note", bt?.note],
+  ];
+  return (
+    <dl className="mb-facts">
+      {facts
+        .filter((f): f is [string, string] => Boolean(f[1]))
+        .map(([term, value]) => (
+          <div key={term} className="mb-facts__row">
+            <dt>{term}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+/** Read-only category lines (locked entries, the mirror, entries without a bank line). */
+function CategoryLines({ detail }: { detail: EntryDetail }) {
+  const sign = bankTotal(detail) < 0n ? 1n : -1n;
+  const lines = detail.lines.filter((l) => l.bankTransactionId === null);
+  return (
+    <table className="mb-mini-table">
+      <caption className="mb-mini-table__caption">Line items</caption>
+      <thead>
+        <tr>
+          <th scope="col">Ledger account</th>
+          <th scope="col" className="mb-num">
+            Amount
+          </th>
+          <th scope="col">Memo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((l) => (
+          <tr key={l.id}>
+            <td>{`${l.ledgerCode} ${l.ledgerName}`}</td>
+            <td className="mb-num">{formatCents(toBigCents(l.amountCents) * sign)}</td>
+            <td>{l.memo ?? ""}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ReviewToggle({ detail }: { detail: EntryDetail }) {
+  const setReview = useSetReview();
+  const toast = useToast();
+  const reviewed = detail.entry.reviewStatus === "reviewed";
+  const toggle = () =>
+    setReview.mutate(
+      { entryIds: [detail.entry.id], status: reviewed ? "unreviewed" : "reviewed" },
+      { onError: (e) => toast.show(`Could not update review: ${e.message}`, { tone: "error" }) },
+    );
+  return (
+    <label className="mb-switch">
+      <input
+        type="checkbox"
+        role="switch"
+        aria-checked={reviewed}
+        checked={reviewed}
+        disabled={setReview.isPending}
+        onChange={toggle}
+      />
+      <span>Reviewed</span>
+    </label>
+  );
+}
+
+function JournalTab({ detail }: { detail: EntryDetail }) {
+  const debit = (c: string) => (toBigCents(c) > 0n ? formatCents(c) : "");
+  const credit = (c: string) => (toBigCents(c) < 0n ? formatCents(-toBigCents(c)) : "");
+  const debits = sumCents(detail.lines.map((l) => l.amountCents).filter((c) => toBigCents(c) > 0n));
+  const credits = -sumCents(detail.lines.map((l) => l.amountCents).filter((c) => toBigCents(c) < 0n));
+  return (
+    <table className="mb-mini-table">
+      <caption className="mb-mini-table__caption">{`Journal entry · ${formatDate(detail.entry.date, "long")}`}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Ledger account</th>
+          <th scope="col" className="mb-num">
+            Debit
+          </th>
+          <th scope="col" className="mb-num">
+            Credit
+          </th>
+          <th scope="col">Memo</th>
+        </tr>
+      </thead>
+      <tbody>
+        {detail.lines.map((l) => (
+          <tr key={l.id}>
+            <td>{`${l.ledgerCode} ${l.ledgerName}`}</td>
+            <td className="mb-num">{debit(l.amountCents)}</td>
+            <td className="mb-num">{credit(l.amountCents)}</td>
+            <td>{l.memo ?? ""}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Total</th>
+          <td className="mb-num">{formatCents(debits)}</td>
+          <td className="mb-num">{formatCents(credits)}</td>
+          <td />
+        </tr>
+      </tfoot>
+    </table>
+  );
+}
+
+const ACTIONS: Record<string, string> = {
+  "entry.recategorize": "Category changed",
+  "entry.review": "Review status changed",
+  "entry.post": "Entry posted",
+  "entry.update": "Entry edited",
+  "entry.delete": "Entry deleted",
+};
+
+/** `Mercury · llmClassifier · 97%`, or who categorized it. */
+export function categorizationSource(detail: EntryDetail): string {
+  if (detail.entry.badge === "manual") return "Categorized by you";
+  if (detail.entry.badge === "uncategorized") return "Not categorized yet";
+  const a = detail.autocat;
+  if (!a) return "No categorization record";
+  const source = a.source.charAt(0).toUpperCase() + a.source.slice(1);
+  const parts = [source, a.method, a.confidence === null ? null : `${Math.round(a.confidence * 100)}%`];
+  return parts.filter(Boolean).join(" · ");
+}
+
+function WhyTab({ detail }: { detail: EntryDetail }) {
+  return (
+    <div className="mb-why">
+      <section aria-labelledby="mb-why-source">
+        <h3 id="mb-why-source" className="mb-section-title">
+          Categorization
+        </h3>
+        <p>{categorizationSource(detail)}</p>
+        {detail.autocat?.ledgerName && detail.entry.badge !== "manual" ? (
+          <p className="mb-muted">{`Suggested: ${detail.autocat.ledgerName}`}</p>
+        ) : null}
+      </section>
+      <section aria-labelledby="mb-why-history">
+        <h3 id="mb-why-history" className="mb-section-title">
+          History
+        </h3>
+        {detail.history.length === 0 ? (
+          <p className="mb-muted">No changes since import.</p>
+        ) : (
+          <ol className="mb-history">
+            {detail.history.map((h) => (
+              <li key={`${h.at}-${h.action}`}>
+                <span>{ACTIONS[h.action] ?? h.action}</span>
+                <span className="mb-muted">{`${formatDate(h.at.slice(0, 10), "long")} ${h.at.slice(11, 16)} UTC · ${h.actor || "system"}`}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}

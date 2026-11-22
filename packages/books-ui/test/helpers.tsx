@@ -47,6 +47,24 @@ export const defaultRoutes = (): Record<string, unknown> => ({
   [`GET /api/companies/${MIRROR.id}/tasks`]: [],
 });
 
+/**
+ * jsdom has no layout: a virtualizer reads its scroll container's client size and clamps scrolling to
+ * scrollHeight - clientHeight. Stubs those on every element; returns the undo.
+ */
+export function stubLayout(size: { clientHeight: number; clientWidth: number; scrollHeight: number }): () => void {
+  const undo: (() => void)[] = [];
+  for (const [prop, value] of Object.entries(size)) {
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
+    Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => value });
+    undo.push(() => {
+      if (original) Object.defineProperty(HTMLElement.prototype, prop, original);
+    });
+  }
+  return () => {
+    for (const u of undo) u();
+  };
+}
+
 export function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;

@@ -1,0 +1,151 @@
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useBlocker } from "react-router";
+import { useRecategorize } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
+import type { CentsString } from "../../api/types";
+import { Button } from "../../components/Button";
+import { Dialog } from "../../components/Dialog";
+
+/** A category chosen in the grid but not saved yet: one split for the entry's full amount. */
+export interface PendingEdit {
+  entryId: string;
+  /** Names the row in messages (its description). */
+  label: string;
+  ledgerId: string;
+  ledgerName: string;
+  /** The single split, opposite the row's bank line (`−amount`), debit-positive. */
+  amountCents: CentsString;
+  /** Why the last Save failed for this entry; cleared when it is staged again. */
+  error?: string;
+}
+
+/** "Discard 1 unsaved change?" / "Discard 3 unsaved changes?" */
+export const discardPrompt = (n: number): string => `Discard ${n} unsaved ${n === 1 ? "change" : "changes"}?`;
+
+type Edits = Map<string, PendingEdit>;
+
+/**
+ * Staged category edits for the Transactions grid (Mercury's "N pending · Save · Discard"), saved as one
+ * `PUT …/categorization` per entry. While any are pending, leaving the screen, switching company or
+ * closing the tab asks first; `prompt` is the dialog to render.
+ */
+export function usePendingEdits() {
+  const [edits, setEdits] = useState<Edits>(() => new Map());
+  const stage = useCallback((list: PendingEdit[]) => {
+    setEdits((prev) => {
+      const next = new Map(prev);
+      for (const edit of list) next.set(edit.entryId, { ...edit, error: undefined });
+      return next;
+    });
+  }, []);
+  const unstage = useCallback((entryId: string) => {
+    setEdits((prev) => {
+      const next = new Map(prev);
+      next.delete(entryId);
+      return next;
+    });
+  }, []);
+  const discard = useCallback(() => setEdits(new Map()), []);
+  const { company } = useCompany();
+  // Edits belong to one company's entries: never carry them across a switch.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the company id changes
+  useEffect(() => discard(), [company?.id, discard]);
+  const { save, saving } = useSave(edits, setEdits);
+  const prompt = useLeavePrompt(edits.size, discard);
+  return { edits, count: edits.size, stage, unstage, discard, save, saving, prompt };
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : "Save failed");
+
+/** Saves every staged edit in parallel; failures stay staged with their error, successes clear. */
+function useSave(edits: Edits, setEdits: (update: (prev: Edits) => Edits) => void) {
+  const recategorize = useRecategorize();
+  const [saving, setSaving] = useState(false);
+  const save = async (): Promise<{ saved: number; failed: number }> => {
+    const list = [...edits.values()];
+    setSaving(true);
+    const results = await Promise.allSettled(
+      list.map((e) =>
+        recategorize.mutateAsync({
+          entryId: e.entryId,
+          splits: [{ ledgerId: e.ledgerId, amountCents: e.amountCents }],
+        }),
+      ),
+    );
+    setSaving(false);
+    setEdits((prev) => {
+      const next = new Map(prev);
+      results.forEach((result, i) => {
+        const edit = list[i];
+        // An edit re-staged while saving is newer than what was sent: keep it as it is.
+        if (!edit || next.get(edit.entryId) !== edit) return;
+        if (result.status === "fulfilled") next.delete(edit.entryId);
+        else next.set(edit.entryId, { ...edit, error: messageOf(result.reason) });
+      });
+      return next;
+    });
+    const failed = results.filter((r) => r.status === "rejected").length;
+    return { saved: list.length - failed, failed };
+  };
+  return { save, saving };
+}
+
+interface LeaveRequest {
+  proceed: () => void;
+  cancel: () => void;
+}
+
+/** Asks "Discard N unsaved changes?" before an in-app navigation, a company switch or a tab close. */
+function useLeavePrompt(count: number, discard: () => void): ReactNode {
+  const { setLeaveGuard } = useCompany();
+  const [companyRequest, setCompanyRequest] = useState<LeaveRequest | null>(null);
+  // Search-param changes (filters, the panel, the period) stay on this screen: only a new path leaves.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) => count > 0 && currentLocation.pathname !== nextLocation.pathname,
+  );
+
+  useEffect(() => {
+    if (count === 0) return;
+    setLeaveGuard((proceed) =>
+      setCompanyRequest({
+        proceed: () => {
+          setCompanyRequest(null);
+          proceed();
+        },
+        cancel: () => setCompanyRequest(null),
+      }),
+    );
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      setLeaveGuard(null);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [count, setLeaveGuard]);
+
+  const request: LeaveRequest | null =
+    blocker.state === "blocked" ? { proceed: blocker.proceed, cancel: blocker.reset } : companyRequest;
+  return (
+    <Dialog
+      open={request !== null}
+      onClose={() => request?.cancel()}
+      size="sm"
+      title={discardPrompt(count)}
+      description="Category changes you staged in the grid have not been saved."
+      footer={
+        <>
+          <Button onClick={() => request?.cancel()}>Cancel</Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              discard();
+              request?.proceed();
+            }}
+          >
+            Discard changes
+          </Button>
+        </>
+      }
+    />
+  );
+}

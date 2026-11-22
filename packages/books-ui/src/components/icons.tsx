@@ -11,6 +11,7 @@ const PATHS = {
     "M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 1.75v1.5m0 9.5v1.5M1.75 8h1.5m9.5 0h1.5M3.6 3.6l1 1m6.8 6.8 1 1m0-8.8-1 1m-6.8 6.8-1 1",
   close: "M4 4l8 8M12 4l-8 8",
   chevronDown: "M4 6l4 4 4-4",
+  chevronUp: "M4 10l4-4 4 4",
   sortAsc: "M8 12V4M5 7l3-3 3 3",
   sortDesc: "M8 4v8M5 9l3 3 3-3",
   sortNone: "M5.5 6 8 3.5 10.5 6M5.5 10 8 12.5 10.5 10",

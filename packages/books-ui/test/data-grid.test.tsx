@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { DataGrid, formatCents, type GridColumn } from "../src/index";
+import { stubLayout } from "./helpers";
 
 interface Row {
   id: string;
@@ -20,24 +21,12 @@ const COLUMNS: GridColumn<Row>[] = [
   { id: "amount", header: "Amount", align: "end", cell: (r) => formatCents(r.amountCents) },
 ];
 
-// jsdom has no layout: the virtualizer reads the scroll container's client size (720px tall here) and
-// clamps scrolling to scrollHeight - clientHeight, so stub those too.
-const restore: (() => void)[] = [];
-function stubSize(prop: "clientHeight" | "clientWidth" | "scrollHeight", value: number) {
-  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
-  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => value });
-  restore.push(() => {
-    if (original) Object.defineProperty(HTMLElement.prototype, prop, original);
-  });
-}
+// jsdom has no layout: a 720px-tall scroll container holding 1,001 rows (header included).
+let restoreLayout: () => void = () => {};
 beforeAll(() => {
-  stubSize("clientHeight", 720);
-  stubSize("clientWidth", 1000);
-  stubSize("scrollHeight", 36 * 1001);
+  restoreLayout = stubLayout({ clientHeight: 720, clientWidth: 1000, scrollHeight: 36 * 1001 });
 });
-afterAll(() => {
-  for (const undo of restore) undo();
-});
+afterAll(() => restoreLayout());
 
 const bodyRows = (grid: HTMLElement) =>
   within(grid)

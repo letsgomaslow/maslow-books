@@ -1,4 +1,11 @@
-import { type QueryClient, skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  skipToken,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ApiError, type BooksClient } from "./client";
 import { queryKeys, type Scope } from "./keys";
 import { useBooksApi, useCompany } from "./provider";
@@ -50,6 +57,31 @@ export function useTransactions(filter: TransactionFilter) {
   return useQuery({
     queryKey: queryKeys.transactions(c ?? "", filter),
     queryFn: c ? () => client.transactions(c, filter) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/** Rows per page of the Transactions grid. */
+export const TRANSACTION_PAGE_SIZE = 200;
+
+/**
+ * The Transactions grid as an infinite list: pages of `TRANSACTION_PAGE_SIZE` rows by offset, until
+ * `total` rows are loaded. Keyed under the transactions scope, so every write that invalidates
+ * transactions refetches the loaded pages.
+ */
+export function useTransactionPages(filter: Omit<TransactionFilter, "limit" | "offset">) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useInfiniteQuery({
+    queryKey: [...queryKeys.transactions(c ?? ""), "pages", filter],
+    queryFn: c
+      ? ({ pageParam }) => client.transactions(c, { ...filter, limit: TRANSACTION_PAGE_SIZE, offset: pageParam })
+      : skipToken,
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((n, p) => n + p.rows.length, 0);
+      return last.rows.length > 0 && loaded < last.total ? loaded : undefined;
+    },
     placeholderData: keepWithinCompany(c),
   });
 }

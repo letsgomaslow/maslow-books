@@ -1,0 +1,165 @@
+import { useId, useRef, useState } from "react";
+import { useRecategorize } from "../../api/hooks";
+import type { EntryDetail, LedgerNode, SplitInput } from "../../api/types";
+import { Button } from "../../components/Button";
+import { Icon } from "../../components/icons";
+import { LedgerPicker } from "../../components/LedgerPicker";
+import { useToast } from "../../components/Toast";
+import { formatCents, parseDecimalCents, sumCents, toBigCents } from "../../format/money";
+
+interface SplitRow {
+  key: number;
+  ledgerId: string | null;
+  /** Dollars as typed, shown positive for the transaction's own direction. */
+  amount: string;
+  memo: string;
+}
+
+export interface SplitEditorProps {
+  detail: EntryDetail;
+  ledgers: LedgerNode[];
+}
+
+/**
+ * The bank entry's category lines as editable splits (ledger, amount, memo). Amounts are shown positive;
+ * on save they get the stored sign so that Σ splits = −Σ bank lines (debit-positive). Save is enabled only
+ * when the remainder is exactly 0, computed in bigint. Remount it (`key`) when the entry or its lines change.
+ */
+export function SplitEditor({ detail, ledgers }: SplitEditorProps) {
+  const id = useId();
+  const toast = useToast();
+  const recategorize = useRecategorize();
+  const bankTotal = sumCents(detail.lines.filter((l) => l.bankTransactionId !== null).map((l) => l.amountCents));
+  // Money out (bank line negative) shows its splits as positive debits; money in flips them.
+  const sign = bankTotal < 0n ? 1n : -1n;
+  const target = -bankTotal * sign;
+  const initial = useRef(initialRows(detail, sign));
+  const nextKey = useRef(initial.current.length);
+  const [rows, setRows] = useState(initial.current);
+
+  const amounts = rows.map((r) => parseDecimalCents(r.amount));
+  const remaining = target - amounts.reduce<bigint>((sum, a) => sum + (a ?? 0n), 0n);
+  const complete = rows.length > 0 && rows.every((r, i) => r.ledgerId !== null && amounts[i] !== null);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(initial.current);
+  const canSave = dirty && complete && remaining === 0n && !recategorize.isPending;
+
+  const change = (key: number, patch: Partial<SplitRow>) =>
+    setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const add = () => {
+    const key = nextKey.current++;
+    setRows((all) => [...all, { key, ledgerId: null, amount: remaining > 0n ? formatCents(remaining) : "", memo: "" }]);
+  };
+  const save = () => {
+    const splits: SplitInput[] = rows.map((r, i) => ({
+      ledgerId: r.ledgerId ?? "",
+      amountCents: ((amounts[i] ?? 0n) * sign).toString(),
+      ...(r.memo.trim() ? { memo: r.memo.trim() } : {}),
+    }));
+    // Not `mutate` callbacks: a save reloads the lines and remounts this editor, which would drop them.
+    recategorize.mutateAsync({ entryId: detail.entry.id, splits }).then(
+      () => toast.show("Categories saved", { tone: "success" }),
+      (e: Error) => toast.show(`Could not save: ${e.message}`, { tone: "error" }),
+    );
+  };
+
+  return (
+    <fieldset className="mb-splits">
+      <legend className="mb-splits__legend">Splits</legend>
+      <div className="mb-splits__head" aria-hidden="true">
+        <span>Ledger account</span>
+        <span className="mb-num">Amount</span>
+        <span>Memo</span>
+      </div>
+      {rows.map((row, i) => (
+        <SplitLine
+          key={row.key}
+          id={`${id}-${row.key}`}
+          n={i + 1}
+          row={row}
+          invalid={row.amount.trim() !== "" && amounts[i] === null}
+          ledgers={ledgers}
+          onChange={(patch) => change(row.key, patch)}
+          onRemove={rows.length > 1 ? () => setRows((all) => all.filter((r) => r.key !== row.key)) : undefined}
+        />
+      ))}
+      <div className="mb-splits__foot">
+        <Button size="sm" variant="ghost" onClick={add}>
+          Add split
+        </Button>
+        <span className="mb-splits__remaining mb-num" data-balanced={remaining === 0n || undefined} aria-live="polite">
+          {`Remaining ${formatCents(remaining)}`}
+        </span>
+      </div>
+      <div className="mb-splits__actions">
+        {dirty ? (
+          <Button size="sm" onClick={() => setRows(initial.current)}>
+            Discard
+          </Button>
+        ) : null}
+        <Button size="sm" variant="primary" disabled={!canSave} onClick={save}>
+          Save splits
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
+function initialRows(detail: EntryDetail, sign: bigint): SplitRow[] {
+  return detail.lines
+    .filter((l) => l.bankTransactionId === null)
+    .map((l, i) => ({
+      key: i,
+      ledgerId: l.ledgerId,
+      amount: formatCents(toBigCents(l.amountCents) * sign),
+      memo: l.memo ?? "",
+    }));
+}
+
+interface SplitLineProps {
+  id: string;
+  n: number;
+  row: SplitRow;
+  invalid: boolean;
+  ledgers: LedgerNode[];
+  onChange: (patch: Partial<SplitRow>) => void;
+  onRemove?: () => void;
+}
+
+function SplitLine({ id, n, row, invalid, ledgers, onChange, onRemove }: SplitLineProps) {
+  return (
+    <div className="mb-splits__row">
+      <LedgerPicker
+        label={`Ledger account, split ${n}`}
+        hideLabel
+        ledgers={ledgers}
+        value={row.ledgerId}
+        onChange={(ledgerId) => onChange({ ledgerId })}
+        placeholder="Choose ledger account"
+      />
+      <label htmlFor={`${id}-amount`} className="mb-sr-only">{`Amount, split ${n}`}</label>
+      <input
+        id={`${id}-amount`}
+        className="mb-input mb-num"
+        inputMode="decimal"
+        value={row.amount}
+        aria-invalid={invalid || undefined}
+        onChange={(e) => onChange({ amount: e.target.value })}
+      />
+      <label htmlFor={`${id}-memo`} className="mb-sr-only">{`Memo, split ${n}`}</label>
+      <input
+        id={`${id}-memo`}
+        className="mb-input"
+        value={row.memo}
+        placeholder="Memo"
+        onChange={(e) => onChange({ memo: e.target.value })}
+      />
+      {onRemove ? (
+        <button type="button" className="mb-icon-button" aria-label={`Remove split ${n}`} onClick={onRemove}>
+          <Icon name="close" size={14} />
+        </button>
+      ) : (
+        <span aria-hidden="true" />
+      )}
+    </div>
+  );
+}

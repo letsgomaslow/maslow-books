@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { ApiError, type BooksClient, createBooksClient } from "./client";
 import { queryKeys } from "./keys";
 import type { Company } from "./types";
@@ -25,8 +25,17 @@ export interface CompanyContextValue {
   error: Error | null;
   /** True for the Mercury mirror (and while no company is known): hide or disable every write control. */
   readOnly: boolean;
+  /** Switches company, after the registered leave guard (if any) lets it proceed. */
   setCompanyId: (id: string) => void;
+  /**
+   * Registers the guard consulted before a company switch (e.g. a screen holding unsaved edits), or
+   * clears it with null. The guard calls `proceed` once the switch may happen, or never to cancel it.
+   */
+  setLeaveGuard: (guard: LeaveGuard | null) => void;
 }
+
+/** Asks before leaving the current company's data; calls `proceed` to allow the switch. */
+export type LeaveGuard = (proceed: () => void) => void;
 
 const CompanyContext = createContext<CompanyContextValue | null>(null);
 
@@ -66,9 +75,17 @@ function CompanyProvider({ children }: { children: ReactNode }) {
   const client = useBooksApi();
   const query = useQuery({ queryKey: queryKeys.companies(), queryFn: () => client.companies() });
   const [selectedId, setSelectedId] = useState<string | null>(readStoredId);
+  const guard = useRef<LeaveGuard | null>(null);
+  const setLeaveGuard = useCallback((next: LeaveGuard | null) => {
+    guard.current = next;
+  }, []);
   const setCompanyId = useCallback((id: string) => {
-    setSelectedId(id);
-    storeId(id);
+    const apply = () => {
+      setSelectedId(id);
+      storeId(id);
+    };
+    if (guard.current) guard.current(apply);
+    else apply();
   }, []);
   const value = useMemo<CompanyContextValue>(() => {
     const companies = query.data ?? [];
@@ -80,8 +97,9 @@ function CompanyProvider({ children }: { children: ReactNode }) {
       error: query.error,
       readOnly: company === null || company.kind === "mirror",
       setCompanyId,
+      setLeaveGuard,
     };
-  }, [query.data, query.isPending, query.error, selectedId, setCompanyId]);
+  }, [query.data, query.isPending, query.error, selectedId, setCompanyId, setLeaveGuard]);
   return <CompanyContext.Provider value={value}>{children}</CompanyContext.Provider>;
 }
 

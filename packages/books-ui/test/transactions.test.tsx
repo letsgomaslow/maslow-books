@@ -1,0 +1,383 @@
+import { QueryClient } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  AppShell,
+  BOOKS_NAV,
+  BooksApiProvider,
+  COMPANY_STORAGE_KEY,
+  type EntryDetail,
+  type LedgerNode,
+  type TransactionRow,
+  TransactionsScreen,
+} from "../src/index";
+import { type Call, defaultRoutes, LocationProbe, MIRROR, mockFetch, stubLayout, WORKING } from "./helpers";
+
+// ---- Fixture-shaped API responses (cents are integer strings, debit-positive) ----
+
+function ledger(id: string, sortCode: string, name: string, type: LedgerNode["type"]): LedgerNode {
+  return {
+    id,
+    companyId: WORKING.id,
+    sortCode,
+    name,
+    type,
+    subType: null,
+    normalSide: type === "asset" || type === "expense" ? "debit" : "credit",
+    parentId: null,
+    requiredPurpose: null,
+    financialAccountType: null,
+    isRequired: false,
+    reportCashFlow: false,
+    archived: false,
+    extBooksId: null,
+    openingBalanceCents: "0",
+    balanceCents: "0",
+    children: [],
+  };
+}
+
+const LEDGERS: LedgerNode[] = [
+  ledger("checking", "10100", "Checking", "asset"),
+  ledger("owner", "30100", "Owner Contributions", "equity"),
+  ledger("sales", "40100", "Sales Revenue", "revenue"),
+  ledger("software", "60100", "Software and Subscriptions", "expense"),
+  ledger("meals", "60300", "Meals", "expense"),
+];
+
+function txRow(over: Partial<TransactionRow> & Pick<TransactionRow, "entryId" | "description">): TransactionRow {
+  return {
+    bankTransactionId: `bt-${over.entryId}`,
+    date: "2026-03-01",
+    sourceAccountId: "sa-checking",
+    sourceAccountName: "Mercury Checking",
+    sourceKind: "bank",
+    counterparty: null,
+    amountCents: "-1000",
+    categories: [],
+    badge: "auto",
+    reviewStatus: "unreviewed",
+    locked: false,
+    ...over,
+  };
+}
+
+const ROWS: TransactionRow[] = [
+  txRow({
+    entryId: "e9",
+    description: "E9 Owner deposit",
+    counterparty: "Owner Example",
+    amountCents: "25000",
+    categories: [{ ledgerId: "owner", ledgerName: "Owner Contributions", ledgerCode: "30100", amountCents: "-25000" }],
+  }),
+  txRow({
+    entryId: "e6",
+    date: "2026-01-15",
+    sourceAccountId: "sa-credit",
+    sourceAccountName: "Mercury Credit",
+    sourceKind: "card",
+    description: "E6 Placeholder Software",
+    counterparty: "Placeholder Software",
+    amountCents: "-2000",
+    categories: [
+      { ledgerId: "software", ledgerName: "Software and Subscriptions", ledgerCode: "60100", amountCents: "2000" },
+    ],
+    reviewStatus: "reviewed",
+  }),
+  txRow({
+    entryId: "e3",
+    date: "2025-07-05",
+    sourceAccountId: "sa-credit",
+    sourceAccountName: "Mercury Credit",
+    sourceKind: "card",
+    description: "E3 Sample Bistro",
+    amountCents: "-4025",
+    categories: [{ ledgerId: "meals", ledgerName: "Meals", ledgerCode: "60300", amountCents: "4025" }],
+    reviewStatus: "reviewed",
+    locked: true,
+  }),
+];
+
+function entryDetail(id: string, opts: { locked?: boolean; bankCents: string; splitCents: string }): EntryDetail {
+  return {
+    entry: {
+      id,
+      date: opts.locked ? "2025-07-05" : "2026-03-10",
+      at: null,
+      description: `Entry ${id}`,
+      creationSource: "transaction",
+      reviewStatus: "unreviewed",
+      badge: "auto",
+      isOpeningBalance: false,
+      priorPeriodCorrection: false,
+      correctsEntryId: null,
+      locked: opts.locked ?? false,
+    },
+    lines: [
+      {
+        id: `${id}-bank`,
+        ledgerId: "checking",
+        ledgerName: "Checking",
+        ledgerCode: "10100",
+        amountCents: opts.bankCents,
+        memo: null,
+        bankTransactionId: `bt-${id}`,
+        tags: [],
+      },
+      {
+        id: `${id}-split`,
+        ledgerId: "software",
+        ledgerName: "Software and Subscriptions",
+        ledgerCode: "60100",
+        amountCents: opts.splitCents,
+        memo: null,
+        bankTransactionId: null,
+        tags: [],
+      },
+    ],
+    bankTransactions: [
+      {
+        id: `bt-${id}`,
+        sourceAccountName: "Mercury Checking",
+        amountCents: opts.bankCents,
+        postedAt: null,
+        description: `Entry ${id}`,
+        counterparty: null,
+        merchantType: null,
+        methodKind: "externalTransfer",
+        cardLast4: null,
+        teamMember: null,
+        mercuryCategory: null,
+        note: null,
+      },
+    ],
+    autocat: { source: "mercury", method: "llmClassifier", confidence: 0.97, ledgerName: "Software and Subscriptions" },
+    history: [],
+  };
+}
+
+const co = `/api/companies/${WORKING.id}`;
+
+function screenRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...defaultRoutes(),
+    [`GET ${co}/transactions`]: { rows: ROWS, total: ROWS.length },
+    [`GET ${co}/ledgers`]: LEDGERS,
+    [`GET /api/companies/${MIRROR.id}/transactions`]: { rows: ROWS, total: ROWS.length },
+    [`GET /api/companies/${MIRROR.id}/ledgers`]: LEDGERS,
+    [`POST ${co}/entries/review`]: { updated: 1 },
+    ...extra,
+  };
+}
+
+/** The app's route tree (a data router, as in the app, so navigation can be blocked). */
+function renderAt(path: string, routes: Record<string, unknown> = screenRoutes()) {
+  const { fetch, calls } = mockFetch(routes);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: (
+          <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
+            <AppShell nav={BOOKS_NAV}>
+              <Outlet />
+            </AppShell>
+            <LocationProbe />
+          </BooksApiProvider>
+        ),
+        children: [
+          { index: true, element: <h1>Home screen</h1> },
+          { path: "transactions", element: <TransactionsScreen /> },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  render(<RouterProvider router={router} />);
+  return { calls };
+}
+
+const PERIOD = "from=2025-01-01&to=2026-12-31";
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
+
+async function findRow(description: string): Promise<HTMLElement> {
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  const cell = await within(grid).findByText(description);
+  const row = cell.closest("tr");
+  if (!row) throw new Error(`no row for ${description}`);
+  return row;
+}
+
+async function stageCategory(description: string, ledgerName: string): Promise<void> {
+  await userEvent.click(await screen.findByRole("button", { name: new RegExp(`^Change category for ${description}`) }));
+  const picker = await screen.findByRole("combobox", { name: `Category for ${description}` });
+  await userEvent.type(picker, ledgerName);
+  await userEvent.keyboard("{Enter}");
+}
+
+let restoreLayout: () => void = () => {};
+beforeAll(() => {
+  restoreLayout = stubLayout({ clientHeight: 720, clientWidth: 1200, scrollHeight: 36 * 4 });
+});
+afterAll(() => restoreLayout());
+
+describe("Transactions screen", () => {
+  test("rows render from a stubbed list; a card row shows its card account", async () => {
+    renderAt(`/transactions?${PERIOD}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Transactions" })).toBeInTheDocument();
+    const deposit = await findRow("E9 Owner deposit");
+    expect(within(deposit).getByText("Mercury Checking")).toBeInTheDocument();
+    expect(within(deposit).getByText("Owner Contributions")).toBeInTheDocument();
+    expect(within(deposit).getByText("250.00")).toBeInTheDocument();
+    expect(within(deposit).getByText("To review")).toBeInTheDocument();
+    const card = await findRow("E6 Placeholder Software");
+    expect(within(card).getByText("Mercury Credit")).toBeInTheDocument();
+    expect(within(card).getByText("-20.00")).toBeInTheDocument();
+    expect(within(card).getByText("Auto")).toBeInTheDocument();
+  });
+
+  test("inline categorize stages a pending edit and Save sends one PUT with the full amount", async () => {
+    const { calls } = renderAt(`/transactions?${PERIOD}`, {
+      ...screenRoutes(),
+      [`PUT ${co}/entries/e9/categorization`]: entryDetail("e9", { bankCents: "25000", splitCents: "-25000" }),
+    });
+    await stageCategory("E9 Owner deposit", "Sales");
+    expect(await screen.findByText("1 pending")).toBeInTheDocument();
+    expect(within(await findRow("E9 Owner deposit")).getByText("Sales Revenue")).toBeInTheDocument();
+    expect(writes(calls)).toEqual([]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByText("1 pending")).not.toBeInTheDocument());
+    expect(writes(calls)).toEqual([
+      {
+        method: "PUT",
+        path: `${co}/entries/e9/categorization`,
+        body: { splits: [{ ledgerId: "sales", amountCents: "-25000" }] },
+      },
+    ]);
+  });
+
+  test("split editor balances in bigint", async () => {
+    const { calls } = renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+      [`PUT ${co}/entries/e10/categorization`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    const splits = await within(panel).findByRole("group", { name: "Splits" });
+    const amount1 = within(splits).getByRole("textbox", { name: "Amount, split 1" });
+    expect(amount1).toHaveValue("10.00");
+    await userEvent.clear(amount1);
+    await userEvent.type(amount1, "6.00");
+    await userEvent.click(within(splits).getByRole("button", { name: "Add split" }));
+    await userEvent.type(within(splits).getByRole("combobox", { name: "Ledger account, split 2" }), "Meals");
+    await userEvent.keyboard("{Enter}");
+    const amount2 = within(splits).getByRole("textbox", { name: "Amount, split 2" });
+    expect(amount2).toHaveValue("4.00"); // a new split starts with the remainder
+    await userEvent.clear(amount2);
+    await userEvent.type(amount2, "3.99");
+    expect(within(splits).getByText("Remaining 0.01")).toBeInTheDocument();
+    const save = within(splits).getByRole("button", { name: "Save splits" });
+    expect(save).toBeDisabled();
+
+    await userEvent.clear(amount2);
+    await userEvent.type(amount2, "4.00");
+    expect(within(splits).getByText("Remaining 0.00")).toBeInTheDocument();
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    const body = writes(calls)[0]?.body as { splits: { ledgerId: string; amountCents: string }[] };
+    expect(body.splits.map((s) => s.amountCents)).toEqual(["600", "400"]);
+    expect(body.splits.map((s) => s.ledgerId)).toEqual(["software", "meals"]);
+  });
+
+  test("bulk review: two selected rows are marked reviewed in one POST", async () => {
+    const { calls } = renderAt(`/transactions?${PERIOD}`);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select E9 Owner deposit" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select E6 Placeholder Software" }));
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mark reviewed" }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]).toEqual({
+      method: "POST",
+      path: `${co}/entries/review`,
+      body: { entryIds: ["e9", "e6"], status: "reviewed" },
+    });
+  });
+
+  test("locked entry panel offers only correction", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e3`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e3`]: entryDetail("e3", { locked: true, bankCents: "-4025", splitCents: "4025" }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e3" });
+    expect(await within(panel).findByRole("button", { name: "Post correcting entry" })).toBeInTheDocument();
+    expect(within(panel).getByText("This period is closed (books closed through Dec 31, 2025)")).toBeInTheDocument();
+    expect(within(panel).queryByRole("group", { name: "Splits" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("switch", { name: "Reviewed" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  test("pending edits block navigation", async () => {
+    renderAt(`/transactions?${PERIOD}`);
+    await stageCategory("E9 Owner deposit", "Sales");
+    expect(await screen.findByText("1 pending")).toBeInTheDocument();
+
+    const nav = screen.getByRole("navigation", { name: "Books" });
+    await userEvent.click(within(nav).getByRole("link", { name: "Home" }));
+    const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved change?" });
+    await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/transactions\?/);
+    expect(screen.getByRole("heading", { level: 1, name: "Transactions" })).toBeInTheDocument();
+    expect(screen.getByText("1 pending")).toBeInTheDocument();
+
+    await userEvent.click(within(nav).getByRole("link", { name: "Home" }));
+    const again = await screen.findByRole("dialog", { name: "Discard 1 unsaved change?" });
+    await userEvent.click(within(again).getByRole("button", { name: "Discard changes" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Home screen" })).toBeInTheDocument();
+  });
+
+  test("pending edits ask before switching company", async () => {
+    renderAt(`/transactions?${PERIOD}`);
+    await stageCategory("E9 Owner deposit", "Sales");
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Company" }), MIRROR.id);
+    const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved change?" });
+    await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
+    expect(localStorage.getItem(COMPANY_STORAGE_KEY)).not.toBe(MIRROR.id);
+    expect(screen.getByRole("combobox", { name: "Company" })).toHaveValue(WORKING.id);
+  });
+
+  test("r on the focused row sends a review mutation", async () => {
+    const { calls } = renderAt(`/transactions?${PERIOD}`);
+    const row = await findRow("E9 Owner deposit");
+    act(() => row.focus());
+    await userEvent.keyboard("r");
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]).toEqual({
+      method: "POST",
+      path: `${co}/entries/review`,
+      body: { entryIds: ["e9"], status: "reviewed" },
+    });
+  });
+
+  test("the Mercury mirror shows no write controls", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...screenRoutes(),
+      [`GET /api/companies/${MIRROR.id}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    await within(panel).findByText("Money out");
+    expect(within(panel).queryByRole("group", { name: "Splits" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("switch", { name: "Reviewed" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Post correcting entry" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await findRow("E9 Owner deposit");
+    expect(screen.queryByRole("checkbox", { name: /^Select/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Change category/ })).not.toBeInTheDocument();
+  });
+});

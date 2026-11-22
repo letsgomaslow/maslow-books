@@ -15,7 +15,10 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
+  useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -69,6 +72,17 @@ export interface DataGridProps<T> {
   sort?: GridSort | null;
   onSortChange?: (sort: GridSort | null) => void;
   empty?: ReactNode;
+  /** Keys the grid itself does not handle, pressed on a focused row (e.g. screen shortcuts). */
+  onRowKeyDown?: (e: KeyboardEvent<HTMLTableRowElement>, row: T) => void;
+  /** Called when the last loaded row scrolls into view: load the next page. */
+  onEndReached?: () => void;
+  /** Imperative handle, e.g. to put focus back on a row after a side panel closes. */
+  apiRef?: Ref<DataGridApi>;
+}
+
+export interface DataGridApi {
+  /** Scrolls the row into view and focuses it; a no-op for an id not in `rows`. */
+  focusRow: (rowId: string) => void;
 }
 
 function compare(a: SortValue, b: SortValue): number {
@@ -131,6 +145,17 @@ export function DataGrid<T>(props: DataGridProps<T>) {
   });
   const focus = useRowFocus(scrollRef, tableRows.length, (i) => virtualizer.scrollToIndex(i));
   const virtualItems = virtualizer.getVirtualItems();
+  useImperativeHandle(
+    props.apiRef,
+    () => ({
+      focusRow: (rowId: string) => {
+        const index = tableRows.findIndex((r) => r.id === rowId);
+        if (index >= 0) focus.moveTo(index);
+      },
+    }),
+    [tableRows, focus.moveTo],
+  );
+  useEndReached(virtualItems.at(-1)?.index, tableRows.length, props.onEndReached);
   // Exactly one rendered row is tabbable: the active one, or the first in view once it has scrolled away.
   const tabbable = virtualItems.some((v) => v.index === focus.active) ? focus.active : virtualItems[0]?.index;
 
@@ -155,6 +180,8 @@ export function DataGrid<T>(props: DataGridProps<T>) {
     } else if (e.key === " " && selectable) {
       e.preventDefault();
       row.toggleSelected();
+    } else {
+      props.onRowKeyDown?.(e, row.original);
     }
   };
   const onRowClick = (e: MouseEvent<HTMLTableRowElement>, row: Row<T>, index: number) => {
@@ -307,6 +334,16 @@ function useSelection<T>(
   return [state, set] as const;
 }
 
+/**
+ * Calls `onEndReached` when the last loaded row is rendered (and again whenever that changes). The caller
+ * guards against duplicate loads (e.g. `hasNextPage && !isFetchingNextPage`).
+ */
+function useEndReached(lastRendered: number | undefined, count: number, onEndReached: (() => void) | undefined) {
+  useEffect(() => {
+    if (onEndReached && count > 0 && lastRendered === count - 1) onEndReached();
+  }, [lastRendered, count, onEndReached]);
+}
+
 /** Roving tabindex over virtual rows: scroll the target into view, then focus it once it is rendered. */
 function useRowFocus(scrollRef: RefObject<HTMLDivElement | null>, count: number, scrollTo: (i: number) => void) {
   const [active, setActive] = useState(0);
@@ -324,6 +361,12 @@ function useRowFocus(scrollRef: RefObject<HTMLDivElement | null>, count: number,
     pending.current = next;
     setActive(next);
     scrollTo(next);
+    // Already rendered (no re-render may follow): focus now.
+    const el = scrollRef.current?.querySelector<HTMLElement>(`tr[data-index="${next}"]`);
+    if (el) {
+      el.focus();
+      pending.current = null;
+    }
   };
   return { active: Math.min(active, Math.max(count - 1, 0)), setActive, moveTo };
 }
