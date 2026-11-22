@@ -28,7 +28,8 @@ export const BOOKS_NAV: NavItem[] = [
       { label: "Profit & loss", to: "/reports/profit-and-loss", usesPeriod: true },
       { label: "Cash flow", to: "/reports/cash-flow", usesPeriod: true },
       { label: "General ledger", to: "/reports/general-ledger", usesPeriod: true },
-      { label: "Trial balance", to: "/reports/trial-balance", usesPeriod: true },
+      // A single as-of date of its own, not a range.
+      { label: "Trial balance", to: "/reports/trial-balance" },
     ],
   },
   { label: "Chart of accounts", to: "/chart-of-accounts", icon: "chart" },

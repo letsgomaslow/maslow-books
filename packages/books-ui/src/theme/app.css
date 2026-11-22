@@ -1551,6 +1551,265 @@ kbd {
   border-radius: var(--app-control-radius);
 }
 
+/* ---------- Reports ---------- */
+
+.mb-report {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.mb-report__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+}
+
+.mb-report__frequency {
+  display: flex;
+  gap: 4px;
+}
+
+.mb-report__expand {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.mb-report__note,
+.mb-report__loading {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-report__error,
+.mb-report__warning {
+  padding: 8px 12px;
+  font-weight: 600;
+  color: var(--text-heading);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 3px 0 0 var(--tone-negative);
+}
+
+/* Scrolls both ways; the header row and the name column stay put. Sized to its rows, up to the space left. */
+.mb-report__scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-page);
+}
+
+.mb-report__scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.mb-report__grid {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 240px;
+}
+
+.mb-report-table {
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-report-cell {
+  height: var(--app-row-height);
+  padding: 0 12px;
+  white-space: nowrap;
+  text-align: left;
+  font-weight: 400;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-page);
+}
+
+.mb-report-cell--head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: auto;
+  min-height: var(--app-row-height);
+  padding-block: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--text-secondary);
+  vertical-align: bottom;
+  background: var(--surface-alt);
+}
+
+/* Opaque, above the scrolled cells, with a hairline edge so it reads as fixed. */
+.mb-report-cell--name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 260px;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid var(--border-hairline);
+}
+
+.mb-report-cell--code {
+  width: 88px;
+  color: var(--text-secondary);
+}
+
+.mb-report-cell.mb-num {
+  min-width: 112px;
+  text-align: right;
+}
+
+/* The corner cell sits above both the sticky header row and the sticky name column. */
+.mb-report-cell--head.mb-report-cell--name {
+  z-index: 3;
+}
+
+/* Four columns never scroll sideways: the name need not stick (it would slide over the code). */
+.mb-report-table--tb .mb-report-cell--name {
+  position: static;
+  min-width: 320px;
+}
+
+.mb-report-table__sublabel {
+  display: block;
+  font-weight: 400;
+  color: var(--text-meta);
+}
+
+.mb-report-table__row--summary > .mb-report-cell,
+.mb-report-table__row--computed > .mb-report-cell {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.mb-report-table__row--computed > .mb-report-cell {
+  background: var(--surface-alt);
+}
+
+.mb-report-table__row:hover > .mb-report-cell {
+  background: var(--app-hover);
+}
+
+.mb-report-table__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 4px 0 0;
+  font-weight: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--app-control-radius);
+  cursor: pointer;
+}
+
+.mb-report-table__chevron {
+  display: inline-flex;
+  transform: rotate(-90deg);
+  transition: transform 120ms ease;
+}
+
+.mb-report-table__chevron[data-expanded] {
+  transform: none;
+}
+
+/* Leaves line up with their parents' names (past the 14px chevron and its gap). */
+.mb-report-table__leaf {
+  padding-left: 18px;
+}
+
+.mb-report-table__drill {
+  width: 100%;
+  min-height: 28px;
+  padding: 0 4px;
+  font: inherit;
+  color: inherit;
+  text-align: right;
+  background: transparent;
+  border: 0;
+  border-radius: var(--app-control-radius);
+  cursor: pointer;
+}
+
+.mb-report-table__drill:hover {
+  color: var(--action-link);
+  text-decoration: underline;
+}
+
+.mb-drill {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+
+.mb-drill__summary {
+  display: flex;
+  gap: 32px;
+  margin: 0;
+}
+
+.mb-drill__summary dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mb-drill__summary dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-heading);
+  text-align: left;
+}
+
+.mb-drill__grid {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 320px;
+}
+
+.mb-drill__note {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-gl__ledger {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 420px;
+  max-width: 100%;
+}
+
+.mb-gl__ledger .mb-combobox {
+  flex: 1;
+}
+
+.mb-gl__pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.mb-gl__range {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 960px) {
   :root {
     --app-sidebar-width: 196px;

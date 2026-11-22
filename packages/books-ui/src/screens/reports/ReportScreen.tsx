@@ -1,0 +1,202 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLedgers, useReport } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
+import type { CentsString, LedgerNode, ReportParams, ReportPeriod } from "../../api/types";
+import { Button } from "../../components/Button";
+import { EmptyState } from "../../components/EmptyState";
+import { PageHeader } from "../../components/shell/PageHeader";
+import { formatDate } from "../../format/date";
+import { csvFileName, downloadCsv, reportCsv } from "./csv";
+import { DrillDrawer, type DrillTarget } from "./DrillDrawer";
+import {
+  balanceSheetModel,
+  cashFlowModel,
+  type ModelColumn,
+  type ModelRow,
+  profitAndLossModel,
+  type ReportModel,
+} from "./model";
+import { parentKeys, ReportTable } from "./ReportTable";
+import { useFrequency, useReportRange } from "./range";
+
+export type StatementKind = "balance-sheet" | "profit-and-loss" | "cash-flow";
+
+export interface ReportScreenProps {
+  kind: StatementKind;
+  /** Test seam: "today" (defaults to the machine's local date). */
+  today?: string;
+}
+
+const TITLES: Record<StatementKind, string> = {
+  "balance-sheet": "Balance sheet",
+  "profit-and-loss": "Profit & loss",
+  "cash-flow": "Cash flow",
+};
+
+const FREQUENCY_LABELS: { value: ReportPeriod; label: string }[] = [
+  { value: "monthly", label: "Monthly" },
+  { value: "quarterly", label: "Quarterly" },
+  { value: "yearly", label: "Annual" },
+  { value: "total", label: "Total" },
+];
+
+/**
+ * Balance sheet, profit & loss or cash flow (Mercury's reports): frequency and the shared period, a tree
+ * table with expand/collapse, drill-down from any ledger cell, and CSV export. Keyed by kind, so moving
+ * between reports starts fresh (nothing collapsed, no drawer open).
+ */
+export function ReportScreen(props: ReportScreenProps) {
+  return <Statement key={props.kind} {...props} />;
+}
+
+function Statement({ kind, today }: ReportScreenProps) {
+  const { company } = useCompany();
+  const range = useReportRange(today);
+  const { frequency, setFrequency } = useFrequency();
+  const report = useReportModel(kind, { start: range.from, end: range.to, period: frequency, asOf: range.asOf });
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const drill = useDrill();
+  const title = TITLES[kind];
+  const model = report.model;
+
+  const onToggle = useCallback(
+    (key: string) =>
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+    [],
+  );
+  const exportCsv = () => {
+    const first = model?.columns[0];
+    const last = model?.columns.at(-1);
+    if (model && first && last) downloadCsv(csvFileName(kind, first.startDate, last.endDate), reportCsv(model));
+  };
+
+  return (
+    <div className="mb-report">
+      <PageHeader
+        title={title}
+        meta={`${formatDate(range.from, "long")} – ${formatDate(range.asOf ?? range.to, "long")}`}
+        actions={
+          <Button size="sm" onClick={exportCsv} disabled={!model || model.columns.length === 0}>
+            Export CSV
+          </Button>
+        }
+      />
+      <div className="mb-report__controls">
+        <FrequencyPicker value={frequency} onChange={setFrequency} />
+        <ExpandButtons
+          onExpand={() => setCollapsed(new Set())}
+          onCollapse={() => setCollapsed(new Set(parentKeys(model?.rows ?? [])))}
+        />
+      </div>
+      <ReportBody title={title} report={report} collapsed={collapsed} onToggle={onToggle} onDrill={drill.open} />
+      <DrillDrawer target={drill.target} booksStartDate={company?.booksStartDate ?? range.from} onClose={drill.close} />
+    </div>
+  );
+}
+
+interface BodyProps {
+  title: string;
+  report: ReturnType<typeof useReportModel>;
+  collapsed: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+  onDrill: (row: ModelRow, column: ModelColumn, value: CentsString, trigger: HTMLElement) => void;
+}
+
+function ReportBody({ title, report, collapsed, onToggle, onDrill }: BodyProps) {
+  if (report.error) {
+    return (
+      <p role="alert" className="mb-report__error">
+        {`Could not load the ${title.toLowerCase()}: ${report.error.message}`}
+      </p>
+    );
+  }
+  if (!report.model) return <p className="mb-report__loading">Loading report…</p>;
+  if (report.model.columns.length === 0) {
+    return <EmptyState title="No periods in this range" description="Choose a period that has started." />;
+  }
+  return <ReportTable label={title} model={report.model} collapsed={collapsed} onToggle={onToggle} onDrill={onDrill} />;
+}
+
+function ExpandButtons({ onExpand, onCollapse }: { onExpand: () => void; onCollapse: () => void }) {
+  return (
+    <div className="mb-report__expand">
+      <Button variant="ghost" size="sm" onClick={onExpand}>
+        Expand all
+      </Button>
+      <Button variant="ghost" size="sm" onClick={onCollapse}>
+        Collapse all
+      </Button>
+    </div>
+  );
+}
+
+function FrequencyPicker({ value, onChange }: { value: ReportPeriod; onChange: (p: ReportPeriod) => void }) {
+  return (
+    <fieldset className="mb-report__frequency">
+      <legend className="mb-sr-only">Frequency</legend>
+      {FREQUENCY_LABELS.map((f) => (
+        <button
+          key={f.value}
+          type="button"
+          className="mb-chip"
+          aria-pressed={value === f.value}
+          onClick={() => onChange(f.value)}
+        >
+          {f.label}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/** The open drill target; closing puts focus back on the cell that opened it. */
+function useDrill() {
+  const [target, setTarget] = useState<DrillTarget | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (target || !trigger.current) return;
+    if (trigger.current.isConnected) trigger.current.focus();
+    trigger.current = null;
+  }, [target]);
+  const open = useCallback((row: ModelRow, column: ModelColumn, value: CentsString, el: HTMLElement) => {
+    if (!row.drill) return;
+    trigger.current = el;
+    setTarget({ row, column, value, mode: row.drill });
+  }, []);
+  const close = useCallback(() => setTarget(null), []);
+  return { target, open, close };
+}
+
+/** Ids of the ledgers whose balance-sheet figure is computed net income, with that purpose. */
+function earningsLedgers(nodes: LedgerNode[], out = new Map<string, string>()): Map<string, string> {
+  for (const n of nodes) {
+    if (n.requiredPurpose === "retainedEarnings" || n.requiredPurpose === "currentYearEarnings") {
+      out.set(n.id, n.requiredPurpose);
+    }
+    earningsLedgers(n.children, out);
+  }
+  return out;
+}
+
+/** The selected statement's data as a table model (one query per kind; the others stay idle). */
+function useReportModel(kind: StatementKind, params: ReportParams): { model: ReportModel | null; error: Error | null } {
+  const request = params.asOf === undefined ? { start: params.start, end: params.end, period: params.period } : params;
+  const bs = useReport("balance-sheet", kind === "balance-sheet" ? request : null);
+  const pl = useReport("profit-and-loss", kind === "profit-and-loss" ? request : null);
+  const cf = useReport("cash-flow", kind === "cash-flow" ? request : null);
+  const ledgers = useLedgers();
+  const withTotal = params.period !== "total";
+  const model = useMemo(() => {
+    if (kind === "profit-and-loss") return pl.data ? profitAndLossModel(pl.data, { withTotal }) : null;
+    if (kind === "cash-flow") return cf.data ? cashFlowModel(cf.data, { withTotal }) : null;
+    // Wait for the chart so the computed earnings lines never show as drillable ledgers.
+    if (!bs.data || ledgers.isPending) return null;
+    return balanceSheetModel(bs.data, earningsLedgers(ledgers.data ?? []));
+  }, [kind, withTotal, bs.data, pl.data, cf.data, ledgers.isPending, ledgers.data]);
+  const error = { "balance-sheet": bs.error, "profit-and-loss": pl.error, "cash-flow": cf.error }[kind];
+  return { model, error };
+}

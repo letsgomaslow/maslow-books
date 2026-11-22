@@ -1,0 +1,597 @@
+import { QueryClient } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  AppShell,
+  type BalanceSheet,
+  BOOKS_NAV,
+  BooksApiProvider,
+  type EntryDetail,
+  GeneralLedgerScreen,
+  type LedgerNode,
+  type LineResult,
+  type LineRow,
+  type ProfitAndLoss,
+  type ReportColumn,
+  type ReportRow,
+  ReportScreen,
+  type TrialBalance,
+  TrialBalanceScreen,
+} from "../src/index";
+import { reportCsv } from "../src/screens/reports/csv";
+import { cashFlowModel, profitAndLossModel } from "../src/screens/reports/model";
+import { defaultRoutes, LocationProbe, mockFetch, stubLayout, WORKING } from "./helpers";
+
+// ---- Fixture-shaped API responses (cents are integer strings, on each row's natural side) ----
+
+const co = `/api/companies/${WORKING.id}`;
+const JAN: ReportColumn = { label: "2026-01", startDate: "2026-01-01", endDate: "2026-01-31", isPartial: false };
+const FEB: ReportColumn = { label: "2026-02", startDate: "2026-02-01", endDate: "2026-02-28", isPartial: false };
+
+type Kind = ReportRow["rowKind"];
+function row(name: string, kind: Kind, totals: string[], extra: Partial<ReportRow> = {}): ReportRow {
+  const debit = extra.type === "asset" || extra.type === "expense";
+  return {
+    name,
+    rowKind: kind,
+    normalSide: debit ? "debit" : "credit",
+    amounts: kind === "summary" ? totals.map(() => "0") : totals,
+    totalAmounts: totals,
+    children: [],
+    ...extra,
+  };
+}
+const ledgerRow = (id: string, name: string, type: string, totals: string[], children: ReportRow[] = []) =>
+  row(name, "ledger", totals, { ledgerId: id, type, children });
+const summary = (name: string, type: string, totals: string[], children: ReportRow[]) =>
+  row(name, "summary", totals, { type, children });
+
+/** Mercury's mini-export balance sheet, two monthly columns; it balances in both. */
+const BALANCE_SHEET: BalanceSheet = {
+  columns: [JAN, FEB],
+  rows: [
+    summary(
+      "Asset",
+      "asset",
+      ["110000", "109250"],
+      [
+        summary(
+          "Current Assets",
+          "asset",
+          ["110000", "94250"],
+          [
+            ledgerRow(
+              "cash",
+              "Cash and Cash Equivalents",
+              "asset",
+              ["110000", "94250"],
+              [ledgerRow("checking", "Checking", "asset", ["110000", "94250"])],
+            ),
+          ],
+        ),
+        summary("Non-Current Assets", "asset", ["0", "0"], []),
+        summary(
+          "Transfers Between Accounts",
+          "asset",
+          ["0", "15000"],
+          [ledgerRow("transfers", "Transfers Between Accounts", "asset", ["0", "15000"])],
+        ),
+      ],
+    ),
+    summary(
+      "Liability",
+      "liability",
+      ["-33975", "-33975"],
+      [
+        summary(
+          "Current Liabilities",
+          "liability",
+          ["-33975", "-33975"],
+          [
+            ledgerRow(
+              "ccp",
+              "Credit Cards Payable",
+              "liability",
+              ["-23975", "-23975"],
+              [ledgerRow("card", "Card", "liability", ["6025", "6025"])],
+            ),
+            ledgerRow("debt", "Short Term Debt", "liability", ["-10000", "-10000"]),
+          ],
+        ),
+        summary("Non-Current Liabilities", "liability", ["0", "0"], []),
+      ],
+    ),
+    summary(
+      "Equity",
+      "equity",
+      ["143975", "143225"],
+      [
+        summary("Equity", "equity", ["0", "0"], [ledgerRow("owner", "Owner Contributions", "equity", ["0", "0"])]),
+        summary(
+          "Retained Earnings",
+          "equity",
+          ["143975", "143225"],
+          [
+            ledgerRow("obre", "Opening Balance RE", "equity", ["100000", "100000"]),
+            ledgerRow("re", "Retained Earnings", "equity", ["45975", "45975"]),
+            ledgerRow("cye", "Current Year Earnings", "equity", ["-2000", "-2750"]),
+          ],
+        ),
+      ],
+    ),
+  ],
+  retainedEarnings: {
+    calculatedRetainedEarnings: ["45975", "45975"],
+    calculatedCurrentYearEarnings: ["-2000", "-2750"],
+  },
+};
+
+const PROFIT_AND_LOSS: ProfitAndLoss = {
+  columns: [JAN, FEB],
+  rows: [
+    summary(
+      "Operating Revenues",
+      "revenue",
+      ["123450", "0"],
+      [ledgerRow("sales", "Sales Revenue", "revenue", ["123450", "0"])],
+    ),
+    summary(
+      "Operating Expenses",
+      "expense",
+      ["2000", "2000"],
+      [
+        ledgerRow("software", "Software and Subscriptions", "expense", ["2000", "2000"]),
+        ledgerRow("meals", "Meals, Travel", "expense", ["0", "0"]),
+      ],
+    ),
+    row("Net Profit", "computed", ["121450", "-2000"]),
+  ],
+};
+
+function ledgerNode(id: string, name: string, requiredPurpose: string | null = null): LedgerNode {
+  return {
+    id,
+    companyId: WORKING.id,
+    sortCode: "80000",
+    name,
+    type: "equity",
+    subType: "retainedEarnings",
+    normalSide: "credit",
+    parentId: null,
+    requiredPurpose,
+    financialAccountType: null,
+    isRequired: requiredPurpose !== null,
+    reportCashFlow: false,
+    archived: false,
+    extBooksId: null,
+    openingBalanceCents: "0",
+    balanceCents: "0",
+    children: [],
+  };
+}
+const LEDGERS: LedgerNode[] = [
+  { ...ledgerNode("checking", "Checking"), type: "asset", normalSide: "debit", sortCode: "10100" },
+  { ...ledgerNode("software", "Software and Subscriptions"), type: "expense", normalSide: "debit", sortCode: "60100" },
+  ledgerNode("re", "Retained Earnings", "retainedEarnings"),
+  ledgerNode("cye", "Current Year Earnings", "currentYearEarnings"),
+];
+
+function line(over: Partial<LineRow> & Pick<LineRow, "lineId" | "entryId">): LineRow {
+  return {
+    date: "2026-02-03",
+    ledgerId: "software",
+    ledgerName: "Software and Subscriptions",
+    ledgerCode: "60100",
+    contraLedgerNames: ["Card"],
+    memo: null,
+    description: "Placeholder Software",
+    counterparty: null,
+    debitCents: "0",
+    creditCents: "0",
+    runningBalanceCents: null,
+    ...over,
+  };
+}
+
+/** Feb lines on Software: 15.00 + 5.00 after 20.00 in January (the opening balance the API reports). */
+const SOFTWARE_FEB: LineResult = {
+  total: 2,
+  openingBalanceCents: "2000",
+  rows: [
+    line({ lineId: "l1", entryId: "e6", debitCents: "1500", runningBalanceCents: "3500" }),
+    line({
+      lineId: "l2",
+      entryId: "e7",
+      date: "2026-02-20",
+      description: "Adjustment",
+      debitCents: "500",
+      runningBalanceCents: "4000",
+    }),
+  ],
+};
+
+function entry(id: string, bankLinked: boolean): EntryDetail {
+  return {
+    entry: {
+      id,
+      date: "2026-02-03",
+      at: null,
+      description: `Entry ${id}`,
+      creationSource: bankLinked ? "transaction" : "manual",
+      reviewStatus: "reviewed",
+      badge: bankLinked ? "auto" : null,
+      isOpeningBalance: false,
+      priorPeriodCorrection: false,
+      correctsEntryId: null,
+      locked: false,
+    },
+    lines: [],
+    bankTransactions: bankLinked
+      ? [
+          {
+            id: `bt-${id}`,
+            sourceAccountName: "Mercury Credit",
+            amountCents: "-1500",
+            postedAt: null,
+            description: null,
+            counterparty: null,
+            merchantType: null,
+            methodKind: null,
+            cardLast4: null,
+            teamMember: null,
+            mercuryCategory: null,
+            note: null,
+          },
+        ]
+      : [],
+    autocat: null,
+    history: [],
+  };
+}
+
+function trialBalance(totalCredits: string): TrialBalance {
+  return {
+    rows: [
+      { ledgerId: "checking", sortCode: "10100", name: "Checking", debitCents: "110000", creditCents: "0" },
+      { ledgerId: "obre", sortCode: "80100", name: "Opening Balance RE", debitCents: "0", creditCents: totalCredits },
+    ],
+    totalDebits: "110000",
+    totalCredits,
+  };
+}
+
+function routesWith(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...defaultRoutes(),
+    [`GET ${co}/ledgers`]: LEDGERS,
+    [`GET ${co}/reports/balance-sheet`]: BALANCE_SHEET,
+    [`GET ${co}/reports/profit-and-loss`]: PROFIT_AND_LOSS,
+    [`GET ${co}/line-entries`]: SOFTWARE_FEB,
+    [`GET ${co}/entries/e6`]: entry("e6", true),
+    [`GET ${co}/entries/e7`]: entry("e7", false),
+    ...extra,
+  };
+}
+
+/** The app's shell and report routes; records every requested URL (with its query string). */
+function renderAt(path: string, routes: Record<string, unknown> = routesWith()) {
+  const mocked = mockFetch(routes);
+  const urls: URL[] = [];
+  const fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    urls.push(new URL(String(input), "http://localhost"));
+    return mocked.fetch(input, init);
+  }) as typeof globalThis.fetch;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: (
+          <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
+            <AppShell nav={BOOKS_NAV}>
+              <Outlet />
+            </AppShell>
+            <LocationProbe />
+          </BooksApiProvider>
+        ),
+        children: [
+          { path: "transactions", element: <p>Transactions screen</p> },
+          { path: "journal-entries", element: <p>Journal entries screen</p> },
+          { path: "reports/balance-sheet", element: <ReportScreen kind="balance-sheet" /> },
+          { path: "reports/profit-and-loss", element: <ReportScreen kind="profit-and-loss" /> },
+          { path: "reports/general-ledger", element: <GeneralLedgerScreen /> },
+          { path: "reports/trial-balance", element: <TrialBalanceScreen /> },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  render(<RouterProvider router={router} />);
+  return { urls };
+}
+
+const RANGE = "from=2026-01-01&to=2026-02-28";
+const lineRequests = (urls: URL[]) => urls.filter((u) => u.pathname === `${co}/line-entries`);
+const rowNames = (table: HTMLElement) =>
+  within(table)
+    .getAllByRole("rowheader")
+    .map((th) => th.textContent);
+const location = () => screen.getByTestId("location").textContent ?? "";
+
+let restoreLayout: () => void = () => {};
+beforeAll(() => {
+  restoreLayout = stubLayout({ clientHeight: 600, clientWidth: 1000, scrollHeight: 36 * 4 });
+});
+afterAll(() => restoreLayout());
+
+describe("Balance sheet", () => {
+  test("rows follow Mercury's order; collapse hides children; the check footer reads 0.00", async () => {
+    renderAt(`/reports/balance-sheet?${RANGE}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Balance sheet" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Balance sheet" });
+    expect(rowNames(table)).toEqual([
+      "Asset",
+      "Current Assets",
+      "Cash and Cash Equivalents",
+      "Checking",
+      "Non-Current Assets",
+      "Transfers Between Accounts",
+      "Transfers Between Accounts",
+      "Liability",
+      "Current Liabilities",
+      "Credit Cards Payable",
+      "Card",
+      "Short Term Debt",
+      "Non-Current Liabilities",
+      "Equity",
+      "Equity",
+      "Owner Contributions",
+      "Retained Earnings",
+      "Opening Balance RE",
+      "Retained Earnings",
+      "Current Year Earnings",
+      "Check: Assets − (Liabilities + Equity)",
+    ]);
+    // Point-in-time: one column per period end, no Total.
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual(["Account", "Jan 2026", "Feb 2026"]);
+
+    const toggle = within(table).getByRole("button", { name: "Current Assets" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(table).queryByText("Checking")).not.toBeInTheDocument();
+    expect(within(table).queryByText("Cash and Cash Equivalents")).not.toBeInTheDocument();
+    expect(within(table).getByText("Non-Current Assets")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(within(table).getByText("Checking")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+    expect(rowNames(table)).toEqual(["Asset", "Liability", "Equity", "Check: Assets − (Liabilities + Equity)"]);
+
+    const check = within(table)
+      .getByRole("rowheader", { name: /^Check:/ })
+      .closest("tr") as HTMLElement;
+    expect(
+      within(check)
+        .getAllByRole("cell")
+        .map((td) => td.textContent),
+    ).toEqual(["0.00", "0.00"]);
+  });
+
+  test("zero ledger cells show a dash; the computed earnings lines are not drillable", async () => {
+    renderAt(`/reports/balance-sheet?${RANGE}`);
+    const table = await screen.findByRole("table", { name: "Balance sheet" });
+    const owner = within(table).getByRole("rowheader", { name: "Owner Contributions" }).closest("tr") as HTMLElement;
+    expect(
+      within(owner)
+        .getAllByRole("cell")
+        .map((td) => td.textContent),
+    ).toEqual(["—", "—"]);
+    const nonCurrent = within(table)
+      .getByRole("rowheader", { name: "Non-Current Assets" })
+      .closest("tr") as HTMLElement;
+    expect(
+      within(nonCurrent)
+        .getAllByRole("cell")
+        .map((td) => td.textContent),
+    ).toEqual(["0.00", "0.00"]);
+    expect(within(table).getByRole("button", { name: /Checking, Jan 2026/ })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(table).queryByRole("button", { name: /Current Year Earnings, Jan 2026/ })).not.toBeInTheDocument(),
+    );
+    expect(within(table).queryByRole("button", { name: /^Retained Earnings, Jan 2026/ })).not.toBeInTheDocument();
+    expect(within(table).getByRole("button", { name: /^Opening Balance RE, Jan 2026/ })).toBeInTheDocument();
+  });
+
+  test("a balance cell drills from books start to the column end; a manual entry opens in Journal entries", async () => {
+    const { urls } = renderAt(`/reports/balance-sheet?${RANGE}`);
+    const table = await screen.findByRole("table", { name: "Balance sheet" });
+    await userEvent.click(within(table).getByRole("button", { name: /Checking, Feb 2026/ }));
+    await waitFor(() => expect(lineRequests(urls)).toHaveLength(1));
+    const q = lineRequests(urls)[0]?.searchParams;
+    expect(q?.get("ledgerId")).toBe("checking");
+    expect(q?.get("from")).toBe(WORKING.booksStartDate);
+    expect(q?.get("to")).toBe("2026-02-28");
+    expect(q?.get("includeDescendants")).toBe("true");
+
+    const drawer = await screen.findByRole("dialog", { name: "Checking" });
+    await userEvent.click(await within(drawer).findByText("Adjustment"));
+    await waitFor(() => expect(location()).toMatch(/^\/journal-entries\?.*entry=e7/));
+  });
+});
+
+describe("Drill-down", () => {
+  test("a P&L cell requests that ledger's lines for the column's dates; the running balance ends at the cell", async () => {
+    const { urls } = renderAt(`/reports/profit-and-loss?${RANGE}`);
+    const table = await screen.findByRole("table", { name: "Profit & loss" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual(["Account", "Jan 2026", "Feb 2026", "Total"]);
+    const cell = within(table).getByRole("button", { name: /Software and Subscriptions, Feb 2026/ });
+    expect(cell).toHaveTextContent("20.00");
+    await userEvent.click(cell);
+
+    await waitFor(() => expect(lineRequests(urls)).toHaveLength(1));
+    const q = lineRequests(urls)[0]?.searchParams;
+    expect(q?.get("ledgerId")).toBe("software");
+    expect(q?.get("from")).toBe("2026-02-01");
+    expect(q?.get("to")).toBe("2026-02-28");
+    expect(q?.get("includeDescendants")).toBe("true");
+
+    const drawer = await screen.findByRole("dialog", { name: "Software and Subscriptions" });
+    const grid = within(drawer).getByRole("grid", { name: "Lines" });
+    const headers = within(grid)
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent);
+    expect(headers).toEqual(["Date", "Description", "Contra accounts", "Debit", "Credit", "Running balance"]);
+    const rows = await within(grid).findAllByRole("row");
+    const last = rows.at(-1) as HTMLElement;
+    expect(within(last).getByText("Adjustment")).toBeInTheDocument();
+    expect(within(last).getAllByRole("cell").at(-1)).toHaveTextContent(/^20\.00$/);
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(cell).toHaveFocus();
+
+    await userEvent.click(cell);
+    const reopened = await screen.findByRole("dialog", { name: "Software and Subscriptions" });
+    await userEvent.click(await within(reopened).findByText("Placeholder Software"));
+    await waitFor(() => expect(location()).toMatch(/^\/transactions\?.*entry=e6/));
+    expect(screen.getByText("Transactions screen")).toBeInTheDocument();
+  });
+
+  test("the P&L Total column sums the periods and drills over the whole range", async () => {
+    const { urls } = renderAt(`/reports/profit-and-loss?${RANGE}`);
+    const table = await screen.findByRole("table", { name: "Profit & loss" });
+    const total = within(table).getByRole("button", { name: /Software and Subscriptions, Total/ });
+    expect(total).toHaveTextContent("40.00");
+    await userEvent.click(total);
+    await waitFor(() => expect(lineRequests(urls)).toHaveLength(1));
+    const q = lineRequests(urls)[0]?.searchParams;
+    expect([q?.get("from"), q?.get("to")]).toEqual(["2026-01-01", "2026-02-28"]);
+  });
+});
+
+describe("CSV", () => {
+  test("a two-column P&L becomes a header plus indented rows of plain decimals", () => {
+    const negative: ProfitAndLoss = {
+      ...PROFIT_AND_LOSS,
+      rows: [...PROFIT_AND_LOSS.rows.slice(0, 2), row("Net Profit", "computed", ["-123450", "-2000"])],
+    };
+    expect(reportCsv(profitAndLossModel(negative, { withTotal: true }))).toBe(
+      [
+        "Account,Jan 2026,Feb 2026,Total",
+        "Operating Revenues,1234.50,0.00,1234.50",
+        "  Sales Revenue,1234.50,0.00,1234.50",
+        "Operating Expenses,20.00,20.00,40.00",
+        "  Software and Subscriptions,20.00,20.00,40.00",
+        '"  Meals, Travel",0.00,0.00,0.00',
+        "Net Profit,-1234.50,-20.00,-1254.50",
+        "",
+      ].join("\r\n"),
+    );
+  });
+});
+
+describe("Cash flow model", () => {
+  test("Starting balance → Movement → Ending balance; Total takes the first start, the summed flows, the last end", () => {
+    const cash = (balances: string[]) => ({
+      ledgerId: "checking",
+      name: "Checking",
+      sortCode: "1101",
+      balances,
+      totalBalances: balances,
+      children: [],
+    });
+    const model = cashFlowModel(
+      {
+        columns: [JAN, FEB],
+        startingBalances: [cash(["110000", "110000"])],
+        endingBalances: [cash(["110000", "94250"])],
+        ledgers: [
+          {
+            ledgerId: "transfers",
+            name: "Transfers Between Accounts",
+            sortCode: "19000",
+            netCashFlows: ["0", "-15000"],
+            totalNetCashFlows: ["0", "-15000"],
+            children: [],
+          },
+          {
+            ledgerId: "uncat",
+            name: "Uncategorized Cash Outflow",
+            sortCode: "59900",
+            netCashFlows: ["0", "-750"],
+            totalNetCashFlows: ["0", "-750"],
+            children: [],
+          },
+        ],
+      },
+      { withTotal: true },
+    );
+    expect(model.columns.map((c) => c.label)).toEqual(["Jan 2026", "Feb 2026", "Total"]);
+    expect(model.rows.map((r) => [r.name, r.values])).toEqual([
+      ["Starting balance", ["110000", "110000", "110000"]],
+      ["Movement", ["0", "-15750", "-15750"]],
+      ["Ending balance", ["110000", "94250", "94250"]],
+    ]);
+    expect(model.rows.map((r) => r.children.map((c) => c.drill))).toEqual([
+      ["balanceStart"],
+      ["cash", "cash"],
+      ["balanceEnd"],
+    ]);
+  });
+});
+
+describe("Trial balance", () => {
+  const at = (credits: string) =>
+    renderAt(
+      "/reports/trial-balance?asOf=2026-02-28",
+      routesWith({ [`GET ${co}/reports/trial-balance`]: trialBalance(credits) }),
+    );
+
+  test("equal totals render without a warning", async () => {
+    const { urls } = at("110000");
+    const table = await screen.findByRole("table", { name: "Trial balance" });
+    const totals = within(table).getByRole("rowheader", { name: "Total" }).closest("tr") as HTMLElement;
+    expect(
+      within(totals)
+        .getAllByRole("cell")
+        .map((td) => td.textContent),
+    ).toEqual(["1,100.00", "1,100.00"]);
+    expect(screen.queryByText(/Out of balance/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText("P&L accounts show activity since books start (not closed into retained earnings)."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("As of")).toHaveValue("2026-02-28");
+    const tb = urls.find((u) => u.pathname === `${co}/reports/trial-balance`);
+    expect(tb?.searchParams.get("asOf")).toBe("2026-02-28");
+  });
+
+  test("unequal totals show how far out of balance", async () => {
+    at("109999");
+    expect(await screen.findByText("Out of balance by 0.01")).toBeInTheDocument();
+  });
+});
+
+describe("General ledger", () => {
+  test("a chosen ledger lists its lines with the opening and running balance", async () => {
+    const { urls } = renderAt(`/reports/general-ledger?${RANGE}&ledger=software`);
+    expect(await screen.findByRole("heading", { level: 1, name: "General ledger" })).toBeInTheDocument();
+    const grid = await screen.findByRole("grid", { name: "General ledger lines" });
+    expect(await within(grid).findByText("Adjustment")).toBeInTheDocument();
+    expect(screen.getByText("Opening balance")).toBeInTheDocument();
+    expect(screen.getByText("20.00")).toBeInTheDocument();
+    expect(within(grid).getByText("40.00")).toBeInTheDocument();
+    const q = lineRequests(urls).at(-1)?.searchParams;
+    expect([q?.get("ledgerId"), q?.get("from"), q?.get("to")]).toEqual(["software", "2026-01-01", "2026-02-28"]);
+  });
+});
