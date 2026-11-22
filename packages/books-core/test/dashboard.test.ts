@@ -82,4 +82,13 @@ describe("dashboardMetrics (mini fixture, February 2026)", () => {
     expect(d.cash.inCents).toBe(50000n);
     expect(d.cash.coverageMonths).toBeNull();
   });
+
+  it("divides by months = round(days / 30.4375), not calendar months touched", async () => {
+    const mid = await dashboardMetrics(db, companyId, { from: "2026-02-15", to: "2026-03-15" });
+    expect(mid.cash.netCents).toBe(25000n);
+    expect(mid.cash.monthlyBuildCents).toBe(25000n);
+    const quarter = await dashboardMetrics(db, companyId, { from: "2026-01-01", to: "2026-03-31" });
+    expect(quarter.cash.netCents).toBe(9250n);
+    expect(quarter.cash.monthlyBuildCents).toBe(3083n);
+  });
 });

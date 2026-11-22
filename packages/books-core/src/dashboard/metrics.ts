@@ -17,6 +17,10 @@ export interface LedgerShare {
   cents: Cents;
   sharePct: number;
 }
+/**
+ * Home screen data. Weekly cash in/out are netted per counter-ledger per week, so only the weekly
+ * nets reconcile to the period net; never sum weekly in/out to get the period in/out.
+ */
 export interface Dashboard {
   period: DateRange;
   prior: DateRange;
@@ -85,11 +89,18 @@ function priorOf(range: DateRange): DateRange {
   return { from: addDays(range.from, -days), to: addDays(range.from, -1) };
 }
 
-/** Calendar months the period touches (at least 1). */
+/**
+ * Months in the period: `max(1, round(inclusiveDays / 30.4375))`, half-up, in bigint
+ * (`(days * 10000 + 152188) / 304375`, where 152188 is half of 304375 rounded up).
+ * Whole calendar months give 1 (28-31 days), a quarter 3 and a year 12; arbitrary ranges
+ * such as 02-15..03-15 give 1, not the 2 calendar months they touch.
+ */
 function monthsSpanned(range: DateRange): bigint {
-  const [fy, fm] = range.from.split("-").map(Number);
-  const [ty, tm] = range.to.split("-").map(Number);
-  return BigInt(Math.max(1, ((ty ?? 0) - (fy ?? 0)) * 12 + (tm ?? 0) - (fm ?? 0) + 1));
+  const days = BigInt(
+    Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / DAY_MS) + 1,
+  );
+  const months = (days * 10000n + 152188n) / 304375n;
+  return months < 1n ? 1n : months;
 }
 
 /** Natural-side (own, not rolled-up) activity of `type` ledgers in column `idx`. */
