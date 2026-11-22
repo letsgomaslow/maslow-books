@@ -31,6 +31,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     (container.querySelector<HTMLElement>("[data-autofocus]") ?? focusableIn(container)[0] ?? container).focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && ownsOpenPopup(container, e.target)) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onEscapeRef.current();
@@ -44,6 +45,16 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       if (previous?.isConnected) previous.focus();
     };
   }, [active, ref]);
+}
+
+/**
+ * Esc belongs to an open popup inside the trap first (a combobox, menu or disclosure marks itself with
+ * `aria-expanded="true"`). This native listener runs before React's delegated handlers, so it must step
+ * aside rather than close the whole panel and discard its edits.
+ */
+function ownsOpenPopup(container: HTMLElement, target: EventTarget | null): boolean {
+  const owner = target instanceof Element ? target.closest('[aria-expanded="true"]') : null;
+  return owner !== null && owner !== container && container.contains(owner);
 }
 
 function wrapTab(container: HTMLElement, e: KeyboardEvent): void {

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
@@ -39,6 +39,7 @@ const LEDGERS: LedgerNode[] = [
     children: [
       ledger("soft", "60100", "Software", "expense", { parentId: "exp" }),
       ledger("rent", "60200", "Rent", "expense", { parentId: "exp" }),
+      ledger("meals", "60300", "Meals", "expense", { parentId: "exp" }),
       ledger("old", "60900", "Old subscriptions", "expense", { parentId: "exp", archived: true }),
     ],
   }),
@@ -48,8 +49,8 @@ const LEDGERS: LedgerNode[] = [
   ledger("cc", "20100", "Mercury Credit", "liability"),
 ];
 
-function Harness() {
-  const [value, setValue] = useState<string | null>(null);
+function Harness({ initial = null }: { initial?: string | null }) {
+  const [value, setValue] = useState<string | null>(initial);
   return (
     <>
       <LedgerPicker label="Ledger account" ledgers={LEDGERS} value={value} onChange={setValue} />
@@ -71,7 +72,7 @@ describe("LedgerPicker", () => {
     order.forEach((name, i) => {
       expect(groups[i]).toBe(within(listbox).getByRole("group", { name }));
     });
-    expect(within(groups[4] as HTMLElement).getAllByRole("option")).toHaveLength(3);
+    expect(within(groups[4] as HTMLElement).getAllByRole("option")).toHaveLength(4);
     expect(screen.queryByRole("option", { name: /Old subscriptions/ })).not.toBeInTheDocument();
   });
 
@@ -112,5 +113,21 @@ describe("LedgerPicker", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(screen.getByTestId("value")).toHaveTextContent("none");
+  });
+
+  test("typing over a selected ledger, without clicking first, searches for the new text", async () => {
+    render(<Harness initial="chk" />);
+    const input = screen.getByRole("combobox", { name: "Ledger account" }) as HTMLInputElement;
+    expect(input).toHaveValue("10100 Mercury Checking");
+    // Programmatic focus (as a focus trap or autofocus does) leaves the caret after the text, unselected.
+    act(() => {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+    expect(input).toHaveFocus();
+    await userEvent.keyboard("Meal");
+    expect(optionNames()).toEqual(["60300Meals"]);
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByTestId("value")).toHaveTextContent("meals");
   });
 });

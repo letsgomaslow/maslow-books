@@ -14,6 +14,19 @@ function startApi(): ChildProcess {
   return spawn(process.execPath, ["server/main.ts"], { cwd: APP_DIR, stdio: ["ignore", "inherit", "inherit"] });
 }
 
+/** SIGTERM the API and wait (up to 5s, then SIGKILL) so its port and database lock are released. */
+function stopApi(api: ChildProcess): Promise<void> {
+  if (api.exitCode !== null || api.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const force = setTimeout(() => api.kill("SIGKILL"), 5000);
+    api.once("exit", () => {
+      clearTimeout(force);
+      resolve();
+    });
+    api.kill("SIGTERM");
+  });
+}
+
 async function main(): Promise<void> {
   const api = startApi();
   let vite: ViteDevServer | undefined;
@@ -21,8 +34,7 @@ async function main(): Promise<void> {
   const stop = async (code: number): Promise<void> => {
     if (stopping) return;
     stopping = true;
-    if (api.exitCode === null) api.kill("SIGTERM");
-    await vite?.close();
+    await Promise.all([stopApi(api), vite?.close()]);
     process.exit(code);
   };
   api.on("exit", (code) => {
@@ -32,8 +44,15 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => void stop(0));
   process.on("SIGTERM", () => void stop(0));
 
-  vite = await createServer({ configFile: join(APP_DIR, "vite.config.ts") });
-  await vite.listen();
+  try {
+    vite = await createServer({ configFile: join(APP_DIR, "vite.config.ts") });
+    await vite.listen();
+  } catch (e) {
+    // Never leave the API behind holding port 5180 and the database lock.
+    console.error(`books dev: client failed to start: ${e instanceof Error ? e.message : String(e)}`);
+    await stop(1);
+    return;
+  }
   console.log(`\n  Maslow Books: ${CLIENT_URL}\n`);
 }
 

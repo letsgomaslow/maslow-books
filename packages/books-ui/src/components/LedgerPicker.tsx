@@ -29,6 +29,17 @@ function flatten(nodes: LedgerNode[], depth = 0, out: Item[] = []): Item[] {
 const matches = (item: Item, q: string): boolean =>
   item.code.toLowerCase().startsWith(q) || item.name.toLowerCase().includes(q);
 
+/**
+ * The search text when the user types into the closed field, which shows the selected ledger's label:
+ * only what they typed (before or after the label, or over a selection), never the label itself.
+ */
+function typedOver(label: string, value: string): string {
+  if (!label) return value;
+  if (value.startsWith(label)) return value.slice(label.length);
+  if (value.endsWith(label)) return value.slice(0, value.length - label.length);
+  return value.length < label.length ? "" : value;
+}
+
 export const ledgerLabel = (item: { sortCode: string; name: string }): string => `${item.sortCode} ${item.name}`;
 
 export interface LedgerPickerProps {
@@ -108,7 +119,7 @@ export function LedgerPicker(props: LedgerPickerProps) {
         placeholder={open ? selectedText || placeholder : placeholder}
         value={open ? query : selectedText}
         onChange={(e) => {
-          setQuery(e.target.value);
+          setQuery(open ? e.target.value : typedOver(selectedText, e.target.value));
           setActive(0);
           setOpen(true);
         }}
