@@ -28,3 +28,12 @@ export class LedgerEditError extends Error {
     this.code = code;
   }
 }
+
+/** A requested record does not exist (or belongs to another company). */
+export class NotFoundError extends Error {
+  readonly code = "NOT_FOUND";
+  constructor(message: string) {
+    super(message);
+    this.name = "NotFoundError";
+  }
+}
