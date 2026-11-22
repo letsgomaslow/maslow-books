@@ -152,7 +152,7 @@ maslow-books/
 
 **Interfaces:**
 - Fixture facts (mini export; amounts in cents; E1 is manual, E2–E9 are bank-feed):
-  E1 2025-01-01 opening balance Dr Checking 100000 / Cr Opening Balance RE · E2 2025-06-10 Checking +50000 Sales Revenue, unreviewed, method `ai` · E3 2025-07-05 Card −4025 Meals, card last-4 `0000`, autocat llmClassifier · E4 2025-08-01 Checking −30000 Credit Cards Payable · E5 2025-09-01 Checking −10000 Short Term Debt · E6 2026-01-15 Card −2000 Software and Subscriptions, reviewed · E7 2026-02-01 Checking −15000 Transfers Between Accounts, reviewed · E8 2026-02-10 Checking −750 Uncategorized Cash Outflow, unreviewed · E9 2026-03-01 Checking +25000 Owner Contributions, unreviewed. Stored `categorization_method` values are Mercury's (`ai`, `similarity`, `transferBetweenAccounts`, `uncategorized`); only Checking has `report_cash_flow`.
+  E1 2025-01-01 opening balance Dr Checking 100000 / Cr Opening Balance RE · E2 2025-06-10 Checking +50000 Sales Revenue, unreviewed, method `ai` · E3 2025-07-05 Card −4025 Meals, card last-4 `0000`, autocat llmClassifier · E4 2025-08-01 Checking −30000 Credit Cards Payable · E5 2025-09-01 Checking −10000 Short Term Debt · E6 2026-01-15 Card −2000 Software and Subscriptions, reviewed · E7 2026-02-01 Checking −15000 Transfers Between Accounts, reviewed · E8 2026-02-10 Checking −750 Uncategorized Cash Outflow, unreviewed · E9 2026-03-01 Checking +25000 Owner Contributions, unreviewed. Review flags: the **working** import marks every entry dated ≤ the close date (2025-12-31) `reviewed` and every later entry `unreviewed` (so E6–E9 are unreviewed there); the **mirror** keeps Mercury's flags (E2, E8, E9 unreviewed). Stored `categorization_method` values are Mercury's (`ai`, `similarity`, `transferBetweenAccounts`, `uncategorized`); only Checking has `report_cash_flow`.
 - Produces:
   - **`listTransactions`**
     - `type Badge = 'auto'|'rule'|'manual'|'matched'|'uncategorized'`. Derived per entry, first match wins:
@@ -331,8 +331,9 @@ maslow-books/
   - **User decisions stick:** dismiss the clearing task, then re-detect → it stays dismissed.
   - **Balance tasks:** the Short Term Debt task's `priorPeriod` is true (its balance at 2025-12-31 is non-zero); the clearing task's is false (Transfers is 0 at 2025-12-31; E7 is 2026).
   - **Close checklist:**
-    - `closeChecklist('2026-02-28')` → `unreviewed` count 1 (E8), `uncategorized` amount 750n, `clearing` amount 15000n, `canClose` false; `closeBooks('2026-02-28')` → `CLOSE_BLOCKED` with those items;
-    - `closeChecklist('2026-01-31').canClose` true (E6 is reviewed; nothing else in January) → `closeBooks('2026-01-31')` succeeds and the close date is 2026-01-31;
+    - `closeChecklist('2026-01-31')` → `unreviewed` count 1 (E6, unreviewed on the working import), `canClose` false; `closeBooks('2026-01-31')` → `CLOSE_BLOCKED`;
+    - review E6 → `closeChecklist('2026-01-31').canClose` true → `closeBooks('2026-01-31')` succeeds and the close date is 2026-01-31;
+    - then `closeChecklist('2026-02-28')` → `unreviewed` count 2 (E7, E8), `uncategorized` amount 750n, `clearing` amount 15000n, `canClose` false;
     - `closeBooks('2025-06-30')` → `CLOSE_NOT_FORWARD`;
     - `reopenBooks('2025-12-31')` → the close date is back and the audit has `close.reopen`.
 - [ ] **Step 2:** Run → FAIL.
@@ -385,7 +386,7 @@ maslow-books/
   - `monthlyBuildCents -15750n`; `coverageMonths 6.0`
   - `expenses.totalCents 750n`; `revenue.totalCents 0n`; `netMarginPct null`
   - the prior period is `2026-01-04..2026-01-31` (28 days): `expenses.changePct -62.5`, since January's expense is 2000
-  - `attention.unreviewed` counts February's unreviewed bank entries (E8 → 1)
+  - `attention.unreviewed` counts February's unreviewed bank entries on the working import (E7, E8 → 2)
   - weeks start on Mondays
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement on top of `cashFlowAnalysis`/`ledgerActivity` rather than new aggregation SQL where possible.
@@ -693,7 +694,7 @@ maslow-books/
   2. Split a transaction in the panel into two categories → the Journal entry tab shows 3 lines that balance.
   3. Bulk-select two "To review" rows → Mark reviewed → they leave the To review filter.
   4. Open E4 (2025) → read-only; from its Cleanup task post a correcting entry to Transfers Between Accounts → the task can be marked resolved, and the correction appears in Journal entries with the `Correction` badge.
-  5. Close through 2026-02-28 is blocked (the dialog lists E8 to review and the uncategorized and clearing balances); close through 2026-01-31 succeeds → Settings shows the new close date, and E6 becomes read-only.
+  5. Close through 2026-01-31 is blocked (the dialog lists 1 transaction to review); review E6, then close through 2026-01-31 succeeds → Settings shows the new close date, and E6 becomes read-only.
   6. Open each report: on the Balance sheet, click a Checking cell → the drill drawer lists lines whose running balance equals the clicked cell.
   7. Switch to the Mercury mirror → the read-only banner is visible and no Save or Mark-reviewed controls exist.
   8. Keyboard only: Tab to the grid, ArrowDown, Enter opens the panel, Esc closes it, and focus returns to the row.
