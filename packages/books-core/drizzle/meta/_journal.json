@@ -64,6 +64,13 @@
       "when": 1795372150763,
       "tag": "0008_business_profile",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795385533304,
+      "tag": "0009_company_onboarding_tax_category",
+      "breakpoints": true
     }
   ]
 }

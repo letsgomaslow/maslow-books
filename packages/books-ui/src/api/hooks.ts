@@ -11,6 +11,7 @@ import { queryKeys, type Scope } from "./keys";
 import { useBooksApi, useCompany } from "./provider";
 import type {
   BusinessProfilePatch,
+  CompanyCreateInput,
   CorrectionInput,
   DateRange,
   InvoiceFilter,
@@ -322,3 +323,27 @@ export const useUpdateLedger = () =>
 
 export const useArchiveLedger = () =>
   useCompanyWrite((api, c, v: { id: string }) => api.archiveLedger(c, v.id), LEDGER_WRITE);
+
+/**
+ * Creates a business (with the starter chart). Not a company write: it works whichever company is selected, the
+ * mirror included. Resolves with the new company once the company list is refreshed.
+ */
+export function useCreateCompany() {
+  const client = useBooksApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: CompanyCreateInput) => {
+      const company = await client.createCompany(input);
+      await qc.invalidateQueries({ queryKey: queryKeys.companies() });
+      return company;
+    },
+  });
+}
+
+/** Renames the selected business (the mirror is refused); the switcher and titles read the refreshed list. */
+export const useRenameCompany = () =>
+  useCompanyWrite((api, c, v: { name: string }) => api.renameCompany(c, v.name), "company");
+
+/** Marks the selected business's onboarding finished (once). */
+export const useCompleteOnboarding = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.completeOnboarding(c), "company");

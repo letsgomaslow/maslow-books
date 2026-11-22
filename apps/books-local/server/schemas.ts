@@ -104,6 +104,11 @@ export const businessProfileBody = z.object({
   addressZip: profileText,
 });
 
+/** A business name: trimmed, 1–120 characters. */
+const companyName = z.string().trim().min(1, "Enter a business name").max(120, "Use at most 120 characters");
+export const companyCreateBody = z.object({ name: companyName, booksStartDate: isoDate });
+export const companyRenameBody = z.object({ name: companyName });
+
 /** `PUT /taxes-filed-through`: the date is required; `null` clears it. */
 export const taxesFiledBody = z.object({ date: isoDate.nullable() });
 export const taskListQuery = z.object({ status: z.enum(["open", "resolved", "dismissed"]).optional() });

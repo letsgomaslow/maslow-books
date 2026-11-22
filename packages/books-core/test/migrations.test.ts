@@ -1,0 +1,88 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { afterAll, describe, expect, it } from "vitest";
+import * as schema from "../src/db/schema.ts";
+
+const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
+const dirs: string[] = [];
+afterAll(async () => {
+  await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true })));
+});
+
+/** A copy of `drizzle/` whose journal lists only the first `count` migrations (the schema as it was then). */
+async function migrationsUpTo(count: number): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "books-migrations-"));
+  dirs.push(dir);
+  await cp(MIGRATIONS, dir, { recursive: true });
+  const file = join(dir, "meta/_journal.json");
+  const journal = JSON.parse(await readFile(file, "utf8")) as { entries: { tag: string }[] };
+  if (journal.entries.length <= count) throw new Error(`expected more than ${count} migrations`);
+  journal.entries = journal.entries.slice(0, count);
+  await writeFile(file, JSON.stringify(journal));
+  return dir;
+}
+
+/** A database at the schema of the first `count` migrations, seeded by `seed` (raw SQL), then migrated fully. */
+async function upgradeFrom(count: number, seed: (db: ReturnType<typeof drizzle>) => Promise<void>) {
+  const client = new PGlite();
+  const old = drizzle(client);
+  await migrate(old, { migrationsFolder: await migrationsUpTo(count) });
+  await seed(old);
+  const db = drizzle(client, { schema });
+  await migrate(db, { migrationsFolder: MIGRATIONS });
+  return { db, close: () => client.close() };
+}
+
+/** The owner's shape of data: the two Mercury companies, a closed 2025 with an entry in it, a source account. */
+async function seedPlan2Books(db: ReturnType<typeof drizzle>): Promise<void> {
+  await db.execute(sql`insert into companies (id, name, books_start_date, kind, close_date) values
+    ('w', 'Working books', '2025-01-01', 'working', null),
+    ('m', 'Mercury mirror', '2025-01-01', 'mirror', '2026-03-31'),
+    ('o', 'Some other books', '2025-01-01', 'working', null)`);
+  await db.execute(sql`insert into ledgers (id, company_id, sort_code, name, type, sub_type, normal_side, financial_account_type) values
+    ('l-cash', 'w', '1101', 'Checking', 'asset', 'currentAssets', 'debit', 'bankAccount'),
+    ('l-card', 'w', '2101', 'Card', 'liability', 'currentLiabilities', 'credit', 'creditCard')`);
+  await db.execute(sql`insert into source_accounts (id, company_id, name, ledger_id, origin, normal_side)
+    values ('sa-1', 'w', 'Mercury Checking', 'l-cash', 'mercury', 'debit')`);
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+      values ('e1', 'w', '2025-06-01', 'Card payment', 'transaction')`);
+    await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents) values
+      ('j1', 'w', 'e1', 'l-card', 5000), ('j2', 'w', 'e1', 'l-cash', -5000)`);
+  });
+  // Closed after the entry is in, as the importer does (the period lock refuses inserts into a closed period).
+  await db.execute(sql`update companies set close_date = '2025-12-31' where id = 'w'`);
+}
+
+describe("migrations upgrade a database that already holds books", () => {
+  it("company_onboarding_tax_category: defaults, Mercury roles by name, data untouched", async () => {
+    const { db, close } = await upgradeFrom(9, seedPlan2Books);
+    try {
+      const rows = await db.execute<{
+        id: string;
+        is_demo: boolean;
+        onboarded_at: unknown;
+        mercury_role: string | null;
+      }>(sql`select id, is_demo, onboarded_at, mercury_role from companies order by id`);
+      expect(rows.rows).toEqual([
+        { id: "m", is_demo: false, onboarded_at: expect.anything(), mercury_role: "mirror" },
+        { id: "o", is_demo: false, onboarded_at: expect.anything(), mercury_role: null },
+        { id: "w", is_demo: false, onboarded_at: expect.anything(), mercury_role: "working" },
+      ]);
+      const ledgerRows = await db.execute<{ tax_category: string | null }>(sql`select tax_category from ledgers`);
+      expect(ledgerRows.rows.every((r) => r.tax_category === null)).toBe(true);
+      const lines = await db.execute<{ n: number }>(sql`select count(*)::int as n from journal_lines`);
+      expect(lines.rows[0]?.n).toBe(2);
+      const closed = await db.execute<{ close_date: string }>(sql`select close_date from companies where id = 'w'`);
+      expect(closed.rows[0]?.close_date).toBe("2025-12-31");
+    } finally {
+      await close();
+    }
+  });
+});

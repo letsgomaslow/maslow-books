@@ -23,7 +23,7 @@ const COMPANIES: { name: string; kind: ImportMode }[] = [
 const BOOKS_START = "2025-01-01";
 
 async function importInto(db: BooksDb, name: string, kind: ImportMode): Promise<void> {
-  const { id } = await createCompany(db, { name, booksStartDate: BOOKS_START, kind });
+  const { id } = await createCompany(db, { name, booksStartDate: BOOKS_START, kind, mercuryRole: kind }, "e2e");
   await importMercuryExport(db, { exportDir: FIXTURE, companyId: id, mode: kind, actor: "e2e" });
 }
 

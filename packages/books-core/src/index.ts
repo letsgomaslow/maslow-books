@@ -1,3 +1,5 @@
+export { STARTER_CHART, type StarterLedger } from "./chart/starter.ts";
+export { TAX_CATEGORIES, type TaxCategory } from "./chart/tax-categories.ts";
 export * from "./cleanup/detectors.ts";
 export * from "./cleanup/lifecycle.ts";
 export * from "./close/checklist.ts";

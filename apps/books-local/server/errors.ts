@@ -1,5 +1,6 @@
 import {
   CloseBlockedError,
+  CompanyNameError,
   EntryValidationError,
   LedgerEditError,
   NotFoundError,
@@ -55,6 +56,10 @@ export function toErrorBody(e: unknown): ErrorBody {
   if (e instanceof ProfileFieldError) {
     // Same shape as a zod failure, so the client reads field errors one way.
     const issues = [{ path: e.field, message: e.message }];
+    return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };
+  }
+  if (e instanceof CompanyNameError) {
+    const issues = [{ path: "name", message: e.message }];
     return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };
   }
   if (e instanceof NotFoundError) return { status: 404, error: { code: e.code, message: e.message } };

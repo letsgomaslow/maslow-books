@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import {
   type BooksDb,
   closeDatabase,
@@ -27,8 +27,8 @@ import {
   type TaskRow,
 } from "./index.ts";
 
-const MIRROR_NAME = "Mercury mirror";
-const WORKING_NAME = "Working books";
+/** The names the CLI gives the companies it creates (and the only way to find them in a database without roles). */
+const LEGACY_NAMES: Record<ImportMode, string> = { working: "Working books", mirror: "Mercury mirror" };
 const ACTOR = "cli";
 const MAX_MISMATCHES_SHOWN = 20;
 /** `<maslow-books>/.data/books.db`, resolved from this file so it does not depend on the cwd. */
@@ -56,18 +56,31 @@ function required(value: string | undefined, flag: string): string {
   return value;
 }
 
-async function findOrCreateCompany(
-  db: BooksDb,
-  name: string,
-  kind: ImportMode,
-  booksStartDate: string,
-): Promise<string> {
+/**
+ * The company holding Mercury role `role`. Companies are found by `mercury_role`, so the owner may rename the
+ * working books; a database from before roles existed (no row has one) is matched once by the old name and kind,
+ * and that row gets the role.
+ */
+async function findMercuryCompany(db: BooksDb, role: ImportMode): Promise<string | null> {
   const { companies } = schema;
-  const [found] = await db
+  const [byRole] = await db.select({ id: companies.id }).from(companies).where(eq(companies.mercuryRole, role));
+  if (byRole) return byRole.id;
+  const [anyRole] = await db.select({ id: companies.id }).from(companies).where(isNotNull(companies.mercuryRole));
+  if (anyRole) return null;
+  const [byName] = await db
     .select({ id: companies.id })
     .from(companies)
-    .where(and(eq(companies.name, name), eq(companies.kind, kind)));
-  return found?.id ?? (await createCompany(db, { name, booksStartDate, kind })).id;
+    .where(and(eq(companies.name, LEGACY_NAMES[role]), eq(companies.kind, role)));
+  if (!byName) return null;
+  await db.update(companies).set({ mercuryRole: role }).where(eq(companies.id, byName.id));
+  return byName.id;
+}
+
+async function findOrCreateCompany(db: BooksDb, role: ImportMode, booksStartDate: string): Promise<string> {
+  const found = await findMercuryCompany(db, role);
+  if (found) return found;
+  const input = { name: LEGACY_NAMES[role], booksStartDate, kind: role, mercuryRole: role };
+  return (await createCompany(db, input, ACTOR)).id;
 }
 
 /** Calendar date (UTC) of the earliest journal entry in the export. */
@@ -80,8 +93,7 @@ async function earliestEntryDate(exportDir: string): Promise<string> {
 }
 
 async function importInto(db: BooksDb, mode: ImportMode, exportDir: string): Promise<ImportSummary> {
-  const name = mode === "mirror" ? MIRROR_NAME : WORKING_NAME;
-  const companyId = await findOrCreateCompany(db, name, mode, await earliestEntryDate(exportDir));
+  const companyId = await findOrCreateCompany(db, mode, await earliestEntryDate(exportDir));
   return importMercuryExport(db, { exportDir, companyId, mode, actor: ACTOR });
 }
 
@@ -135,7 +147,7 @@ async function cmdParity(values: { export?: string }): Promise<{ output: string;
   const exportDir = resolve(required(values.export, "export"));
   const db = await openDatabase();
   try {
-    const companyId = await findOrCreateCompany(db, MIRROR_NAME, "mirror", await earliestEntryDate(exportDir));
+    const companyId = await findOrCreateCompany(db, "mirror", await earliestEntryDate(exportDir));
     await importMercuryExport(db, { exportDir, companyId, mode: "mirror", actor: ACTOR });
     const result = await compareWithMercury(db, companyId, exportDir);
     return { output: formatParity(result), ok: result.mismatches.length === 0 };
@@ -163,13 +175,9 @@ function amountSuffix(detail: unknown): string {
 }
 
 async function workingCompanyId(db: BooksDb): Promise<string> {
-  const { companies } = schema;
-  const [company] = await db
-    .select({ id: companies.id })
-    .from(companies)
-    .where(and(eq(companies.name, WORKING_NAME), eq(companies.kind, "working")));
-  if (!company) throw new Error(`no "${WORKING_NAME}" company yet; run "books import --mode working" first`);
-  return company.id;
+  const id = await findMercuryCompany(db, "working");
+  if (!id) throw new Error(`no working books yet; run "books import --mode working" first`);
+  return id;
 }
 
 async function cmdTasks(values: { "as-of"?: string; "data-dir"?: string }): Promise<string> {

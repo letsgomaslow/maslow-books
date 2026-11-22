@@ -442,6 +442,8 @@ describe("listCompanies", () => {
         closeDate: "2025-12-31",
         taxesFiledThrough: null,
         booksStartDate: "2025-01-01",
+        isDemo: false,
+        onboardedAt: null,
       },
       {
         id: mirror.id,
@@ -450,6 +452,8 @@ describe("listCompanies", () => {
         closeDate: null,
         taxesFiledThrough: null,
         booksStartDate: "2025-01-01",
+        isDemo: false,
+        onboardedAt: null,
       },
     ]);
   });

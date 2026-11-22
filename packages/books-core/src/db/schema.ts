@@ -18,6 +18,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { TaxCategory } from "../chart/tax-categories.ts";
 import type { LegalStructure, TaxClassification, UsState } from "../profile/fields.ts";
 
 export const companies = pgTable("companies", {
@@ -34,6 +35,12 @@ export const companies = pgTable("companies", {
     .notNull()
     .default("working"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  /** A sample business (demo mode); never the default company. */
+  isDemo: boolean("is_demo").notNull().default(false),
+  /** Set once when the onboarding wizard finishes; null while the business is still being set up. */
+  onboardedAt: timestamp("onboarded_at", { withTimezone: true }),
+  /** Which Mercury company this is for the CLI (`working` | `mirror`), so a rename never loses it. */
+  mercuryRole: text("mercury_role", { enum: ["working", "mirror"] }),
 });
 
 const id = () =>
@@ -67,6 +74,8 @@ export const ledgers = pgTable(
     archived: boolean("archived").notNull().default(false),
     extBooksId: text("ext_books_id"),
     openingBalanceCents: cents("opening_balance_cents").notNull().default(sql`0`),
+    /** Form-neutral tax hint (`TaxCategory`); Plan 4 maps it to form lines. Null when unknown. */
+    taxCategory: text("tax_category").$type<TaxCategory>(),
   },
   (t) => [
     uniqueIndex("ledgers_company_sort_code_uq").on(t.companyId, t.sortCode),

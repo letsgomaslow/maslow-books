@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { closeDatabase, openDatabase, schema } from "../src/index.ts";
-import { recategorizeExportEntry } from "./helpers.ts";
+import { main } from "../src/cli.ts";
+import { auditLog, companies, journalEntries } from "../src/db/schema.ts";
+import { closeDatabase, createCompany, listCompanies, openDatabase, renameCompany, schema } from "../src/index.ts";
+import { MINI_EXPORT, recategorizeExportEntry } from "./helpers.ts";
 
 const run = promisify(execFile);
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -120,7 +123,7 @@ describe("books CLI", () => {
     const r = await books("tasks", "--data-dir", dir);
     expect(r.code).toBe(1);
     expect(r.stderr.trim().split("\n")).toHaveLength(1);
-    expect(r.stderr).toContain("Working books");
+    expect(r.stderr).toContain("no working books yet");
   }, 60_000);
 
   it("rejects unknown commands and bad modes", async () => {
@@ -183,3 +186,79 @@ function findJsonRow(rows: JsonRow[], name: string): JsonRow | undefined {
   }
   return undefined;
 }
+
+describe("rename keeps the CLI working", () => {
+  const dirs: string[] = [];
+  afterAll(async () => {
+    await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true })));
+  });
+
+  async function cli(...args: string[]): Promise<number> {
+    const log = console.log;
+    const error = console.error;
+    console.log = () => {};
+    console.error = () => {};
+    try {
+      return await main(args);
+    } finally {
+      console.log = log;
+      console.error = error;
+    }
+  }
+
+  it("re-running the working import after a rename targets the renamed company (a no-op)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "books-rename-"));
+    dirs.push(root);
+    const dataDir = join(root, "books.db");
+    expect(await cli("import", "--mode", "working", "--export", MINI_EXPORT, "--data-dir", dataDir)).toBe(0);
+    expect(await cli("import", "--mode", "mirror", "--export", MINI_EXPORT, "--data-dir", dataDir)).toBe(0);
+
+    let db = await openDatabase({ dataDir });
+    const [working, mirror] = await listCompanies(db);
+    if (!working || !mirror) throw new Error("expected two companies");
+    const roles = await db.select({ name: companies.name, role: companies.mercuryRole }).from(companies);
+    expect(roles).toEqual(
+      expect.arrayContaining([
+        { name: "Working books", role: "working" },
+        { name: "Mercury mirror", role: "mirror" },
+      ]),
+    );
+    await renameCompany(db, working.id, "Fictional Studio LLC", "test");
+    await expect(renameCompany(db, mirror.id, "Renamed mirror", "test")).rejects.toMatchObject({
+      code: "READ_ONLY_COMPANY",
+    });
+    const entriesBefore = await db.$count(journalEntries, eq(journalEntries.companyId, working.id));
+    await closeDatabase(db);
+
+    expect(await cli("import", "--mode", "working", "--export", MINI_EXPORT, "--data-dir", dataDir)).toBe(0);
+    expect(await cli("tasks", "--data-dir", dataDir, "--as-of", "2026-03-31")).toBe(0);
+
+    db = await openDatabase({ dataDir });
+    try {
+      const after = await listCompanies(db);
+      expect(after.map((c) => c.name)).toEqual(["Fictional Studio LLC", "Mercury mirror"]);
+      expect(await db.$count(journalEntries, eq(journalEntries.companyId, working.id))).toBe(entriesBefore);
+      const renames = await db.select().from(auditLog).where(eq(auditLog.action, "company.rename"));
+      expect(renames).toHaveLength(1);
+    } finally {
+      await closeDatabase(db);
+    }
+  }, 60_000);
+
+  it("an old database without roles is found by name, and the role is set", async () => {
+    const root = await mkdtemp(join(tmpdir(), "books-legacy-"));
+    dirs.push(root);
+    const dataDir = join(root, "books.db");
+    let db = await openDatabase({ dataDir });
+    const { id } = await createCompany(db, { name: "Working books", booksStartDate: "2025-01-01" });
+    await closeDatabase(db);
+    expect(await cli("import", "--mode", "working", "--export", MINI_EXPORT, "--data-dir", dataDir)).toBe(0);
+    db = await openDatabase({ dataDir });
+    try {
+      const rows = await db.select({ id: companies.id, role: companies.mercuryRole }).from(companies);
+      expect(rows).toEqual([{ id, role: "working" }]);
+    } finally {
+      await closeDatabase(db);
+    }
+  }, 60_000);
+});

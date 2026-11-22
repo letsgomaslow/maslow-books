@@ -22,6 +22,7 @@ import type {
   listTags,
   listTasks,
   listTransactions,
+  renameCompany,
   trialBalance,
   updateBusinessProfile,
 } from "@maslow/books-core";
@@ -71,6 +72,10 @@ type ServedCompany = Served<typeof listCompanies>[number];
 export type ApiContract = [
   Expect<Assignable<Served<typeof listCompanies>, Company[]>>,
   Expect<Same<ServedCompany["taxesFiledThrough"], Company["taxesFiledThrough"]>>,
+  Expect<Same<ServedCompany["isDemo"], Company["isDemo"]>>,
+  Expect<Same<ServedCompany["onboardedAt"], Company["onboardedAt"]>>,
+  // POST /companies and PUT /companies/:id/name answer with one company.
+  Expect<Assignable<Served<typeof renameCompany>, Company>>,
   Expect<Assignable<Served<typeof getBusinessProfile>, BusinessProfile>>,
   Expect<Assignable<Served<typeof updateBusinessProfile>, BusinessProfile>>,
   // The option lists are written out on both sides: neither may gain or lose a value alone.

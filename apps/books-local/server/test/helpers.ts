@@ -26,7 +26,7 @@ export interface Harness {
 }
 
 async function importInto(db: BooksDb, name: string, mode: ImportMode): Promise<string> {
-  const { id } = await createCompany(db, { name, booksStartDate: "2025-01-01", kind: mode });
+  const { id } = await createCompany(db, { name, booksStartDate: "2025-01-01", kind: mode, mercuryRole: mode }, "test");
   await importMercuryExport(db, { exportDir: FIXTURE, companyId: id, mode, actor: "test" });
   return id;
 }

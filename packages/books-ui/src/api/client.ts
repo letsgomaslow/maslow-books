@@ -4,6 +4,7 @@ import type {
   BusinessProfilePatch,
   CloseChecklist,
   Company,
+  CompanyCreateInput,
   CorrectionInput,
   Dashboard,
   DateRange,
@@ -119,6 +120,9 @@ export function createBooksClient(opts: ClientOptions) {
   const id = encodeURIComponent;
   return {
     companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
+    createCompany: (input: CompanyCreateInput) => call<Company>("POST", "/companies", input),
+    renameCompany: (c: string, name: string) => call<Company>("PUT", co(c, "/name"), { name }),
+    completeOnboarding: (c: string) => call<undefined>("POST", co(c, "/onboarding/complete")),
     transactions: (c: string, filter: TransactionFilter = {}, signal?: AbortSignal) =>
       get<ListResult<TransactionRow>>(co(c, `/transactions${toQuery(filter)}`), signal),
     entry: (c: string, entryId: string, signal?: AbortSignal) =>

@@ -25,6 +25,17 @@ export interface Company {
   /** Tax returns are filed through this date: the books can't be reopened before it. Null until set. */
   taxesFiledThrough: IsoDate | null;
   booksStartDate: IsoDate;
+  /** A sample business: shown only in demo mode, never opened by default. */
+  isDemo: boolean;
+  /** When onboarding finished; null while the business is still being set up. */
+  onboardedAt: IsoTimestamp | null;
+}
+
+/** `POST /companies`: a new business (it gets the starter chart). */
+export interface CompanyCreateInput {
+  /** 1–120 characters (trimmed). */
+  name: string;
+  booksStartDate: IsoDate;
 }
 
 export type LegalStructure =
