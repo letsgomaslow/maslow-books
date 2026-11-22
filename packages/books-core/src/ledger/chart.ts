@@ -10,7 +10,8 @@ export interface LedgerInput {
   sortCode: string;
   name: string;
   type: (typeof ledgers.$inferInsert)["type"];
-  subType: string;
+  /** Omitted: stored null on insert, left as is on update. */
+  subType?: string;
   normalSide: "debit" | "credit";
   /** Key (extBooksId, else sortCode) of the parent ledger within the same upsert batch or already stored. */
   parentKey?: string;

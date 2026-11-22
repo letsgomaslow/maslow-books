@@ -1,5 +1,7 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
+import { auditLog } from "../src/db/schema.ts";
 import {
   createCompany,
   createLedger,
@@ -106,5 +108,42 @@ describe("createLedger / updateLedger", () => {
     await expect(
       updateLedger(db, s.companyId, s.revenue, { type: "expense", normalSide: "debit" }, "t"),
     ).rejects.toMatchObject({ code: "LEDGER_LOCKED" });
+  });
+
+  it("a rename keeps a null subType and every other field, even with closed-period lines", async () => {
+    const s = await seedBasicCompany(db);
+    const { id } = await createLedger(
+      db,
+      s.companyId,
+      { sortCode: "57000", name: "Misc", type: "expense", normalSide: "debit" },
+      "t",
+    );
+    await postEntry(
+      db,
+      s.companyId,
+      {
+        date: "2025-02-01",
+        description: "spend",
+        creationSource: "manual",
+        lines: [
+          { ledgerId: id, amountCents: 700n },
+          { ledgerId: s.cash, amountCents: -700n },
+        ],
+      },
+      "t",
+    );
+    await setCloseDate(db, s.companyId, "2025-12-31", "t");
+    const before = await find(s.companyId, "57000");
+    expect(before?.subType).toBeNull();
+
+    await updateLedger(db, s.companyId, id, { name: "Miscellaneous" }, "t");
+
+    const after = await find(s.companyId, "57000");
+    expect(after).toEqual({ ...before, name: "Miscellaneous" });
+    const audits = await db.select().from(auditLog).where(eq(auditLog.entityId, id));
+    const renames = audits.filter((a) => a.action === "ledger.update" && a.actor === "t");
+    const last = renames.at(-1);
+    expect(last?.before).toEqual({ name: "Misc" });
+    expect(last?.after).toEqual({ name: "Miscellaneous" });
   });
 });
