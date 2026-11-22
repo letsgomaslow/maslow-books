@@ -1,0 +1,201 @@
+import { and, eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { BooksDb } from "../src/db/client.ts";
+import { bankTransactions, sourceAccounts } from "../src/db/schema.ts";
+import {
+  createCompany,
+  editRow,
+  fingerprint,
+  getBatchReview,
+  importMercuryExport,
+  normalizeDescription,
+  postBatch,
+  similarity,
+} from "../src/index.ts";
+import { MINI_EXPORT, newTestDb } from "./helpers.ts";
+import { type Books, booksFor, row, starterBooks } from "./import-helpers.ts";
+
+let db: BooksDb;
+let books: Books;
+let checking: { id: string; ledgerId: string };
+
+beforeEach(async () => {
+  db = await newTestDb();
+  books = await starterBooks(db);
+  checking = await books.account("Checking", "checking");
+});
+afterEach(async () => {
+  await books.close();
+});
+
+const review = (batchId: string) => getBatchReview(db, books.companyId, batchId);
+const statuses = async (batchId: string) => (await review(batchId)).rows.map((r) => r.status);
+
+describe("normalizeDescription, fingerprint, similarity", () => {
+  it("normalizes card masks, long digit runs, punctuation and bank noise words", () => {
+    expect(normalizeDescription("POS DEBIT Card Purchase - BLUEBIRD OFFICE SUPPLY #4411 xxxx1234")).toBe(
+      "BLUEBIRD OFFICE SUPPLY",
+    );
+    expect(normalizeDescription("ACH  corner-bistro*12   ")).toBe("CORNER BISTRO 12");
+    expect(normalizeDescription("AMZN Mktp US*2K4AB1234")).toBe("AMZN MKTP US 2K4AB");
+  });
+
+  it("fingerprints by account, date, amount and normalized description", () => {
+    const a = fingerprint("acct", "2026-03-03", -450n, "POS CORNER BISTRO #1234567");
+    expect(a).toMatch(/^[0-9a-f]{64}$/);
+    expect(fingerprint("acct", "2026-03-03", -450n, "corner bistro")).toBe(a);
+    expect(fingerprint("other", "2026-03-03", -450n, "corner bistro")).not.toBe(a);
+    expect(fingerprint("acct", "2026-03-04", -450n, "corner bistro")).not.toBe(a);
+  });
+
+  it("similarity is the token Jaccard of normalized descriptions", () => {
+    expect(similarity("CORNER BISTRO", "corner bistro #12")).toBeCloseTo(2 / 3);
+    expect(similarity("AMAZON", "AMZN MKTP")).toBe(0);
+    expect(similarity("NORTHWIND CLOUD", "NORTHWIND CLOUD")).toBe(1);
+  });
+});
+
+const TEN = Array.from({ length: 10 }, (_, i) =>
+  row(`2026-03-${String(i + 2).padStart(2, "0")}`, `VENDOR ${String.fromCharCode(65 + i)}`, -1000n * BigInt(i + 1)),
+);
+
+describe("dedupe", () => {
+  it("re-upload flags every row", async () => {
+    const first = await books.upload(checking.id, "march.csv bytes", TEN);
+    expect((await postBatch(db, books.companyId, first, "test")).posted).toBe(10);
+    const again = await books.upload(checking.id, "march.csv bytes", TEN);
+    const r = await review(again);
+    expect(r.rows.every((x) => x.status === "duplicate" && x.decision === "skip")).toBe(true);
+    expect(r.rows.every((x) => x.duplicateOf?.batchId === first && x.duplicateOf.bankTransactionId)).toBe(true);
+    expect(r.batch.sameFileBatch?.id).toBe(first);
+    expect(r.counts).toMatchObject({ duplicates: 10, toPost: 0 });
+    expect(await postBatch(db, books.companyId, again, "test")).toMatchObject({ posted: 0, skipped: 10 });
+    const other = await books.upload(checking.id, "april.csv bytes", [row("2026-04-02", "VENDOR Z", -5n)]);
+    expect((await review(other)).batch.sameFileBatch).toBeNull();
+  });
+
+  it("identical same-day rows are two rows, and both are caught on re-upload", async () => {
+    const coffees = [row("2026-03-03", "CORNER BISTRO", -450n), row("2026-03-03", "CORNER BISTRO", -450n)];
+    const first = await books.stage(checking.id, coffees);
+    expect(await statuses(first)).toEqual(["new", "new"]);
+    expect((await postBatch(db, books.companyId, first, "test")).posted).toBe(2);
+    const stored = await db
+      .select({ fp: bankTransactions.fingerprint, occ: bankTransactions.fingerprintOccurrence })
+      .from(bankTransactions)
+      .where(eq(bankTransactions.importBatchId, first));
+    expect(stored.map((s) => s.occ).sort()).toEqual([1, 2]);
+    expect(new Set(stored.map((s) => s.fp)).size).toBe(1);
+
+    const again = await books.stage(checking.id, coffees);
+    const r = await review(again);
+    expect(r.rows.map((x) => x.status)).toEqual(["duplicate", "duplicate"]);
+    expect(new Set(r.rows.map((x) => x.duplicateOf?.bankTransactionId)).size).toBe(2);
+    const three = await books.stage(checking.id, [...coffees, row("2026-03-03", "CORNER BISTRO", -450n)]);
+    expect(await statuses(three)).toEqual(["duplicate", "duplicate", "new"]);
+  });
+
+  it("same month, different wording: every row is a duplicate or a probable one", async () => {
+    const csv = [
+      row("2026-03-02", "AMZN MKTP US*2K4AB1234", -2599n),
+      row("2026-03-05", "NORTHWIND CLOUD 8812", -12000n),
+      row("2026-03-09", "CORNER BISTRO #12", -1875n),
+    ];
+    await postBatch(db, books.companyId, await books.stage(checking.id, csv), "test");
+    const pdf = [
+      row("2026-03-02", "Amazon Marketplace", -2599n),
+      row("2026-03-06", "Northwind Cloud Services", -12000n),
+      row("2026-03-09", "CORNER BISTRO", -1875n),
+    ];
+    const r = await review(await books.stage(checking.id, pdf, { format: "pdf" }));
+    expect(r.rows.map((x) => x.status)).toEqual(["probableDuplicate", "probableDuplicate", "probableDuplicate"]);
+    expect(r.rows.every((x) => x.decision === null && x.duplicateOf !== null)).toBe(true);
+  });
+
+  it("banking id beats fingerprints, but only for Mercury API rows", async () => {
+    const api = [row("2026-03-02", "VENDOR A", -700n, { bankRef: "mt-1" })];
+    await postBatch(db, books.companyId, await books.stage(checking.id, api, { format: "mercuryApi" }), "test");
+    const changed = [row("2026-03-20", "Vendor A, settled", -725n, { bankRef: "mt-1" })];
+    const resynced = await review(await books.stage(checking.id, changed, { format: "mercuryApi" }));
+    expect(resynced.rows[0]).toMatchObject({ status: "duplicate", decision: "skip" });
+    // A CSV reference (a check number, say) is never a banking id, even when it happens to equal one.
+    const csv = await review(await books.stage(checking.id, changed));
+    expect(csv.rows[0]).toMatchObject({ status: "new", duplicateOf: null });
+  });
+
+  it("overlapping statements: only the overlap is flagged", async () => {
+    const jan = [
+      row("2026-01-05", "RENT", -100000n),
+      row("2026-01-16", "CLIENT A", 50000n),
+      row("2026-01-28", "FEE", -500n),
+    ];
+    await postBatch(db, books.companyId, await books.stage(checking.id, jan), "test");
+    const midJan = [
+      row("2026-01-16", "CLIENT A", 50000n),
+      row("2026-01-28", "FEE", -500n),
+      row("2026-02-03", "CLIENT B", 70000n),
+      row("2026-02-10", "FEE", -500n),
+    ];
+    expect(await statuses(await books.stage(checking.id, midJan))).toEqual(["duplicate", "duplicate", "new", "new"]);
+  });
+
+  it("probable duplicates block posting until decided", async () => {
+    await postBatch(
+      db,
+      books.companyId,
+      await books.stage(checking.id, [row("2026-03-10", "SQ *BLUE BOTTLE", -650n)]),
+      "t",
+    );
+    const probable = [row("2026-03-11", "Blue Bottle Coffee", -650n), row("2026-03-12", "NEW VENDOR", -100n)];
+    const kept = await books.stage(checking.id, probable);
+    const rows = (await review(kept)).rows;
+    expect(rows.map((x) => x.status)).toEqual(["probableDuplicate", "new"]);
+    expect((await review(kept)).blockers).toEqual(["UNDECIDED_ROWS"]);
+    await expect(postBatch(db, books.companyId, kept, "test")).rejects.toMatchObject({ code: "UNDECIDED_ROWS" });
+    await editRow(db, books.companyId, kept, rows[0]?.id ?? "", { decision: "post" }, "test");
+    expect(await postBatch(db, books.companyId, kept, "test")).toMatchObject({ posted: 2, skipped: 0 });
+
+    const skipped = await books.stage(checking.id, [row("2026-03-13", "Blue Bottle Coffee", -650n)]);
+    const [only] = (await review(skipped)).rows;
+    expect(only?.status).toBe("probableDuplicate");
+    await editRow(db, books.companyId, skipped, only?.id ?? "", { decision: "skip" }, "test");
+    expect(await postBatch(db, books.companyId, skipped, "test")).toMatchObject({ posted: 0, skipped: 1 });
+    expect((await review(skipped)).rows[0]).toMatchObject({ status: "probableDuplicate", decision: "skip" });
+  });
+
+  it("rows staged in another open batch of the same account are candidates", async () => {
+    const rows = [row("2026-03-02", "VENDOR A", -700n), row("2026-03-03", "VENDOR B", -800n)];
+    const first = await books.stage(checking.id, rows);
+    const second = await review(await books.stage(checking.id, rows));
+    expect(second.rows.map((x) => x.status)).toEqual(["duplicate", "duplicate"]);
+    expect(second.rows.every((x) => x.duplicateOf?.batchId === first && x.duplicateOf.importRowId)).toBe(true);
+    expect(await statuses(first)).toEqual(["new", "new"]);
+  });
+});
+
+describe("Mercury-export rows are candidates", () => {
+  it("a CSV for Mercury Checking containing E8 flags E8's row", async () => {
+    const mercury = await newTestDb();
+    const { id } = await createCompany(mercury, { name: "Working books", booksStartDate: "2025-01-01" });
+    await importMercuryExport(mercury, { exportDir: MINI_EXPORT, companyId: id, mode: "working", actor: "test" });
+    const working = await booksFor(mercury, id);
+    try {
+      const [account] = await mercury
+        .select({ id: sourceAccounts.id })
+        .from(sourceAccounts)
+        .where(and(eq(sourceAccounts.companyId, id), eq(sourceAccounts.name, "Mercury Checking")));
+      const batchId = await working.stage(account?.id ?? "", [
+        row("2026-02-10", "UNKNOWN MERCHANT", -750n),
+        row("2026-02-12", "SOMETHING NEW", -1200n),
+      ]);
+      const r = await getBatchReview(mercury, id, batchId);
+      expect(r.rows.map((x) => x.status)).toEqual(["duplicate", "new"]);
+      expect(r.rows[0]?.duplicateOf).toMatchObject({
+        date: "2026-02-10",
+        description: "Unknown Merchant",
+        batchId: null,
+      });
+    } finally {
+      await working.close();
+    }
+  });
+});

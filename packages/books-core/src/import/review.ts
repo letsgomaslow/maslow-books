@@ -1,5 +1,5 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { bankTransactions, files, importRows, ledgers, sourceAccounts } from "../db/schema.ts";
+import { and, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { bankTransactions, files, importBatches, importRows, ledgers, sourceAccounts } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
@@ -117,8 +117,8 @@ async function bankDuplicates(db: DbOrTx, ids: string[]): Promise<Map<string, Du
       amountCents: bankTransactions.amountCents,
       batchId: bankTransactions.importBatchId,
       date: sql<string>`coalesce((select e.entry_date::text from journal_lines l join journal_entries e
-        on e.id = l.journal_entry_id where l.bank_transaction_id = ${bankTransactions.id} limit 1),
-        to_char(${bankTransactions.postedAt} at time zone 'UTC', 'YYYY-MM-DD'))`,
+        on e.id = l.journal_entry_id where l.bank_transaction_id = "bank_transactions"."id" limit 1),
+        to_char("bank_transactions"."posted_at" at time zone 'UTC', 'YYYY-MM-DD'))`,
     })
     .from(bankTransactions)
     .where(inArray(bankTransactions.id, ids));
@@ -247,8 +247,27 @@ async function header(db: DbOrTx, batch: BatchRecord): Promise<BatchReview["batc
     status: batch.status,
     createdAt: batch.createdAt,
     postedAt: batch.postedAt,
-    sameFileBatch: null,
+    sameFileBatch: await sameFileBatch(db, batch),
   };
+}
+
+/** An earlier, non-discarded batch of the same file (same SHA-256): "You uploaded this file on <date>". */
+async function sameFileBatch(db: DbOrTx, batch: BatchRecord): Promise<{ id: string; createdAt: Date } | null> {
+  if (!batch.fileId) return null;
+  const [hit] = await db
+    .select({ id: importBatches.id, createdAt: importBatches.createdAt })
+    .from(importBatches)
+    .where(
+      and(
+        eq(importBatches.fileId, batch.fileId),
+        ne(importBatches.id, batch.id),
+        ne(importBatches.status, "discarded"),
+        lte(importBatches.createdAt, batch.createdAt),
+      ),
+    )
+    .orderBy(desc(importBatches.createdAt))
+    .limit(1);
+  return hit ?? null;
 }
 
 /** Everything the review screen shows for a batch, and whether it may post (`canPost`, `blockers`). */

@@ -14,6 +14,7 @@ import {
   loadRows,
   type RowRecord,
 } from "./batch-data.ts";
+import { type Occurrence, occurrences } from "./dedupe.ts";
 import { ImportBatchError, ImportGateError } from "./errors.ts";
 import { getBatchReview } from "./review.ts";
 
@@ -43,6 +44,7 @@ interface PostContext {
   account: ImportAccount;
   actor: string;
   uncategorized: Map<string, string>;
+  fingerprints: Map<string, Occurrence>;
   result: PostResult;
   effects: BatchEffects;
 }
@@ -91,6 +93,8 @@ async function postRow(ctx: PostContext, row: RowRecord): Promise<{ bankTransact
     // Only Mercury's own transaction ids are banking ids; a file's check or reference number never is.
     extBankId: batch.format === "mercuryApi" ? row.bankRef : null,
     importBatchId: batch.id,
+    fingerprint: ctx.fingerprints.get(row.id)?.fingerprint ?? null,
+    fingerprintOccurrence: ctx.fingerprints.get(row.id)?.occurrence ?? null,
   });
   const { id: entryId } = await postEntry(
     tx,
@@ -127,7 +131,9 @@ async function assertCanPost(tx: Tx, companyId: string, batchId: string): Promis
 }
 
 async function postRows(ctx: PostContext): Promise<void> {
-  for (const row of await loadRows(ctx.tx, ctx.batch.id)) {
+  const rows = await loadRows(ctx.tx, ctx.batch.id);
+  ctx.fingerprints = occurrences(ctx.batch.sourceAccountId, rows);
+  for (const row of rows) {
     if (row.excluded) continue;
     if (row.status === "held") ctx.result.held++;
     else if (row.decision === "post") {
@@ -152,6 +158,7 @@ export async function postBatch(db: BooksDb, companyId: string, batchId: string,
       account: await loadImportAccount(tx, companyId, batch.sourceAccountId),
       actor,
       uncategorized: await uncategorizedLedgers(tx, companyId),
+      fingerprints: new Map(),
       result: { posted: 0, skipped: 0, held: 0, transfersMatched: 0, entriesRepointed: 0, needsCorrection: [] },
       effects: { repoints: [] },
     };

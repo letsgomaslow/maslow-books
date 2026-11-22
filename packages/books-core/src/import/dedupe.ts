@@ -1,0 +1,215 @@
+import { createHash } from "node:crypto";
+import { and, between, eq, ne, sql } from "drizzle-orm";
+import { daysBetween } from "../dates.ts";
+import { importBatches, importRows } from "../db/schema.ts";
+import type { Tx } from "../ledger/audit.ts";
+import type { Cents } from "../money.ts";
+import { addDays } from "../reports/periods.ts";
+import type { BatchRecord, RowRecord } from "./batch-data.ts";
+
+const NOISE_WORDS = new Set(["POS", "DEBIT", "PURCHASE", "ACH", "CARD"]);
+
+/**
+ * Uppercase; card masks (`XXXX1234`, `****1234`), digit runs of 4 or more, `#`, `*` and punctuation removed; spaces
+ * collapsed; the bank's noise words (POS, DEBIT, PURCHASE, ACH, CARD) dropped.
+ */
+export function normalizeDescription(s: string): string {
+  return s
+    .toUpperCase()
+    .replace(/(?<![A-Z0-9])[X*•]{2,}\d{2,4}(?!\d)/g, " ")
+    .replace(/\d{4,}/g, " ")
+    .replace(/[^A-Z0-9 ]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w !== "" && !NOISE_WORDS.has(w))
+    .join(" ");
+}
+
+/** sha256 of `sourceAccountId|date|amountCents|normalizeDescription(description)`. */
+export function fingerprint(sourceAccountId: string, date: string, amountCents: Cents, description: string): string {
+  const key = `${sourceAccountId}|${date}|${amountCents}|${normalizeDescription(description)}`;
+  return createHash("sha256").update(key).digest("hex");
+}
+
+const tokens = (s: string): Set<string> => new Set(normalizeDescription(s).split(" ").filter(Boolean));
+
+/** Token Jaccard of the normalized descriptions (0 when both are empty). */
+export function similarity(a: string, b: string): number {
+  const [x, y] = [tokens(a), tokens(b)];
+  const shared = [...x].filter((t) => y.has(t)).length;
+  const union = new Set([...x, ...y]).size;
+  return union === 0 ? 0 : shared / union;
+}
+
+export interface Occurrence {
+  fingerprint: string;
+  occurrence: number;
+}
+
+/** Each live row's fingerprint and its 1-based count among the file's rows with the same fingerprint. */
+export function occurrences(sourceAccountId: string, rows: readonly RowRecord[]): Map<string, Occurrence> {
+  const seen = new Map<string, number>();
+  const out = new Map<string, Occurrence>();
+  for (const r of [...rows].filter((x) => !x.excluded).sort((a, b) => a.idx - b.idx)) {
+    const fp = fingerprint(sourceAccountId, r.date, r.amountCents, r.description);
+    const n = (seen.get(fp) ?? 0) + 1;
+    seen.set(fp, n);
+    out.set(r.id, { fingerprint: fp, occurrence: n });
+  }
+  return out;
+}
+
+interface Candidate extends Occurrence {
+  key: string;
+  bankTransactionId: string | null;
+  importRowId: string | null;
+  date: string;
+  amountCents: Cents;
+  description: string;
+}
+
+interface Window {
+  from: string;
+  to: string;
+}
+
+/** The account's posted bank transactions in the window: uploads carry their fingerprint, Mercury-export rows get one. */
+async function postedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<Candidate[]> {
+  const res = await tx.execute<{
+    id: string;
+    cents: string;
+    description: string | null;
+    fp: string | null;
+    occ: number | null;
+    date: string;
+  }>(sql`
+    select * from (
+      select bt.id, bt.amount_cents::text as cents, bt.description, bt.fingerprint as fp, bt.fingerprint_occurrence as occ,
+        coalesce((select e.entry_date from journal_lines l join journal_entries e on e.id = l.journal_entry_id
+          where l.bank_transaction_id = bt.id limit 1), (bt.posted_at at time zone 'UTC')::date)::text as date
+      from bank_transactions bt
+      where bt.company_id = ${batch.companyId} and bt.source_account_id = ${batch.sourceAccountId}) c
+    where c.date between ${w.from} and ${w.to}
+    order by c.id`);
+  const counts = new Map<string, number>();
+  return res.rows.map((r) => {
+    const amountCents = BigInt(r.cents);
+    const description = r.description ?? "";
+    const fp = r.fp ?? fingerprint(batch.sourceAccountId, r.date, amountCents, description);
+    const occ = r.occ ?? (counts.get(fp) ?? 0) + 1;
+    if (r.occ === null) counts.set(fp, occ);
+    const base = { key: `bt:${r.id}`, bankTransactionId: r.id, importRowId: null };
+    return { ...base, date: r.date, amountCents, description, fingerprint: fp, occurrence: occ };
+  });
+}
+
+/** Rows of the account's other staged batches that may still post (not duplicates, held, skipped or excluded). */
+async function stagedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<Candidate[]> {
+  const found = await tx
+    .select({ row: importRows })
+    .from(importRows)
+    .innerJoin(importBatches, eq(importBatches.id, importRows.batchId))
+    .where(
+      and(
+        eq(importBatches.companyId, batch.companyId),
+        eq(importBatches.sourceAccountId, batch.sourceAccountId),
+        eq(importBatches.status, "staged"),
+        ne(importBatches.id, batch.id),
+        eq(importRows.excluded, false),
+        between(importRows.date, w.from, w.to),
+      ),
+    );
+  const byBatch = new Map<string, RowRecord[]>();
+  for (const { row } of found) byBatch.set(row.batchId, [...(byBatch.get(row.batchId) ?? []), row]);
+  return [...byBatch.values()].flatMap((rows) => {
+    const occ = occurrences(batch.sourceAccountId, rows);
+    return rows
+      .filter((r) => r.status !== "duplicate" && r.status !== "held" && r.decision !== "skip")
+      .map((r) => ({
+        key: `row:${r.id}`,
+        bankTransactionId: null,
+        importRowId: r.id,
+        date: r.date,
+        amountCents: r.amountCents,
+        description: r.description,
+        ...(occ.get(r.id) as Occurrence),
+      }));
+  });
+}
+
+/** Mercury API rows only: bank transactions of the company already holding a row's Mercury transaction id. */
+async function bankIdMatches(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<Map<string, string>> {
+  const refs = [...new Set(rows.flatMap((r) => r.bankRef ?? []))];
+  if (batch.format !== "mercuryApi" || refs.length === 0) return new Map();
+  const res = await tx.execute<{ id: string; ref: string }>(sql`
+    select id, ext_bank_id as ref from bank_transactions
+    where company_id = ${batch.companyId} and ext_bank_id in (${sql.join(
+      refs.map((r) => sql`${r}`),
+      sql`, `,
+    )})`);
+  return new Map(res.rows.map((r) => [r.ref, r.id]));
+}
+
+interface Pair {
+  row: RowRecord;
+  key: string;
+  bankTransactionId: string | null;
+  importRowId: string | null;
+  kind: "duplicate" | "probableDuplicate";
+  score: number;
+}
+
+function pairsFor(row: RowRecord, own: Occurrence, candidates: Candidate[]): Pair[] {
+  const pairs: Pair[] = [];
+  for (const c of candidates) {
+    if (c.amountCents !== row.amountCents) continue;
+    const days = Math.abs(daysBetween(row.date, c.date));
+    if (days > 3) continue;
+    const ids = { row, key: c.key, bankTransactionId: c.bankTransactionId, importRowId: c.importRowId };
+    if (c.fingerprint === own.fingerprint && c.occurrence === own.occurrence) {
+      pairs.push({ ...ids, kind: "duplicate", score: 2 });
+      continue;
+    }
+    const sim = similarity(row.description, c.description);
+    if (days <= 1 || sim >= 0.5) pairs.push({ ...ids, kind: "probableDuplicate", score: 1 + sim / 2 - days / 10 });
+  }
+  return pairs;
+}
+
+/** Greedy by score: each row takes its best free candidate, and each candidate is claimed by one row at most. */
+function assign(pairs: Pair[]): void {
+  pairs.sort((a, b) => b.score - a.score || a.row.idx - b.row.idx || a.key.localeCompare(b.key));
+  const claimed = new Set<string>();
+  const done = new Set<string>();
+  for (const p of pairs) {
+    if (claimed.has(p.key) || done.has(p.row.id)) continue;
+    claimed.add(p.key);
+    done.add(p.row.id);
+    p.row.status = p.kind;
+    p.row.duplicateOfBankTransactionId = p.bankTransactionId;
+    p.row.duplicateOfImportRowId = p.importRowId;
+  }
+}
+
+/**
+ * Flags rows the books (or another staged statement of the account) already hold: a Mercury API row whose
+ * transaction id is already booked, or the same fingerprint and occurrence, is a `duplicate` (default skip); the
+ * same amount within 3 days at similarity ≥ 0.5, or within 1 day at any similarity, is a `probableDuplicate`
+ * (the user decides). Never silent: every flag is shown in the review and reversible.
+ */
+export async function dedupeAnalysis(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<void> {
+  const live = rows.filter((r) => !r.excluded && r.status !== "held");
+  if (live.length === 0) return;
+  const dates = live.map((r) => r.date).sort();
+  const w = { from: addDays(dates[0] ?? "", -3), to: addDays(dates.at(-1) ?? "", 3) };
+  const candidates = [...(await postedCandidates(tx, batch, w)), ...(await stagedCandidates(tx, batch, w))];
+  const own = occurrences(batch.sourceAccountId, rows);
+  const byBankId = await bankIdMatches(tx, batch, live);
+  const pairs = live.flatMap((row) => {
+    const hit = row.bankRef ? byBankId.get(row.bankRef) : undefined;
+    const banked: Pair[] = hit
+      ? [{ row, key: `bt:${hit}`, bankTransactionId: hit, importRowId: null, kind: "duplicate", score: 3 }]
+      : [];
+    return [...banked, ...pairsFor(row, own.get(row.id) as Occurrence, candidates)];
+  });
+  assign(pairs);
+}

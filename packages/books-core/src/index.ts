@@ -22,6 +22,7 @@ export { isIsoDate, localToday } from "./dates.ts";
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
 export { createFileStore, defaultFilesDir, type FileStore, type StoredFile } from "./files/store.ts";
+export * from "./import/dedupe.ts";
 export * from "./import/edits.ts";
 export * from "./import/errors.ts";
 export * from "./import/gate.ts";

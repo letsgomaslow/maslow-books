@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { importRows } from "../db/schema.ts";
 import type { Tx } from "../ledger/audit.ts";
 import { type BatchRecord, defaultDecision, loadRows, type RowRecord } from "./batch-data.ts";
+import { dedupeAnalysis } from "./dedupe.ts";
 import { holdAnalysis } from "./held.ts";
 
 /**
@@ -17,7 +18,10 @@ export interface RowAnalysis {
 }
 
 /** In order: closed-period hold, dedupe (Task 5), transfers (Task 6), rules (Task 7). */
-export const ROW_ANALYSES: RowAnalysis[] = [{ name: "hold", crossBatch: false, run: holdAnalysis }];
+export const ROW_ANALYSES: RowAnalysis[] = [
+  { name: "hold", crossBatch: false, run: holdAnalysis },
+  { name: "dedupe", crossBatch: false, run: dedupeAnalysis },
+];
 
 const ANALYZED = [
   "status",

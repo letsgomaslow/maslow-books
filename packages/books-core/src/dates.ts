@@ -21,3 +21,8 @@ export function formatLongDate(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
   return `${MONTHS[(month ?? 1) - 1]} ${day}, ${year}`;
 }
+
+/** Whole days from `a` to `b` (`YYYY-MM-DD`), negative when `b` is earlier; string dates read as UTC midnights. */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
