@@ -44,6 +44,7 @@ npm start            # production build: builds the client, then serves app and 
 npm run books -w packages/books-core -- parity --export <export-dir>
 npm run books -w packages/books-core -- import --mode mirror|working --export <export-dir> [--data-dir <dir>]
 npm run books -w packages/books-core -- tasks [--as-of YYYY-MM-DD] [--data-dir <dir>]
+npm run books -w packages/books-core -- changes --export <export-dir> [--data-dir <dir>]
 ```
 
 - `parity` imports the export into a throwaway in-memory mirror and compares every report cell with
@@ -51,12 +52,34 @@ npm run books -w packages/books-core -- tasks [--as-of YYYY-MM-DD] [--data-dir <
 - `import --mode mirror` replaces the stored mirror with the export. `import --mode working` loads the
   working books once; a later run must change nothing, or it fails and writes nothing.
 - `tasks` lists the working books' cleanup tasks.
+- `changes` compares the working books' imported 2026 entries with the export and lists, one line each, the
+  entries Mercury recategorized, the ones you edited here that Mercury also changed, and the ones missing from
+  the export; then the counts (`<n> changes`) and how many export entries the working books don't hold. It only
+  reads. A working import that Mercury's changes would refuse prints the same report after its error line.
 
 Real-data parity test (skipped unless the variable is set):
 
 ```sh
 BOOKS_EXPORT_DIR=<export-dir> npm test -w packages/books-core -- parity.real
 ```
+
+## Dec 28 refresh
+
+The final Mercury Books refresh. Later exports load only into the mirror; the working books are never
+overwritten. Run from `maslow-books/`, in this order:
+
+1. Stop the app (one process per data folder).
+2. Back up `.data/books.db`: copy the whole folder, e.g. `cp -R .data/books.db .data/books.db.backup-2026-12-28`.
+3. Run the export into a new folder: `node --env-file=.env.local scripts/mercury-books-export/export.ts` (it writes
+   `.data/mercury-books-export/<today>/`), then read that folder's `verify-report.md`.
+4. `npm run books -w packages/books-core -- changes --export <new>` and keep the output for the owner: what
+   Mercury recategorized in 2026 that the working books don't follow.
+5. `npm run books -w packages/books-core -- import --mode mirror --export <new>`.
+6. `npm run books -w packages/books-core -- parity --export <new>`: 0 mismatches expected.
+7. Delete the token from `.env.local` and in Mercury (Settings → API Tokens).
+
+`<new>` is the folder step 3 wrote. Running step 5 before step 4 loses nothing: the report compares against the
+working books, not the mirror.
 
 ## Data
 

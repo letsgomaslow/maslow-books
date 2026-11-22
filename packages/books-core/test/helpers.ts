@@ -2,11 +2,14 @@ import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { eq } from "drizzle-orm";
 import { type BooksDb, openDatabase } from "../src/db/client.ts";
+import { ledgers } from "../src/db/schema.ts";
 import { readMercuryExport } from "../src/import/mercury-export/read.ts";
 import { type LedgerInput, upsertLedgers } from "../src/ledger/chart.ts";
 import { createCompany } from "../src/ledger/company.ts";
 import { postEntry } from "../src/ledger/post.ts";
+import { balanceSheet, incomeStatement, trialBalance } from "../src/reports/index.ts";
 
 /** The synthetic mini Mercury export (E1–E9); tests edit copies of it, never the fixture itself. */
 export const MINI_EXPORT = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
@@ -318,4 +321,20 @@ export async function addExportEntry(
   });
   const kept = existing.trimEnd();
   await writeFile(file, `${kept === "" ? "" : `${kept}\n`}${JSON.stringify(record)}\n`);
+}
+
+/** Trial balance, P&L and balance sheet with ledger ids swapped for sort codes, to compare two companies. */
+export async function booksSnapshot(db: BooksDb, companyId: string): Promise<string> {
+  const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, companyId));
+  const sortCodes = new Map(rows.map((l) => [l.id, l.sortCode]));
+  const all = { startDate: "2025-01-01", endDate: "2026-03-31", period: "monthly" } as const;
+  const books = {
+    trialBalance: await trialBalance(db, companyId, { asOf: "2026-03-31" }),
+    profitAndLoss: await incomeStatement(db, companyId, all),
+    balanceSheet: await balanceSheet(db, companyId, all),
+  };
+  return JSON.stringify(books, (key, value: unknown) => {
+    if (key === "ledgerId" && typeof value === "string") return sortCodes.get(value);
+    return typeof value === "bigint" ? value.toString() : value;
+  });
 }

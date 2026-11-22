@@ -2,8 +2,25 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { auditLog, ledgers } from "../src/db/schema.ts";
-import { createCompany, getCloseDate, importMercuryExport, upsertLedgers } from "../src/index.ts";
-import { editLedger, MINI_EXPORT, MINI_LEDGERS, newTestDb, withFixtureCopy } from "./helpers.ts";
+import {
+  balanceSheet,
+  createCompany,
+  getCloseDate,
+  importMercuryExport,
+  type ReportRow,
+  reportMercuryChanges,
+  upsertLedgers,
+} from "../src/index.ts";
+import {
+  addExportEntry,
+  booksSnapshot,
+  editLedger,
+  MINI_EXPORT,
+  MINI_LEDGERS,
+  newTestDb,
+  recategorizeExportEntry,
+  withFixtureCopy,
+} from "./helpers.ts";
 
 async function importInto(db: BooksDb, mode: "mirror" | "working", exportDir = MINI_EXPORT): Promise<string> {
   const { id: companyId } = await createCompany(db, { name: `Mini ${mode}`, booksStartDate: "2025-01-01", kind: mode });
@@ -114,5 +131,85 @@ describe("a mirror refresh clears the ledger fields Mercury nulls", () => {
     expect(updates.map((u) => [u.entityId, u.before, u.after])).toEqual([
       [software.id, { parentId: technology.id }, { parentId: null }],
     ]);
+  });
+});
+
+/** The Dec 28 export, rehearsed: Mercury's nulls, E8 recategorized, and one new 2026-03-20 entry. */
+async function v2Export(dir: string): Promise<void> {
+  await nullLedgerFields(dir);
+  await recategorizeExportEntry(dir, "E8", "59900", "55500");
+  await addExportEntry(dir, {
+    label: "E13",
+    date: "2026-03-20",
+    lines: [
+      ["55500", "debit", 9.99],
+      ["1101", "credit", 9.99],
+    ],
+  });
+}
+
+function topTotal(rows: ReportRow[], name: string): bigint {
+  const row = rows.find((r) => r.name === name);
+  if (!row) throw new Error(`No balance sheet row ${name}`);
+  return row.totalAmounts[0] ?? 0n;
+}
+
+describe("Dec 28 refresh rehearsal", () => {
+  let db: BooksDb;
+  let mirror: string;
+  let working: string;
+  beforeEach(async () => {
+    db = await newTestDb();
+    mirror = await importInto(db, "mirror");
+    working = await importInto(db, "working");
+  });
+  afterEach(async () => {
+    await db.$client.close();
+  });
+
+  it("public upsertLedgers refuses the mirror", async () => {
+    const before = await ledgerByCode(db, mirror, "55500");
+    const input = { sortCode: "55500", name: "Team meals", type: "expense", normalSide: "debit" } as const;
+    await expect(upsertLedgers(db, mirror, [input], "test")).rejects.toMatchObject({
+      name: "EntryValidationError",
+      code: "READ_ONLY_COMPANY",
+    });
+    expect(await ledgerByCode(db, mirror, "55500")).toEqual(before);
+  });
+
+  it("rehearsal: v2 export refreshes the mirror and leaves the working books alone", async () => {
+    const workingBefore = await booksSnapshot(db, working);
+    await withFixtureCopy(v2Export, async (dir) => {
+      const report = await reportMercuryChanges(db, working, dir);
+      expect(report.changes.map((c) => [c.description, c.kind])).toEqual([["E8 Unknown Merchant", "recategorized"]]);
+      expect(report.newInExport).toEqual({ count: 1, firstDate: "2026-03-20", lastDate: "2026-03-20" });
+
+      const refreshed = await importMercuryExport(db, {
+        exportDir: dir,
+        companyId: mirror,
+        mode: "mirror",
+        actor: "t",
+      });
+      expect(refreshed).toMatchObject({ replacedExisting: true, closeDate: "2026-03-31", entries: 10 });
+    });
+    expect(await getCloseDate(db, mirror)).toBe("2026-03-31");
+    expect((await ledgerByCode(db, mirror, "54020")).parentId).toBeNull();
+    expect(await ledgerByCode(db, mirror, "19000")).toMatchObject({ requiredPurpose: null, isRequired: false });
+    expect((await ledgerByCode(db, mirror, "1101")).financialAccountType).toBeNull();
+
+    const march = await balanceSheet(db, mirror, { startDate: "2026-03-01", endDate: "2026-03-31", period: "monthly" });
+    const assets = topTotal(march.rows, "Asset");
+    expect(assets).not.toBe(0n);
+    expect(assets).toBe(topTotal(march.rows, "Liability") + topTotal(march.rows, "Equity"));
+
+    expect(await booksSnapshot(db, working)).toBe(workingBefore);
+  });
+
+  it("report is the same before and after the mirror refresh", async () => {
+    await withFixtureCopy(v2Export, async (dir) => {
+      const before = await reportMercuryChanges(db, working, dir);
+      await importMercuryExport(db, { exportDir: dir, companyId: mirror, mode: "mirror", actor: "t" });
+      expect(await reportMercuryChanges(db, working, dir)).toEqual(before);
+    });
   });
 });

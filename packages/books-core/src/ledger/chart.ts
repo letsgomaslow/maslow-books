@@ -3,6 +3,7 @@ import type { BooksDb } from "../db/client.ts";
 import { ledgers } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
 import type { DbOrTx } from "./audit.ts";
+import { loadWritableCompany } from "./company-state.ts";
 import { applyLedgerUpserts } from "./upsert.ts";
 
 export interface LedgerInput {
@@ -33,8 +34,8 @@ export type LedgerNode = typeof ledgers.$inferSelect & { children: LedgerNode[] 
  * Insert or update ledgers, matching an existing row by extBooksId first, then sortCode.
  * Updates only touch supplied fields whose value differs, and audit each changed ledger as
  * `ledger.update` (before/after of the changed fields) by `actor`. A parent assignment that would
- * create a cycle throws, and nothing is written. Returns key -> ledger id, keyed by extBooksId when
- * present, else sortCode.
+ * create a cycle throws, and nothing is written. The mirror is refused with READ_ONLY_COMPANY (only the
+ * importer writes its chart). Returns key -> ledger id, keyed by extBooksId when present, else sortCode.
  */
 export async function upsertLedgers(
   db: DbOrTx,
@@ -42,6 +43,7 @@ export async function upsertLedgers(
   inputs: LedgerInput[],
   actor = "system",
 ): Promise<Map<string, string>> {
+  await loadWritableCompany(db, companyId);
   return (await applyLedgerUpserts(db, companyId, inputs, actor)).ids;
 }
 

@@ -20,9 +20,8 @@ import {
   type ReportRow,
   readMercuryExport,
   setCloseDate,
-  trialBalance,
 } from "../src/index.ts";
-import { addLocked2025Entry, newTestDb, withFixtureCopy } from "./helpers.ts";
+import { addLocked2025Entry, booksSnapshot, newTestDb, withFixtureCopy } from "./helpers.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
 const Q1 = { startDate: "2026-01-01", endDate: "2026-03-31", period: "monthly" } as const;
@@ -84,22 +83,6 @@ async function importInto(db: BooksDb, mode: "mirror" | "working", exportDir = F
   const { id: companyId } = await createCompany(db, { name: `Mini ${mode}`, booksStartDate: "2025-01-01", kind: mode });
   const summary = await importMercuryExport(db, { exportDir, companyId, mode, actor: "test" });
   return { companyId, summary };
-}
-
-/** Trial balance, P&L and balance sheet with ledger ids swapped for sort codes, to compare two companies. */
-async function booksSnapshot(db: BooksDb, companyId: string): Promise<string> {
-  const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, companyId));
-  const sortCodes = new Map(rows.map((l) => [l.id, l.sortCode]));
-  const all = { startDate: "2025-01-01", endDate: "2026-03-31", period: "monthly" } as const;
-  const books = {
-    trialBalance: await trialBalance(db, companyId, { asOf: "2026-03-31" }),
-    profitAndLoss: await incomeStatement(db, companyId, all),
-    balanceSheet: await balanceSheet(db, companyId, all),
-  };
-  return JSON.stringify(books, (key, value: unknown) => {
-    if (key === "ledgerId" && typeof value === "string") return sortCodes.get(value);
-    return typeof value === "bigint" ? value.toString() : value;
-  });
 }
 
 describe("readMercuryExport", () => {
