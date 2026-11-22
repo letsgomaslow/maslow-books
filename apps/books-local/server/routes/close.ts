@@ -1,8 +1,8 @@
-import { type BooksDb, closeBooks, closeChecklist, reopenBooks } from "@maslow/books-core";
+import { type BooksDb, closeBooks, closeChecklist, reopenBooks, setTaxesFiledThrough } from "@maslow/books-core";
 import { Router } from "express";
 import { sendJson } from "../json.ts";
 import { redetect } from "../redetect.ts";
-import { dateBody, dateQuery, parse } from "../schemas.ts";
+import { dateBody, dateQuery, parse, taxesFiledBody } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 export function closeRoutes(db: BooksDb): Router {
@@ -23,6 +23,12 @@ export function closeRoutes(db: BooksDb): Router {
     await reopenBooks(db, companyId, date, ACTOR);
     await redetect(db, companyId);
     sendJson(res, { closeDate: date });
+  });
+  // Years up to this date have filed tax returns: reopening before it is refused (409 TAXES_FILED).
+  router.put("/taxes-filed-through", async (req, res) => {
+    const { date } = parse(taxesFiledBody, req.body);
+    await setTaxesFiledThrough(db, companyOf(res).id, date, ACTOR);
+    sendJson(res, { taxesFiledThrough: date });
   });
   return router;
 }

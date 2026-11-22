@@ -24,6 +24,8 @@ const CONFLICT_CODES = new Set([
   "CLOSE_NOT_FORWARD",
   "CLOSE_NOT_BACKWARD",
   "NO_CLOSED_PERIOD",
+  "TAXES_FILED",
+  "TAXES_FILED_AFTER_CLOSE",
 ]);
 
 export interface ErrorBody {

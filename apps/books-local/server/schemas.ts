@@ -82,6 +82,8 @@ export const trialBalanceQuery = z.object({ asOf: isoDate });
 export const dashboardQuery = z.object({ from: isoDate, to: isoDate });
 export const dateQuery = z.object({ date: isoDate });
 export const dateBody = z.object({ date: isoDate });
+/** `PUT /taxes-filed-through`: the date is required; `null` clears it. */
+export const taxesFiledBody = z.object({ date: isoDate.nullable() });
 export const taskListQuery = z.object({ status: z.enum(["open", "resolved", "dismissed"]).optional() });
 export const taskPatchBody = z.object({ status: z.enum(["open", "resolved", "dismissed"]) });
 export const refreshBody = z.object({ asOf: isoDate.optional() }).default({});
