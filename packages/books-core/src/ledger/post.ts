@@ -1,11 +1,9 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { isIsoDate } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
-import { journalEntries, journalLines, ledgers } from "../db/schema.ts";
+import { journalEntries, journalLines } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
 import { writeAudit } from "./audit.ts";
 import { loadWritableCompany } from "./company-state.ts";
-import { EntryValidationError } from "./errors.ts";
+import { assertDateOpen, assertLedgersExist, validateDate, validateLines, validateSource } from "./entry-validation.ts";
 
 export { type EntryValidationCode, EntryValidationError } from "./errors.ts";
 
@@ -23,23 +21,6 @@ export interface PostEntryInput {
   correctsEntryId?: string;
 }
 
-type CreationSource = (typeof journalEntries.creationSource.enumValues)[number];
-
-function validateSource(source: string): CreationSource {
-  const valid = journalEntries.creationSource.enumValues.find((v) => v === source);
-  if (!valid) throw new EntryValidationError("INVALID_SOURCE", `Unknown creation source "${source}"`);
-  return valid;
-}
-
-function validateLines(lines: PostEntryInput["lines"]): void {
-  if (lines.length < 2) throw new EntryValidationError("TOO_FEW_LINES", "An entry needs at least two lines");
-  if (lines.some((l) => l.amountCents === 0n)) {
-    throw new EntryValidationError("ZERO_LINE", "Lines must have a non-zero amount");
-  }
-  const sum = lines.reduce((acc, l) => acc + l.amountCents, 0n);
-  if (sum !== 0n) throw new EntryValidationError("UNBALANCED", `Entry lines sum to ${sum} cents, expected 0`);
-}
-
 /** Validate in TypeScript, then write entry + lines + audit row in one transaction. */
 export async function postEntry(
   db: BooksDb,
@@ -47,24 +28,17 @@ export async function postEntry(
   input: PostEntryInput,
   actor: string,
 ): Promise<{ id: string }> {
-  if (!isIsoDate(input.date)) {
-    throw new EntryValidationError("INVALID_DATE", `Invalid entry date "${input.date}" (expected YYYY-MM-DD)`);
-  }
+  validateDate(input.date);
   const creationSource = validateSource(input.creationSource);
   validateLines(input.lines);
   return db.transaction(async (tx) => {
     const company = await loadWritableCompany(tx, companyId);
-    if (company.closeDate !== null && input.date <= company.closeDate) {
-      throw new EntryValidationError("CLOSED_PERIOD", `${input.date} is on or before close date ${company.closeDate}`);
-    }
-    const ledgerIds = [...new Set(input.lines.map((l) => l.ledgerId))];
-    const found = await tx
-      .select({ id: ledgers.id })
-      .from(ledgers)
-      .where(and(eq(ledgers.companyId, companyId), inArray(ledgers.id, ledgerIds)));
-    if (found.length !== ledgerIds.length) {
-      throw new EntryValidationError("UNKNOWN_LEDGER", "One or more ledgers do not exist in this company");
-    }
+    assertDateOpen(input.date, company.closeDate);
+    await assertLedgersExist(
+      tx,
+      companyId,
+      input.lines.map((l) => l.ledgerId),
+    );
 
     const id = crypto.randomUUID();
     await tx.insert(journalEntries).values({

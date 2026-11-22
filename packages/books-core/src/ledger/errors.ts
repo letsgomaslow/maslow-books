@@ -7,7 +7,10 @@ export type EntryValidationCode =
   | "INVALID_SOURCE"
   | "NO_CLOSED_PERIOD"
   | "READ_ONLY_COMPANY"
-  | "INVALID_DATE";
+  | "INVALID_DATE"
+  | "NOT_A_BANK_ENTRY"
+  | "SPLITS_DO_NOT_BALANCE"
+  | "NOT_MANUAL";
 
 export class EntryValidationError extends Error {
   readonly code: EntryValidationCode;
