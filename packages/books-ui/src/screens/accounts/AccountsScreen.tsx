@@ -38,7 +38,7 @@ export function AccountsScreen() {
       <EmptyState
         title="No accounts yet"
         description="Add the bank accounts, cards and loans you keep books for."
-        action={add}
+        action={readOnly ? null : <Button onClick={() => setAdding(true)}>Add account</Button>}
       />
     );
   else body = <AccountsTable rows={accounts.data} onHistory={setHistory} />;
