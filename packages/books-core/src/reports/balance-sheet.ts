@@ -53,7 +53,7 @@ const priorYearEnd = (date: string): string => `${Number(date.slice(0, 4)) - 1}-
 /**
  * Balance sheet: cumulative balances as of each column's end, grouped Asset / Liability / Equity by subType.
  * The `retainedEarnings` and `currentYearEarnings` ledgers carry computed net income (before Jan 1 of the
- * column's year, and Jan 1 to column end) on top of any stored lines.
+ * column's year, and Jan 1 to column end) on top of any stored lines; a company missing either ledger throws.
  */
 export async function balanceSheet(
   db: BooksDb,
@@ -127,7 +127,10 @@ function withEarnings(
   const balances = new Map([...raw].map(([id, values]) => [id, values.slice(0, width)]));
   const credit = (purpose: string, amounts: Cents[]) => {
     const ledger = all.find((l) => l.requiredPurpose === purpose);
-    if (!ledger) return;
+    if (!ledger) {
+      // Without it the computed earnings have nowhere to land and the sheet would silently not balance.
+      throw new Error(`Balance sheet needs an equity ledger with required purpose "${purpose}"; this company has none`);
+    }
     const own = balances.get(ledger.id) ?? zeros(width);
     balances.set(
       ledger.id,

@@ -10,8 +10,9 @@ import {
   postEntry,
   type ReportRow,
   trialBalance,
+  upsertLedgers,
 } from "../src/index.ts";
-import { newTestDb, seedMiniCompany } from "./helpers.ts";
+import { newTestDb, seedBasicCompany, seedMiniCompany } from "./helpers.ts";
 
 const Q1 = { startDate: "2026-01-01", endDate: "2026-03-31", period: "monthly" } as const;
 
@@ -249,5 +250,23 @@ describe("trialBalance", () => {
     expect(checking).toMatchObject({ debitCents: 119250n, creditCents: 0n });
     const card = tb.rows.find((r) => r.name === "Card");
     expect(card).toMatchObject({ debitCents: 0n, creditCents: 6025n });
+  });
+});
+
+describe("balanceSheet without the system equity ledgers", () => {
+  it("names the missing retained-earnings or current-year-earnings ledger instead of going out of balance", async () => {
+    const s = await seedBasicCompany(db, { name: "No RE" });
+    await expect(balanceSheet(db, s.companyId, Q1)).rejects.toThrow(/retainedEarnings/);
+    await upsertLedgers(db, s.companyId, [
+      {
+        sortCode: "80200",
+        name: "RE",
+        type: "equity",
+        subType: "retainedEarnings",
+        normalSide: "credit",
+        requiredPurpose: "retainedEarnings",
+      },
+    ]);
+    await expect(balanceSheet(db, s.companyId, Q1)).rejects.toThrow(/currentYearEarnings/);
   });
 });
