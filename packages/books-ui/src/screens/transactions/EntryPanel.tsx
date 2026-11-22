@@ -23,8 +23,10 @@ export interface EntryPanelProps {
   onPostCorrection: (entryId: string) => void;
 }
 
+// Where j/k are typed text, not shortcuts (checkboxes and switches are not text fields).
+const TEXT_FIELD = "input:not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable='true']";
 const isTextField = (target: EventTarget): boolean =>
-  target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']") !== null;
+  target instanceof HTMLElement && target.closest(TEXT_FIELD) !== null;
 
 /**
  * The entry side panel (Mercury's transaction detail): tabs Transaction / Journal entry / Why. Prev/Next
@@ -50,30 +52,7 @@ export function EntryPanel({ entryId, onClose, onPrev, onNext, onPostCorrection 
       title={title}
       subtitle={detail ? panelSubtitle(detail) : undefined}
       onKeyDown={onKeyDown}
-      actions={
-        <>
-          <button
-            type="button"
-            className="mb-icon-button"
-            aria-label="Previous transaction"
-            aria-keyshortcuts="k"
-            disabled={!onPrev}
-            onClick={onPrev}
-          >
-            <Icon name="chevronUp" />
-          </button>
-          <button
-            type="button"
-            className="mb-icon-button"
-            aria-label="Next transaction"
-            aria-keyshortcuts="j"
-            disabled={!onNext}
-            onClick={onNext}
-          >
-            <Icon name="chevronDown" />
-          </button>
-        </>
-      }
+      actions={<PrevNext onPrev={onPrev} onNext={onNext} />}
     >
       {entry.isError ? <p role="alert">{entry.error.message}</p> : null}
       {detail ? (
@@ -93,6 +72,33 @@ export function EntryPanel({ entryId, onClose, onPrev, onNext, onPostCorrection 
         />
       ) : null}
     </SidePanel>
+  );
+}
+
+function PrevNext({ onPrev, onNext }: { onPrev?: () => void; onNext?: () => void }) {
+  return (
+    <>
+      <button
+        type="button"
+        className="mb-icon-button"
+        aria-label="Previous transaction"
+        aria-keyshortcuts="k"
+        disabled={!onPrev}
+        onClick={onPrev}
+      >
+        <Icon name="chevronUp" />
+      </button>
+      <button
+        type="button"
+        className="mb-icon-button"
+        aria-label="Next transaction"
+        aria-keyshortcuts="j"
+        disabled={!onNext}
+        onClick={onNext}
+      >
+        <Icon name="chevronDown" />
+      </button>
+    </>
   );
 }
 

@@ -173,8 +173,14 @@ function screenRoutes(extra: Record<string, unknown> = {}): Record<string, unkno
 }
 
 /** The app's route tree (a data router, as in the app, so navigation can be blocked). */
-function renderAt(path: string, routes: Record<string, unknown> = screenRoutes()) {
-  const { fetch, calls } = mockFetch(routes);
+function renderAt(
+  path: string,
+  routes: Record<string, unknown> = screenRoutes(),
+  wrapFetch?: (f: typeof fetch) => typeof fetch,
+) {
+  const mocked = mockFetch(routes);
+  const { calls } = mocked;
+  const fetch = wrapFetch ? wrapFetch(mocked.fetch) : mocked.fetch;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const router = createMemoryRouter(
     [
@@ -328,7 +334,7 @@ describe("Transactions screen", () => {
 
     const nav = screen.getByRole("navigation", { name: "Books" });
     await userEvent.click(within(nav).getByRole("link", { name: "Home" }));
-    const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved change?" });
+    const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved changes?" });
     await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/transactions\?/);
@@ -336,7 +342,7 @@ describe("Transactions screen", () => {
     expect(screen.getByText("1 pending")).toBeInTheDocument();
 
     await userEvent.click(within(nav).getByRole("link", { name: "Home" }));
-    const again = await screen.findByRole("dialog", { name: "Discard 1 unsaved change?" });
+    const again = await screen.findByRole("dialog", { name: "Discard 1 unsaved changes?" });
     await userEvent.click(within(again).getByRole("button", { name: "Discard changes" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Home screen" })).toBeInTheDocument();
   });
@@ -345,7 +351,7 @@ describe("Transactions screen", () => {
     renderAt(`/transactions?${PERIOD}`);
     await stageCategory("E9 Owner deposit", "Sales");
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Company" }), MIRROR.id);
-    const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved change?" });
+    const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved changes?" });
     await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
     expect(localStorage.getItem(COMPANY_STORAGE_KEY)).not.toBe(MIRROR.id);
     expect(screen.getByRole("combobox", { name: "Company" })).toHaveValue(WORKING.id);
@@ -362,6 +368,48 @@ describe("Transactions screen", () => {
       path: `${co}/entries/review`,
       body: { entryIds: ["e9"], status: "reviewed" },
     });
+  });
+
+  test("infinite paging loads the next 200 rows at the end, and a failed page waits for Retry", async () => {
+    const many = Array.from({ length: 250 }, (_, i) =>
+      txRow({ entryId: `p${i}`, description: `Row ${String(i).padStart(3, "0")}` }),
+    );
+    const pageQueries: URLSearchParams[] = [];
+    let failPage2 = true;
+    const pagedFetch = (fallback: typeof fetch): typeof fetch =>
+      (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname !== `${co}/transactions`) return fallback(input, init);
+        pageQueries.push(url.searchParams);
+        const offset = Number(url.searchParams.get("offset"));
+        if (offset === 200 && failPage2) {
+          failPage2 = false;
+          return new Response(JSON.stringify({ error: { code: "INTERNAL", message: "boom" } }), { status: 500 });
+        }
+        const rows = many.slice(offset, offset + Number(url.searchParams.get("limit")));
+        return new Response(JSON.stringify({ rows, total: many.length }), { status: 200 });
+      }) as typeof fetch;
+    const restoreTall = stubLayout({ clientHeight: 720, clientWidth: 1200, scrollHeight: 36 * 251 });
+    try {
+      renderAt(`/transactions?${PERIOD}`, screenRoutes(), pagedFetch);
+      const first = await findRow("Row 000");
+      expect(pageQueries[0]?.get("limit")).toBe("200");
+      expect(pageQueries[0]?.get("offset")).toBe("0");
+
+      act(() => first.focus());
+      await userEvent.keyboard("{End}");
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not load more transactions: boom");
+      await new Promise((r) => setTimeout(r, 50));
+      expect(pageQueries.map((q) => q.get("offset"))).toEqual(["0", "200"]);
+
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      // Page 2's rows are in the grid (the window stays at the end of the list).
+      expect((await screen.findAllByText(/^Row 2[0-4]\d$/)).length).toBeGreaterThan(0);
+      expect(screen.getByRole("grid", { name: "Transactions" })).toHaveAttribute("aria-rowcount", "251");
+      expect(pageQueries.map((q) => q.get("offset"))).toEqual(["0", "200", "200"]);
+    } finally {
+      restoreTall();
+    }
   });
 
   test("the Mercury mirror shows no write controls", async () => {

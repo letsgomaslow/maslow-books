@@ -164,89 +164,111 @@ export function TransactionsFilters(props: TransactionsFiltersProps) {
   );
 }
 
+const REVIEW_OPTIONS = [
+  { value: "", label: "All" },
+  { value: "unreviewed", label: "To review" },
+  { value: "reviewed", label: "Reviewed" },
+];
+
 function FilterBar({ values, update, clear, active, accounts, ledgers }: TransactionsFiltersProps) {
-  const id = useId();
-  const toggleMethod = (m: Badge) => {
-    const next = values.methods.includes(m) ? values.methods.filter((x) => x !== m) : [...values.methods, m];
-    update({ method: METHODS.filter((x) => next.includes(x)).join(",") });
-  };
   return (
     <fieldset className="mb-tx-filters">
       <legend className="mb-sr-only">Filters</legend>
-      <div className="mb-field">
-        <label htmlFor={`${id}-review`} className="mb-field__label">
-          Review
-        </label>
-        <select
-          id={`${id}-review`}
-          className="mb-select"
-          value={values.review ?? ""}
-          onChange={(e) => update({ review: e.target.value })}
-        >
-          <option value="">All</option>
-          <option value="unreviewed">To review</option>
-          <option value="reviewed">Reviewed</option>
-        </select>
-      </div>
-      <fieldset className="mb-field">
-        <legend className="mb-field__label">Categorization method</legend>
-        <div className="mb-tx-chips">
-          {METHODS.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className="mb-chip"
-              aria-pressed={values.methods.includes(m)}
-              onClick={() => toggleMethod(m)}
-            >
-              {BADGE_LABEL[m]}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      <div className="mb-field">
-        <label htmlFor={`${id}-account`} className="mb-field__label">
-          Account
-        </label>
-        <select
-          id={`${id}-account`}
-          className="mb-select"
-          value={values.account ?? ""}
-          onChange={(e) => update({ account: e.target.value })}
-        >
-          <option value="">All accounts</option>
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
-      </div>
+      <SelectFilter
+        label="Review"
+        value={values.review ?? ""}
+        options={REVIEW_OPTIONS}
+        onChange={(review) => update({ review })}
+      />
+      <MethodChips selected={values.methods} onChange={(method) => update({ method })} />
+      <SelectFilter
+        label="Account"
+        value={values.account ?? ""}
+        options={[{ value: "", label: "All accounts" }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
+        onChange={(account) => update({ account })}
+      />
       <CategoryFilter value={values.category} ledgers={ledgers} onChange={(category) => update({ category })} />
-      <fieldset className="mb-field">
-        <legend className="mb-field__label">Amount</legend>
-        <div className="mb-tx-range">
-          <TypedFilter
-            label="Minimum amount"
-            placeholder="Min"
-            value={values.min}
-            amount
-            onCommit={(min) => update({ min })}
-          />
-          <TypedFilter
-            label="Maximum amount"
-            placeholder="Max"
-            value={values.max}
-            amount
-            onCommit={(max) => update({ max })}
-          />
-        </div>
-      </fieldset>
+      <AmountFilter min={values.min} max={values.max} update={update} />
       {active ? (
         <Button variant="ghost" size="sm" className="mb-tx-filters__clear" onClick={clear}>
           Clear filters
         </Button>
       ) : null}
+    </fieldset>
+  );
+}
+
+interface SelectFilterProps {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}
+
+function SelectFilter({ label, value, options, onChange }: SelectFilterProps) {
+  const id = useId();
+  return (
+    <div className="mb-field">
+      <label htmlFor={id} className="mb-field__label">
+        {label}
+      </label>
+      <select id={id} className="mb-select" value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** Toggle chips; reports the `method` param (csv, in a stable order). */
+function MethodChips({ selected, onChange }: { selected: Badge[]; onChange: (method: string) => void }) {
+  const toggle = (m: Badge) => {
+    const next = selected.includes(m) ? selected.filter((x) => x !== m) : [...selected, m];
+    onChange(METHODS.filter((x) => next.includes(x)).join(","));
+  };
+  return (
+    <fieldset className="mb-field">
+      <legend className="mb-field__label">Categorization method</legend>
+      <div className="mb-tx-chips">
+        {METHODS.map((m) => (
+          <button
+            key={m}
+            type="button"
+            className="mb-chip"
+            aria-pressed={selected.includes(m)}
+            onClick={() => toggle(m)}
+          >
+            {BADGE_LABEL[m]}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function AmountFilter(props: { min: string; max: string; update: (patch: FilterPatch) => void }) {
+  return (
+    <fieldset className="mb-field">
+      <legend className="mb-field__label">Amount</legend>
+      <div className="mb-tx-range">
+        <TypedFilter
+          label="Minimum amount"
+          placeholder="Min"
+          value={props.min}
+          amount
+          onCommit={(min) => props.update({ min })}
+        />
+        <TypedFilter
+          label="Maximum amount"
+          placeholder="Max"
+          value={props.max}
+          amount
+          onCommit={(max) => props.update({ max })}
+        />
+      </div>
     </fieldset>
   );
 }

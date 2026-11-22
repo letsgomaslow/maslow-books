@@ -52,78 +52,121 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   const pending = usePendingEdits();
   const gridApi = useRef<DataGridApi>(null);
   const nav = useEntryNavigation(data.rows, gridApi);
-  const selection = useRowSelection(JSON.stringify(filters.filter), company?.id ?? null);
+  const selection = useRowSelection(data.rows, JSON.stringify(filters.filter), company?.id ?? null);
   const picker = useCategoryPicker(ledgers, pending, gridApi);
   const [dialog, setDialog] = useState<"shortcuts" | "bulkCategory" | null>(null);
   const onRowKeyDown = useRowKeys({ readOnly, picker, selection, onHelp: () => setDialog("shortcuts") });
   const columns = useColumns(pending.edits, readOnly, picker.open);
-  const navigate = useNavigate();
-  const postCorrection =
-    onPostCorrection ?? ((id: string) => navigate(`${CORRECTION_PATH}?correct=${encodeURIComponent(id)}`));
-  const selectedRows = useMemo(() => {
-    const ids = new Set(selection.selected);
-    return data.rows.filter((r) => ids.has(rowId(r)));
-  }, [data.rows, selection.selected]);
+  const postCorrection = useCorrectionHandler(onPostCorrection);
 
   return (
     <div className="mb-tx">
-      <PageHeader
-        title="Transactions"
-        meta={data.isPending ? undefined : `${data.total} ${data.total === 1 ? "transaction" : "transactions"}`}
-        actions={
-          <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={() => setDialog("shortcuts")}>
-            Keyboard shortcuts
-          </Button>
-        }
-      />
+      <ScreenHeader total={data.isPending ? null : data.total} onHelp={() => setDialog("shortcuts")} />
       <TransactionsFilters {...filters} accounts={accounts} ledgers={ledgers} />
-      <div className="mb-tx__grid">
-        <DataGrid
-          ariaLabel="Transactions"
-          rows={data.rows}
-          columns={columns}
-          getRowId={rowId}
-          rowCount={data.total}
-          selectable={!readOnly}
-          selectedIds={selection.selected}
-          onSelectionChange={selection.set}
-          rowLabel={(r) => r.description}
-          sort={SORTS[filters.values.sort]}
-          onSortChange={(s) => filters.update({ sort: nextSort(s, filters.values.sort) })}
-          onActivate={(r) => nav.open(r.entryId)}
-          activeRowId={nav.activeRowId}
-          onRowKeyDown={onRowKeyDown}
-          onEndReached={data.onEndReached}
-          apiRef={gridApi}
-          empty={data.isPending ? "Loading transactions…" : "No transactions match these filters"}
-        />
-      </div>
+      <GridSection
+        data={data}
+        columns={columns}
+        readOnly={readOnly}
+        selection={selection}
+        sort={filters.values.sort}
+        onSort={(sort) => filters.update({ sort })}
+        nav={nav}
+        onRowKeyDown={onRowKeyDown}
+        gridApi={gridApi}
+      />
       {readOnly ? null : (
         <ActionBar
-          selectedRows={selectedRows}
+          selectedRows={selection.rows}
           pending={pending}
           onClearSelection={() => selection.set([])}
           onSetCategory={() => setDialog("bulkCategory")}
         />
       )}
       {picker.target ? <CategoryPopover target={picker.target} ledgers={ledgers} picker={picker} /> : null}
-      <ShortcutsDialog open={dialog === "shortcuts"} onClose={() => setDialog(null)} />
-      {dialog === "bulkCategory" ? (
-        <BulkCategoryDialog
-          rows={selectedRows}
-          ledgers={ledgers}
-          onApply={(edits) => pending.stage(edits)}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
-      <EntryPanel
-        entryId={nav.entryId}
-        onClose={nav.close}
-        onPrev={nav.onPrev}
-        onNext={nav.onNext}
-        onPostCorrection={postCorrection}
+      <ScreenDialogs
+        dialog={dialog}
+        onClose={() => setDialog(null)}
+        selectedRows={selection.rows}
+        ledgers={ledgers}
+        onStage={pending.stage}
       />
+      <EntryPanel {...nav.panelProps} onPostCorrection={postCorrection} />
       {pending.prompt}
+    </div>
+  );
+}
+
+function ScreenHeader({ total, onHelp }: { total: number | null; onHelp: () => void }) {
+  return (
+    <PageHeader
+      title="Transactions"
+      meta={total === null ? undefined : `${total} ${total === 1 ? "transaction" : "transactions"}`}
+      actions={
+        <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={onHelp}>
+          Keyboard shortcuts
+        </Button>
+      }
+    />
+  );
+}
+
+interface GridSectionProps {
+  data: ReturnType<typeof useTransactionData>;
+  columns: GridColumn<TransactionRow>[];
+  readOnly: boolean;
+  selection: ReturnType<typeof useRowSelection>;
+  sort: TransactionSort;
+  onSort: (sort: string | null) => void;
+  nav: ReturnType<typeof useEntryNavigation>;
+  onRowKeyDown: ReturnType<typeof useRowKeys>;
+  gridApi: RefObject<DataGridApi | null>;
+}
+
+function GridSection({
+  data,
+  columns,
+  readOnly,
+  selection,
+  sort,
+  onSort,
+  nav,
+  onRowKeyDown,
+  gridApi,
+}: GridSectionProps) {
+  const empty = data.error
+    ? `Could not load transactions: ${data.error.message}`
+    : data.isPending
+      ? "Loading transactions…"
+      : "No transactions match these filters";
+  return (
+    <div className="mb-tx__grid">
+      <DataGrid
+        ariaLabel="Transactions"
+        rows={data.rows}
+        columns={columns}
+        getRowId={rowId}
+        rowCount={data.total}
+        selectable={!readOnly}
+        selectedIds={selection.selected}
+        onSelectionChange={selection.set}
+        rowLabel={(r) => r.description}
+        sort={SORTS[sort]}
+        onSortChange={(s) => onSort(nextSort(s, sort))}
+        onActivate={(r) => nav.open(r.entryId)}
+        activeRowId={nav.activeRowId}
+        onRowKeyDown={onRowKeyDown}
+        onEndReached={data.onEndReached}
+        apiRef={gridApi}
+        empty={empty}
+      />
+      {data.loadMoreError ? (
+        <p role="alert" className="mb-tx__load-error">
+          {`Could not load more transactions: ${data.loadMoreError.message}`}
+          <Button size="sm" onClick={data.retry}>
+            Retry
+          </Button>
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -134,11 +177,21 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
 function useTransactionData(filter: Omit<TransactionFilter, "limit" | "offset">) {
   const pages = useTransactionPages(filter);
   const rows = useMemo(() => pages.data?.pages.flatMap((p) => p.rows) ?? [], [pages.data]);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = pages;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = pages;
+  // A failed page is not retried by scrolling (that would loop): the user retries from the error line.
   const onEndReached = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  return { rows, total: pages.data?.pages.at(-1)?.total ?? 0, isPending: pages.isPending, onEndReached };
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+  return {
+    rows,
+    total: pages.data?.pages.at(-1)?.total ?? 0,
+    isPending: pages.isPending,
+    /** The first page failed (no rows to show). */
+    error: rows.length === 0 && pages.isError ? pages.error : null,
+    loadMoreError: isFetchNextPageError ? pages.error : null,
+    retry: () => void fetchNextPage(),
+    onEndReached,
+  };
 }
 
 /** Source accounts seen in loaded rows, per company (no route lists them), for the Account filter. */
@@ -160,7 +213,7 @@ function useSeenAccounts(rows: TransactionRow[], companyId: string | null): { id
   );
 }
 
-function useRowSelection(filterKey: string, companyId: string | null) {
+function useRowSelection(rows: TransactionRow[], filterKey: string, companyId: string | null) {
   const [selected, setSelected] = useState<string[]>([]);
   // A new filter or company is a new list: start again with nothing selected.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on these changes
@@ -169,7 +222,17 @@ function useRowSelection(filterKey: string, companyId: string | null) {
     (id: string) => setSelected((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id])),
     [],
   );
-  return { selected, set: setSelected, toggle };
+  const selectedRows = useMemo(() => {
+    const ids = new Set(selected);
+    return rows.filter((r) => ids.has(rowId(r)));
+  }, [rows, selected]);
+  return { selected, rows: selectedRows, set: setSelected, toggle };
+}
+
+/** "Post correcting entry": the caller's handler, else Cleanup tasks with `?correct=<entryId>` (ruling R1). */
+function useCorrectionHandler(onPostCorrection: ((entryId: string) => void) | undefined) {
+  const navigate = useNavigate();
+  return onPostCorrection ?? ((id: string) => navigate(`${CORRECTION_PATH}?correct=${encodeURIComponent(id)}`));
 }
 
 /** `?entry=` plus Prev/Next in grid order (unique entries of the loaded rows). */
@@ -181,14 +244,13 @@ function useEntryNavigation(rows: TransactionRow[], gridApi: RefObject<DataGridA
   const next = index >= 0 ? order[index + 1] : undefined;
   const activeRowId = rows.find((r) => r.entryId === panel.value)?.bankTransactionId ?? null;
   useReturnFocus(panel.value, activeRowId, gridApi);
-  return {
+  const panelProps = {
     entryId: panel.value,
-    open: panel.open,
-    close: panel.close,
+    onClose: panel.close,
     onPrev: prev ? () => panel.open(prev) : undefined,
     onNext: next ? () => panel.open(next) : undefined,
-    activeRowId,
   };
+  return { open: panel.open, activeRowId, panelProps };
 }
 
 /** Closing the panel focuses the grid row of the entry it showed last (j/k may have moved on). */
@@ -470,61 +532,98 @@ interface ActionBarProps {
 
 /** Bottom bar: bulk actions for the selection, and "N pending · Save · Discard" for staged edits. */
 function ActionBar({ selectedRows, pending, onClearSelection, onSetCategory }: ActionBarProps) {
+  if (selectedRows.length === 0 && pending.count === 0) return null;
+  return (
+    <div className="mb-tx-actionbar">
+      {selectedRows.length > 0 ? (
+        <BulkActions rows={selectedRows} onClear={onClearSelection} onSetCategory={onSetCategory} />
+      ) : null}
+      {pending.count > 0 ? <PendingActions pending={pending} /> : null}
+    </div>
+  );
+}
+
+interface BulkActionsProps {
+  rows: TransactionRow[];
+  onClear: () => void;
+  onSetCategory: () => void;
+}
+
+/** Review is all-or-nothing on the server, so closed-period rows are left out (and counted). */
+function BulkActions({ rows, onClear, onSetCategory }: BulkActionsProps) {
   const toast = useToast();
   const setReview = useSetReview();
-  if (selectedRows.length === 0 && pending.count === 0) return null;
   const bulkReview = async (status: ReviewStatus) => {
-    const open = selectedRows.filter((r) => !r.locked);
+    const open = rows.filter((r) => !r.locked);
     const entryIds = [...new Set(open.map((r) => r.entryId))];
-    const skipped = selectedRows.length - open.length;
+    const skipped = rows.length - open.length;
     if (entryIds.length === 0) return toast.show("Entries in a closed period can't be changed.");
     try {
       await setReview.mutateAsync({ entryIds, status });
       const done = `${entryIds.length} marked ${status === "reviewed" ? "reviewed" : "to review"}`;
       toast.show(skipped > 0 ? `${done}; ${skipped} in a closed period skipped` : done, { tone: "success" });
-      onClearSelection();
+      onClear();
     } catch (e) {
       toast.show(`Could not update review: ${messageOf(e)}`, { tone: "error" });
     }
   };
+  return (
+    <section className="mb-tx-actionbar__group" aria-label="Selected transactions">
+      <span className="mb-tx-actionbar__count">{`${rows.length} selected`}</span>
+      <Button size="sm" disabled={setReview.isPending} onClick={() => bulkReview("reviewed")}>
+        Mark reviewed
+      </Button>
+      <Button size="sm" disabled={setReview.isPending} onClick={() => bulkReview("unreviewed")}>
+        Mark to review
+      </Button>
+      <Button size="sm" onClick={onSetCategory}>
+        Set category…
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onClear}>
+        Clear selection
+      </Button>
+    </section>
+  );
+}
+
+function PendingActions({ pending }: { pending: Pending }) {
+  const toast = useToast();
   const save = async () => {
     const { saved, failed } = await pending.save();
     if (failed > 0) toast.show(`${failed} not saved (marked in the grid); ${saved} saved`, { tone: "error" });
     else toast.show(`${saved} ${saved === 1 ? "category" : "categories"} saved`, { tone: "success" });
   };
   return (
-    <div className="mb-tx-actionbar">
-      {selectedRows.length > 0 ? (
-        <section className="mb-tx-actionbar__group" aria-label="Selected transactions">
-          <span className="mb-tx-actionbar__count">{`${selectedRows.length} selected`}</span>
-          <Button size="sm" disabled={setReview.isPending} onClick={() => bulkReview("reviewed")}>
-            Mark reviewed
-          </Button>
-          <Button size="sm" disabled={setReview.isPending} onClick={() => bulkReview("unreviewed")}>
-            Mark to review
-          </Button>
-          <Button size="sm" onClick={onSetCategory}>
-            Set category…
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onClearSelection}>
-            Clear selection
-          </Button>
-        </section>
+    <section className="mb-tx-actionbar__group mb-tx-actionbar__group--pending" aria-label="Unsaved changes">
+      <span className="mb-tx-actionbar__count">{`${pending.count} pending`}</span>
+      <span aria-hidden="true">·</span>
+      <Button size="sm" variant="primary" disabled={pending.saving} onClick={save}>
+        Save
+      </Button>
+      <span aria-hidden="true">·</span>
+      <Button size="sm" variant="ghost" disabled={pending.saving} onClick={pending.discard}>
+        Discard
+      </Button>
+    </section>
+  );
+}
+
+interface ScreenDialogsProps {
+  dialog: "shortcuts" | "bulkCategory" | null;
+  onClose: () => void;
+  selectedRows: TransactionRow[];
+  ledgers: LedgerNode[];
+  onStage: (edits: PendingEdit[]) => void;
+}
+
+function ScreenDialogs({ dialog, onClose, selectedRows, ledgers, onStage }: ScreenDialogsProps) {
+  return (
+    <>
+      <ShortcutsDialog open={dialog === "shortcuts"} onClose={onClose} />
+      {dialog === "bulkCategory" ? (
+        <BulkCategoryDialog rows={selectedRows} ledgers={ledgers} onApply={onStage} onClose={onClose} />
       ) : null}
-      {pending.count > 0 ? (
-        <section className="mb-tx-actionbar__group mb-tx-actionbar__group--pending" aria-label="Unsaved changes">
-          <span className="mb-tx-actionbar__count">{`${pending.count} pending`}</span>
-          <span aria-hidden="true">·</span>
-          <Button size="sm" variant="primary" disabled={pending.saving} onClick={save}>
-            Save
-          </Button>
-          <span aria-hidden="true">·</span>
-          <Button size="sm" variant="ghost" disabled={pending.saving} onClick={pending.discard}>
-            Discard
-          </Button>
-        </section>
-      ) : null}
-    </div>
+    </>
   );
 }
 

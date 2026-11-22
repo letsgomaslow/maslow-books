@@ -29,39 +29,16 @@ export function SplitEditor({ detail, ledgers }: SplitEditorProps) {
   const id = useId();
   const toast = useToast();
   const recategorize = useRecategorize();
-  const bankTotal = sumCents(detail.lines.filter((l) => l.bankTransactionId !== null).map((l) => l.amountCents));
-  // Money out (bank line negative) shows its splits as positive debits; money in flips them.
-  const sign = bankTotal < 0n ? 1n : -1n;
-  const target = -bankTotal * sign;
-  const initial = useRef(initialRows(detail, sign));
-  const nextKey = useRef(initial.current.length);
-  const [rows, setRows] = useState(initial.current);
-
-  const amounts = rows.map((r) => parseDecimalCents(r.amount));
-  const remaining = target - amounts.reduce<bigint>((sum, a) => sum + (a ?? 0n), 0n);
-  const complete = rows.length > 0 && rows.every((r, i) => r.ledgerId !== null && amounts[i] !== null);
-  const dirty = JSON.stringify(rows) !== JSON.stringify(initial.current);
-  const canSave = dirty && complete && remaining === 0n && !recategorize.isPending;
-
-  const change = (key: number, patch: Partial<SplitRow>) =>
-    setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  const add = () => {
-    const key = nextKey.current++;
-    setRows((all) => [...all, { key, ledgerId: null, amount: remaining > 0n ? formatCents(remaining) : "", memo: "" }]);
-  };
+  const split = useSplitRows(detail);
+  const { rows, amounts, remaining } = split;
+  const canSave = split.dirty && split.complete && remaining === 0n && !recategorize.isPending;
   const save = () => {
-    const splits: SplitInput[] = rows.map((r, i) => ({
-      ledgerId: r.ledgerId ?? "",
-      amountCents: ((amounts[i] ?? 0n) * sign).toString(),
-      ...(r.memo.trim() ? { memo: r.memo.trim() } : {}),
-    }));
     // Not `mutate` callbacks: a save reloads the lines and remounts this editor, which would drop them.
-    recategorize.mutateAsync({ entryId: detail.entry.id, splits }).then(
+    recategorize.mutateAsync({ entryId: detail.entry.id, splits: split.toSplits() }).then(
       () => toast.show("Categories saved", { tone: "success" }),
       (e: Error) => toast.show(`Could not save: ${e.message}`, { tone: "error" }),
     );
   };
-
   return (
     <fieldset className="mb-splits">
       <legend className="mb-splits__legend">Splits</legend>
@@ -78,12 +55,36 @@ export function SplitEditor({ detail, ledgers }: SplitEditorProps) {
           row={row}
           invalid={row.amount.trim() !== "" && amounts[i] === null}
           ledgers={ledgers}
-          onChange={(patch) => change(row.key, patch)}
-          onRemove={rows.length > 1 ? () => setRows((all) => all.filter((r) => r.key !== row.key)) : undefined}
+          onChange={(patch) => split.change(row.key, patch)}
+          onRemove={rows.length > 1 ? () => split.remove(row.key) : undefined}
         />
       ))}
+      <SplitFooter
+        remaining={remaining}
+        dirty={split.dirty}
+        canSave={canSave}
+        onAdd={split.add}
+        onReset={split.reset}
+        onSave={save}
+      />
+    </fieldset>
+  );
+}
+
+interface SplitFooterProps {
+  remaining: bigint;
+  dirty: boolean;
+  canSave: boolean;
+  onAdd: () => void;
+  onReset: () => void;
+  onSave: () => void;
+}
+
+function SplitFooter({ remaining, dirty, canSave, onAdd, onReset, onSave }: SplitFooterProps) {
+  return (
+    <>
       <div className="mb-splits__foot">
-        <Button size="sm" variant="ghost" onClick={add}>
+        <Button size="sm" variant="ghost" onClick={onAdd}>
           Add split
         </Button>
         <span className="mb-splits__remaining mb-num" data-balanced={remaining === 0n || undefined} aria-live="polite">
@@ -92,16 +93,50 @@ export function SplitEditor({ detail, ledgers }: SplitEditorProps) {
       </div>
       <div className="mb-splits__actions">
         {dirty ? (
-          <Button size="sm" onClick={() => setRows(initial.current)}>
+          <Button size="sm" onClick={onReset}>
             Discard
           </Button>
         ) : null}
-        <Button size="sm" variant="primary" disabled={!canSave} onClick={save}>
+        <Button size="sm" variant="primary" disabled={!canSave} onClick={onSave}>
           Save splits
         </Button>
       </div>
-    </fieldset>
+    </>
   );
+}
+
+/** The editable rows and their bigint math: parsed amounts, the remainder, and the stored-sign splits. */
+function useSplitRows(detail: EntryDetail) {
+  const bankTotal = sumCents(detail.lines.filter((l) => l.bankTransactionId !== null).map((l) => l.amountCents));
+  // Money out (bank line negative) shows its splits as positive debits; money in flips them.
+  const sign = bankTotal < 0n ? 1n : -1n;
+  const initial = useRef(initialRows(detail, sign));
+  const nextKey = useRef(initial.current.length);
+  const [rows, setRows] = useState(initial.current);
+  const amounts = rows.map((r) => parseDecimalCents(r.amount));
+  const remaining = -bankTotal * sign - amounts.reduce<bigint>((sum, a) => sum + (a ?? 0n), 0n);
+  return {
+    rows,
+    amounts,
+    remaining,
+    complete: rows.length > 0 && rows.every((r, i) => r.ledgerId !== null && amounts[i] !== null),
+    dirty: JSON.stringify(rows) !== JSON.stringify(initial.current),
+    change: (key: number, patch: Partial<SplitRow>) =>
+      setRows((all) => all.map((r) => (r.key === key ? { ...r, ...patch } : r))),
+    remove: (key: number) => setRows((all) => all.filter((r) => r.key !== key)),
+    reset: () => setRows(initial.current),
+    add: () => {
+      const key = nextKey.current++;
+      const amount = remaining > 0n ? formatCents(remaining) : "";
+      setRows((all) => [...all, { key, ledgerId: null, amount, memo: "" }]);
+    },
+    toSplits: (): SplitInput[] =>
+      rows.map((r, i) => ({
+        ledgerId: r.ledgerId ?? "",
+        amountCents: ((amounts[i] ?? 0n) * sign).toString(),
+        ...(r.memo.trim() ? { memo: r.memo.trim() } : {}),
+      })),
+  };
 }
 
 function initialRows(detail: EntryDetail, sign: bigint): SplitRow[] {

@@ -1121,6 +1121,17 @@ fieldset {
   min-height: 240px;
 }
 
+.mb-tx__load-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  color: var(--text-heading);
+  border: 1px solid var(--border-hairline);
+  border-top: 0;
+  box-shadow: inset 3px 0 0 var(--tone-negative);
+}
+
 .mb-tx-toolbar {
   display: flex;
   flex-direction: column;

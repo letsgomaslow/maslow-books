@@ -19,8 +19,8 @@ export interface PendingEdit {
   error?: string;
 }
 
-/** "Discard 1 unsaved change?" / "Discard 3 unsaved changes?" */
-export const discardPrompt = (n: number): string => `Discard ${n} unsaved ${n === 1 ? "change" : "changes"}?`;
+/** The brief's wording, verbatim for every N. */
+export const discardPrompt = (n: number): string => `Discard ${n} unsaved changes?`;
 
 type Edits = Map<string, PendingEdit>;
 
@@ -97,32 +97,11 @@ interface LeaveRequest {
 
 /** Asks "Discard N unsaved changes?" before an in-app navigation, a company switch or a tab close. */
 function useLeavePrompt(count: number, discard: () => void): ReactNode {
-  const { setLeaveGuard } = useCompany();
-  const [companyRequest, setCompanyRequest] = useState<LeaveRequest | null>(null);
+  const companyRequest = useCompanyGuard(count);
   // Search-param changes (filters, the panel, the period) stay on this screen: only a new path leaves.
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) => count > 0 && currentLocation.pathname !== nextLocation.pathname,
   );
-
-  useEffect(() => {
-    if (count === 0) return;
-    setLeaveGuard((proceed) =>
-      setCompanyRequest({
-        proceed: () => {
-          setCompanyRequest(null);
-          proceed();
-        },
-        cancel: () => setCompanyRequest(null),
-      }),
-    );
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => {
-      setLeaveGuard(null);
-      window.removeEventListener("beforeunload", onBeforeUnload);
-    };
-  }, [count, setLeaveGuard]);
-
   const request: LeaveRequest | null =
     blocker.state === "blocked" ? { proceed: blocker.proceed, cancel: blocker.reset } : companyRequest;
   return (
@@ -148,4 +127,29 @@ function useLeavePrompt(count: number, discard: () => void): ReactNode {
       }
     />
   );
+}
+
+/** While edits are pending: a company switch becomes a request to confirm, and closing the tab asks. */
+function useCompanyGuard(count: number): LeaveRequest | null {
+  const { setLeaveGuard } = useCompany();
+  const [request, setRequest] = useState<LeaveRequest | null>(null);
+  useEffect(() => {
+    if (count === 0) return;
+    setLeaveGuard((proceed) =>
+      setRequest({
+        proceed: () => {
+          setRequest(null);
+          proceed();
+        },
+        cancel: () => setRequest(null),
+      }),
+    );
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      setLeaveGuard(null);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [count, setLeaveGuard]);
+  return request;
 }
