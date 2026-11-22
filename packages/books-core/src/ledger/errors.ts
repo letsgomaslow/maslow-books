@@ -10,7 +10,8 @@ export type EntryValidationCode =
   | "INVALID_DATE"
   | "NOT_A_BANK_ENTRY"
   | "SPLITS_DO_NOT_BALANCE"
-  | "NOT_MANUAL";
+  | "NOT_MANUAL"
+  | "UNKNOWN_TAG";
 
 export class EntryValidationError extends Error {
   readonly code: EntryValidationCode;

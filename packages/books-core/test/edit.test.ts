@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { auditLog, journalEntries, journalLines, ledgers } from "../src/db/schema.ts";
+import { auditLog, journalEntries, journalLines, ledgers, lineTags, tags } from "../src/db/schema.ts";
 import {
   archiveLedger,
   createCompany,
@@ -259,6 +259,104 @@ describe("edit services", () => {
       });
       // The failed update left the entry intact.
       expect((await getEntryDetail(db, cid, id)).lines).toHaveLength(2);
+    });
+  });
+
+  describe("line tags", () => {
+    let cid: string;
+    let t1: string;
+    let t2: string;
+    const tagIdsOn = async (entry: string, ledger: string): Promise<string[]> =>
+      (
+        await db
+          .select({ tagId: lineTags.tagId })
+          .from(lineTags)
+          .innerJoin(journalLines, eq(journalLines.id, lineTags.journalLineId))
+          .where(and(eq(journalLines.journalEntryId, entry), eq(journalLines.ledgerId, ledger)))
+          .orderBy(asc(lineTags.tagId))
+      ).map((r) => r.tagId);
+    beforeAll(async () => {
+      cid = await make("Tags");
+      [t1, t2] = ["tag-one", "tag-two"].map((n) => `${n}-${crypto.randomUUID()}`) as [string, string];
+      await db.insert(tags).values([
+        { id: t1, companyId: cid, name: "One" },
+        { id: t2, companyId: cid, name: "Two" },
+      ]);
+    });
+
+    it("keeps, replaces and audits tags through recategorize", async () => {
+      const e7 = await entryId(cid, "E7");
+      const transfers = await ledgerId(cid, "Transfers Between Accounts");
+      const meals = await ledgerId(cid, "Meals");
+      const software = await ledgerId(cid, "Software and Subscriptions");
+      const [line] = await db
+        .select({ id: journalLines.id })
+        .from(journalLines)
+        .where(and(eq(journalLines.journalEntryId, e7), eq(journalLines.ledgerId, transfers)));
+      await db.insert(lineTags).values({ companyId: cid, journalLineId: line?.id ?? "", tagId: t1 });
+
+      await recategorizeEntry(db, cid, e7, [{ ledgerId: transfers, amountCents: 15000n }], "t");
+      expect(await tagIdsOn(e7, transfers)).toEqual([t1]);
+
+      await recategorizeEntry(
+        db,
+        cid,
+        e7,
+        [
+          { ledgerId: meals, amountCents: 10000n, tagIds: [t2] },
+          { ledgerId: software, amountCents: 5000n },
+        ],
+        "t",
+      );
+      expect(await tagIdsOn(e7, meals)).toEqual([t2]);
+      expect(await tagIdsOn(e7, software)).toEqual([]);
+      expect(await tagIdsOn(e7, transfers)).toEqual([]);
+      const last = (await audits(cid, "entry.recategorize", e7)).at(-1);
+      expect(last?.before).toEqual([expect.objectContaining({ ledgerId: transfers, tagIds: [t1] })]);
+      expect(last?.after).toEqual([
+        expect.objectContaining({ ledgerId: meals, tagIds: [t2] }),
+        expect.objectContaining({ ledgerId: software, tagIds: [] }),
+      ]);
+    });
+
+    it("rejects unknown tag ids without changing anything", async () => {
+      const e8 = await entryId(cid, "E8");
+      const meals = await ledgerId(cid, "Meals");
+      await expect(
+        recategorizeEntry(db, cid, e8, [{ ledgerId: meals, amountCents: 750n, tagIds: ["nope"] }], "t"),
+      ).rejects.toMatchObject({ code: "UNKNOWN_TAG" });
+      expect((await getEntryDetail(db, cid, e8)).lines.map((l) => l.ledgerName)).toContain(
+        "Uncategorized Cash Outflow",
+      );
+    });
+
+    it("keeps tags through updateManualEntry unless tagIds says otherwise", async () => {
+      const checking = await ledgerId(cid, "Checking");
+      const owner = await ledgerId(cid, "Owner Contributions");
+      const lines = (cents: bigint, ownerTags?: string[]) => [
+        { ledgerId: checking, amountCents: cents },
+        { ledgerId: owner, amountCents: -cents, ...(ownerTags ? { tagIds: ownerTags } : {}) },
+      ];
+      const base = { date: "2026-05-01", description: "Tagged", creationSource: "manual" };
+      const { id } = await postEntry(db, cid, { ...base, lines: lines(1000n) }, "t");
+      const [ownerLine] = await db
+        .select({ id: journalLines.id })
+        .from(journalLines)
+        .where(and(eq(journalLines.journalEntryId, id), eq(journalLines.ledgerId, owner)));
+      await db.insert(lineTags).values({ companyId: cid, journalLineId: ownerLine?.id ?? "", tagId: t1 });
+
+      await updateManualEntry(db, cid, id, { ...base, lines: lines(2000n) }, "t");
+      expect(await tagIdsOn(id, owner)).toEqual([t1]);
+      expect(await tagIdsOn(id, checking)).toEqual([]);
+      await updateManualEntry(db, cid, id, { ...base, lines: lines(3000n, [t2]) }, "t");
+      expect(await tagIdsOn(id, owner)).toEqual([t2]);
+      const upd = (await audits(cid, "entry.update", id)).at(-1);
+      expect(upd?.before).toMatchObject({ lines: [expect.anything(), expect.objectContaining({ tagIds: [t1] })] });
+      expect(upd?.after).toMatchObject({ lines: [expect.anything(), expect.objectContaining({ tagIds: [t2] })] });
+      await expect(
+        updateManualEntry(db, cid, id, { ...base, lines: lines(3000n, ["nope"]) }, "t"),
+      ).rejects.toMatchObject({ code: "UNKNOWN_TAG" });
+      expect(await tagIdsOn(id, owner)).toEqual([t2]);
     });
   });
 

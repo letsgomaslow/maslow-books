@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
-import { autocatResults, journalEntries, journalLines, lineTags, tasks } from "../db/schema.ts";
+import { autocatResults, journalEntries, journalLines, lineTags, tags, tasks } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
 import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
 import { loadWritableCompany } from "./company-state.ts";
@@ -12,6 +12,22 @@ export interface Split {
   ledgerId: string;
   amountCents: Cents;
   memo?: string;
+  /** Exactly these tags go on the new line. Omitted: it inherits the tags of a replaced line on the same ledger. */
+  tagIds?: string[];
+}
+
+interface NewLine extends Split {
+  bankTransactionId?: string;
+}
+
+/** `PostEntryInput` whose lines may also carry `tagIds`. */
+export type ManualEntryInput = Omit<PostEntryInput, "lines"> & { lines: NewLine[] };
+
+interface AuditLine {
+  ledgerId: string;
+  amountCents: string;
+  memo: string | null;
+  tagIds: string[];
 }
 
 type EntryRow = typeof journalEntries.$inferSelect;
@@ -35,14 +51,104 @@ async function loadLineRows(tx: DbOrTx, entryId: string): Promise<LineRow[]> {
 }
 
 /** JSON-safe lines for the audit log (bigint cents become strings). */
-function auditLines(lines: readonly { ledgerId: string; amountCents: Cents; memo?: string | null }[]) {
-  return lines.map((l) => ({ ledgerId: l.ledgerId, amountCents: l.amountCents.toString(), memo: l.memo ?? null }));
+function auditLines(
+  lines: readonly { ledgerId: string; amountCents: Cents; memo?: string | null }[],
+  tagsOf: (i: number) => string[],
+): AuditLine[] {
+  return lines.map((l, i) => ({
+    ledgerId: l.ledgerId,
+    amountCents: l.amountCents.toString(),
+    memo: l.memo ?? null,
+    tagIds: tagsOf(i),
+  }));
+}
+
+async function loadTagMap(tx: DbOrTx, lineIds: readonly string[]): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
+  if (lineIds.length === 0) return map;
+  const rows = await tx
+    .select({ lineId: lineTags.journalLineId, tagId: lineTags.tagId })
+    .from(lineTags)
+    .where(inArray(lineTags.journalLineId, [...lineIds]))
+    .orderBy(asc(lineTags.tagId));
+  for (const r of rows) map.set(r.lineId, [...(map.get(r.lineId) ?? []), r.tagId]);
+  return map;
+}
+
+async function assertTagsExist(tx: DbOrTx, companyId: string, tagIds: readonly string[]): Promise<void> {
+  const unique = [...new Set(tagIds)];
+  if (unique.length === 0) return;
+  const found = await tx
+    .select({ id: tags.id })
+    .from(tags)
+    .where(and(eq(tags.companyId, companyId), inArray(tags.id, unique)));
+  if (found.length !== unique.length) {
+    throw new EntryValidationError("UNKNOWN_TAG", "One or more tags do not exist in this company");
+  }
+}
+
+/** Explicit `tagIds` win; otherwise inherit from the first not-yet-used old line on the same ledger. */
+function resolveTags(old: readonly LineRow[], oldTags: Map<string, string[]>, next: readonly NewLine[]): string[][] {
+  const used = new Set<string>();
+  return next.map((n) => {
+    if (n.tagIds) return [...new Set(n.tagIds)].sort();
+    const match = old.find((o) => o.ledgerId === n.ledgerId && !used.has(o.id));
+    if (!match) return [];
+    used.add(match.id);
+    return oldTags.get(match.id) ?? [];
+  });
 }
 
 async function deleteLines(tx: Tx, lineIds: readonly string[]): Promise<void> {
   if (lineIds.length === 0) return;
   await tx.delete(lineTags).where(inArray(lineTags.journalLineId, [...lineIds]));
   await tx.delete(journalLines).where(inArray(journalLines.id, [...lineIds]));
+}
+
+/** Replace `old` lines with `next` (sort order from `start`), carrying tags over; returns audit before/after. */
+async function replaceLines(
+  tx: Tx,
+  companyId: string,
+  entryId: string,
+  old: LineRow[],
+  next: NewLine[],
+  start: number,
+): Promise<{ before: AuditLine[]; after: AuditLine[] }> {
+  await assertTagsExist(
+    tx,
+    companyId,
+    next.flatMap((n) => n.tagIds ?? []),
+  );
+  const oldTags = await loadTagMap(
+    tx,
+    old.map((o) => o.id),
+  );
+  const nextTags = resolveTags(old, oldTags, next);
+  await deleteLines(
+    tx,
+    old.map((o) => o.id),
+  );
+  const ids = next.map(() => crypto.randomUUID());
+  if (next.length > 0) {
+    await tx.insert(journalLines).values(
+      next.map((n, i) => ({
+        id: ids[i] as string,
+        companyId,
+        journalEntryId: entryId,
+        ledgerId: n.ledgerId,
+        amountCents: n.amountCents,
+        memo: n.memo ?? null,
+        bankTransactionId: n.bankTransactionId ?? null,
+        sortOrder: start + i,
+      })),
+    );
+  }
+  const tagRows = nextTags.flatMap((t, i) => t.map((tagId) => ({ companyId, journalLineId: ids[i] as string, tagId })));
+  if (tagRows.length > 0) await tx.insert(lineTags).values(tagRows);
+  return {
+    before: auditLines(old, (i) => oldTags.get(old[i]?.id ?? "") ?? []),
+    after: auditLines(next, (i) => nextTags[i] ?? []),
+  };
 }
 
 function dbMessage(e: unknown): string {
@@ -110,22 +216,8 @@ export async function recategorizeEntry(
         companyId,
         splits.map((s) => s.ledgerId),
       );
-      await deleteLines(
-        tx,
-        old.map((l) => l.id),
-      );
       const start = Math.max(...bank.map((l) => l.sortOrder)) + 1;
-      await tx.insert(journalLines).values(
-        splits.map((s, i) => ({
-          id: crypto.randomUUID(),
-          companyId,
-          journalEntryId: entryId,
-          ledgerId: s.ledgerId,
-          amountCents: s.amountCents,
-          memo: s.memo ?? null,
-          sortOrder: start + i,
-        })),
-      );
+      const audit = await replaceLines(tx, companyId, entryId, old, splits, start);
       await tx
         .update(journalEntries)
         .set({ categorizationMethod: "user" })
@@ -135,8 +227,8 @@ export async function recategorizeEntry(
         action: "entry.recategorize",
         entityType: "journal_entry",
         entityId: entryId,
-        before: auditLines(old),
-        after: auditLines(splits),
+        before: audit.before,
+        after: audit.after,
       });
     }),
   );
@@ -205,8 +297,8 @@ async function loadManualEntry(tx: Tx, companyId: string, entryId: string) {
   return { entry, closeDate, lines: await loadLineRows(tx, entryId) };
 }
 
-function entrySnapshot(entry: EntryRow, lines: LineRow[]) {
-  return { date: entry.entryDate, description: entry.description, lines: auditLines(lines) };
+function entrySnapshot(entry: EntryRow) {
+  return { date: entry.entryDate, description: entry.description };
 }
 
 /**
@@ -217,7 +309,7 @@ export async function updateManualEntry(
   db: BooksDb,
   companyId: string,
   entryId: string,
-  input: PostEntryInput,
+  input: ManualEntryInput,
   actor: string,
 ): Promise<void> {
   await mapDbErrors(() =>
@@ -231,22 +323,7 @@ export async function updateManualEntry(
         companyId,
         input.lines.map((l) => l.ledgerId),
       );
-      await deleteLines(
-        tx,
-        lines.map((l) => l.id),
-      );
-      await tx.insert(journalLines).values(
-        input.lines.map((l, i) => ({
-          id: crypto.randomUUID(),
-          companyId,
-          journalEntryId: entryId,
-          ledgerId: l.ledgerId,
-          amountCents: l.amountCents,
-          memo: l.memo ?? null,
-          bankTransactionId: l.bankTransactionId ?? null,
-          sortOrder: i,
-        })),
-      );
+      const audit = await replaceLines(tx, companyId, entryId, lines, input.lines, 0);
       await tx
         .update(journalEntries)
         .set({
@@ -262,8 +339,8 @@ export async function updateManualEntry(
         action: "entry.update",
         entityType: "journal_entry",
         entityId: entryId,
-        before: entrySnapshot(entry, lines),
-        after: { date: input.date, description: input.description, lines: auditLines(input.lines) },
+        before: { ...entrySnapshot(entry), lines: audit.before },
+        after: { date: input.date, description: input.description, lines: audit.after },
       });
     }),
   );
@@ -274,6 +351,11 @@ export async function deleteManualEntry(db: BooksDb, companyId: string, entryId:
   await mapDbErrors(() =>
     db.transaction(async (tx) => {
       const { entry, lines } = await loadManualEntry(tx, companyId, entryId);
+      const tagMap = await loadTagMap(
+        tx,
+        lines.map((l) => l.id),
+      );
+      const before = auditLines(lines, (i) => tagMap.get(lines[i]?.id ?? "") ?? []);
       await deleteLines(
         tx,
         lines.map((l) => l.id),
@@ -288,7 +370,7 @@ export async function deleteManualEntry(db: BooksDb, companyId: string, entryId:
         action: "entry.delete",
         entityType: "journal_entry",
         entityId: entryId,
-        before: entrySnapshot(entry, lines),
+        before: { ...entrySnapshot(entry), lines: before },
       });
     }),
   );
