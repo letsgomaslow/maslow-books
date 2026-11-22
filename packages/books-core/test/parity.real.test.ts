@@ -61,6 +61,7 @@ describe.skipIf(!exportDir)("parity with the real Mercury export", () => {
       console.log(`parity: checked ${result.checked}`, JSON.stringify(result.byReport));
       if (result.mismatches.length > 0) console.log(describeMismatches(result.mismatches));
       expect(result.checked).toBeGreaterThan(0);
+      for (const [report, tally] of Object.entries(result.byReport)) expect(tally.checked, report).toBeGreaterThan(0);
       expect(result.mismatches.length).toBe(0);
     },
     TIMEOUT,

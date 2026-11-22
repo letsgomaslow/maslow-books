@@ -54,6 +54,21 @@ describe("books CLI", () => {
     expect(r.code).toBe(0);
   }, 60_000);
 
+  it("parity exits 1 and lists the mismatch when a Mercury report disagrees", async () => {
+    const exp = join(await tmp(), "export");
+    await cp(FIXTURE, exp, { recursive: true });
+    const file = join(exp, "reports/profit-and-loss_2026.json");
+    const report = JSON.parse(await readFile(file, "utf8")) as { rows: JsonRow[] };
+    const row = findJsonRow(report.rows, "Uncategorized Cash Outflow");
+    if (row?.amounts[1] !== 7.5) throw new Error("fixture changed: expected 7.5 in 2026-02");
+    row.amounts[1] = 7.51;
+    await writeFile(file, JSON.stringify(report));
+    const r = await books("parity", "--export", exp);
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("1 mismatches");
+    expect(r.stdout).toContain("Uncategorized Cash Outflow");
+  }, 60_000);
+
   it("import (working) then tasks lists all 5 task kinds", async () => {
     const dir = join(await tmp(), "books.db");
     const imp = await books("import", "--mode", "working", "--export", FIXTURE, "--data-dir", dir);
@@ -118,4 +133,19 @@ async function earliest(file: string): Promise<string> {
     .map((l) => new Date((JSON.parse(l) as { datetime: string }).datetime).toISOString().slice(0, 10));
   // biome-ignore lint/complexity/useMathMinMax: ISO date strings, not numbers (Math.min would give NaN)
   return dates.reduce((a, b) => (b < a ? b : a));
+}
+
+interface JsonRow {
+  name: string;
+  amounts: number[];
+  children?: JsonRow[];
+}
+
+function findJsonRow(rows: JsonRow[], name: string): JsonRow | undefined {
+  for (const row of rows) {
+    if (row.name === name) return row;
+    const hit = findJsonRow(row.children ?? [], name);
+    if (hit) return hit;
+  }
+  return undefined;
 }
