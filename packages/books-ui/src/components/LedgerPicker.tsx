@@ -31,13 +31,14 @@ const matches = (item: Item, q: string): boolean =>
 
 /**
  * The search text when the user types into the closed field, which shows the selected ledger's label:
- * only what they typed (before or after the label, or over a selection), never the label itself.
+ * the label is stripped when the keystroke landed before or after it (caret at either end); otherwise the
+ * keystroke replaced a selection (Tab selects the whole field), so the new value is exactly what was typed.
+ * An empty value (selection cleared) searches for everything.
  */
 function typedOver(label: string, value: string): string {
-  if (!label) return value;
-  if (value.startsWith(label)) return value.slice(label.length);
-  if (value.endsWith(label)) return value.slice(0, value.length - label.length);
-  return value.length < label.length ? "" : value;
+  if (label && value.startsWith(label)) return value.slice(label.length);
+  if (label && value.endsWith(label)) return value.slice(0, value.length - label.length);
+  return value;
 }
 
 export const ledgerLabel = (item: { sortCode: string; name: string }): string => `${item.sortCode} ${item.name}`;

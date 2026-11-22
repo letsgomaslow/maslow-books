@@ -130,4 +130,37 @@ describe("LedgerPicker", () => {
     await userEvent.keyboard("{Enter}");
     expect(screen.getByTestId("value")).toHaveTextContent("meals");
   });
+
+  describe("typing over a selected ledger with the whole label selected (as Tab into a field does)", () => {
+    const focusSelected = () => {
+      render(<Harness initial="chk" />);
+      const input = screen.getByRole("combobox", { name: "Ledger account" }) as HTMLInputElement;
+      act(() => {
+        input.focus();
+        input.setSelectionRange(0, input.value.length);
+      });
+      return input;
+    };
+
+    test("a name replaces the label and keeps its first keystroke", async () => {
+      const input = focusSelected();
+      await userEvent.keyboard("Meal");
+      expect(input).toHaveValue("Meal");
+      expect(optionNames()).toEqual(["60300Meals"]);
+    });
+
+    test("a code replaces the label and keeps its first keystroke", async () => {
+      const input = focusSelected();
+      await userEvent.keyboard("601");
+      expect(input).toHaveValue("601");
+      expect(optionNames()).toEqual(["60100Software"]);
+    });
+
+    test("clearing the field opens the full list", async () => {
+      const input = focusSelected();
+      await userEvent.keyboard("{Backspace}");
+      expect(input).toHaveValue("");
+      expect(optionNames()).toHaveLength(8);
+    });
+  });
 });
