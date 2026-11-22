@@ -59,7 +59,8 @@ interface ExportEntry {
 /**
  * What Mercury changed in the working books' imported entries dated after WORKING_CLOSE_DATE, compared line set
  * by line set (non-bank lines). The baseline is the working books, never the mirror. A difference on an entry the
- * owner edited here (recategorized, updated, or `user`-categorized) is `editedInApp`, else `recategorized`;
+ * owner edited here (an `entry.recategorize` or `entry.update` audit row) is `editedInApp`, else `recategorized`
+ * (Mercury's own `user` categorization does not count: Mercury emits it too);
  * an entry the export no longer lists is `missingFromExport`. Read-only. A mirror company: COMPANY_KIND_MISMATCH.
  */
 export async function reportMercuryChanges(
@@ -123,9 +124,9 @@ interface EntryLineRow extends Record<string, unknown> {
 async function workingEntries(db: DbOrTx, companyId: string, since: string): Promise<Map<string, WorkingEntry>> {
   const result = await db.execute<EntryLineRow>(sql`
     select je.id, je.ext_books_id as ext, je.entry_date::text as date, je.description,
-      (coalesce(je.categorization_method = 'user', false) or exists (
+      exists (
         select 1 from audit_log a where a.company_id = je.company_id and a.entity_id = je.id
-          and a.action in ('entry.recategorize', 'entry.update'))) as edited,
+          and a.action in ('entry.recategorize', 'entry.update')) as edited,
       lg.ext_books_id as ledger_ext, lg.sort_code as code, lg.name as ledger_name, jl.amount_cents::text as amount
     from journal_entries je
     left join journal_lines jl

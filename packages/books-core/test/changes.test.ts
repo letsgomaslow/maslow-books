@@ -209,4 +209,71 @@ describe("reportMercuryChanges", () => {
     });
     expect(await count(db, "audit_log", working)).toBe(audits);
   });
+
+  const rerun = (dir: string) =>
+    importMercuryExport(db, { exportDir: dir, companyId: working, mode: "working", actor: "t" });
+
+  it("an editedInApp-only difference does not refuse a working re-run", async () => {
+    const e9 = await entryByLabel(db, working, "E9");
+    const debt = await ledgerId(db, working, "24500");
+    await recategorizeEntry(db, working, e9.id, [{ ledgerId: debt, amountCents: -25000n }], "test");
+    await withFixtureCopy(
+      (dir) => recategorizeExportEntry(dir, "E9", "32200", "41000"),
+      async (dir) => {
+        expect((await reportMercuryChanges(db, working, dir)).changes.map((c) => c.kind)).toEqual(["editedInApp"]);
+        await expect(rerun(dir)).resolves.toMatchObject({ entries: 0, skippedExisting: 9 });
+      },
+    );
+  });
+
+  it("a missingFromExport entry refuses a working re-run", async () => {
+    await withFixtureCopy(removeE7, async (dir) => {
+      await expect(rerun(dir)).rejects.toMatchObject({
+        code: "WORKING_REIMPORT_WOULD_CHANGE",
+        details: { report: { changes: [{ kind: "missingFromExport" }] } },
+      });
+    });
+  });
+});
+
+/** Marks E8's bank transaction as `user`-categorized in Mercury (Mercury emits that method too). */
+async function markE8UserCategorized(dir: string): Promise<void> {
+  const file = join(dir, "transactions/7cba519f-8082-4bf6-a875-e6a93117e599/2026.jsonl");
+  const text = await readFile(file, "utf8");
+  const e8 = '"description":"Unknown Merchant"';
+  const lines = text
+    .split("\n")
+    .map((l) =>
+      l.includes(e8) ? l.replace('"categorizationMethod":"uncategorized"', '"categorizationMethod":"user"') : l,
+    );
+  if (!lines.some((l) => l.includes(e8) && l.includes('"categorizationMethod":"user"'))) {
+    throw new Error("fixture changed: E8's transaction not found");
+  }
+  await writeFile(file, lines.join("\n"));
+}
+
+describe("Mercury's own `user` categorization", () => {
+  it("an entry imported as `user` that Mercury recategorizes is `recategorized` and refuses", async () => {
+    const db = await newTestDb();
+    try {
+      await withFixtureCopy(markE8UserCategorized, async (base) => {
+        const { id: working } = await createCompany(db, { name: "W", booksStartDate: "2025-01-01", kind: "working" });
+        await importMercuryExport(db, { exportDir: base, companyId: working, mode: "working", actor: "test" });
+        expect((await entryByLabel(db, working, "E8")).categorizationMethod).toBe("user");
+        const v2 = async (dir: string) => {
+          await markE8UserCategorized(dir);
+          await moveE8(dir);
+        };
+        await withFixtureCopy(v2, async (dir) => {
+          const { changes } = await reportMercuryChanges(db, working, dir);
+          expect(changes.map((c) => [c.description, c.kind])).toEqual([["E8 Unknown Merchant", "recategorized"]]);
+          await expect(
+            importMercuryExport(db, { exportDir: dir, companyId: working, mode: "working", actor: "t" }),
+          ).rejects.toMatchObject({ code: "WORKING_REIMPORT_WOULD_CHANGE" });
+        });
+      });
+    } finally {
+      await db.$client.close();
+    }
+  });
 });

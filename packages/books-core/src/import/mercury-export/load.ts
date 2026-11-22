@@ -26,6 +26,7 @@ import {
   type MercuryExport,
   type MercuryInvoice,
   type MercuryJournalEntry,
+  type MercuryLedger,
   readMercuryExport,
 } from "./read.ts";
 import { clearMirror, removeDroppedLedgers } from "./replace.ts";
@@ -288,8 +289,6 @@ function cashLedgerIds(data: MercuryExport): Set<string> {
   }
   return ids;
 }
-
-type MercuryLedger = MercuryExport["ledgers"][number];
 
 /**
  * The ledger fields Mercury may null. The mirror mirrors Mercury, so its nulls clear the stored values
