@@ -44,6 +44,8 @@ export interface CompanySummary {
   name: string;
   kind: "working" | "mirror";
   closeDate: string | null;
+  /** Years up to this date have filed tax returns and can't be reopened; null until the owner sets it. */
+  taxesFiledThrough: string | null;
   booksStartDate: string;
 }
 
@@ -55,6 +57,7 @@ export async function listCompanies(db: BooksDb): Promise<CompanySummary[]> {
       name: companies.name,
       kind: companies.kind,
       closeDate: companies.closeDate,
+      taxesFiledThrough: companies.taxesFiledThrough,
       booksStartDate: companies.booksStartDate,
     })
     .from(companies)

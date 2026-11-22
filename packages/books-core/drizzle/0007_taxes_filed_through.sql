@@ -1,0 +1,1 @@
+ALTER TABLE "companies" ADD COLUMN "taxes_filed_through" date;

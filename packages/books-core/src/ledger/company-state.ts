@@ -7,11 +7,13 @@ import { EntryValidationError } from "./errors.ts";
 export interface CompanyState {
   kind: "working" | "mirror";
   closeDate: string | null;
+  /** Tax returns are filed through this date: the close date may never move before it. */
+  taxesFiledThrough: string | null;
 }
 
 export async function loadCompany(db: DbOrTx, companyId: string): Promise<CompanyState> {
   const [row] = await db
-    .select({ kind: companies.kind, closeDate: companies.closeDate })
+    .select({ kind: companies.kind, closeDate: companies.closeDate, taxesFiledThrough: companies.taxesFiledThrough })
     .from(companies)
     .where(eq(companies.id, companyId));
   if (!row) throw new Error(`Unknown company ${companyId}`);

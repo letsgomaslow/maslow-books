@@ -435,8 +435,22 @@ describe("listCompanies", () => {
     const working = await createCompany(db, { name: "Working", booksStartDate: "2025-01-01" });
     await setCloseDate(db, working.id, "2025-12-31", "t");
     expect(await listCompanies(db)).toEqual([
-      { id: working.id, name: "Working", kind: "working", closeDate: "2025-12-31", booksStartDate: "2025-01-01" },
-      { id: mirror.id, name: "Mirror", kind: "mirror", closeDate: null, booksStartDate: "2025-01-01" },
+      {
+        id: working.id,
+        name: "Working",
+        kind: "working",
+        closeDate: "2025-12-31",
+        taxesFiledThrough: null,
+        booksStartDate: "2025-01-01",
+      },
+      {
+        id: mirror.id,
+        name: "Mirror",
+        kind: "mirror",
+        closeDate: null,
+        taxesFiledThrough: null,
+        booksStartDate: "2025-01-01",
+      },
     ]);
   });
 });

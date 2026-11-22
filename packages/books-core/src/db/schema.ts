@@ -25,6 +25,8 @@ export const companies = pgTable("companies", {
   booksStartDate: date("books_start_date", { mode: "string" }).notNull(),
   accountingBasis: text("accounting_basis").notNull().default("cash"),
   closeDate: date("close_date", { mode: "string" }),
+  /** Tax returns are filed through this date (set by the owner): the books can't be reopened before it. */
+  taxesFiledThrough: date("taxes_filed_through", { mode: "string" }),
   timezone: text("timezone").notNull().default("UTC"),
   /** `working` | `mirror` */
   kind: text("kind", { enum: ["working", "mirror"] })

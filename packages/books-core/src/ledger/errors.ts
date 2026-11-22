@@ -13,7 +13,9 @@ export type EntryValidationCode =
   | "NOT_A_BANK_ENTRY"
   | "SPLITS_DO_NOT_BALANCE"
   | "NOT_MANUAL"
-  | "UNKNOWN_TAG";
+  | "UNKNOWN_TAG"
+  | "TAXES_FILED"
+  | "TAXES_FILED_AFTER_CLOSE";
 
 export class EntryValidationError extends Error {
   readonly code: EntryValidationCode;
