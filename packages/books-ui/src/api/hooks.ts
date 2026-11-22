@@ -292,6 +292,10 @@ export const useCloseBooks = () =>
 export const useReopenBooks = () =>
   useCompanyWrite((api, c, v: { date: IsoDate }) => api.reopenBooks(c, v.date), "company");
 
+/** Sets (or, with null, clears) the date the books can't be reopened before: the company's own field. */
+export const useSetTaxesFiledThrough = () =>
+  useCompanyWrite((api, c, v: { date: IsoDate | null }) => api.setTaxesFiledThrough(c, v.date), "company");
+
 export const useCreateLedger = () =>
   useCompanyWrite((api, c, v: LedgerCreateInput) => api.createLedger(c, v), LEDGER_WRITE);
 

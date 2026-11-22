@@ -8,25 +8,46 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, todayIso } from "../../format/date";
 import { CloseDialog } from "./CloseDialog";
 import { ReopenDialog } from "./ReopenDialog";
+import { TAXES_FILED_NOTE, TaxesFiledDialog } from "./TaxesFiledDialog";
 
 /** `/api/companies` does not expose filesystem paths, so the data folder is described, not shown. */
 export const DATA_FOLDER_NOTE = "Data is stored in the folder set by BOOKS_DATA_DIR (default: maslow-books/.data)";
 
-/** Company facts, month close (checklist, close, reopen) and the tag list. The mirror only views. */
+type SettingsDialog = "close" | "reopen" | "taxes";
+
+/**
+ * Company facts (with the taxes-filed date), month close (checklist, close, reopen) and the tag list. The mirror
+ * only views.
+ */
 export function SettingsScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
-  const [dialog, setDialog] = useState<"close" | "reopen" | null>(null);
+  const [dialog, setDialog] = useState<SettingsDialog | null>(null);
   return (
     <div className="mb-settings">
       <PageHeader title="Settings" />
-      {company ? <CompanySection company={company} /> : <p className="mb-report__loading">Loading company…</p>}
+      {company ? (
+        <CompanySection company={company} readOnly={readOnly} onChangeTaxes={() => setDialog("taxes")} />
+      ) : (
+        <p className="mb-report__loading">Loading company…</p>
+      )}
       {company ? <MonthCloseSection company={company} readOnly={readOnly} onOpen={setDialog} /> : null}
       <TagsSection />
       {dialog === "close" ? (
         <CloseDialog today={today ?? todayIso()} readOnly={readOnly} onClose={() => setDialog(null)} />
       ) : null}
       {dialog === "reopen" && company?.closeDate && !readOnly ? (
-        <ReopenDialog closeDate={company.closeDate} onClose={() => setDialog(null)} />
+        <ReopenDialog
+          closeDate={company.closeDate}
+          taxesFiledThrough={company.taxesFiledThrough}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog === "taxes" && company?.closeDate && !readOnly ? (
+        <TaxesFiledDialog
+          closeDate={company.closeDate}
+          current={company.taxesFiledThrough}
+          onClose={() => setDialog(null)}
+        />
       ) : null}
     </div>
   );
@@ -47,7 +68,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 const closedThrough = (company: Company): string =>
   company.closeDate ? formatDate(company.closeDate, "long") : "Not closed yet";
 
-function CompanySection({ company }: { company: Company }) {
+interface CompanySectionProps {
+  company: Company;
+  readOnly: boolean;
+  onChangeTaxes: () => void;
+}
+
+function CompanySection({ company, readOnly, onChangeTaxes }: CompanySectionProps) {
   const facts: [string, string][] = [
     ["Name", company.name],
     ["Books start", formatDate(company.booksStartDate, "long")],
@@ -64,6 +91,21 @@ function CompanySection({ company }: { company: Company }) {
             <dd>{value}</dd>
           </div>
         ))}
+        <div className="mb-facts__row">
+          <dt>Taxes filed through</dt>
+          <dd>
+            <div className="mb-settings__value">
+              <span>{company.taxesFiledThrough ? formatDate(company.taxesFiledThrough, "long") : "Not set"}</span>
+              {/* Only a closed period can be marked filed; the mirror never writes. */}
+              {readOnly || !company.closeDate ? null : (
+                <Button size="sm" aria-label="Change taxes filed through" onClick={onChangeTaxes}>
+                  Change
+                </Button>
+              )}
+            </div>
+            <p className="mb-settings__text">{TAXES_FILED_NOTE}</p>
+          </dd>
+        </div>
       </dl>
     </Section>
   );
@@ -72,7 +114,7 @@ function CompanySection({ company }: { company: Company }) {
 interface MonthCloseProps {
   company: Company;
   readOnly: boolean;
-  onOpen: (dialog: "close" | "reopen") => void;
+  onOpen: (dialog: SettingsDialog) => void;
 }
 
 function MonthCloseSection({ company, readOnly, onOpen }: MonthCloseProps) {

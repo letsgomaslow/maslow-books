@@ -156,6 +156,8 @@ export function createBooksClient(opts: ClientOptions) {
       get<CloseChecklist>(co(c, `/close/checklist${toQuery({ date })}`), signal),
     closeBooks: (c: string, date: IsoDate) => call<{ closeDate: IsoDate }>("POST", co(c, "/close"), { date }),
     reopenBooks: (c: string, date: IsoDate) => call<{ closeDate: IsoDate }>("POST", co(c, "/close/reopen"), { date }),
+    setTaxesFiledThrough: (c: string, date: IsoDate | null) =>
+      call<{ taxesFiledThrough: IsoDate | null }>("PUT", co(c, "/taxes-filed-through"), { date }),
     invoices: (c: string, filter: InvoiceFilter = {}, signal?: AbortSignal) =>
       get<InvoiceRow[]>(co(c, `/invoices${toQuery(filter)}`), signal),
     tags: (c: string, signal?: AbortSignal) => get<TagGroupList>(co(c, "/tags"), signal),

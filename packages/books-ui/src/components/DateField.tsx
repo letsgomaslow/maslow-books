@@ -7,12 +7,13 @@ interface DateFieldProps {
   min?: string;
   max?: string;
   className?: string;
+  disabled?: boolean;
   /** Why the value can't be used: shown under the field, which is marked invalid and described by it. */
   problem?: string | null;
 }
 
 /** A labelled native date picker. */
-export function DateField({ label, value, onChange, min, max, className, problem }: DateFieldProps) {
+export function DateField({ label, value, onChange, min, max, className, disabled, problem }: DateFieldProps) {
   const id = useId();
   return (
     <div className={`mb-field ${className ?? ""}`.trim()}>
@@ -26,6 +27,7 @@ export function DateField({ label, value, onChange, min, max, className, problem
         value={value}
         min={min}
         max={max}
+        disabled={disabled}
         aria-invalid={problem ? true : undefined}
         aria-describedby={problem ? `${id}-problem` : undefined}
         onChange={(e) => onChange(e.target.value)}

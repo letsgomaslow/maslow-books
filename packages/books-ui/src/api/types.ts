@@ -22,6 +22,8 @@ export interface Company {
   name: string;
   kind: "working" | "mirror";
   closeDate: IsoDate | null;
+  /** Tax returns are filed through this date: the books can't be reopened before it. Null until set. */
+  taxesFiledThrough: IsoDate | null;
   booksStartDate: IsoDate;
 }
 

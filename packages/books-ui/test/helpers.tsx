@@ -10,6 +10,7 @@ export const WORKING = {
   name: "Working books",
   kind: "working",
   closeDate: "2025-12-31",
+  taxesFiledThrough: null,
   booksStartDate: "2025-01-01",
 } as const;
 export const MIRROR = {
@@ -17,6 +18,7 @@ export const MIRROR = {
   name: "Mercury mirror",
   kind: "mirror",
   closeDate: null,
+  taxesFiledThrough: null,
   booksStartDate: "2025-01-01",
 } as const;
 

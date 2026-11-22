@@ -2370,6 +2370,19 @@ kbd {
   color: var(--text-secondary);
 }
 
+.mb-settings__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.mb-settings__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .mb-settings__actions {
   display: flex;
   flex-wrap: wrap;

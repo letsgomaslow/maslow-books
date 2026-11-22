@@ -45,6 +45,7 @@ function settingsRoutes(extra: Record<string, unknown> = {}): Record<string, unk
     [`GET ${co}/close/checklist`]: checklist(1),
     [`POST ${co}/close`]: { closeDate: "2026-10-31" },
     [`POST ${co}/close/reopen`]: { closeDate: "2025-11-30" },
+    [`PUT ${co}/taxes-filed-through`]: (c: Call) => ({ taxesFiledThrough: (c.body as { date: string | null }).date }),
     [`GET /api/companies/${MIRROR.id}/tasks`]: [],
     [`GET /api/companies/${MIRROR.id}/tags`]: { groups: [] },
     [`GET /api/companies/${MIRROR.id}/close/checklist`]: checklist(1),
@@ -58,6 +59,9 @@ const renderSettings = (routes = settingsRoutes()) =>
     { path: "transactions", element: <p>Transactions screen</p> },
     { path: "cleanup-tasks", element: <p>Cleanup tasks screen</p> },
   ]);
+/** Settings for the working books with taxes filed through `taxes`. */
+const withTaxes = (taxes: string | null, extra: Record<string, unknown> = {}) =>
+  settingsRoutes({ "GET /api/companies": [{ ...WORKING, taxesFiledThrough: taxes }, MIRROR], ...extra });
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
 const location = () => screen.getByTestId("location").textContent ?? "";
 
@@ -65,6 +69,18 @@ async function openClose() {
   await userEvent.click(await screen.findByRole("button", { name: "Close books through…" }));
   return screen.findByRole("dialog", { name: "Close books" });
 }
+async function openTaxes() {
+  await userEvent.click(await screen.findByRole("button", { name: "Change taxes filed through" }));
+  return screen.findByRole("dialog", { name: "Taxes filed through" });
+}
+/** The Company section's "Taxes filed through" row (its `dt` and `dd`). */
+async function taxesRow() {
+  const company = await screen.findByRole("region", { name: "Company" });
+  const row = within(company).getByText("Taxes filed through").closest("div");
+  if (!row) throw new Error("no Taxes filed through row");
+  return row;
+}
+const TAXES_NOTE = "Years up to this date can't be reopened. Update this each year after you file your taxes.";
 const item = (dialog: HTMLElement, label: string) => {
   const li = within(dialog).getByText(label).closest("li");
   if (!li) throw new Error(`no checklist item ${label}`);
@@ -196,5 +212,152 @@ describe("Settings", () => {
     expect(screen.queryByRole("button", { name: "Reopen period" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close books through…" })).not.toBeInTheDocument();
     expect(writes(calls)).toEqual([]);
+  });
+});
+
+describe("Taxes filed through", () => {
+  test("the Company section shows Not set, with the explanation and a Change button", async () => {
+    renderSettings();
+    const row = await taxesRow();
+    expect(within(row).getByText("Not set")).toBeInTheDocument();
+    expect(within(row).getByText(TAXES_NOTE)).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Change taxes filed through" })).toHaveTextContent("Change");
+  });
+
+  test("shows the date once set", async () => {
+    renderSettings(withTaxes("2024-12-31"));
+    const row = await taxesRow();
+    await waitFor(() => expect(within(row).getByText("Dec 31, 2024")).toBeInTheDocument());
+  });
+
+  test("the Change dialog defaults to the last Dec 31 on or before the close date and saves with no typed date", async () => {
+    const { calls } = renderSettings();
+    const dialog = await openTaxes();
+    expect(within(dialog).getByLabelText("Taxes filed through")).toHaveValue("2025-12-31");
+    expect(within(dialog).getByLabelText("Taxes filed through")).toHaveAttribute("max", "2025-12-31");
+    expect(within(dialog).queryByLabelText(/to confirm$/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        { method: "PUT", path: `${co}/taxes-filed-through`, body: { date: "2025-12-31" } },
+      ]),
+    );
+    expect(await screen.findByText("Taxes filed through Dec 31, 2025")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("a mid-year close date defaults to the Dec 31 before it", async () => {
+    renderSettings(settingsRoutes({ "GET /api/companies": [{ ...WORKING, closeDate: "2026-03-31" }, MIRROR] }));
+    const dialog = await openTaxes();
+    expect(within(dialog).getByLabelText("Taxes filed through")).toHaveValue("2025-12-31");
+  });
+
+  test("moving the date later needs no typed confirmation", async () => {
+    const { calls } = renderSettings(withTaxes("2024-12-31"));
+    await waitFor(async () => expect(within(await taxesRow()).getByText("Dec 31, 2024")).toBeInTheDocument());
+    const dialog = await openTaxes();
+    expect(within(dialog).queryByLabelText(/to confirm$/)).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        { method: "PUT", path: `${co}/taxes-filed-through`, body: { date: "2025-12-31" } },
+      ]),
+    );
+  });
+
+  test("moving the date earlier needs the current date typed before Save enables", async () => {
+    const { calls } = renderSettings(withTaxes("2025-12-31"));
+    await waitFor(async () => expect(within(await taxesRow()).getByText("Dec 31, 2025")).toBeInTheDocument());
+    const dialog = await openTaxes();
+    const field = within(dialog).getByLabelText("Taxes filed through");
+    await userEvent.clear(field);
+    await userEvent.type(field, "2024-12-31");
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    const confirm = within(dialog).getByLabelText("Type 2025-12-31 to confirm");
+    await userEvent.type(confirm, "2024-12-31");
+    expect(save).toBeDisabled();
+    await userEvent.clear(confirm);
+    await userEvent.type(confirm, "2025-12-31");
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        { method: "PUT", path: `${co}/taxes-filed-through`, body: { date: "2024-12-31" } },
+      ]),
+    );
+  });
+
+  test("clearing the date needs the current date typed, then posts null", async () => {
+    const { calls } = renderSettings(withTaxes("2025-12-31"));
+    await waitFor(async () => expect(within(await taxesRow()).getByText("Dec 31, 2025")).toBeInTheDocument());
+    const dialog = await openTaxes();
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "Clear the date" }));
+    expect(within(dialog).getByLabelText("Taxes filed through")).toBeDisabled();
+    const clear = within(dialog).getByRole("button", { name: "Clear date" });
+    expect(clear).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Type 2025-12-31 to confirm"), "2025-12-31");
+    await userEvent.click(clear);
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([{ method: "PUT", path: `${co}/taxes-filed-through`, body: { date: null } }]),
+    );
+  });
+
+  test("a refused change shows the server's message inline", async () => {
+    const message = "Taxes can only be marked filed through a closed period: no period is closed yet";
+    renderSettings(
+      settingsRoutes({ [`PUT ${co}/taxes-filed-through`]: apiError(409, "TAXES_FILED_AFTER_CLOSE", message) }),
+    );
+    const dialog = await openTaxes();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+  });
+
+  test("Cancel or Esc closes the Change dialog and returns focus to Change", async () => {
+    renderSettings();
+    const trigger = await screen.findByRole("button", { name: "Change taxes filed through" });
+    for (const close of ["cancel", "escape"] as const) {
+      await userEvent.click(trigger);
+      const dialog = await screen.findByRole("dialog", { name: "Taxes filed through" });
+      if (close === "cancel") await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      else await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(trigger).toHaveFocus();
+    }
+  });
+
+  test("the Reopen dialog explains the floor and uses it as the date's minimum", async () => {
+    renderSettings(withTaxes("2024-12-31"));
+    await waitFor(async () => expect(within(await taxesRow()).getByText("Dec 31, 2024")).toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Reopen period" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
+    expect(within(dialog).getByText("Taxes are filed through Dec 31, 2024; earlier years stay locked.")).toBeVisible();
+    const field = within(dialog).getByLabelText("Keep books closed through");
+    expect(field).toHaveAttribute("min", "2024-12-31");
+    await userEvent.clear(field);
+    await userEvent.type(field, "2024-11-30");
+    expect(within(dialog).getByText("Choose a date on or after Dec 31, 2024.")).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText("Type 2024-11-30 to confirm"), "2024-11-30");
+    expect(within(dialog).getByRole("button", { name: "Reopen" })).toBeDisabled();
+  });
+
+  test("the Reopen dialog shows a server TAXES_FILED refusal inline", async () => {
+    const message =
+      'Taxes are filed through Dec 31, 2025, so those years stay locked. To reopen them, change "Taxes filed through" in Settings first.';
+    renderSettings(settingsRoutes({ [`POST ${co}/close/reopen`]: apiError(409, "TAXES_FILED", message) }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reopen period" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
+    await userEvent.type(within(dialog).getByLabelText("Type 2025-11-30 to confirm"), "2025-11-30");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reopen" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+  });
+
+  test("the read-only mirror shows the value but no Change button", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderSettings();
+    const row = await taxesRow();
+    await waitFor(() => expect(screen.getByRole("button", { name: "View close checklist" })).toBeInTheDocument());
+    expect(within(row).getByText("Not set")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change taxes filed through" })).not.toBeInTheDocument();
   });
 });
