@@ -303,7 +303,8 @@ function entrySnapshot(entry: EntryRow) {
 
 /**
  * Replace a manual entry's date, description and lines. Validated like `postEntry`; the new date must also be in an
- * open period. Tags on the replaced lines are dropped. Source and categorization method are kept.
+ * open period. A new line without its own `tagIds` inherits the tags of a replaced line on the same ledger.
+ * Source and categorization method are kept.
  */
 export async function updateManualEntry(
   db: BooksDb,

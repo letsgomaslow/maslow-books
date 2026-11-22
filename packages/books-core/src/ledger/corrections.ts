@@ -3,6 +3,7 @@ import type { BooksDb } from "../db/client.ts";
 import { journalEntries } from "../db/schema.ts";
 import { type Tx, writeAudit } from "./audit.ts";
 import { loadWritableCompany } from "./company-state.ts";
+import { NotFoundError } from "./errors.ts";
 import { EntryValidationError, type PostEntryInput, postEntry } from "./post.ts";
 
 function nextDay(date: string): string {
@@ -57,7 +58,7 @@ export async function postPriorPeriodCorrection(
       .select({ id: journalEntries.id, description: journalEntries.description, entryDate: journalEntries.entryDate })
       .from(journalEntries)
       .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.id, input.correctsEntryId)));
-    if (!original) throw new Error(`Unknown entry ${input.correctsEntryId}`);
+    if (!original) throw new NotFoundError(`Entry ${input.correctsEntryId} not found`);
 
     if (closeDate === null || original.entryDate > closeDate) {
       throw new EntryValidationError(

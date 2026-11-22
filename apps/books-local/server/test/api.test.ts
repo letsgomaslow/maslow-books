@@ -262,6 +262,21 @@ describe("journal entries and corrections", () => {
     );
     expect(detail.body.entry.correctsEntryId).toBe(e4);
   });
+
+  it("a correction of an unknown entry is 404 NOT_FOUND", async () => {
+    const cash = await ledgerByCode("1101");
+    const sales = await ledgerByCode("41000");
+    const r = await call<ErrorBody>(h, "POST", w("/corrections"), {
+      correctsEntryId: "no-such-entry",
+      lines: [
+        { ledgerId: cash.id, amountCents: "100" },
+        { ledgerId: sales.id, amountCents: "-100" },
+      ],
+      note: "fix",
+    });
+    expect(r.status).toBe(404);
+    expect(r.body.error.code).toBe("NOT_FOUND");
+  });
 });
 
 describe("ledgers", () => {
