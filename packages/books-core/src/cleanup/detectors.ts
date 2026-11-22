@@ -54,7 +54,7 @@ async function insertTasks(ctx: Ctx, select: SQL): Promise<Pass> {
       status = 'open',
       resolved_at = null
     where (tasks.status = 'open' or (tasks.status = 'resolved' and tasks.detail->>'autoResolved' = 'true'))
-      and (tasks.period_date is null or tasks.period_date <= excluded.period_date)
+      and (tasks.journal_entry_id is not null or tasks.period_date is null or tasks.period_date <= excluded.period_date)
     returning id, (xmax = 0) as inserted`);
   return { seen: result.rows.map((r) => r.id), created: result.rows.filter((r) => r.inserted).length };
 }

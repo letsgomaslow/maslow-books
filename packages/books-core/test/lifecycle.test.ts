@@ -13,11 +13,13 @@ import {
   getCloseDate,
   importMercuryExport,
   listTasks,
+  postEntry,
   recategorizeEntry,
   reopenBooks,
   setReviewStatus,
   setTaskStatus,
   type TaskView,
+  updateManualEntry,
 } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 
@@ -112,6 +114,32 @@ describe("task lifecycle and month close", () => {
     const again = await detectCleanupTasks(db, cid, ASOF);
     expect(again).toMatchObject({ autoResolved: 0, reopened: 0, created: 0 });
     expect(again.open).toHaveLength(5);
+  });
+
+  it("refreshes an entry task whose entry moved to an earlier date", async () => {
+    const cid = await make();
+    const lines = async (): Promise<{ ledgerId: string; amountCents: bigint }[]> => [
+      { ledgerId: await ledgerId(cid, "Checking"), amountCents: -400n },
+      { ledgerId: await ledgerId(cid, "Uncategorized Cash Outflow"), amountCents: 400n },
+    ];
+    const input = async (date: string) => ({
+      date,
+      description: "Manual uncat",
+      creationSource: "manual" as const,
+      lines: await lines(),
+    });
+    const { id } = await postEntry(db, cid, await input("2026-03-20"), "t");
+    await detectCleanupTasks(db, cid, ASOF);
+    const mine = async (): Promise<TaskView> => {
+      const t = (await listTasks(db, cid)).find((x) => x.journalEntryId === id);
+      if (!t) throw new Error("no task for manual entry");
+      return t;
+    };
+    expect((await mine()).periodDate).toBe("2026-03-20");
+    await updateManualEntry(db, cid, id, await input("2026-02-15"), "t");
+    const run = await detectCleanupTasks(db, cid, ASOF);
+    expect(run.autoResolved).toBe(0);
+    expect(await mine()).toMatchObject({ status: "open", periodDate: "2026-02-15" });
   });
 
   it("never reopens what the user dismissed or resolved", async () => {
