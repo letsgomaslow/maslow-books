@@ -6,6 +6,8 @@ import { apiError, type Call, ledgerNode, MIRROR, renderInShell, WORKING } from 
 
 const co = `/api/companies/${WORKING.id}`;
 const LOCKED_NOTE = "Locked: this account has activity in a closed period";
+const PARENT_HINT = "Choose a parent of the new type: a parent can be changed but not removed.";
+const SUBACCOUNTS_HINT = "An account with sub-accounts keeps its type: move or archive them first.";
 
 const opex = { subType: "operatingExpenses" };
 const LEDGERS: LedgerNode[] = [
@@ -171,6 +173,34 @@ describe("Chart of accounts", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("changing a nested account's type needs a parent of the new type; one with sub-accounts keeps its type", async () => {
+    const { calls } = renderChart(chartRoutes({ [`PUT ${co}/ledgers/software`]: { id: "software" } }));
+    const parent = await openLedger("54000", "Technology");
+    await userEvent.selectOptions(within(parent).getByLabelText("Type"), "asset");
+    expect(within(parent).getByText(SUBACCOUNTS_HINT)).toBeInTheDocument();
+    expect(within(parent).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(within(parent).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const panel = await openLedger("54020", "Software and Subscriptions");
+    await userEvent.selectOptions(within(panel).getByLabelText("Type"), "asset");
+    expect(within(panel).getByText(PARENT_HINT)).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(within(panel).getByRole("combobox", { name: "Parent account" }), "Cash and");
+    await userEvent.keyboard("{Enter}");
+    expect(within(panel).queryByText(PARENT_HINT)).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        {
+          method: "PUT",
+          path: `${co}/ledgers/software`,
+          body: { type: "asset", subType: "currentAssets", parentKey: "10000" },
+        },
+      ]),
+    );
   });
 
   test("Archive is offered only on non-required accounts and shows the API's refusal inline", async () => {

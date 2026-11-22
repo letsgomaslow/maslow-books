@@ -106,6 +106,21 @@ function useSaveLedger(props: LedgerFormProps, setDraft: (fn: (d: Draft) => Draf
 }
 
 /**
+ * Why a changed type cannot be saved yet, or null. The engine never clears a stored parent and never re-types
+ * sub-accounts, so either would leave a ledger nested under one of another type.
+ */
+function typeChangeBlocker(ledger: LedgerNode | null, d: Draft): string | null {
+  if (!ledger || d.type === ledger.type) return null;
+  if (ledger.children.some((c) => !c.archived)) {
+    return "An account with sub-accounts keeps its type: move or archive them first.";
+  }
+  if (ledger.parentId !== null && d.parentId === null) {
+    return "Choose a parent of the new type: a parent can be changed but not removed.";
+  }
+  return null;
+}
+
+/**
  * Add or edit one ledger: code (fixed once created), name, type, subtype (by type), normal side and a same-type
  * parent. Structural fields lock when the server answers LEDGER_LOCKED. Archive is offered on non-required ledgers.
  */
@@ -116,7 +131,9 @@ export function LedgerForm(props: LedgerFormProps) {
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const setType = (type: LedgerType) =>
     set({ type, subType: SUBTYPES[type][0] ?? "", normalSide: defaultSide(type), parentId: null });
-  const ready = draft.name.trim() !== "" && draft.subType !== "" && (ledger !== null || draft.sortCode.trim() !== "");
+  const blocker = typeChangeBlocker(ledger, draft);
+  const filled = draft.name.trim() !== "" && draft.subType !== "" && (ledger !== null || draft.sortCode.trim() !== "");
+  const ready = filled && blocker === null;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (ready && !saver.pending) void saver.save(draft);
@@ -133,6 +150,7 @@ export function LedgerForm(props: LedgerFormProps) {
         set={set}
         setType={setType}
       />
+      {blocker && !readOnly ? <p className="mb-correction__hint">{blocker}</p> : null}
       {ledger ? <LedgerFacts ledger={ledger} /> : null}
       {saver.error ? (
         <p role="alert" className="mb-report__error">

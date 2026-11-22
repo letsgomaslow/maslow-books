@@ -59,7 +59,8 @@ export function EntryDetailPanel({ entryId, onClose }: EntryDetailPanelProps) {
       width={editing ? 820 : 560}
     >
       <div ref={body}>
-        {entry.isError ? <p role="alert">{entry.error.message}</p> : null}
+        {/* A refetch that fails after a delete keeps the old data: only a first load's failure is shown. */}
+        {entry.isError && !detail ? <p role="alert">{entry.error.message}</p> : null}
         {detail && editing ? (
           <JournalEntryForm
             entry={detail}
