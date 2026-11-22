@@ -153,18 +153,23 @@ async function ledgerIdByCode(tx: Tx, companyId: string, code: string): Promise<
   return row?.id ?? null;
 }
 
-async function openingLedgerId(tx: Tx, companyId: string): Promise<string> {
+async function findOpeningLedgerId(tx: Tx, companyId: string): Promise<string | null> {
   const [row] = await tx
     .select({ id: ledgers.id })
     .from(ledgers)
     .where(and(eq(ledgers.companyId, companyId), eq(ledgers.requiredPurpose, "openingBalances")));
-  if (!row) {
+  return row?.id ?? null;
+}
+
+async function openingLedgerId(tx: Tx, companyId: string): Promise<string> {
+  const id = await findOpeningLedgerId(tx, companyId);
+  if (!id) {
     throw new EntryValidationError(
       "MISSING_OPENING_LEDGER",
       "This company has no Opening Balance Retained Earnings ledger to post an opening balance against",
     );
   }
-  return row.id;
+  return id;
 }
 
 /** The account's own ledger, under its class's parent when the chart has that parent. */
@@ -265,17 +270,24 @@ function auditable(v: SourceAccountView) {
   return { ...rest, balanceCents: balanceCents.toString() };
 }
 
-/** The opening entries on the account's ledger. */
+/**
+ * The account's own opening entries: two lines, one on the account's ledger and one on the opening-balances ledger
+ * (80100). A combined opening entry that touches several accounts is never replaced here.
+ */
 async function openingEntryIds(tx: Tx, companyId: string, ledgerId: string): Promise<string[]> {
+  const openingLedger = await findOpeningLedgerId(tx, companyId);
+  if (!openingLedger) return [];
   const rows = await tx
-    .selectDistinct({ id: journalEntries.id })
+    .select({ id: journalEntries.id })
     .from(journalEntries)
     .innerJoin(journalLines, eq(journalLines.journalEntryId, journalEntries.id))
-    .where(
+    .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.isOpeningBalance, true)))
+    .groupBy(journalEntries.id)
+    .having(
       and(
-        eq(journalEntries.companyId, companyId),
-        eq(journalEntries.isOpeningBalance, true),
-        eq(journalLines.ledgerId, ledgerId),
+        sql`count(*) = 2`,
+        sql`bool_or(${journalLines.ledgerId} = ${ledgerId})`,
+        sql`bool_or(${journalLines.ledgerId} = ${openingLedger})`,
       ),
     );
   return rows.map((r) => r.id);

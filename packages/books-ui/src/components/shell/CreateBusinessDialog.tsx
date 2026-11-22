@@ -54,10 +54,11 @@ export function CreateBusinessDialog({ onClose }: { onClose: () => void }) {
   const create = useCreateCompany();
   const switchCompany = useSwitchCompany();
   const navigate = useNavigate();
+  const formId = useId();
   const problem = businessNameProblem(name);
   const dateProblem = isIsoDate(start) ? null : "Choose the date your books start";
-  const submit = async (e?: FormEvent) => {
-    e?.preventDefault();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
     setTried(true);
     if (problem || dateProblem) return;
     const company = await create.mutateAsync({ name: name.trim(), booksStartDate: start }).catch(() => null);
@@ -65,10 +66,16 @@ export function CreateBusinessDialog({ onClose }: { onClose: () => void }) {
     onClose();
     switchCompany(company.id, () => navigate("/onboarding/details"));
   };
+  // While the request is out, the dialog stays: closing it would hide the result (and any error) of the create.
+  const close = () => {
+    if (!create.isPending) onClose();
+  };
   const footer = (
     <>
-      <Button onClick={onClose}>Cancel</Button>
-      <Button variant="primary" disabled={create.isPending} onClick={() => void submit()}>
+      <Button onClick={close} disabled={create.isPending}>
+        Cancel
+      </Button>
+      <Button variant="primary" type="submit" form={formId} disabled={create.isPending}>
         {create.isPending ? "Creating…" : "Create business"}
       </Button>
     </>
@@ -76,13 +83,13 @@ export function CreateBusinessDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={close}
       size="sm"
       title="Create a business"
       description="It starts with a standard chart of accounts; you can change it later."
       footer={footer}
     >
-      <form onSubmit={(e) => void submit(e)}>
+      <form id={formId} onSubmit={(e) => void submit(e)}>
         <BusinessNameField value={name} onChange={setName} problem={tried ? problem : null} />
         <DateField label="Books start date" value={start} onChange={setStart} problem={tried ? dateProblem : null} />
         <ErrorAlert message={create.error ? `Could not create the business: ${create.error.message}` : null} />

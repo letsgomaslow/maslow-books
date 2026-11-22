@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, test } from "vitest";
@@ -209,6 +209,70 @@ describe("company switcher", () => {
     });
     expect(within(header()).getByRole("combobox", { name: "Company" })).toHaveDisplayValue("Fictional Studio");
     expect(screen.getByTestId("location")).toHaveTextContent("/onboarding/details");
+  });
+
+  test.each([
+    ["Cancel", () => userEvent.click(screen.getByRole("button", { name: "Cancel" }))],
+    ["Esc", () => userEvent.keyboard("{Escape}")],
+  ])("closing the Create-business dialog with %s returns focus to the Businesses button", async (_how, close) => {
+    renderShell([ACME]);
+    await screen.findByText("company:Acme");
+    await userEvent.click(businessesMenu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Create a business…" }));
+    await screen.findByRole("dialog", { name: "Create a business" });
+    await close();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(businessesMenu()).toHaveFocus();
+  });
+
+  test("Enter in the Create-business dialog submits it", async () => {
+    const { calls } = renderShell([ACME], {
+      "POST /api/companies": (c: Call) => business("co-new", (c.body as { name: string }).name, { onboardedAt: null }),
+    });
+    await screen.findByText("company:Acme");
+    await userEvent.click(businessesMenu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Create a business…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create a business" });
+    await userEvent.type(within(dialog).getByLabelText("Business name"), "Fictional Studio");
+    // Browsers submit on Enter through the form's default button: the primary button, a submit button owned by the
+    // form (jsdom's user-event only looks for one inside the form, so the form's submit is fired directly here).
+    const field = within(dialog).getByLabelText("Business name") as HTMLInputElement;
+    const primary = within(dialog).getByRole("button", { name: "Create business" }) as HTMLButtonElement;
+    expect(primary.type).toBe("submit");
+    expect(primary.form).not.toBeNull();
+    expect(primary.form).toBe(field.form);
+    fireEvent.submit(field.form as HTMLFormElement);
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ name: "Fictional Studio" });
+  });
+
+  test("while the create request is pending, Cancel and Esc do nothing", async () => {
+    let answer: (r: Response) => void = () => {};
+    const mocked = mockFetch(routesFor([ACME]));
+    const pendingFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      if (init?.method === "POST") return new Promise((resolve) => (answer = resolve));
+      return mocked.fetch(input, init);
+    };
+    render(
+      <TestProviders fetch={pendingFetch as typeof fetch}>
+        <AppShell nav={BOOKS_NAV}>
+          <Probe />
+        </AppShell>
+      </TestProviders>,
+    );
+    await screen.findByText("company:Acme");
+    await userEvent.click(businessesMenu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Create a business…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create a business" });
+    await userEvent.type(within(dialog).getByLabelText("Business name"), "Slow Co");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create business" }));
+    expect(await within(dialog).findByRole("button", { name: "Creating…" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Create a business" })).toBeInTheDocument();
+    answer(new Response(JSON.stringify({ error: { code: "X", message: "nope" } }), { status: 500 }));
+    expect(await within(dialog).findByText(/Could not create the business/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
 });
 

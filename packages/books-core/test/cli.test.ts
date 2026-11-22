@@ -216,6 +216,9 @@ describe("rename keeps the CLI working", () => {
     let db = await openDatabase({ dataDir });
     const [working, mirror] = await listCompanies(db);
     if (!working || !mirror) throw new Error("expected two companies");
+    // A fresh database: the CLI's Mercury companies are set up already, never sent into the onboarding wizard.
+    expect(working.onboardedAt).not.toBeNull();
+    expect(mirror.onboardedAt).not.toBeNull();
     const roles = await db.select({ name: companies.name, role: companies.mercuryRole }).from(companies);
     expect(roles).toEqual(
       expect.arrayContaining([

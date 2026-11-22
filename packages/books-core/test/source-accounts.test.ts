@@ -9,6 +9,7 @@ import {
   createSourceAccount,
   importMercuryExport,
   listSourceAccounts,
+  postEntry,
   type ReportRow,
   setCloseDate,
   updateSourceAccount,
@@ -222,6 +223,47 @@ describe("updateSourceAccount", () => {
       updateSourceAccount(db, companyId, a.id, { openingBalance: { date: "2026-02-01", amountCents: 1n } }, "test"),
     ).rejects.toMatchObject({ code: "CLOSED_PERIOD" });
     expect((await listSourceAccounts(db, companyId))[0]?.balanceCents).toBe(1000n);
+  });
+
+  it("replacing an opening balance never deletes a multi-account opening entry", async () => {
+    const checking = await createSourceAccount(
+      db,
+      companyId,
+      { name: "Checking", kind: "checking", openingBalance: { date: "2026-01-01", amountCents: 1000n } },
+      "test",
+    );
+    const card = await createSourceAccount(db, companyId, { name: "Card", kind: "creditCard" }, "test");
+    const [opening] = await db.select().from(ledgers).where(eq(ledgers.sortCode, "80100"));
+    const combined = await postEntry(
+      db,
+      companyId,
+      {
+        date: "2026-01-01",
+        description: "Opening balances (several accounts)",
+        creationSource: "manual",
+        isOpeningBalance: true,
+        lines: [
+          { ledgerId: checking.ledgerId ?? "", amountCents: 500n },
+          { ledgerId: card.ledgerId ?? "", amountCents: -200n },
+          { ledgerId: opening?.id ?? "", amountCents: -300n },
+        ],
+      },
+      "test",
+    );
+    await updateSourceAccount(
+      db,
+      companyId,
+      checking.id,
+      { openingBalance: { date: "2026-01-02", amountCents: 7000n } },
+      "test",
+    );
+    const openings = await db
+      .select()
+      .from(journalEntries)
+      .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.isOpeningBalance, true)));
+    expect(openings.map((e) => e.id)).toContain(combined.id);
+    expect(openings.map((e) => e.entryDate).sort()).toEqual(["2026-01-01", "2026-01-02"]);
+    expect((await listSourceAccounts(db, companyId)).find((a) => a.id === checking.id)?.balanceCents).toBe(7500n);
   });
 });
 

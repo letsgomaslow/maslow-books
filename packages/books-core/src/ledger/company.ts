@@ -78,6 +78,8 @@ export async function createCompany(db: BooksDb, input: CreateCompanyInput, acto
       kind,
       isDemo: input.isDemo ?? false,
       mercuryRole: input.mercuryRole ?? null,
+      // The Mercury companies (CLI, imports) are set up already: they never go through the onboarding wizard.
+      onboardedAt: input.mercuryRole ? new Date() : null,
     });
     await (chart === "starter" ? seedStarterChart(tx, id) : seedSystemChart(tx, id));
     await writeAudit(tx, id, {

@@ -137,7 +137,8 @@ function BusinessesMenu({ companies, onCreate }: { companies: Company[]; onCreat
                 role="menuitem"
                 className="mb-menu__item"
                 onClick={() => {
-                  close(false);
+                  // Focus goes back to the button first, so a dialog the action opens returns focus there.
+                  close(true);
                   a.run();
                 }}
               >
