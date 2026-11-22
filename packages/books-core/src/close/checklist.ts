@@ -14,6 +14,11 @@ export interface ChecklistItem {
   label: string;
   count: number;
   amountCents: Cents | null;
+  /**
+   * Balance items only (null otherwise): Σ |balance| the ledgers carry over from closed periods, net of
+   * prior-period corrections since. Shown, but never blocks: it is fixed with a correcting entry.
+   */
+  carryOverCents: Cents | null;
   ok: boolean;
 }
 
@@ -72,6 +77,46 @@ export async function ledgerBalances(
   return { count: Number(r.rows[0]?.n ?? 0), amount: BigInt(r.rows[0]?.total ?? "0") };
 }
 
+/**
+ * Balance items for the window (`after`, `date`] over ledgers `lg` matched by `where`. The window part is each
+ * ledger's activity in the window, excluding prior-period corrections: `count` ledgers with non-zero activity and
+ * `amount` = Σ |activity|; only this blocks the close (spec §14: only open periods block). The rest of the balance
+ * at `date` (what the closed periods left, plus corrections posted against it) is the `carryOver`, Σ |…|.
+ */
+async function windowBalances(
+  db: DbOrTx,
+  companyId: string,
+  after: string,
+  date: string,
+  where: SQL,
+): Promise<{ count: number; amount: Cents; carryOver: Cents }> {
+  const r = await db.execute<{ n: string; total: string; carry: string }>(sql`
+    select count(*) filter (where b.win <> 0) as n, coalesce(sum(abs(b.win)), 0)::text as total,
+      coalesce(sum(abs(b.bal - b.win)), 0)::text as carry
+    from ledgers lg
+    cross join lateral (
+      select coalesce(sum(l.amount_cents), 0) as bal,
+        coalesce(sum(l.amount_cents) filter (where e.entry_date > ${after}::date and not e.prior_period_correction), 0)
+          as win
+      from journal_lines l join journal_entries e on e.id = l.journal_entry_id
+      where l.ledger_id = lg.id and e.company_id = ${companyId} and e.entry_date <= ${date}::date) b
+    where lg.company_id = ${companyId} and ${where}`);
+  const row = r.rows[0];
+  return {
+    count: Number(row?.n ?? 0),
+    amount: BigInt(row?.total ?? "0"),
+    carryOver: BigInt(row?.carry ?? "0"),
+  };
+}
+
+function balanceItem(
+  key: "uncategorized" | "clearing",
+  label: string,
+  b: { count: number; amount: Cents; carryOver: Cents },
+): ChecklistItem {
+  return { key, label, count: b.count, amountCents: b.amount, carryOverCents: b.carryOver, ok: b.count === 0 };
+}
+
 /** Options for the checklist and close: `today` is the date detection runs as of (default: `localToday()`). */
 export interface CloseOptions {
   today?: string;
@@ -102,25 +147,14 @@ async function computeChecklist(
   const from = current ?? "0001-01-01";
   const unreviewed = await countUnreviewed(db, companyId, from, date);
   const openTasks = await countOpenTasks(db, companyId, from, date);
-  const uncat = await ledgerBalances(db, companyId, date, UNCATEGORIZED_LEDGER_SQL);
-  const clearing = await ledgerBalances(db, companyId, date, CLEARING_LEDGER_SQL);
+  const uncat = await windowBalances(db, companyId, from, date, UNCATEGORIZED_LEDGER_SQL);
+  const clearing = await windowBalances(db, companyId, from, date, CLEARING_LEDGER_SQL);
+  const counted = { amountCents: null, carryOverCents: null };
   const items: ChecklistItem[] = [
-    { key: "unreviewed", label: "Transactions to review", count: unreviewed, amountCents: null, ok: unreviewed === 0 },
-    { key: "openTasks", label: "Open cleanup tasks", count: openTasks, amountCents: null, ok: openTasks === 0 },
-    {
-      key: "uncategorized",
-      label: "Uncategorized balance",
-      count: uncat.count,
-      amountCents: uncat.amount,
-      ok: uncat.count === 0,
-    },
-    {
-      key: "clearing",
-      label: "Transfer clearing balance",
-      count: clearing.count,
-      amountCents: clearing.amount,
-      ok: clearing.count === 0,
-    },
+    { key: "unreviewed", label: "Transactions to review", count: unreviewed, ...counted, ok: unreviewed === 0 },
+    { key: "openTasks", label: "Open cleanup tasks", count: openTasks, ...counted, ok: openTasks === 0 },
+    balanceItem("uncategorized", "Uncategorized balance", uncat),
+    balanceItem("clearing", "Transfer clearing balance", clearing),
   ];
   return { date, currentCloseDate: current, items, canClose: items.every((i) => i.ok) };
 }

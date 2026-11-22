@@ -6,7 +6,7 @@ import type { ChecklistItem, IsoDate } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
-import { formatCents } from "../../format/money";
+import { formatCents, toBigCents } from "../../format/money";
 import { DateField, ErrorAlert, useCloseDateWrite } from "./closeShared";
 
 export interface CloseDialogProps {
@@ -117,6 +117,20 @@ function ChecklistRow({ item, from, to }: { item: ChecklistItem; from: IsoDate; 
           {link.label}
         </Link>
       ) : null}
+      <CarryOver cents={item.carryOverCents} />
     </li>
+  );
+}
+
+/** A balance left by closed periods: fixed with a correcting entry, so it never blocks this close. */
+function CarryOver({ cents }: { cents: string | null }) {
+  if (cents === null || toBigCents(cents) === 0n) return null;
+  return (
+    <p className="mb-close__carry">
+      {`Carried over from closed periods: ${formatCents(cents)} — fix with a correcting entry`}{" "}
+      <Link className="mb-close__link" to="/cleanup-tasks">
+        View cleanup tasks
+      </Link>
+    </p>
   );
 }

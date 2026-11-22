@@ -14,8 +14,10 @@ import {
   importMercuryExport,
   listTasks,
   postEntry,
+  postPriorPeriodCorrection,
   recategorizeEntry,
   reopenBooks,
+  setCloseDate,
   setReviewStatus,
   setTaskStatus,
   type TaskView,
@@ -298,6 +300,73 @@ describe("task lifecycle and month close", () => {
     expect(
       (await db.execute(sql`select count(*)::int as n from audit_log where company_id = ${mirrorId}`)).rows,
     ).toEqual(audit.rows);
+  });
+
+  /** A 2025 entry left in Uncategorized, then 2025 closed again past the gate: a carry-over from a closed year. */
+  async function withUncategorizedCarryOver(cid: string): Promise<string> {
+    await reopenBooks(db, cid, "2025-06-30", "me");
+    const { id } = await postEntry(
+      db,
+      cid,
+      {
+        date: "2025-11-15",
+        description: "Old mystery spend",
+        creationSource: "manual",
+        lines: [
+          { ledgerId: await ledgerId(cid, "Uncategorized Cash Outflow"), amountCents: 500n },
+          { ledgerId: await ledgerId(cid, "Checking"), amountCents: -500n },
+        ],
+      },
+      "me",
+    );
+    await setCloseDate(db, cid, "2025-12-31", "me");
+    return id;
+  }
+
+  it("blocks only on uncategorized activity in the open window; a closed-year balance is a non-blocking carry-over", async () => {
+    const cid = await make();
+    await withUncategorizedCarryOver(cid);
+    const before = item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "uncategorized");
+    expect(before).toMatchObject({ count: 1, amountCents: 750n, carryOverCents: 500n, ok: false });
+    await recat(cid, "E8", "Meals", 750n);
+    const after = item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "uncategorized");
+    expect(after).toMatchObject({ count: 0, amountCents: 0n, carryOverCents: 500n, ok: true });
+    expect(item((await closeChecklist(db, cid, "2026-01-31", TODAY)).items, "uncategorized")).toMatchObject({
+      ok: true,
+      carryOverCents: 500n,
+    });
+  });
+
+  it("a correction that clears the carry-over neither blocks the window nor leaves a carry-over", async () => {
+    const cid = await make();
+    const old = await withUncategorizedCarryOver(cid);
+    await recat(cid, "E8", "Meals", 750n);
+    await postPriorPeriodCorrection(
+      db,
+      cid,
+      {
+        correctsEntryId: old,
+        note: "was a meal",
+        lines: [
+          { ledgerId: await ledgerId(cid, "Uncategorized Cash Outflow"), amountCents: -500n },
+          { ledgerId: await ledgerId(cid, "Meals"), amountCents: 500n },
+        ],
+      },
+      "me",
+    );
+    const feb = item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "uncategorized");
+    expect(feb).toMatchObject({ count: 0, amountCents: 0n, carryOverCents: 0n, ok: true });
+  });
+
+  it("only balance items carry a carry-over amount", async () => {
+    const cid = await make();
+    const { items } = await closeChecklist(db, cid, "2026-02-28", TODAY);
+    expect(items.map((i) => [i.key, i.carryOverCents])).toEqual([
+      ["unreviewed", null],
+      ["openTasks", null],
+      ["uncategorized", 0n],
+      ["clearing", 0n],
+    ]);
   });
 
   it("guards close and reopen: mirror, order and bad dates", async () => {

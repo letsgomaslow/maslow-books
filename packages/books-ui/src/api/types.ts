@@ -424,7 +424,10 @@ export interface ChecklistItem {
   key: "unreviewed" | "openTasks" | "uncategorized" | "clearing";
   label: string;
   count: number;
+  /** Balance items: Σ |activity| in the window being closed (this is what blocks). */
   amountCents: CentsString | null;
+  /** Balance items: what closed periods left on these ledgers; shown, never blocking. Null for the counts. */
+  carryOverCents: CentsString | null;
   ok: boolean;
 }
 

@@ -8,12 +8,20 @@ const co = `/api/companies/${WORKING.id}`;
 const TODAY = "2026-11-22";
 const DATA_NOTE = "Data is stored in the folder set by BOOKS_DATA_DIR (default: maslow-books/.data)";
 
-function checklist(unreviewed: number): CloseChecklist {
+function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseChecklist {
+  const counted = { amountCents: null, carryOverCents: null };
   const items: CloseChecklist["items"] = [
-    { key: "unreviewed", label: "Transactions to review", count: unreviewed, amountCents: null, ok: unreviewed === 0 },
-    { key: "openTasks", label: "Open cleanup tasks", count: 0, amountCents: null, ok: true },
-    { key: "uncategorized", label: "Uncategorized balance", count: 0, amountCents: "0", ok: true },
-    { key: "clearing", label: "Transfer clearing balance", count: 0, amountCents: "0", ok: true },
+    { key: "unreviewed", label: "Transactions to review", count: unreviewed, ...counted, ok: unreviewed === 0 },
+    { key: "openTasks", label: "Open cleanup tasks", count: 0, ...counted, ok: true },
+    {
+      key: "uncategorized",
+      label: "Uncategorized balance",
+      count: 0,
+      amountCents: "0",
+      carryOverCents: uncategorizedCarryOver,
+      ok: true,
+    },
+    { key: "clearing", label: "Transfer clearing balance", count: 0, amountCents: "0", carryOverCents: "0", ok: true },
   ];
   return { date: "2026-10-31", currentCloseDate: "2025-12-31", items, canClose: unreviewed === 0 };
 }
@@ -48,6 +56,7 @@ const renderSettings = (routes = settingsRoutes()) =>
   renderInShell("/settings", routes, [
     { path: "settings", element: <SettingsScreen today={TODAY} /> },
     { path: "transactions", element: <p>Transactions screen</p> },
+    { path: "cleanup-tasks", element: <p>Cleanup tasks screen</p> },
   ]);
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
 const location = () => screen.getByTestId("location").textContent ?? "";
@@ -102,6 +111,23 @@ describe("Settings", () => {
     );
     expect(await screen.findByText("Books closed through Oct 31, 2026")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("a carry-over from closed periods is shown on its own line, links to Cleanup tasks and does not block", async () => {
+    renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: checklist(0, "123400") }));
+    const dialog = await openClose();
+    await within(dialog).findByText("Uncategorized balance");
+    const uncategorized = item(dialog, "Uncategorized balance");
+    expect(uncategorized).toHaveTextContent(/^✓ Uncategorized balance 0/);
+    const carry = within(uncategorized).getByText(/^Carried over from closed periods/);
+    expect(carry).toHaveTextContent("Carried over from closed periods: 1,234.00 — fix with a correcting entry");
+    expect(within(uncategorized).queryByRole("link", { name: "View uncategorized" })).not.toBeInTheDocument();
+    // A zero carry-over shows nothing.
+    expect(item(dialog, "Transfer clearing balance")).not.toHaveTextContent("Carried over");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Close books" })).toBeEnabled());
+    await userEvent.click(within(uncategorized).getByRole("link", { name: "View cleanup tasks" }));
+    expect(await screen.findByText("Cleanup tasks screen")).toBeInTheDocument();
+    expect(location()).toBe("/cleanup-tasks");
   });
 
   test("a refused close shows the server's message inline", async () => {
