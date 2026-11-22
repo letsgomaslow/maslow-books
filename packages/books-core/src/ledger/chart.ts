@@ -3,6 +3,7 @@ import type { BooksDb } from "../db/client.ts";
 import { ledgers } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
 import type { DbOrTx } from "./audit.ts";
+import { applyLedgerUpserts } from "./upsert.ts";
 
 export interface LedgerInput {
   extBooksId?: string;
@@ -22,71 +23,19 @@ export interface LedgerInput {
 
 export type LedgerNode = typeof ledgers.$inferSelect & { children: LedgerNode[] };
 
-const keyOf = (l: { extBooksId?: string | null; sortCode: string }) => l.extBooksId ?? l.sortCode;
-
-/** Fields the caller supplied; undefined ones are left untouched on update. */
-function suppliedFields(input: LedgerInput) {
-  const fields = {
-    sortCode: input.sortCode,
-    name: input.name,
-    type: input.type,
-    subType: input.subType,
-    normalSide: input.normalSide,
-    requiredPurpose: input.requiredPurpose,
-    financialAccountType: input.financialAccountType,
-    isRequired: input.isRequired,
-    reportCashFlow: input.reportCashFlow,
-    extBooksId: input.extBooksId,
-    openingBalanceCents: input.openingBalanceCents,
-  };
-  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as Partial<typeof fields>;
-}
-
 /**
  * Insert or update ledgers, matching an existing row by extBooksId first, then sortCode.
- * Updates only touch fields the caller supplied. Returns key -> ledger id, keyed by
- * extBooksId when present, else sortCode.
+ * Updates only touch supplied fields whose value differs, and audit each changed ledger as
+ * `ledger.update` (before/after of the changed fields) by `actor`. Returns key -> ledger id, keyed by extBooksId when
+ * present, else sortCode.
  */
 export async function upsertLedgers(
   db: DbOrTx,
   companyId: string,
   inputs: LedgerInput[],
+  actor = "system",
 ): Promise<Map<string, string>> {
-  return db.transaction(async (tx) => {
-    const existing = await tx.select().from(ledgers).where(eq(ledgers.companyId, companyId));
-    const byExt = new Map<string, string>();
-    const bySort = new Map<string, string>();
-    const register = (id: string, ext: string | null | undefined, sortCode: string) => {
-      if (ext) byExt.set(ext, id);
-      bySort.set(sortCode, id);
-    };
-    for (const e of existing) register(e.id, e.extBooksId, e.sortCode);
-    const find = (ext: string | undefined, sortCode: string) =>
-      (ext ? byExt.get(ext) : undefined) ?? bySort.get(sortCode);
-
-    const result = new Map<string, string>();
-    for (const input of inputs) {
-      const fields = suppliedFields(input);
-      let id = find(input.extBooksId, input.sortCode);
-      if (id) {
-        await tx.update(ledgers).set(fields).where(eq(ledgers.id, id));
-      } else {
-        id = crypto.randomUUID();
-        await tx.insert(ledgers).values({ ...input, ...fields, id, companyId, extBooksId: input.extBooksId ?? null });
-      }
-      register(id, input.extBooksId, input.sortCode);
-      result.set(keyOf(input), id);
-    }
-
-    for (const input of inputs) {
-      if (input.parentKey === undefined) continue;
-      const parentId = byExt.get(input.parentKey) ?? bySort.get(input.parentKey);
-      const id = result.get(keyOf(input));
-      if (!parentId || !id) throw new Error(`Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`);
-      await tx.update(ledgers).set({ parentId }).where(eq(ledgers.id, id));
-    }
-    return result;
-  });
+  return (await applyLedgerUpserts(db, companyId, inputs, actor)).ids;
 }
 
 /** Chart of accounts as a forest nested by parent_id, siblings ordered by sort_code. */

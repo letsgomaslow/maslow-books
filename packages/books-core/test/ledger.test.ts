@@ -315,3 +315,40 @@ describe("creationSource and correction guards", () => {
     ).toBe("NO_CLOSED_PERIOD");
   });
 });
+
+describe("upsertLedgers audit trail", () => {
+  const base = { type: "expense" as const, subType: "operatingExpenses", normalSide: "debit" as const };
+  const ledgerAudit = () => db.select().from(auditLog).where(eq(auditLog.action, "ledger.update"));
+
+  it("audits each changed ledger with before/after of the changed fields only", async () => {
+    const { id } = await createCompany(db, { name: "C", booksStartDate: "2025-01-01" });
+    const first = await upsertLedgers(db, id, [
+      { ...base, sortCode: "54000", name: "Opex" },
+      { ...base, sortCode: "54020", name: "Sw", openingBalanceCents: 5n },
+    ]);
+    await upsertLedgers(db, id, [
+      { ...base, sortCode: "54000", name: "Opex" },
+      { ...base, sortCode: "54020", name: "Software", openingBalanceCents: 7n, parentKey: "54000" },
+    ]);
+    const rows = await ledgerAudit();
+    expect(rows.map((r) => [r.entityId, r.actor, r.before, r.after])).toEqual([
+      [
+        first.get("54020"),
+        "system",
+        { name: "Sw", openingBalanceCents: "5" },
+        { name: "Software", openingBalanceCents: "7" },
+      ],
+      [first.get("54020"), "system", { parentId: null }, { parentId: first.get("54000") }],
+    ]);
+  });
+
+  it("writes nothing for an identical re-run and records the given actor", async () => {
+    const { id } = await createCompany(db, { name: "C", booksStartDate: "2025-01-01" });
+    const input = [{ ...base, sortCode: "54000", name: "Opex" }];
+    await upsertLedgers(db, id, input, "alice");
+    await upsertLedgers(db, id, input, "alice");
+    expect(await ledgerAudit()).toHaveLength(0);
+    await upsertLedgers(db, id, [{ ...base, sortCode: "54000", name: "Opex 2" }], "alice");
+    expect((await ledgerAudit()).map((r) => r.actor)).toEqual(["alice"]);
+  });
+});

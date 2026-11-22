@@ -8,7 +8,6 @@ import {
   invoices,
   journalEntries,
   journalLines,
-  ledgers,
   lineTags,
   paymentApplications,
   sourceAccounts,
@@ -16,8 +15,9 @@ import {
   tags,
 } from "../../db/schema.ts";
 import { type Tx, writeAudit } from "../../ledger/audit.ts";
-import { type LedgerInput, upsertLedgers } from "../../ledger/chart.ts";
+import type { LedgerInput } from "../../ledger/chart.ts";
 import { loadCompany, writeCloseDate } from "../../ledger/company-state.ts";
+import { applyLedgerUpserts } from "../../ledger/upsert.ts";
 import { toCents } from "../../money.ts";
 import {
   type CashBalanceNode,
@@ -64,7 +64,7 @@ export interface ImportSummary {
   skipped: ImportSkips;
 }
 
-export type ImportErrorCode = "WORKING_REIMPORT_WOULD_CHANGE_LOCKED" | "COMPANY_KIND_MISMATCH";
+export type ImportErrorCode = "WORKING_REIMPORT_WOULD_CHANGE" | "COMPANY_KIND_MISMATCH";
 
 export class ImportError extends Error {
   readonly code: ImportErrorCode;
@@ -85,6 +85,7 @@ interface Ctx {
   companyId: string;
   data: MercuryExport;
   mode: ImportMode;
+  actor: string;
   /** Close date this import targets (mirror: export end; working: 2025-12-31). */
   closeDate: string;
   /** The company's close date before this run. */
@@ -95,57 +96,122 @@ interface Ctx {
 type IdMap = Map<string, string>;
 
 /**
- * Load a Mercury Books export into `companyId` in one transaction (period lock bypassed).
- * Mirror mode keeps Mercury's review status and closes at the export end; working mode closes
- * at 2025-12-31 and marks closed-period entries reviewed, later ones unreviewed.
- * Idempotent: records already present by `ext_books_id` are skipped. The close date only ever
- * moves forward. The working-books history load is one-time: a working re-run that would add an
- * entry on or before the existing close date throws `WORKING_REIMPORT_WOULD_CHANGE_LOCKED`.
+ * Load a Mercury Books export into `companyId` in one transaction (period lock bypassed); the company's
+ * kind must equal `mode` (`COMPANY_KIND_MISMATCH`). Mirror mode keeps Mercury's review status and closes
+ * at the export end; working mode closes at 2025-12-31 and marks closed-period entries reviewed, later
+ * ones unreviewed. Records already present by `ext_books_id` are skipped, and the close date only ever
+ * moves forward. The working books are never overwritten: once they hold imported entries, a working
+ * run must be a pure no-op, and one that would insert any row or change any ledger throws
+ * `WORKING_REIMPORT_WOULD_CHANGE` with nothing written.
  */
 export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Promise<ImportSummary> {
   const data = await readMercuryExport(opts.exportDir);
   const target = opts.mode === "mirror" ? data.manifest.range.end : WORKING_CLOSE_DATE;
   return db.transaction(async (tx) => {
     await tx.execute(sql`set local books.bypass_lock = 'on'`);
-    const priorCloseDate = await companyCloseDate(tx, opts.companyId, opts.mode);
+    const { companyId, mode, actor } = opts;
+    const priorCloseDate = await companyCloseDate(tx, companyId, mode);
+    const workingRerun = mode === "working" && (await hasImportedEntries(tx, companyId));
     const skipped = { paymentApplications: 0, lineTags: 0, invoiceLines: 0, unlinkedBankLines: 0 };
-    const { companyId, mode } = opts;
-    const ctx: Ctx = { tx, companyId, data, mode, closeDate: target, priorCloseDate, skipped };
-    const ledger = await importLedgers(ctx);
-    const accounts = await importSourceAccounts(ctx, ledger.ids);
-    const bank = await importBankTransactions(ctx, accounts.ids);
-    const tagRows = await importTags(ctx);
-    const entries = await importEntries(ctx, { ledgers: ledger.ids, bank: bank.ids, tags: tagRows.ids });
-    const invoiceCount = await importInvoices(ctx, ledger.ids);
+    const ctx: Ctx = { tx, companyId, data, mode, actor, closeDate: target, priorCloseDate, skipped };
+    const writes = await loadExport(ctx);
     // Never move a close date backwards (that would unlock a closed period).
     const closeDate = priorCloseDate !== null && priorCloseDate >= target ? priorCloseDate : target;
-    const summary: ImportSummary = {
-      ledgers: ledger.inserted,
-      sourceAccounts: accounts.inserted,
-      entries: entries.inserted,
-      lines: entries.lines,
-      bankTransactions: bank.inserted,
-      invoices: invoiceCount,
-      skippedExisting: entries.skipped,
-      insertedIntoLockedPeriod: entries.locked,
-      closeDate,
-      skipped,
-    };
     const closeChanged = priorCloseDate !== closeDate;
-    if (closeChanged) await writeCloseDate(tx, opts.companyId, closeDate, opts.actor);
+    if (workingRerun) assertNoChange(writes, closeChanged);
+    const summary = summarize(writes, closeDate, skipped);
+    if (closeChanged) await writeCloseDate(tx, companyId, closeDate, actor);
     // A no-op re-run leaves every table, audit_log included, unchanged.
-    const { ledgers: l, sourceAccounts: a, entries: e, bankTransactions: b, invoices: i } = summary;
-    if (closeChanged || l + a + e + b + i + tagRows.inserted > 0) {
-      await writeAudit(tx, opts.companyId, {
-        actor: opts.actor,
+    if (closeChanged || changeCount(writes) > 0) {
+      await writeAudit(tx, companyId, {
+        actor,
         action: "import.mercury_export",
         entityType: "company",
-        entityId: opts.companyId,
-        after: { mode: opts.mode, exportDir: opts.exportDir, ...summary },
+        entityId: companyId,
+        after: { mode, exportDir: opts.exportDir, ...summary },
       });
     }
     return summary;
   });
+}
+
+/** What one run wrote (or, before an `assertNoChange` throw, would have written). */
+interface ImportWrites {
+  ledgers: number;
+  changedLedgers: number;
+  sourceAccounts: number;
+  bankTransactions: number;
+  tagsAndGroups: number;
+  entries: number;
+  lines: number;
+  invoices: number;
+  skippedExisting: number;
+  insertedIntoLockedPeriod: number;
+}
+
+async function loadExport(ctx: Ctx): Promise<ImportWrites> {
+  const ledger = await importLedgers(ctx);
+  const accounts = await importSourceAccounts(ctx, ledger.ids);
+  const bank = await importBankTransactions(ctx, accounts.ids);
+  const tagRows = await importTags(ctx);
+  const entries = await importEntries(ctx, { ledgers: ledger.ids, bank: bank.ids, tags: tagRows.ids });
+  return {
+    ledgers: ledger.inserted,
+    changedLedgers: ledger.updated,
+    sourceAccounts: accounts.inserted,
+    bankTransactions: bank.inserted,
+    tagsAndGroups: tagRows.inserted,
+    entries: entries.inserted,
+    lines: entries.lines,
+    invoices: await importInvoices(ctx, ledger.ids),
+    skippedExisting: entries.skipped,
+    insertedIntoLockedPeriod: entries.locked,
+  };
+}
+
+const CHANGE_KEYS = [
+  "ledgers",
+  "changedLedgers",
+  "sourceAccounts",
+  "bankTransactions",
+  "tagsAndGroups",
+  "entries",
+  "invoices",
+] as const;
+
+const changeCount = (w: ImportWrites): number => CHANGE_KEYS.reduce((n, k) => n + w[k], 0);
+
+/** A working re-run may not change anything; the transaction rolls back what it wrote. */
+function assertNoChange(writes: ImportWrites, closeChanged: boolean): void {
+  if (!closeChanged && changeCount(writes) === 0) return;
+  const parts = CHANGE_KEYS.filter((k) => writes[k] > 0).map((k) => `${k}: ${writes[k]}`);
+  if (closeChanged) parts.push("close date");
+  throw new ImportError(
+    "WORKING_REIMPORT_WOULD_CHANGE",
+    `The working books already hold imported history and are never overwritten; this export would change them (${parts.join(", ")}). Nothing was written.`,
+  );
+}
+
+function summarize(w: ImportWrites, closeDate: string, skipped: ImportSkips): ImportSummary {
+  return {
+    ledgers: w.ledgers,
+    sourceAccounts: w.sourceAccounts,
+    entries: w.entries,
+    lines: w.lines,
+    bankTransactions: w.bankTransactions,
+    invoices: w.invoices,
+    skippedExisting: w.skippedExisting,
+    insertedIntoLockedPeriod: w.insertedIntoLockedPeriod,
+    closeDate,
+    skipped,
+  };
+}
+
+async function hasImportedEntries(tx: Tx, companyId: string): Promise<boolean> {
+  const result = await tx.execute<{ found: boolean }>(
+    sql`select exists (select 1 from journal_entries where company_id = ${companyId} and ext_books_id is not null) as found`,
+  );
+  return result.rows[0]?.found === true;
 }
 
 function required(map: IdMap, key: string, what: string): string {
@@ -175,14 +241,6 @@ async function existingExtIds(ctx: Ctx, table: ExtTable): Promise<IdMap> {
   return new Map(result.rows.map((r) => [r.ext, r.id]));
 }
 
-async function countLedgers(ctx: Ctx): Promise<number> {
-  const [row] = await ctx.tx
-    .select({ n: sql<number>`count(*)::int` })
-    .from(ledgers)
-    .where(eq(ledgers.companyId, ctx.companyId));
-  return row?.n ?? 0;
-}
-
 /** Ledgers listed in any cash-flow report's startingBalances (with children), plus bank/treasury accounts. */
 function cashLedgerIds(data: MercuryExport): Set<string> {
   const ids = new Set<string>();
@@ -199,8 +257,7 @@ function cashLedgerIds(data: MercuryExport): Set<string> {
   return ids;
 }
 
-async function importLedgers(ctx: Ctx): Promise<{ ids: IdMap; inserted: number }> {
-  const before = await countLedgers(ctx);
+async function importLedgers(ctx: Ctx): Promise<{ ids: IdMap; inserted: number; updated: number }> {
   const cash = cashLedgerIds(ctx.data);
   const inputs: LedgerInput[] = ctx.data.ledgers.map((l) => ({
     extBooksId: l.id,
@@ -217,8 +274,7 @@ async function importLedgers(ctx: Ctx): Promise<{ ids: IdMap; inserted: number }
     // Informational only: opening balances are already journal entries in the export.
     openingBalanceCents: toCents(l.openingBalance ?? 0),
   }));
-  const ids = await upsertLedgers(ctx.tx, ctx.companyId, inputs);
-  return { ids, inserted: (await countLedgers(ctx)) - before };
+  return applyLedgerUpserts(ctx.tx, ctx.companyId, inputs, ctx.actor);
 }
 
 async function importSourceAccounts(ctx: Ctx, ledgerIds: IdMap): Promise<{ ids: IdMap; inserted: number }> {
@@ -355,7 +411,7 @@ function lockedPeriodCount(ctx: Ctx, entries: { entryDate: string; extBooksId?: 
       .map((e) => `${e.extBooksId} (${e.entryDate})`)
       .join(", ");
     throw new ImportError(
-      "WORKING_REIMPORT_WOULD_CHANGE_LOCKED",
+      "WORKING_REIMPORT_WOULD_CHANGE",
       `Working books are closed through ${prior}; this export would add ${locked.length} entries there: ${sample}`,
     );
   }

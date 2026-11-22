@@ -484,7 +484,7 @@ describe("re-imports into a locked period", () => {
       await withFixtureCopy(addLocked2025Entry, async (dir) => {
         await expect(
           importMercuryExport(db, { exportDir: dir, companyId, mode: "working", actor: "test" }),
-        ).rejects.toMatchObject({ code: "WORKING_REIMPORT_WOULD_CHANGE_LOCKED" });
+        ).rejects.toMatchObject({ code: "WORKING_REIMPORT_WOULD_CHANGE" });
       });
       expect(await tableCounts(db, companyId)).toEqual(before);
       expect(await getCloseDate(db, companyId)).toBe("2025-12-31");
@@ -504,6 +504,85 @@ describe("re-imports into a locked period", () => {
     } finally {
       await db.$client.close();
     }
+  });
+});
+
+/** Appends "E11", a manual 2026 entry (after the working books' close date), to the February file. */
+async function addOpen2026Entry(dir: string): Promise<void> {
+  const data = await readMercuryExport(dir);
+  const ledgerId = (code: string) => data.ledgers.find((l) => l.sortCode === code)?.id;
+  const line = (id: string, side: string, code: string) => ({
+    id,
+    amount: 5.67,
+    debitCredit: side,
+    description: "E11 New in this export",
+    ledgerId: ledgerId(code),
+    transactionId: null,
+    tags: [],
+  });
+  const e11 = {
+    id: "e11-entry",
+    description: "E11 New in this export",
+    datetime: "2026-02-20T12:00:00Z",
+    creationSource: "manual",
+    reviewStatus: "unreviewed",
+    lineEntries: [line("e11-line-1", "debit", "55500"), line("e11-line-2", "credit", "1101")],
+  };
+  const file = join(dir, "journal-entries/2026-02.jsonl");
+  await writeFile(file, `${(await readFile(file, "utf8")).trimEnd()}\n${JSON.stringify(e11)}\n`);
+}
+
+describe("a working re-run never changes the working books", () => {
+  let db: BooksDb;
+  let companyId: string;
+  beforeAll(async () => {
+    db = await newTestDb();
+    ({ companyId } = await importInto(db, "working"));
+  });
+  afterAll(async () => {
+    await db.$client.close();
+  });
+
+  const rerun = (exportDir = FIXTURE) => importMercuryExport(db, { exportDir, companyId, mode: "working", actor: "t" });
+  const ledgerNamed = async (name: string) => {
+    const [row] = await db
+      .select()
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, companyId), eq(ledgers.name, name)));
+    if (!row) throw new Error(`No ledger ${name}`);
+    return row;
+  };
+
+  it("refuses a re-run that would revert an edited ledger, keeping the edit", async () => {
+    const meals = await ledgerNamed("Meals");
+    await db.update(ledgers).set({ name: "Team meals" }).where(eq(ledgers.id, meals.id));
+    const before = await tableCounts(db, companyId);
+    await expect(rerun()).rejects.toMatchObject({ name: "ImportError", code: "WORKING_REIMPORT_WOULD_CHANGE" });
+    expect((await ledgerNamed("Team meals")).id).toBe(meals.id);
+    expect(await tableCounts(db, companyId)).toEqual(before);
+    await db.update(ledgers).set({ name: "Meals" }).where(eq(ledgers.id, meals.id));
+  });
+
+  it("refuses a re-run that would revert a re-typed open-period ledger", async () => {
+    const software = await ledgerNamed("Software and Subscriptions");
+    await db.update(ledgers).set({ subType: "otherExpenses" }).where(eq(ledgers.id, software.id));
+    await expect(rerun()).rejects.toMatchObject({ code: "WORKING_REIMPORT_WOULD_CHANGE" });
+    expect((await ledgerNamed("Software and Subscriptions")).subType).toBe("otherExpenses");
+    await db.update(ledgers).set({ subType: software.subType }).where(eq(ledgers.id, software.id));
+  });
+
+  it("refuses a later export that would add a 2026 entry", async () => {
+    const before = await tableCounts(db, companyId);
+    await withFixtureCopy(addOpen2026Entry, async (dir) => {
+      await expect(rerun(dir)).rejects.toMatchObject({ code: "WORKING_REIMPORT_WOULD_CHANGE" });
+    });
+    expect(await tableCounts(db, companyId)).toEqual(before);
+  });
+
+  it("an identical re-run is a no-op: no rows, no audit rows", async () => {
+    const before = await tableCounts(db, companyId);
+    expect(await rerun()).toMatchObject({ entries: 0, ledgers: 0, skippedExisting: 9 });
+    expect(await tableCounts(db, companyId)).toEqual(before);
   });
 });
 
