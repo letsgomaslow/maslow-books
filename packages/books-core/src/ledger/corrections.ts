@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { journalEntries } from "../db/schema.ts";
-import { getCloseDate } from "./close.ts";
+import { loadWritableCompany } from "./company-state.ts";
 import { EntryValidationError, type PostEntryInput, postEntry } from "./post.ts";
 
 function nextDay(date: string): string {
@@ -20,13 +20,13 @@ export async function postPriorPeriodCorrection(
   input: { correctsEntryId: string; date?: string; lines: PostEntryInput["lines"]; note: string },
   actor: string,
 ): Promise<{ id: string }> {
+  const { closeDate } = await loadWritableCompany(db, companyId);
   const [original] = await db
     .select({ id: journalEntries.id, description: journalEntries.description, entryDate: journalEntries.entryDate })
     .from(journalEntries)
     .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.id, input.correctsEntryId)));
   if (!original) throw new Error(`Unknown entry ${input.correctsEntryId}`);
 
-  const closeDate = await getCloseDate(db, companyId);
   if (closeDate === null || original.entryDate > closeDate) {
     throw new EntryValidationError(
       "NO_CLOSED_PERIOD",

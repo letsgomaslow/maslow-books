@@ -3,7 +3,6 @@ import type { BooksDb } from "../../db/client.ts";
 import {
   autocatResults,
   bankTransactions,
-  companies,
   customers,
   invoiceLines,
   invoices,
@@ -18,7 +17,7 @@ import {
 } from "../../db/schema.ts";
 import { type Tx, writeAudit } from "../../ledger/audit.ts";
 import { type LedgerInput, upsertLedgers } from "../../ledger/chart.ts";
-import { setCloseDate } from "../../ledger/close.ts";
+import { loadCompany, writeCloseDate } from "../../ledger/company-state.ts";
 import { toCents } from "../../money.ts";
 import {
   type CashBalanceNode,
@@ -65,7 +64,7 @@ export interface ImportSummary {
   skipped: ImportSkips;
 }
 
-export type ImportErrorCode = "WORKING_REIMPORT_WOULD_CHANGE_LOCKED";
+export type ImportErrorCode = "WORKING_REIMPORT_WOULD_CHANGE_LOCKED" | "COMPANY_KIND_MISMATCH";
 
 export class ImportError extends Error {
   readonly code: ImportErrorCode;
@@ -108,7 +107,7 @@ export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Pro
   const target = opts.mode === "mirror" ? data.manifest.range.end : WORKING_CLOSE_DATE;
   return db.transaction(async (tx) => {
     await tx.execute(sql`set local books.bypass_lock = 'on'`);
-    const priorCloseDate = await companyCloseDate(tx, opts.companyId);
+    const priorCloseDate = await companyCloseDate(tx, opts.companyId, opts.mode);
     const skipped = { paymentApplications: 0, lineTags: 0, invoiceLines: 0, unlinkedBankLines: 0 };
     const { companyId, mode } = opts;
     const ctx: Ctx = { tx, companyId, data, mode, closeDate: target, priorCloseDate, skipped };
@@ -133,7 +132,7 @@ export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Pro
       skipped,
     };
     const closeChanged = priorCloseDate !== closeDate;
-    if (closeChanged) await setCloseDate(tx, opts.companyId, closeDate, opts.actor);
+    if (closeChanged) await writeCloseDate(tx, opts.companyId, closeDate, opts.actor);
     // A no-op re-run leaves every table, audit_log included, unchanged.
     const { ledgers: l, sourceAccounts: a, entries: e, bankTransactions: b, invoices: i } = summary;
     if (closeChanged || l + a + e + b + i + tagRows.inserted > 0) {
@@ -567,11 +566,14 @@ async function importCustomers(ctx: Ctx, list: MercuryInvoice[]): Promise<IdMap>
   return ids;
 }
 
-async function companyCloseDate(tx: Tx, companyId: string): Promise<string | null> {
-  const [company] = await tx
-    .select({ closeDate: companies.closeDate })
-    .from(companies)
-    .where(eq(companies.id, companyId));
-  if (!company) throw new Error(`Unknown company ${companyId}`);
+/** The company's close date; its kind must match the import mode (a mirror import never touches working books). */
+async function companyCloseDate(tx: Tx, companyId: string, mode: ImportMode): Promise<string | null> {
+  const company = await loadCompany(tx, companyId);
+  if (company.kind !== mode) {
+    throw new ImportError(
+      "COMPANY_KIND_MISMATCH",
+      `Company ${companyId} is a ${company.kind} company; it cannot take a ${mode} import`,
+    );
+  }
   return company.closeDate;
 }

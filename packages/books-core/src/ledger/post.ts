@@ -1,8 +1,12 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
-import { companies, journalEntries, journalLines, ledgers } from "../db/schema.ts";
+import { journalEntries, journalLines, ledgers } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
 import { writeAudit } from "./audit.ts";
+import { loadWritableCompany } from "./company-state.ts";
+import { EntryValidationError } from "./errors.ts";
+
+export { type EntryValidationCode, EntryValidationError } from "./errors.ts";
 
 export interface PostEntryInput {
   date: string;
@@ -18,25 +22,7 @@ export interface PostEntryInput {
   correctsEntryId?: string;
 }
 
-export type EntryValidationCode =
-  | "UNBALANCED"
-  | "TOO_FEW_LINES"
-  | "UNKNOWN_LEDGER"
-  | "ZERO_LINE"
-  | "CLOSED_PERIOD"
-  | "INVALID_SOURCE"
-  | "NO_CLOSED_PERIOD";
-
 type CreationSource = (typeof journalEntries.creationSource.enumValues)[number];
-
-export class EntryValidationError extends Error {
-  readonly code: EntryValidationCode;
-  constructor(code: EntryValidationCode, message: string) {
-    super(message);
-    this.name = "EntryValidationError";
-    this.code = code;
-  }
-}
 
 function validateSource(source: string): CreationSource {
   const valid = journalEntries.creationSource.enumValues.find((v) => v === source);
@@ -63,11 +49,7 @@ export async function postEntry(
   const creationSource = validateSource(input.creationSource);
   validateLines(input.lines);
   return db.transaction(async (tx) => {
-    const [company] = await tx
-      .select({ closeDate: companies.closeDate })
-      .from(companies)
-      .where(eq(companies.id, companyId));
-    if (!company) throw new Error(`Unknown company ${companyId}`);
+    const company = await loadWritableCompany(tx, companyId);
     if (company.closeDate !== null && input.date <= company.closeDate) {
       throw new EntryValidationError("CLOSED_PERIOD", `${input.date} is on or before close date ${company.closeDate}`);
     }

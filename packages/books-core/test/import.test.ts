@@ -2,7 +2,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { autocatResults, journalEntries, ledgers, lineTags, paymentApplications } from "../src/db/schema.ts";
@@ -15,6 +15,7 @@ import {
   importMercuryExport,
   incomeStatement,
   postEntry,
+  postPriorPeriodCorrection,
   type ReportRow,
   readMercuryExport,
   setCloseDate,
@@ -404,6 +405,75 @@ async function addLocked2025Entry(dir: string): Promise<void> {
   };
   await writeFile(join(dir, "journal-entries/2025-10.jsonl"), `${JSON.stringify(e10)}\n`);
 }
+
+describe("mirror is read-only and import modes match company kinds", () => {
+  let db: BooksDb;
+  let mirrorId: string;
+  beforeAll(async () => {
+    db = await newTestDb();
+    ({ companyId: mirrorId } = await importInto(db, "mirror"));
+  });
+  afterAll(async () => {
+    await db.$client.close();
+  });
+
+  async function rejection(run: Promise<unknown>): Promise<unknown> {
+    return run.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+  }
+
+  it("refuses a mirror import into a working company and a working import into a mirror", async () => {
+    const { id: workingId } = await createCompany(db, { name: "W", booksStartDate: "2025-01-01", kind: "working" });
+    const intoWorking = importMercuryExport(db, {
+      exportDir: FIXTURE,
+      companyId: workingId,
+      mode: "mirror",
+      actor: "t",
+    });
+    expect(await rejection(intoWorking)).toMatchObject({ name: "ImportError", code: "COMPANY_KIND_MISMATCH" });
+    const intoMirror = importMercuryExport(db, {
+      exportDir: FIXTURE,
+      companyId: mirrorId,
+      mode: "working",
+      actor: "t",
+    });
+    expect(await rejection(intoMirror)).toMatchObject({ name: "ImportError", code: "COMPANY_KIND_MISMATCH" });
+    expect(await getCloseDate(db, workingId)).toBeNull();
+    expect(await getCloseDate(db, mirrorId)).toBe("2026-03-31");
+  });
+
+  it("refuses manual entries, close-date changes and corrections in the mirror", async () => {
+    const before = await tableCounts(db, mirrorId);
+    const [cash] = await db
+      .select()
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, mirrorId), eq(ledgers.name, "Checking")));
+    const [sales] = await db
+      .select()
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, mirrorId), eq(ledgers.name, "Sales Revenue")));
+    if (!cash || !sales) throw new Error("ledgers missing");
+    const lines = [
+      { ledgerId: cash.id, amountCents: 100n },
+      { ledgerId: sales.id, amountCents: -100n },
+    ];
+    const post = postEntry(
+      db,
+      mirrorId,
+      { date: "2026-04-15", description: "x", creationSource: "manual", lines },
+      "t",
+    );
+    expect(await rejection(post)).toMatchObject({ name: "EntryValidationError", code: "READ_ONLY_COMPANY" });
+    expect(await rejection(setCloseDate(db, mirrorId, "2026-01-31", "t"))).toMatchObject({ code: "READ_ONLY_COMPANY" });
+    const e2 = entry(await entriesByLabel(db, mirrorId), "E2");
+    const fix = postPriorPeriodCorrection(db, mirrorId, { correctsEntryId: e2.id, lines, note: "n" }, "t");
+    expect(await rejection(fix)).toMatchObject({ code: "READ_ONLY_COMPANY" });
+    expect(await tableCounts(db, mirrorId)).toEqual(before);
+    expect(await getCloseDate(db, mirrorId)).toBe("2026-03-31");
+  });
+});
 
 describe("re-imports into a locked period", () => {
   it("refuses a working re-run that would add an entry on or before the close date", async () => {
