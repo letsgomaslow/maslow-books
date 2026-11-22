@@ -26,7 +26,8 @@ export type LedgerNode = typeof ledgers.$inferSelect & { children: LedgerNode[] 
 /**
  * Insert or update ledgers, matching an existing row by extBooksId first, then sortCode.
  * Updates only touch supplied fields whose value differs, and audit each changed ledger as
- * `ledger.update` (before/after of the changed fields) by `actor`. Returns key -> ledger id, keyed by extBooksId when
+ * `ledger.update` (before/after of the changed fields) by `actor`. A parent assignment that would
+ * create a cycle throws, and nothing is written. Returns key -> ledger id, keyed by extBooksId when
  * present, else sortCode.
  */
 export async function upsertLedgers(

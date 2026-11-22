@@ -93,9 +93,24 @@ function wantedParents(inputs: LedgerInput[], chart: Chart, ids: Map<string, str
   return parents;
 }
 
+/** Throws if giving ledgers their `wanted` parents would put any of them in a parent cycle. */
+function assertNoParentCycle(chart: Chart, wanted: Map<string, string>): void {
+  const parentOf = (id: string) => wanted.get(id) ?? chart.byId.get(id)?.parentId ?? null;
+  for (const start of wanted.keys()) {
+    const seen = new Set<string>();
+    for (let id: string | null = start; id !== null && !seen.has(id); id = parentOf(id)) {
+      seen.add(id);
+      if (parentOf(id) === start) {
+        const name = chart.byId.get(start)?.sortCode ?? start;
+        throw new Error(`Ledger ${name}: that parent would create a parent cycle`);
+      }
+    }
+  }
+}
+
 /**
  * Insert or update ledgers, matching an existing row by extBooksId first, then sortCode. Updates write
- * only supplied fields that differ, each audited as `ledger.update`.
+ * only supplied fields that differ, each audited as `ledger.update`; a parent cycle throws before any write.
  */
 export async function applyLedgerUpserts(
   db: DbOrTx,
@@ -129,6 +144,7 @@ export async function applyLedgerUpserts(
       ids.set(keyOf(input), row.id);
     }
     const parents = wantedParents(inputs, chart, ids);
+    assertNoParentCycle(chart, parents);
     for (const [id, parentId] of parents) {
       const row = chart.byId.get(id);
       if (row && (await updateParent(tx, row, parentId, created.has(id), actor))) changed.add(id);

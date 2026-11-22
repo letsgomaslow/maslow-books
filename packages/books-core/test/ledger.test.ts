@@ -352,3 +352,25 @@ describe("upsertLedgers audit trail", () => {
     expect((await ledgerAudit()).map((r) => r.actor)).toEqual(["alice"]);
   });
 });
+
+describe("upsertLedgers parent cycles", () => {
+  const base = { type: "expense" as const, subType: "operatingExpenses", normalSide: "debit" as const };
+
+  it("rejects a parent assignment that would create a cycle, leaving the chart unchanged", async () => {
+    const { id } = await createCompany(db, { name: "C", booksStartDate: "2025-01-01" });
+    await upsertLedgers(db, id, [
+      { ...base, sortCode: "1", name: "A" },
+      { ...base, sortCode: "2", name: "B", parentKey: "1" },
+      { ...base, sortCode: "3", name: "C", parentKey: "2" },
+    ]);
+    const before = await db.select().from(ledgers).where(eq(ledgers.companyId, id));
+    await expect(upsertLedgers(db, id, [{ ...base, sortCode: "1", name: "A", parentKey: "3" }])).rejects.toThrow(
+      /cycle/,
+    );
+    await expect(upsertLedgers(db, id, [{ ...base, sortCode: "2", name: "B", parentKey: "2" }])).rejects.toThrow(
+      /cycle/,
+    );
+    expect(await db.select().from(ledgers).where(eq(ledgers.companyId, id))).toEqual(before);
+    expect((await ledgerTree(db, id)).map((n) => n.sortCode)).toEqual(["1"]);
+  });
+});
