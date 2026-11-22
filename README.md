@@ -53,8 +53,8 @@ npm run books -w packages/books-core -- changes --export <export-dir> [--data-di
   working books once; a later run must change nothing, or it fails and writes nothing.
 - `tasks` lists the working books' cleanup tasks.
 - `changes` compares the working books' imported 2026 entries with the export and lists, one line each, the
-  entries Mercury recategorized, the ones you edited here that Mercury also changed, and the ones missing from
-  the export; then the counts (`<n> changes`) and how many export entries the working books don't hold. It only
+  entries Mercury recategorized, the entries you edited here that now differ from the export, and the ones
+  missing from the export; then the counts (`<n> changes`) and how many export entries the working books don't hold. It only
   reads. A working import that Mercury's changes would refuse prints the same report after its error line.
 
 Real-data parity test (skipped unless the variable is set):
@@ -78,7 +78,7 @@ overwritten. Run from `maslow-books/`, in this order:
 6. `npm run books -w packages/books-core -- parity --export <new>`: 0 mismatches expected.
 7. Keep the Mercury API token: do **not** delete or revoke it in Mercury. Plan 3's daily banking sync reuses this
    Read Only token from the app's Keychain storage. Delete `maslow-books/.env.local` only once the token has been
-   moved into the app; until Plan 3 ships that storage, keep `.env.local` until the token is moved into the app.
+   moved into the app; until Plan 3 ships that storage, keep it.
 
 `<new>` is the folder step 3 wrote. Running step 5 before step 4 loses nothing: the report compares against the
 working books, not the mirror.

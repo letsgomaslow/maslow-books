@@ -77,4 +77,4 @@ Export is accepted when checks 1–4 pass. Check 5 feeds the cutover decision (b
 - The token is **read-only** and only lives in `.env.local`. The script sends it only in the `Authorization` header to the configured API base, never logs it,
   and refuses to run if the base URL isn't `https://api.mercury.com` or a localhost mock.
 - The client can only send `GET`.
-- The export folder holds real financial data. It is git-ignored; keep it on an encrypted disk. Delete the token after the final run (unused tokens auto-expire after 45 days anyway).
+- The export folder holds real financial data. It is git-ignored; keep it on an encrypted disk. Keep the token after the final run: Plan 3's daily banking sync reuses it from the app's Keychain storage. Delete `.env.local` only once the token has moved into the app (see the README's "Dec 28 refresh" runbook).
