@@ -1,0 +1,51 @@
+# Maslow Books (local)
+
+A local double-entry bookkeeping engine that replaces Mercury Books. `packages/books-core` holds the ledger
+(Postgres via PGlite + Drizzle, money as `bigint` cents), the Mercury Books export importer, the reports
+(P&L, balance sheet, cash-flow analysis, trial balance), cleanup-task detectors and a `books` CLI.
+
+Two companies live in one database: the **Mercury mirror** (read-only, replaced on each export refresh, used
+for to-the-cent parity with Mercury's reports) and the **working books** (imported once, closed through
+2025-12-31, then edited here).
+
+Design: `docs/superpowers/specs/2026-11-21-maslow-books-local-design.md`.
+
+## Setup
+
+Requires Node 24.2 or newer.
+
+```sh
+npm install
+npm test             # vitest (books-core)
+npm run typecheck    # tsc
+npm run lint         # biome check (lint + format check); `npm run format` rewrites formatting
+```
+
+## CLI
+
+```sh
+npm run books -w packages/books-core -- parity --export <export-dir>
+npm run books -w packages/books-core -- import --mode mirror|working --export <export-dir> [--data-dir <dir>]
+npm run books -w packages/books-core -- tasks [--as-of YYYY-MM-DD] [--data-dir <dir>]
+```
+
+- `parity` imports the export into a throwaway in-memory mirror and compares every report cell with
+  Mercury's; it exits 1 on any mismatch.
+- `import --mode mirror` replaces the stored mirror with the export. `import --mode working` loads the
+  working books once; a later run must change nothing, or it fails and writes nothing.
+- `tasks` lists the working books' cleanup tasks.
+
+Real-data parity test (skipped unless the variable is set):
+
+```sh
+BOOKS_EXPORT_DIR=<export-dir> npm test -w packages/books-core -- parity.real
+```
+
+## Data
+
+The database defaults to `.data/books.db` and exports live under `.data/mercury-books-export/`. `.data/` holds
+real financial data and is git-ignored; never commit anything from it, and keep test fixtures synthetic.
+
+One process at a time per data directory: opening a database takes a lock file (`.books.lock`) in it, and a
+second process gets a "database in use" error until the first one closes. A lock left by a process that has
+exited is taken over.
