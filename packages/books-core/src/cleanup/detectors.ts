@@ -33,6 +33,9 @@ function priorBalance(ctx: Ctx): SQL {
     where pl.ledger_id = lg.id and pe.company_id = ${ctx.companyId} and pe.entry_date <= ${ctx.closeDate}::date) <> 0, false)`;
 }
 
+/** The entry aliased `e` has no posted correcting entry: a correction is the user's decision about that entry. */
+const UNCORRECTED_SQL = sql`not exists (select 1 from journal_entries ce where ce.corrects_entry_id = e.id)`;
+
 /** What one detector pass did: ids of every task whose condition holds, and how many rows were new. */
 interface Pass {
   seen: string[];
@@ -74,6 +77,7 @@ function cardPaymentToCardPayable(ctx: Ctx): Promise<Pass> {
     join journal_lines l on l.journal_entry_id = e.id
     join ledgers lg on lg.id = l.ledger_id
     where e.company_id = ${ctx.companyId} and e.creation_source = 'transaction' and e.entry_date <= ${ctx.asOf}::date
+      and ${UNCORRECTED_SQL}
       and (lg.financial_account_type = 'creditCard' or lg.sort_code = '21000')
       and exists (
         select 1 from journal_lines sl
@@ -120,6 +124,7 @@ function uncategorizedBalance(ctx: Ctx): Promise<Pass> {
     join journal_lines l on l.journal_entry_id = e.id
     join ledgers lg on lg.id = l.ledger_id
     where e.company_id = ${ctx.companyId} and e.entry_date <= ${ctx.asOf}::date
+      and ${UNCORRECTED_SQL}
       and ${UNCATEGORIZED_LEDGER_SQL}
     group by e.id, e.entry_date, e.description`,
   );
@@ -164,6 +169,7 @@ function automatedEquityCategorization(ctx: Ctx): Promise<Pass> {
     join ledgers lg on lg.id = l.ledger_id
     where e.company_id = ${ctx.companyId} and e.entry_date <= ${ctx.asOf}::date
       and e.creation_source = 'transaction'
+      and ${UNCORRECTED_SQL}
       and e.categorization_method is distinct from 'user' and not e.is_opening_balance
       and lg.type = 'equity' and lg.required_purpose is null
     group by e.id, e.entry_date, e.description, e.categorization_method`,

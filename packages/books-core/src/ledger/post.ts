@@ -1,7 +1,6 @@
-import type { BooksDb } from "../db/client.ts";
 import { journalEntries, journalLines } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
-import { writeAudit } from "./audit.ts";
+import { type DbOrTx, writeAudit } from "./audit.ts";
 import { loadWritableCompany } from "./company-state.ts";
 import { assertDateOpen, assertLedgersExist, validateDate, validateLines, validateSource } from "./entry-validation.ts";
 
@@ -21,9 +20,9 @@ export interface PostEntryInput {
   correctsEntryId?: string;
 }
 
-/** Validate in TypeScript, then write entry + lines + audit row in one transaction. */
+/** Validate in TypeScript, then write entry + lines + audit row in one transaction (a savepoint inside `tx`). */
 export async function postEntry(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   input: PostEntryInput,
   actor: string,

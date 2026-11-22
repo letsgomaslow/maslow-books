@@ -78,7 +78,8 @@ export function TasksScreen() {
         }))}
       />
       {correction.value && !readOnly ? (
-        <CorrectionDialog entryId={correction.value} onClose={correction.close} />
+        // Keyed: a different `?correct=` (back/forward, an edited URL) starts a fresh draft for that entry.
+        <CorrectionDialog key={correction.value} entryId={correction.value} onClose={correction.close} />
       ) : null}
     </div>
   );

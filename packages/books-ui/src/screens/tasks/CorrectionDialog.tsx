@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { useEntry, useLedgers, usePostCorrection, useRefreshTasks, useSetTaskStatus, useTasks } from "../../api/hooks";
+import { useEntry, useLedgers, usePostCorrection, useRefreshTasks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { EntryDetail, EntryLineInput, LedgerNode } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -113,8 +113,9 @@ function notCorrectableMessage(entry: ReturnType<typeof useEntry>, locked: boole
 
 /**
  * Corrects a closed-period entry without touching it: a new entry dated the first open day reverses the
- * original's non-bank lines to the ledgers the user picks. Posting resolves the entry's open tasks (the
- * detectors still see the unchanged original) and re-checks.
+ * original's non-bank lines to the ledgers the user picks. The server resolves the entry's open tasks in the
+ * same transaction; the dialog then re-checks, since the correction moves balances other tasks report.
+ * Mount it keyed by `entryId`: the draft is initialised once from the entry.
  */
 export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
   const closeDate = useCompany().company?.closeDate ?? null;
@@ -262,12 +263,10 @@ function Balance({ debit, credit, valid }: { debit: bigint; credit: bigint; vali
   );
 }
 
-/** Posts the correction, then resolves the entry's open tasks and re-checks; errors after posting only toast. */
+/** Posts the correction, then re-checks the tasks; a failed re-check after a successful post only toasts. */
 function useSubmitCorrection(entryId: string, onClose: () => void) {
   const post = usePostCorrection();
-  const setStatus = useSetTaskStatus();
   const refresh = useRefreshTasks();
-  const openTasks = useTasks({ status: "open" });
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -281,15 +280,11 @@ function useSubmitCorrection(entryId: string, onClose: () => void) {
       setError(`Could not post the correction: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
+    toast.show("Correcting entry posted", { tone: "success" });
     try {
-      const related = (openTasks.data ?? []).filter((t) => t.status === "open" && t.journalEntryId === entryId);
-      for (const t of related) await setStatus.mutateAsync({ taskId: t.id, status: "resolved" });
       await refresh.mutateAsync(undefined);
-      toast.show("Correcting entry posted", { tone: "success" });
     } catch (e) {
-      toast.show(`Correcting entry posted, but tasks were not updated: ${e instanceof Error ? e.message : String(e)}`, {
-        tone: "error",
-      });
+      toast.show(`Could not re-check the tasks: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" });
     }
     onClose();
   };

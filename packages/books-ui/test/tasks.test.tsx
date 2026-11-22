@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
@@ -149,6 +149,11 @@ const E4 = entryDetail("e4", { description: "E4 Card payment" }, [
   line("l1", "ccp", "21000", "Credit Cards Payable", "30000", null),
   line("l2", "checking", "10100", "Checking", "-30000", "bt-e4"),
 ]);
+/** E5 (closed): Dr Software and Subscriptions 15.00 / Cr Checking. */
+const E5 = entryDetail("e5", { description: "E5 Software", date: "2025-09-03" }, [
+  line("l3", "software", "60100", "Software and Subscriptions", "1500", null),
+  line("l4", "checking", "10100", "Checking", "-1500", "bt-e5"),
+]);
 const E8 = entryDetail("e8", { description: "E8 Coffee", date: "2026-02-10", locked: false }, []);
 
 function tasksRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -157,6 +162,7 @@ function tasksRoutes(extra: Record<string, unknown> = {}): Record<string, unknow
     [`GET ${co}/tasks`]: TASKS,
     [`GET ${co}/ledgers`]: LEDGERS,
     [`GET ${co}/entries/e4`]: E4,
+    [`GET ${co}/entries/e5`]: E5,
     [`GET ${co}/entries/e8`]: E8,
     [`PATCH ${co}/tasks/t-e4`]: { id: "t-e4", status: "resolved" },
     [`PATCH ${co}/tasks/t-e8`]: { id: "t-e8", status: "dismissed" },
@@ -194,7 +200,7 @@ function renderAt(path: string, routes: Record<string, unknown> = tasksRoutes())
     { initialEntries: [path] },
   );
   render(<RouterProvider router={router} />);
-  return { calls };
+  return { calls, router };
 }
 
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
@@ -364,7 +370,7 @@ describe("CorrectionDialog", () => {
           note: "Card payment was a transfer",
         },
       },
-      { method: "PATCH", path: `${co}/tasks/t-e4`, body: { status: "resolved" } },
+      // The server resolves E4's tasks with the correction: no per-task PATCH from the client.
       { method: "POST", path: `${co}/tasks/refresh`, body: {} },
     ]);
     expect(location()).toBe("/cleanup-tasks");
@@ -397,6 +403,32 @@ describe("CorrectionDialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(location()).toBe("/cleanup-tasks");
     expect(screen.getByRole("heading", { level: 1, name: "Cleanup tasks" })).toHaveFocus();
+  });
+
+  test("a different ?correct= entry gets its own prefilled lines, and posts against that entry", async () => {
+    const { calls, router } = renderAt("/cleanup-tasks?correct=e4");
+    const first = await screen.findByRole("dialog", { name: "Post correcting entry" });
+    expect(await within(first).findByLabelText("Credit to Credit Cards Payable")).toHaveValue("300.00");
+    await act(() => router.navigate("/cleanup-tasks?correct=e5"));
+    const dialog = await screen.findByRole("dialog", { name: "Post correcting entry" });
+    expect(await within(dialog).findByLabelText("Credit to Software and Subscriptions")).toHaveValue("15.00");
+    expect(within(dialog).queryByLabelText("Credit to Credit Cards Payable")).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Debit to correct ledger for Software and Subscriptions")).toHaveValue(
+      "15.00",
+    );
+
+    const picker = within(dialog).getByRole("combobox", { name: "Correct ledger for Software and Subscriptions" });
+    await userEvent.type(picker, "Transfers");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.type(within(dialog).getByLabelText("Note"), "n");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Post" }));
+    await waitFor(() => expect(writes(calls)[0]?.body).toMatchObject({ correctsEntryId: "e5" }));
+    expect(writes(calls)[0]?.body).toMatchObject({
+      lines: [
+        { ledgerId: "software", amountCents: "-1500" },
+        { ledgerId: "transfers", amountCents: "1500" },
+      ],
+    });
   });
 
   test("closing returns focus to the row's button", async () => {

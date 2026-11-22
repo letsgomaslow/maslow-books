@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { bankTransactions, ledgers, sourceAccounts, tasks } from "../src/db/schema.ts";
+import { auditLog, bankTransactions, ledgers, sourceAccounts, tasks } from "../src/db/schema.ts";
 import {
   createCompany,
   detectCleanupTasks,
@@ -183,6 +183,93 @@ describe("detectCleanupTasks", () => {
     const companyId = await fresh();
     const { open } = await detectCleanupTasks(db, companyId, { asOf: "2026-01-31" });
     expect(kindsOf(open)).toEqual(["cardPaymentToCardPayable", "debtWithoutOrigination"]);
+  });
+
+  async function entryId(companyId: string, prefix: string): Promise<string> {
+    const [row] = (
+      await db.execute<{ id: string }>(
+        sql`select id from journal_entries where company_id = ${companyId} and description like ${`${prefix} %`}`,
+      )
+    ).rows;
+    if (!row) throw new Error(`no entry ${prefix}`);
+    return row.id;
+  }
+  /** E4 (Dr Credit Cards Payable 300 / Cr Checking, closed) recategorized to Transfers Between Accounts. */
+  async function correctE4(companyId: string, transfersCode = "19000") {
+    return postPriorPeriodCorrection(
+      db,
+      companyId,
+      {
+        correctsEntryId: await entryId(companyId, "E4"),
+        note: "was a transfer",
+        lines: [
+          { ledgerId: await ledgerId(companyId, "21000"), amountCents: -30000n },
+          { ledgerId: await ledgerId(companyId, transfersCode), amountCents: 30000n },
+        ],
+      },
+      "test",
+    );
+  }
+  const tasksOf = (companyId: string, e: string) =>
+    db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.journalEntryId, e)));
+
+  it("posting a correction resolves the corrected entry's open tasks in the same transaction", async () => {
+    const companyId = await fresh();
+    await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    const e4 = await entryId(companyId, "E4");
+    const [before] = await tasksOf(companyId, e4);
+    expect(before?.status).toBe("open");
+
+    const fix = await correctE4(companyId);
+    const [after] = await tasksOf(companyId, e4);
+    expect(after?.status).toBe("resolved");
+    expect(after?.resolvedAt).not.toBeNull();
+    expect(after?.detail).toMatchObject({ userSet: true, resolvedByCorrection: fix.id });
+    const audit = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, before?.id ?? ""), eq(auditLog.action, "task.status")));
+    expect(audit.map((a) => a.after)).toEqual([{ status: "resolved", resolvedByCorrection: fix.id }]);
+
+    // A re-check neither reopens it nor raises a new task for the corrected entry.
+    const rerun = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    expect(rerun).toMatchObject({ created: 0, reopened: 0 });
+    expect(rerun.open.filter((t) => t.journalEntryId === e4)).toEqual([]);
+    expect((await tasksOf(companyId, e4)).map((t) => t.status)).toEqual(["resolved"]);
+  });
+
+  it("a correction that fails leaves the entry's tasks open", async () => {
+    const companyId = await fresh();
+    await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    const e4 = await entryId(companyId, "E4");
+    // Unbalanced: rejected before anything is written.
+    const unbalanced = postPriorPeriodCorrection(
+      db,
+      companyId,
+      {
+        correctsEntryId: e4,
+        note: "n",
+        lines: [
+          { ledgerId: await ledgerId(companyId, "21000"), amountCents: -30000n },
+          { ledgerId: await ledgerId(companyId, "19000"), amountCents: 29000n },
+        ],
+      },
+      "test",
+    );
+    await expect(unbalanced).rejects.toThrow();
+    expect((await tasksOf(companyId, e4)).map((t) => t.status)).toEqual(["open"]);
+  });
+
+  it("never raises a task for an entry that already has a correction", async () => {
+    const companyId = await fresh();
+    await correctE4(companyId);
+    const { created, open } = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    const e4 = await entryId(companyId, "E4");
+    expect(created).toBe(4);
+    expect(open.filter((t) => t.journalEntryId === e4)).toEqual([]);
   });
 
   it("marks balance tasks priorPeriod when asOf is on or before the close date", async () => {
