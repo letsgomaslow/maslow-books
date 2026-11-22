@@ -88,6 +88,7 @@ function formatSummary(s: ImportSummary): string {
     ["skippedExisting", s.skippedExisting],
     ["insertedIntoLockedPeriod", s.insertedIntoLockedPeriod],
     ["closeDate", s.closeDate ?? "(none)"],
+    ["replacedExisting", String(s.replacedExisting)],
     ...Object.entries(s.skipped).map(([k, v]): [string, number] => [`skipped.${k}`, v]),
   ];
   return rows.map(([k, v]) => `${k.padEnd(28)}${v}`).join("\n");

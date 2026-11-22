@@ -19,6 +19,7 @@ import {
   type ReportRow,
   readMercuryExport,
   setCloseDate,
+  trialBalance,
 } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 
@@ -84,6 +85,22 @@ async function importInto(db: BooksDb, mode: "mirror" | "working", exportDir = F
   return { companyId, summary };
 }
 
+/** Trial balance, P&L and balance sheet with ledger ids swapped for sort codes, to compare two companies. */
+async function booksSnapshot(db: BooksDb, companyId: string): Promise<string> {
+  const rows = await db.select().from(ledgers).where(eq(ledgers.companyId, companyId));
+  const sortCodes = new Map(rows.map((l) => [l.id, l.sortCode]));
+  const all = { startDate: "2025-01-01", endDate: "2026-03-31", period: "monthly" } as const;
+  const books = {
+    trialBalance: await trialBalance(db, companyId, { asOf: "2026-03-31" }),
+    profitAndLoss: await incomeStatement(db, companyId, all),
+    balanceSheet: await balanceSheet(db, companyId, all),
+  };
+  return JSON.stringify(books, (key, value: unknown) => {
+    if (key === "ledgerId" && typeof value === "string") return sortCodes.get(value);
+    return typeof value === "bigint" ? value.toString() : value;
+  });
+}
+
 describe("readMercuryExport", () => {
   it("reads every record type from the fixture", async () => {
     const data = await readMercuryExport(FIXTURE);
@@ -145,6 +162,7 @@ describe("mirror import", () => {
       insertedIntoLockedPeriod: 0,
       closeDate: "2026-03-31",
       skipped: { paymentApplications: 0, lineTags: 0, invoiceLines: 0, unlinkedBankLines: 0 },
+      replacedExisting: false,
     });
     const counts = await tableCounts(db, companyId);
     expect(counts).toMatchObject({
@@ -303,11 +321,25 @@ describe("mirror import", () => {
     expect(await tableCounts(db, companyId)).toMatchObject({ customers: 1, invoice_lines: 1 });
   });
 
-  it("mirror import is idempotent", async () => {
+  it("re-importing the same export replaces the mirror with identical books", async () => {
     const before = await tableCounts(db, companyId);
+    const snapshot = await booksSnapshot(db, companyId);
+    const ledgerIds = await db.select({ id: ledgers.id }).from(ledgers).where(eq(ledgers.companyId, companyId));
     const again = await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "mirror", actor: "test" });
-    expect(again).toMatchObject({ entries: 0, skippedExisting: 9, lines: 0, bankTransactions: 0, invoices: 0 });
-    expect(await tableCounts(db, companyId)).toEqual(before);
+    expect(again).toMatchObject({
+      replacedExisting: true,
+      ledgers: 0,
+      entries: 9,
+      lines: 18,
+      skippedExisting: 0,
+      insertedIntoLockedPeriod: 0,
+    });
+    // Same rows (fresh ids for everything but ledgers), plus the one import audit row.
+    expect(await tableCounts(db, companyId)).toEqual({ ...before, audit_log: (before.audit_log ?? 0) + 1 });
+    expect(await booksSnapshot(db, companyId)).toBe(snapshot);
+    expect(await db.select({ id: ledgers.id }).from(ledgers).where(eq(ledgers.companyId, companyId))).toEqual(
+      ledgerIds,
+    );
     expect(await getCloseDate(db, companyId)).toBe("2026-03-31");
   });
 });
@@ -493,13 +525,19 @@ describe("re-imports into a locked period", () => {
     }
   });
 
-  it("lets a mirror re-run add it and reports the count", async () => {
+  it("lets a mirror refresh add it and counts it as new in the locked period", async () => {
     const db = await newTestDb();
     try {
       const { companyId } = await importInto(db, "mirror");
       await withFixtureCopy(addLocked2025Entry, async (dir) => {
         const again = await importMercuryExport(db, { exportDir: dir, companyId, mode: "mirror", actor: "test" });
-        expect(again).toMatchObject({ entries: 1, lines: 2, skippedExisting: 9, insertedIntoLockedPeriod: 1 });
+        expect(again).toMatchObject({
+          replacedExisting: true,
+          entries: 10,
+          lines: 20,
+          skippedExisting: 0,
+          insertedIntoLockedPeriod: 1,
+        });
       });
     } finally {
       await db.$client.close();
@@ -583,6 +621,55 @@ describe("a working re-run never changes the working books", () => {
     const before = await tableCounts(db, companyId);
     expect(await rerun()).toMatchObject({ entries: 0, ledgers: 0, skippedExisting: 9 });
     expect(await tableCounts(db, companyId)).toEqual(before);
+  });
+});
+
+/** Moves E3 (Meals) to Software and Subscriptions, and drops E8 and its now-unused ledger 59900. */
+async function recategorizeAndRemove(dir: string): Promise<void> {
+  const data = await readMercuryExport(dir);
+  const idOf = (code: string) => data.ledgers.find((l) => l.sortCode === code)?.id ?? "";
+  const july = join(dir, "journal-entries/2025-07.jsonl");
+  const e3 = await readFile(july, "utf8");
+  if (!e3.includes(idOf("55500"))) throw new Error("fixture changed: E3 not on Meals");
+  await writeFile(july, e3.replaceAll(idOf("55500"), idOf("54020")));
+  const feb = join(dir, "journal-entries/2026-02.jsonl");
+  const kept = (await readFile(feb, "utf8")).split("\n").filter((l) => l && !l.includes('"description":"E8'));
+  if (kept.length !== 1) throw new Error("fixture changed: expected E7 and E8 in February");
+  await writeFile(feb, `${kept.join("\n")}\n`);
+  const ledgerFile = join(dir, "ledgers.json");
+  const list = JSON.parse(await readFile(ledgerFile, "utf8")) as { sortCode: string }[];
+  await writeFile(ledgerFile, JSON.stringify(list.filter((l) => l.sortCode !== "59900")));
+}
+
+describe("refreshing the mirror", () => {
+  it("replaces the stored mirror so it matches the new export exactly", async () => {
+    const db = await newTestDb();
+    try {
+      const { companyId: mirror } = await importInto(db, "mirror");
+      await withFixtureCopy(recategorizeAndRemove, async (dir) => {
+        const refreshed = await importMercuryExport(db, {
+          exportDir: dir,
+          companyId: mirror,
+          mode: "mirror",
+          actor: "t",
+        });
+        expect(refreshed).toMatchObject({ replacedExisting: true, entries: 8, skippedExisting: 0 });
+        const { companyId: fresh } = await importInto(db, "mirror", dir);
+        expect(await booksSnapshot(db, mirror)).toBe(await booksSnapshot(db, fresh));
+        const { audit_log: _refreshedAudit, ...refreshedCounts } = await tableCounts(db, mirror);
+        const { audit_log: _freshAudit, ...freshCounts } = await tableCounts(db, fresh);
+        expect(refreshedCounts).toEqual(freshCounts);
+        const codes = await db.select({ code: ledgers.sortCode }).from(ledgers).where(eq(ledgers.companyId, mirror));
+        expect(codes.map((r) => r.code)).not.toContain("59900");
+        const e3 = entry(await entriesByLabel(db, mirror), "E3");
+        const lines = await db.execute<{ code: string }>(sql`
+          select lg.sort_code as code from journal_lines l join ledgers lg on lg.id = l.ledger_id
+          where l.journal_entry_id = ${e3.id} order by l.amount_cents desc`);
+        expect(lines.rows.map((r) => r.code)).toEqual(["54020", "2101"]);
+      });
+    } finally {
+      await db.$client.close();
+    }
   });
 });
 

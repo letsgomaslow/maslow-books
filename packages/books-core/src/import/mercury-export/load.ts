@@ -26,6 +26,7 @@ import {
   type MercuryJournalEntry,
   readMercuryExport,
 } from "./read.ts";
+import { clearMirror, removeDroppedLedgers } from "./replace.ts";
 
 export type ImportMode = "mirror" | "working";
 
@@ -48,7 +49,11 @@ export interface ImportSkips {
   unlinkedBankLines: number;
 }
 
-/** Rows newly inserted by this run; `skippedExisting` counts entries already present by ext id. */
+/**
+ * Rows inserted by this run; `skippedExisting` counts entries already present by ext id. A mirror refresh
+ * (`replacedExisting`) re-inserts every row, and `insertedIntoLockedPeriod` then counts only entries whose
+ * ext id the mirror did not hold before.
+ */
 export interface ImportSummary {
   ledgers: number;
   sourceAccounts: number;
@@ -62,6 +67,8 @@ export interface ImportSummary {
   /** The company's close date after the import. */
   closeDate: string | null;
   skipped: ImportSkips;
+  /** A mirror that already held data was cleared and re-imported (entry counts are then all rows). */
+  replacedExisting: boolean;
 }
 
 export type ImportErrorCode = "WORKING_REIMPORT_WOULD_CHANGE" | "COMPANY_KIND_MISMATCH";
@@ -90,6 +97,8 @@ interface Ctx {
   closeDate: string;
   /** The company's close date before this run. */
   priorCloseDate: string | null;
+  /** Mirror refresh: ext ids of the entries the mirror held before it was cleared. */
+  replacedEntries: Set<string> | null;
   skipped: ImportSkips;
 }
 
@@ -98,9 +107,10 @@ type IdMap = Map<string, string>;
 /**
  * Load a Mercury Books export into `companyId` in one transaction (period lock bypassed); the company's
  * kind must equal `mode` (`COMPANY_KIND_MISMATCH`). Mirror mode keeps Mercury's review status and closes
- * at the export end; working mode closes at 2025-12-31 and marks closed-period entries reviewed, later
- * ones unreviewed. Records already present by `ext_books_id` are skipped, and the close date only ever
- * moves forward. The working books are never overwritten: once they hold imported entries, a working
+ * at the export end; a mirror that already holds data is replaced by the export (ledgers upserted so
+ * their ids stay stable, ledgers the export dropped removed once unused). Working mode closes at
+ * 2025-12-31 and marks closed-period entries reviewed, later ones unreviewed. Records already present by
+ * `ext_books_id` are skipped, and the close date only ever moves forward. The working books are never overwritten: once they hold imported entries, a working
  * run must be a pure no-op, and one that would insert any row or change any ledger throws
  * `WORKING_REIMPORT_WOULD_CHANGE` with nothing written.
  */
@@ -112,23 +122,31 @@ export async function importMercuryExport(db: BooksDb, opts: ImportOptions): Pro
     const { companyId, mode, actor } = opts;
     const priorCloseDate = await companyCloseDate(tx, companyId, mode);
     const workingRerun = mode === "working" && (await hasImportedEntries(tx, companyId));
+    const replacedEntries = mode === "mirror" ? await clearMirror(tx, companyId) : null;
     const skipped = { paymentApplications: 0, lineTags: 0, invoiceLines: 0, unlinkedBankLines: 0 };
-    const ctx: Ctx = { tx, companyId, data, mode, actor, closeDate: target, priorCloseDate, skipped };
+    const ctx: Ctx = { tx, companyId, data, mode, actor, closeDate: target, priorCloseDate, replacedEntries, skipped };
     const writes = await loadExport(ctx);
+    const removedLedgers = replacedEntries
+      ? await removeDroppedLedgers(
+          tx,
+          companyId,
+          data.ledgers.map((l) => l.id),
+        )
+      : 0;
     // Never move a close date backwards (that would unlock a closed period).
     const closeDate = priorCloseDate !== null && priorCloseDate >= target ? priorCloseDate : target;
     const closeChanged = priorCloseDate !== closeDate;
     if (workingRerun) assertNoChange(writes, closeChanged);
-    const summary = summarize(writes, closeDate, skipped);
+    const summary = summarize(writes, closeDate, skipped, replacedEntries !== null);
     if (closeChanged) await writeCloseDate(tx, companyId, closeDate, actor);
     // A no-op re-run leaves every table, audit_log included, unchanged.
-    if (closeChanged || changeCount(writes) > 0) {
+    if (closeChanged || replacedEntries || changeCount(writes) > 0) {
       await writeAudit(tx, companyId, {
         actor,
         action: "import.mercury_export",
         entityType: "company",
         entityId: companyId,
-        after: { mode, exportDir: opts.exportDir, ...summary },
+        after: { mode, exportDir: opts.exportDir, ...summary, removedLedgers },
       });
     }
     return summary;
@@ -192,7 +210,7 @@ function assertNoChange(writes: ImportWrites, closeChanged: boolean): void {
   );
 }
 
-function summarize(w: ImportWrites, closeDate: string, skipped: ImportSkips): ImportSummary {
+function summarize(w: ImportWrites, closeDate: string, skipped: ImportSkips, replaced: boolean): ImportSummary {
   return {
     ledgers: w.ledgers,
     sourceAccounts: w.sourceAccounts,
@@ -204,6 +222,7 @@ function summarize(w: ImportWrites, closeDate: string, skipped: ImportSkips): Im
     insertedIntoLockedPeriod: w.insertedIntoLockedPeriod,
     closeDate,
     skipped,
+    replacedExisting: replaced,
   };
 }
 
@@ -400,11 +419,12 @@ async function importEntries(
   return { inserted: rows.entries.length, lines: rows.lines.length, skipped, locked };
 }
 
-/** New entries dated on or before the prior close date; a working re-run may not add any. */
+/** New entries dated on or before the prior close date (on a mirror refresh, new by ext id); working runs may add none. */
 function lockedPeriodCount(ctx: Ctx, entries: { entryDate: string; extBooksId?: string | null }[]): number {
   const prior = ctx.priorCloseDate;
   if (prior === null) return 0;
-  const locked = entries.filter((e) => e.entryDate <= prior);
+  const known = ctx.replacedEntries;
+  const locked = entries.filter((e) => e.entryDate <= prior && !known?.has(e.extBooksId ?? ""));
   if (ctx.mode === "working" && locked.length > 0) {
     const sample = locked
       .slice(0, 5)
