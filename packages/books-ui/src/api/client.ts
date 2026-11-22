@@ -85,9 +85,11 @@ export interface ClientOptions {
 
 function requester(opts: ClientOptions) {
   const base = opts.baseUrl.replace(/\/+$/, "");
-  return async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+  return async <T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
     const doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
     const init: RequestInit = { method, headers: { accept: "application/json" } };
+    // A superseded or unmounted query aborts its request instead of leaving it to run on the server.
+    if (signal) init.signal = signal;
     if (body !== undefined) {
       init.body = JSON.stringify(body);
       init.headers = { ...init.headers, "content-type": "application/json" };
@@ -104,22 +106,27 @@ function requester(opts: ClientOptions) {
   };
 }
 
-/** Typed calls for every route of the local API. Company-scoped calls take the company id first. */
+/**
+ * Typed calls for every route of the local API. Company-scoped calls take the company id first; reads take an
+ * optional `AbortSignal` last (TanStack Query's, so a superseded query cancels its fetch).
+ */
 export function createBooksClient(opts: ClientOptions) {
   const call = requester(opts);
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
   const co = (companyId: string, path: string) => `/companies/${encodeURIComponent(companyId)}${path}`;
   const id = encodeURIComponent;
   return {
-    companies: () => call<Company[]>("GET", "/companies"),
-    transactions: (c: string, filter: TransactionFilter = {}) =>
-      call<ListResult<TransactionRow>>("GET", co(c, `/transactions${toQuery(filter)}`)),
-    entry: (c: string, entryId: string) => call<EntryDetail>("GET", co(c, `/entries/${id(entryId)}`)),
+    companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
+    transactions: (c: string, filter: TransactionFilter = {}, signal?: AbortSignal) =>
+      get<ListResult<TransactionRow>>(co(c, `/transactions${toQuery(filter)}`), signal),
+    entry: (c: string, entryId: string, signal?: AbortSignal) =>
+      get<EntryDetail>(co(c, `/entries/${id(entryId)}`), signal),
     recategorize: (c: string, entryId: string, splits: SplitInput[]) =>
       call<EntryDetail>("PUT", co(c, `/entries/${id(entryId)}/categorization`), { splits }),
     setReview: (c: string, body: { entryIds: string[]; status: ReviewStatus }) =>
       call<{ updated: number }>("POST", co(c, "/entries/review"), body),
-    journalEntries: (c: string, filter: JournalFilter = {}) =>
-      call<ListResult<JournalRow>>("GET", co(c, `/journal-entries${toQuery(filter)}`)),
+    journalEntries: (c: string, filter: JournalFilter = {}, signal?: AbortSignal) =>
+      get<ListResult<JournalRow>>(co(c, `/journal-entries${toQuery(filter)}`), signal),
     createManualEntry: (c: string, input: ManualEntryInput) =>
       call<{ id: string }>("POST", co(c, "/journal-entries"), input),
     updateManualEntry: (c: string, entryId: string, input: ManualEntryInput) =>
@@ -127,27 +134,31 @@ export function createBooksClient(opts: ClientOptions) {
     deleteManualEntry: (c: string, entryId: string) =>
       call<undefined>("DELETE", co(c, `/journal-entries/${id(entryId)}`)),
     postCorrection: (c: string, input: CorrectionInput) => call<{ id: string }>("POST", co(c, "/corrections"), input),
-    ledgers: (c: string) => call<LedgerNode[]>("GET", co(c, "/ledgers")),
+    ledgers: (c: string, signal?: AbortSignal) => get<LedgerNode[]>(co(c, "/ledgers"), signal),
     createLedger: (c: string, input: LedgerCreateInput) => call<{ id: string }>("POST", co(c, "/ledgers"), input),
     updateLedger: (c: string, ledgerId: string, input: LedgerUpdateInput) =>
       call<{ id: string }>("PUT", co(c, `/ledgers/${id(ledgerId)}`), input),
     archiveLedger: (c: string, ledgerId: string) =>
       call<{ id: string }>("POST", co(c, `/ledgers/${id(ledgerId)}/archive`)),
-    report: <K extends ReportKind>(c: string, kind: K, params: Reports[K]["params"]) =>
-      call<Reports[K]["result"]>("GET", co(c, `/reports/${kind}${toQuery(params)}`)),
-    lineEntries: (c: string, filter: LineFilter) => call<LineResult>("GET", co(c, `/line-entries${toQuery(filter)}`)),
-    dashboard: (c: string, range: DateRange) => call<Dashboard>("GET", co(c, `/dashboard${toQuery(range)}`)),
-    tasks: (c: string, filter: { status?: TaskStatus } = {}) => call<Task[]>("GET", co(c, `/tasks${toQuery(filter)}`)),
+    report: <K extends ReportKind>(c: string, kind: K, params: Reports[K]["params"], signal?: AbortSignal) =>
+      get<Reports[K]["result"]>(co(c, `/reports/${kind}${toQuery(params)}`), signal),
+    lineEntries: (c: string, filter: LineFilter, signal?: AbortSignal) =>
+      get<LineResult>(co(c, `/line-entries${toQuery(filter)}`), signal),
+    dashboard: (c: string, range: DateRange, signal?: AbortSignal) =>
+      get<Dashboard>(co(c, `/dashboard${toQuery(range)}`), signal),
+    tasks: (c: string, filter: { status?: TaskStatus } = {}, signal?: AbortSignal) =>
+      get<Task[]>(co(c, `/tasks${toQuery(filter)}`), signal),
     refreshTasks: (c: string, body: { asOf?: IsoDate } = {}) =>
       call<TaskRefreshResult>("POST", co(c, "/tasks/refresh"), body),
     setTaskStatus: (c: string, taskId: string, status: TaskStatus) =>
       call<{ id: string; status: TaskStatus }>("PATCH", co(c, `/tasks/${id(taskId)}`), { status }),
-    checklist: (c: string, date: IsoDate) => call<CloseChecklist>("GET", co(c, `/close/checklist${toQuery({ date })}`)),
+    checklist: (c: string, date: IsoDate, signal?: AbortSignal) =>
+      get<CloseChecklist>(co(c, `/close/checklist${toQuery({ date })}`), signal),
     closeBooks: (c: string, date: IsoDate) => call<{ closeDate: IsoDate }>("POST", co(c, "/close"), { date }),
     reopenBooks: (c: string, date: IsoDate) => call<{ closeDate: IsoDate }>("POST", co(c, "/close/reopen"), { date }),
-    invoices: (c: string, filter: InvoiceFilter = {}) =>
-      call<InvoiceRow[]>("GET", co(c, `/invoices${toQuery(filter)}`)),
-    tags: (c: string) => call<TagGroupList>("GET", co(c, "/tags")),
+    invoices: (c: string, filter: InvoiceFilter = {}, signal?: AbortSignal) =>
+      get<InvoiceRow[]>(co(c, `/invoices${toQuery(filter)}`), signal),
+    tags: (c: string, signal?: AbortSignal) => get<TagGroupList>(co(c, "/tags"), signal),
   };
 }
 

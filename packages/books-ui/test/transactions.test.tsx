@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   AppShell,
   BOOKS_NAV,
@@ -216,7 +216,7 @@ function renderAt(
     { initialEntries: [path] },
   );
   render(<RouterProvider router={router} />);
-  return { calls };
+  return { calls, router, queryClient };
 }
 
 const PERIOD = "from=2025-01-01&to=2026-12-31";
@@ -519,6 +519,37 @@ describe("Transactions screen", () => {
     await userEvent.click(within(prompt).getByRole("button", { name: "Discard changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByTestId("location")).not.toHaveTextContent("entry=");
+  });
+
+  test("Save for several staged rows sends one PUT each and refreshes the data once", async () => {
+    const rows = [ROWS[0], ROWS[1], txRow({ entryId: "e12", description: "E12 Office chair" })].filter(
+      (r): r is TransactionRow => r !== undefined,
+    );
+    const put = (id: string) => entryDetail(id, { bankCents: "-1000", splitCents: "1000" });
+    const { calls, queryClient } = renderAt(`/transactions?${PERIOD}`, {
+      ...screenRoutes(),
+      [`GET ${co}/transactions`]: { rows, total: rows.length },
+      [`PUT ${co}/entries/e9/categorization`]: put("e9"),
+      [`PUT ${co}/entries/e6/categorization`]: put("e6"),
+      [`PUT ${co}/entries/e12/categorization`]: put("e12"),
+    });
+    await stageCategory("E9 Owner deposit", "Sales");
+    await stageCategory("E6 Placeholder Software", "Meals");
+    await stageCategory("E12 Office chair", "Meals");
+    expect(await screen.findByText("3 pending")).toBeInTheDocument();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const before = calls.filter((c) => c.method === "GET" && c.path === `${co}/transactions`).length;
+
+    await userEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+    await waitFor(() => expect(screen.queryByText("3 pending")).not.toBeInTheDocument());
+    expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
+      `PUT ${co}/entries/e9/categorization`,
+      `PUT ${co}/entries/e6/categorization`,
+      `PUT ${co}/entries/e12/categorization`,
+    ]);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    const after = calls.filter((c) => c.method === "GET" && c.path === `${co}/transactions`).length;
+    expect(after - before).toBe(1);
   });
 
   test("the Mercury mirror shows no write controls", async () => {

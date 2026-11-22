@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { useBlocker } from "react-router";
-import { useRecategorize } from "../../api/hooks";
+import { useRecategorizeMany } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { CentsString } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -58,21 +58,27 @@ export function usePendingEdits(splitDirty = false) {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : "Save failed");
 
-/** Saves every staged edit in parallel; failures stay staged with their error, successes clear. */
+/**
+ * Saves every staged edit in parallel, as one batch that refreshes the data once; failures stay staged with their
+ * error, successes clear.
+ */
 function useSave(edits: Edits, setEdits: (update: (prev: Edits) => Edits) => void) {
-  const recategorize = useRecategorize();
+  const recategorize = useRecategorizeMany();
   const [saving, setSaving] = useState(false);
   const save = async (): Promise<{ saved: number; failed: number }> => {
     const list = [...edits.values()];
     setSaving(true);
-    const results = await Promise.allSettled(
-      list.map((e) =>
-        recategorize.mutateAsync({
-          entryId: e.entryId,
-          splits: [{ ledgerId: e.ledgerId, amountCents: e.amountCents }],
-        }),
-      ),
-    );
+    const batch = list.map((e) => ({
+      entryId: e.entryId,
+      splits: [{ ledgerId: e.ledgerId, amountCents: e.amountCents }],
+    }));
+    let results: PromiseSettledResult<unknown>[];
+    try {
+      results = await recategorize.mutateAsync(batch);
+    } catch (e) {
+      // Refused before any request (no company, the read-only mirror): every edit failed.
+      results = list.map(() => ({ status: "rejected", reason: e }));
+    }
     setSaving(false);
     setEdits((prev) => {
       const next = new Map(prev);

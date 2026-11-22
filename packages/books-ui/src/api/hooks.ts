@@ -48,7 +48,7 @@ const keepWithinCompany =
 
 export function useCompanies() {
   const client = useBooksApi();
-  return useQuery({ queryKey: queryKeys.companies(), queryFn: () => client.companies() });
+  return useQuery({ queryKey: queryKeys.companies(), queryFn: ({ signal }) => client.companies(signal) });
 }
 
 /** One page of the Transactions grid; keeps the previous page on screen while a new filter loads. */
@@ -57,7 +57,7 @@ export function useTransactions(filter: TransactionFilter) {
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.transactions(c ?? "", filter),
-    queryFn: c ? () => client.transactions(c, filter) : skipToken,
+    queryFn: c ? ({ signal }) => client.transactions(c, filter, signal) : skipToken,
     placeholderData: keepWithinCompany(c),
   });
 }
@@ -76,7 +76,8 @@ export function useTransactionPages(filter: Omit<TransactionFilter, "limit" | "o
   return useInfiniteQuery({
     queryKey: [...queryKeys.transactions(c ?? ""), "pages", filter],
     queryFn: c
-      ? ({ pageParam }) => client.transactions(c, { ...filter, limit: TRANSACTION_PAGE_SIZE, offset: pageParam })
+      ? ({ pageParam, signal }) =>
+          client.transactions(c, { ...filter, limit: TRANSACTION_PAGE_SIZE, offset: pageParam }, signal)
       : skipToken,
     initialPageParam: 0,
     getNextPageParam: (last, pages) => {
@@ -93,7 +94,7 @@ export function useEntry(entryId: string | null) {
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.entry(c ?? "", entryId ?? ""),
-    queryFn: c && entryId ? () => client.entry(c, entryId) : skipToken,
+    queryFn: c && entryId ? ({ signal }) => client.entry(c, entryId, signal) : skipToken,
   });
 }
 
@@ -102,7 +103,7 @@ export function useJournalEntries(filter: JournalFilter = {}) {
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.journal(c ?? "", filter),
-    queryFn: c ? () => client.journalEntries(c, filter) : skipToken,
+    queryFn: c ? ({ signal }) => client.journalEntries(c, filter, signal) : skipToken,
     placeholderData: keepWithinCompany(c),
   });
 }
@@ -111,7 +112,10 @@ export function useJournalEntries(filter: JournalFilter = {}) {
 export function useLedgers() {
   const client = useBooksApi();
   const c = useCompanyId();
-  return useQuery({ queryKey: queryKeys.ledgers(c ?? ""), queryFn: c ? () => client.ledgers(c) : skipToken });
+  return useQuery({
+    queryKey: queryKeys.ledgers(c ?? ""),
+    queryFn: c ? ({ signal }) => client.ledgers(c, signal) : skipToken,
+  });
 }
 
 /** A financial report; idle when `params` is null. */
@@ -120,7 +124,7 @@ export function useReport<K extends ReportKind>(kind: K, params: Reports[K]["par
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.reports(c ?? "", kind, params ?? {}),
-    queryFn: c && params ? () => client.report(c, kind, params) : skipToken,
+    queryFn: c && params ? ({ signal }) => client.report(c, kind, params, signal) : skipToken,
     placeholderData: keepWithinCompany(c),
   });
 }
@@ -131,7 +135,7 @@ export function useLineEntries(filter: LineFilter | null) {
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.lineEntries(c ?? "", filter ?? undefined),
-    queryFn: c && filter ? () => client.lineEntries(c, filter) : skipToken,
+    queryFn: c && filter ? ({ signal }) => client.lineEntries(c, filter, signal) : skipToken,
     placeholderData: keepWithinCompany(c),
   });
 }
@@ -141,7 +145,7 @@ export function useDashboard(range: DateRange | null) {
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.dashboard(c ?? "", range ?? undefined),
-    queryFn: c && range ? () => client.dashboard(c, range) : skipToken,
+    queryFn: c && range ? ({ signal }) => client.dashboard(c, range, signal) : skipToken,
     placeholderData: keepWithinCompany(c),
   });
 }
@@ -151,7 +155,7 @@ export function useTasks(filter: { status?: TaskStatus } = {}) {
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.tasks(c ?? "", filter),
-    queryFn: c ? () => client.tasks(c, filter) : skipToken,
+    queryFn: c ? ({ signal }) => client.tasks(c, filter, signal) : skipToken,
   });
 }
 
@@ -161,7 +165,7 @@ export function useChecklist(date: IsoDate | null) {
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.checklist(c ?? "", date ?? undefined),
-    queryFn: c && date ? () => client.checklist(c, date) : skipToken,
+    queryFn: c && date ? ({ signal }) => client.checklist(c, date, signal) : skipToken,
   });
 }
 
@@ -171,7 +175,7 @@ export function useInvoices(filter: InvoiceFilter = {}) {
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.invoices(c ?? "", filter),
-    queryFn: c ? () => client.invoices(c, filter) : skipToken,
+    queryFn: c ? ({ signal }) => client.invoices(c, filter, signal) : skipToken,
   });
 }
 
@@ -179,7 +183,10 @@ export function useInvoices(filter: InvoiceFilter = {}) {
 export function useTags() {
   const client = useBooksApi();
   const c = useCompanyId();
-  return useQuery({ queryKey: queryKeys.tags(c ?? ""), queryFn: c ? () => client.tags(c) : skipToken });
+  return useQuery({
+    queryKey: queryKeys.tags(c ?? ""),
+    queryFn: c ? ({ signal }) => client.tags(c, signal) : skipToken,
+  });
 }
 
 // ---------- Mutations ----------
@@ -199,6 +206,7 @@ const LEDGER_WRITE: Scope[] = [
 const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "checklist"];
 const TASK_WRITE: Scope[] = ["tasks", "dashboard", "checklist"];
 
+/** Marks the company's queries in `scopes` (or all of it, plus the company list) stale, in one pass. */
 function invalidate(qc: QueryClient, companyId: string, scopes: Scope[] | "company"): Promise<unknown> {
   if (scopes === "company") {
     return Promise.all([
@@ -206,7 +214,8 @@ function invalidate(qc: QueryClient, companyId: string, scopes: Scope[] | "compa
       qc.invalidateQueries({ queryKey: queryKeys.companies() }),
     ]);
   }
-  return Promise.all(scopes.map((s) => qc.invalidateQueries({ queryKey: [...queryKeys.company(companyId), s] })));
+  const wanted = new Set<unknown>(scopes);
+  return qc.invalidateQueries({ queryKey: queryKeys.company(companyId), predicate: (q) => wanted.has(q.queryKey[3]) });
 }
 
 /**
@@ -235,6 +244,17 @@ function useCompanyWrite<V, R>(
 export const useRecategorize = () =>
   useCompanyWrite(
     (api, c, v: { entryId: string; splits: SplitInput[] }) => api.recategorize(c, v.entryId, v.splits),
+    LEDGER_WRITE,
+  );
+
+/**
+ * Recategorizes several entries as one batch: the PUTs run in parallel and the data is refreshed once after all
+ * of them, not once per entry. Resolves with each PUT's outcome, in order (a failed one does not fail the rest).
+ */
+export const useRecategorizeMany = () =>
+  useCompanyWrite(
+    (api, c, batch: { entryId: string; splits: SplitInput[] }[]) =>
+      Promise.allSettled(batch.map((v) => api.recategorize(c, v.entryId, v.splits))),
     LEDGER_WRITE,
   );
 

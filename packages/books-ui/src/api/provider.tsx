@@ -76,7 +76,7 @@ function pickCompany(companies: Company[], id: string | null): Company | null {
 
 function CompanyProvider({ children }: { children: ReactNode }) {
   const client = useBooksApi();
-  const query = useQuery({ queryKey: queryKeys.companies(), queryFn: () => client.companies() });
+  const query = useQuery({ queryKey: queryKeys.companies(), queryFn: ({ signal }) => client.companies(signal) });
   const [selectedId, setSelectedId] = useState<string | null>(readStoredId);
   const guard = useRef<LeaveGuard | null>(null);
   const setLeaveGuard = useCallback((next: LeaveGuard | null) => {

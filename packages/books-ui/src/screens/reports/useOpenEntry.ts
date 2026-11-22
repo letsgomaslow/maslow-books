@@ -23,7 +23,7 @@ export function useOpenEntry() {
       try {
         const detail = await queryClient.fetchQuery({
           queryKey: queryKeys.entry(companyId, entryId),
-          queryFn: () => client.entry(companyId, entryId),
+          queryFn: ({ signal }) => client.entry(companyId, entryId, signal),
         });
         const params = new URLSearchParams();
         const current = new URLSearchParams(search);

@@ -35,4 +35,16 @@ describe("books API client", () => {
       expect.objectContaining({ method: "GET" }),
     );
   });
+
+  test("passes a query's AbortSignal through to fetch", async () => {
+    const fetchMock = respond(JSON.stringify({ rows: [], total: 0 }), 200);
+    const client = createBooksClient({ baseUrl: "/api", fetch: fetchMock as unknown as typeof fetch });
+    const controller = new AbortController();
+    await client.transactions("c1", {}, controller.signal);
+    await client.entry("c1", "e1", controller.signal);
+    for (const [, init] of fetchMock.mock.calls as unknown as [string, RequestInit][]) {
+      expect(init.signal).toBe(controller.signal);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
