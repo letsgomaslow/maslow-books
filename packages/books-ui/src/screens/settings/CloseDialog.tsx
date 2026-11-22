@@ -4,10 +4,11 @@ import { useChecklist, useCloseBooks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { ChecklistItem, IsoDate } from "../../api/types";
 import { Button } from "../../components/Button";
+import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
-import { DateField, ErrorAlert, useCloseDateWrite } from "./closeShared";
+import { ErrorAlert, useCloseDateWrite } from "./closeShared";
 
 export interface CloseDialogProps {
   /** Today's date (`YYYY-MM-DD`); the picker opens on the last day of the month before it. */

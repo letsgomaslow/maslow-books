@@ -3,10 +3,11 @@ import { useEntry, useLedgers, usePostCorrection, useRefreshTasks } from "../../
 import { useCompany } from "../../api/provider";
 import type { EntryDetail, EntryLineInput, LedgerNode } from "../../api/types";
 import { Button } from "../../components/Button";
+import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { useToast } from "../../components/Toast";
-import { formatDate, nextDay } from "../../format/date";
+import { formatDate, isIsoDate, nextDay } from "../../format/date";
 import { formatCents, parseDecimalCents, toBigCents } from "../../format/money";
 
 const TITLE = "Post correcting entry";
@@ -82,15 +83,23 @@ function toInput(lines: DraftLine[]): EntryLineInput[] {
   });
 }
 
-/** The editable lines, set once from the entry when it loads, and the note. */
-function useDraft(detail: EntryDetail | undefined) {
+/** The editable lines, set once from the entry when it loads, the note and the date (the first open day). */
+function useDraft(detail: EntryDetail | undefined, firstOpenDay: string | null) {
   const [lines, setLines] = useState<DraftLine[] | null>(null);
   const [note, setNote] = useState("");
+  const [date, setDate] = useState(firstOpenDay ?? "");
   // Initialise from the loaded entry during render (React's "adjust state on prop change" pattern).
   if (detail && lines === null) setLines(draftLines(detail));
   const update = (key: string, patch: Partial<DraftLine>) =>
     setLines((all) => (all ?? []).map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  return { lines: lines ?? [], note, setNote, update };
+  return { lines: lines ?? [], note, setNote, update, date, setDate };
+}
+
+/** Why the chosen date can't be posted (the server checks it too); null when it can. */
+function dateProblem(date: string, closeDate: string): string | null {
+  if (!isIsoDate(date)) return "Choose a date for the correcting entry.";
+  if (date <= closeDate) return `Choose a date after ${formatDate(closeDate, "long")}, the close date.`;
+  return null;
 }
 
 /** Why Post is still disabled, besides the amounts (the balance line says those); null when nothing is missing. */
@@ -121,7 +130,7 @@ export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
   const closeDate = useCompany().company?.closeDate ?? null;
   const entry = useEntry(entryId);
   const detail = entry.data?.entry.id === entryId ? entry.data : undefined;
-  const draft = useDraft(detail);
+  const draft = useDraft(detail, closeDate ? nextDay(closeDate) : null);
   const submit = useSubmitCorrection(entryId, onClose);
   const locked = detail?.entry.locked === true;
   if (!detail || !closeDate || !locked || draft.lines.length === 0) {
@@ -132,10 +141,11 @@ export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
       </Dialog>
     );
   }
-  const date = nextDay(closeDate);
+  const { date } = draft;
+  const badDate = dateProblem(date, closeDate);
   const sums = totals(draft.lines);
   const missing = missingInputs(draft.lines, draft.note);
-  const ready = sums.valid && sums.debit === sums.credit && missing === null;
+  const ready = sums.valid && sums.debit === sums.credit && missing === null && badDate === null;
   const post = () => submit.run({ date, lines: toInput(draft.lines), note: draft.note.trim() });
   const footer = (
     <>
@@ -145,12 +155,19 @@ export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
       </Button>
     </>
   );
-  const description = `Your ${closeDate.slice(0, 4)} books stay unchanged; this entry is dated ${formatDate(date, "long")} and flagged for your accountant.`;
+  const description = describe(closeDate, badDate === null ? date : null);
   return (
     <Dialog open onClose={onClose} title={TITLE} description={description} footer={footer} size="lg">
       <p className="mb-correction__original">
         {`Corrects “${detail.entry.description}”, dated ${formatDate(detail.entry.date, "long")}.`}
       </p>
+      <DateField
+        label="Correction date"
+        value={date}
+        min={nextDay(closeDate)}
+        problem={badDate}
+        onChange={draft.setDate}
+      />
       <CorrectionLines lines={draft.lines} onChange={draft.update} />
       <Balance debit={sums.debit} credit={sums.credit} valid={sums.valid} />
       <NoteField value={draft.note} onChange={draft.setNote} />
@@ -162,6 +179,12 @@ export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
       ) : null}
     </Dialog>
   );
+}
+
+/** The dialog's description, with the chosen date once it is a valid one. */
+function describe(closeDate: string, date: string | null): string {
+  const dated = date === null ? "dated after the close date" : `dated ${formatDate(date, "long")}`;
+  return `Your ${closeDate.slice(0, 4)} books stay unchanged; this entry is ${dated} and flagged for your accountant.`;
 }
 
 function NoteField({ value, onChange }: { value: string; onChange: (note: string) => void }) {

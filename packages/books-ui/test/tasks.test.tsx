@@ -13,7 +13,7 @@ import {
   type Task,
   TasksScreen,
 } from "../src/index";
-import { type Call, LocationProbe, MIRROR, mockFetch, WORKING } from "./helpers";
+import { apiError, type Call, LocationProbe, MIRROR, mockFetch, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -388,6 +388,59 @@ describe("CorrectionDialog", () => {
     ]);
     expect(location()).toBe("/cleanup-tasks");
     expect(await screen.findByText("Correcting entry posted")).toBeInTheDocument();
+  });
+
+  async function readyToPost(dialog: HTMLElement) {
+    const picker = await within(dialog).findByRole("combobox", { name: "Correct ledger for Credit Cards Payable" });
+    await userEvent.type(picker, "Transfers");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.type(within(dialog).getByLabelText("Note"), "Card payment was a transfer");
+  }
+
+  test("the correction date can be changed: the description and the POST use the chosen date", async () => {
+    const { calls } = renderAt("/cleanup-tasks");
+    const dialog = await openFromRow();
+    const date = await within(dialog).findByLabelText("Correction date");
+    expect(date).toHaveValue("2026-01-01");
+    expect(date).toHaveAttribute("min", "2026-01-01");
+    await readyToPost(dialog);
+    await userEvent.clear(date);
+    await userEvent.type(date, "2026-02-15");
+    expect(
+      within(dialog).getByText(
+        "Your 2025 books stay unchanged; this entry is dated Feb 15, 2026 and flagged for your accountant.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Post" }));
+    await waitFor(() => expect(writes(calls)[0]).toMatchObject({ body: { date: "2026-02-15" } }));
+  });
+
+  test("a correction date on or before the close date blocks Post with a message", async () => {
+    renderAt("/cleanup-tasks");
+    const dialog = await openFromRow();
+    await readyToPost(dialog);
+    const date = within(dialog).getByLabelText("Correction date");
+    await userEvent.clear(date);
+    await userEvent.type(date, "2025-12-31");
+    expect(within(dialog).getByText("Choose a date after Dec 31, 2025, the close date.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Post" })).toBeDisabled();
+    await userEvent.clear(date);
+    await userEvent.type(date, "2026-01-02");
+    expect(within(dialog).queryByText(/^Choose a date after/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Post" })).toBeEnabled();
+  });
+
+  test("the server's refusal of the date shows inline", async () => {
+    renderAt(
+      "/cleanup-tasks",
+      tasksRoutes({
+        [`POST ${co}/corrections`]: apiError(409, "CLOSED_PERIOD", "2026-01-01 is in a closed period"),
+      }),
+    );
+    const dialog = await openFromRow();
+    await readyToPost(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Post" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("2026-01-01 is in a closed period");
   });
 
   test("Post stays disabled while debits and credits differ", async () => {

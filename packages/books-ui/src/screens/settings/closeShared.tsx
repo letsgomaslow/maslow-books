@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { useCloseBooks } from "../../api/hooks";
 import type { IsoDate } from "../../api/types";
 import { useToast } from "../../components/Toast";
@@ -24,34 +24,6 @@ export function useCloseDateWrite(write: CloseDateWrite, done: (date: IsoDate) =
     );
   };
   return { run, error, clearError: () => setError(null), pending: write.isPending };
-}
-
-interface DateFieldProps {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  max?: string;
-  className?: string;
-}
-
-/** A labelled native date picker. */
-export function DateField({ label, value, onChange, max, className }: DateFieldProps) {
-  const id = useId();
-  return (
-    <div className={`mb-field ${className ?? ""}`.trim()}>
-      <label htmlFor={id} className="mb-field__label">
-        {label}
-      </label>
-      <input
-        id={id}
-        className="mb-input"
-        type="date"
-        value={value}
-        max={max}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
-  );
 }
 
 export function ErrorAlert({ message }: { message: string | null }) {

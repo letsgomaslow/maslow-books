@@ -2131,6 +2131,13 @@ kbd {
   font-size: 13px;
 }
 
+/* Why a field's value can't be used (e.g. a correction dated in the closed period). */
+.mb-field__problem {
+  margin: 4px 0 0;
+  color: var(--tone-negative);
+  font-size: 13px;
+}
+
 .mb-correction__note {
   width: 100%;
   height: auto;

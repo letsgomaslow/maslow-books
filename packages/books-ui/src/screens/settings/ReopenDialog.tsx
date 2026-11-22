@@ -2,10 +2,11 @@ import { useId, useState } from "react";
 import { useReopenBooks } from "../../api/hooks";
 import type { IsoDate } from "../../api/types";
 import { Button } from "../../components/Button";
+import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { formatDate, isIsoDate } from "../../format/date";
 import { previousMonthEnd } from "./CloseDialog";
-import { DateField, ErrorAlert, useCloseDateWrite } from "./closeShared";
+import { ErrorAlert, useCloseDateWrite } from "./closeShared";
 
 export interface ReopenDialogProps {
   /** The current close date; the books are reopened back to an earlier one. */
