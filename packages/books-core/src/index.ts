@@ -1,5 +1,5 @@
 export * from "./cleanup/detectors.ts";
-export { type BooksDb, openDatabase } from "./db/client.ts";
+export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
 export * from "./import/mercury-export/load.ts";
 export * from "./import/mercury-export/read.ts";

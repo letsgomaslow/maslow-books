@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
-import { openDatabase, schema } from "../src/index.ts";
+import { closeDatabase, openDatabase, schema } from "../src/index.ts";
 
 const run = promisify(execFile);
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -81,6 +81,18 @@ describe("books CLI", () => {
     for (const kind of KINDS) expect(t.stdout).toContain(kind);
   }, 120_000);
 
+  it("refuses a data directory another process has open", async () => {
+    const dir = join(await tmp(), "books.db");
+    const db = await openDatabase({ dataDir: dir });
+    try {
+      const r = await books("tasks", "--data-dir", dir);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain(`in use by process ${process.pid}`);
+    } finally {
+      await closeDatabase(db);
+    }
+  }, 60_000);
+
   it("tasks without a working company fails with a one-line error", async () => {
     const dir = join(await tmp(), "books.db");
     const r = await books("tasks", "--data-dir", dir);
@@ -121,7 +133,7 @@ describe("books CLI", () => {
       const rows = await db.select({ d: schema.companies.booksStartDate }).from(schema.companies);
       expect(rows.map((r) => r.d)).toEqual([expected]);
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
     }
   }, 120_000);
 });

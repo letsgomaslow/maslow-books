@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { and, eq } from "drizzle-orm";
 import {
   type BooksDb,
+  closeDatabase,
   compareWithMercury,
   createCompany,
   detectCleanupTasks,
@@ -104,7 +105,7 @@ async function cmdImport(values: { mode?: string; export?: string; "data-dir"?: 
   try {
     return `Import (${mode}) into ${dataDir}\n${formatSummary(await importInto(db, mode, exportDir))}`;
   } finally {
-    await db.$client.close();
+    await closeDatabase(db);
   }
 }
 
@@ -132,7 +133,7 @@ async function cmdParity(values: { export?: string }): Promise<{ output: string;
     const result = await compareWithMercury(db, companyId, exportDir);
     return { output: formatParity(result), ok: result.mismatches.length === 0 };
   } finally {
-    await db.$client.close();
+    await closeDatabase(db);
   }
 }
 
@@ -166,7 +167,7 @@ async function cmdTasks(values: { "as-of"?: string; "data-dir"?: string }): Prom
     const { created, open } = await detectCleanupTasks(db, company.id, { asOf });
     return formatTasks(open, created, asOf);
   } finally {
-    await db.$client.close();
+    await closeDatabase(db);
   }
 }
 
