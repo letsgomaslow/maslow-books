@@ -1,7 +1,15 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type BooksDb, openDatabase } from "../src/db/client.ts";
+import { readMercuryExport } from "../src/import/mercury-export/read.ts";
 import { type LedgerInput, upsertLedgers } from "../src/ledger/chart.ts";
 import { createCompany } from "../src/ledger/company.ts";
 import { postEntry } from "../src/ledger/post.ts";
+
+/** The synthetic mini Mercury export (E1–E9); tests edit copies of it, never the fixture itself. */
+export const MINI_EXPORT = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
 
 export async function newTestDb(): Promise<BooksDb> {
   return openDatabase();
@@ -184,3 +192,59 @@ export const MINI_ENTRIES: MiniEntry[] = [
   { label: "E8", at: "2026-02-10T12:00:00Z", debit: "59900", credit: "1101", cents: 750n },
   { label: "E9", at: "2026-03-01T02:00:00Z", debit: "1101", credit: "32200", cents: 25000n, method: "llmClassifier" },
 ];
+
+/** A temp copy of the fixture; `edit` may change it before the test uses it. */
+export async function withFixtureCopy(
+  edit: (dir: string) => Promise<void>,
+  run: (dir: string) => Promise<void>,
+): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "mercury-export-"));
+  try {
+    await cp(MINI_EXPORT, dir, { recursive: true });
+    await edit(dir);
+    await run(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Adds "E10", a manual entry dated 2025-10-15 (inside the working books' locked period). */
+export async function addLocked2025Entry(dir: string): Promise<void> {
+  const [l1, l2] = ["e10-line-1", "e10-line-2"];
+  const line = (id: string, side: string, ledgerId: string | undefined) => ({
+    id,
+    amount: 12.34,
+    debitCredit: side,
+    description: "E10 Late adjustment",
+    ledgerId,
+    transactionId: null,
+    tags: [],
+  });
+  const data = await readMercuryExport(dir);
+  const ledgerId = (code: string) => data.ledgers.find((l) => l.sortCode === code)?.id;
+  const e10 = {
+    id: "e10-entry",
+    description: "E10 Late adjustment",
+    datetime: "2025-10-15T12:00:00Z",
+    creationSource: "manual",
+    reviewStatus: "reviewed",
+    lineEntries: [line(l1, "debit", ledgerId("55500")), line(l2, "credit", ledgerId("1101"))],
+  };
+  await writeFile(join(dir, "journal-entries/2025-10.jsonl"), `${JSON.stringify(e10)}\n`);
+}
+
+type NullableLedgerField = "parentId" | "requiredLedgerPurpose" | "financialAccountType" | "isRequired";
+
+/** Rewrites the copy's `ledgers.json`, setting the given fields of ledger `sortCode` to null (as Mercury sends them). */
+export async function editLedger(
+  dir: string,
+  sortCode: string,
+  patch: Partial<Record<NullableLedgerField, null>>,
+): Promise<void> {
+  const file = join(dir, "ledgers.json");
+  const list = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>[];
+  const ledger = list.find((l) => l.sortCode === sortCode);
+  if (!ledger) throw new Error(`fixture changed: no ledger ${sortCode}`);
+  Object.assign(ledger, patch);
+  await writeFile(file, JSON.stringify(list, null, 2));
+}

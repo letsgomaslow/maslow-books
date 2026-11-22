@@ -271,6 +271,30 @@ function cashLedgerIds(data: MercuryExport): Set<string> {
   return ids;
 }
 
+type MercuryLedger = MercuryExport["ledgers"][number];
+
+/**
+ * The ledger fields Mercury may null. The mirror mirrors Mercury, so its nulls clear the stored values
+ * (`isRequired` is NOT NULL: null means false). The working books stop following Mercury's chart after the
+ * first import, so there a null leaves the stored value alone.
+ */
+function nullableLedgerFields(mode: ImportMode, l: MercuryLedger) {
+  if (mode === "mirror") {
+    return {
+      parentKey: l.parentId ?? null,
+      requiredPurpose: l.requiredLedgerPurpose ?? null,
+      financialAccountType: l.financialAccountType ?? null,
+      isRequired: l.isRequired ?? false,
+    };
+  }
+  return {
+    parentKey: l.parentId ?? undefined,
+    requiredPurpose: l.requiredLedgerPurpose ?? undefined,
+    financialAccountType: l.financialAccountType ?? undefined,
+    isRequired: l.isRequired ?? undefined,
+  };
+}
+
 async function importLedgers(ctx: Ctx): Promise<{ ids: IdMap; inserted: number; updated: number }> {
   const cash = cashLedgerIds(ctx.data);
   const inputs: LedgerInput[] = ctx.data.ledgers.map((l) => ({
@@ -280,10 +304,7 @@ async function importLedgers(ctx: Ctx): Promise<{ ids: IdMap; inserted: number; 
     type: l.type,
     subType: l.subType,
     normalSide: l.debitCredit,
-    parentKey: l.parentId ?? undefined,
-    requiredPurpose: l.requiredLedgerPurpose ?? undefined,
-    financialAccountType: l.financialAccountType ?? undefined,
-    isRequired: l.isRequired ?? undefined,
+    ...nullableLedgerFields(ctx.mode, l),
     reportCashFlow: cash.has(l.id),
     // Informational only: opening balances are already journal entries in the export.
     openingBalanceCents: toCents(l.openingBalance ?? 0),

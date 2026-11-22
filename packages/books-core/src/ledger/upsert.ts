@@ -18,7 +18,7 @@ export interface LedgerUpsertResult {
 
 const keyOf = (l: { extBooksId?: string | null; sortCode: string }) => l.extBooksId ?? l.sortCode;
 
-/** Fields the caller supplied; undefined ones are left untouched on update. */
+/** Fields the caller supplied; undefined ones are left untouched on update, null ones are cleared. */
 function suppliedFields(input: LedgerInput) {
   const fields = {
     sortCode: input.sortCode,
@@ -88,22 +88,25 @@ async function updateChanged(tx: Tx, row: LedgerRow, wanted: Fields, actor: stri
   return true;
 }
 
-/** ledger id -> wanted parent id, for every input with a parentKey. */
-function wantedParents(inputs: LedgerInput[], chart: Chart, ids: Map<string, string>): Map<string, string> {
-  const parents = new Map<string, string>();
+/** ledger id -> wanted parent id (null: no parent), for every input with a parentKey (null included). */
+function wantedParents(inputs: LedgerInput[], chart: Chart, ids: Map<string, string>): Map<string, string | null> {
+  const parents = new Map<string, string | null>();
   for (const input of inputs) {
     if (input.parentKey === undefined) continue;
-    const parent = chart.find(input.parentKey, input.parentKey);
+    const parent = input.parentKey === null ? null : chart.find(input.parentKey, input.parentKey);
     const id = ids.get(keyOf(input));
-    if (!parent || !id) throw new Error(`Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`);
-    parents.set(id, parent.id);
+    if (parent === undefined || !id) {
+      throw new Error(`Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`);
+    }
+    parents.set(id, parent?.id ?? null);
   }
   return parents;
 }
 
 /** Throws if giving ledgers their `wanted` parents would put any of them in a parent cycle. */
-function assertNoParentCycle(chart: Chart, wanted: Map<string, string>): void {
-  const parentOf = (id: string) => wanted.get(id) ?? chart.byId.get(id)?.parentId ?? null;
+function assertNoParentCycle(chart: Chart, wanted: Map<string, string | null>): void {
+  const parentOf = (id: string): string | null =>
+    wanted.has(id) ? (wanted.get(id) ?? null) : (chart.byId.get(id)?.parentId ?? null);
   for (const start of wanted.keys()) {
     const seen = new Set<string>();
     for (let id: string | null = start; id !== null && !seen.has(id); id = parentOf(id)) {
@@ -222,9 +225,10 @@ async function upsertInTransaction(
   return { ids, inserted: created.size, updated: [...changed].filter((id) => !created.has(id)).length };
 }
 
-/** Set a parent; a new ledger's first parent is part of its creation and is not audited as an update. */
-async function updateParent(tx: Tx, row: LedgerRow, parentId: string, isNew: boolean, actor: string) {
+/** Set (or clear) a parent; a new ledger's first parent is part of its creation and is not audited as an update. */
+async function updateParent(tx: Tx, row: LedgerRow, parentId: string | null, isNew: boolean, actor: string) {
   if (!isNew) return updateChanged(tx, row, { parentId }, actor);
+  if (row.parentId === parentId) return false;
   await tx.update(ledgers).set({ parentId }).where(eq(ledgers.id, row.id));
   row.parentId = parentId;
   return false;

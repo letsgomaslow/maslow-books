@@ -36,8 +36,8 @@ export type LedgerPatch = Partial<Omit<LedgerInput, "sortCode" | "extBooksId">>;
 
 /**
  * Change the supplied fields of one ledger. Checks, in order: NOT_FOUND, READ_ONLY_COMPANY; a structure-lock
- * refusal surfaces as LEDGER_LOCKED. Only supplied fields change (a null subType stays null); a parent can be set
- * but not cleared.
+ * refusal surfaces as LEDGER_LOCKED. Only supplied fields change (a null subType stays null); a null parentKey
+ * clears the parent (the HTTP API only ever sets one).
  */
 export async function updateLedger(
   db: BooksDb,

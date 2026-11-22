@@ -22,7 +22,7 @@ import {
   setCloseDate,
   trialBalance,
 } from "../src/index.ts";
-import { newTestDb } from "./helpers.ts";
+import { addLocked2025Entry, newTestDb, withFixtureCopy } from "./helpers.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
 const Q1 = { startDate: "2026-01-01", endDate: "2026-03-31", period: "monthly" } as const;
@@ -401,43 +401,6 @@ describe("working import", () => {
     expect(await getCloseDate(db, companyId)).toBe("2026-03-31");
   });
 });
-
-/** A temp copy of the fixture; `edit` may change it before the test uses it. */
-async function withFixtureCopy(edit: (dir: string) => Promise<void>, run: (dir: string) => Promise<void>) {
-  const dir = await mkdtemp(join(tmpdir(), "mercury-export-"));
-  try {
-    await cp(FIXTURE, dir, { recursive: true });
-    await edit(dir);
-    await run(dir);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
-/** Adds "E10", a manual entry dated 2025-10-15 (inside the working books' locked period). */
-async function addLocked2025Entry(dir: string): Promise<void> {
-  const [l1, l2] = ["e10-line-1", "e10-line-2"];
-  const line = (id: string, side: string, ledgerId: string | undefined) => ({
-    id,
-    amount: 12.34,
-    debitCredit: side,
-    description: "E10 Late adjustment",
-    ledgerId,
-    transactionId: null,
-    tags: [],
-  });
-  const data = await readMercuryExport(dir);
-  const ledgerId = (code: string) => data.ledgers.find((l) => l.sortCode === code)?.id;
-  const e10 = {
-    id: "e10-entry",
-    description: "E10 Late adjustment",
-    datetime: "2025-10-15T12:00:00Z",
-    creationSource: "manual",
-    reviewStatus: "reviewed",
-    lineEntries: [line(l1, "debit", ledgerId("55500")), line(l2, "credit", ledgerId("1101"))],
-  };
-  await writeFile(join(dir, "journal-entries/2025-10.jsonl"), `${JSON.stringify(e10)}\n`);
-}
 
 describe("mirror is read-only and import modes match company kinds", () => {
   let db: BooksDb;

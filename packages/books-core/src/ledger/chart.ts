@@ -13,10 +13,15 @@ export interface LedgerInput {
   /** Omitted: stored null on insert, left as is on update. */
   subType?: string;
   normalSide: "debit" | "credit";
-  /** Key (extBooksId, else sortCode) of the parent ledger within the same upsert batch or already stored. */
-  parentKey?: string;
-  requiredPurpose?: string;
-  financialAccountType?: string;
+  /**
+   * Key (extBooksId, else sortCode) of the parent ledger within the same upsert batch or already stored.
+   * `null` clears the parent; omitted leaves it as is.
+   */
+  parentKey?: string | null;
+  /** `null` stores SQL null; omitted leaves it as is. */
+  requiredPurpose?: string | null;
+  /** `null` stores SQL null; omitted leaves it as is. */
+  financialAccountType?: string | null;
   isRequired?: boolean;
   reportCashFlow?: boolean;
   openingBalanceCents?: Cents;
