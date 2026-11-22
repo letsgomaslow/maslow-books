@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { addMonths, firstDay, isIsoDate, lastDay, monthOf, todayIso } from "../../format/date";
 
@@ -65,4 +65,29 @@ export function usePeriod(opts: { today?: string } = {}) {
     [setParams],
   );
   return { ...period, kind: periodKind(period, today), today, setPeriod };
+}
+
+/**
+ * The shared period for a screen with its own default: a URL without a valid `from` / `to` gets `preset`
+ * written into it (replacing the history entry), so the picker shows it and the link is shareable.
+ */
+export function useUrlPeriod(preset: PeriodPreset, today: string = todayIso()): Period {
+  const [params, setParams] = useSearchParams();
+  const rawFrom = params.get("from") ?? "";
+  const rawTo = params.get("to") ?? "";
+  const valid = isIsoDate(rawFrom) && isIsoDate(rawTo) && rawFrom <= rawTo;
+  const fallback = presetPeriod(preset, today);
+  useEffect(() => {
+    if (valid) return;
+    setParams(
+      (prev) => {
+        const out = new URLSearchParams(prev);
+        out.set("from", fallback.from);
+        out.set("to", fallback.to);
+        return out;
+      },
+      { replace: true },
+    );
+  }, [valid, fallback.from, fallback.to, setParams]);
+  return valid ? { from: rawFrom, to: rawTo } : fallback;
 }

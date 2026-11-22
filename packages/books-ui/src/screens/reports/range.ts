@@ -1,8 +1,8 @@
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { useSearchParams } from "react-router";
 import type { IsoDate, ReportPeriod } from "../../api/types";
-import { presetPeriod } from "../../components/shell/period";
-import { isIsoDate, todayIso } from "../../format/date";
+import { useUrlPeriod } from "../../components/shell/period";
+import { todayIso } from "../../format/date";
 
 /**
  * The report date range: the shell's shared period (`from` / `to` in the URL, set by the header's period
@@ -11,27 +11,7 @@ import { isIsoDate, todayIso } from "../../format/date";
  * last column at today while the range runs past it: the year so far.
  */
 export function useReportRange(today: IsoDate = todayIso()) {
-  const [params, setParams] = useSearchParams();
-  const rawFrom = params.get("from") ?? "";
-  const rawTo = params.get("to") ?? "";
-  const valid = isIsoDate(rawFrom) && isIsoDate(rawTo) && rawFrom <= rawTo;
-  const fallback = presetPeriod("thisYear", today);
-  const from = valid ? rawFrom : fallback.from;
-  const to = valid ? rawTo : fallback.to;
-
-  useEffect(() => {
-    if (valid) return;
-    setParams(
-      (prev) => {
-        const out = new URLSearchParams(prev);
-        out.set("from", fallback.from);
-        out.set("to", fallback.to);
-        return out;
-      },
-      { replace: true },
-    );
-  }, [valid, fallback.from, fallback.to, setParams]);
-
+  const { from, to } = useUrlPeriod("thisYear", today);
   const asOf = from <= today && today < to ? today : undefined;
   return { from, to, asOf, today };
 }

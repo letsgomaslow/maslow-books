@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatCents, formatDate } from "../src/index";
+import { formatCents, formatDate, nextDay } from "../src/index";
 
 describe("formatCents", () => {
   test("formatCents exact beyond 2^53", () => {
@@ -39,5 +39,15 @@ describe("formatDate", () => {
 
   test("rejects malformed and impossible dates", () => {
     for (const bad of ["2026-3-1", "2026-02-30", "03/01/2026", ""]) expect(() => formatDate(bad, "grid")).toThrow();
+  });
+});
+
+describe("nextDay", () => {
+  test("rolls over month, year and leap-day ends by string arithmetic", () => {
+    expect(nextDay("2025-12-31")).toBe("2026-01-01");
+    expect(nextDay("2026-01-31")).toBe("2026-02-01");
+    expect(nextDay("2024-02-28")).toBe("2024-02-29");
+    expect(nextDay("2026-02-28")).toBe("2026-03-01");
+    expect(nextDay("2026-03-14")).toBe("2026-03-15");
   });
 });

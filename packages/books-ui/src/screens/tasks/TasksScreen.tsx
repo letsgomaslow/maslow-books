@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useId, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { useRefreshTasks, useSetTaskStatus, useTasks } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
+import type { Task, TaskStatus } from "../../api/types";
+import { Badge } from "../../components/Badge";
+import { Button } from "../../components/Button";
+import { EmptyState } from "../../components/EmptyState";
+import { useSidePanelParam } from "../../components/SidePanel";
+import { PageHeader } from "../../components/shell/PageHeader";
+import { Tabs } from "../../components/Tabs";
+import { useToast } from "../../components/Toast";
+import { formatDate, todayIso } from "../../format/date";
+import { formatCents } from "../../format/money";
+import { useOpenEntry } from "../reports/useOpenEntry";
+import { CorrectionDialog } from "./CorrectionDialog";
+import { kindsOf, taskFacts, taskKindCopy, taskLabel } from "./taskCopy";
+
+const STATUSES: { id: TaskStatus; label: string }[] = [
+  { id: "open", label: "Open" },
+  { id: "resolved", label: "Resolved" },
+  { id: "dismissed", label: "Dismissed" },
+];
+const NO_TASKS: Task[] = [];
+
+/** The tab in the URL (`?status=`), Open by default. */
+function useStatusParam() {
+  const [params, setParams] = useSearchParams();
+  const status = STATUSES.find((s) => s.id === params.get("status"))?.id ?? "open";
+  const setStatus = useCallback(
+    (next: string) =>
+      setParams(
+        (prev) => {
+          const out = new URLSearchParams(prev);
+          if (next === "open") out.delete("status");
+          else out.set("status", next);
+          return out;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  return { status, setStatus };
+}
+
+/**
+ * Cleanup tasks: the detectors' findings by status tab, grouped by kind with a plain-language explanation.
+ * `?correct=<entryId>` opens the correcting-entry dialog (the Transactions panel links here for locked
+ * entries). The read-only mirror lists tasks without any write actions.
+ */
+export function TasksScreen() {
+  const { readOnly } = useCompany();
+  const tasks = useTasks();
+  const tab = useStatusParam();
+  const correction = useSidePanelParam("correct");
+  useFocusHeadingOnClose(correction.value);
+  const all = tasks.data ?? NO_TASKS;
+  const content = (status: TaskStatus, label: string) => {
+    if (tasks.error)
+      return <p role="alert" className="mb-report__error">{`Could not load tasks: ${tasks.error.message}`}</p>;
+    if (tasks.isPending) return <p className="mb-report__loading">Loading tasks…</p>;
+    const rows = all.filter((t) => t.status === status);
+    if (rows.length === 0) return <EmptyState title={`No ${label.toLowerCase()} tasks`} />;
+    return <TaskGroups tasks={rows} onCorrect={correction.open} />;
+  };
+  return (
+    <div className="mb-tasks">
+      <PageHeader title="Cleanup tasks" actions={readOnly ? null : <RecheckButton />} />
+      <Tabs
+        label="Task status"
+        value={tab.status}
+        onChange={tab.setStatus}
+        tabs={STATUSES.map((s) => ({
+          id: s.id,
+          label: s.label,
+          count: tasks.data ? all.filter((t) => t.status === s.id).length : undefined,
+          content: content(s.id, s.label),
+        }))}
+      />
+      {correction.value && !readOnly ? (
+        <CorrectionDialog entryId={correction.value} onClose={correction.close} />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * When the dialog closes and focus had nowhere to return (it opened from a link, or its trigger row left the
+ * list), focus the screen's heading. Runs after the dialog's own focus return.
+ */
+function useFocusHeadingOnClose(openValue: string | null) {
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (openValue !== null) {
+      wasOpen.current = true;
+      return;
+    }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) document.querySelector<HTMLElement>("h1")?.focus();
+  }, [openValue]);
+}
+
+function RecheckButton() {
+  const refresh = useRefreshTasks();
+  const toast = useToast();
+  const recheck = () =>
+    refresh.mutate(undefined, {
+      onSuccess: (r) =>
+        toast.show(`Re-checked: ${r.created} new, ${r.autoResolved} auto-resolved, ${r.reopened} reopened`, {
+          tone: "success",
+        }),
+      onError: (e) => toast.show(`Could not re-check: ${e.message}`, { tone: "error" }),
+    });
+  return (
+    <Button onClick={recheck} disabled={refresh.isPending}>
+      {refresh.isPending ? "Re-checking…" : "Re-check now"}
+    </Button>
+  );
+}
+
+function TaskGroups({ tasks, onCorrect }: { tasks: Task[]; onCorrect: (entryId: string) => void }) {
+  return (
+    <div className="mb-tasks__groups">
+      {kindsOf(tasks).map((kind) => (
+        <TaskGroup key={kind} kind={kind} tasks={tasks.filter((t) => t.kind === kind)} onCorrect={onCorrect} />
+      ))}
+    </div>
+  );
+}
+
+function TaskGroup(props: { kind: string; tasks: Task[]; onCorrect: (entryId: string) => void }) {
+  const copy = taskKindCopy(props.kind);
+  const id = useId();
+  return (
+    <section className="mb-tasks-group" aria-labelledby={id}>
+      <h2 id={id} className="mb-tasks-group__title">
+        {copy.title}
+      </h2>
+      {copy.explanation ? <p className="mb-tasks-group__explanation">{copy.explanation}</p> : null}
+      <table className="mb-tasks-table">
+        <thead>
+          <tr>
+            <th scope="col" className="mb-tasks-table__date">
+              Date
+            </th>
+            <th scope="col">Description</th>
+            <th scope="col" className="mb-tasks-table__amount mb-num">
+              Amount
+            </th>
+            <th scope="col" className="mb-tasks-table__period">
+              Period
+            </th>
+            <th scope="col" className="mb-tasks-table__actions">
+              <span className="mb-sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.tasks.map((t) => (
+            <TaskRow key={t.id} task={t} onCorrect={props.onCorrect} />
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string) => void }) {
+  const facts = taskFacts(task.detail);
+  return (
+    <tr>
+      <td className="mb-tasks-table__date">{task.periodDate ? formatDate(task.periodDate, "grid") : ""}</td>
+      <td className="mb-tasks-table__label">{taskLabel(task)}</td>
+      <td className="mb-num">{facts.amountCents === null ? "" : formatCents(facts.amountCents)}</td>
+      <td>{facts.priorPeriod ? <Badge tone="warning">Prior period</Badge> : null}</td>
+      <td className="mb-tasks-table__actions">
+        <TaskActions task={task} locked={facts.priorPeriod} onCorrect={onCorrect} />
+      </td>
+    </tr>
+  );
+}
+
+type ActionId = "open" | "fix" | "correct" | "dismiss" | "resolve" | "reopen";
+const ACTION_LABEL: Record<ActionId, string> = {
+  open: "Open",
+  fix: "Fix",
+  correct: "Post correcting entry",
+  dismiss: "Dismiss",
+  resolve: "Mark resolved",
+  reopen: "Reopen",
+};
+
+/**
+ * Which actions a row offers. An entry in the open period is fixed in its panel; a locked (prior-period) one
+ * only by a correcting entry. A balance task has no entry: Open shows its ledger. The mirror only views.
+ */
+export function taskActions(task: Task, locked: boolean, readOnly: boolean): ActionId[] {
+  const entry = task.journalEntryId !== null;
+  const active = task.status === "open" && !readOnly;
+  const out: ActionId[] = [];
+  if (!entry || locked || !active) out.push("open");
+  if (active && entry) out.push(locked ? "correct" : "fix");
+  if (active) out.push("dismiss", "resolve");
+  if (!readOnly && task.status !== "open") out.push("reopen");
+  return out;
+}
+
+function TaskActions(props: { task: Task; locked: boolean; onCorrect: (entryId: string) => void }) {
+  const { task } = props;
+  const { readOnly } = useCompany();
+  const run = useTaskAction(task, props.onCorrect);
+  const label = taskLabel(task);
+  return (
+    <div className="mb-tasks-table__buttons">
+      {taskActions(task, props.locked, readOnly).map((action) => (
+        <Button
+          key={action}
+          size="sm"
+          variant={action === "fix" || action === "correct" ? "secondary" : "ghost"}
+          aria-label={`${ACTION_LABEL[action]} ${label}`}
+          disabled={run.pending && (action === "dismiss" || action === "resolve" || action === "reopen")}
+          onClick={() => run.act(action)}
+        >
+          {ACTION_LABEL[action]}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+const STATUS_OF: Partial<Record<ActionId, TaskStatus>> = { dismiss: "dismissed", resolve: "resolved", reopen: "open" };
+const DONE_LABEL: Record<TaskStatus, string> = { dismissed: "Dismissed", resolved: "Resolved", open: "Reopened" };
+
+function useTaskAction(task: Task, onCorrect: (entryId: string) => void) {
+  const openEntry = useOpenEntry();
+  const navigate = useNavigate();
+  const setStatus = useSetTaskStatus();
+  const toast = useToast();
+  const booksStart = useCompany().company?.booksStartDate;
+  const act = (action: ActionId) => {
+    const status = STATUS_OF[action];
+    if (status) {
+      setStatus.mutate(
+        { taskId: task.id, status },
+        {
+          onSuccess: () => toast.show(`${DONE_LABEL[status]}: ${taskLabel(task)}`, { tone: "success" }),
+          onError: (e) => toast.show(`Could not update the task: ${e.message}`, { tone: "error" }),
+        },
+      );
+    } else if (action === "correct" && task.journalEntryId) onCorrect(task.journalEntryId);
+    else if (task.journalEntryId) void openEntry(task.journalEntryId);
+    else if (task.ledgerId) {
+      // A balance builds up from the start of the books: show the ledger's lines through the task's date.
+      const params = new URLSearchParams({ ledger: task.ledgerId });
+      params.set("from", booksStart ?? task.periodDate ?? todayIso());
+      params.set("to", task.periodDate ?? todayIso());
+      navigate(`/reports/general-ledger?${params.toString()}`);
+    }
+  };
+  return { act, pending: setStatus.isPending };
+}

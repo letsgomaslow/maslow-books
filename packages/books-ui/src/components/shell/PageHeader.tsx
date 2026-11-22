@@ -21,7 +21,10 @@ export function PageHeader({ title, meta, actions }: PageHeaderProps) {
   }, [title]);
   const content = (
     <div className="mb-page-header">
-      <h1 className="mb-page-header__title">{title}</h1>
+      {/* Focusable by script, e.g. when a dialog closes and its opener is gone. */}
+      <h1 className="mb-page-header__title" tabIndex={-1}>
+        {title}
+      </h1>
       {meta ? <span className="mb-page-header__meta">{meta}</span> : null}
       {actions ? <div className="mb-page-header__actions">{actions}</div> : null}
     </div>

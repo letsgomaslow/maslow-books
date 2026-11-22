@@ -1,0 +1,409 @@
+import { QueryClient } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { describe, expect, test } from "vitest";
+import {
+  AppShell,
+  BOOKS_NAV,
+  BooksApiProvider,
+  COMPANY_STORAGE_KEY,
+  type EntryDetail,
+  type LedgerNode,
+  type Task,
+  TasksScreen,
+} from "../src/index";
+import { type Call, LocationProbe, MIRROR, mockFetch, WORKING } from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+
+function task(over: Partial<Task> & Pick<Task, "id" | "kind">): Task {
+  return {
+    companyId: WORKING.id,
+    status: "open",
+    periodDate: "2026-02-10",
+    title: over.kind,
+    detail: { amountCents: "0", priorPeriod: false },
+    journalEntryId: null,
+    ledgerId: null,
+    createdAt: "2026-11-20T10:00:00Z",
+    resolvedAt: null,
+    entryDescription: null,
+    ledgerName: null,
+    ...over,
+  };
+}
+
+/** E4 (Aug 1, 2025, closed): a Checking payment posted Dr Credit Cards Payable 300.00 / Cr Checking. */
+const E4_TASK = task({
+  id: "t-e4",
+  kind: "cardPaymentToCardPayable",
+  periodDate: "2025-08-01",
+  detail: { amountCents: "30000", ledgerName: "Credit Cards Payable", priorPeriod: true },
+  journalEntryId: "e4",
+  entryDescription: "E4 Card payment",
+});
+const E8_TASK = task({
+  id: "t-e8",
+  kind: "uncategorizedBalance",
+  periodDate: "2026-02-10",
+  detail: { amountCents: "750", ledgerName: "Uncategorized Cash Outflow", priorPeriod: false },
+  journalEntryId: "e8",
+  entryDescription: "E8 Coffee",
+});
+const CLEARING_TASK = task({
+  id: "t-clearing",
+  kind: "clearingBalanceNonZero",
+  periodDate: "2026-11-20",
+  detail: { amountCents: "15000", ledgerName: "Transfers Between Accounts", priorPeriod: false },
+  ledgerId: "transfers",
+  ledgerName: "Transfers Between Accounts",
+});
+const DEBT_TASK = task({
+  id: "t-debt",
+  kind: "debtWithoutOrigination",
+  status: "dismissed",
+  periodDate: "2026-11-20",
+  detail: { amountCents: "-10000", ledgerName: "Short Term Debt", priorPeriod: true },
+  ledgerId: "debt",
+  ledgerName: "Short Term Debt",
+});
+const TASKS = [E4_TASK, E8_TASK, CLEARING_TASK, DEBT_TASK];
+
+function ledger(id: string, sortCode: string, name: string, type: LedgerNode["type"]): LedgerNode {
+  return {
+    id,
+    companyId: WORKING.id,
+    sortCode,
+    name,
+    type,
+    subType: null,
+    normalSide: type === "asset" || type === "expense" ? "debit" : "credit",
+    parentId: null,
+    requiredPurpose: null,
+    financialAccountType: null,
+    isRequired: false,
+    reportCashFlow: false,
+    archived: false,
+    extBooksId: null,
+    openingBalanceCents: "0",
+    balanceCents: "0",
+    children: [],
+  };
+}
+const LEDGERS: LedgerNode[] = [
+  ledger("checking", "10100", "Checking", "asset"),
+  ledger("transfers", "10400", "Transfers Between Accounts", "asset"),
+  ledger("ccp", "21000", "Credit Cards Payable", "liability"),
+  ledger("software", "60100", "Software and Subscriptions", "expense"),
+];
+
+function entryDetail(id: string, over: Partial<EntryDetail["entry"]>, lines: EntryDetail["lines"]): EntryDetail {
+  return {
+    entry: {
+      id,
+      date: "2025-08-01",
+      at: null,
+      description: id,
+      creationSource: "transaction",
+      reviewStatus: "reviewed",
+      badge: "auto",
+      isOpeningBalance: false,
+      priorPeriodCorrection: false,
+      correctsEntryId: null,
+      locked: true,
+      ...over,
+    },
+    lines,
+    bankTransactions: [
+      {
+        id: `bt-${id}`,
+        sourceAccountName: "Checking",
+        amountCents: "-30000",
+        postedAt: null,
+        description: null,
+        counterparty: null,
+        merchantType: null,
+        methodKind: null,
+        cardLast4: null,
+        teamMember: null,
+        mercuryCategory: null,
+        note: null,
+      },
+    ],
+    autocat: null,
+    history: [],
+  };
+}
+const line = (id: string, ledgerId: string, code: string, name: string, cents: string, bank: string | null) => ({
+  id,
+  ledgerId,
+  ledgerName: name,
+  ledgerCode: code,
+  amountCents: cents,
+  memo: null,
+  bankTransactionId: bank,
+  tags: [],
+});
+const E4 = entryDetail("e4", { description: "E4 Card payment" }, [
+  line("l1", "ccp", "21000", "Credit Cards Payable", "30000", null),
+  line("l2", "checking", "10100", "Checking", "-30000", "bt-e4"),
+]);
+const E8 = entryDetail("e8", { description: "E8 Coffee", date: "2026-02-10", locked: false }, []);
+
+function tasksRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    "GET /api/companies": [WORKING, MIRROR],
+    [`GET ${co}/tasks`]: TASKS,
+    [`GET ${co}/ledgers`]: LEDGERS,
+    [`GET ${co}/entries/e4`]: E4,
+    [`GET ${co}/entries/e8`]: E8,
+    [`PATCH ${co}/tasks/t-e4`]: { id: "t-e4", status: "resolved" },
+    [`PATCH ${co}/tasks/t-e8`]: { id: "t-e8", status: "dismissed" },
+    [`POST ${co}/tasks/refresh`]: { created: 1, updated: 2, autoResolved: 2, reopened: 0, open: [] },
+    [`POST ${co}/corrections`]: { id: "fix-1" },
+    [`GET /api/companies/${MIRROR.id}/tasks`]: [E4_TASK, E8_TASK],
+    [`GET /api/companies/${MIRROR.id}/entries/e4`]: E4,
+    [`GET /api/companies/${MIRROR.id}/ledgers`]: LEDGERS,
+    ...extra,
+  };
+}
+
+function renderAt(path: string, routes: Record<string, unknown> = tasksRoutes()) {
+  const { fetch, calls } = mockFetch(routes);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: (
+          <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
+            <AppShell nav={BOOKS_NAV}>
+              <Outlet />
+            </AppShell>
+            <LocationProbe />
+          </BooksApiProvider>
+        ),
+        children: [
+          { path: "cleanup-tasks", element: <TasksScreen /> },
+          { path: "transactions", element: <p>Transactions screen</p> },
+          { path: "reports/general-ledger", element: <p>General ledger screen</p> },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  render(<RouterProvider router={router} />);
+  return { calls };
+}
+
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
+const location = () => screen.getByTestId("location").textContent ?? "";
+const group = (name: string) => screen.findByRole("region", { name });
+
+async function row(description: string): Promise<HTMLElement> {
+  const cell = await within(screen.getByRole("main")).findByText(description);
+  const tr = cell.closest("tr");
+  if (!tr) throw new Error(`no row for ${description}`);
+  return tr;
+}
+
+describe("Cleanup tasks", () => {
+  test("groups open tasks by kind, each with its plain-language explanation", async () => {
+    renderAt("/cleanup-tasks");
+    expect(await screen.findByRole("heading", { level: 1, name: "Cleanup tasks" })).toBeInTheDocument();
+    const card = await group("Card payments posted to the card liability");
+    expect(
+      within(card).getByText(
+        "A payment from a bank account was recorded straight to the card's liability instead of as a transfer.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(card).getByText("E4 Card payment")).toBeInTheDocument();
+    const clearing = await group("Clearing balances not zero");
+    expect(
+      within(clearing).getByText(
+        "Transfers between your accounts should net to zero; this account has an unmatched balance.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(clearing).getByText("Transfers Between Accounts")).toBeInTheDocument();
+    const uncategorized = await group("Uncategorized transactions");
+    expect(within(uncategorized).getByText("This transaction has no category yet.")).toBeInTheDocument();
+    // The dismissed debt task is on its own tab.
+    expect(screen.queryByRole("region", { name: "Debt with no recorded borrowing" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Open/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("rows show date, amount and the Prior period badge only for prior-period tasks", async () => {
+    renderAt("/cleanup-tasks");
+    const e4 = await row("E4 Card payment");
+    expect(within(e4).getByText("08/01/2025")).toBeInTheDocument();
+    expect(within(e4).getByText("300.00")).toBeInTheDocument();
+    expect(within(e4).getByText("Prior period")).toBeInTheDocument();
+    const e8 = await row("E8 Coffee");
+    expect(within(e8).getByText("7.50")).toBeInTheDocument();
+    expect(within(e8).queryByText("Prior period")).not.toBeInTheDocument();
+  });
+
+  test("Dismiss and Mark resolved PATCH the task's status", async () => {
+    const { calls } = renderAt("/cleanup-tasks");
+    const e8 = await row("E8 Coffee");
+    await userEvent.click(within(e8).getByRole("button", { name: "Dismiss E8 Coffee" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([{ method: "PATCH", path: `${co}/tasks/t-e8`, body: { status: "dismissed" } }]),
+    );
+    const e4 = await row("E4 Card payment");
+    await userEvent.click(within(e4).getByRole("button", { name: "Mark resolved E4 Card payment" }));
+    await waitFor(() =>
+      expect(writes(calls).at(-1)).toEqual({ method: "PATCH", path: `${co}/tasks/t-e4`, body: { status: "resolved" } }),
+    );
+  });
+
+  test("Fix opens an open-period entry's panel; prior-period entries offer a correcting entry instead", async () => {
+    renderAt("/cleanup-tasks");
+    const e4 = await row("E4 Card payment");
+    expect(within(e4).queryByRole("button", { name: /^Fix/ })).not.toBeInTheDocument();
+    expect(within(e4).getByRole("button", { name: "Post correcting entry E4 Card payment" })).toBeInTheDocument();
+    const e8 = await row("E8 Coffee");
+    expect(within(e8).queryByRole("button", { name: /^Post correcting entry/ })).not.toBeInTheDocument();
+    await userEvent.click(within(e8).getByRole("button", { name: "Fix E8 Coffee" }));
+    expect(await screen.findByText("Transactions screen")).toBeInTheDocument();
+    expect(location()).toBe("/transactions?entry=e8");
+  });
+
+  test("a ledger task opens the general ledger for that ledger", async () => {
+    renderAt("/cleanup-tasks");
+    const clearing = await row("Transfers Between Accounts");
+    expect(within(clearing).queryByRole("button", { name: /^Fix/ })).not.toBeInTheDocument();
+    await userEvent.click(within(clearing).getByRole("button", { name: "Open Transfers Between Accounts" }));
+    expect(await screen.findByText("General ledger screen")).toBeInTheDocument();
+    expect(location()).toBe("/reports/general-ledger?ledger=transfers&from=2025-01-01&to=2026-11-20");
+  });
+
+  test("Resolved and Dismissed tabs list those tasks", async () => {
+    renderAt("/cleanup-tasks");
+    await row("E4 Card payment");
+    await userEvent.click(screen.getByRole("tab", { name: /^Dismissed/ }));
+    expect(location()).toBe("/cleanup-tasks?status=dismissed");
+    const debt = await group("Debt with no recorded borrowing");
+    expect(
+      within(debt).getByText("Repayments were recorded against a loan whose original borrowing was never recorded."),
+    ).toBeInTheDocument();
+    expect(within(debt).getByText("Short Term Debt")).toBeInTheDocument();
+    expect(screen.queryByText("E4 Card payment")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /^Resolved/ }));
+    expect(await screen.findByText("No resolved tasks")).toBeInTheDocument();
+  });
+
+  test("Re-check now refreshes the tasks and toasts the counts", async () => {
+    const { calls } = renderAt("/cleanup-tasks");
+    await row("E4 Card payment");
+    await userEvent.click(screen.getByRole("button", { name: "Re-check now" }));
+    expect(await screen.findByText("Re-checked: 1 new, 2 auto-resolved, 0 reopened")).toBeInTheDocument();
+    expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/tasks/refresh`, body: {} }]);
+  });
+
+  test("the read-only mirror lists tasks with Open only: no writes and no correction dialog", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderAt(`/cleanup-tasks?correct=e4`);
+    for (const label of ["E4 Card payment", "E8 Coffee"]) {
+      const buttons = within(await row(label)).getAllByRole("button");
+      expect(buttons.map((b) => b.textContent)).toEqual(["Open"]);
+    }
+    expect(screen.queryByRole("button", { name: "Re-check now" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("CorrectionDialog", () => {
+  async function openFromRow() {
+    const e4 = await row("E4 Card payment");
+    await userEvent.click(within(e4).getByRole("button", { name: "Post correcting entry E4 Card payment" }));
+    return screen.findByRole("dialog", { name: "Post correcting entry" });
+  }
+
+  test("prefills a reversal of E4's non-bank line against a ledger still to be chosen", async () => {
+    renderAt("/cleanup-tasks");
+    const dialog = await openFromRow();
+    expect(location()).toBe("/cleanup-tasks?correct=e4");
+    expect(
+      await within(dialog).findByText(
+        "Your 2025 books stay unchanged; this entry is dated Jan 1, 2026 and flagged for your accountant.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Credit to Credit Cards Payable")).toHaveValue("300.00");
+    expect(within(dialog).getByLabelText("Debit to correct ledger for Credit Cards Payable")).toHaveValue("300.00");
+    expect(within(dialog).getByRole("combobox", { name: "Correct ledger for Credit Cards Payable" })).toHaveValue("");
+    expect(within(dialog).getByRole("button", { name: "Post" })).toBeDisabled();
+    expect(within(dialog).getByText("Choose the correct ledger and add a note to post.")).toBeInTheDocument();
+  });
+
+  test("choosing Transfers Between Accounts and a note enables Post; posting sends a balanced correction", async () => {
+    const { calls } = renderAt("/cleanup-tasks");
+    const dialog = await openFromRow();
+    const picker = await within(dialog).findByRole("combobox", { name: "Correct ledger for Credit Cards Payable" });
+    await userEvent.type(picker, "Transfers");
+    await userEvent.keyboard("{Enter}");
+    expect(within(dialog).getByRole("button", { name: "Post" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Note"), "Card payment was a transfer");
+    const post = within(dialog).getByRole("button", { name: "Post" });
+    expect(post).toBeEnabled();
+    await userEvent.click(post);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(writes(calls)).toEqual([
+      {
+        method: "POST",
+        path: `${co}/corrections`,
+        body: {
+          correctsEntryId: "e4",
+          date: "2026-01-01",
+          lines: [
+            { ledgerId: "ccp", amountCents: "-30000" },
+            { ledgerId: "transfers", amountCents: "30000" },
+          ],
+          note: "Card payment was a transfer",
+        },
+      },
+      { method: "PATCH", path: `${co}/tasks/t-e4`, body: { status: "resolved" } },
+      { method: "POST", path: `${co}/tasks/refresh`, body: {} },
+    ]);
+    expect(location()).toBe("/cleanup-tasks");
+    expect(await screen.findByText("Correcting entry posted")).toBeInTheDocument();
+  });
+
+  test("Post stays disabled while debits and credits differ", async () => {
+    renderAt("/cleanup-tasks");
+    const dialog = await openFromRow();
+    const picker = await within(dialog).findByRole("combobox", { name: "Correct ledger for Credit Cards Payable" });
+    await userEvent.type(picker, "Transfers");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.type(within(dialog).getByLabelText("Note"), "n");
+    const debit = within(dialog).getByLabelText("Debit to correct ledger for Credit Cards Payable");
+    await userEvent.clear(debit);
+    await userEvent.type(debit, "290");
+    expect(within(dialog).getByText("Out of balance by 10.00")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Post" })).toBeDisabled();
+    await userEvent.clear(debit);
+    await userEvent.type(debit, "300");
+    expect(within(dialog).getByText("Balanced")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Post" })).toBeEnabled();
+  });
+
+  test("?correct=<entry> opens the dialog; closing it drops the param and focuses the heading", async () => {
+    renderAt("/cleanup-tasks?correct=e4");
+    const dialog = await screen.findByRole("dialog", { name: "Post correcting entry" });
+    expect(await within(dialog).findByLabelText("Credit to Credit Cards Payable")).toHaveValue("300.00");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(location()).toBe("/cleanup-tasks");
+    expect(screen.getByRole("heading", { level: 1, name: "Cleanup tasks" })).toHaveFocus();
+  });
+
+  test("closing returns focus to the row's button", async () => {
+    renderAt("/cleanup-tasks");
+    const dialog = await openFromRow();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Post correcting entry E4 Card payment" })).toHaveFocus();
+  });
+});

@@ -62,6 +62,13 @@ export function addMonths(ym: YearMonth, n: number): YearMonth {
   return { year: Math.floor(index / 12), month: (index % 12) + 1 };
 }
 
+/** The calendar day after `iso`, e.g. the first open day after a close date. */
+export function nextDay(iso: string): string {
+  const { year, month, day } = parseIsoDate(iso);
+  if (day < daysInMonth(year, month)) return `${pad(year, 4)}-${pad(month)}-${pad(day + 1)}`;
+  return firstDay(addMonths({ year, month }, 1));
+}
+
 /** Every month from `from` through `to`, inclusive. */
 export function monthsBetween(from: YearMonth, to: YearMonth): YearMonth[] {
   const out: YearMonth[] = [];

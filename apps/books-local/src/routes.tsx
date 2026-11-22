@@ -3,8 +3,10 @@ import {
   BOOKS_NAV,
   BooksApiProvider,
   GeneralLedgerScreen,
+  HomeScreen,
   PlaceholderScreen,
   ReportScreen,
+  TasksScreen,
   TransactionsScreen,
   TrialBalanceScreen,
 } from "@maslow/books-ui";
@@ -20,9 +22,8 @@ function Root() {
   );
 }
 
-/** URL → placeholder screen, until its task lands (Tasks 10–11 replace these elements). */
+/** URL → placeholder screen, until its task lands (Task 11 replaces these elements). */
 const screens: { path: string; title: string }[] = [
-  { path: "cleanup-tasks", title: "Cleanup tasks" },
   { path: "journal-entries", title: "Journal entries" },
   { path: "invoices", title: "Invoices" },
   { path: "chart-of-accounts", title: "Chart of accounts" },
@@ -34,8 +35,9 @@ export const routes: RouteObject[] = [
     path: "/",
     element: <Root />,
     children: [
-      { index: true, element: <PlaceholderScreen title="Home" /> },
+      { index: true, element: <HomeScreen /> },
       { path: "transactions", element: <TransactionsScreen /> },
+      { path: "cleanup-tasks", element: <TasksScreen /> },
       { path: "reports/balance-sheet", element: <ReportScreen kind="balance-sheet" /> },
       { path: "reports/profit-and-loss", element: <ReportScreen kind="profit-and-loss" /> },
       { path: "reports/cash-flow", element: <ReportScreen kind="cash-flow" /> },
