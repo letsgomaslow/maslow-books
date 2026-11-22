@@ -44,6 +44,10 @@ async function expectReadOnlyEntry(dialog: Locator, closedThrough: string): Prom
 }
 
 test("1. inline categorize and save shows the new category with the Manual badge", async ({ page }) => {
+  // Detect first, so E8 has an open "uncategorized" task that the save below must clear.
+  await page.goto(`/cleanup-tasks?${ALL}`);
+  await page.getByRole("button", { name: "Re-check now" }).click();
+  await expect(page.getByRole("button", { name: "Fix E8 Unknown Merchant" })).toBeVisible();
   await openTransactions(page);
   const row = txRow(page, "E8 Unknown Merchant");
   await expect(row.getByText("Uncategorized", { exact: true }).first()).toBeVisible();
@@ -59,6 +63,11 @@ test("1. inline categorize and save shows the new category with the Manual badge
     row.getByRole("button", { name: "Change category for E8 Unknown Merchant, currently Meals (Manual)" }),
   ).toBeVisible();
   await expect(row.getByText("Manual", { exact: true })).toBeVisible();
+
+  // The fixed task no longer blocks February's close, with no Re-check.
+  const dialog = await openCloseDialog(page, "2026-02-28");
+  await expect(checklistItem(dialog, "Open cleanup tasks")).toHaveText("✓ Open cleanup tasks 0");
+  await expect(checklistItem(dialog, "Uncategorized balance")).toHaveText("✓ Uncategorized balance 0");
 });
 
 test("2. a split into two categories posts a balanced three-line journal entry", async ({ page }) => {
