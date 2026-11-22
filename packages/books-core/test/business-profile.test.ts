@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { auditLog } from "../src/db/schema.ts";
@@ -149,6 +149,22 @@ describe("business profile", () => {
     await expect(updateBusinessProfile(db, cid, { ein: "98-76543210" }, "me")).rejects.toThrow(
       expect.objectContaining({ message: expect.not.stringContaining("7654") }),
     );
+  });
+
+  it("a failed write is rethrown without the query parameters, so the EIN never reaches an error log", async () => {
+    const cid = await fresh();
+    await db.execute(sql`alter table business_profiles add constraint test_no_ein check (ein is null) not valid`);
+    try {
+      const run = updateBusinessProfile(db, cid, { ein: "98-7654321" }, "me");
+      await expect(run).rejects.toThrow("Could not save the business profile");
+      const err = await updateBusinessProfile(db, cid, { ein: "98-7654321" }, "me").catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(JSON.stringify({ message: (err as Error).message, cause: String((err as Error).cause) })).not.toMatch(
+        /7654321/,
+      );
+    } finally {
+      await db.execute(sql`alter table business_profiles drop constraint test_no_ein`);
+    }
   });
 
   it("knows the 50 states and DC", () => {

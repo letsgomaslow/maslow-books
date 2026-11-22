@@ -29,12 +29,19 @@ const STATES_HINT = "Include your formation state and any state where you regist
 const options = (labels: Record<string, string>): [string, string][] => [["", "Not set"], ...Object.entries(labels)];
 const STATE_OPTIONS = options(US_STATE_NAMES);
 
-/** Field errors from a 400's `details.issues` (zod's shape, which the server also uses for engine refusals). */
-function serverFieldErrors(e: unknown): FieldErrors | null {
+/**
+ * Field errors from a 400's `details.issues` (zod's shape, which the server also uses for engine refusals), or null
+ * when any issue names no field of this form: then the message is shown above the buttons instead.
+ */
+function serverFieldErrors(e: unknown, fields: readonly string[]): FieldErrors | null {
   if (!(e instanceof ApiError) || e.code !== "VALIDATION_ERROR") return null;
   const issues = (e.details as { issues?: { path: string; message: string }[] } | undefined)?.issues ?? [];
   const errors: FieldErrors = {};
-  for (const issue of issues) errors[issue.path.split(".")[0] as DraftField] = issue.message;
+  for (const issue of issues) {
+    const field = issue.path.split(".")[0] ?? "";
+    if (!fields.includes(field)) return null;
+    errors[field as DraftField] = issue.message;
+  }
   return Object.keys(errors).length > 0 ? errors : null;
 }
 
@@ -52,7 +59,7 @@ function useSaveProfile(profile: BusinessProfile, onDone: () => void) {
         onDone();
       },
       onError: (e) => {
-        const fields = serverFieldErrors(e);
+        const fields = serverFieldErrors(e, Object.keys(draft));
         if (fields) setServerErrors(fields);
         else setError(e.message);
       },
@@ -83,7 +90,11 @@ export function BusinessProfileForm({ profile, onDone }: { profile: BusinessProf
       <IdentityFields {...props} />
       <TaxFields {...props} />
       <AddressFields {...props} />
-      <StatesField selected={draft.registeredStates} onChange={(s) => set("registeredStates", s)} />
+      <StatesField
+        selected={draft.registeredStates}
+        problem={errors.registeredStates}
+        onChange={(s) => set("registeredStates", s)}
+      />
       <ErrorAlert message={saver.error} />
       <div className="mb-form-actions">
         <Button onClick={onDone}>Cancel</Button>
@@ -141,6 +152,7 @@ function IdentityFields(p: FieldsProps) {
         value={p.draft.legalStructure}
         options={options(LEGAL_STRUCTURE_LABELS)}
         disabled={false}
+        problem={p.errors.legalStructure}
         onChange={(v) => p.set("legalStructure", v)}
       />
       <SelectField
@@ -197,15 +209,22 @@ function AddressFields(p: FieldsProps) {
   );
 }
 
+interface StatesFieldProps {
+  selected: UsState[];
+  problem: string | undefined;
+  onChange: (states: UsState[]) => void;
+}
+
 /** One native checkbox per state: Tab moves between them, Space toggles. */
-function StatesField({ selected, onChange }: { selected: UsState[]; onChange: (states: UsState[]) => void }) {
-  const hintId = useId();
+function StatesField({ selected, problem, onChange }: StatesFieldProps) {
+  const id = useId();
   const toggle = (code: UsState, on: boolean) =>
     onChange(on ? [...selected, code] : selected.filter((s) => s !== code));
+  const describedBy = problem ? `${id}-hint ${id}-problem` : `${id}-hint`;
   return (
-    <fieldset className="mb-profile-form__group" aria-describedby={hintId}>
+    <fieldset className="mb-profile-form__group" aria-describedby={describedBy}>
       <legend className="mb-section-title">Registered to do business in</legend>
-      <p id={hintId} className="mb-field__hint">
+      <p id={`${id}-hint`} className="mb-field__hint">
         {STATES_HINT}
       </p>
       <div className="mb-profile-form__states">
@@ -216,6 +235,11 @@ function StatesField({ selected, onChange }: { selected: UsState[]; onChange: (s
           </label>
         ))}
       </div>
+      {problem ? (
+        <p id={`${id}-problem`} className="mb-field__problem">
+          {problem}
+        </p>
+      ) : null}
     </fieldset>
   );
 }

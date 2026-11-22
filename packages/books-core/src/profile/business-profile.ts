@@ -42,6 +42,20 @@ function auditView(profile: BusinessProfile, fields: ProfileField[]): Record<str
   return Object.fromEntries(fields.map((f) => [f, f === "ein" ? maskEin(profile.ein) : profile[f]]));
 }
 
+/** A failed query's error lists its parameters (the full EIN), so it is rethrown with only Postgres's error code. */
+async function saveRow(tx: DbOrTx, companyId: string, next: BusinessProfile): Promise<void> {
+  try {
+    await tx
+      .insert(businessProfiles)
+      .values({ companyId, ...next })
+      .onConflictDoUpdate({ target: businessProfiles.companyId, set: { ...next, updatedAt: sql`now()` } });
+  } catch (e) {
+    const cause = e instanceof Error ? e.cause : undefined;
+    const code = typeof cause === "object" && cause !== null && "code" in cause ? String(cause.code) : "unknown";
+    throw new Error(`Could not save the business profile (database error ${code})`);
+  }
+}
+
 /**
  * Update the fields `input` names (partial; blank or null clears one), validated and normalized first
  * (`ProfileFieldError` names the field). The mirror is read-only (`READ_ONLY_COMPANY`). One transaction: the row is
@@ -61,10 +75,7 @@ export async function updateBusinessProfile(
     const next: BusinessProfile = { ...current, ...patch };
     const changed = (Object.keys(patch) as ProfileField[]).filter((f) => !sameValue(current[f], next[f]));
     if (changed.length === 0) return current;
-    await tx
-      .insert(businessProfiles)
-      .values({ companyId, ...next })
-      .onConflictDoUpdate({ target: businessProfiles.companyId, set: { ...next, updatedAt: sql`now()` } });
+    await saveRow(tx, companyId, next);
     await writeAudit(tx, companyId, {
       actor,
       action: "company.update_business_profile",

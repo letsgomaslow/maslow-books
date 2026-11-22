@@ -158,6 +158,35 @@ describe("Business details", () => {
     expect(screen.getByRole("dialog", { name: "Business details" })).toBeInTheDocument();
   });
 
+  test.each([
+    ["registeredStates", "group", "Registered to do business in"],
+    ["legalStructure", "combobox", "Legal structure"],
+  ] as const)("a server error on %s is shown on that control", async (path, role, name) => {
+    const message = "Refused by the server";
+    const refuse = new MockReply(400, {
+      error: { code: "VALIDATION_ERROR", message, details: { issues: [{ path, message }] } },
+    });
+    renderSettings(routes(PROFILE, refuse));
+    const form = await openForm();
+    await userEvent.type(within(form).getByLabelText("Trade name (DBA)"), "Maslow");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(within(form).getByRole(role, { name })).toHaveAccessibleDescription(new RegExp(message)),
+    );
+  });
+
+  test("a server issue for an unknown field falls back to the form-level alert", async () => {
+    const refuse = new MockReply(400, {
+      error: { code: "VALIDATION_ERROR", message: "Bad", details: { issues: [{ path: "nickname", message: "Bad" }] } },
+    });
+    renderSettings(routes(PROFILE, refuse));
+    const form = await openForm();
+    await userEvent.type(within(form).getByLabelText("Trade name (DBA)"), "Maslow");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent("Bad");
+    expect(within(form).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
   test("registered states are a keyboard-operable checkbox list; saving sends the sorted codes", async () => {
     const { calls } = renderSettings();
     const form = await openForm();
