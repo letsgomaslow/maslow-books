@@ -69,6 +69,25 @@ export async function refreshOtherBatches(tx: Tx, companyId: string, exceptBatch
   for (const other of others) await analyzeBatch(tx, other, { crossBatchOnly: true });
 }
 
+/** The statement's rows, as staged: every row starts `new` and decided `post` until the analyses run. */
+async function insertRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Promise<void> {
+  if (rows.length === 0) return;
+  await tx.insert(importRows).values(
+    rows.map((r) => ({
+      batchId: batch.id,
+      companyId: batch.companyId,
+      idx: r.index,
+      date: r.date,
+      description: r.description,
+      amountCents: r.amountCents,
+      runningBalanceCents: r.runningBalanceCents,
+      bankRef: r.bankRef,
+      page: r.page,
+      decision: "post" as const,
+    })),
+  );
+}
+
 async function createBatch(
   tx: Tx,
   companyId: string,
@@ -101,22 +120,7 @@ async function createBatch(
     })
     .returning();
   if (!batch) throw new Error("import batch was not created");
-  if (input.rows.length > 0) {
-    await tx.insert(importRows).values(
-      input.rows.map((r) => ({
-        batchId: batch.id,
-        companyId,
-        idx: r.index,
-        date: r.date,
-        description: r.description,
-        amountCents: r.amountCents,
-        runningBalanceCents: r.runningBalanceCents,
-        bankRef: r.bankRef,
-        page: r.page,
-        decision: "post" as const,
-      })),
-    );
-  }
+  await insertRows(tx, batch, input.rows);
   await analyzeBatch(tx, batch);
   await refreshOtherBatches(tx, companyId, batch.id);
   await writeAudit(tx, companyId, {
