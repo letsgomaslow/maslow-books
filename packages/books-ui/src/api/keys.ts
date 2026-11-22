@@ -35,6 +35,7 @@ export const queryKeys = {
   checklist: scoped<IsoDate>("checklist"),
   invoices: scoped<InvoiceFilter>("invoices"),
   tags: scoped<never>("tags"),
+  businessProfile: scoped<never>("businessProfile"),
 };
 
 /** Query scopes a write can make stale. */
@@ -49,4 +50,5 @@ export type Scope =
   | "tasks"
   | "checklist"
   | "invoices"
-  | "tags";
+  | "tags"
+  | "businessProfile";

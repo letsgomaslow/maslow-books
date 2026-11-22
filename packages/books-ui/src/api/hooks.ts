@@ -10,6 +10,7 @@ import { ApiError, type BooksClient } from "./client";
 import { queryKeys, type Scope } from "./keys";
 import { useBooksApi, useCompany } from "./provider";
 import type {
+  BusinessProfilePatch,
   CorrectionInput,
   DateRange,
   InvoiceFilter,
@@ -189,6 +190,16 @@ export function useTags() {
   });
 }
 
+/** The company's business details (legal name, structure, tax classification, EIN, states, address). */
+export function useBusinessProfile() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.businessProfile(c ?? ""),
+    queryFn: c ? ({ signal }) => client.businessProfile(c, signal) : skipToken,
+  });
+}
+
 // ---------- Mutations ----------
 
 /** A write to the books can change any figure: the scopes every ledger-affecting mutation invalidates. */
@@ -295,6 +306,10 @@ export const useReopenBooks = () =>
 /** Sets (or, with null, clears) the date the books can't be reopened before: the company's own field. */
 export const useSetTaxesFiledThrough = () =>
   useCompanyWrite((api, c, v: { date: IsoDate | null }) => api.setTaxesFiledThrough(c, v.date), "company");
+
+/** Sends only the changed fields; the profile touches no figures, so only its own query is refreshed. */
+export const useUpdateBusinessProfile = () =>
+  useCompanyWrite((api, c, v: BusinessProfilePatch) => api.updateBusinessProfile(c, v), ["businessProfile"]);
 
 export const useCreateLedger = () =>
   useCompanyWrite((api, c, v: LedgerCreateInput) => api.createLedger(c, v), LEDGER_WRITE);

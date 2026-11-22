@@ -2,16 +2,48 @@ import { useId } from "react";
 import type { LedgerNode } from "../../api/types";
 import { formatCents, toBigCents } from "../../format/money";
 
-interface TextFieldProps {
+/** Helper text and a problem under a field, both tied to the control by `aria-describedby`. */
+interface FieldNotes {
+  /** Guidance shown under the field. */
+  hint?: string;
+  /** Why the value can't be used: shown under the field, which is marked invalid. */
+  problem?: string | null;
+}
+
+/** Ids and attributes that describe a control by its hint and problem. */
+function describedBy(id: string, { hint, problem }: FieldNotes) {
+  const ids = [hint ? `${id}-hint` : "", problem ? `${id}-problem` : ""].filter(Boolean).join(" ");
+  return { "aria-invalid": problem ? true : undefined, "aria-describedby": ids || undefined };
+}
+
+function Notes({ id, hint, problem }: FieldNotes & { id: string }) {
+  return (
+    <>
+      {hint ? (
+        <p id={`${id}-hint`} className="mb-field__hint">
+          {hint}
+        </p>
+      ) : null}
+      {problem ? (
+        <p id={`${id}-problem`} className="mb-field__problem">
+          {problem}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+interface TextFieldProps extends FieldNotes {
   label: string;
   value: string;
   disabled: boolean;
   /** Shown but not editable (a created ledger's code). */
   fixed?: boolean;
+  inputMode?: "numeric" | "text";
   onChange: (value: string) => void;
 }
 
-export function TextField({ label, value, disabled, fixed, onChange }: TextFieldProps) {
+export function TextField({ label, value, disabled, fixed, inputMode, onChange, ...notes }: TextFieldProps) {
   const id = useId();
   return (
     <div className="mb-field">
@@ -24,13 +56,16 @@ export function TextField({ label, value, disabled, fixed, onChange }: TextField
         value={value}
         disabled={disabled}
         readOnly={fixed}
+        inputMode={inputMode}
+        {...describedBy(id, notes)}
         onChange={(e) => onChange(e.target.value)}
       />
+      <Notes id={id} {...notes} />
     </div>
   );
 }
 
-interface SelectFieldProps {
+interface SelectFieldProps extends FieldNotes {
   label: string;
   value: string;
   /** `[value, label]` pairs. */
@@ -39,7 +74,7 @@ interface SelectFieldProps {
   onChange: (value: string) => void;
 }
 
-export function SelectField({ label, value, options, disabled, onChange }: SelectFieldProps) {
+export function SelectField({ label, value, options, disabled, onChange, ...notes }: SelectFieldProps) {
   const id = useId();
   return (
     <div className="mb-field">
@@ -51,6 +86,7 @@ export function SelectField({ label, value, options, disabled, onChange }: Selec
         className="mb-select"
         value={value}
         disabled={disabled}
+        {...describedBy(id, notes)}
         onChange={(e) => onChange(e.target.value)}
       >
         {options.map(([v, text]) => (
@@ -59,6 +95,7 @@ export function SelectField({ label, value, options, disabled, onChange }: Selec
           </option>
         ))}
       </select>
+      <Notes id={id} {...notes} />
     </div>
   );
 }

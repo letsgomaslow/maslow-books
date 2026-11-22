@@ -5,10 +5,14 @@
  */
 import type {
   balanceSheet,
+  LegalStructure as CoreLegalStructure,
+  TaxClassification as CoreTaxClassification,
+  UsState as CoreUsState,
   cashFlowAnalysis,
   closeChecklist,
   dashboardMetrics,
   detectCleanupTasks,
+  getBusinessProfile,
   getEntryDetail,
   incomeStatement,
   listCompanies,
@@ -19,8 +23,10 @@ import type {
   listTasks,
   listTransactions,
   trialBalance,
+  updateBusinessProfile,
 } from "@maslow/books-core";
 import type {
+  BusinessProfile,
   CloseChecklist,
   Company,
   Dashboard,
@@ -28,13 +34,16 @@ import type {
   InvoiceRow,
   JournalRow,
   LedgerNode,
+  LegalStructure,
   LineResult,
   ListResult,
   Reports,
   TagGroupList,
   Task,
   TaskRefreshResult,
+  TaxClassification,
   TransactionRow,
+  UsState,
 } from "@maslow/books-ui";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
 
@@ -62,6 +71,12 @@ type ServedCompany = Served<typeof listCompanies>[number];
 export type ApiContract = [
   Expect<Assignable<Served<typeof listCompanies>, Company[]>>,
   Expect<Same<ServedCompany["taxesFiledThrough"], Company["taxesFiledThrough"]>>,
+  Expect<Assignable<Served<typeof getBusinessProfile>, BusinessProfile>>,
+  Expect<Assignable<Served<typeof updateBusinessProfile>, BusinessProfile>>,
+  // The option lists are written out on both sides: neither may gain or lose a value alone.
+  Expect<Same<CoreLegalStructure, LegalStructure>>,
+  Expect<Same<CoreTaxClassification, TaxClassification>>,
+  Expect<Same<CoreUsState, UsState>>,
   Expect<Assignable<Served<typeof listTransactions>, ListResult<TransactionRow>>>,
   Expect<Assignable<Served<typeof getEntryDetail>, EntryDetail>>,
   Expect<Assignable<Served<typeof listJournalEntries>, ListResult<JournalRow>>>,

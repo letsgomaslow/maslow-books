@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
-import { type CloseChecklist, COMPANY_STORAGE_KEY, SettingsScreen } from "../src/index";
+import { type BusinessProfile, type CloseChecklist, COMPANY_STORAGE_KEY, SettingsScreen } from "../src/index";
 import { apiError, type Call, MIRROR, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -26,6 +26,22 @@ function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseCheck
   return { date: "2026-10-31", currentCloseDate: "2025-12-31", items, canClose: unreviewed === 0 };
 }
 
+const NO_PROFILE: BusinessProfile = {
+  legalName: null,
+  tradeName: null,
+  legalStructure: null,
+  taxClassification: null,
+  ein: null,
+  formationState: null,
+  dateFormed: null,
+  registeredStates: [],
+  naicsCode: null,
+  addressStreet: null,
+  addressCity: null,
+  addressState: null,
+  addressZip: null,
+};
+
 function settingsRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     "GET /api/companies": [WORKING, MIRROR],
@@ -49,6 +65,8 @@ function settingsRoutes(extra: Record<string, unknown> = {}): Record<string, unk
     [`GET /api/companies/${MIRROR.id}/tasks`]: [],
     [`GET /api/companies/${MIRROR.id}/tags`]: { groups: [] },
     [`GET /api/companies/${MIRROR.id}/close/checklist`]: checklist(1),
+    [`GET ${co}/business-profile`]: NO_PROFILE,
+    [`GET /api/companies/${MIRROR.id}/business-profile`]: NO_PROFILE,
     ...extra,
   };
 }
@@ -91,6 +109,9 @@ describe("Settings", () => {
   test("shows the company, its basis, data folder, close date and tags", async () => {
     renderSettings();
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(await screen.findByRole("button", { name: "Edit details" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     const company = await screen.findByRole("region", { name: "Company" });
     for (const text of ["Working books", "Jan 1, 2025", "Cash", DATA_NOTE, "Dec 31, 2025"]) {
       expect(within(company).getByText(text)).toBeInTheDocument();

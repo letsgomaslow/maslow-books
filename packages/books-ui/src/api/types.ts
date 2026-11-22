@@ -27,6 +27,45 @@ export interface Company {
   booksStartDate: IsoDate;
 }
 
+export type LegalStructure =
+  | "sole_proprietorship"
+  | "llc_single_member"
+  | "llc_multi_member"
+  | "corporation"
+  | "partnership"
+  | "other";
+/** Which return the business files: later decides how accounts map to tax lines. */
+export type TaxClassification = "schedule_c" | "partnership_1065" | "s_corp_1120s" | "c_corp_1120" | "unknown";
+/** A USPS code for one of the 50 states or DC (the list is `US_STATE_NAMES`). */
+// biome-ignore format: a grid of codes reads better than one per line
+export type UsState =
+  | "AL" | "AK" | "AZ" | "AR" | "CA" | "CO" | "CT" | "DE" | "DC" | "FL" | "GA" | "HI" | "ID" | "IL" | "IN"
+  | "IA" | "KS" | "KY" | "LA" | "ME" | "MD" | "MA" | "MI" | "MN" | "MS" | "MO" | "MT" | "NE" | "NV" | "NH"
+  | "NJ" | "NM" | "NY" | "NC" | "ND" | "OH" | "OK" | "OR" | "PA" | "RI" | "SC" | "SD" | "TN" | "TX" | "UT"
+  | "VT" | "VA" | "WA" | "WV" | "WI" | "WY";
+
+/** `GET /business-profile`: every field optional (null until filled in). */
+export interface BusinessProfile {
+  legalName: string | null;
+  tradeName: string | null;
+  legalStructure: LegalStructure | null;
+  taxClassification: TaxClassification | null;
+  /** `NN-NNNNNNN`, in full: mask it for display. */
+  ein: string | null;
+  formationState: UsState | null;
+  dateFormed: IsoDate | null;
+  /** Sorted. */
+  registeredStates: UsState[];
+  naicsCode: string | null;
+  addressStreet: string | null;
+  addressCity: string | null;
+  addressState: UsState | null;
+  addressZip: string | null;
+}
+
+/** `PUT /business-profile`: only the fields that changed; null clears one. */
+export type BusinessProfilePatch = Partial<BusinessProfile>;
+
 export interface ListResult<T> {
   rows: T[];
   total: number;

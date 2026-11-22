@@ -2383,6 +2383,35 @@ kbd {
   gap: 8px;
 }
 
+.mb-field__hint {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-profile-form__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mb-profile-form__states {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 12px;
+  max-height: 220px;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--app-control-radius);
+}
+
+.mb-profile-form__state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .mb-settings__actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,5 +1,7 @@
 import type {
   ApiErrorBody,
+  BusinessProfile,
+  BusinessProfilePatch,
   CloseChecklist,
   Company,
   CorrectionInput,
@@ -161,6 +163,9 @@ export function createBooksClient(opts: ClientOptions) {
     invoices: (c: string, filter: InvoiceFilter = {}, signal?: AbortSignal) =>
       get<InvoiceRow[]>(co(c, `/invoices${toQuery(filter)}`), signal),
     tags: (c: string, signal?: AbortSignal) => get<TagGroupList>(co(c, "/tags"), signal),
+    businessProfile: (c: string, signal?: AbortSignal) => get<BusinessProfile>(co(c, "/business-profile"), signal),
+    updateBusinessProfile: (c: string, patch: BusinessProfilePatch) =>
+      call<BusinessProfile>("PUT", co(c, "/business-profile"), patch),
   };
 }
 

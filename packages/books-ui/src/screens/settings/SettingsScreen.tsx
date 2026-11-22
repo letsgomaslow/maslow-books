@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTags } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Company, IsoDate } from "../../api/types";
@@ -6,8 +6,10 @@ import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, todayIso } from "../../format/date";
+import { BusinessSection } from "./BusinessSection";
 import { CloseDialog } from "./CloseDialog";
 import { ReopenDialog } from "./ReopenDialog";
+import { Section } from "./Section";
 import { TAXES_FILED_NOTE, TaxesFiledDialog } from "./TaxesFiledDialog";
 
 /** `/api/companies` does not expose filesystem paths, so the data folder is described, not shown. */
@@ -16,8 +18,8 @@ export const DATA_FOLDER_NOTE = "Data is stored in the folder set by BOOKS_DATA_
 type SettingsDialog = "close" | "reopen" | "taxes";
 
 /**
- * Company facts (with the taxes-filed date), month close (checklist, close, reopen) and the tag list. The mirror
- * only views.
+ * Business details (the owner's legal and tax facts), company facts (with the taxes-filed date), month close
+ * (checklist, close, reopen) and the tag list. The mirror only views.
  */
 export function SettingsScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
@@ -25,6 +27,7 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
   return (
     <div className="mb-settings">
       <PageHeader title="Settings" />
+      {company ? <BusinessSection readOnly={readOnly} /> : null}
       {company ? (
         <CompanySection company={company} readOnly={readOnly} onChangeTaxes={() => setDialog("taxes")} />
       ) : (
@@ -50,18 +53,6 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
         />
       ) : null}
     </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className="mb-settings__section" aria-labelledby={id}>
-      <h2 id={id} className="mb-settings__title">
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }
 
