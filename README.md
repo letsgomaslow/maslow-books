@@ -76,7 +76,9 @@ overwritten. Run from `maslow-books/`, in this order:
    Mercury recategorized in 2026 that the working books don't follow.
 5. `npm run books -w packages/books-core -- import --mode mirror --export <new>`.
 6. `npm run books -w packages/books-core -- parity --export <new>`: 0 mismatches expected.
-7. Delete the token from `.env.local` and in Mercury (Settings → API Tokens).
+7. Keep the Mercury API token: do **not** delete or revoke it in Mercury. Plan 3's daily banking sync reuses this
+   Read Only token from the app's Keychain storage. Delete `maslow-books/.env.local` only once the token has been
+   moved into the app; until Plan 3 ships that storage, keep `.env.local` until the token is moved into the app.
 
 `<new>` is the folder step 3 wrote. Running step 5 before step 4 loses nothing: the report compares against the
 working books, not the mirror.
