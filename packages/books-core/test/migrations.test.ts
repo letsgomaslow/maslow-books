@@ -82,6 +82,24 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("transfer_matches: an empty table on books that already have bank transactions and batches", async () => {
+    const { db, close } = await upgradeFrom(12, async (old) => {
+      await seedWithBankFeed(old);
+      await old.execute(sql`insert into import_batches (id, company_id, source_account_id, statement_kind, format, extractor, status)
+        values ('b1', 'w', 'sa-1', 'bank', 'csv', 'csv', 'posted')`);
+    });
+    try {
+      const n = await db.execute<{ n: number }>(sql`select count(*)::int as n from transfer_matches`);
+      expect(n.rows[0]?.n).toBe(0);
+      const batches = await db.execute(sql`select id, status from import_batches`);
+      expect(batches.rows).toEqual([{ id: "b1", status: "posted" }]);
+      const bts = await db.execute<{ n: number }>(sql`select count(*)::int as n from bank_transactions`);
+      expect(bts.rows[0]?.n).toBe(1);
+    } finally {
+      await close();
+    }
+  });
+
   it("import_batches: existing bank transactions and entries keep their data, with no batch or fingerprint", async () => {
     const { db, close } = await upgradeFrom(11, seedWithBankFeed);
     try {

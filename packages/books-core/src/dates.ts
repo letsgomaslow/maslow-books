@@ -26,3 +26,30 @@ export function formatLongDate(date: string): string {
 export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 }
+
+const isWeekend = (date: string): boolean => {
+  const day = new Date(Date.parse(`${date}T00:00:00Z`)).getUTCDay();
+  return day === 0 || day === 6;
+};
+
+/** `date` moved forward by `n` business days (Monday to Friday; bank holidays are not known here). */
+export function addBusinessDays(date: string, n: number): string {
+  let d = date;
+  for (let left = n; left > 0; ) {
+    d = nextDate(d);
+    if (!isWeekend(d)) left--;
+  }
+  return d;
+}
+
+/** Business days from the earlier of `a` and `b` to the later: the weekdays after the first, up to the second. */
+export function businessDaysBetween(a: string, b: string): number {
+  const [from, to] = a <= b ? [a, b] : [b, a];
+  let n = 0;
+  for (let d = nextDate(from); d <= to; d = nextDate(d)) if (!isWeekend(d)) n++;
+  return n;
+}
+
+function nextDate(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}

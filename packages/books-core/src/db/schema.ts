@@ -488,3 +488,33 @@ export const importRows = pgTable(
   },
   (t) => [index("import_rows_batch_idx").on(t.batchId, t.idx)],
 );
+
+/**
+ * Two bank transactions that are one transfer (a checking payment and the card's payment row): both sides post to a
+ * clearing ledger, which nets to zero once both are in. Each bank transaction is in one match at most.
+ */
+export const transferMatches = pgTable(
+  "transfer_matches",
+  {
+    id: id(),
+    companyId: companyId(),
+    kind: text("kind", { enum: ["cardPayment", "ownTransfer"] }).notNull(),
+    /** The side money left (negative amount). */
+    fromBankTransactionId: text("from_bank_transaction_id")
+      .notNull()
+      .references(() => bankTransactions.id),
+    /** The side money arrived (positive amount). */
+    toBankTransactionId: text("to_bank_transaction_id")
+      .notNull()
+      .references(() => bankTransactions.id),
+    method: text("method", { enum: ["auto", "user"] }).notNull(),
+    score: numeric("score"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The import batch whose posting recorded the match (undo removes it with the batch). */
+    batchId: text("batch_id").references(() => importBatches.id),
+  },
+  (t) => [
+    uniqueIndex("transfer_matches_from_uq").on(t.fromBankTransactionId),
+    uniqueIndex("transfer_matches_to_uq").on(t.toBankTransactionId),
+  ],
+);

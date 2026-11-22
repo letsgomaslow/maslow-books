@@ -5,6 +5,7 @@ import type { Tx } from "../ledger/audit.ts";
 import { type BatchRecord, defaultDecision, loadRows, type RowRecord } from "./batch-data.ts";
 import { dedupeAnalysis } from "./dedupe.ts";
 import { holdAnalysis } from "./held.ts";
+import { transferAnalysis } from "./transfers.ts";
 
 /**
  * One analysis over a batch's rows: it updates the rows in place (status, duplicate pointers, transfer, category);
@@ -21,6 +22,7 @@ export interface RowAnalysis {
 export const ROW_ANALYSES: RowAnalysis[] = [
   { name: "hold", crossBatch: false, run: holdAnalysis },
   { name: "dedupe", crossBatch: false, run: dedupeAnalysis },
+  { name: "transfers", crossBatch: true, run: transferAnalysis },
 ];
 
 const ANALYZED = [

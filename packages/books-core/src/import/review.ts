@@ -5,6 +5,7 @@ import type { Cents } from "../money.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
 import type { ImportBlocker } from "./errors.ts";
 import { type Continuity, continuity, type TieOut, tieOut } from "./gate.ts";
+import { proposalOf } from "./transfers.ts";
 import type {
   CategorySource,
   CsvPreview,
@@ -169,10 +170,6 @@ interface Lookups {
   names: Map<string, string>;
 }
 
-/** Stored transfer state (Plan 3 Task 6 fills it in). */
-const transferOf = (r: RowRecord): TransferProposal | null =>
-  (r.transfer as { proposal?: TransferProposal | null } | null)?.proposal ?? null;
-
 function toReviewRow(r: RowRecord, l: Lookups): ReviewRow {
   const duplicateOf =
     (r.duplicateOfBankTransactionId && l.bank.get(r.duplicateOfBankTransactionId)) ||
@@ -191,7 +188,7 @@ function toReviewRow(r: RowRecord, l: Lookups): ReviewRow {
     status: r.status,
     decision: r.decision,
     duplicateOf,
-    transfer: transferOf(r),
+    transfer: proposalOf(r),
     category: {
       ledgerId: r.ledgerId,
       ledgerName: r.ledgerId ? (l.names.get(r.ledgerId) ?? null) : null,

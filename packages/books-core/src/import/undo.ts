@@ -11,6 +11,7 @@ import {
   journalLines,
   lineTags,
   tasks,
+  transferMatches,
 } from "../db/schema.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
@@ -18,6 +19,8 @@ import { isLocked } from "../ledger/entry-validation.ts";
 import { type BatchRecord, loadBatch, loadStagedBatch } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
 import type { BatchEffects } from "./post.ts";
+import { refreshOtherBatches } from "./stage.ts";
+import { assertNoLaterMatches, assertRepointsOpen, reverseRepoints } from "./transfer-post.ts";
 
 /** Entries the batch posted (its bank-feed rows and held-row corrections). */
 async function batchEntries(tx: Tx, batchId: string) {
@@ -35,7 +38,11 @@ async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, ent
   if (entries.some((e) => isLocked(e.date, closeDate))) {
     throw new ImportBatchError("UNDO_LOCKED", "The books are closed over this batch, so it can't be undone");
   }
+  await assertRepointsOpen(tx, effectsOf(batch).repoints, closeDate);
+  await assertNoLaterMatches(tx, batch.id);
 }
+
+const effectsOf = (batch: BatchRecord): BatchEffects => (batch.effects as BatchEffects | null) ?? { repoints: [] };
 
 /** Removes entries with their lines (and the tags, autocat results and tasks hanging off them). */
 async function removeEntries(tx: Tx, entryIds: string[]): Promise<void> {
@@ -67,12 +74,14 @@ export async function undoBatch(
     const batch = await loadBatch(tx, companyId, batchId);
     const entries = await batchEntries(tx, batch.id);
     await assertUndoable(tx, companyId, batch, entries);
-    const effects = (batch.effects as BatchEffects | null) ?? { repoints: [] };
+    const effects = effectsOf(batch);
+    await tx.delete(transferMatches).where(eq(transferMatches.batchId, batch.id));
     await removeEntries(
       tx,
       entries.map((e) => e.id),
     );
     await tx.delete(bankTransactions).where(eq(bankTransactions.importBatchId, batch.id));
+    await reverseRepoints(tx, companyId, effects.repoints, actor);
     await tx
       .update(importRows)
       .set({ postedBankTransactionId: null, postedEntryId: null })
@@ -88,6 +97,7 @@ export async function undoBatch(
       entityId: batch.id,
       after: { removedEntries: entries.length, restoredEntries: effects.repoints.length },
     });
+    await refreshOtherBatches(tx, companyId, batch.id);
     await detectInTransaction(tx, companyId, localToday());
     return { removed: entries.length };
   });

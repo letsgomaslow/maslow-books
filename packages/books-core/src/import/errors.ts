@@ -21,7 +21,10 @@ export type ImportBatchCode =
   | "ROW_HELD"
   | "ROW_NOT_HELD"
   | "ALREADY_CORRECTED"
-  | "MISSING_UNCATEGORIZED_LEDGER";
+  | "MISSING_UNCATEGORIZED_LEDGER"
+  | "MISSING_CLEARING_LEDGER"
+  | "NOT_A_TRANSFER_CANDIDATE"
+  | "UNDO_BLOCKED_BY_LATER_BATCH";
 
 /** The books say no to an import action (HTTP 409). */
 export class ImportBatchError extends Error {

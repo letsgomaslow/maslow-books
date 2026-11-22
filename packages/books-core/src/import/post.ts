@@ -17,6 +17,8 @@ import {
 import { type Occurrence, occurrences } from "./dedupe.ts";
 import { ImportBatchError, ImportGateError } from "./errors.ts";
 import { getBatchReview } from "./review.ts";
+import { refreshOtherBatches } from "./stage.ts";
+import { type Repoint, type SettleContext, settleTransfer } from "./transfer-post.ts";
 
 export interface PostResult {
   posted: number;
@@ -30,11 +32,7 @@ export interface PostResult {
 
 /** What posting changed beyond the batch's own rows, kept on the batch so undo can reverse it. */
 export interface BatchEffects {
-  repoints: {
-    entryId: string;
-    method: string | null;
-    splits: { ledgerId: string; amountCents: string; memo: string | null }[];
-  }[];
+  repoints: Repoint[];
 }
 
 interface PostContext {
@@ -45,6 +43,7 @@ interface PostContext {
   actor: string;
   uncategorized: Map<string, string>;
   fingerprints: Map<string, Occurrence>;
+  settle: SettleContext;
   result: PostResult;
   effects: BatchEffects;
 }
@@ -130,6 +129,17 @@ async function assertCanPost(tx: Tx, companyId: string, batchId: string): Promis
   return batch;
 }
 
+/** A transfer row's match, repoint or correction link, counted into the result and kept in `effects`. */
+async function settle(ctx: PostContext, row: RowRecord, bankTransactionId: string): Promise<void> {
+  const done = await settleTransfer(ctx.settle, row, bankTransactionId);
+  if (done.matched) ctx.result.transfersMatched++;
+  if (done.repoint) {
+    ctx.effects.repoints.push(done.repoint);
+    ctx.result.entriesRepointed++;
+  }
+  if (done.needsCorrection) ctx.result.needsCorrection.push(done.needsCorrection);
+}
+
 async function postRows(ctx: PostContext): Promise<void> {
   const rows = await loadRows(ctx.tx, ctx.batch.id);
   ctx.fingerprints = occurrences(ctx.batch.sourceAccountId, rows);
@@ -137,8 +147,9 @@ async function postRows(ctx: PostContext): Promise<void> {
     if (row.excluded) continue;
     if (row.status === "held") ctx.result.held++;
     else if (row.decision === "post") {
-      await postRow(ctx, row);
+      const { bankTransactionId } = await postRow(ctx, row);
       ctx.result.posted++;
+      await settle(ctx, row, bankTransactionId);
     } else ctx.result.skipped++;
   }
 }
@@ -151,6 +162,7 @@ async function postRows(ctx: PostContext): Promise<void> {
 export async function postBatch(db: BooksDb, companyId: string, batchId: string, actor: string): Promise<PostResult> {
   return db.transaction(async (tx) => {
     const batch = await assertCanPost(tx, companyId, batchId);
+    const { closeDate } = await loadWritableCompany(tx, companyId);
     const ctx: PostContext = {
       tx,
       companyId,
@@ -159,6 +171,7 @@ export async function postBatch(db: BooksDb, companyId: string, batchId: string,
       actor,
       uncategorized: await uncategorizedLedgers(tx, companyId),
       fingerprints: new Map(),
+      settle: { tx, companyId, batchId: batch.id, closeDate, actor },
       result: { posted: 0, skipped: 0, held: 0, transfersMatched: 0, entriesRepointed: 0, needsCorrection: [] },
       effects: { repoints: [] },
     };
@@ -175,6 +188,7 @@ export async function postBatch(db: BooksDb, companyId: string, batchId: string,
       entityId: batch.id,
       after: { ...counts, needsCorrection: needsCorrection.map((n) => n.entryId) },
     });
+    await refreshOtherBatches(tx, companyId, batch.id);
     await detectInTransaction(tx, companyId, localToday());
     return ctx.result;
   });

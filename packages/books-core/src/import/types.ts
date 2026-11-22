@@ -64,8 +64,30 @@ export type RowStatus = "new" | "duplicate" | "probableDuplicate" | "held";
 export type RowDecision = "post" | "skip";
 export type CategorySource = "rule" | "user" | "transfer";
 
-/** A proposed transfer pair for a row. A stub until transfer matching (Plan 3 Task 6) fills it in. */
+export type TransferKind = "cardPayment" | "ownTransfer";
+
+/** The other side of a transfer: a row staged in another batch, a posted bank transaction on a clearing ledger, or an
+ * existing bank-feed entry booked straight to a card liability (the `cardPaymentToCardPayable` shape). */
+export interface TransferCounterpart {
+  type: "staged" | "posted" | "existingCardPayable";
+  /** The staged row's id, the posted bank transaction's id, or the existing entry's id. */
+  id: string;
+  accountName: string;
+  date: string;
+  amountCents: Cents;
+  description: string;
+  locked: boolean;
+}
+
+/** A proposed transfer pair for a row. */
 export interface TransferProposal {
-  kind: "cardPayment" | "ownTransfer";
+  kind: TransferKind;
+  counterpart: TransferCounterpart;
+  score: number;
+  existingEntryAction: "repointToClearing" | "needsCorrection" | null;
   confirmed: boolean;
+  /** The existing-entry action spelled out ("Also move … from Credit Cards Payable to …"), or why it can't post. */
+  note: string | null;
+  /** For a locked existing entry: Plan 2's correction dialog for it. */
+  correctionLink: string | null;
 }

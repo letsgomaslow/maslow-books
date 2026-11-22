@@ -6,9 +6,17 @@ import { loadWritableCompany } from "../ledger/company-state.ts";
 import { assertLedgersExist, validateDate } from "../ledger/entry-validation.ts";
 import type { Cents } from "../money.ts";
 import { analyzeBatch } from "./analyses.ts";
-import { type BatchRecord, loadRow, loadStagedBatch, type RowRecord } from "./batch-data.ts";
+import { type BatchRecord, loadRow, loadRows, loadStagedBatch, type RowRecord } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
 import { refreshOtherBatches } from "./stage.ts";
+import {
+  candidatesOf,
+  findClearingLedger,
+  proposalFor,
+  proposalOf,
+  type StoredTransfer,
+  transferGraph,
+} from "./transfers.ts";
 
 export interface BalancesPatch {
   periodStart?: string | null;
@@ -155,4 +163,60 @@ export async function addRow(
     });
     return { rowId: id };
   });
+}
+
+/**
+ * The user confirms or changes a row's transfer (`counterpartId`, one of the row's candidates; NOT_A_TRANSFER_CANDIDATE
+ * otherwise, MISSING_CLEARING_LEDGER when the chart can't book it) or removes it (null; it is not proposed again).
+ * Audited `import.set_transfer`.
+ */
+export async function setTransfer(
+  db: BooksDb,
+  companyId: string,
+  batchId: string,
+  rowId: string,
+  choice: { counterpartId: string | null },
+  actor: string,
+): Promise<void> {
+  await editing(db, companyId, batchId, async (tx, batch) => {
+    const row = await loadRow(tx, batch, rowId);
+    const transfer = choice.counterpartId === null ? removedTransfer() : await chosenTransfer(tx, batch, row, choice);
+    await tx.update(importRows).set({ transfer }).where(eq(importRows.id, row.id));
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.set_transfer",
+      entityType: "import_row",
+      entityId: row.id,
+      before: { counterpartId: proposalOf(row)?.counterpart.id ?? null },
+      after: { batchId, counterpartId: choice.counterpartId },
+    });
+  });
+}
+
+const removedTransfer = (): StoredTransfer => ({
+  userSet: true,
+  proposal: null,
+  clearingLedgerId: null,
+  bankTransactionId: null,
+  entryId: null,
+});
+
+async function chosenTransfer(
+  tx: Tx,
+  batch: BatchRecord,
+  row: RowRecord,
+  choice: { counterpartId: string | null },
+): Promise<StoredTransfer> {
+  const rows = await loadRows(tx, batch.id);
+  const graph = await transferGraph(tx, batch, rows);
+  const node = graph.nodes.get(`row:${row.id}`);
+  const paired = candidatesOf(graph, row.id).find((c) => c.other.id === choice.counterpartId);
+  if (!node || !paired) {
+    throw new ImportBatchError("NOT_A_TRANSFER_CANDIDATE", "That transaction can't be this row's other side");
+  }
+  if (!graph.clearing[paired.edge.kind] && paired.other.type !== "posted") {
+    await findClearingLedger(tx, batch.companyId, paired.edge.kind);
+  }
+  node.fixed = paired.other.key;
+  return proposalFor(graph, node, { edge: { ...paired.edge, fixed: true }, other: paired.other }, new Map());
 }

@@ -188,28 +188,42 @@ function validateSplits(bankLines: LineRow[], splits: readonly Split[]): void {
   }
 }
 
+export interface RecategorizeOptions {
+  /** The entry's new `categorization_method`: `user` (default) for the user's choice; `matched` or `rule` otherwise. */
+  method?: string | null;
+  /** Why the system changed the category (`transferMatch`); recorded in the audit row. */
+  reason?: string;
+}
+
+/** The entry's bank lines and the rest, after the entry guards (NOT_A_BANK_ENTRY when it has no bank line). */
+async function bankAndOtherLines(tx: Tx, companyId: string, entryId: string) {
+  const entry = await loadEntryRow(tx, companyId, entryId);
+  await guardEditable(tx, companyId, entry);
+  const lines = await loadLineRows(tx, entryId);
+  const bank = lines.filter((l) => l.bankTransactionId !== null);
+  if (bank.length === 0) {
+    throw new EntryValidationError("NOT_A_BANK_ENTRY", "Only entries with a bank transaction can be recategorized");
+  }
+  return { entry, bank, old: lines.filter((l) => l.bankTransactionId === null) };
+}
+
 /**
  * Replace an entry's non-bank lines with `splits` (signed, debit-positive; they must sum to the negative of the
- * bank lines). Bank lines are untouched. Marks the entry `user`-categorized; the review status is unchanged.
+ * bank lines). Bank lines are untouched. Marks the entry `user`-categorized unless `opts.method` says otherwise; the
+ * review status is unchanged. Runs as a savepoint inside a transaction it is given.
  * Checks, in order: NOT_FOUND, READ_ONLY_COMPANY, CLOSED_PERIOD, NOT_A_BANK_ENTRY, line validation, UNKNOWN_LEDGER.
  */
 export async function recategorizeEntry(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   entryId: string,
   splits: Split[],
   actor: string,
+  opts: RecategorizeOptions = {},
 ): Promise<void> {
   await mapDbErrors(() =>
     db.transaction(async (tx) => {
-      const entry = await loadEntryRow(tx, companyId, entryId);
-      await guardEditable(tx, companyId, entry);
-      const lines = await loadLineRows(tx, entryId);
-      const bank = lines.filter((l) => l.bankTransactionId !== null);
-      const old = lines.filter((l) => l.bankTransactionId === null);
-      if (bank.length === 0) {
-        throw new EntryValidationError("NOT_A_BANK_ENTRY", "Only entries with a bank transaction can be recategorized");
-      }
+      const { entry, bank, old } = await bankAndOtherLines(tx, companyId, entryId);
       validateSplits(bank, splits);
       await assertLedgersExist(
         tx,
@@ -218,17 +232,20 @@ export async function recategorizeEntry(
       );
       const start = Math.max(...bank.map((l) => l.sortOrder)) + 1;
       const audit = await replaceLines(tx, companyId, entryId, old, splits, start);
+      const method = opts.method === undefined ? "user" : opts.method;
       await tx
         .update(journalEntries)
-        .set({ categorizationMethod: "user" })
+        .set({ categorizationMethod: method })
         .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.id, entryId)));
+      // The user's own recategorize keeps its plain before/after lines; a system one also says why.
+      const why = opts.reason !== undefined;
       await writeAudit(tx, companyId, {
         actor,
         action: "entry.recategorize",
         entityType: "journal_entry",
         entityId: entryId,
-        before: audit.before,
-        after: audit.after,
+        before: why ? { lines: audit.before, categorizationMethod: entry.categorizationMethod } : audit.before,
+        after: why ? { lines: audit.after, categorizationMethod: method, reason: opts.reason } : audit.after,
       });
     }),
   );

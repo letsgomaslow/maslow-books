@@ -12,6 +12,9 @@ export type TaskRow = typeof tasks.$inferSelect;
 export const CLEARING_LEDGER_SQL = sql`(lg.sub_type = 'transfersBetweenAccounts' or lg.required_purpose = 'accountTransfers'
   or (lg.type = 'asset' and lg.sort_code = '10400'))`;
 
+/** Ledger aliased `lg` that is a credit card liability: a card's own ledger or Credit Cards Payable (21000). */
+export const CARD_PAYABLE_LEDGER_SQL = sql`(lg.financial_account_type = 'creditCard' or lg.sort_code = '21000')`;
+
 /** Ledger aliased `lg` that is an uncategorized inflow/outflow ledger. */
 export const UNCATEGORIZED_LEDGER_SQL = sql`lg.required_purpose in ('uncatInflow', 'uncatOutflow')`;
 
@@ -79,7 +82,7 @@ function cardPaymentToCardPayable(ctx: Ctx): Promise<Pass> {
     join ledgers lg on lg.id = l.ledger_id
     where e.company_id = ${ctx.companyId} and e.creation_source = 'transaction' and e.entry_date <= ${ctx.asOf}::date
       and ${UNCORRECTED_SQL}
-      and (lg.financial_account_type = 'creditCard' or lg.sort_code = '21000')
+      and ${CARD_PAYABLE_LEDGER_SQL}
       and exists (
         select 1 from journal_lines sl
         join bank_transactions bt on bt.id = sl.bank_transaction_id
