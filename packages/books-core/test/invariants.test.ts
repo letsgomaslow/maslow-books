@@ -188,3 +188,63 @@ describe("company isolation", () => {
     );
   });
 });
+
+describe("ledger structure lock", () => {
+  /** A closed-period entry (loaded with the bypass, as the importer does) between cash and revenue. */
+  async function closedEntry(s: Seed) {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local books.bypass_lock = 'on'`);
+      const id = crypto.randomUUID();
+      await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
+        values (${id}, ${s.companyId}, '2025-06-01', 'old', 'import')`);
+      await tx.execute(sql`insert into journal_lines (id, company_id, journal_entry_id, ledger_id, amount_cents, sort_order)
+        values (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.cash}, 500, 0),
+               (${crypto.randomUUID()}, ${s.companyId}, ${id}, ${s.revenue}, -500, 1)`);
+    });
+  }
+
+  it("rejects changing the type, side or report flags of a ledger with closed-period lines", async () => {
+    const s = await seed("2025-12-31");
+    await closedEntry(s);
+    const changes = [
+      sql`type = 'equity'`,
+      sql`sub_type = 'otherIncome'`,
+      sql`normal_side = 'debit'`,
+      sql`report_cash_flow = true`,
+      sql`required_purpose = 'retainedEarnings'`,
+      sql`parent_id = ${s.cash}`,
+    ];
+    for (const change of changes) {
+      await expectPgError(db.execute(sql`update ledgers set ${change} where id = ${s.revenue}`), /closed period/);
+    }
+  });
+
+  it("rejects re-typing a parent ledger whose children carry closed-period lines", async () => {
+    const s = await seed("2025-12-31");
+    const group = crypto.randomUUID();
+    await db.execute(sql`insert into ledgers (id, company_id, sort_code, name, type, normal_side)
+      values (${group}, ${s.companyId}, '4900', 'Revenue group', 'revenue', 'credit')`);
+    await db.execute(sql`update ledgers set parent_id = ${group} where id = ${s.revenue}`);
+    await closedEntry(s);
+    await expectPgError(db.execute(sql`update ledgers set type = 'expense' where id = ${group}`), /closed period/);
+  });
+
+  it("allows renames and sort-code changes, open-period ledgers, and the bypass", async () => {
+    const s = await seed("2025-12-31");
+    await closedEntry(s);
+    await db.execute(sql`update ledgers set name = 'Sales', sort_code = '4001' where id = ${s.revenue}`);
+    const spare = crypto.randomUUID();
+    await db.execute(sql`insert into ledgers (id, company_id, sort_code, name, type, normal_side)
+      values (${spare}, ${s.companyId}, '5000', 'Spare', 'expense', 'debit')`);
+    await insertEntry({ ...s, revenue: spare }, "2026-02-01", [100n, -100n]);
+    await db.execute(sql`update ledgers set type = 'asset', sub_type = 'currentAssets' where id = ${spare}`);
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local books.bypass_lock = 'on'`);
+      await tx.execute(sql`update ledgers set sub_type = 'otherIncome' where id = ${s.revenue}`);
+    });
+    const r = await db.execute<{ name: string; sub_type: string }>(
+      sql`select name, sub_type from ledgers where id = ${s.revenue}`,
+    );
+    expect(r.rows[0]).toEqual({ name: "Sales", sub_type: "otherIncome" });
+  });
+});

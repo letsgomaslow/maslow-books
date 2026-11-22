@@ -43,6 +43,13 @@
       "when": 1795305516133,
       "tag": "0005_line_company_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795305572295,
+      "tag": "0006_ledger_structure_lock",
+      "breakpoints": true
     }
   ]
 }
