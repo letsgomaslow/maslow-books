@@ -27,7 +27,8 @@ export type ImportBatchCode =
   | "UNDO_BLOCKED_BY_LATER_BATCH"
   | "ALREADY_IN_BOOKS"
   | "NOT_A_CSV_BATCH"
-  | "MAPPING_READS_NOTHING";
+  | "MAPPING_READS_NOTHING"
+  | "REMAP_WOULD_DROP_WORK";
 
 /** The books say no to an import action (HTTP 409). */
 export class ImportBatchError extends Error {
