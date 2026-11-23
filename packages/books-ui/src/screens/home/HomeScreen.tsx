@@ -8,6 +8,7 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { type Period, useUrlPeriod } from "../../components/shell/period";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
+import { GettingStartedCard } from "../onboarding/GettingStartedCard";
 import { attentionText } from "../settings/mercury/syncText";
 import { LineChart } from "./charts";
 
@@ -50,6 +51,7 @@ export function HomeScreen({ today }: { today?: string }) {
   return (
     <div className="mb-home">
       <PageHeader title="Home" meta={meta} />
+      <GettingStartedCard />
       {dashboard.error ? <ErrorAlert message={`Could not load the dashboard: ${dashboard.error.message}`} /> : null}
       {data ? (
         <div className="mb-home__grid">

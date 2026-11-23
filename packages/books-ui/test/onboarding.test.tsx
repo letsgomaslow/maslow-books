@@ -1,0 +1,313 @@
+import { QueryClient } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { describe, expect, test } from "vitest";
+import {
+  AppShell,
+  BOOKS_NAV,
+  BooksApiProvider,
+  type BusinessProfile,
+  type Company,
+  HomeScreen,
+  ImportChooser,
+  OnboardingFlow,
+  ReceiptUpload,
+  type SourceAccount,
+  WelcomeScreen,
+} from "../src/index";
+import { type Call, LocationProbe, mockFetch, NOT_CONNECTED } from "./helpers";
+
+const NEW_ID = "co-new";
+const co = `/api/companies/${NEW_ID}`;
+
+const business = (over: Partial<Company> = {}): Company => ({
+  id: NEW_ID,
+  name: "Fictional Studio",
+  kind: "working",
+  closeDate: null,
+  taxesFiledThrough: null,
+  booksStartDate: "2026-01-01",
+  isDemo: false,
+  onboardedAt: null,
+  ...over,
+});
+
+const NO_PROFILE: BusinessProfile = {
+  legalName: null,
+  tradeName: null,
+  legalStructure: null,
+  taxClassification: null,
+  ein: null,
+  formationState: null,
+  dateFormed: null,
+  registeredStates: [],
+  naicsCode: null,
+  addressStreet: null,
+  addressCity: null,
+  addressState: null,
+  addressZip: null,
+};
+
+const account = (over: Partial<SourceAccount> = {}): SourceAccount => ({
+  id: "acct-card",
+  name: "Summit Card",
+  kind: "creditCard",
+  accountClass: "card",
+  origin: "manual",
+  institution: null,
+  last4: null,
+  ledgerId: "ledger-card",
+  ledgerCode: "2101",
+  balanceCents: "0",
+  lastImport: null,
+  archived: false,
+  ...over,
+});
+
+/** The app's routes (apps/books-local/src/routes.tsx): `/welcome` outside the shell, the rest inside it. */
+function renderApp(path: string, routes: Record<string, unknown>) {
+  const { fetch, calls } = mockFetch(routes);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const shell = (
+    <AppShell nav={BOOKS_NAV}>
+      <Outlet />
+    </AppShell>
+  );
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: (
+          <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
+            <Outlet />
+            <LocationProbe />
+          </BooksApiProvider>
+        ),
+        children: [
+          { path: "welcome", element: <WelcomeScreen /> },
+          {
+            element: shell,
+            children: [
+              { index: true, element: <HomeScreen today="2026-11-23" /> },
+              { path: "onboarding", element: <OnboardingFlow /> },
+              { path: "onboarding/:step", element: <OnboardingFlow /> },
+              { path: "import", element: <ImportChooser /> },
+              { path: "receipts/upload", element: <ReceiptUpload /> },
+            ],
+          },
+        ],
+      },
+    ],
+    { initialEntries: [path] },
+  );
+  render(<RouterProvider router={router} />);
+  return { calls };
+}
+
+const location = () => screen.getByTestId("location");
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
+
+/** A blank slate whose writes the mock remembers: the business, its profile and its accounts. */
+function blankSlate(over: Record<string, unknown> = {}) {
+  let company: Company | null = null;
+  let profile = NO_PROFILE;
+  const accounts: SourceAccount[] = [];
+  return {
+    "GET /api/companies": () => (company ? [company] : []),
+    "POST /api/companies": (c: Call) => {
+      const body = c.body as { name: string; booksStartDate: string };
+      company = business({ name: body.name, booksStartDate: body.booksStartDate });
+      return company;
+    },
+    [`GET ${co}/business-profile`]: () => profile,
+    [`PUT ${co}/business-profile`]: (c: Call) => {
+      profile = { ...profile, ...(c.body as Partial<BusinessProfile>) };
+      return profile;
+    },
+    [`GET ${co}/source-accounts`]: () => accounts,
+    [`POST ${co}/source-accounts`]: (c: Call) => {
+      const body = c.body as { name: string };
+      const created = account({ name: body.name });
+      accounts.push(created);
+      return created;
+    },
+    [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
+    [`POST ${co}/onboarding/complete`]: () => {
+      if (company) company = { ...company, onboardedAt: "2026-11-23T12:00:00.000Z" };
+      return undefined;
+    },
+    [`GET ${co}/tasks`]: [],
+    [`GET ${co}/receipts`]: [],
+    ...over,
+  };
+}
+
+describe("welcome", () => {
+  test("with no businesses, / goes to /welcome", async () => {
+    renderApp("/", { "GET /api/companies": [] });
+    expect(await heading("Welcome to Maslow Books")).toBeInTheDocument();
+    expect(location()).toHaveTextContent("/welcome");
+    expect(screen.getByRole("button", { name: "Set up your business" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+});
+
+describe("onboarding wizard", () => {
+  test("the full flow posts the business, its profile, a card account and completion, in that order", async () => {
+    const { calls } = renderApp("/welcome", blankSlate());
+    await userEvent.click(await screen.findByRole("button", { name: "Set up your business" }));
+
+    expect(await heading("Your business")).toHaveFocus();
+    expect(location()).toHaveTextContent("/onboarding/business");
+    expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
+    expect(screen.getByText("The first day you want these books to cover")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Enter a business name")).toBeInTheDocument();
+    expect(screen.getByText("Choose one, or Not sure yet")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Business name"), "Fictional Studio");
+    await userEvent.click(screen.getByRole("radio", { name: /S corporation/ }));
+    await userEvent.type(screen.getByLabelText("Business name"), "{Enter}");
+
+    expect(await heading("Business details")).toHaveFocus();
+    expect(location()).toHaveTextContent("/onboarding/details");
+    expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+
+    expect(await heading("Which accounts does the business use?")).toHaveFocus();
+    const next = screen.getByRole("button", { name: "Continue" });
+    expect(next).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Credit card" }));
+    await userEvent.type(await screen.findByLabelText("Account name"), "Summit Card");
+    await userEvent.click(screen.getByRole("button", { name: "Save account" }));
+    const added = await screen.findByRole("list", { name: "Added accounts" });
+    expect(await within(added).findByText("Summit Card")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await heading("Bring in your transactions")).toHaveFocus();
+    expect(screen.getByText("Step 4 of 4")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Finish setup" }));
+
+    expect(await heading("You're set up")).toHaveFocus();
+    await userEvent.click(await screen.findByRole("button", { name: "Go to Home" }));
+    await waitFor(() => expect(location()).toHaveTextContent(/^\/(\?|$)/));
+
+    expect(writes(calls)).toEqual([
+      "POST /api/companies",
+      `PUT ${co}/business-profile`,
+      `POST ${co}/source-accounts`,
+      `POST ${co}/onboarding/complete`,
+    ]);
+    expect(calls.find((c) => c.method === "POST" && c.path === "/api/companies")?.body).toEqual({
+      name: "Fictional Studio",
+      booksStartDate: `${new Date().getFullYear()}-01-01`,
+    });
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      legalName: "Fictional Studio",
+      taxClassification: "s_corp_1120s",
+    });
+  });
+
+  test("resuming with a business and no accounts opens step 3", async () => {
+    renderApp("/onboarding", blankSlate({ "GET /api/companies": [business()] }));
+    expect(await heading("Which accounts does the business use?")).toHaveFocus();
+    expect(location()).toHaveTextContent("/onboarding/accounts");
+    expect(screen.getByText("Step 3 of 4")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip — I'll add them later" })).toBeInTheDocument();
+  });
+
+  test("resuming with accounts opens step 4; the URL step wins when given", async () => {
+    const routes = blankSlate({ "GET /api/companies": [business()], [`GET ${co}/source-accounts`]: [account()] });
+    renderApp("/onboarding", routes);
+    expect(await heading("Bring in your transactions")).toBeInTheDocument();
+    expect(location()).toHaveTextContent("/onboarding/data");
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await heading("Which accounts does the business use?")).toHaveFocus();
+    expect(location()).toHaveTextContent("/onboarding/accounts");
+  });
+
+  test("the Connect Mercury card opens the token steps; nothing is asked of Mercury until then", async () => {
+    const routes = blankSlate({ "GET /api/companies": [business()], [`GET ${co}/source-accounts`]: [account()] });
+    const { calls } = renderApp("/onboarding/data", routes);
+    const card = await screen.findByRole("region", { name: "Connect Mercury" });
+    expect(within(card).getByText(/connect it to bring transactions in every day/)).toBeInTheDocument();
+    expect(await within(card).findByText("Not connected")).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "Connect Mercury" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Mercury" });
+    expect(within(dialog).getByText(/Create an API Token/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Mercury API token")).toBeInTheDocument();
+    expect(calls.filter((c) => c.path.includes("/mercury/") && c.method !== "GET")).toEqual([]);
+  });
+
+  test("step 4's upload cards open the import with the account chosen and a way back to setup", async () => {
+    const routes = blankSlate({ "GET /api/companies": [business()], [`GET ${co}/source-accounts`]: [account()] });
+    renderApp("/onboarding/data", routes);
+    await userEvent.click(await screen.findByRole("link", { name: "Upload a card statement" }));
+    expect(await screen.findByRole("radio", { name: "Summit Card" })).toBeChecked();
+    expect(screen.getByRole("button", { name: /Credit card statement/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("link", { name: "Back to setup" }));
+    expect(await heading("Bring in your transactions")).toHaveFocus();
+  });
+
+  test("step 2 offers Fill from Mercury once a token is saved, and opens the existing flow", async () => {
+    const connected = { ...NOT_CONNECTED, connected: true, tokenLast4: "abcd", status: "connected" };
+    const routes = blankSlate({
+      "GET /api/companies": [business()],
+      [`GET ${co}/mercury/connection`]: connected,
+      [`GET ${co}/mercury/profile-suggestion`]: { fields: [], companyName: "", einToken: null },
+    });
+    renderApp("/onboarding/details", routes);
+    expect(await heading("Business details")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Fill from Mercury" }));
+    expect(await screen.findByRole("dialog", { name: "Fill from Mercury" })).toBeInTheDocument();
+  });
+
+  test("step 2 has no Fill from Mercury without a saved token", async () => {
+    renderApp("/onboarding/details", blankSlate({ "GET /api/companies": [business()] }));
+    expect(await heading("Business details")).toBeInTheDocument();
+    expect(await screen.findByText(/Fill from Mercury appears once a Mercury token is saved/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fill from Mercury" })).not.toBeInTheDocument();
+  });
+});
+
+describe("getting started", () => {
+  const onboarded = business({ onboardedAt: "2026-11-23T12:00:00.000Z" });
+  const homeRoutes = () =>
+    blankSlate({
+      "GET /api/companies": [onboarded],
+      [`GET ${co}/business-profile`]: {
+        ...NO_PROFILE,
+        legalName: "Fictional Studio",
+        taxClassification: "s_corp_1120s",
+      },
+      [`GET ${co}/source-accounts`]: [account()],
+      [`GET ${co}/transactions`]: { rows: [], total: 0 },
+      [`GET ${co}/rules`]: [],
+      [`GET ${co}/dashboard`]: () => new Promise(() => {}),
+    });
+
+  test("Home shows the checklist with each state as text, until dismissed", async () => {
+    renderApp("/", homeRoutes());
+    const card = await screen.findByRole("region", { name: "Getting started" });
+    const item = (name: string) => within(card).getByText(name).closest("li");
+    await waitFor(() => expect(item("Business details")).toHaveTextContent("Done"));
+    expect(item("Accounts added")).toHaveTextContent("Done");
+    expect(item("First statement imported")).toHaveTextContent("Not yet");
+    expect(item("Transactions reviewed")).toHaveTextContent("Not yet");
+    expect(item("Rules created")).toHaveTextContent("Not yet");
+    await userEvent.click(within(card).getByRole("button", { name: "Dismiss the getting started checklist" }));
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
+    expect(localStorage.getItem(`maslow-books.gettingStarted.dismissed.${NEW_ID}`)).toBe("1");
+  });
+
+  test("a dismissed checklist stays hidden for that business", async () => {
+    localStorage.setItem(`maslow-books.gettingStarted.dismissed.${NEW_ID}`, "1");
+    renderApp("/", homeRoutes());
+    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
+  });
+});

@@ -10,7 +10,7 @@ import {
   InvoicesScreen,
   JournalEntriesScreen,
   MercuryComparisonScreen,
-  OnboardingScreen,
+  OnboardingFlow,
   PlaceholderScreen,
   ReceiptsScreen,
   ReceiptUpload,
@@ -62,7 +62,9 @@ const shellRoutes: RouteObject[] = [
   { path: "chart-of-accounts", element: <ChartOfAccountsScreen /> },
   { path: "rules", element: <RulesScreen /> },
   { path: "settings", element: <SettingsScreen /> },
-  { path: "onboarding/*", element: <OnboardingScreen /> },
+  // The setup wizard (the shell shows it without the left nav); with no step it resumes where setup left off.
+  { path: "onboarding", element: <OnboardingFlow /> },
+  { path: "onboarding/:step", element: <OnboardingFlow /> },
   { path: "reports", element: <Navigate to="/reports/balance-sheet" replace /> },
   { path: "*", element: <PlaceholderScreen title="Page not found" /> },
 ];

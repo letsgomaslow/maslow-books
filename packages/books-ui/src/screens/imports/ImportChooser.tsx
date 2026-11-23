@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useSourceAccounts } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { ImportStatementKind, SourceAccount } from "../../api/types";
@@ -94,17 +94,33 @@ function AccountPicker({ kind, value, onChange }: AccountPickerProps) {
   );
 }
 
-/** `/import`: what kind of statement, which account, then the files (one import each). */
+/** `?setup=1`: opened from onboarding, which this link returns to. */
+export const SETUP_PARAM = "setup";
+
+/** "Back to setup" while the screen was opened from onboarding's "Bring in your transactions" step. */
+export function BackToSetup() {
+  const [params] = useSearchParams();
+  if (params.get(SETUP_PARAM) !== "1") return null;
+  return <Link to="/onboarding/data">Back to setup</Link>;
+}
+
+const kindParam = (v: string | null): ImportStatementKind | null => (v === "bank" || v === "card" ? v : null);
+
+/**
+ * `/import`: what kind of statement, which account, then the files (one import each). `?kind=…&account=…` start with
+ * them chosen (onboarding's upload cards).
+ */
 export function ImportChooser() {
-  const [kind, setKind] = useState<ImportStatementKind | null>(null);
-  const [accountId, setAccountId] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [kind, setKind] = useState<ImportStatementKind | null>(() => kindParam(params.get("kind")));
+  const [accountId, setAccountId] = useState<string | null>(() => (kind ? params.get("account") : null));
   const choose = (k: ImportStatementKind) => {
     setKind(k);
     setAccountId(null);
   };
   return (
     <div className="mb-report mb-import">
-      <PageHeader title="Import" />
+      <PageHeader title="Import" actions={<BackToSetup />} />
       <KindChoices value={kind} onChoose={choose} />
       {kind ? <AccountPicker kind={kind} value={accountId} onChange={setAccountId} /> : null}
       {kind && accountId ? <UploadStep kind={kind} sourceAccountId={accountId} /> : null}

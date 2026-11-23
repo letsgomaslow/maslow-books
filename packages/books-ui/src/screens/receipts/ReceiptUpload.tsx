@@ -4,6 +4,7 @@ import { useAiSettings, useUploadReceipt } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { AiSettings, ReceiptUploadResult } from "../../api/types";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { BackToSetup } from "../imports/ImportChooser";
 import { receiptStatusText } from "./text";
 
 /** Receipts are photos or PDFs. */
@@ -98,7 +99,15 @@ export function ReceiptUpload() {
   const noProvider = settings.data !== undefined && !receiptProviderOn(settings.data);
   return (
     <div className="mb-import">
-      <PageHeader title="Upload receipts" actions={<Link to="/receipts">Receipts inbox</Link>} />
+      <PageHeader
+        title="Upload receipts"
+        actions={
+          <>
+            <BackToSetup />
+            <Link to="/receipts">Receipts inbox</Link>
+          </>
+        }
+      />
       {noProvider ? <p className="mb-import__note">{NO_RECEIPT_PROVIDER_NOTE}</p> : null}
       <section className="mb-import__step" aria-label="Receipt files">
         {/* biome-ignore lint/a11y/noStaticElementInteractions: dropping is a pointer shortcut; the file input inside is the keyboard and screen-reader path. */}

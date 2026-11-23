@@ -69,20 +69,37 @@ function useSaveProfile(profile: BusinessProfile, onDone: () => void) {
   return { save, serverErrors, clear, error, pending: update.isPending };
 }
 
+/** The onboarding wizard's footer: its own buttons instead of Cancel, and a submit that continues when nothing changed. */
+export interface ProfileFormActions {
+  submitLabel: string;
+  /** Shown before the submit button (Back, Skip for now). */
+  before: ReactNode;
+}
+
+interface BusinessProfileFormProps {
+  profile: BusinessProfile;
+  /** After a save (or Cancel); with `actions`, also when submitted with nothing changed. */
+  onDone: () => void;
+  actions?: ProfileFormActions;
+}
+
 /** Edit the business details. Every field is optional; Save enables once something changed and nothing is invalid. */
-export function BusinessProfileForm({ profile, onDone }: { profile: BusinessProfile; onDone: () => void }) {
+export function BusinessProfileForm({ profile, onDone, actions }: BusinessProfileFormProps) {
   const [draft, setDraft] = useState(() => draftOf(profile));
   const saver = useSaveProfile(profile, onDone);
   const errors: FieldErrors = { ...saver.serverErrors, ...draftErrors(draft) };
   const changed = Object.keys(patchOf(profile, draft)).length > 0;
-  const ready = changed && Object.keys(errors).length === 0 && !saver.pending;
+  const valid = Object.keys(errors).length === 0 && !saver.pending;
+  const ready = (changed || actions !== undefined) && valid;
   const set = <K extends DraftField>(field: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [field]: value }));
     saver.clear(field);
   };
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (ready) saver.save(draft);
+    if (!ready) return;
+    if (changed) saver.save(draft);
+    else onDone();
   };
   const props = { draft, errors, set };
   return (
@@ -97,9 +114,9 @@ export function BusinessProfileForm({ profile, onDone }: { profile: BusinessProf
       />
       <ErrorAlert message={saver.error} />
       <div className="mb-form-actions">
-        <Button onClick={onDone}>Cancel</Button>
+        {actions ? actions.before : <Button onClick={onDone}>Cancel</Button>}
         <Button type="submit" variant="primary" disabled={!ready}>
-          {saver.pending ? "Saving…" : "Save"}
+          {saver.pending ? "Saving…" : (actions?.submitLabel ?? "Save")}
         </Button>
       </div>
     </form>

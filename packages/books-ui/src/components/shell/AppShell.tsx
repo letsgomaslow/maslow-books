@@ -22,9 +22,12 @@ export interface AppShellProps {
 /** Paths that work with no business at all (the welcome screen and onboarding); never redirected. */
 const NO_BUSINESS_PATHS = ["/welcome", "/onboarding"];
 
+/** The onboarding wizard: shown without the left nav, so setup has one way forward. */
+const isOnboarding = (pathname: string): boolean => pathname === "/onboarding" || pathname.startsWith("/onboarding/");
+
 /**
  * App frame: left nav, header (title slot, company switcher, period), mirror or demo banner, main content. With no
- * business at all (the list loaded, and empty) it sends the user to `/welcome`.
+ * business at all (the list loaded, and empty) it sends the user to `/welcome`. Onboarding shows without the left nav.
  */
 export function AppShell({ nav, children }: AppShellProps) {
   const { company, isLoading, error } = useCompany();
@@ -33,24 +36,17 @@ export function AppShell({ nav, children }: AppShellProps) {
   const shown = useVisibleNav(nav);
   const showPeriod = activeNavItem(nav, pathname)?.usesPeriod === true && company !== null;
   const noBusiness = !isLoading && !error && company === null;
+  const bare = isOnboarding(pathname);
   if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return <Navigate to="/welcome" replace />;
   }
   return (
     <ToastProvider>
-      <div className="mb-app">
+      <div className={`mb-app${bare ? " mb-app--bare" : ""}`}>
         <a className="mb-skip" href="#main">
           Skip to content
         </a>
-        <aside className="mb-sidebar">
-          <div className="mb-brand">
-            <span className="mb-brand__mark" aria-hidden="true" />
-            <span className="mb-brand__name">Maslow Books</span>
-          </div>
-          <nav aria-label="Books" className="mb-nav">
-            <NavList items={shown} />
-          </nav>
-        </aside>
+        {bare ? null : <Sidebar items={shown} />}
         <div className="mb-main">
           {company?.kind === "mirror" ? (
             <div className="mb-banner" role="note">
@@ -77,6 +73,20 @@ export function AppShell({ nav, children }: AppShellProps) {
         </div>
       </div>
     </ToastProvider>
+  );
+}
+
+function Sidebar({ items }: { items: NavItem[] }) {
+  return (
+    <aside className="mb-sidebar">
+      <div className="mb-brand">
+        <span className="mb-brand__mark" aria-hidden="true" />
+        <span className="mb-brand__name">Maslow Books</span>
+      </div>
+      <nav aria-label="Books" className="mb-nav">
+        <NavList items={items} />
+      </nav>
+    </aside>
   );
 }
 
