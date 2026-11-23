@@ -1,0 +1,411 @@
+// Which Mercury account syncs into which source account. Nothing syncs until a mapping is confirmed (auto or user)
+// and the account's amount sign is confirmed (card-sign.ts).
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import {
+  accountClass,
+  createSourceAccount,
+  listSourceAccounts,
+  type SourceAccountKind,
+  type SourceAccountView,
+} from "../accounts/source-accounts.ts";
+import { localToday } from "../dates.ts";
+import { bankTransactions, mercuryAccounts } from "../db/schema.ts";
+import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
+import { NotFoundError } from "../ledger/errors.ts";
+import { addDays } from "../reports/periods.ts";
+import type { CardSign, CardSignEvidence } from "./card-sign.ts";
+import type { MercuryClient, MercuryQuery } from "./client.ts";
+import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import type { MercuryDepositoryAccount } from "./org.ts";
+
+/** A banking transaction (`GET /transactions`): the fields Maslow Books reads. `amount` is in dollars. */
+export interface MercuryTransaction {
+  id: string;
+  accountId?: string | null;
+  amount: number;
+  kind?: string | null;
+  status?: string | null;
+  postedAt?: string | null;
+  createdAt?: string | null;
+  counterpartyName?: string | null;
+  bankDescription?: string | null;
+  note?: string | null;
+  externalMemo?: string | null;
+}
+
+/** A credit account as `GET /credit` lists it. */
+export interface MercuryCreditAccount {
+  id: string;
+  name?: string | null;
+  nickname?: string | null;
+  status?: string | null;
+  kind?: string | null;
+  accountNumber?: string | null;
+}
+
+export type MercuryAccountSource = "accounts" | "credit";
+
+/** Confirm a mapping: an existing source account, a new one, or "Don't sync". */
+export type MercuryMappingChoice =
+  | { sourceAccountId: string }
+  | { create: { name: string; kind: SourceAccountKind } }
+  | { ignore: true };
+
+/** What to offer while unmapped: a suggested source account, or a new account (kind null: ask the owner). */
+export type MercuryMappingProposal =
+  | { sourceAccountId: string }
+  | { create: { name: string; kind: SourceAccountKind | null } };
+
+/** `ready` is the only state the sync posts from. */
+export type MercurySyncState = "unmapped" | "ignored" | "signUnchecked" | "paused" | "ready";
+
+export interface MercuryAccountView {
+  mercuryAccountId: string;
+  source: MercuryAccountSource;
+  name: string;
+  kind: string | null;
+  last4: string | null;
+  /** Mercury's own account status. */
+  status: string | null;
+  /** The mapped source account (or, while `mapping` is null, the suggested one). */
+  sourceAccountId: string | null;
+  mapping: "auto" | "user" | null;
+  /** The owner chose "Don't sync". */
+  ignored: boolean;
+  proposal: MercuryMappingProposal | null;
+  cardSign: CardSign | null;
+  /** Null until sign detection has run. */
+  cardSignEvidence: CardSignEvidence[] | null;
+  syncState: MercurySyncState;
+  statusText: string;
+}
+
+export type MercuryAccountRow = typeof mercuryAccounts.$inferSelect;
+
+/** Banking transactions of one account (cursor-paged), e.g. `{ postedStart }`. */
+export function fetchMercuryTransactions(
+  client: MercuryClient,
+  mercuryAccountId: string,
+  query: MercuryQuery,
+): Promise<MercuryTransaction[]> {
+  return client.getAllCursor<MercuryTransaction>(
+    "/transactions",
+    { "accountId[]": mercuryAccountId, ...query },
+    "transactions",
+  );
+}
+
+function syncState(row: MercuryAccountRow): MercurySyncState {
+  if (row.mapping === null) return "unmapped";
+  if (row.sourceAccountId === null) return "ignored";
+  if (row.cardSignEvidence === null) return "signUnchecked";
+  return row.cardSign === null ? "paused" : "ready";
+}
+
+/** The status line the owner reads for a paused account (Review Focus 8: nothing posts until the sign is known). */
+export function pausedText(row: Pick<MercuryAccountRow, "source" | "name">): string {
+  return row.source === "credit"
+    ? `Card sync paused: we couldn't confirm how Mercury signs this card's amounts. Nothing was posted for ${row.name}.`
+    : `Sync paused: we couldn't confirm how Mercury signs this account's amounts. Nothing was posted for ${row.name}.`;
+}
+
+function confirmedText(evidence: CardSignEvidence[]): string {
+  const overlap = evidence.find((e) => e.method === "overlap" && e.agreeing >= 3);
+  if (overlap) return `Amounts confirmed against ${overlap.agreeing} transactions already in your books`;
+  if (evidence.some((e) => e.method === "statement"))
+    return "Amounts confirmed against your latest closed card statement";
+  return "Ready to sync";
+}
+
+const STATE_TEXT: Record<Exclude<MercurySyncState, "paused" | "ready">, string> = {
+  unmapped: "Not mapped yet",
+  ignored: "Not synced",
+  signUnchecked: "Mapped; amounts not checked yet",
+};
+
+function statusText(row: MercuryAccountRow, state: MercurySyncState, evidence: CardSignEvidence[]): string {
+  if (state === "paused") return pausedText(row);
+  if (state === "ready") return confirmedText(evidence);
+  return STATE_TEXT[state];
+}
+
+/** `checking` / `savings` when Mercury's kind says so; otherwise null (the owner is asked). */
+export function depositoryKind(kind: string | null): SourceAccountKind | null {
+  const k = kind?.toLowerCase() ?? "";
+  if (k.includes("saving")) return "savings";
+  if (k.includes("checking")) return "checking";
+  return null;
+}
+
+function proposalOf(row: MercuryAccountRow, state: MercurySyncState): MercuryMappingProposal | null {
+  if (state !== "unmapped") return null;
+  if (row.sourceAccountId) return { sourceAccountId: row.sourceAccountId };
+  const kind = row.source === "credit" ? "creditCard" : depositoryKind(row.kind);
+  return { create: { name: row.name, kind } };
+}
+
+export function toMercuryAccountView(row: MercuryAccountRow): MercuryAccountView {
+  const state = syncState(row);
+  const evidence = (row.cardSignEvidence as CardSignEvidence[] | null) ?? null;
+  return {
+    mercuryAccountId: row.mercuryAccountId,
+    source: row.source,
+    name: row.name,
+    kind: row.kind,
+    last4: row.last4,
+    status: row.status,
+    sourceAccountId: row.sourceAccountId,
+    mapping: row.mapping,
+    ignored: state === "ignored",
+    proposal: proposalOf(row, state),
+    cardSign: row.cardSign,
+    cardSignEvidence: evidence,
+    syncState: state,
+    statusText: statusText(row, state, evidence ?? []),
+  };
+}
+
+export async function selectMercuryAccountRows(db: DbOrTx, companyId: string): Promise<MercuryAccountRow[]> {
+  return db
+    .select()
+    .from(mercuryAccounts)
+    .where(eq(mercuryAccounts.companyId, companyId))
+    .orderBy(asc(mercuryAccounts.source), asc(mercuryAccounts.name), asc(mercuryAccounts.mercuryAccountId));
+}
+
+/** The company's Mercury accounts as stored. Reads only the database: never calls Mercury. */
+export async function listMercuryAccounts(db: DbOrTx, companyId: string): Promise<MercuryAccountView[]> {
+  return (await selectMercuryAccountRows(db, companyId)).map(toMercuryAccountView);
+}
+
+const last4Of = (n: string | null | undefined): string | null => {
+  const digits = n?.replace(/\D/g, "") ?? "";
+  return digits.length >= 4 ? digits.slice(-4) : null;
+};
+
+type Listed = Pick<MercuryAccountRow, "mercuryAccountId" | "source" | "name" | "kind" | "last4" | "status">;
+
+function listed(a: MercuryDepositoryAccount | MercuryCreditAccount, source: MercuryAccountSource): Listed {
+  const fallback = source === "credit" ? "Mercury Credit" : "Mercury account";
+  return {
+    mercuryAccountId: a.id,
+    source,
+    name: a.nickname?.trim() || a.name?.trim() || fallback,
+    kind: a.kind ?? (source === "credit" ? "creditCard" : null),
+    last4: last4Of(a.accountNumber),
+    status: a.status ?? null,
+  };
+}
+
+/** Active Mercury depository accounts (Treasury and external accounts are out of scope) and credit accounts. */
+async function fetchListed(client: MercuryClient): Promise<Listed[]> {
+  const { accounts = [] } = await client.get<{ accounts?: MercuryDepositoryAccount[] }>("/accounts");
+  const credit = (await client.get<{ accounts?: MercuryCreditAccount[] }>("/credit")).accounts ?? [];
+  const depository = accounts.filter(
+    (a) => a.type === "mercury" && a.status === "active" && !(a.kind ?? "").toLowerCase().includes("treasury"),
+  );
+  const cards = credit.filter((c) => !c.status || c.status === "active");
+  return [...depository.map((a) => listed(a, "accounts")), ...cards.map((c) => listed(c, "credit"))];
+}
+
+/** Re-reads Mercury's accounts (`GET /accounts`, `GET /credit`) and upserts them; mappings are kept. */
+export async function refreshMercuryAccounts(
+  db: DbOrTx,
+  client: MercuryClient,
+  companyId: string,
+): Promise<MercuryAccountView[]> {
+  await loadMercuryCompany(db, companyId);
+  const rows = await fetchListed(client);
+  await db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
+    for (const r of rows) {
+      const { mercuryAccountId: _id, source: _source, ...set } = r;
+      await tx
+        .insert(mercuryAccounts)
+        .values({ companyId, ...r })
+        .onConflictDoUpdate({
+          target: [mercuryAccounts.companyId, mercuryAccounts.mercuryAccountId],
+          set: { ...set, updatedAt: sql`now()` },
+        });
+    }
+    await writeAudit(tx, companyId, {
+      actor: "system",
+      action: "mercury.refresh_accounts",
+      entityType: "mercury_connection",
+      entityId: companyId,
+      after: { accounts: rows.map((r) => r.mercuryAccountId) },
+    });
+  });
+  return listMercuryAccounts(db, companyId);
+}
+
+/** Source account ids already mapped (auto or user) to a Mercury account. */
+export async function mappedSourceIds(tx: DbOrTx, companyId: string, except?: string): Promise<Set<string>> {
+  const rows = await selectMercuryAccountRows(tx, companyId);
+  return new Set(
+    rows.flatMap((r) => (r.mapping && r.sourceAccountId && r.mercuryAccountId !== except ? [r.sourceAccountId] : [])),
+  );
+}
+
+/** A card syncs into a card account; a depository account into a bank account. */
+export const fitsAccount = (source: MercuryAccountSource, account: Pick<SourceAccountView, "accountClass">): boolean =>
+  account.accountClass === (source === "credit" ? "card" : "bank");
+
+/** The source account most of this account's recent banking ids are booked to (≥ 3 matches, ≥ 90% agreeing). */
+async function overlapSource(db: DbOrTx, companyId: string, txns: MercuryTransaction[]): Promise<string | null> {
+  const ids = [...new Set(txns.map((t) => t.id))];
+  if (ids.length === 0) return null;
+  const groups = await db
+    .select({ sourceAccountId: bankTransactions.sourceAccountId, n: count() })
+    .from(bankTransactions)
+    .where(and(eq(bankTransactions.companyId, companyId), inArray(bankTransactions.extBankId, ids)))
+    .groupBy(bankTransactions.sourceAccountId);
+  const matches = groups.reduce((sum, g) => sum + g.n, 0);
+  const top = groups.reduce<(typeof groups)[number] | null>((best, g) => (!best || g.n > best.n ? g : best), null);
+  return top && matches >= 3 && top.n * 10 >= matches * 9 ? top.sourceAccountId : null;
+}
+
+/** A Mercury-origin source account with the same name or last 4, of the right class and not yet mapped. */
+function byNameOrLast4(row: MercuryAccountRow, accounts: SourceAccountView[], taken: Set<string>): string | null {
+  const name = row.name.trim().toLowerCase();
+  const fits = accounts.filter(
+    (a) => a.origin === "mercury" && !a.archived && !taken.has(a.id) && fitsAccount(row.source, a),
+  );
+  const hit =
+    fits.find((a) => a.name.trim().toLowerCase() === name) ??
+    fits.find((a) => row.last4 !== null && a.last4 === row.last4);
+  return hit?.id ?? null;
+}
+
+async function setProposal(tx: Tx, row: MercuryAccountRow, sourceAccountId: string | null, auto: boolean) {
+  await tx
+    .update(mercuryAccounts)
+    .set({ sourceAccountId, mapping: auto ? "auto" : null, updatedAt: sql`now()` })
+    .where(
+      and(eq(mercuryAccounts.companyId, row.companyId), eq(mercuryAccounts.mercuryAccountId, row.mercuryAccountId)),
+    );
+  if (!auto) return;
+  await writeAudit(tx, row.companyId, {
+    actor: "system",
+    action: "mercury.map_account",
+    entityType: "mercury_account",
+    entityId: row.mercuryAccountId,
+    before: { sourceAccountId: row.sourceAccountId, mapping: row.mapping },
+    after: { sourceAccountId, mapping: "auto", method: "overlap" },
+  });
+}
+
+/**
+ * For each unmapped account, in order: map it automatically when its recent transactions (posted since the close
+ * date − 60 days) are already in the books under one source account; else suggest a Mercury source account by
+ * name or last 4 (mapping stays null); else the view proposes a new account.
+ */
+export async function proposeMapping(
+  db: DbOrTx,
+  client: MercuryClient,
+  companyId: string,
+): Promise<MercuryAccountView[]> {
+  const { closeDate } = await loadMercuryCompany(db, companyId);
+  const postedStart = addDays(closeDate ?? localToday(), -60);
+  const unmapped = (await selectMercuryAccountRows(db, companyId)).filter((r) => r.mapping === null);
+  const overlap = new Map<string, string | null>();
+  for (const r of unmapped) {
+    const txns = await fetchMercuryTransactions(client, r.mercuryAccountId, { postedStart });
+    overlap.set(r.mercuryAccountId, await overlapSource(db, companyId, txns));
+  }
+  await db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
+    const accounts = await listSourceAccounts(tx, companyId);
+    const taken = await mappedSourceIds(tx, companyId);
+    for (const r of unmapped) {
+      const auto = overlap.get(r.mercuryAccountId);
+      const autoFits = auto && !taken.has(auto) && accounts.some((a) => a.id === auto && fitsAccount(r.source, a));
+      const target = autoFits ? auto : byNameOrLast4(r, accounts, taken);
+      if (autoFits) taken.add(auto);
+      await setProposal(tx, r, target, Boolean(autoFits));
+    }
+    await writeAudit(tx, companyId, {
+      actor: "system",
+      action: "mercury.propose_mapping",
+      entityType: "mercury_connection",
+      entityId: companyId,
+      after: { checked: unmapped.map((r) => r.mercuryAccountId) },
+    });
+  });
+  return listMercuryAccounts(db, companyId);
+}
+
+export async function loadMercuryAccountRow(
+  tx: DbOrTx,
+  companyId: string,
+  mercuryAccountId: string,
+): Promise<MercuryAccountRow> {
+  const [row] = await tx
+    .select()
+    .from(mercuryAccounts)
+    .where(and(eq(mercuryAccounts.companyId, companyId), eq(mercuryAccounts.mercuryAccountId, mercuryAccountId)));
+  if (!row) throw new MercuryError("UNKNOWN_MERCURY_ACCOUNT", `No Mercury account ${mercuryAccountId}`);
+  return row;
+}
+
+const wrongClass = (source: MercuryAccountSource) =>
+  new MercuryError(
+    "INVALID_MAPPING",
+    source === "credit"
+      ? "A Mercury card maps to a credit card account"
+      : "A Mercury bank account maps to a checking or savings account",
+  );
+
+/** The source account a choice maps to (created for `create`), checked: this company's, the right class, free. */
+async function targetOf(
+  tx: Tx,
+  row: MercuryAccountRow,
+  choice: MercuryMappingChoice,
+  actor: string,
+): Promise<string | null> {
+  if ("ignore" in choice) return null;
+  if ("create" in choice) {
+    if (!fitsAccount(row.source, { accountClass: accountClass(choice.create.kind) })) throw wrongClass(row.source);
+    const input = { ...choice.create, last4: row.last4 ?? undefined, institution: "Mercury" };
+    return (await createSourceAccount(tx, row.companyId, input, actor)).id;
+  }
+  const account = (await listSourceAccounts(tx, row.companyId)).find((a) => a.id === choice.sourceAccountId);
+  if (!account || account.archived) throw new NotFoundError(`Source account ${choice.sourceAccountId} not found`);
+  if (!fitsAccount(row.source, account)) throw wrongClass(row.source);
+  if ((await mappedSourceIds(tx, row.companyId, row.mercuryAccountId)).has(account.id)) {
+    throw new MercuryError("ALREADY_MAPPED", `${account.name} already syncs from another Mercury account`);
+  }
+  return account.id;
+}
+
+/**
+ * Confirm what a Mercury account syncs into: an existing source account, a new one (`createSourceAccount`), or
+ * nothing ("Don't sync"). Audited `mercury.map_account`; a source account maps to at most one Mercury account.
+ */
+export async function confirmMapping(
+  db: DbOrTx,
+  companyId: string,
+  mercuryAccountId: string,
+  choice: MercuryMappingChoice,
+  actor: string,
+): Promise<MercuryAccountView> {
+  return db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
+    const row = await loadMercuryAccountRow(tx, companyId, mercuryAccountId);
+    const sourceAccountId = await targetOf(tx, row, choice, actor);
+    const [updated] = await tx
+      .update(mercuryAccounts)
+      .set({ sourceAccountId, mapping: "user", updatedAt: sql`now()` })
+      .where(and(eq(mercuryAccounts.companyId, companyId), eq(mercuryAccounts.mercuryAccountId, mercuryAccountId)))
+      .returning();
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "mercury.map_account",
+      entityType: "mercury_account",
+      entityId: mercuryAccountId,
+      before: { sourceAccountId: row.sourceAccountId, mapping: row.mapping },
+      after: { sourceAccountId, mapping: "user", created: "create" in choice },
+    });
+    return toMercuryAccountView(updated ?? row);
+  });
+}

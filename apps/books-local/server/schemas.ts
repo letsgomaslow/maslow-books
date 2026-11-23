@@ -232,3 +232,10 @@ export const mercuryApplyBody = z.object({
   renameCompany: z.boolean(),
   einToken: z.string().max(200).nullish(),
 });
+
+/** `PUT /mercury/accounts/:id/mapping`: an existing source account, a new one, or "Don't sync". */
+export const mercuryMappingBody = z.union([
+  z.object({ sourceAccountId: z.string().min(1) }).strict(),
+  z.object({ create: z.object({ name: z.string(), kind: z.enum(SOURCE_ACCOUNT_KINDS) }).strict() }).strict(),
+  z.object({ ignore: z.literal(true) }).strict(),
+]);

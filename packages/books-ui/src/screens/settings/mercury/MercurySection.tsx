@@ -10,6 +10,7 @@ import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
 import { Section } from "../Section";
+import { AccountMapping } from "./AccountMapping";
 import { maskedToken, TokenDialog } from "./TokenDialog";
 
 /** The connection in one line of text. */
@@ -38,7 +39,7 @@ function ConnectionStatus({ connection }: { connection: MercuryConnection }) {
   );
 }
 
-/** Settings → Mercury connection (working businesses only): the token, kept in the Keychain. */
+/** Settings → Mercury connection (working businesses only): the token, kept in the Keychain, and account mapping. */
 export function MercurySection() {
   const connection = useMercuryConnection();
   const importToken = useImportMercuryToken();
@@ -78,6 +79,7 @@ export function MercurySection() {
           ) : null}
         </div>
       ) : null}
+      {c?.connected ? <AccountMapping /> : null}
       {adding ? (
         <TokenDialog
           onClose={() => setAdding(false)}

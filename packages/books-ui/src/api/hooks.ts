@@ -21,6 +21,7 @@ import type {
   LedgerUpdateInput,
   LineFilter,
   ManualEntryInput,
+  MercuryMappingChoice,
   MercuryProfileApplyInput,
   ReportKind,
   Reports,
@@ -211,6 +212,16 @@ export function useMercuryConnection(enabled = true) {
   return useQuery({
     queryKey: queryKeys.mercury(c ?? "", "connection"),
     queryFn: c && enabled ? ({ signal }) => client.mercuryConnection(c, signal) : skipToken,
+  });
+}
+
+/** Mercury accounts and their mappings, as stored (no call to Mercury). */
+export function useMercuryAccounts(enabled = true) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.mercury(c ?? "", "accounts"),
+    queryFn: c && enabled ? ({ signal }) => client.mercuryAccounts(c, signal) : skipToken,
   });
 }
 
@@ -410,3 +421,22 @@ export const useTestMercuryConnection = () =>
 /** Saves the chosen Mercury details (and maybe the name): the profile and the company list change. */
 export const useApplyMercuryProfile = () =>
   useCompanyWrite((api, c, v: MercuryProfileApplyInput) => api.applyMercuryProfile(c, v), "company");
+
+/** Mapping can create a source account (and its ledger), so accounts and figures refresh too. */
+const MERCURY_ACCOUNT_WRITE: Scope[] = [...ACCOUNT_WRITE, "mercury"];
+
+export const useRefreshMercuryAccounts = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.refreshMercuryAccounts(c), MERCURY_ACCOUNT_WRITE);
+
+export const useSetMercuryMapping = () =>
+  useCompanyWrite(
+    (api, c, v: { mercuryAccountId: string; choice: MercuryMappingChoice }) =>
+      api.setMercuryMapping(c, v.mercuryAccountId, v.choice),
+    MERCURY_ACCOUNT_WRITE,
+  );
+
+export const useDetectMercurySign = () =>
+  useCompanyWrite(
+    (api, c, v: { mercuryAccountId: string }) => api.detectMercurySign(c, v.mercuryAccountId),
+    ["mercury"],
+  );

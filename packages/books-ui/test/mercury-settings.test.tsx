@@ -22,6 +22,8 @@ function routes(connection: MercuryConnection, extra: Record<string, unknown> = 
     [`GET ${co}/tasks`]: [],
     [`GET ${co}/tags`]: { groups: [] },
     [`GET ${co}/business-profile`]: { registeredStates: [] },
+    [`GET ${co}/mercury/accounts`]: [],
+    [`GET ${co}/source-accounts`]: [],
     [`GET ${co}/mercury/connection`]: connection,
     [`PUT ${co}/mercury/token`]: SAVED,
     [`POST ${co}/mercury/token/import-env`]: { ...SAVED, tokenLast4: "9876", envFileExists: true },

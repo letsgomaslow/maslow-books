@@ -223,7 +223,7 @@ async function postOpening(tx: Tx, companyId: string, target: OpeningTarget, ope
  * MISSING_OPENING_LEDGER, CLOSED_PERIOD.
  */
 export async function createSourceAccount(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   input: SourceAccountInput,
   actor: string,

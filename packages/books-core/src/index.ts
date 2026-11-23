@@ -45,6 +45,8 @@ export * from "./import/types.ts";
 export * from "./import/undo.ts";
 export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/errors.ts";
 export * from "./ledger/index.ts";
+export * from "./mercury/accounts.ts";
+export * from "./mercury/card-sign.ts";
 export * from "./mercury/client.ts";
 export * from "./mercury/errors.ts";
 export * from "./mercury/org.ts";

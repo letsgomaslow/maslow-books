@@ -134,6 +134,43 @@ export interface MercuryProfileApplyResult {
   companyName: string | null;
 }
 
+export type CardSign = "asIs" | "flipped";
+
+export interface CardSignEvidence {
+  method: "overlap" | "statement";
+  matches: number;
+  agreeing: number;
+  detail: string;
+}
+
+/** `ready` is the only state the daily sync posts from. */
+export type MercurySyncState = "unmapped" | "ignored" | "signUnchecked" | "paused" | "ready";
+
+/** `GET /mercury/accounts`: a Mercury account and the source account it syncs into. */
+export interface MercuryAccount {
+  mercuryAccountId: string;
+  source: "accounts" | "credit";
+  name: string;
+  kind: string | null;
+  last4: string | null;
+  status: string | null;
+  /** Mapped (or, while `mapping` is null, suggested) source account. */
+  sourceAccountId: string | null;
+  mapping: "auto" | "user" | null;
+  ignored: boolean;
+  proposal: { sourceAccountId: string } | { create: { name: string; kind: SourceAccountKind | null } } | null;
+  cardSign: CardSign | null;
+  cardSignEvidence: CardSignEvidence[] | null;
+  syncState: MercurySyncState;
+  statusText: string;
+}
+
+/** `PUT /mercury/accounts/:id/mapping`. */
+export type MercuryMappingChoice =
+  | { sourceAccountId: string }
+  | { create: { name: string; kind: SourceAccountKind } }
+  | { ignore: true };
+
 // ---- Accounts (source accounts) ----
 
 export type SourceAccountKind = "checking" | "savings" | "creditCard" | "loan" | "cash" | "other";

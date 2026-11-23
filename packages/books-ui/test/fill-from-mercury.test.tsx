@@ -37,6 +37,8 @@ function routes(): Record<string, unknown> {
     [`GET ${co}/tasks`]: [],
     [`GET ${co}/tags`]: { groups: [] },
     [`GET ${co}/business-profile`]: PROFILE,
+    [`GET ${co}/mercury/accounts`]: [],
+    [`GET ${co}/source-accounts`]: [],
     [`GET ${co}/mercury/connection`]: { ...NOT_CONNECTED, connected: true, tokenLast4: "3456", status: "connected" },
     [`GET ${co}/mercury/profile-suggestion`]: SUGGESTION,
     [`POST ${co}/mercury/profile-suggestion/apply`]: (c: Call) => ({

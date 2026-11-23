@@ -560,3 +560,35 @@ export const mercuryConnections = pgTable("mercury_connections", {
   status: text("status").notNull().default("notConnected"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * A Mercury banking account (`GET /accounts` depository, `GET /credit` card) and the source account it syncs into.
+ * `mapping` null with a `source_account_id` is only a suggestion; `user` with no source account is "Don't sync".
+ */
+export const mercuryAccounts = pgTable(
+  "mercury_accounts",
+  {
+    companyId: companyId(),
+    mercuryAccountId: text("mercury_account_id").notNull(),
+    source: text("source", { enum: ["accounts", "credit"] }).notNull(),
+    name: text("name").notNull(),
+    kind: text("kind"),
+    last4: text("last4"),
+    /** Mercury's own account status. */
+    status: text("status"),
+    sourceAccountId: text("source_account_id").references(() => sourceAccounts.id),
+    mapping: text("mapping", { enum: ["auto", "user"] }),
+    /** How Mercury signs this account's amounts against the books; null until confirmed (then nothing syncs). */
+    cardSign: text("card_sign", { enum: ["asIs", "flipped"] }),
+    /** `CardSignEvidence[]` from the last detection; null until detection has run. */
+    cardSignEvidence: jsonb("card_sign_evidence"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.companyId, t.mercuryAccountId] }),
+    /** A source account syncs from at most one Mercury account. */
+    uniqueIndex("mercury_accounts_source_account_uq")
+      .on(t.companyId, t.sourceAccountId)
+      .where(sql`${t.mapping} is not null and ${t.sourceAccountId} is not null`),
+  ],
+);

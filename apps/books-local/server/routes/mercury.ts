@@ -1,16 +1,23 @@
 import {
   applyMercuryProfile,
   type BooksDb,
+  confirmMapping,
+  detectCardSign,
   EntryValidationError,
   getBusinessProfile,
   getMercuryConnection,
   importTokenFromEnvFile,
+  listMercuryAccounts,
+  type MercuryAccountView,
   type MercuryClient,
   MercuryError,
   type MercuryProfileSuggestion,
   maskEin,
   mercuryClientFor,
   mercuryProfileSuggestion,
+  mercuryTokenAccount,
+  proposeMapping,
+  refreshMercuryAccounts,
   removeMercuryToken,
   type SecretStore,
   saveMercuryToken,
@@ -20,7 +27,7 @@ import { type Response, Router } from "express";
 import { createEinTokens, type EinTokens } from "../ein-tokens.ts";
 import { ApiError } from "../errors.ts";
 import { sendJson } from "../json.ts";
-import { mercuryApplyBody, mercuryTokenBody, parse } from "../schemas.ts";
+import { mercuryApplyBody, mercuryMappingBody, mercuryTokenBody, parse } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 export interface MercuryDeps {
@@ -65,7 +72,7 @@ async function suggestionFor(db: BooksDb, client: MercuryClient, companyId: stri
   return mercuryProfileSuggestion(client, await getBusinessProfile(db, companyId));
 }
 
-function profileRoutes(router: Router, db: BooksDb, clientFor: (companyId: string) => Promise<MercuryClient>) {
+function profileRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
   const tokens = createEinTokens();
   router.get("/mercury/profile-suggestion", async (_req, res) => {
     const { id } = companyOf(res);
@@ -80,6 +87,52 @@ function profileRoutes(router: Router, db: BooksDb, clientFor: (companyId: strin
     }
     const suggestion = await suggestionFor(db, await clientFor(id), id);
     sendJson(res, await applyMercuryProfile(db, id, suggestion, { ...body, ein }, ACTOR));
+  });
+}
+
+type ClientFor = (companyId: string) => Promise<MercuryClient>;
+
+async function accountView(db: BooksDb, companyId: string, mercuryAccountId: string): Promise<MercuryAccountView> {
+  const view = (await listMercuryAccounts(db, companyId)).find((a) => a.mercuryAccountId === mercuryAccountId);
+  if (!view) throw new MercuryError("UNKNOWN_MERCURY_ACCOUNT", `No Mercury account ${mercuryAccountId}`);
+  return view;
+}
+
+/** Checks the sign of every mapped account that hasn't been checked yet (after a refresh or a new mapping). */
+async function checkNewSigns(db: BooksDb, client: MercuryClient, companyId: string): Promise<void> {
+  for (const a of await listMercuryAccounts(db, companyId)) {
+    if (a.syncState === "signUnchecked") await detectCardSign(db, client, companyId, a.mercuryAccountId);
+  }
+}
+
+function accountRoutes(router: Router, db: BooksDb, deps: MercuryDeps, clientFor: ClientFor) {
+  router.get("/mercury/accounts", async (_req, res) => {
+    sendJson(res, await listMercuryAccounts(db, companyOf(res).id));
+  });
+  router.post("/mercury/accounts/refresh", async (_req, res) => {
+    const { id } = companyOf(res);
+    const client = await clientFor(id);
+    await refreshMercuryAccounts(db, client, id);
+    await proposeMapping(db, client, id);
+    await checkNewSigns(db, client, id);
+    sendJson(res, await listMercuryAccounts(db, id));
+  });
+  router.put("/mercury/accounts/:mercuryAccountId/mapping", async (req, res) => {
+    const { id } = companyOf(res);
+    const choice = parse(mercuryMappingBody, req.body);
+    const view = await confirmMapping(db, id, req.params.mercuryAccountId, choice, ACTOR);
+    const connected = (await deps.secrets.get(mercuryTokenAccount(id))) !== null;
+    if (view.syncState === "signUnchecked" && connected) {
+      await detectCardSign(db, await clientFor(id), id, view.mercuryAccountId);
+    }
+    sendJson(res, await accountView(db, id, view.mercuryAccountId));
+  });
+  router.post("/mercury/accounts/:mercuryAccountId/detect-sign", async (req, res) => {
+    const { id } = companyOf(res);
+    const { mercuryAccountId } = req.params;
+    await accountView(db, id, mercuryAccountId);
+    await detectCardSign(db, await clientFor(id), id, mercuryAccountId);
+    sendJson(res, await accountView(db, id, mercuryAccountId));
   });
 }
 
@@ -112,5 +165,6 @@ export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
     await connection(res);
   });
   profileRoutes(router, db, clientFor);
+  accountRoutes(router, db, deps, clientFor);
   return router;
 }

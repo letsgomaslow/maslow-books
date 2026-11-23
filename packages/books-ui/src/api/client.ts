@@ -21,7 +21,9 @@ import type {
   LineResult,
   ListResult,
   ManualEntryInput,
+  MercuryAccount,
   MercuryConnection,
+  MercuryMappingChoice,
   MercuryProfileApplyInput,
   MercuryProfileApplyResult,
   MercuryProfileSuggestion,
@@ -190,6 +192,12 @@ export function createBooksClient(opts: ClientOptions) {
     testMercuryConnection: (c: string) => call<MercuryConnection>("POST", co(c, "/mercury/connection/test")),
     mercuryProfileSuggestion: (c: string, signal?: AbortSignal) =>
       get<MercuryProfileSuggestion>(co(c, "/mercury/profile-suggestion"), signal),
+    mercuryAccounts: (c: string, signal?: AbortSignal) => get<MercuryAccount[]>(co(c, "/mercury/accounts"), signal),
+    refreshMercuryAccounts: (c: string) => call<MercuryAccount[]>("POST", co(c, "/mercury/accounts/refresh")),
+    setMercuryMapping: (c: string, mercuryAccountId: string, choice: MercuryMappingChoice) =>
+      call<MercuryAccount>("PUT", co(c, `/mercury/accounts/${id(mercuryAccountId)}/mapping`), choice),
+    detectMercurySign: (c: string, mercuryAccountId: string) =>
+      call<MercuryAccount>("POST", co(c, `/mercury/accounts/${id(mercuryAccountId)}/detect-sign`)),
     applyMercuryProfile: (c: string, input: MercuryProfileApplyInput) =>
       call<MercuryProfileApplyResult>("POST", co(c, "/mercury/profile-suggestion/apply"), input),
   };
