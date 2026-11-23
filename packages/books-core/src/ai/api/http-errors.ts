@@ -9,8 +9,13 @@ type ErrorClass = abstract new (...args: never[]) => Error;
 
 /** The error classes both SDKs export (each from its own package). */
 export interface SdkErrorClasses {
-  /** The SDK's root error (`AnthropicError`, `OpenAIError`): thrown, for one, when its structured-output parse fails. */
+  /** The SDK's root error (`AnthropicError`, `OpenAIError`). Anthropic's parse helper wraps its failures in it. */
   root: ErrorClass;
+  /**
+   * What the SDK's structured-output parse throws unwrapped (OpenAI's `responses.parse`: `SyntaxError` for JSON that
+   * doesn't parse, `ZodError` for JSON of the wrong shape). These are the answer's fault: `INVALID_OUTPUT`.
+   */
+  parseErrors: ErrorClass[];
   APIError: ErrorClass;
   AuthenticationError: ErrorClass;
   RateLimitError: ErrorClass;
@@ -22,7 +27,8 @@ export function sdkErrorCode(e: unknown, sdk: SdkErrorClasses): AiErrorCode {
   if (e instanceof sdk.RateLimitError) return "RATE_LIMITED";
   if (e instanceof sdk.APIConnectionTimeoutError) return "TIMEOUT";
   if (e instanceof sdk.APIError) return "PROVIDER_ERROR";
-  // Not an HTTP error: the SDK couldn't parse the answer it got into the schema.
+  if (sdk.parseErrors.some((c) => e instanceof c)) return "INVALID_OUTPUT";
+  // Not an HTTP error: the SDK couldn't parse the answer it got into the schema (Anthropic wraps it).
   if (e instanceof sdk.root) return "INVALID_OUTPUT";
   return "PROVIDER_ERROR";
 }

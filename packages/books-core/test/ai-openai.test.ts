@@ -82,6 +82,22 @@ describe("OpenAI provider", () => {
     });
   });
 
+  it("openai truncated JSON is INVALID_OUTPUT, with no raw output or key in the message", async () => {
+    const { result } = await runWith({ fixture: "openai/truncated.json" });
+    expect(result).toMatchObject({ ok: false, code: "INVALID_OUTPUT", model: "gpt-6.2-astra" });
+    if (result.ok) throw new Error("expected a failure");
+    expect(result.message).toBe("The AI provider's answer didn't match the expected format. (OpenAI API)");
+    expect(result.message).not.toMatch(/RAW-OUTPUT|SECRET/);
+  });
+
+  it("openai JSON of the wrong shape is INVALID_OUTPUT, with no raw output or key in the message", async () => {
+    const { result } = await runWith({ fixture: "openai/wrong-shape.json" });
+    expect(result).toMatchObject({ ok: false, code: "INVALID_OUTPUT", model: "gpt-6.2-astra" });
+    if (result.ok) throw new Error("expected a failure");
+    expect(result.message).toBe("The AI provider's answer didn't match the expected format. (OpenAI API)");
+    expect(result.message).not.toMatch(/RAW-OUTPUT|SECRET/);
+  });
+
   it("incomplete is NO_STRUCTURED_OUTPUT; a refusal part is REFUSED; 401 is AUTH_FAILED", async () => {
     expect((await runWith({ fixture: "openai/incomplete.json" })).result).toMatchObject({
       ok: false,

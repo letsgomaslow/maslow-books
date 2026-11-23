@@ -16,8 +16,10 @@ import {
 } from "../types.ts";
 import { apiFetch, encodedFile, type SdkErrorClasses, sdkFailure } from "./http-errors.ts";
 
+/** `responses.parse` throws its JSON and zod failures unwrapped, so they are listed as the answer's fault. */
 const SDK: SdkErrorClasses = {
   root: OpenAIError,
+  parseErrors: [SyntaxError, z.ZodError],
   APIError,
   AuthenticationError,
   RateLimitError,

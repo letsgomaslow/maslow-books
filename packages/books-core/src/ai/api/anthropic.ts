@@ -24,6 +24,7 @@ import { apiFetch, encodedFile, type SdkErrorClasses, sdkFailure } from "./http-
 
 const SDK: SdkErrorClasses = {
   root: AnthropicError,
+  parseErrors: [],
   APIError,
   AuthenticationError,
   RateLimitError,
