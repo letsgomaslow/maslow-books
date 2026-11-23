@@ -80,3 +80,7 @@ export function defaultDecision(status: RowRecord["status"]): RowRecord["decisio
   if (status === "duplicate") return "skip";
   return null;
 }
+
+/** A held row the user already handled (corrected or dismissed): it never posts, whatever the close date says now. */
+export const handledHeld = (r: Pick<RowRecord, "postedEntryId" | "dismissed">): boolean =>
+  r.postedEntryId !== null || r.dismissed;

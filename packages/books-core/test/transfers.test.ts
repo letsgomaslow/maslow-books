@@ -269,6 +269,9 @@ describe("transfers in a new business", () => {
       confirmed: false,
       counterpart: { type: "posted", id: checkingLeg },
     });
+    expect(proposed?.transfer?.note).toBe(
+      "Booked from your Mercury history on 2026-03-03: confirm it if this is the same transfer",
+    );
     expect(proposed?.category.source).toBeNull();
     await postBatch(db, b().companyId, into, "test");
     expect(await balance("19000")).toBe(0n);
@@ -289,9 +292,34 @@ describe("transfers in a new business", () => {
     await editRow(db, b().companyId, into, inRow?.id ?? "", { ledgerId: l19000 }, "t");
     await postBatch(db, b().companyId, into, "t");
     const c = await b().stage(card.id, [row("2026-03-04", "PAYMENT THANK YOU", 50000n)], { kind: "card" });
-    expect((await firstRow(c))?.transfer).toMatchObject({ confirmed: false, counterpart: { type: "posted" } });
+    expect((await firstRow(c))?.transfer).toMatchObject({
+      confirmed: false,
+      counterpart: { type: "posted" },
+      note: "Already booked against another account on 2026-03-03: confirm it only if this is the same transfer",
+    });
     await postBatch(db, b().companyId, c, "t");
     expect(await balance("19000")).toBe(0n);
+  });
+
+  it("weekly autopay: every week's card payment auto-confirms against its checking payment, and 19300 ends at 0", async () => {
+    const l19300 = await b().ledger("19300");
+    const weeks = [
+      ["2026-03-02", "2026-03-03"],
+      ["2026-03-09", "2026-03-10"],
+      ["2026-03-16", "2026-03-17"],
+      ["2026-03-23", "2026-03-24"],
+    ];
+    for (const [paid, received] of weeks) {
+      const out = await b().stage(checking.id, [row(paid ?? "", "AUTOPAY TO CARD", -50000n)]);
+      const [payment] = (await review(out)).rows;
+      await editRow(db, b().companyId, out, payment?.id ?? "", { ledgerId: l19300 }, "test");
+      await postBatch(db, b().companyId, out, "test");
+      const into = await b().stage(card.id, [row(received ?? "", "AUTOPAY THANK YOU", 50000n)], { kind: "card" });
+      expect((await firstRow(into))?.transfer).toMatchObject({ confirmed: true, counterpart: { type: "posted" } });
+      expect((await postBatch(db, b().companyId, into, "test")).transfersMatched).toBe(1);
+    }
+    expect(await balance("19300")).toBe(0n);
+    expect(await db.$count(transferMatches)).toBe(4);
   });
 
   it("the user can still confirm an export-history counterpart with one choice", async () => {

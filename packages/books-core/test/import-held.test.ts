@@ -151,6 +151,101 @@ describe("a held row the user handled stays handled", () => {
   });
 });
 
+describe("two staged copies of one statement", () => {
+  const corrections = () =>
+    db
+      .select()
+      .from(journalEntries)
+      .where(and(eq(journalEntries.companyId, books.companyId), eq(journalEntries.priorPeriodCorrection, true)));
+
+  it("correcting the held row in one copy makes the other copy's row already corrected", async () => {
+    const a = await stageClosedJanuary();
+    const b = await books.stage(checking.id, ROWS(), { beginningCents: 500000n });
+    const rentLedger = await books.ledger("53910");
+    const rentA = await rowOn(a, "2026-01-20");
+    const { entryId } = await postHeldRowAsCorrection(
+      db,
+      books.companyId,
+      a,
+      rentA.id,
+      { ledgerId: rentLedger, note: "x" },
+      "test",
+    );
+    const rentB = await rowOn(b, "2026-01-20");
+    expect(rentB).toMatchObject({ status: "held", decision: "skip", alreadyInBooks: true });
+    expect(rentB.duplicateOf).toMatchObject({ importRowId: rentA.id, correctionEntryId: entryId });
+    for (const ignoreDuplicate of [false, true]) {
+      await expect(
+        postHeldRowAsCorrection(
+          db,
+          books.companyId,
+          b,
+          rentB.id,
+          { ledgerId: rentLedger, note: "y", ignoreDuplicate },
+          "test",
+        ),
+      ).rejects.toMatchObject({ code: "ALREADY_CORRECTED" });
+    }
+    expect(await corrections()).toHaveLength(1);
+  });
+
+  it("the correction checks the books at write time, not the copy's stored analysis", async () => {
+    const a = await stageClosedJanuary();
+    const b = await books.stage(checking.id, ROWS(), { beginningCents: 500000n });
+    const rentLedger = await books.ledger("53910");
+    await postHeldRowAsCorrection(
+      db,
+      books.companyId,
+      a,
+      (await rowOn(a, "2026-01-20")).id,
+      { ledgerId: rentLedger, note: "x" },
+      "t",
+    );
+    const rentB = await rowOn(b, "2026-01-20");
+    // As if B's analysis were stale (computed before A was corrected).
+    await db
+      .update(importRows)
+      .set({ duplicateOfImportRowId: null, duplicateOfBankTransactionId: null, decision: null })
+      .where(eq(importRows.id, rentB.id));
+    await expect(
+      postHeldRowAsCorrection(db, books.companyId, b, rentB.id, { ledgerId: rentLedger, note: "y" }, "test"),
+    ).rejects.toMatchObject({ code: "ALREADY_CORRECTED" });
+    expect(await corrections()).toHaveLength(1);
+  });
+
+  it("a reworded copy of a corrected row is already in the books, which the user may override for a real second payment", async () => {
+    const a = await stageClosedJanuary();
+    const rentLedger = await books.ledger("53910");
+    await postHeldRowAsCorrection(
+      db,
+      books.companyId,
+      a,
+      (await rowOn(a, "2026-01-20")).id,
+      { ledgerId: rentLedger, note: "x" },
+      "t",
+    );
+    const b = await books.stage(
+      checking.id,
+      [row("2026-01-20", "Rent payment January", -150000n), row("2026-02-10", "FEBRUARY FEE", -1500n)],
+      { beginningCents: 500000n },
+    );
+    const rentB = await rowOn(b, "2026-01-20");
+    expect(rentB).toMatchObject({ alreadyInBooks: true, decision: "skip" });
+    await expect(
+      postHeldRowAsCorrection(db, books.companyId, b, rentB.id, { ledgerId: rentLedger, note: "y" }, "test"),
+    ).rejects.toMatchObject({ code: "ALREADY_IN_BOOKS" });
+    await postHeldRowAsCorrection(
+      db,
+      books.companyId,
+      b,
+      rentB.id,
+      { ledgerId: rentLedger, note: "a second, real payment", ignoreDuplicate: true },
+      "test",
+    );
+    expect(await corrections()).toHaveLength(2);
+  });
+});
+
 describe("held rows go through dedupe", () => {
   it("a held row already in the books says so and defaults to dismiss, not to a correction", async () => {
     const january = await books.stage(checking.id, [row("2026-01-20", "JANUARY RENT", -150000n)]);

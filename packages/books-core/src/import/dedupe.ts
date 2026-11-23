@@ -5,8 +5,7 @@ import { importBatches, importRows } from "../db/schema.ts";
 import type { Tx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
-import type { BatchRecord, RowRecord } from "./batch-data.ts";
-import { handledHeld } from "./held.ts";
+import { type BatchRecord, handledHeld, loadRows, type RowRecord } from "./batch-data.ts";
 
 const NOISE_WORDS = new Set(["POS", "DEBIT", "PURCHASE", "ACH", "CARD"]);
 
@@ -63,6 +62,8 @@ interface Candidate extends Occurrence {
   key: string;
   bankTransactionId: string | null;
   importRowId: string | null;
+  /** A held row of another batch that already has its prior-period correction. */
+  correction: boolean;
   date: string;
   amountCents: Cents;
   description: string;
@@ -98,7 +99,7 @@ async function postedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<
     const fp = r.fp ?? fingerprint(batch.sourceAccountId, r.date, amountCents, description);
     const occ = r.occ ?? (counts.get(fp) ?? 0) + 1;
     if (r.occ === null) counts.set(fp, occ);
-    const base = { key: `bt:${r.id}`, bankTransactionId: r.id, importRowId: null };
+    const base = { key: `bt:${r.id}`, bankTransactionId: r.id, importRowId: null, correction: false };
     return { ...base, date: r.date, amountCents, description, fingerprint: fp, occurrence: occ };
   });
 }
@@ -140,6 +141,7 @@ const rowCandidate = (r: RowRecord, occ: Map<string, Occurrence>): Candidate => 
   key: `row:${r.id}`,
   bankTransactionId: null,
   importRowId: r.id,
+  correction: r.postedEntryId !== null,
   date: r.date,
   amountCents: r.amountCents,
   description: r.description,
@@ -159,12 +161,17 @@ async function bankIdMatches(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Pro
   return new Map(res.rows.map((r) => [r.ref, r.id]));
 }
 
-interface Pair {
-  row: RowRecord;
+export interface DedupeMatch {
   key: string;
   bankTransactionId: string | null;
   importRowId: string | null;
   kind: "duplicate" | "probableDuplicate";
+  /** The match is an earlier prior-period correction of the same transaction. */
+  correction: boolean;
+}
+
+interface Pair extends DedupeMatch {
+  row: RowRecord;
   score: number;
 }
 
@@ -174,7 +181,13 @@ function pairsFor(row: RowRecord, own: Occurrence, candidates: Candidate[]): Pai
     if (c.amountCents !== row.amountCents) continue;
     const days = Math.abs(daysBetween(row.date, c.date));
     if (days > 3) continue;
-    const ids = { row, key: c.key, bankTransactionId: c.bankTransactionId, importRowId: c.importRowId };
+    const ids = {
+      row,
+      key: c.key,
+      bankTransactionId: c.bankTransactionId,
+      importRowId: c.importRowId,
+      correction: c.correction,
+    };
     if (c.fingerprint === own.fingerprint && c.occurrence === own.occurrence) {
       pairs.push({ ...ids, kind: "duplicate", score: 2 });
       continue;
@@ -186,19 +199,63 @@ function pairsFor(row: RowRecord, own: Occurrence, candidates: Candidate[]): Pai
 }
 
 /** Greedy by score: each row takes its best free candidate, and each candidate is claimed by one row at most. */
-function assign(pairs: Pair[]): void {
+function assign(pairs: Pair[]): Pair[] {
   pairs.sort((a, b) => b.score - a.score || a.row.idx - b.row.idx || a.key.localeCompare(b.key));
   const claimed = new Set<string>();
   const done = new Set<string>();
+  const won: Pair[] = [];
   for (const p of pairs) {
     if (claimed.has(p.key) || done.has(p.row.id)) continue;
     claimed.add(p.key);
     done.add(p.row.id);
-    // A held row stays held (it never posts); its match only says it is already in the books.
-    if (p.row.status !== "held") p.row.status = p.kind;
-    p.row.duplicateOfBankTransactionId = p.bankTransactionId;
-    p.row.duplicateOfImportRowId = p.importRowId;
+    won.push(p);
   }
+  return won;
+}
+
+/** Each live row's match among what the books and the account's other batches hold now (greedy, one-to-one). */
+async function matchRows(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<Pair[]> {
+  // Held rows are checked too ("already in the books"); rows the user already corrected or dismissed are not.
+  const live = rows.filter((r) => !r.excluded && !handledHeld(r));
+  if (live.length === 0) return [];
+  const dates = live.map((r) => r.date).sort();
+  const w = { from: addDays(dates[0] ?? "", -3), to: addDays(dates.at(-1) ?? "", 3) };
+  const candidates = [...(await postedCandidates(tx, batch, w)), ...(await rowCandidates(tx, batch, w))];
+  const own = occurrences(batch.sourceAccountId, rows);
+  const byBankId = await bankIdMatches(tx, batch, live);
+  const pairs = live.flatMap((row) => {
+    const hit = row.bankRef ? byBankId.get(row.bankRef) : undefined;
+    const banked: Pair[] = hit
+      ? [
+          {
+            row,
+            key: `bt:${hit}`,
+            bankTransactionId: hit,
+            importRowId: null,
+            kind: "duplicate",
+            correction: false,
+            score: 3,
+          },
+        ]
+      : [];
+    return [...banked, ...pairsFor(row, own.get(row.id) as Occurrence, candidates)];
+  });
+  return assign(pairs);
+}
+
+/**
+ * What row `rowId` of the batch matches in the books right now, computed fresh (never from the stored analysis, which
+ * may predate a correction in another batch). Null when nothing matches.
+ */
+export async function liveMatch(tx: Tx, batch: BatchRecord, rowId: string): Promise<DedupeMatch | null> {
+  // The row itself is checked as if not yet handled (a dismissed row may still be corrected after this check).
+  const rows = (await loadRows(tx, batch.id)).map((r) =>
+    r.id === rowId ? { ...r, postedEntryId: null, dismissed: false } : r,
+  );
+  const hit = (await matchRows(tx, batch, rows)).find((p) => p.row.id === rowId);
+  if (!hit) return null;
+  const { row: _row, score: _score, ...match } = hit;
+  return match;
 }
 
 /**
@@ -209,20 +266,10 @@ function assign(pairs: Pair[]): void {
  * corrected in an earlier batch is that correction's duplicate. Never silent: every flag is shown in the review.
  */
 export async function dedupeAnalysis(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<void> {
-  // Held rows are checked too ("already in the books"); rows the user already corrected or dismissed are not.
-  const live = rows.filter((r) => !r.excluded && !handledHeld(r));
-  if (live.length === 0) return;
-  const dates = live.map((r) => r.date).sort();
-  const w = { from: addDays(dates[0] ?? "", -3), to: addDays(dates.at(-1) ?? "", 3) };
-  const candidates = [...(await postedCandidates(tx, batch, w)), ...(await rowCandidates(tx, batch, w))];
-  const own = occurrences(batch.sourceAccountId, rows);
-  const byBankId = await bankIdMatches(tx, batch, live);
-  const pairs = live.flatMap((row) => {
-    const hit = row.bankRef ? byBankId.get(row.bankRef) : undefined;
-    const banked: Pair[] = hit
-      ? [{ row, key: `bt:${hit}`, bankTransactionId: hit, importRowId: null, kind: "duplicate", score: 3 }]
-      : [];
-    return [...banked, ...pairsFor(row, own.get(row.id) as Occurrence, candidates)];
-  });
-  assign(pairs);
+  for (const p of await matchRows(tx, batch, rows)) {
+    // A held row stays held (it never posts); its match only says it is already in the books.
+    if (p.row.status !== "held") p.row.status = p.kind;
+    p.row.duplicateOfBankTransactionId = p.bankTransactionId;
+    p.row.duplicateOfImportRowId = p.importRowId;
+  }
 }

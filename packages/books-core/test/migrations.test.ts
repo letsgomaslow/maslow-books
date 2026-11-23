@@ -82,17 +82,26 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
 }
 
 describe("migrations upgrade a database that already holds books", () => {
-  it("import_rows_dismissed: staged rows that already exist are not dismissed", async () => {
+  it("import_rows_dismissed: rows dismissed before the column existed are backfilled; others are not", async () => {
     const { db, close } = await upgradeFrom(14, async (old) => {
       await seedWithBankFeed(old);
       await old.execute(sql`insert into import_batches (id, company_id, source_account_id, statement_kind, format, extractor)
         values ('b1', 'w', 'sa-1', 'bank', 'csv', 'csv')`);
-      await old.execute(sql`insert into import_rows (id, batch_id, company_id, idx, date, description, amount_cents, status, decision)
-        values ('r1', 'b1', 'w', 0, '2025-06-01', 'Card payment', -5000, 'held', 'skip')`);
+      await old.execute(sql`insert into import_rows (id, batch_id, company_id, idx, date, description, amount_cents, status, decision, posted_entry_id)
+        values ('r1', 'b1', 'w', 0, '2025-06-01', 'Card payment', -5000, 'held', 'skip', null),
+               ('r2', 'b1', 'w', 1, '2025-06-02', 'Rent', -9000, 'held', 'skip', 'e1'),
+               ('r3', 'b1', 'w', 2, '2025-06-03', 'Fee', -100, 'held', null, null),
+               ('r4', 'b1', 'w', 3, '2026-02-03', 'Sale', 4500, 'new', 'post', null)`);
     });
     try {
-      const rows = await db.execute(sql`select id, status, decision, dismissed from import_rows`);
-      expect(rows.rows).toEqual([{ id: "r1", status: "held", decision: "skip", dismissed: false }]);
+      // Before 0014, a held row decided skip with no correction could only mean "dismissed".
+      const rows = await db.execute(sql`select id, dismissed from import_rows order by id`);
+      expect(rows.rows).toEqual([
+        { id: "r1", dismissed: true },
+        { id: "r2", dismissed: false },
+        { id: "r3", dismissed: false },
+        { id: "r4", dismissed: false },
+      ]);
     } finally {
       await close();
     }

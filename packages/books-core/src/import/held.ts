@@ -5,12 +5,10 @@ import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { postEntry } from "../ledger/post.ts";
 import { addDays } from "../reports/periods.ts";
-import { type BatchRecord, loadBatch, loadImportAccount, loadRow, type RowRecord } from "./batch-data.ts";
+import { type BatchRecord, handledHeld, loadBatch, loadImportAccount, loadRow, type RowRecord } from "./batch-data.ts";
+import { liveMatch } from "./dedupe.ts";
 import { ImportBatchError } from "./errors.ts";
-
-/** A held row the user already handled (corrected or dismissed): it never posts, whatever the close date says now. */
-export const handledHeld = (r: Pick<RowRecord, "postedEntryId" | "dismissed">): boolean =>
-  r.postedEntryId !== null || r.dismissed;
+import { reanalyzeOtherBatches } from "./stage.ts";
 
 /** The date on or before which nothing may post: the close date (taxes are never filed past it, but check both). */
 export async function lockedThrough(tx: DbOrTx, companyId: string): Promise<string | null> {
@@ -78,18 +76,19 @@ async function loadHeldRow(tx: Tx, companyId: string, batchId: string, rowId: st
   return { batch, row };
 }
 
-/** A held row whose transaction was corrected before (in an earlier batch) is never corrected again. */
-async function assertNotInBooks(tx: Tx, row: RowRecord, ignoreDuplicate: boolean): Promise<void> {
-  if (row.duplicateOfImportRowId) {
-    const [earlier] = await tx
-      .select({ entryId: importRows.postedEntryId })
-      .from(importRows)
-      .where(eq(importRows.id, row.duplicateOfImportRowId));
-    if (earlier?.entryId) {
-      throw new ImportBatchError("ALREADY_CORRECTED", "This transaction already has a prior-period correction");
-    }
+/**
+ * Checked at write time against what the books hold now, never the row's stored analysis (another copy of the
+ * statement may have been corrected since): the same transaction (same fingerprint and occurrence) corrected before
+ * is `ALREADY_CORRECTED`, which nothing overrides; any other match is `ALREADY_IN_BOOKS` unless the user says it is a
+ * different payment.
+ */
+async function assertNotInBooks(tx: Tx, batch: BatchRecord, row: RowRecord, ignoreDuplicate: boolean): Promise<void> {
+  const match = await liveMatch(tx, batch, row.id);
+  if (!match) return;
+  if (match.correction && match.kind === "duplicate") {
+    throw new ImportBatchError("ALREADY_CORRECTED", "This transaction already has a prior-period correction");
   }
-  if (ignoreDuplicate || (!row.duplicateOfBankTransactionId && !row.duplicateOfImportRowId)) return;
+  if (ignoreDuplicate) return;
   throw new ImportBatchError(
     "ALREADY_IN_BOOKS",
     "This transaction is already in the books; dismiss it (or confirm it is a different payment)",
@@ -105,7 +104,7 @@ export async function dismissHeldRow(
   actor: string,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const { row } = await loadHeldRow(tx, companyId, batchId, rowId);
+    const { batch, row } = await loadHeldRow(tx, companyId, batchId, rowId);
     await tx.update(importRows).set({ decision: "skip", dismissed: true }).where(eq(importRows.id, row.id));
     await writeAudit(tx, companyId, {
       actor,
@@ -115,6 +114,7 @@ export async function dismissHeldRow(
       before: { decision: row.decision },
       after: { decision: "skip", batchId },
     });
+    await reanalyzeOtherBatches(tx, companyId, batch);
   });
 }
 
@@ -142,7 +142,7 @@ export async function postHeldRowAsCorrection(
 ): Promise<{ entryId: string }> {
   return db.transaction(async (tx) => {
     const { batch, row } = await loadHeldRow(tx, companyId, batchId, rowId);
-    await assertNotInBooks(tx, row, input.ignoreDuplicate ?? false);
+    await assertNotInBooks(tx, batch, row, input.ignoreDuplicate ?? false);
     const { closeDate } = await loadCompany(tx, companyId);
     const account = await loadImportAccount(tx, companyId, batch.sourceAccountId);
     const memo = `Originally dated ${row.date}: ${input.note}`;
@@ -170,6 +170,8 @@ export async function postHeldRowAsCorrection(
       entityId: row.id,
       after: { batchId, entryId: id, originalDate: row.date, note: input.note },
     });
+    // Other copies of this statement see the correction at once (their row is then already in the books).
+    await reanalyzeOtherBatches(tx, companyId, batch);
     return { entryId: id };
   });
 }

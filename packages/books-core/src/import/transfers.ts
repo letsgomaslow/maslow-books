@@ -94,6 +94,8 @@ export interface TransferNode {
    * already nets it on clearing. Proposed, never confirmed automatically.
    */
   history: boolean;
+  /** Why it is history: no import booked it (`export`), or another account's leg nets it (`netted`). */
+  historySource: "export" | "netted" | null;
   /** Staged rows: the user's chosen counterpart key, null when the user removed the proposal, else undefined. */
   fixed?: string | null;
 }
@@ -155,6 +157,7 @@ function stagedNode(r: RowRecord, accountId: string): TransferNode {
     ledger: null,
     locked: false,
     history: false,
+    historySource: null,
     fixed,
   };
 }
@@ -210,7 +213,10 @@ const NETTED_SQL = sql`exists (
   join bank_transactions bt2 on bt2.id = bl2.bank_transaction_id
   where l2.ledger_id = l.ledger_id and l2.bank_transaction_id is null and l2.amount_cents = -l.amount_cents
     and bt2.source_account_id <> bt.source_account_id
-    and e2.entry_date between e.entry_date - 9 and e.entry_date + 9)`;
+    and e2.entry_date between e.entry_date - 9 and e.entry_date + 9
+    -- A leg already matched nets with its own partner, never with this one (weekly autopay pairs).
+    and not exists (select 1 from transfer_matches m2
+      where m2.from_bank_transaction_id = bt2.id or m2.to_bank_transaction_id = bt2.id))`;
 
 /** Booked bank transactions in the window whose entry's other line is on `ledgerSql` and that no match holds yet. */
 async function booked(tx: Tx, companyId: string, w: Window, ledgerSql: ReturnType<typeof sql>, onlyFeed: boolean) {
@@ -247,6 +253,7 @@ async function bookedNodes(tx: Tx, batch: BatchRecord, staged: TransferNode[], a
     ledger: { id: r.ledger_id, name: r.ledger_name },
     locked: isLocked(r.date, closeDate),
     history: type === "posted" && (r.batch_id === null || r.netted),
+    historySource: type !== "posted" ? null : r.batch_id === null ? "export" : r.netted ? "netted" : null,
   });
   const posted = (await booked(tx, batch.companyId, w, CLEARING_LEDGER_SQL, false)).map((r) => node(r, "posted"));
   const payable = await booked(tx, batch.companyId, w, CARD_PAYABLE_LEDGER_SQL, true);
@@ -330,8 +337,12 @@ function degrees(edges: readonly TransferEdge[]): Map<string, number> {
 
 function noteFor(other: TransferNode, clearing: Ledger | null): string | null {
   if (!clearing) return "Add a Transfers Between Accounts ledger (19000) from the Chart of accounts to match transfers";
-  if (other.history)
+  if (other.historySource === "export") {
     return `Booked from your Mercury history on ${other.date}: confirm it if this is the same transfer`;
+  }
+  if (other.historySource === "netted") {
+    return `Already booked against another account on ${other.date}: confirm it only if this is the same transfer`;
+  }
   if (other.type !== "existingCardPayable") return null;
   const what = `${other.date} ${other.description}`;
   const from = other.ledger?.name ?? "the card liability";
