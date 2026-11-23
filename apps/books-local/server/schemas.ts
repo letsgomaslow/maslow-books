@@ -109,6 +109,8 @@ export const businessProfileBody = z.object({
 const companyName = z.string().trim().min(1, "Enter a business name").max(120, "Use at most 120 characters");
 export const companyCreateBody = z.object({ name: companyName, booksStartDate: isoDate });
 export const companyRenameBody = z.object({ name: companyName });
+/** `PUT /companies/:id/books-start-date`: the first day the books cover. */
+export const booksStartDateBody = z.object({ date: isoDate }).strict();
 /** `POST /companies/demo`: open the demo business, or (`reset`) delete it and build it again. */
 export const demoBody = z.object({ reset: z.boolean().optional() }).strict();
 

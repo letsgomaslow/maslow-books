@@ -3,6 +3,7 @@ import {
   AiSettingsError,
   AiTaskError,
   CloseBlockedError,
+  CompanyEditError,
   CompanyNameError,
   DemoError,
   EntryValidationError,
@@ -130,7 +131,9 @@ export function toErrorBody(e: unknown): ErrorBody {
     return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };
   }
   if (e instanceof NotFoundError) return { status: 404, error: { code: e.code, message: e.message } };
-  if (e instanceof DemoError) return { status: 409, error: { code: e.code, message: e.message } };
+  if (e instanceof DemoError || e instanceof CompanyEditError) {
+    return { status: 409, error: { code: e.code, message: e.message } };
+  }
   if (e instanceof CloseBlockedError) {
     return { status: 409, error: { code: e.code, message: e.message, details: { items: e.items } } };
   }

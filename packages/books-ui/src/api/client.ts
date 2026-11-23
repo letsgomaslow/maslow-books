@@ -8,6 +8,7 @@ import type {
   ApiErrorBody,
   BatchReview,
   BooksPullResult,
+  BooksStartDateStatus,
   BusinessProfile,
   BusinessProfilePatch,
   CategorySuggestions,
@@ -275,6 +276,9 @@ export function createBooksClient(opts: ClientOptions) {
     businessProfile: (c: string, signal?: AbortSignal) => get<BusinessProfile>(co(c, "/business-profile"), signal),
     updateBusinessProfile: (c: string, patch: BusinessProfilePatch) =>
       call<BusinessProfile>("PUT", co(c, "/business-profile"), patch),
+    booksStartDate: (c: string, signal?: AbortSignal) => get<BooksStartDateStatus>(co(c, "/books-start-date"), signal),
+    setBooksStartDate: (c: string, date: IsoDate) =>
+      call<BooksStartDateStatus>("PUT", co(c, "/books-start-date"), { date }),
     sourceAccounts: (c: string, signal?: AbortSignal) => get<SourceAccount[]>(co(c, "/source-accounts"), signal),
     createSourceAccount: (c: string, input: SourceAccountCreateInput) =>
       call<SourceAccount>("POST", co(c, "/source-accounts"), input),

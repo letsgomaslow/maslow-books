@@ -1,9 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useId, useRef, useState } from "react";
-import { useBusinessProfile, useCreateCompany } from "../../api/hooks";
+import { useBooksStartDate, useBusinessProfile, useCreateCompany } from "../../api/hooks";
 import { queryKeys } from "../../api/keys";
 import { useBooksApi, useCompany } from "../../api/provider";
-import type { BusinessProfile, BusinessProfilePatch, Company, TaxClassification } from "../../api/types";
+import type {
+  BooksStartDateStatus,
+  BusinessProfile,
+  BusinessProfilePatch,
+  Company,
+  TaxClassification,
+} from "../../api/types";
 import { Button } from "../../components/Button";
 import { DateField } from "../../components/DateField";
 import { ErrorAlert } from "../../components/ErrorAlert";
@@ -17,6 +23,8 @@ import { StepFooter, StepHeading, useGoToStep } from "./parts";
 const TAX_OPTIONS = (Object.entries(TAX_CLASSIFICATION_LABELS) as [TaxClassification, string][]).map(
   ([value, label]): [TaxClassification, string] => [value, value === "unknown" ? "Not sure yet" : label],
 );
+
+const START_HINT = "The first day you want these books to cover";
 
 interface Draft {
   name: string;
@@ -44,10 +52,11 @@ function profilePatch(d: Draft, profile: BusinessProfile | null, oldName: string
 }
 
 /**
- * Creates the business (first time) or renames it, then saves its legal name and classification. The calls take the
+ * Creates the business (first time), or renames it and moves its start date (only while that may change), then saves
+ * its legal name and classification. The calls take the
  * business's id explicitly: the switch to a new business lands after this resolves.
  */
-function useSaveBusiness(company: Company | null, profile: BusinessProfile | null) {
+function useSaveBusiness(company: Company | null, profile: BusinessProfile | null, start: BooksStartDateStatus | null) {
   const api = useBooksApi();
   const qc = useQueryClient();
   const create = useCreateCompany();
@@ -64,7 +73,10 @@ function useSaveBusiness(company: Company | null, profile: BusinessProfile | nul
     if (target === null) {
       target = await create.mutateAsync({ name, booksStartDate: d.start });
       created.current = target;
-    } else if (target.name !== name) await api.renameCompany(target.id, name);
+    } else {
+      if (target.name !== name) await api.renameCompany(target.id, name);
+      if (start?.changeable && start.booksStartDate !== d.start) await api.setBooksStartDate(target.id, d.start);
+    }
     await api.updateBusinessProfile(target.id, profilePatch(d, profile, existing?.name ?? null));
     await Promise.all([
       qc.invalidateQueries({ queryKey: queryKeys.company(target.id) }),
@@ -126,13 +138,14 @@ function TaxChoice(props: {
 export function StepBusiness() {
   const { company } = useCompany();
   const profile = useBusinessProfile().data ?? null;
+  const start = useBooksStartDate().data ?? null;
   const [draft, setDraft] = useState<Draft>(() => ({
     name: company?.name ?? "",
     start: company?.booksStartDate ?? defaultBooksStart(),
     tax: null,
   }));
   const [tried, setTried] = useState(false);
-  const saver = useSaveBusiness(company, profile);
+  const saver = useSaveBusiness(company, profile, start);
   const tax = draft.tax ?? profile?.taxClassification ?? null;
   const problems = tried ? problemsOf({ ...draft, tax }) : {};
   const submit = (e: FormEvent) => {
@@ -155,12 +168,8 @@ export function StepBusiness() {
       <DateField
         label="Books start date"
         value={draft.start}
-        disabled={company !== null}
-        hint={
-          company
-            ? "The first day you want these books to cover (set when the business was created)"
-            : "The first day you want these books to cover"
-        }
+        disabled={company !== null && start?.changeable !== true}
+        hint={company && start?.reason ? start.reason : START_HINT}
         problem={problems.start ?? null}
         onChange={(start) => setDraft((d) => ({ ...d, start }))}
       />

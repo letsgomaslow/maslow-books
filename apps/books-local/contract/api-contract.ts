@@ -13,6 +13,7 @@ import type {
   applySuggestedCategory,
   attachReceipt,
   balanceSheet,
+  booksStartDateStatus,
   AiTask as CoreAiTask,
   BalancesPatch as CoreBalancesPatch,
   CsvMapping as CoreCsvMapping,
@@ -67,6 +68,7 @@ import type {
   reorderRules,
   ruleFromCategorization,
   saveRule,
+  setBooksStartDate,
   setTransfer,
   shadowComparison,
   stageStatement,
@@ -88,6 +90,7 @@ import type {
   AiUsageSummary,
   BatchReview,
   BooksPullResult,
+  BooksStartDateStatus,
   BusinessProfile,
   CategorySuggestions,
   CloseChecklist,
@@ -156,6 +159,7 @@ import type {
   ShadowDecisionBody,
 } from "../server/routes/mercury.ts";
 import type {
+  booksStartDateBody,
   demoBody,
   mappingBody,
   receiptAttachBody,
@@ -194,6 +198,10 @@ export type ApiContract = [
   // POST /companies, POST /companies/demo and PUT /companies/:id/name answer with one company.
   Expect<Assignable<Served<typeof renameCompany>, Company>>,
   Expect<Same<z.input<typeof demoBody>, DemoOpenInput>>,
+  // GET and PUT /companies/:id/books-start-date.
+  Expect<Same<Served<typeof booksStartDateStatus>, BooksStartDateStatus>>,
+  Expect<Same<Served<typeof setBooksStartDate>, BooksStartDateStatus>>,
+  Expect<Same<z.input<typeof booksStartDateBody>, { date: string }>>,
   Expect<Assignable<Served<typeof getBusinessProfile>, BusinessProfile>>,
   Expect<Assignable<Served<typeof updateBusinessProfile>, BusinessProfile>>,
   // The option lists are written out on both sides: neither may gain or lose a value alone.

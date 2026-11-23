@@ -222,6 +222,16 @@ export function useBusinessProfile() {
   });
 }
 
+/** The books start date and whether it may still change (it can't once the books have entries). */
+export function useBooksStartDate() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.booksStart(c ?? ""),
+    queryFn: c ? ({ signal }) => client.booksStartDate(c, signal) : skipToken,
+  });
+}
+
 /** The Mercury connection as stored (no call to Mercury); idle while `enabled` is false. */
 export function useMercuryConnection(enabled = true) {
   const client = useBooksApi();
@@ -299,6 +309,7 @@ export function useSourceAccounts() {
 
 /** A write to the books can change any figure: the scopes every ledger-affecting mutation invalidates. */
 const LEDGER_WRITE: Scope[] = [
+  "booksStart",
   "transactions",
   "entry",
   "journal",

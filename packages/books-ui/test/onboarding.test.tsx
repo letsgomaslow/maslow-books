@@ -251,6 +251,46 @@ describe("onboarding wizard", () => {
     });
   });
 
+  test("step 1 on a business with no entries changes its books start date", async () => {
+    const changeable = { booksStartDate: "2026-01-01", changeable: true, reason: null };
+    const { calls } = renderApp(
+      "/onboarding/business",
+      blankSlate({
+        "GET /api/companies": [business()],
+        [`GET ${co}/books-start-date`]: changeable,
+        [`PUT ${co}/books-start-date`]: (c: Call) => ({
+          ...changeable,
+          booksStartDate: (c.body as { date: string }).date,
+        }),
+      }),
+    );
+    expect(await heading("Your business")).toHaveFocus();
+    const date = await screen.findByLabelText("Books start date");
+    await waitFor(() => expect(date).toBeEnabled());
+    await userEvent.clear(date);
+    await userEvent.type(date, "2025-07-01");
+    await userEvent.click(screen.getByRole("radio", { name: "Not sure yet" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await heading("Business details")).toBeInTheDocument();
+    expect(writes(calls)).toEqual([`PUT ${co}/books-start-date`, `PUT ${co}/business-profile`]);
+    expect(calls.find((c) => c.path.endsWith("/books-start-date") && c.method === "PUT")?.body).toEqual({
+      date: "2025-07-01",
+    });
+  });
+
+  test("step 1 explains why the books start date is locked once there are entries", async () => {
+    const reason = "The start date can't change once transactions are in the books.";
+    renderApp(
+      "/onboarding/business",
+      blankSlate({
+        "GET /api/companies": [business()],
+        [`GET ${co}/books-start-date`]: { booksStartDate: "2026-01-01", changeable: false, reason },
+      }),
+    );
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.getByLabelText("Books start date")).toBeDisabled();
+  });
+
   test("resuming with a business and no accounts opens step 3", async () => {
     renderApp("/onboarding", blankSlate({ "GET /api/companies": [business()] }));
     expect(await heading("Which accounts does the business use?")).toHaveFocus();

@@ -36,6 +36,7 @@ export const queryKeys = {
   invoices: scoped<InvoiceFilter>("invoices"),
   tags: scoped<never>("tags"),
   businessProfile: scoped<never>("businessProfile"),
+  booksStart: scoped<never>("booksStart"),
   sourceAccounts: scoped<never>("sourceAccounts"),
   mercury: scoped<string>("mercury"),
   /** Import batches: an account's history, a batch's review and its CSV preview. */
@@ -63,6 +64,7 @@ export type Scope =
   | "invoices"
   | "tags"
   | "businessProfile"
+  | "booksStart"
   | "sourceAccounts"
   | "mercury"
   | "imports"

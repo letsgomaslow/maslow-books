@@ -38,6 +38,14 @@ export interface CompanyCreateInput {
   booksStartDate: IsoDate;
 }
 
+/** `GET|PUT /books-start-date`: the first day the books cover; it may change only until the books have entries. */
+export interface BooksStartDateStatus {
+  booksStartDate: IsoDate;
+  changeable: boolean;
+  /** Why it can't change now, in words; null when it can. */
+  reason: string | null;
+}
+
 /** `POST /companies/demo`: opens the Demo business (building it the first time); `reset` builds it again. */
 export interface DemoOpenInput {
   reset?: boolean;
