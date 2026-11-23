@@ -1,8 +1,9 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { COMPANY_STORAGE_KEY, type MercuryConnection, SettingsScreen } from "../src/index";
-import { type Call, MIRROR, renderInShell, WORKING } from "./helpers";
+import { apiError, type Call, MIRROR, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const DISCONNECTED: MercuryConnection = {
@@ -30,6 +31,12 @@ function routes(connection: MercuryConnection, extra: Record<string, unknown> = 
     ...extra,
   };
 }
+/** Every mutation the cache still holds: its variables and state. */
+const mutationStates = (qc: QueryClient) =>
+  qc
+    .getMutationCache()
+    .getAll()
+    .map((m) => m.state);
 const renderSettings = (r: Record<string, unknown>) =>
   renderInShell("/settings", r, [{ path: "settings", element: <SettingsScreen today="2026-11-22" /> }]);
 const section = () => screen.findByRole("region", { name: "Mercury connection" });
@@ -80,6 +87,35 @@ describe("Settings → Mercury connection", () => {
     expect(calls.find((c: Call) => c.method === "PUT")?.body).toEqual({ token: "secret-token:TEST-abcdef123456" });
     await waitFor(() => expect(region).toHaveTextContent("••••3456"));
     expect(region).not.toHaveTextContent("abcdef");
+  });
+
+  test("the pasted token leaves the mutation cache once the dialog closes", async () => {
+    const { queryClient } = renderSettings(routes(DISCONNECTED));
+    const region = await section();
+    await userEvent.click(await within(region).findByRole("button", { name: "Add token" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Mercury" });
+    await userEvent.type(within(dialog).getByLabelText("Mercury API token"), "secret-token:TEST-abcdef123456");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save token" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Connect Mercury" })).toBeNull());
+    await waitFor(() => expect(JSON.stringify(mutationStates(queryClient))).not.toContain("abcdef"));
+    expect(mutationStates(queryClient).some((m) => m.variables !== undefined)).toBe(false);
+  });
+
+  test("a refused token shows the error, and is not kept in the mutation cache either", async () => {
+    const { queryClient } = renderSettings(
+      routes(DISCONNECTED, {
+        [`PUT ${co}/mercury/token`]: apiError(422, "INVALID_TOKEN", "That doesn't look like a token"),
+      }),
+    );
+    const region = await section();
+    await userEvent.click(await within(region).findByRole("button", { name: "Add token" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Mercury" });
+    await userEvent.type(within(dialog).getByLabelText("Mercury API token"), "TEST-abcdef123456-not-a-token");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save token" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("That doesn't look like a token");
+    await waitFor(() => expect(JSON.stringify(mutationStates(queryClient))).not.toContain("abcdef"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(JSON.stringify(mutationStates(queryClient))).not.toContain("abcdef");
   });
 
   test("connected: status names the org and the masked token", async () => {

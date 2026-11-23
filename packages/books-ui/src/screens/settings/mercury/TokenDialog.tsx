@@ -13,12 +13,19 @@ export const maskedToken = (last4: string): string => `••••${last4}`;
  */
 export function TokenDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (last4: string) => void }) {
   const [token, setToken] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
   const save = useSaveMercuryToken();
   const id = useId();
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     if (token.trim() === "") return;
-    const saved = await save.mutateAsync({ token }).catch(() => null);
+    setFailure(null);
+    const saved = await save.mutateAsync({ token }).catch((err: unknown) => {
+      setFailure(err instanceof Error ? err.message : "Unknown error");
+      return null;
+    });
+    // The mutation's variables hold the token: clear them (and the input) whether it saved or not.
+    save.reset();
     setToken("");
     if (!saved?.tokenLast4) return;
     onSaved(saved.tokenLast4);
@@ -51,7 +58,7 @@ export function TokenDialog({ onClose, onSaved }: { onClose: () => void; onSaved
             onChange={(e) => setToken(e.target.value)}
           />
         </div>
-        <ErrorAlert message={save.error ? `Could not save the token: ${save.error.message}` : null} />
+        <ErrorAlert message={failure ? `Could not save the token: ${failure}` : null} />
       </form>
     </Dialog>
   );

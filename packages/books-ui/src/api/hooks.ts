@@ -284,11 +284,13 @@ function invalidate(qc: QueryClient, companyId: string, scopes: Scope[] | "compa
 function useCompanyWrite<V, R>(
   run: (client: BooksClient, companyId: string, vars: V) => Promise<R>,
   affected: Scope[] | "company",
+  options: { gcTime?: number } = {},
 ) {
   const client = useBooksApi();
   const qc = useQueryClient();
   const { company, readOnly } = useCompany();
   return useMutation<R, Error, V>({
+    ...options,
     mutationFn: async (vars) => {
       if (!company) throw new ApiError(0, "NO_COMPANY", "No company is selected");
       if (readOnly) throw new ApiError(409, "READ_ONLY_COMPANY", `${company.name} is read-only`);
@@ -406,8 +408,12 @@ export const useUpdateSourceAccount = () =>
     ACCOUNT_WRITE,
   );
 
+/**
+ * Its variables are the pasted token: `gcTime: 0` drops the finished mutation from the cache at once, and the caller
+ * calls `reset()` when it settles, so the token outlives neither the request nor the dialog.
+ */
 export const useSaveMercuryToken = () =>
-  useCompanyWrite((api, c, v: { token: string }) => api.saveMercuryToken(c, v.token), ["mercury"]);
+  useCompanyWrite((api, c, v: { token: string }) => api.saveMercuryToken(c, v.token), ["mercury"], { gcTime: 0 });
 
 export const useImportMercuryToken = () =>
   useCompanyWrite((api, c, _v: undefined) => api.importMercuryToken(c), ["mercury"]);

@@ -149,7 +149,7 @@ export function renderInShell(path: string, routes: Record<string, unknown>, scr
     { initialEntries: [path] },
   );
   render(<RouterProvider router={router} />);
-  return { calls, router, fetch };
+  return { calls, router, fetch, queryClient };
 }
 
 /** Every URL `fetch` was called with (path and query), in order. */
