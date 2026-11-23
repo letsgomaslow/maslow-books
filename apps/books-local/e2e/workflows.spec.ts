@@ -308,3 +308,24 @@ test("9. create a business from the keyboard: Enter submits, Esc returns focus t
   const company = page.getByRole("banner").getByRole("combobox", { name: "Company" });
   await expect(company.locator("option:checked")).toHaveText(/^Fictional Studio/);
 });
+
+test("10. open the demo business: built offline, in demo mode, with real books behind the exit", async ({ page }) => {
+  await page.goto("/");
+  const banner = page.getByRole("banner");
+  await banner.getByRole("button", { name: "Businesses" }).click();
+  await page.getByRole("menuitem", { name: "Open the demo business" }).click();
+  await expect(page.getByText("Demo business — sample data, not real books")).toBeVisible({ timeout: 60_000 });
+  await expect(banner.getByText("Riverbend Studio (Demo)", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+
+  // The last statement month waits for review; the receipts inbox holds the two unmatched receipts.
+  await page.goto("/transactions?review=unreviewed&from=2000-01-01&to=2099-12-31");
+  await expect(bodyRows(page).first()).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Books" }).getByText("2 to match")).toBeVisible();
+
+  await page.getByRole("button", { name: "Exit demo mode" }).click();
+  await expect(page.getByText("Demo business — sample data, not real books")).toHaveCount(0);
+  await expect(banner.getByRole("combobox", { name: "Company" }).locator("option:checked")).toHaveText(
+    /^Working books/,
+  );
+});

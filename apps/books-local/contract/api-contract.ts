@@ -95,6 +95,7 @@ import type {
   CsvMapping,
   CsvPreview,
   Dashboard,
+  DemoOpenInput,
   EntryDetail,
   GroupCategorizeInput,
   GroupCategorizeResult,
@@ -155,6 +156,7 @@ import type {
   ShadowDecisionBody,
 } from "../server/routes/mercury.ts";
 import type {
+  demoBody,
   mappingBody,
   receiptAttachBody,
   receiptFieldsBody,
@@ -189,8 +191,9 @@ export type ApiContract = [
   Expect<Same<ServedCompany["taxesFiledThrough"], Company["taxesFiledThrough"]>>,
   Expect<Same<ServedCompany["isDemo"], Company["isDemo"]>>,
   Expect<Same<ServedCompany["onboardedAt"], Company["onboardedAt"]>>,
-  // POST /companies and PUT /companies/:id/name answer with one company.
+  // POST /companies, POST /companies/demo and PUT /companies/:id/name answer with one company.
   Expect<Assignable<Served<typeof renameCompany>, Company>>,
+  Expect<Same<z.input<typeof demoBody>, DemoOpenInput>>,
   Expect<Assignable<Served<typeof getBusinessProfile>, BusinessProfile>>,
   Expect<Assignable<Served<typeof updateBusinessProfile>, BusinessProfile>>,
   // The option lists are written out on both sides: neither may gain or lose a value alone.

@@ -33,6 +33,7 @@ export { COMPANY_ID_PARAMS, useSwitchCompany, withoutCompanyIds } from "./compon
 export { DEMO_BANNER, DemoBanner } from "./components/shell/DemoBanner";
 export { type DemoMode, useDemoMode } from "./components/shell/demoMode";
 export { activeNavItem, BOOKS_NAV, type NavItem } from "./components/shell/nav";
+export { type DemoOpener, OpenDemoAction, ResetDemoDialog, useDemoOpener } from "./components/shell/OpenDemoAction";
 export { PageHeader, type PageHeaderProps } from "./components/shell/PageHeader";
 export { PeriodPicker, type PeriodPickerProps } from "./components/shell/PeriodPicker";
 export {

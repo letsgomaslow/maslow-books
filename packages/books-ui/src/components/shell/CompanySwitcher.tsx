@@ -6,11 +6,12 @@ import { Button } from "../Button";
 import { CreateBusinessDialog } from "./CreateBusinessDialog";
 import { useSwitchCompany } from "./companySwitch";
 import { useDemoMode } from "./demoMode";
+import { ResetDemoDialog, useDemoOpener } from "./OpenDemoAction";
 
-/** How a business reads in the switcher: the mirror and demos say what they are. */
+/** How a business reads in the switcher: the mirror and demos say what they are (once, if the name already does). */
 export function companyLabel(c: Company): string {
   if (c.kind === "mirror") return `${c.name} (Mercury mirror, read-only)`;
-  if (c.isDemo) return `${c.name} (Demo)`;
+  if (c.isDemo && !c.name.endsWith("(Demo)")) return `${c.name} (Demo)`;
   return c.name;
 }
 
@@ -26,7 +27,7 @@ function listed(companies: Company[], demoMode: boolean): Company[] {
 
 /**
  * Header business switcher: a select when there is a choice (one business alone shows as text), the close date as
- * context, and the "Businesses" menu (create a business, open or exit the demo).
+ * context, and the "Businesses" menu (create a business; open, reset or exit the demo).
  */
 export function CompanySwitcher() {
   const id = useId();
@@ -34,8 +35,15 @@ export function CompanySwitcher() {
   const demo = useDemoMode();
   const switchCompany = useSwitchCompany();
   const [creating, setCreating] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const opener = useDemoOpener();
   if (!company) return null;
   const options = listed(companies, demo.on);
+  const menu = {
+    onCreate: () => setCreating(true),
+    onOpenDemo: () => void opener.run(),
+    onResetDemo: () => setResetting(true),
+  };
   return (
     <div className="mb-company">
       {options.length > 1 ? (
@@ -57,8 +65,20 @@ export function CompanySwitcher() {
       <span className="mb-company__meta">
         {company.closeDate ? `Closed through ${formatDate(company.closeDate, "long")}` : "No closed periods"}
       </span>
-      <BusinessesMenu companies={companies} onCreate={() => setCreating(true)} />
+      <BusinessesMenu {...menu} />
+      {opener.pending ? (
+        <span className="mb-company__meta" role="status">
+          Opening the demo business…
+        </span>
+      ) : null}
+      {opener.error ? (
+        <span
+          className="mb-field__problem"
+          role="alert"
+        >{`Could not open the demo business: ${opener.error.message}`}</span>
+      ) : null}
       {creating ? <CreateBusinessDialog onClose={() => setCreating(false)} /> : null}
+      {resetting ? <ResetDemoDialog onClose={() => setResetting(false)} /> : null}
     </div>
   );
 }
@@ -68,23 +88,34 @@ interface MenuAction {
   run: () => void;
 }
 
-function useMenuActions(companies: Company[], onCreate: () => void): MenuAction[] {
+interface MenuProps {
+  onCreate: () => void;
+  /** Opens the Demo business, building it the first time. */
+  onOpenDemo: () => void;
+  onResetDemo: () => void;
+}
+
+function useMenuActions({ onCreate, onOpenDemo, onResetDemo }: MenuProps): MenuAction[] {
   const demo = useDemoMode();
-  if (demo.on) return [{ label: "Exit demo mode", run: demo.exit }];
-  const firstDemo = companies.find((c) => c.isDemo);
-  const actions: MenuAction[] = [{ label: "Create a business…", run: onCreate }];
-  // Creating the demo business arrives with demo seeding (Plan 3 Task 27); until then it opens one that exists.
-  if (firstDemo) actions.push({ label: "Open the demo business", run: () => demo.enter(firstDemo.id) });
-  return actions;
+  if (demo.on) {
+    return [
+      { label: "Exit demo mode", run: demo.exit },
+      { label: "Reset demo…", run: onResetDemo },
+    ];
+  }
+  return [
+    { label: "Create a business…", run: onCreate },
+    { label: "Open the demo business", run: onOpenDemo },
+  ];
 }
 
 /** A menu button: arrow keys move between items, Esc or Tab closes it, and focus returns to the button. */
-function BusinessesMenu({ companies, onCreate }: { companies: Company[]; onCreate: () => void }) {
+function BusinessesMenu(props: MenuProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const actions = useMenuActions(companies, onCreate);
+  const actions = useMenuActions(props);
   useEffect(() => {
     if (open) menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
   }, [open]);

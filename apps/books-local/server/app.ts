@@ -164,7 +164,7 @@ export function createApp(db: BooksDb, options: AppOptions = {}): express.Expres
   app.disable("x-powered-by");
   app.use(loopbackOnly);
   app.use(express.json({ limit: "1mb" }));
-  app.use("/api/companies", companyRoutes(db));
+  app.use("/api/companies", companyRoutes(db, shared));
   app.use("/api/companies/:companyId", scopedRoutes(db, opts, shared));
   app.use("/api/ai", aiRoutes(db, { registry: shared.registry, secrets: opts.secrets }));
   app.use("/api", notFoundHandler);

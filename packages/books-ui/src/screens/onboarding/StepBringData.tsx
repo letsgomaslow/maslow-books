@@ -1,12 +1,11 @@
 import { type ReactNode, useId, useState } from "react";
 import { Link } from "react-router";
-import { useMercuryConnection, useSourceAccounts, useSyncMercury } from "../../api/hooks";
+import { useMercuryConnection, usePostedImports, useSourceAccounts, useSyncMercury } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
-import type { AccountClass, SourceAccount } from "../../api/types";
+import type { ImportHistoryRow, ImportStatementKind, SourceAccount } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useToast } from "../../components/Toast";
-import { formatDate } from "../../format/date";
 import { AccountMapping } from "../settings/mercury/AccountMapping";
 import { connectionText } from "../settings/mercury/MercurySection";
 import { maskedToken, TokenDialog } from "../settings/mercury/TokenDialog";
@@ -37,11 +36,11 @@ function DataCard(props: DataCardProps) {
   );
 }
 
-/** The latest import into an account of `cls`, as text. */
-function importStatus(accounts: SourceAccount[], cls: AccountClass): string {
-  const dates = accounts.flatMap((a) => (a.accountClass === cls && a.lastImport ? [a.lastImport.date] : [])).sort();
-  const last = dates.at(-1);
-  return last ? `Last import ${formatDate(last, "long")}` : "Nothing imported yet";
+/** How many statements of this kind are posted, as text. */
+function importStatus(posted: ImportHistoryRow[], kind: ImportStatementKind): string {
+  const n = posted.filter((b) => b.statementKind === kind).length;
+  if (n === 0) return "Nothing imported yet";
+  return n === 1 ? "1 statement imported" : `${n} statements imported`;
 }
 
 /** `/import` with the kind and the first account of that class chosen, and a way back here. */
@@ -103,6 +102,7 @@ function MercuryCard() {
 /** Step 4: ways to bring transactions in; any, all or none (Finish setup is always there). */
 export function StepBringData() {
   const accounts = useSourceAccounts().data ?? [];
+  const posted = usePostedImports().data ?? [];
   const go = useGoToStep();
   return (
     <div className="mb-onboarding__form">
@@ -114,14 +114,14 @@ export function StepBringData() {
         <DataCard
           title="Upload bank statements"
           line="CSV or PDF statements from checking, savings or cash accounts."
-          status={importStatus(accounts, "bank")}
+          status={importStatus(posted, "bank")}
         >
           <Link to={importPath(accounts, "bank")}>Upload a bank statement</Link>
         </DataCard>
         <DataCard
           title="Upload card statements"
           line="CSV or PDF statements from your business credit cards."
-          status={importStatus(accounts, "card")}
+          status={importStatus(posted, "card")}
         >
           <Link to={importPath(accounts, "card")}>Upload a card statement</Link>
         </DataCard>

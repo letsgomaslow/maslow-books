@@ -18,6 +18,7 @@ import type {
   CsvPreview,
   Dashboard,
   DateRange,
+  DemoOpenInput,
   EntryDetail,
   GroupCategorizeInput,
   GroupCategorizeResult,
@@ -223,6 +224,8 @@ export function createBooksClient(opts: ClientOptions) {
     fileUrl: (c: string, fileId: string) => `${base}${co(c, `/files/${id(fileId)}`)}`,
     companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
     createCompany: (input: CompanyCreateInput) => call<Company>("POST", "/companies", input),
+    /** The Demo business (built on first use; `reset` deletes it and builds it again). */
+    openDemo: (input: DemoOpenInput = {}) => call<Company>("POST", "/companies/demo", input),
     renameCompany: (c: string, name: string) => call<Company>("PUT", co(c, "/name"), { name }),
     completeOnboarding: (c: string) => call<undefined>("POST", co(c, "/onboarding/complete")),
     transactions: (c: string, filter: TransactionFilter = {}, signal?: AbortSignal) =>

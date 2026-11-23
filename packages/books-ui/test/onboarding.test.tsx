@@ -16,7 +16,7 @@ import {
   type SourceAccount,
   WelcomeScreen,
 } from "../src/index";
-import { type Call, LocationProbe, mockFetch, NOT_CONNECTED } from "./helpers";
+import { type Call, LocationProbe, MockReply, mockFetch, NOT_CONNECTED } from "./helpers";
 
 const NEW_ID = "co-new";
 const co = `/api/companies/${NEW_ID}`;
@@ -154,6 +154,45 @@ describe("welcome", () => {
   });
 });
 
+describe("explore the demo business", () => {
+  const DEMO = business({
+    id: "co-demo",
+    name: "Riverbend Studio (Demo)",
+    isDemo: true,
+    onboardedAt: "2026-11-23T12:00:00.000Z",
+  });
+
+  test("welcome builds the demo, enters demo mode and opens its Home", async () => {
+    let built = false;
+    const { calls } = renderApp("/welcome", {
+      "GET /api/companies": () => (built ? [DEMO] : []),
+      "POST /api/companies/demo": () => {
+        built = true;
+        return DEMO;
+      },
+      "GET /api/companies/co-demo/tasks": [],
+      "GET /api/companies/co-demo/receipts": [],
+      "GET /api/companies/co-demo/dashboard": () => new Promise(() => {}),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Explore the demo business" }));
+    expect(await heading("Home")).toBeInTheDocument();
+    expect(location()).toHaveTextContent(/^\/(\?|$)/);
+    expect(screen.getByText("Demo business — sample data, not real books")).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByText("Riverbend Studio (Demo)")).toBeInTheDocument();
+    expect(writes(calls)).toEqual(["POST /api/companies/demo"]);
+  });
+
+  test("a failed build says so beside the button", async () => {
+    renderApp("/welcome", {
+      "GET /api/companies": [],
+      "POST /api/companies/demo": new MockReply(500, { error: { code: "INTERNAL", message: "disk full" } }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Explore the demo business" }));
+    expect(await screen.findByText("Could not open the demo business: disk full")).toBeInTheDocument();
+    expect(location()).toHaveTextContent("/welcome");
+  });
+});
+
 describe("onboarding wizard", () => {
   test("the full flow posts the business, its profile, a card account and completion, in that order", async () => {
     const { calls } = renderApp("/welcome", blankSlate());
@@ -287,6 +326,7 @@ describe("getting started", () => {
       [`GET ${co}/source-accounts`]: [account()],
       [`GET ${co}/transactions`]: { rows: [], total: 0 },
       [`GET ${co}/rules`]: [],
+      [`GET ${co}/imports`]: [],
       [`GET ${co}/dashboard`]: () => new Promise(() => {}),
     });
 

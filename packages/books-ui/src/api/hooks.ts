@@ -18,6 +18,7 @@ import type {
   CorrectionInput,
   CsvMapping,
   DateRange,
+  DemoOpenInput,
   GroupCategorizeInput,
   HeldCorrectionInput,
   ImportBalancesPatch,
@@ -435,6 +436,19 @@ export function useCreateCompany() {
   });
 }
 
+/** Opens the Demo business (building it, or with `reset` building it again); resolves once the list includes it. */
+export function useOpenDemo() {
+  const client = useBooksApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: DemoOpenInput) => {
+      const company = await client.openDemo(input);
+      await qc.invalidateQueries({ queryKey: queryKeys.companies() });
+      return company;
+    },
+  });
+}
+
 /** Renames the selected business (the mirror is refused); the switcher and titles read the refreshed list. */
 export const useRenameCompany = () =>
   useCompanyWrite((api, c, v: { name: string }) => api.renameCompany(c, v.name), "company");
@@ -584,6 +598,16 @@ export function useImportHistory(sourceAccountId: string | null) {
   return useQuery({
     queryKey: queryKeys.imports(c ?? "", { history: sourceAccountId }),
     queryFn: c && sourceAccountId ? ({ signal }) => client.importHistory(c, { sourceAccountId }, signal) : skipToken,
+  });
+}
+
+/** Every posted statement import of the business (any account), newest first. */
+export function usePostedImports() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.imports(c ?? "", { history: "posted" }),
+    queryFn: c ? ({ signal }) => client.importHistory(c, { status: "posted" }, signal) : skipToken,
   });
 }
 

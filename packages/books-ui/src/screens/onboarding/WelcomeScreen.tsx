@@ -1,27 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
-import { useCompany } from "../../api/provider";
 import { Button } from "../../components/Button";
-import { useDemoMode } from "../../components/shell/demoMode";
-
-/** "Explore the demo business": opens the demo there is (creating one arrives with demo seeding). */
-function ExploreDemo() {
-  const { companies } = useCompany();
-  const demo = useDemoMode();
-  const navigate = useNavigate();
-  const first = companies.find((c) => c.isDemo);
-  if (!first) return null;
-  return (
-    <Button
-      onClick={() => {
-        demo.enter(first.id);
-        navigate("/");
-      }}
-    >
-      Explore the demo business
-    </Button>
-  );
-}
+import { OpenDemoAction } from "../../components/shell/OpenDemoAction";
 
 /** `/welcome`, when there is no business yet: set one up, or look around the demo first. */
 export function WelcomeScreen() {
@@ -41,7 +21,7 @@ export function WelcomeScreen() {
         <Button variant="primary" onClick={() => navigate("/onboarding/business")}>
           Set up your business
         </Button>
-        <ExploreDemo />
+        <OpenDemoAction />
       </div>
     </main>
   );

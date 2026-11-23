@@ -163,7 +163,7 @@ describe("company switcher", () => {
   });
 
   test("demo mode hides real businesses", async () => {
-    renderShell([ACME, DEMO]);
+    const { calls } = renderShell([ACME, DEMO], { "POST /api/companies/demo": DEMO });
     expect(await screen.findByText("company:Acme")).toBeInTheDocument();
     expect(screen.queryByText(DEMO_BANNER)).not.toBeInTheDocument();
     await userEvent.click(businessesMenu());
@@ -173,12 +173,42 @@ describe("company switcher", () => {
     expect(within(header()).queryByRole("combobox", { name: "Company" })).not.toBeInTheDocument();
     expect(within(header()).queryByText("Acme")).not.toBeInTheDocument();
     await userEvent.click(businessesMenu());
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Exit demo mode"]);
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/companies/demo", body: {} });
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Exit demo mode", "Reset demo…"]);
     await userEvent.keyboard("{Escape}");
     expect(businessesMenu()).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Exit demo mode" }));
     expect(await screen.findByText("company:Acme")).toBeInTheDocument();
     expect(screen.queryByText(DEMO_BANNER)).not.toBeInTheDocument();
+  });
+
+  test("Reset demo asks first, then builds the demo again and opens it", async () => {
+    const FRESH = business("co-demo-2", "Pawsome Demo Co", { isDemo: true });
+    let reset = false;
+    localStorage.setItem("maslow-books.companyId", DEMO.id);
+    localStorage.setItem("maslow-books.demoMode", "on");
+    const { calls } = renderShell([], {
+      "GET /api/companies": () => [ACME, reset ? FRESH : DEMO],
+      "POST /api/companies/demo": () => {
+        reset = true;
+        return FRESH;
+      },
+    });
+    expect(await screen.findByText("company:Pawsome Demo Co")).toBeInTheDocument();
+    await userEvent.click(businessesMenu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Reset demo…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reset the demo business?" });
+    await userEvent.keyboard("{Escape}");
+    expect(dialog).not.toBeInTheDocument();
+    expect(businessesMenu()).toHaveFocus();
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    await userEvent.click(businessesMenu());
+    await userEvent.click(screen.getByRole("menuitem", { name: "Reset demo…" }));
+    const again = await screen.findByRole("dialog", { name: "Reset the demo business?" });
+    await userEvent.click(within(again).getByRole("button", { name: "Reset demo" }));
+    await waitFor(() => expect(localStorage.getItem("maslow-books.companyId")).toBe(FRESH.id));
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ reset: true });
+    expect(screen.getByText(DEMO_BANNER)).toBeInTheDocument();
   });
 
   test("demo mode survives a reload; the demo is never opened by default", async () => {

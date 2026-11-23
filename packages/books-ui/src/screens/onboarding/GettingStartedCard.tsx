@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Link } from "react-router";
-import { useBusinessProfile, useRules, useSourceAccounts, useTransactions } from "../../api/hooks";
+import { useBusinessProfile, usePostedImports, useRules, useSourceAccounts, useTransactions } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import { Button } from "../../components/Button";
 
@@ -36,10 +36,11 @@ function useItems(): Item[] | null {
   const accounts = useSourceAccounts();
   const unreviewed = useTransactions({ review: "unreviewed", limit: 1 });
   const rules = useRules();
-  if (!profile.data || !accounts.data || !unreviewed.data || !rules.data) return null;
+  const posted = usePostedImports();
+  if (!profile.data || !accounts.data || !unreviewed.data || !rules.data || !posted.data) return null;
   const p = profile.data;
   const live = accounts.data.filter((a) => !a.archived);
-  const imported = live.some((a) => a.lastImport !== null);
+  const imported = posted.data.length > 0;
   return [
     {
       label: "Business details",

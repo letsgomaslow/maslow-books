@@ -34,6 +34,8 @@ export * from "./dashboard/metrics.ts";
 export { addBusinessDays, businessDaysBetween, daysBetween, isIsoDate, localToday } from "./dates.ts";
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
+export { DEMO_COMPANY_TABLES, DemoError, type DemoErrorCode, findDemoCompany, resetDemo } from "./demo/reset.ts";
+export { createDemoBusiness, DEMO_NAME, type DemoOptions } from "./demo/seed.ts";
 export { createFileStore, defaultFilesDir, type FileStore, type StoredFile } from "./files/store.ts";
 export * from "./import/ai/statement.ts";
 export * from "./import/ai/suggest.ts";

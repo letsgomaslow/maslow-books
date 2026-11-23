@@ -38,6 +38,11 @@ export interface CompanyCreateInput {
   booksStartDate: IsoDate;
 }
 
+/** `POST /companies/demo`: opens the Demo business (building it the first time); `reset` builds it again. */
+export interface DemoOpenInput {
+  reset?: boolean;
+}
+
 export type LegalStructure =
   | "sole_proprietorship"
   | "llc_single_member"
