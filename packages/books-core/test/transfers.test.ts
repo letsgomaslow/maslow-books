@@ -276,6 +276,24 @@ describe("transfers in a new business", () => {
     expect(await db.$count(transferMatches)).toBe(0);
   });
 
+  it("reviewer probe: a transfer already netted on clearing through imports is proposed, not confirmed; 19000 ends at 0", async () => {
+    const savings = await b().account("Savings", "savings");
+    const l19000 = await b().ledger("19000");
+    const out = await b().stage(checking.id, [row("2026-03-03", "TRANSFER TO SAVINGS", -50000n)]);
+    const outRow = (await review(out)).rows[0];
+    await editRow(db, b().companyId, out, outRow?.id ?? "", { ledgerId: l19000 }, "t");
+    await postBatch(db, b().companyId, out, "t");
+    const into = await b().stage(savings.id, [row("2026-03-03", "TRANSFER FROM CHECKING", 50000n)]);
+    const inRow = (await review(into)).rows[0];
+    await setTransfer(db, b().companyId, into, inRow?.id ?? "", { counterpartId: null }, "t");
+    await editRow(db, b().companyId, into, inRow?.id ?? "", { ledgerId: l19000 }, "t");
+    await postBatch(db, b().companyId, into, "t");
+    const c = await b().stage(card.id, [row("2026-03-04", "PAYMENT THANK YOU", 50000n)], { kind: "card" });
+    expect((await firstRow(c))?.transfer).toMatchObject({ confirmed: false, counterpart: { type: "posted" } });
+    await postBatch(db, b().companyId, c, "t");
+    expect(await balance("19000")).toBe(0n);
+  });
+
   it("the user can still confirm an export-history counterpart with one choice", async () => {
     const l19300 = await b().ledger("19300");
     const checkingLeg = await exportRow(checking, "2026-03-03", -50000n, l19300);

@@ -89,7 +89,10 @@ export interface TransferNode {
   /** Posted: the clearing ledger its entry uses. Existing: the card liability ledger its line is on. */
   ledger: Ledger | null;
   locked: boolean;
-  /** A posted bank transaction no import booked (Mercury-export history): proposed, never confirmed automatically. */
+  /**
+   * A posted bank transaction that is history: no import booked it (the Mercury export), or another account's leg
+   * already nets it on clearing. Proposed, never confirmed automatically.
+   */
   history: boolean;
   /** Staged rows: the user's chosen counterpart key, null when the user removed the proposal, else undefined. */
   fixed?: string | null;
@@ -193,14 +196,28 @@ type BookedRow = {
   ledger_id: string;
   ledger_name: string;
   batch_id: string | null;
+  netted: boolean;
 };
+
+/**
+ * The clearing line `l` (bank transaction `bt`, entry `e`) is already netted: another account's bank-feed entry
+ * within 9 days puts the opposite, equal amount on the same clearing ledger (a transfer booked whole, unmatched).
+ */
+const NETTED_SQL = sql`exists (
+  select 1 from journal_lines l2
+  join journal_entries e2 on e2.id = l2.journal_entry_id
+  join journal_lines bl2 on bl2.journal_entry_id = e2.id and bl2.bank_transaction_id is not null
+  join bank_transactions bt2 on bt2.id = bl2.bank_transaction_id
+  where l2.ledger_id = l.ledger_id and l2.bank_transaction_id is null and l2.amount_cents = -l.amount_cents
+    and bt2.source_account_id <> bt.source_account_id
+    and e2.entry_date between e.entry_date - 9 and e.entry_date + 9)`;
 
 /** Booked bank transactions in the window whose entry's other line is on `ledgerSql` and that no match holds yet. */
 async function booked(tx: Tx, companyId: string, w: Window, ledgerSql: ReturnType<typeof sql>, onlyFeed: boolean) {
   const res = await tx.execute<BookedRow>(sql`
     select distinct on (bt.id) bt.id as bt_id, bt.source_account_id as account_id, bt.amount_cents::text as cents,
       coalesce(e.description, bt.description) as description, e.entry_date::text as date, e.id as entry_id,
-      lg.id as ledger_id, lg.name as ledger_name, bt.import_batch_id as batch_id
+      lg.id as ledger_id, lg.name as ledger_name, bt.import_batch_id as batch_id, ${NETTED_SQL} as netted
     from bank_transactions bt
     join journal_lines bl on bl.bank_transaction_id = bt.id
     join journal_entries e on e.id = bl.journal_entry_id
@@ -229,7 +246,7 @@ async function bookedNodes(tx: Tx, batch: BatchRecord, staged: TransferNode[], a
     entryId: r.entry_id,
     ledger: { id: r.ledger_id, name: r.ledger_name },
     locked: isLocked(r.date, closeDate),
-    history: type === "posted" && r.batch_id === null,
+    history: type === "posted" && (r.batch_id === null || r.netted),
   });
   const posted = (await booked(tx, batch.companyId, w, CLEARING_LEDGER_SQL, false)).map((r) => node(r, "posted"));
   const payable = await booked(tx, batch.companyId, w, CARD_PAYABLE_LEDGER_SQL, true);
