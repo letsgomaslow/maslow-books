@@ -9,7 +9,7 @@ import { parseStatementJson, reextractWithAi } from "../src/import/ai/statement.
 import { aiSuggester } from "../src/import/ai/suggest.ts";
 import { localPdfExtract } from "../src/import/pdf/registry.ts";
 import type { ExtractResult } from "../src/import/types.ts";
-import { categorizeGroup, getBatchReview, postBatch, readWithAiOffer, stageStatement } from "../src/index.ts";
+import { categorizeGroup, getBatchReview, postBatch, stageStatement } from "../src/index.ts";
 import { updateAiSettings } from "../src/settings/app-settings.ts";
 import { LEDGERLINE, SCANNED } from "../src/synth/banks.ts";
 import { generateActivity, type SynthStatement } from "../src/synth/ledger.ts";
@@ -79,17 +79,23 @@ const batchRow = async (batchId: string) =>
   (await db.select().from(importBatches).where(eq(importBatches.id, batchId)))[0];
 const reextract = (registry: ReturnType<typeof createAiRegistry>, batchId: string) =>
   reextractWithAi(db, books.store, registry, books.companyId, batchId, "test");
+/** The review as the server gives it: with the AI registry, so it can offer "Read with <provider>". */
+const reviewWith = (registry: ReturnType<typeof createAiRegistry>, batchId: string) =>
+  getBatchReview(db, books.companyId, batchId, { ai: registry });
+const HINT = { reason: "Turn on an AI provider in Settings → AI providers to read this file." };
+const OFFER = { providerId: "fake", label: "Test provider" };
 
 describe("Read with AI", () => {
   it("scanned statement reads with AI and ties out", async () => {
     const bytes = await renderPdf(checking, SCANNED);
     const batchId = await stagePdf(bytes);
-    const before = await getBatchReview(db, books.companyId, batchId);
-    expect(before.parse).toMatchObject({ ok: false, reason: "imageOnly" });
     const registry = await fakeOn(fakeAiResponses([{ bytes, statement: checking }]));
-    expect(await readWithAiOffer(db, registry, before)).toEqual({ providerId: "fake", label: "Test provider" });
+    const before = await reviewWith(registry, batchId);
+    expect(before.parse).toMatchObject({ ok: false, reason: "imageOnly" });
+    expect(before.aiOffer).toEqual(OFFER);
     const review = await reextract(registry, batchId);
     expect(review.parse).toEqual({ ok: true });
+    expect(review.aiOffer).toBeNull();
     expect(review.batch.extractor).toBe("ai");
     expect(canonical(review.rows)).toEqual(canonical(checking.rows));
     expect(review.balances).toMatchObject({
@@ -120,7 +126,7 @@ describe("Read with AI", () => {
     expect(review.rows).toHaveLength(checking.rows.length - 1);
     expect(review.tieOut.status).toBe("difference");
     expect(review.blockers).toContain("NOT_TIED_OUT");
-    expect(await readWithAiOffer(db, registry, review)).toEqual({ providerId: "fake", label: "Test provider" });
+    expect(review.aiOffer).toEqual(OFFER);
     await expect(postBatch(db, books.companyId, batchId, "test")).rejects.toMatchObject({ code: "NOT_TIED_OUT" });
   });
 
@@ -158,6 +164,8 @@ describe("Read with AI", () => {
     });
     expect(review.rows).toEqual([]);
     expect(review.canPost).toBe(false);
+    // A failed reading can be tried again.
+    expect(review.aiOffer).toEqual(OFFER);
     expect(await aiRunCount()).toBe(1);
     await expect(postBatch(db, books.companyId, batchId, "test")).rejects.toMatchObject({ code: "PARSE_FAILED" });
   });
@@ -183,24 +191,34 @@ describe("Read with AI", () => {
     expect(review.canPost).toBe(true);
   });
 
+  it("the review of a scan offers Read with the enabled PDF-capable statement provider", async () => {
+    const batchId = await stagePdf(await renderPdf(checking, SCANNED));
+    const registry = await fakeOn(() => statementJson(checking));
+    expect((await reviewWith(registry, batchId)).aiOffer).toEqual(OFFER);
+  });
+
+  it("with no statement provider on, the review of a scan carries the Settings hint", async () => {
+    const batchId = await stagePdf(await renderPdf(checking, SCANNED));
+    const registry = createAiRegistry([createFakeAiProvider({ answers: () => statementJson(checking) })]);
+    expect((await reviewWith(registry, batchId)).aiOffer).toEqual(HINT);
+    await updateAiSettings(db, { enabled: [], defaultProvider: "fake" }, "test");
+    expect((await reviewWith(registry, batchId)).aiOffer).toEqual(HINT);
+  });
+
   it("no statement provider refuses re-extract, and nothing ran", async () => {
     const batchId = await stagePdf(await renderPdf(checking, SCANNED));
     const registry = createAiRegistry([createFakeAiProvider({ answers: () => statementJson(checking) })]);
     await expect(reextract(registry, batchId)).rejects.toMatchObject({ code: "NO_PROVIDER" });
     expect(await aiRunCount()).toBe(0);
-    const review = await getBatchReview(db, books.companyId, batchId);
+    const review = await reviewWith(registry, batchId);
     expect(review.parse).toMatchObject({ ok: false, reason: "imageOnly" });
-    expect(await readWithAiOffer(db, registry, review)).toEqual({
-      providerId: null,
-      message: "Turn on an AI provider in Settings → AI providers to read this file.",
-    });
+    expect(review.aiOffer).toEqual(HINT);
   });
 
   it("a provider that can't read PDFs is not offered, and is refused before anything is sent", async () => {
     const batchId = await stagePdf(await renderPdf(checking, SCANNED));
     const registry = await fakeOn(() => statementJson(checking), { pdf: false });
-    const review = await getBatchReview(db, books.companyId, batchId);
-    expect(await readWithAiOffer(db, registry, review)).toMatchObject({ providerId: null });
+    expect((await reviewWith(registry, batchId)).aiOffer).toEqual(HINT);
     await expect(reextract(registry, batchId)).rejects.toMatchObject({ code: "UNSUPPORTED_INPUT" });
     expect(await aiRunCount()).toBe(0);
   });
@@ -210,7 +228,7 @@ describe("Read with AI", () => {
     const csv = await books.stage(account.id, [row("2026-01-05", "COFFEE", -450n)]);
     await expect(reextract(registry, csv)).rejects.toMatchObject({ code: "NOT_A_PDF_BATCH" });
     const tied = await stagePdf(await renderPdf(checking, LEDGERLINE));
-    expect(await readWithAiOffer(db, registry, await getBatchReview(db, books.companyId, tied))).toBeNull();
+    expect((await reviewWith(registry, tied)).aiOffer).toBeNull();
   });
 
   it("rows the user changed are not thrown away by a new reading", async () => {

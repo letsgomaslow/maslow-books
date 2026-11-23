@@ -90,6 +90,8 @@ export interface BatchReview {
   parse: { ok: true } | { ok: false; reason: ParseFailureReason; message: string };
   /** The last AI reading that failed without touching a good reading (it doesn't block posting); null otherwise. */
   aiAttempt: AiAttempt | null;
+  /** "Read with <provider label>", or the hint to turn one on; null when the batch doesn't need it (`aiOfferFor`). */
+  aiOffer: AiOffer | null;
   csv: CsvPreview | null;
   balances: StatementBalances;
   tieOut: TieOut;
@@ -324,8 +326,36 @@ async function sameFileBatch(db: DbOrTx, batch: BatchRecord): Promise<{ id: stri
   return hit ?? null;
 }
 
-/** Everything the review screen shows for a batch, and whether it may post (`canPost`, `blockers`). */
-export async function getBatchReview(db: DbOrTx, companyId: string, batchId: string): Promise<BatchReview> {
+async function lookupsFor(db: DbOrTx, companyId: string, records: readonly RowRecord[]): Promise<Lookups> {
+  return {
+    bank: await bankDuplicates(
+      db,
+      records.flatMap((r) => r.duplicateOfBankTransactionId ?? []),
+    ),
+    staged: await stagedDuplicates(
+      db,
+      records.flatMap((r) => r.duplicateOfImportRowId ?? []),
+    ),
+    names: await ledgerNames(db, companyId),
+  };
+}
+
+const parseOf = (batch: BatchRecord): BatchReview["parse"] =>
+  batch.parseReason
+    ? { ok: false, reason: batch.parseReason as ParseFailureReason, message: batch.parseMessage ?? "" }
+    : { ok: true };
+
+/**
+ * Everything the review screen shows for a batch, and whether it may post (`canPost`, `blockers`). Give it the
+ * server's AI registry (`opts.ai`) so the review can offer "Read with <provider>"; without one no provider can be
+ * named, and a batch that needs a reading gets the Settings hint.
+ */
+export async function getBatchReview(
+  db: DbOrTx,
+  companyId: string,
+  batchId: string,
+  opts: { ai?: AiRegistry } = {},
+): Promise<BatchReview> {
   const batch = await loadBatch(db, companyId, batchId);
   const stored = await loadRows(db, batch.id);
   const staged = batch.status === "staged";
@@ -339,28 +369,18 @@ export async function getBatchReview(db: DbOrTx, companyId: string, batchId: str
         )
       ).length
     : 0;
-  const lookups: Lookups = {
-    bank: await bankDuplicates(
-      db,
-      records.flatMap((r) => r.duplicateOfBankTransactionId ?? []),
-    ),
-    staged: await stagedDuplicates(
-      db,
-      records.flatMap((r) => r.duplicateOfImportRowId ?? []),
-    ),
-    names: await ledgerNames(db, companyId),
-  };
+  const lookups = await lookupsFor(db, companyId, records);
   const rows = records.map((r) => toReviewRow(r, lookups));
   const tie = batchTieOut(batch, records);
   const counts = countsOf(rows);
   const blockers = blockersOf(batch, tie, counts, taken);
   const balances = balancesOf(batch);
+  const parse = parseOf(batch);
   return {
     batch: await header(db, batch),
-    parse: batch.parseReason
-      ? { ok: false, reason: batch.parseReason as ParseFailureReason, message: batch.parseMessage ?? "" }
-      : { ok: true },
+    parse,
     aiAttempt: batch.aiAttempt ?? null,
+    aiOffer: await aiOfferFor(db, opts.ai, batch, parse, tie),
     csv: (batch.csvMapping as { preview?: CsvPreview } | null)?.preview ?? null,
     balances,
     tieOut: tie,
@@ -376,7 +396,7 @@ export async function getBatchReview(db: DbOrTx, companyId: string, batchId: str
 }
 
 /** "Read with <provider>", or why it can't be offered. */
-export type ReadWithAiOffer = { providerId: ProviderId; label: string } | { providerId: null; message: string };
+export type AiOffer = { providerId: ProviderId; label: string } | { reason: string };
 
 export const TURN_ON_AI_HINT = "Turn on an AI provider in Settings → AI providers to read this file.";
 
@@ -384,21 +404,23 @@ export const TURN_ON_AI_HINT = "Turn on an AI provider in Settings → AI provid
 const AI_MAY_READ = new Set<ParseFailureReason>(["imageOnly", "unrecognized", "aiFailed"]);
 
 /**
- * Whether the review offers "Read with <provider label>": only for a staged PDF whose reading failed (a scan, a layout
- * the local reader doesn't know, or a failed AI reading, which may be tried again) or doesn't tie out; null otherwise.
- * The offer names the statement provider when it is on and reads PDFs; else it says how to turn one on.
+ * The review's "Read with <provider label>": offered only for a staged PDF whose reading failed (a scan, a layout the
+ * local reader doesn't know, or a failed AI reading, which may be tried again) or doesn't tie out; null otherwise.
+ * It names the statement provider when that is on and reads PDFs; else it says how to turn one on.
  */
-export async function readWithAiOffer(
+async function aiOfferFor(
   db: DbOrTx,
-  registry: AiRegistry,
-  review: BatchReview,
-): Promise<ReadWithAiOffer | null> {
-  if (review.batch.format !== "pdf" || review.batch.status !== "staged") return null;
-  const unread = !review.parse.ok && AI_MAY_READ.has(review.parse.reason);
-  if (!unread && review.tieOut.status !== "difference") return null;
-  const chosen = chosenProvider(await getAiSettings(db), registry, "statement");
+  registry: AiRegistry | undefined,
+  batch: BatchRecord,
+  parse: BatchReview["parse"],
+  tie: TieOut,
+): Promise<AiOffer | null> {
+  if (batch.format !== "pdf" || batch.status !== "staged") return null;
+  const unread = !parse.ok && AI_MAY_READ.has(parse.reason);
+  if (!unread && tie.status !== "difference") return null;
+  const chosen = registry ? chosenProvider(await getAiSettings(db), registry, "statement") : null;
   if (chosen?.enabled && chosen.provider.descriptor.capabilities.pdf) {
     return { providerId: chosen.id, label: chosen.provider.descriptor.label };
   }
-  return { providerId: null, message: TURN_ON_AI_HINT };
+  return { reason: TURN_ON_AI_HINT };
 }

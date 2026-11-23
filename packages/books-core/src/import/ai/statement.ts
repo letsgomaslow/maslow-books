@@ -242,5 +242,5 @@ export async function reextractWithAi(
       after,
     });
   });
-  return getBatchReview(db, companyId, batchId);
+  return getBatchReview(db, companyId, batchId, { ai: registry });
 }
