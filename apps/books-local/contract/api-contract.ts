@@ -5,6 +5,7 @@
  */
 import type {
   addRow,
+  aiSettingsPatchSchema,
   aiSuggester,
   aiUsageSummary,
   applyMapping,
@@ -86,6 +87,7 @@ import type {
   AiProviderStatus,
   AiProviders,
   AiSettings,
+  AiSettingsPatch,
   AiTask,
   AiUsageSummary,
   BatchReview,
@@ -95,6 +97,7 @@ import type {
   CategorySuggestions,
   CloseChecklist,
   Company,
+  CompanyCreateInput,
   CsvMapping,
   CsvPreview,
   Dashboard,
@@ -125,6 +128,7 @@ import type {
   MercuryChangeApplied,
   MercuryConnection,
   MercuryMappingChoice,
+  MercuryProfileApplyInput,
   MercuryProfileApplyResult,
   MercuryProfileField,
   MercuryProfileSuggestion,
@@ -142,7 +146,9 @@ import type {
   ShadowDecisionResult,
   ShadowReport,
   SourceAccount,
+  SourceAccountCreateInput,
   SourceAccountKind,
+  SourceAccountUpdateInput,
   TagGroupList,
   Task,
   TaskRefreshResult,
@@ -159,13 +165,20 @@ import type {
   ShadowDecisionBody,
 } from "../server/routes/mercury.ts";
 import type {
+  aiKeyBody,
   booksStartDateBody,
+  companyCreateBody,
+  companyRenameBody,
   demoBody,
   mappingBody,
+  mercuryApplyBody,
+  mercuryTokenBody,
   receiptAttachBody,
   receiptFieldsBody,
   rowAddBody,
   ruleBody,
+  sourceAccountCreateBody,
+  sourceAccountUpdateBody,
   transferBody,
 } from "../server/schemas.ts";
 
@@ -304,4 +317,13 @@ export type ApiContract = [
   // Rules screen (Task 25): the Why tab's rule evidence, and the whole rule the form and the Enabled switch send.
   Expect<Same<Served<typeof getEntryDetail>["autocat"], EntryDetail["autocat"]>>,
   Expect<Same<z.input<typeof ruleBody>, RuleInput>>,
+  // Request bodies the final review found unchecked (final review C I3): what the UI sends, as each route reads it.
+  Expect<Same<z.input<typeof companyCreateBody>, CompanyCreateInput>>,
+  Expect<Same<z.input<typeof companyRenameBody>, { name: string }>>,
+  Expect<Same<z.input<typeof sourceAccountCreateBody>, SourceAccountCreateInput>>,
+  Expect<Same<z.input<typeof sourceAccountUpdateBody>, SourceAccountUpdateInput>>,
+  Expect<Same<z.input<typeof mercuryApplyBody>, MercuryProfileApplyInput>>,
+  Expect<Same<z.input<typeof aiSettingsPatchSchema>, AiSettingsPatch>>,
+  Expect<Same<z.input<typeof aiKeyBody>, { key: string }>>,
+  Expect<Same<z.input<typeof mercuryTokenBody>, { token: string }>>,
 ];

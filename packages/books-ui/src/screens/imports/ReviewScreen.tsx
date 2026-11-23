@@ -162,17 +162,32 @@ function Footer({ review, onPosted }: { review: BatchReview; onPosted: (r: Impor
           {`Post ${plural(counts.toPost, "transaction")}`}
         </Button>
       </div>
-      <DiscardDialog open={discarding} batchId={review.batch.id} onClose={() => setDiscarding(false)} />
+      <DiscardDialog open={discarding} review={review} onClose={() => setDiscarding(false)} />
     </footer>
   );
 }
 
-function DiscardDialog(props: { open: boolean; batchId: string; onClose: () => void }) {
+/**
+ * What Discard does, in words (final review C I2): a Mercury sync batch's transactions come back on the next sync, and
+ * a correction already posted for a held row stays in the books.
+ */
+function discardText(review: BatchReview): string {
+  const again =
+    review.batch.format === "mercuryApi"
+      ? "These Mercury transactions come back on the next sync for you to review again."
+      : "You can upload the file again later.";
+  if (review.rows.some((r) => r.correctionEntryId !== null)) {
+    return `The rest of it never reaches the books, but the correction you posted for a held row stays in the books. ${again}`;
+  }
+  return `Nothing from it reaches the books. ${again}`;
+}
+
+function DiscardDialog(props: { open: boolean; review: BatchReview; onClose: () => void }) {
   const discard = useDiscardImport();
   const navigate = useNavigate();
   // As for Post: the refetched (discarded) review unmounts this dialog before a per-call `onSuccess` would run.
   const run = () =>
-    discard.mutateAsync({ batchId: props.batchId }).then(
+    discard.mutateAsync({ batchId: props.review.batch.id }).then(
       () => navigate("/import"),
       () => {},
     );
@@ -181,7 +196,7 @@ function DiscardDialog(props: { open: boolean; batchId: string; onClose: () => v
       open={props.open}
       onClose={props.onClose}
       title="Discard this import?"
-      description="Nothing from it reaches the books. You can upload the file again later."
+      description={discardText(props.review)}
       size="sm"
       footer={
         <>

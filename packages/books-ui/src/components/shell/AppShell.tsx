@@ -41,7 +41,7 @@ export function AppShell({ nav, children }: AppShellProps) {
     return <Navigate to="/welcome" replace />;
   }
   return (
-    <ToastProvider>
+    <ToastProvider resetKey={company?.id ?? null}>
       <div className={`mb-app${bare ? " mb-app--bare" : ""}`}>
         <a className="mb-skip" href="#main">
           Skip to content

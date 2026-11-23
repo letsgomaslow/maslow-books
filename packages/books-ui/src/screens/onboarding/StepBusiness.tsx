@@ -134,11 +134,37 @@ function TaxChoice(props: {
   );
 }
 
+/**
+ * The business step 1 edits: the open one only while it is the untouched first-run business (a working business, not
+ * the demo, whose setup hasn't finished). Otherwise, e.g. `/welcome` typed with the real books open, setup creates a
+ * new business and leaves the open one alone (final review C I1, ruling FC-1).
+ */
+export function setupTarget(company: Company | null): Company | null {
+  if (company?.kind !== "working" || company.isDemo || company.onboardedAt !== null) return null;
+  return company;
+}
+
 /** Step 1: the business's name, the first day its books cover and how it files taxes. */
 export function StepBusiness() {
-  const { company } = useCompany();
+  const target = setupTarget(useCompany().company);
   const profile = useBusinessProfile().data ?? null;
   const start = useBooksStartDate().data ?? null;
+  return (
+    <BusinessForm
+      key={target?.id ?? "new"}
+      company={target}
+      profile={target ? profile : null}
+      start={target ? start : null}
+    />
+  );
+}
+
+function BusinessForm(props: {
+  company: Company | null;
+  profile: BusinessProfile | null;
+  start: BooksStartDateStatus | null;
+}) {
+  const { company, profile, start } = props;
   const [draft, setDraft] = useState<Draft>(() => ({
     name: company?.name ?? "",
     start: company?.booksStartDate ?? defaultBooksStart(),

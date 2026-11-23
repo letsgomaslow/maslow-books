@@ -587,6 +587,70 @@ describe("Discard", () => {
   });
 });
 
+describe("Discard and Undo say what happens (final review C I2)", () => {
+  const discardCopy = async (over: Partial<BatchReview>) => {
+    renderReview(review(over), { [`GET ${co}/source-accounts`]: ACCOUNTS });
+    await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    return screen.findByRole("dialog", { name: "Discard this import?" });
+  };
+
+  test("a file: nothing reaches the books, upload it again later", async () => {
+    const dialog = await discardCopy({});
+    expect(dialog).toHaveAccessibleDescription(
+      "Nothing from it reaches the books. You can upload the file again later.",
+    );
+  });
+
+  test("a Mercury sync batch: its transactions come back on the next sync", async () => {
+    const dialog = await discardCopy({ batch: { ...review().batch, format: "mercuryApi", fileName: null } });
+    expect(dialog).toHaveAccessibleDescription(
+      "Nothing from it reaches the books. These Mercury transactions come back on the next sync for you to review again.",
+    );
+  });
+
+  test("a batch with a posted held-row correction: the correction stays in the books", async () => {
+    const held = row({ id: "r-h", status: "held", correctionEntryId: "e-fix" });
+    const dialog = await discardCopy({ rows: [row({}), held] });
+    expect(dialog).toHaveAccessibleDescription(
+      "The rest of it never reaches the books, but the correction you posted for a held row stays in the books. You can upload the file again later.",
+    );
+  });
+
+  test("Undo of a Mercury sync batch says its transactions come back on the next sync", async () => {
+    renderInShell(
+      "/accounts",
+      {
+        ...defaultRoutes(),
+        [`GET ${co}/source-accounts`]: [ACCOUNTS[0]],
+        [`GET ${co}/imports`]: [
+          {
+            id: "b-1",
+            fileName: null,
+            sourceAccountId: "sa-chk",
+            sourceAccountName: "Checking",
+            statementKind: "bank",
+            format: "mercuryApi",
+            status: "posted",
+            periodStart: "2026-02-01",
+            periodEnd: "2026-02-28",
+            posted: 3,
+            createdAt: "2026-03-01T10:00:00.000Z",
+            postedAt: "2026-03-01T10:05:00.000Z",
+          },
+        ],
+      },
+      [{ path: "accounts", element: <AccountsScreen /> }],
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Import history for Checking" }));
+    const panel = await screen.findByRole("dialog", { name: "Import history" });
+    await userEvent.click(await within(panel).findByRole("button", { name: "Undo Mercury sync" }));
+    const confirm = await screen.findByRole("dialog", { name: "Undo this import?" });
+    expect(confirm).toHaveAccessibleDescription(
+      "The 3 transactions this Mercury sync posted leave the books. They come back on the next sync for you to review again.",
+    );
+  });
+});
+
 describe("Import history on Accounts", () => {
   test("Undo asks for confirmation and shows the locked message on 409", async () => {
     const { calls } = renderInShell(

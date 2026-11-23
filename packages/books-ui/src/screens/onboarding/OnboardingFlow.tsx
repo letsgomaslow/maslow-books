@@ -5,7 +5,7 @@ import { useCompany } from "../../api/provider";
 import { STEP_LABELS, STEPS, type StepId, stepPath } from "./parts";
 import { StepAccounts } from "./StepAccounts";
 import { StepBringData } from "./StepBringData";
-import { StepBusiness } from "./StepBusiness";
+import { StepBusiness, setupTarget } from "./StepBusiness";
 import { StepDetails } from "./StepDetails";
 import { StepDone } from "./StepDone";
 
@@ -28,10 +28,12 @@ function stateText(i: number, current: number): string {
 function Progress({ step }: { step: StepId }) {
   const { company } = useCompany();
   const current = step === "done" ? STEPS.length : STEPS.indexOf(step);
+  // Step 1 sets up a new business unless the open one is the untouched first-run business.
+  const named = step === "business" ? setupTarget(company) : company;
   return (
     <aside className="mb-onboarding__side" aria-label="Setup progress">
       <p className="mb-muted">Setting up</p>
-      <p className="mb-onboarding__name">{company?.name ?? "Your business"}</p>
+      <p className="mb-onboarding__name">{named?.name ?? "Your business"}</p>
       <p className="mb-onboarding__count">{step === "done" ? "Setup complete" : `Step ${current + 1} of 4`}</p>
       <ol className="mb-onboarding__steps">
         {STEPS.map((s, i) => (

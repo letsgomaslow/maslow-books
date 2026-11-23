@@ -24,6 +24,14 @@ function period(b: ImportHistoryRow): string {
   return `${formatDate(b.periodStart, "grid")} – ${formatDate(b.periodEnd, "grid")}`;
 }
 
+/** What Undo does (final review C I2): a Mercury sync batch's transactions come back on the next sync. */
+function undoText(b: ImportHistoryRow): string {
+  if (b.format === "mercuryApi") {
+    return `The ${b.posted} transactions this Mercury sync posted leave the books. They come back on the next sync for you to review again.`;
+  }
+  return `The ${b.posted} transactions ${nameOf(b)} posted leave the books. You can import the file again.`;
+}
+
 /** "Undo this import?": takes its transactions back out of the books; a locked one says why (`UNDO_LOCKED`). */
 function UndoDialog({ batch, onClose }: { batch: ImportHistoryRow; onClose: () => void }) {
   const undo = useUndoImport();
@@ -41,7 +49,7 @@ function UndoDialog({ batch, onClose }: { batch: ImportHistoryRow; onClose: () =
       open
       onClose={onClose}
       title="Undo this import?"
-      description={`The ${batch.posted} transactions ${nameOf(batch)} posted leave the books. You can import the file again.`}
+      description={undoText(batch)}
       size="sm"
       footer={
         <>

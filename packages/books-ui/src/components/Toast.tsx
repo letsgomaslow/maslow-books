@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 export type ToastTone = "info" | "success" | "error";
 
@@ -13,12 +13,14 @@ interface ToastItem {
   message: string;
   tone: ToastTone;
   action?: ToastAction;
+  /** How long it stays; null (errors) until dismissed. */
+  durationMs: number | null;
 }
 
 interface ToastApi {
   /**
-   * Shows a message in the polite live region; errors and toasts with an action stay until dismissed (or the action
-   * is chosen), others for `durationMs`.
+   * Shows a message in the polite live region. Errors stay until dismissed; a toast with an action for `durationMs`
+   * (default 10 s), others 5 s; the time waits while the pointer is over it or focus is in it.
    */
   show: (message: string, opts?: { tone?: ToastTone; durationMs?: number; action?: ToastAction }) => void;
 }
@@ -33,44 +35,88 @@ export function useToast(): ToastApi {
 
 const TONE_LABEL: Record<ToastTone, string> = { info: "Note", success: "Done", error: "Error" };
 
-export function ToastProvider({ children }: { children: ReactNode }) {
+/**
+ * Dismisses toast `id` after `ms`, waiting while the pointer is over it or focus is in it (the countdown starts again
+ * once neither is). Listens on the element itself: pausing is not an interaction of its own.
+ */
+function useAutoDismiss(ms: number | null, id: number, dismiss: (id: number) => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const pause = () => setPaused(true);
+    const resume = () => setPaused(false);
+    const events: [string, () => void][] = [
+      ["mouseenter", pause],
+      ["mouseleave", resume],
+      ["focusin", pause],
+      ["focusout", resume],
+    ];
+    for (const [name, fn] of events) el.addEventListener(name, fn);
+    return () => {
+      for (const [name, fn] of events) el.removeEventListener(name, fn);
+    };
+  }, []);
+  useEffect(() => {
+    if (ms === null || paused) return;
+    const timer = setTimeout(() => dismiss(id), ms);
+    return () => clearTimeout(timer);
+  }, [ms, paused, id, dismiss]);
+  return ref;
+}
+
+function ToastView({ t, dismiss }: { t: ToastItem; dismiss: (id: number) => void }) {
+  const ref = useAutoDismiss(t.durationMs, t.id, dismiss);
+  return (
+    <div ref={ref} className={`mb-toast mb-toast--${t.tone}`} role={t.tone === "error" ? "alert" : "status"}>
+      <span className="mb-toast__label">{TONE_LABEL[t.tone]}</span>
+      <span className="mb-toast__message">{t.message}</span>
+      {t.action ? (
+        <button
+          type="button"
+          className="mb-toast__action"
+          onClick={() => {
+            dismiss(t.id);
+            t.action?.onClick();
+          }}
+        >
+          {t.action.label}
+        </button>
+      ) : null}
+      <button type="button" className="mb-toast__close" onClick={() => dismiss(t.id)} aria-label="Dismiss">
+        ×
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Toasts for the shell. `resetKey` is the open business: changing it clears every toast, so one business's payees
+ * and entries never show over another's (final review C I5).
+ */
+export function ToastProvider({ children, resetKey = null }: { children: ReactNode; resetKey?: string | null }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
   const dismiss = useCallback((id: number) => setItems((all) => all.filter((t) => t.id !== id)), []);
-  const show = useCallback<ToastApi["show"]>(
-    (message, opts = {}) => {
-      const id = nextId.current++;
-      const tone = opts.tone ?? "info";
-      setItems((all) => [...all.slice(-2), { id, message, tone, action: opts.action }]);
-      if (tone !== "error" && !opts.action) setTimeout(() => dismiss(id), opts.durationMs ?? 5000);
-    },
-    [dismiss],
-  );
+  const [shownFor, setShownFor] = useState(resetKey);
+  if (shownFor !== resetKey) {
+    setShownFor(resetKey);
+    setItems([]);
+  }
+  const show = useCallback<ToastApi["show"]>((message, opts = {}) => {
+    const id = nextId.current++;
+    const tone = opts.tone ?? "info";
+    const durationMs = tone === "error" ? null : (opts.durationMs ?? (opts.action ? 10_000 : 5000));
+    setItems((all) => [...all.slice(-2), { id, message, tone, action: opts.action, durationMs }]);
+  }, []);
   const api = useMemo(() => ({ show }), [show]);
   return (
     <ToastContext.Provider value={api}>
       {children}
       <section className="mb-toasts" aria-label="Notifications" aria-live="polite">
         {items.map((t) => (
-          <div key={t.id} className={`mb-toast mb-toast--${t.tone}`} role={t.tone === "error" ? "alert" : "status"}>
-            <span className="mb-toast__label">{TONE_LABEL[t.tone]}</span>
-            <span className="mb-toast__message">{t.message}</span>
-            {t.action ? (
-              <button
-                type="button"
-                className="mb-toast__action"
-                onClick={() => {
-                  dismiss(t.id);
-                  t.action?.onClick();
-                }}
-              >
-                {t.action.label}
-              </button>
-            ) : null}
-            <button type="button" className="mb-toast__close" onClick={() => dismiss(t.id)} aria-label="Dismiss">
-              ×
-            </button>
-          </div>
+          <ToastView key={t.id} t={t} dismiss={dismiss} />
         ))}
       </section>
     </ToastContext.Provider>

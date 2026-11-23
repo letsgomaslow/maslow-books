@@ -251,6 +251,39 @@ describe("onboarding wizard", () => {
     });
   });
 
+  test("/welcome with the real books open: setup creates a new business and leaves them alone (final C I1)", async () => {
+    const real = business({ id: "co-real", name: "Working books", onboardedAt: "2026-01-02T12:00:00.000Z" });
+    const slate = blankSlate();
+    const created = slate["POST /api/companies"];
+    let made: Company | null = null;
+    const { calls } = renderApp("/welcome", {
+      ...slate,
+      "GET /api/companies": () => (made ? [real, made] : [real]),
+      "POST /api/companies": (c: Call) => {
+        made = created(c);
+        return made;
+      },
+      "GET /api/companies/co-real/business-profile": { ...NO_PROFILE, legalName: "Working books LLC" },
+      "GET /api/companies/co-real/books-start-date": {
+        booksStartDate: "2026-01-01",
+        changeable: false,
+        reason: "The start date can't change once transactions are in the books.",
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Set up your business" }));
+    expect(await heading("Your business")).toBeInTheDocument();
+    const name = await screen.findByLabelText("Business name");
+    expect(name).toHaveValue("");
+    expect(screen.getByLabelText("Books start date")).toBeEnabled();
+    expect(screen.getByText("The first day you want these books to cover")).toBeInTheDocument();
+    await userEvent.type(name, "Second Studio");
+    await userEvent.click(screen.getByRole("radio", { name: "Not sure yet" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await heading("Business details")).toBeInTheDocument();
+    expect(writes(calls)).toEqual(["POST /api/companies", `PUT ${co}/business-profile`]);
+    expect(calls.some((c) => c.method !== "GET" && c.path.includes("co-real"))).toBe(false);
+  });
+
   test("step 1 on a business with no entries changes its books start date", async () => {
     const changeable = { booksStartDate: "2026-01-01", changeable: true, reason: null };
     const { calls } = renderApp(
