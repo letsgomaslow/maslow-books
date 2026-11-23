@@ -4,12 +4,14 @@ import {
   type AiProvider,
   type BooksDb,
   createAiRegistry,
+  createAnthropicProvider,
   createClaudeCodeProvider,
   createCodexProvider,
   createFakeAiProvider,
   createFileStore,
   createGeminiCliProvider,
   createMemorySecretStore,
+  createOpenAiProvider,
   defaultFilesDir,
   fakeAnswersFromDir,
   MERCURY_API_BASE,
@@ -57,9 +59,9 @@ export interface AppOptions {
 /**
  * The AI providers from env: `BOOKS_AI_PROVIDERS=fake` registers only the fake, answering from
  * `BOOKS_AI_FAKE_DIR/<sha256>.json` (e2e, and any run that must never reach a real provider). Unset: the real
- * adapters, which contact nobody until the owner turns one on or clicks "Check again".
+ * adapters, which contact nobody until the owner turns one on or clicks "Check again". API keys come from `secrets`.
  */
-export function aiProvidersFromEnv(env: NodeJS.ProcessEnv): AiProvider[] {
+export function aiProvidersFromEnv(env: NodeJS.ProcessEnv, secrets: SecretStore): AiProvider[] {
   const choice = env.BOOKS_AI_PROVIDERS;
   if (choice === "fake") {
     const dir = env.BOOKS_AI_FAKE_DIR;
@@ -68,7 +70,13 @@ export function aiProvidersFromEnv(env: NodeJS.ProcessEnv): AiProvider[] {
   if (choice !== undefined && choice !== "") {
     throw new Error(`BOOKS_AI_PROVIDERS must be "fake" or unset, got "${choice}"`);
   }
-  return [createClaudeCodeProvider(), createCodexProvider(), createGeminiCliProvider()];
+  return [
+    createClaudeCodeProvider(),
+    createCodexProvider(),
+    createGeminiCliProvider(),
+    createAnthropicProvider({ secrets }),
+    createOpenAiProvider({ secrets }),
+  ];
 }
 
 /** What the sync runner and the daily schedule need: the token's client, the file store and the clock. */

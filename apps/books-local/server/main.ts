@@ -38,14 +38,15 @@ function secretStoreFromEnv(): SecretStore {
  * `BOOKS_AI_PROVIDERS=fake` keeps it away from every real AI provider.
  */
 function appOptions(): AppOptions {
+  const secrets = secretStoreFromEnv();
   return {
     staticDir: process.env.NODE_ENV === "production" ? CLIENT_DIR : undefined,
-    secrets: secretStoreFromEnv(),
+    secrets,
     mercury: {
       envFilePath: process.env.BOOKS_MERCURY_ENV_FILE || ENV_FILE,
       baseUrl: mercuryBaseUrlFromEnv(),
     },
-    ai: { providers: aiProvidersFromEnv(process.env) },
+    ai: { providers: aiProvidersFromEnv(process.env, secrets) },
   };
 }
 

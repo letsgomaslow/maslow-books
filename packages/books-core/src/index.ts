@@ -12,6 +12,8 @@ export {
   type SourceAccountView,
   updateSourceAccount,
 } from "./accounts/source-accounts.ts";
+export * from "./ai/api/anthropic.ts";
+export * from "./ai/api/openai.ts";
 export * from "./ai/cli/claude-code.ts";
 export * from "./ai/cli/codex.ts";
 export { detectCli } from "./ai/cli/detect.ts";

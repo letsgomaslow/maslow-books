@@ -173,8 +173,8 @@ describe("AI routes", () => {
   });
 
   it("BOOKS_AI_PROVIDERS=fake registers only the fake; the real adapters refuse to exist under tests", () => {
-    expect(aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "fake" }).map((p) => p.descriptor.id)).toEqual(["fake"]);
-    expect(() => aiProvidersFromEnv({})).toThrow(/inject/);
-    expect(() => aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "real" })).toThrow(/BOOKS_AI_PROVIDERS/);
+    expect(aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "fake" }, secrets).map((p) => p.descriptor.id)).toEqual(["fake"]);
+    expect(() => aiProvidersFromEnv({}, secrets)).toThrow(/inject/);
+    expect(() => aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "real" }, secrets)).toThrow(/BOOKS_AI_PROVIDERS/);
   });
 });
