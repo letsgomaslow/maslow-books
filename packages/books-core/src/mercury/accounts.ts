@@ -31,6 +31,8 @@ export interface MercuryTransaction {
   bankDescription?: string | null;
   note?: string | null;
   externalMemo?: string | null;
+  /** Mercury's own links to other transactions (the other side of a transfer): ids, or objects with an id. */
+  relatedTransactions?: (string | { id?: string | null })[] | null;
 }
 
 /** A credit account as `GET /credit` lists it. */
@@ -208,6 +210,22 @@ async function fetchListed(client: MercuryClient): Promise<Listed[]> {
   return [...depository.map((a) => listed(a, "accounts")), ...cards.map((c) => listed(c, "credit"))];
 }
 
+/** Whether every listed account is already stored exactly so (a re-read then writes nothing, not even an audit row). */
+async function unchangedListing(db: DbOrTx, companyId: string, rows: Listed[]): Promise<boolean> {
+  const stored = new Map((await selectMercuryAccountRows(db, companyId)).map((r) => [r.mercuryAccountId, r]));
+  return rows.every((r) => {
+    const s = stored.get(r.mercuryAccountId);
+    return (
+      s &&
+      s.source === r.source &&
+      s.name === r.name &&
+      s.kind === r.kind &&
+      s.last4 === r.last4 &&
+      s.status === r.status
+    );
+  });
+}
+
 /** Re-reads Mercury's accounts (`GET /accounts`, `GET /credit`) and upserts them; mappings are kept. */
 export async function refreshMercuryAccounts(
   db: DbOrTx,
@@ -216,6 +234,7 @@ export async function refreshMercuryAccounts(
 ): Promise<MercuryAccountView[]> {
   await loadMercuryCompany(db, companyId);
   const rows = await fetchListed(client);
+  if (await unchangedListing(db, companyId, rows)) return listMercuryAccounts(db, companyId);
   await db.transaction(async (tx) => {
     await loadMercuryCompany(tx, companyId);
     for (const r of rows) {
@@ -396,9 +415,11 @@ export async function confirmMapping(
     await loadMercuryCompany(tx, companyId);
     const row = await loadMercuryAccountRow(tx, companyId, mercuryAccountId);
     const sourceAccountId = await targetOf(tx, row, choice, actor);
+    // The sign was confirmed against the old source account's rows: a new target is checked again (C1 minor M13).
+    const resign = sourceAccountId !== row.sourceAccountId ? { cardSign: null, cardSignEvidence: null } : {};
     const [updated] = await tx
       .update(mercuryAccounts)
-      .set({ sourceAccountId, mapping: "user", updatedAt: sql`now()` })
+      .set({ sourceAccountId, mapping: "user", ...resign, updatedAt: sql`now()` })
       .where(and(eq(mercuryAccounts.companyId, companyId), eq(mercuryAccounts.mercuryAccountId, mercuryAccountId)))
       .returning();
     await writeAudit(tx, companyId, {

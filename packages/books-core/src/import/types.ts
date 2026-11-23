@@ -17,6 +17,9 @@ export interface NormalizedRow {
   /** The bank's own id for the row: a Mercury transaction id (sync), or a check or reference number (files). */
   bankRef: string | null;
   page: number | null;
+  /** Mercury sync only: the Mercury ids the bank links to this row (the other side of a transfer). A hint the
+   * transfer matcher trusts over amounts and dates; files never carry it. */
+  relatedRefs?: string[];
 }
 
 /** In statement terms: the bank balance, or a card's amount owed. */

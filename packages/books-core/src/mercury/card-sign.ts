@@ -92,7 +92,7 @@ function overlapFinding(pairs: { bank: Cents | null; books: Cents }[]): Finding 
   return { verdict: sign, evidence: { ...base, detail: `${matches} transactions already in your books have ${same}` } };
 }
 
-interface StatementBalances {
+export interface MercuryStatementBalances {
   startDate?: string | null;
   endDate?: string | null;
   startingBalance?: number | null;
@@ -103,29 +103,32 @@ interface StatementBalances {
  * A credit statement. Mercury documents the balances under `details.accountDetails` and the lines as a
  * `transactions[]` id list (spec §8); top-level fields and inline line amounts are read only as a fallback.
  */
-interface Statement extends StatementBalances {
-  details?: { accountDetails?: StatementBalances | null } | null;
+export interface MercuryStatement extends MercuryStatementBalances {
+  details?: { accountDetails?: MercuryStatementBalances | null } | null;
   transactions?: (string | { id: string; amount?: number | null })[] | null;
 }
 
-/** A field from the documented place, else from the top level. */
-function field<K extends keyof StatementBalances>(s: Statement, key: K): StatementBalances[K] | undefined {
+/** A statement field from the documented place, else from the top level. */
+export function statementField<K extends keyof MercuryStatementBalances>(
+  s: MercuryStatement,
+  key: K,
+): MercuryStatementBalances[K] | undefined {
   return s.details?.accountDetails?.[key] ?? s[key];
 }
 
 /** The latest statement that has closed (ends before today). */
-async function latestClosedStatement(client: MercuryClient, cardId: string): Promise<Statement | null> {
-  const { statements = [] } = await client.get<{ statements?: Statement[] }>(
+async function latestClosedStatement(client: MercuryClient, cardId: string): Promise<MercuryStatement | null> {
+  const { statements = [] } = await client.get<{ statements?: MercuryStatement[] }>(
     `/credit/${encodeURIComponent(cardId)}/statements`,
   );
   const today = localToday();
-  const endOf = (s: Statement) => field(s, "endDate") ?? "";
+  const endOf = (s: MercuryStatement) => statementField(s, "endDate") ?? "";
   const closed = statements.filter((s) => endOf(s) !== "" && endOf(s) < today);
-  return closed.reduce<Statement | null>((best, s) => (!best || endOf(s) > endOf(best) ? s : best), null);
+  return closed.reduce<MercuryStatement | null>((best, s) => (!best || endOf(s) > endOf(best) ? s : best), null);
 }
 
 /** Each statement line's amount: its own, or the card transaction with its id; null when one is missing. */
-async function statementAmounts(client: MercuryClient, cardId: string, s: Statement): Promise<Cents[] | null> {
+async function statementAmounts(client: MercuryClient, cardId: string, s: MercuryStatement): Promise<Cents[] | null> {
   const items = (s.transactions ?? []).map((t) => (typeof t === "string" ? { id: t, amount: undefined } : t));
   let fetched: Map<string, number> | null = null;
   const out: Cents[] = [];
@@ -135,8 +138,8 @@ async function statementAmounts(client: MercuryClient, cardId: string, s: Statem
       fetched ??= new Map(
         (
           await fetchMercuryTransactions(client, cardId, {
-            postedStart: field(s, "startDate") ?? undefined,
-            postedEnd: field(s, "endDate") ?? undefined,
+            postedStart: statementField(s, "startDate") ?? undefined,
+            postedEnd: statementField(s, "endDate") ?? undefined,
           })
         ).map((t) => [t.id, t.amount]),
       );
@@ -157,11 +160,11 @@ async function statementFinding(client: MercuryClient, cardId: string): Promise<
   const s = await latestClosedStatement(client, cardId);
   if (!s) return { verdict: null };
   const amounts = await statementAmounts(client, cardId, s);
-  const start = cents(field(s, "startingBalance"));
-  const end = cents(field(s, "endingBalance"));
+  const start = cents(statementField(s, "startingBalance"));
+  const end = cents(statementField(s, "endingBalance"));
   if (amounts === null || start === null || end === null) return { verdict: null };
   const base = { method: "statement" as const, matches: amounts.length };
-  const label = `Statement ending ${field(s, "endDate")}`;
+  const label = `Statement ending ${statementField(s, "endDate")}`;
   const sum = amounts.reduce((a, b) => a + b, 0n);
   if (sum === 0n) return { verdict: null };
   const asIs = start + sum === end;

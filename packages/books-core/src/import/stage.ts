@@ -2,7 +2,7 @@ import { and, asc, eq, ne } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { importBatches, importRows } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
-import { type Tx, writeAudit } from "../ledger/audit.ts";
+import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { validateDate } from "../ledger/entry-validation.ts";
 import { analyzeBatch } from "./analyses.ts";
@@ -82,6 +82,7 @@ async function insertRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Pr
       amountCents: r.amountCents,
       runningBalanceCents: r.runningBalanceCents,
       bankRef: r.bankRef,
+      relatedRefs: r.relatedRefs && r.relatedRefs.length > 0 ? r.relatedRefs : null,
       page: r.page,
       decision: "post" as const,
     })),
@@ -158,9 +159,10 @@ async function createBatch(
 /**
  * Stages already-normalized rows (no file bytes): the Mercury sync and AI extraction enter here. Checks
  * READ_ONLY_COMPANY, NOT_FOUND (account) and ACCOUNT_KIND_MISMATCH, then runs the row analyses. Audited `import.stage`.
+ * Given a transaction, it runs as a savepoint inside it (the sync stages and records its snapshots atomically).
  */
 export async function stageRows(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   input: StageRowsInput,
   actor: string,

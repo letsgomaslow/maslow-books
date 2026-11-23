@@ -313,3 +313,20 @@ describe("account scoping", () => {
     expect(r.evidence[0]).toMatchObject({ method: "overlap", matches: 4, agreeing: 4 });
   });
 });
+
+describe("re-mapping (C1 minor M13)", () => {
+  it("a re-mapped account is checked again, never trusted on the old account's evidence", async () => {
+    await detectCardSign(db, client(), companyId, CARD);
+    expect((await cardView())?.syncState).toBe("ready");
+    const { createSourceAccount } = await import("../src/index.ts");
+    const other = await createSourceAccount(db, companyId, { name: "Other card", kind: "creditCard" }, "test");
+    await confirmMapping(db, companyId, CARD, { sourceAccountId: other.id }, "test");
+    expect(await cardView()).toMatchObject({ cardSign: null, cardSignEvidence: null, syncState: "signUnchecked" });
+  });
+
+  it("confirming the same account again keeps the confirmed sign", async () => {
+    await detectCardSign(db, client(), companyId, CARD);
+    await confirmMapping(db, companyId, CARD, { sourceAccountId: await sourceId("Mercury Credit") }, "test");
+    expect(await cardView()).toMatchObject({ cardSign: "asIs", syncState: "ready" });
+  });
+});

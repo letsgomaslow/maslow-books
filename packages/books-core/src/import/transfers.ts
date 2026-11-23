@@ -98,6 +98,10 @@ export interface TransferNode {
   historySource: "export" | "netted" | null;
   /** Staged rows: the user's chosen counterpart key, null when the user removed the proposal, else undefined. */
   fixed?: string | null;
+  /** The Mercury id (a synced row's `bankRef`, a posted transaction's banking id); null for files. */
+  bankRef: string | null;
+  /** Mercury ids the bank links to this side (`relatedTransactions`). */
+  related: string[];
 }
 
 interface Account {
@@ -112,6 +116,8 @@ export interface TransferEdge {
   kind: TransferKind;
   score: number;
   fixed: boolean;
+  /** Mercury itself links the two sides: preferred over any other candidate, and scored 1. */
+  linked: boolean;
 }
 
 export interface TransferGraph {
@@ -159,6 +165,8 @@ function stagedNode(r: RowRecord, accountId: string): TransferNode {
     history: false,
     historySource: null,
     fixed,
+    bankRef: r.bankRef,
+    related: (r.relatedRefs as string[] | null) ?? [],
   };
 }
 
@@ -200,6 +208,8 @@ type BookedRow = {
   ledger_name: string;
   batch_id: string | null;
   netted: boolean;
+  bank_ref: string | null;
+  related: string[] | null;
 };
 
 /**
@@ -223,7 +233,9 @@ async function booked(tx: Tx, companyId: string, w: Window, ledgerSql: ReturnTyp
   const res = await tx.execute<BookedRow>(sql`
     select distinct on (bt.id) bt.id as bt_id, bt.source_account_id as account_id, bt.amount_cents::text as cents,
       coalesce(e.description, bt.description) as description, e.entry_date::text as date, e.id as entry_id,
-      lg.id as ledger_id, lg.name as ledger_name, bt.import_batch_id as batch_id, ${NETTED_SQL} as netted
+      lg.id as ledger_id, lg.name as ledger_name, bt.import_batch_id as batch_id, ${NETTED_SQL} as netted,
+      bt.ext_bank_id as bank_ref, (select mt.related from mercury_transactions mt
+        where mt.company_id = bt.company_id and mt.mercury_id = bt.ext_bank_id) as related
     from bank_transactions bt
     join journal_lines bl on bl.bank_transaction_id = bt.id
     join journal_entries e on e.id = bl.journal_entry_id
@@ -254,6 +266,8 @@ async function bookedNodes(tx: Tx, batch: BatchRecord, staged: TransferNode[], a
     locked: isLocked(r.date, closeDate),
     history: type === "posted" && (r.batch_id === null || r.netted),
     historySource: type !== "posted" ? null : r.batch_id === null ? "export" : r.netted ? "netted" : null,
+    bankRef: r.bank_ref,
+    related: r.related ?? [],
   });
   const posted = (await booked(tx, batch.companyId, w, CLEARING_LEDGER_SQL, false)).map((r) => node(r, "posted"));
   const payable = await booked(tx, batch.companyId, w, CARD_PAYABLE_LEDGER_SQL, true);
@@ -270,14 +284,20 @@ function scoreOf(s: TransferNode, t: TransferNode, days: number, accounts: Map<s
   return Math.round((1 - days / 10 + (hinted ? 0.1 : 0)) * 100) / 100;
 }
 
+/** Mercury lists one side among the other's `relatedTransactions`. */
+const linkedByMercury = (s: TransferNode, t: TransferNode): boolean =>
+  (t.bankRef !== null && s.related.includes(t.bankRef)) || (s.bankRef !== null && t.related.includes(s.bankRef));
+
 function edgeOf(s: TransferNode, t: TransferNode, accounts: Map<string, Account>): TransferEdge | null {
   if (s.accountId === t.accountId || s.amountCents === 0n || s.amountCents !== -t.amountCents) return null;
   const [sa, ta] = [accounts.get(s.accountId), accounts.get(t.accountId)];
   if (t.type === "existingCardPayable" && !(sa?.card && s.amountCents > 0n)) return null;
+  const linked = linkedByMercury(s, t);
   const days = businessDaysBetween(s.date, t.date);
-  if (days > 5) return null;
+  if (days > 5 && !linked) return null;
   const kind = sa?.card || ta?.card ? "cardPayment" : "ownTransfer";
-  return { a: s, b: t, kind, score: scoreOf(s, t, days, accounts), fixed: s.fixed === t.key || t.fixed === s.key };
+  const score = linked ? 1 : scoreOf(s, t, days, accounts);
+  return { a: s, b: t, kind, score, fixed: s.fixed === t.key || t.fixed === s.key, linked };
 }
 
 /**
@@ -316,6 +336,7 @@ export function pairUp(edges: readonly TransferEdge[]): Map<string, Paired> {
   const sorted = [...edges].sort(
     (x, y) =>
       Number(y.fixed) - Number(x.fixed) ||
+      Number(y.linked) - Number(x.linked) ||
       y.score - x.score ||
       x.a.key.localeCompare(y.a.key) ||
       x.b.key.localeCompare(y.b.key),
@@ -354,7 +375,8 @@ function noteFor(other: TransferNode, clearing: Ledger | null): string | null {
 
 /**
  * The stored proposal for `node` paired with `other`. It starts confirmed when the pair is the only candidate on both
- * sides and scores at least 0.7, or when the user chose it; a pair needing a clearing ledger the chart lacks never is.
+ * sides and scores at least 0.7, when Mercury links the two sides, or when the user chose it; a pair needing a
+ * clearing ledger the chart lacks never is.
  */
 export function proposalFor(graph: TransferGraph, node: TransferNode, paired: Paired, degree: Map<string, number>) {
   const { edge, other } = paired;
@@ -363,6 +385,8 @@ export function proposalFor(graph: TransferGraph, node: TransferNode, paired: Pa
   // History from the Mercury export holds both legs of its own transfers, unmatched: one leg may look like the other
   // side of a new payment by coincidence, so it is only ever proposed; the user confirms it with one choice.
   const sole = degree.get(node.key) === 1 && degree.get(other.key) === 1 && edge.score >= 0.7 && !other.history;
+  // Mercury's own link confirms the pair (never against export history: Phase B ruling I2).
+  const linked = edge.linked && !other.history;
   const proposal: JsonProposal = {
     kind: edge.kind,
     counterpart: {
@@ -376,7 +400,7 @@ export function proposalFor(graph: TransferGraph, node: TransferNode, paired: Pa
     },
     score: edge.score,
     existingEntryAction: action,
-    confirmed: clearing !== null && (edge.fixed || sole),
+    confirmed: clearing !== null && (edge.fixed || sole || linked),
     note: noteFor(other, clearing),
     correctionLink: action === "needsCorrection" ? `/cleanup-tasks?correct=${other.id}` : null,
   };

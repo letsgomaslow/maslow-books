@@ -1,0 +1,581 @@
+import { and, eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  auditLog,
+  bankTransactions,
+  importBatches,
+  journalEntries,
+  mercuryConnections,
+  mercurySyncRuns,
+  mercuryTransactions,
+  tasks,
+  transferMatches,
+} from "../src/db/schema.ts";
+import {
+  applyMercuryChange,
+  createCompany,
+  createFileStore,
+  createMercuryClient,
+  getBatchReview,
+  postEntry,
+  type SyncResult,
+  saveRule,
+  setCloseDate,
+  syncMercury,
+  UNAUTHORIZED_MESSAGE,
+} from "../src/index.ts";
+import {
+  bankRowCount,
+  CARD,
+  CHECKING,
+  exportRow,
+  pending,
+  type SyncScene,
+  sent,
+  syncScene,
+} from "./support/mercury-sync-fixture.ts";
+import { answer, type MercuryMock, startMercuryMock } from "./support/mock-server.ts";
+
+let mock: MercuryMock;
+let s: SyncScene;
+
+beforeAll(async () => {
+  mock = await startMercuryMock();
+});
+afterAll(async () => {
+  await mock.close();
+});
+beforeEach(async () => {
+  mock.reset();
+  s = await syncScene(mock);
+});
+
+const TODAY = "2026-03-10";
+const store = () => createFileStore("/nonexistent-books-files", s.db);
+const run = (opts: { today?: string; onStep?: (step: string) => Promise<void> } = {}) =>
+  syncMercury(s.db, { client: s.client(), store: store(), onStep: opts.onStep }, s.companyId, {
+    today: opts.today ?? TODAY,
+  });
+const account = (r: SyncResult, id: string) => {
+  const hit = r.accounts.find((a) => a.mercuryAccountId === id);
+  if (!hit) throw new Error(`no account ${id} in the result`);
+  return hit;
+};
+const bySyncedId = async (id: string) => {
+  const [row] = await s.db
+    .select()
+    .from(bankTransactions)
+    .where(and(eq(bankTransactions.companyId, s.companyId), eq(bankTransactions.extBankId, id)));
+  return row;
+};
+const entryOf = async (bankTransactionId: string) => {
+  const res = await s.db.execute<{ id: string; date: string; source: string; review: string; method: string | null }>(
+    sql`select e.id, e.entry_date::text as date, e.creation_source as source, e.review_status as review,
+      e.categorization_method as method
+    from journal_entries e join journal_lines l on l.journal_entry_id = e.id
+    where l.bank_transaction_id = ${bankTransactionId}`,
+  );
+  return res.rows[0];
+};
+const linesOf = async (entryId: string) => {
+  const res = await s.db.execute<{ code: string; cents: string }>(
+    sql`select lg.sort_code as code, l.amount_cents::text as cents from journal_lines l
+    join ledgers lg on lg.id = l.ledger_id where l.journal_entry_id = ${entryId} order by l.sort_order`,
+  );
+  return res.rows.map((r) => ({ code: r.code, cents: BigInt(r.cents) }));
+};
+const stateOf = async (id: string) => {
+  const [row] = await s.db
+    .select()
+    .from(mercuryTransactions)
+    .where(and(eq(mercuryTransactions.companyId, s.companyId), eq(mercuryTransactions.mercuryId, id)));
+  return row;
+};
+const openTasks = (kind: string) =>
+  s.db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, s.companyId), eq(tasks.kind, kind), eq(tasks.status, "open")));
+const counts = async () => ({
+  bank: await bankRowCount(s.db, s.companyId),
+  entries: await s.db.$count(journalEntries, eq(journalEntries.companyId, s.companyId)),
+  batches: await s.db.$count(importBatches, eq(importBatches.companyId, s.companyId)),
+  audit: await s.db.$count(auditLog, eq(auditLog.companyId, s.companyId)),
+  runs: await s.db.$count(mercurySyncRuns, eq(mercurySyncRuns.companyId, s.companyId)),
+});
+
+const threeChecking = () => [
+  sent("m-1", CHECKING, "2026-03-03", -12),
+  sent("m-2", CHECKING, "2026-03-04", -40.5),
+  sent("m-3", CHECKING, "2026-03-05", 300),
+];
+
+describe("syncMercury", () => {
+  it("first sync posts new posted transactions", async () => {
+    s.world.txns.push(...threeChecking());
+    const r = await run();
+    expect(r).toMatchObject({ ok: true, errorCode: null });
+    expect(account(r, CHECKING)).toMatchObject({ status: "synced", fetched: 3, posted: 3, pending: 0 });
+    const bt = await bySyncedId("m-2");
+    expect(bt?.amountCents).toBe(-4050n);
+    const entry = await entryOf(bt?.id ?? "");
+    expect(entry).toMatchObject({ date: "2026-03-04", source: "transaction", review: "unreviewed" });
+    expect(await linesOf(entry?.id ?? "")).toEqual([
+      { code: "1101", cents: -4050n },
+      { code: "59900", cents: 4050n },
+    ]);
+    const inflow = await entryOf((await bySyncedId("m-3"))?.id ?? "");
+    expect((await linesOf(inflow?.id ?? "")).map((l) => l.code)).toEqual(["1101", "43600"]);
+    expect((await stateOf("m-1"))?.state).toBe("posted");
+  });
+
+  it("asks Mercury for the window from sync start − 14 days, and for every pending transaction", async () => {
+    await run();
+    const queries = mock.requests.filter((q) => q.path === "/transactions" && q.query.get("accountId[]") === CHECKING);
+    expect(queries.map((q) => q.query.get("postedStart") ?? q.query.get("status[]"))).toEqual([
+      "2026-02-16",
+      "pending",
+    ]);
+    expect(queries[0]?.query.get("postedEnd")).toBe(TODAY);
+  });
+
+  it("re-running the same sync changes nothing", async () => {
+    s.world.txns.push(...threeChecking());
+    await run();
+    const before = await counts();
+    const again = await run();
+    expect(account(again, CHECKING)).toMatchObject({ status: "synced", fetched: 3, posted: 0, duplicates: 0 });
+    const after = await counts();
+    expect(after).toEqual({ ...before, audit: before.audit + 1, runs: before.runs + 1 });
+    const [last] = await s.db
+      .select({ action: auditLog.action })
+      .from(auditLog)
+      .where(eq(auditLog.companyId, s.companyId))
+      .orderBy(sql`${auditLog.id} desc`)
+      .limit(1);
+    expect(last?.action).toBe("mercury.sync");
+  });
+
+  it("export transactions are never double-booked", async () => {
+    const e8 = await exportRow(s.db, s.companyId, "E8");
+    const e9 = await exportRow(s.db, s.companyId, "E9");
+    // The overlap: Mercury returns the export's last banking ids again (E8 sits before the 14-day lookback).
+    s.world.ignoreDates = true;
+    s.world.txns.push(
+      sent(e8.id, CHECKING, e8.date, Number(e8.cents) / 100),
+      sent(e9.id, CHECKING, e9.date, Number(e9.cents) / 100),
+    );
+    const before = await counts();
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ duplicates: 2, posted: 0 });
+    const after = await counts();
+    expect(after.entries).toBe(before.entries);
+    expect(after.bank).toBe(before.bank);
+    expect((await stateOf(e8.id))?.state).toBe("duplicate");
+  });
+
+  it("a transaction before sync start posts only if its banking id is unknown", async () => {
+    // 2026-02-20 is before sync start (2026-03-02) but inside the 14-day lookback; the export doesn't hold it.
+    s.world.txns.push(sent("m-early", CHECKING, "2026-02-20", -9));
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ posted: 1 });
+    expect(await bySyncedId("m-early")).toBeDefined();
+  });
+
+  it("pending waits, then posts once", async () => {
+    s.world.txns.push(pending("m-p", CHECKING, "2026-03-06", -25));
+    const first = await run();
+    expect(account(first, CHECKING)).toMatchObject({ pending: 1, posted: 0 });
+    expect(await bySyncedId("m-p")).toBeUndefined();
+    s.world.txns = [sent("m-p", CHECKING, "2026-03-07", -25)];
+    const second = await run();
+    expect(account(second, CHECKING)).toMatchObject({ pending: 0, posted: 1 });
+    await run();
+    expect(await s.db.$count(bankTransactions, eq(bankTransactions.extBankId, "m-p"))).toBe(1);
+    expect((await entryOf((await bySyncedId("m-p"))?.id ?? ""))?.date).toBe("2026-03-07");
+  });
+
+  it("a pending transaction Mercury drops from its lists is looked up by id", async () => {
+    s.world.txns.push(pending("m-gone", CHECKING, "2026-03-06", -25));
+    await run();
+    s.world.txns = [];
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ pending: 0, posted: 0 });
+    expect((await stateOf("m-gone"))?.state).toBe("cancelled");
+    expect(mock.requests.some((q) => q.path === `/account/${CHECKING}/transaction/m-gone`)).toBe(true);
+  });
+
+  it("cancelled before posting is never posted", async () => {
+    s.world.txns.push(pending("m-c", CHECKING, "2026-03-06", -25));
+    await run();
+    s.world.txns = [{ ...pending("m-c", CHECKING, "2026-03-06", -25), status: "cancelled" }];
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ posted: 0, pending: 0 });
+    expect((await stateOf("m-c"))?.state).toBe("cancelled");
+    expect(await bySyncedId("m-c")).toBeUndefined();
+  });
+
+  it("a change after posting asks, never edits", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    const bt = await bySyncedId("m-1");
+    const entry = await entryOf(bt?.id ?? "");
+    const lines = await linesOf(entry?.id ?? "");
+    s.world.txns = [sent("m-1", CHECKING, "2026-03-03", -15)];
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ needsReview: 1, posted: 0 });
+    expect((await stateOf("m-1"))?.state).toBe("reviewNeeded");
+    expect(await linesOf(entry?.id ?? "")).toEqual(lines);
+    expect((await bySyncedId("m-1"))?.amountCents).toBe(-1200n);
+    const [task] = await openTasks("mercuryChangedAfterPost");
+    expect(task?.journalEntryId).toBe(entry?.id);
+    expect(task?.title).toBe("Mercury changed a transaction you already have: amount -$12.00 → -$15.00");
+    // A later post (which re-runs the cleanup detectors) keeps the task open.
+    s.world.txns.push(sent("m-9", CHECKING, "2026-03-08", -3));
+    await run();
+    expect(await openTasks("mercuryChangedAfterPost")).toHaveLength(1);
+  });
+
+  it("applying Mercury's change edits the bank line through an audited service", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    s.world.txns = [sent("m-1", CHECKING, "2026-03-04", -15)];
+    await run();
+    await applyMercuryChange(s.db, s.companyId, "m-1", "owner");
+    const bt = await bySyncedId("m-1");
+    expect(bt?.amountCents).toBe(-1500n);
+    const entry = await entryOf(bt?.id ?? "");
+    expect(entry?.date).toBe("2026-03-04");
+    expect(await linesOf(entry?.id ?? "")).toEqual([
+      { code: "1101", cents: -1500n },
+      { code: "59900", cents: 1500n },
+    ]);
+    expect((await stateOf("m-1"))?.state).toBe("posted");
+    const audits = await s.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "mercury.apply_change")));
+    expect(audits).toHaveLength(1);
+    expect(await openTasks("mercuryChangedAfterPost")).toHaveLength(0);
+    // The next run sees Mercury and the books agree.
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ needsReview: 0 });
+  });
+
+  it("a change to a locked transaction can't be applied (post a correcting entry instead)", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    s.world.txns = [sent("m-1", CHECKING, "2026-03-03", -15)];
+    await run();
+    await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
+    await expect(applyMercuryChange(s.db, s.companyId, "m-1", "owner")).rejects.toMatchObject({
+      code: "CLOSED_PERIOD",
+    });
+  });
+
+  it("held rows in a closed period", async () => {
+    await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
+    s.world.txns.push(...threeChecking());
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ held: 2, posted: 1 });
+    expect(await bySyncedId("m-1")).toBeUndefined();
+    expect(await bySyncedId("m-2")).toBeUndefined();
+    expect(await bySyncedId("m-3")).toBeDefined();
+    expect((await stateOf("m-1"))?.state).toBe("held");
+  });
+
+  it("card rows use the confirmed sign; a paused card posts nothing", async () => {
+    await s.setSign(CARD, "flipped");
+    s.world.txns.push(sent("c-1", CARD, "2026-03-03", 30));
+    const r = await run();
+    expect(account(r, CARD)).toMatchObject({ status: "synced", posted: 1 });
+    expect((await bySyncedId("c-1"))?.amountCents).toBe(-3000n);
+
+    await s.setSign(CARD, null);
+    s.world.txns.push(sent("c-2", CARD, "2026-03-04", 45));
+    const paused = await run();
+    expect(account(paused, CARD)).toMatchObject({ status: "paused", posted: 0 });
+    expect(await bySyncedId("c-2")).toBeUndefined();
+    expect(await stateOf("c-2")).toBeUndefined();
+  });
+
+  it("a paused account never posts, not even card rows Mercury lists under checking", async () => {
+    await s.setSign(CARD, null);
+    await s.setSign(CHECKING, null);
+    s.world.txns.push(
+      sent("m-1", CHECKING, "2026-03-03", -12),
+      sent("cc-under-checking", CHECKING, "2026-03-04", -20, { kind: "creditCardTransaction" }),
+    );
+    const before = await counts();
+    const r = await run();
+    expect(r.ok).toBe(true);
+    expect(account(r, CHECKING)).toMatchObject({ status: "paused", posted: 0 });
+    expect(account(r, CARD)).toMatchObject({ status: "paused", posted: 0 });
+    const after = await counts();
+    expect(after.bank).toBe(before.bank);
+    expect(after.batches).toBe(before.batches);
+
+    // Checking resumes; the card row still never falls into checking while the card is paused.
+    await s.setSign(CHECKING, "asIs");
+    const resumed = await run();
+    expect(account(resumed, CHECKING)).toMatchObject({ posted: 1 });
+    expect(await bySyncedId("cc-under-checking")).toBeUndefined();
+    await s.setSign(CARD, "asIs");
+    const both = await run();
+    expect(account(both, CARD)).toMatchObject({ posted: 1 });
+    const card = await bySyncedId("cc-under-checking");
+    expect(card?.sourceAccountId).toBe(await s.sourceId("Mercury Credit"));
+  });
+
+  it("Mercury transfer pairs are booked to clearing", async () => {
+    s.world.txns.push(
+      sent("t-out", CHECKING, "2026-03-03", -500, { relatedTransactions: [{ id: "t-in" }] }),
+      sent("t-in", CARD, "2026-03-04", 500, { kind: "creditCardCredit" }),
+      // A second card credit of the same amount: without Mercury's link the pair would be ambiguous.
+      sent("t-decoy", CARD, "2026-03-04", 500, { kind: "creditCardCredit" }),
+    );
+    const r = await run();
+    expect(r.ok).toBe(true);
+    const out = await entryOf((await bySyncedId("t-out"))?.id ?? "");
+    const inn = await entryOf((await bySyncedId("t-in"))?.id ?? "");
+    expect((await linesOf(out?.id ?? "")).map((l) => l.code)).toEqual(["1101", "19000"]);
+    expect((await linesOf(inn?.id ?? "")).map((l) => l.code)).toEqual(["2101", "19000"]);
+    expect(await s.db.$count(transferMatches, eq(transferMatches.companyId, s.companyId))).toBe(1);
+    const clearing = [...(await linesOf(out?.id ?? "")), ...(await linesOf(inn?.id ?? ""))]
+      .filter((l) => l.code === "19000")
+      .reduce((sum, l) => sum + l.cents, 0n);
+    expect(clearing).toBe(0n);
+  });
+
+  it("rules apply to synced rows", async () => {
+    await saveRule(
+      s.db,
+      s.companyId,
+      { name: "Coffee", match: { descriptionContains: ["coffee"] }, ledgerId: await s.ledgerId("55500") },
+      "test",
+    );
+    s.world.txns.push(sent("m-coffee", CHECKING, "2026-03-03", -4.5, { counterpartyName: "Blue Bottle Coffee" }));
+    await run();
+    const entry = await entryOf((await bySyncedId("m-coffee"))?.id ?? "");
+    expect(entry?.method).toBe("rule");
+    expect((await linesOf(entry?.id ?? "")).map((l) => l.code)).toEqual(["1101", "55500"]);
+  });
+
+  it("two genuine identical coffees on different runs are two transactions", async () => {
+    s.world.txns.push(sent("m-c1", CHECKING, "2026-03-03", -4.5, { counterpartyName: "Coffee" }));
+    await run();
+    s.world.txns.push(sent("m-c2", CHECKING, "2026-03-03", -4.5, { counterpartyName: "Coffee" }));
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ posted: 1, duplicates: 0, needsReview: 0 });
+  });
+
+  it("statement mismatch raises a task", async () => {
+    s.world.txns.push(...threeChecking());
+    await run();
+    const ledger = await s.ledgerId("1101");
+    const res = await s.db.execute<{ total: string }>(sql`select coalesce(sum(l.amount_cents), 0)::text as total
+      from journal_lines l join journal_entries e on e.id = l.journal_entry_id
+      where l.ledger_id = ${ledger} and e.entry_date <= '2026-03-05'`);
+    const books = Number(res.rows[0]?.total ?? "0") / 100;
+    s.world.statements[CHECKING] = [
+      { id: "st-ok", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: books },
+    ];
+    await run();
+    expect(await openTasks("mercuryStatementMismatch")).toHaveLength(0);
+    s.world.statements[CHECKING] = [
+      { id: "st-off", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: books + 1 },
+    ];
+    await run();
+    const [task] = await openTasks("mercuryStatementMismatch");
+    expect(task?.ledgerId).toBe(ledger);
+    expect(task?.detail).toMatchObject({
+      endDate: "2026-03-05",
+      mercuryCents: String(Math.round(books * 100) + 100),
+      booksCents: String(Math.round(books * 100)),
+    });
+  });
+
+  it("401 stops the run with the token message; no rows written", async () => {
+    s.world.txns.push(...threeChecking());
+    mock.on("GET", "/accounts", answer(401, { errors: { message: "bad token secret-token:TEST-abcdef123456" } }));
+    const before = await counts();
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, errorCode: "UNAUTHORIZED", message: UNAUTHORIZED_MESSAGE });
+    const after = await counts();
+    expect(after).toEqual({ ...before, audit: before.audit + 1, runs: before.runs + 1 });
+    expect(await s.db.$count(mercuryTransactions)).toBe(0);
+    const [runRow] = await s.db.select().from(mercurySyncRuns);
+    expect(runRow).toMatchObject({ ok: false, errorCode: "UNAUTHORIZED", errorMessage: UNAUTHORIZED_MESSAGE });
+    const audit = await s.db.select({ before: auditLog.before, after: auditLog.after }).from(auditLog);
+    expect(JSON.stringify(audit)).not.toContain("abcdef");
+  });
+
+  it("403 pauses the run and reports it", async () => {
+    mock.on("GET", "/transactions", answer(403));
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, errorCode: "FORBIDDEN" });
+    const [conn] = await s.db.select().from(mercuryConnections);
+    expect(conn?.status).toBe("forbidden");
+  });
+
+  it("an unreachable Mercury ends the run with NETWORK", async () => {
+    const r = await syncMercury(
+      s.db,
+      {
+        client: createMercuryClient({
+          baseUrl: "http://127.0.0.1:9/api/v1",
+          token: "secret-token:TEST-abcdef123456",
+          maxRetries: 0,
+        }),
+        store: store(),
+      },
+      s.companyId,
+      { today: TODAY },
+    );
+    expect(r).toMatchObject({ ok: false, errorCode: "NETWORK" });
+  });
+
+  it("two runs at once: one is refused, nothing posts twice", async () => {
+    s.world.txns.push(...threeChecking());
+    const [a, b] = await Promise.allSettled([run(), run()]);
+    const results = [a, b];
+    expect(results.filter((x) => x.status === "rejected").map((x) => (x as PromiseRejectedResult).reason.code)).toEqual(
+      ["SYNC_RUNNING"],
+    );
+    expect(await s.db.$count(bankTransactions, sql`${bankTransactions.extBankId} like 'm-%'`)).toBe(3);
+  });
+
+  it("a run interrupted after staging is safely re-run", async () => {
+    s.world.txns.push(...threeChecking());
+    const broken = await run({
+      onStep: async (step) => {
+        if (step === "staged") throw new Error("power cut");
+      },
+    });
+    expect(broken.ok).toBe(false);
+    expect(await bySyncedId("m-1")).toBeUndefined();
+    const again = await run();
+    expect(again.ok).toBe(true);
+    expect(account(again, CHECKING)).toMatchObject({ posted: 3 });
+    await run();
+    expect(await s.db.$count(bankTransactions, sql`${bankTransactions.extBankId} like 'm-%'`)).toBe(3);
+    expect((await stateOf("m-1"))?.state).toBe("posted");
+  });
+
+  it("a batch that needs review stays staged and says so", async () => {
+    // A transaction a CSV upload already booked (no banking id), worded differently: a probable duplicate.
+    await s.db.insert(bankTransactions).values({
+      companyId: s.companyId,
+      sourceAccountId: await s.sourceId("Mercury Checking"),
+      amountCents: -1200n,
+      postedAt: new Date("2026-03-03T12:00:00Z"),
+      description: "Payee m-1 store",
+    });
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ posted: 0, needsReview: 1 });
+    expect(r.message).toBe("1 transaction needs your review");
+    const [batch] = await s.db
+      .select()
+      .from(importBatches)
+      .where(and(eq(importBatches.companyId, s.companyId), eq(importBatches.format, "mercuryApi")));
+    expect(batch?.status).toBe("staged");
+    const review = await getBatchReview(s.db, s.companyId, batch?.id ?? "");
+    expect(review.tieOut.status).toBe("notVerifiable");
+    expect(review.blockers).toEqual(["UNDECIDED_ROWS"]);
+  });
+
+  it("the mirror is read-only", async () => {
+    const { id: mirror } = await createCompany(s.db, {
+      name: "Mirror",
+      booksStartDate: "2025-01-01",
+      kind: "mirror",
+      mercuryRole: "mirror",
+    });
+    await expect(
+      syncMercury(s.db, { client: s.client(), store: store() }, mirror, { today: TODAY }),
+    ).rejects.toMatchObject({ code: "READ_ONLY_COMPANY" });
+  });
+});
+
+describe("sync start (rulings P23, C1-2)", () => {
+  const syncStart = async () =>
+    (await s.db.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, s.companyId)))[0]?.syncStart;
+  /** An entry the Mercury export brought in (it carries a Books id). */
+  const exportEntry = async (date: string, ext: string) => {
+    const { id } = await postEntry(
+      s.db,
+      s.companyId,
+      {
+        date,
+        description: "Later export",
+        creationSource: "legacy",
+        lines: [
+          { ledgerId: await s.ledgerId("1101"), amountCents: 100n },
+          { ledgerId: await s.ledgerId("32200"), amountCents: -100n },
+        ],
+      },
+      "test",
+    );
+    await s.db.update(journalEntries).set({ extBooksId: ext }).where(eq(journalEntries.id, id));
+  };
+
+  it("is recomputed on the first run from the latest export entry, then frozen", async () => {
+    expect(await syncStart()).toBe("2026-03-02");
+    // The Dec 28-style export refresh lands after the token was saved.
+    await exportEntry("2026-03-06", "late-export-1");
+    await run();
+    expect(await syncStart()).toBe("2026-03-07");
+    await exportEntry("2026-03-08", "late-export-2");
+    await run();
+    expect(await syncStart()).toBe("2026-03-07");
+  });
+
+  it("a run that failed doesn't freeze it", async () => {
+    mock.on("GET", "/accounts", answer(401));
+    await run();
+    await exportEntry("2026-03-06", "late-export-1");
+    serveAccountsAgain();
+    await run();
+    expect(await syncStart()).toBe("2026-03-07");
+  });
+
+  function serveAccountsAgain() {
+    mock.on("GET", "/accounts", {
+      accounts: [{ id: CHECKING, name: "Mercury Checking", type: "mercury", status: "active", kind: "checking" }],
+    });
+  }
+});
+
+describe("the gate for synced batches", () => {
+  it("a file import without balances still needs them", async () => {
+    const checking = await s.sourceId("Mercury Checking");
+    const { stageRows } = await import("../src/index.ts");
+    const { batchId } = await stageRows(
+      s.db,
+      s.companyId,
+      {
+        sourceAccountId: checking,
+        statementKind: "bank",
+        format: "csv",
+        extractor: "csv",
+        rows: [
+          {
+            index: 0,
+            date: "2026-03-03",
+            description: "X",
+            amountCents: -100n,
+            runningBalanceCents: null,
+            bankRef: null,
+            page: null,
+          },
+        ],
+        balances: { periodStart: null, periodEnd: null, beginningCents: null, endingCents: null, source: null },
+      },
+      "test",
+    );
+    const review = await getBatchReview(s.db, s.companyId, batchId);
+    expect(review.tieOut.status).toBe("needsBalances");
+    expect(review.blockers).toContain("NEEDS_BALANCES");
+  });
+});

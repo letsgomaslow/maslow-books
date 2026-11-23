@@ -120,6 +120,13 @@
       "when": 1795397627929,
       "tag": "0016_mercury_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795400216218,
+      "tag": "0017_mercury_sync",
+      "breakpoints": true
     }
   ]
 }

@@ -112,10 +112,24 @@ export const balancesOf = (b: BatchRecord): StatementBalances => ({
   source: b.balanceSource,
 });
 
-/** The tie-out over every row still on the statement: duplicates and held rows count, excluded rows don't. */
+const NOT_VERIFIABLE: TieOut = {
+  status: "notVerifiable",
+  expectedEndingCents: null,
+  differenceCents: null,
+  firstBreak: null,
+};
+
+/**
+ * The tie-out over every row still on the statement: duplicates and held rows count, excluded rows don't. A Mercury
+ * sync window without statement balances is `notVerifiable` (no closed statement covers it yet; the statement check
+ * verifies the account ledger after posting); a file without balances still `needsBalances`.
+ */
 export function batchTieOut(batch: BatchRecord, rows: readonly RowRecord[]): TieOut {
+  const balances = balancesOf(batch);
+  const unbalanced = balances.beginningCents === null || balances.endingCents === null;
+  if (batch.format === "mercuryApi" && unbalanced) return NOT_VERIFIABLE;
   const onStatement = rows.filter((r) => !r.excluded).map((r) => ({ ...r, index: r.idx }));
-  return tieOut(onStatement, balancesOf(batch), batch.statementKind);
+  return tieOut(onStatement, balances, batch.statementKind);
 }
 
 async function bankDuplicates(db: DbOrTx, ids: string[]): Promise<Map<string, DuplicateOf>> {
@@ -246,7 +260,9 @@ function countsOf(rows: readonly ReviewRow[]): BatchReview["counts"] {
 function blockersOf(batch: BatchRecord, tie: TieOut, counts: BatchReview["counts"], taken: number): ImportBlocker[] {
   const blockers: ImportBlocker[] = [];
   if (batch.parseReason) blockers.push("PARSE_FAILED");
-  if (tie.status === "needsBalances") blockers.push("NEEDS_BALANCES");
+  // `notVerifiable` is accepted only for the Mercury sync; a file must tie out.
+  const unverified = tie.status === "notVerifiable" && batch.format !== "mercuryApi";
+  if (tie.status === "needsBalances" || unverified) blockers.push("NEEDS_BALANCES");
   if (tie.status === "difference") blockers.push("NOT_TIED_OUT");
   if (counts.undecided > 0) blockers.push("UNDECIDED_ROWS");
   if (taken > 0) blockers.push("TRANSFER_TAKEN");

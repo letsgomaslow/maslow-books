@@ -47,10 +47,29 @@ export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/er
 export * from "./ledger/index.ts";
 export * from "./mercury/accounts.ts";
 export * from "./mercury/card-sign.ts";
+export { applyMercuryChange } from "./mercury/changes.ts";
 export * from "./mercury/client.ts";
 export * from "./mercury/errors.ts";
 export * from "./mercury/org.ts";
+export { snapshotOf, type TxnSnapshot } from "./mercury/snapshots.ts";
+export {
+  isSyncRunning,
+  SYNC_RUNNING_MESSAGE,
+  type SyncAccountResult,
+  type SyncAccountStatus,
+  type SyncDeps,
+  type SyncResult,
+  type SyncStep,
+  syncMercury,
+} from "./mercury/sync.ts";
 export * from "./mercury/token.ts";
+export {
+  type KnownTxn,
+  type MercuryTxnState,
+  type SyncChange,
+  type Transition,
+  transition,
+} from "./mercury/transitions.ts";
 export * from "./money.ts";
 export * from "./parity/compare.ts";
 export * from "./profile/index.ts";

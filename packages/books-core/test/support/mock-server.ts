@@ -28,7 +28,7 @@ export interface MercuryMock {
   /** `http://127.0.0.1:<port>/api/v1`, an allowed client base URL. */
   baseUrl: string;
   requests: MockRequest[];
-  /** Answer `METHOD /path` (exact path, query ignored). */
+  /** Answer `METHOD /path` (query ignored): an exact path, or one with `:name` segments matching any value. */
   on(method: string, path: string, route: MockRoute): void;
   /** Forget routes and recorded requests. */
   reset(): void;
@@ -49,6 +49,18 @@ function toRequest(req: IncomingMessage): MockRequest {
   return { method: req.method ?? "GET", path, query: url.searchParams, authorization: req.headers.authorization };
 }
 
+/** A route registered with `:name` segments (e.g. `/account/:id/transaction/:txn`) that matches the request. */
+function patternRoute(routes: Map<string, MockRoute>, req: MockRequest): MockRoute | undefined {
+  const parts = req.path.split("/");
+  for (const [key, route] of routes) {
+    const [method, path = ""] = key.split(" ");
+    const pattern = path.split("/");
+    if (method !== req.method || !path.includes(":") || pattern.length !== parts.length) continue;
+    if (pattern.every((p, i) => p.startsWith(":") || p === parts[i])) return route;
+  }
+  return undefined;
+}
+
 /** A fake Mercury API on 127.0.0.1 and a random port. Unknown routes answer 404. */
 export async function startMercuryMock(): Promise<MercuryMock> {
   const routes = new Map<string, MockRoute>();
@@ -56,7 +68,7 @@ export async function startMercuryMock(): Promise<MercuryMock> {
   const server = createServer((req, res) => {
     const request = toRequest(req);
     requests.push(request);
-    const route = routes.get(`${request.method} ${request.path}`);
+    const route = routes.get(`${request.method} ${request.path}`) ?? patternRoute(routes, request);
     if (route === undefined) return send(res, { status: 404, body: { errors: { message: "Not found" } } });
     send(res, typeof route === "function" ? (route as (r: MockRequest) => MockReply)(request) : { body: route });
   });

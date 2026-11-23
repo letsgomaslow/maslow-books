@@ -180,6 +180,53 @@ function automatedEquityCategorization(ctx: Ctx): Promise<Pass> {
   );
 }
 
+/**
+ * A transaction the sync already booked (or found already booked) that Mercury changed since: one task per entry,
+ * until the owner applies the change, posts a correction, or Mercury changes it back.
+ */
+function mercuryChangedAfterPost(ctx: Ctx): Promise<Pass> {
+  return insertTasks(
+    ctx,
+    sql`
+    select distinct on (e.id) 'mercuryChangedAfterPost' as kind, e.entry_date as period_date,
+      'Mercury changed a transaction you already have: ' || coalesce(mt.review->>'summary', 'see the details') as title,
+      jsonb_build_object('mercuryId', mt.mercury_id, 'changes', mt.review->'changes',
+        'priorPeriod', ${prior(ctx, sql`e.entry_date`)}) as detail,
+      e.id as journal_entry_id, null::text as ledger_id
+    from mercury_transactions mt
+    join journal_lines l on l.bank_transaction_id = mt.bank_transaction_id
+    join journal_entries e on e.id = l.journal_entry_id
+    where mt.company_id = ${ctx.companyId} and mt.state = 'reviewNeeded' and e.entry_date <= ${ctx.asOf}::date
+      and ${UNCORRECTED_SQL}
+    order by e.id, mt.mercury_id`,
+  );
+}
+
+/**
+ * A synced account whose ledger, at a closed Mercury statement's end, disagrees with the statement's ending balance
+ * (both in the ledger's natural terms). One task per account ledger: the latest statement that disagrees.
+ */
+function mercuryStatementMismatch(ctx: Ctx): Promise<Pass> {
+  return insertTasks(
+    ctx,
+    sql`
+    select distinct on (ms.ledger_id) 'mercuryStatementMismatch' as kind, ms.end_date as period_date,
+      'Mercury''s statement doesn''t match the books: ' || lg.name || ' on ' || ms.end_date::text as title,
+      jsonb_build_object('endDate', ms.end_date::text, 'ledgerName', lg.name,
+        'mercuryCents', (ms.expected_cents * bal.sign)::text, 'booksCents', (bal.total * bal.sign)::text,
+        'priorPeriod', ${prior(ctx, sql`ms.end_date`)}) as detail,
+      null::text as journal_entry_id, ms.ledger_id as ledger_id
+    from mercury_statements ms
+    join ledgers lg on lg.id = ms.ledger_id
+    cross join lateral (
+      select coalesce(sum(l.amount_cents), 0) as total, (case when lg.normal_side = 'credit' then -1 else 1 end) as sign
+      from journal_lines l join journal_entries e on e.id = l.journal_entry_id
+      where l.ledger_id = ms.ledger_id and e.company_id = ${ctx.companyId} and e.entry_date <= ms.end_date) bal
+    where ms.company_id = ${ctx.companyId} and ms.end_date <= ${ctx.asOf}::date and bal.total <> ms.expected_cents
+    order by ms.ledger_id, ms.end_date desc`,
+  );
+}
+
 export interface DetectResult {
   created: number;
   updated: number;
@@ -194,6 +241,8 @@ const DETECTORS = [
   uncategorizedBalance,
   debtWithoutOrigination,
   automatedEquityCategorization,
+  mercuryChangedAfterPost,
+  mercuryStatementMismatch,
 ];
 
 /**

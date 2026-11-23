@@ -11,7 +11,10 @@ export type MercuryErrorCode =
   | "EIN_TOKEN_EXPIRED"
   | "UNKNOWN_MERCURY_ACCOUNT"
   | "ALREADY_MAPPED"
-  | "INVALID_MAPPING";
+  | "INVALID_MAPPING"
+  | "SYNC_RUNNING"
+  | "NO_MERCURY_CHANGE"
+  | "MERCURY_CHANGE_UNSUPPORTED";
 
 /** A Mercury connection refusal. Messages never contain the token. */
 export class MercuryError extends Error {

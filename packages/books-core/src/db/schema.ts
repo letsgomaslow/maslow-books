@@ -467,6 +467,8 @@ export const importRows = pgTable(
     amountCents: cents("amount_cents").notNull(),
     runningBalanceCents: cents("running_balance_cents"),
     bankRef: text("bank_ref"),
+    /** Mercury ids the bank links to this row (`relatedTransactions`): the other side of a transfer. */
+    relatedRefs: jsonb("related_refs").$type<string[]>(),
     page: integer("page"),
     excluded: boolean("excluded").notNull().default(false),
     edited: boolean("edited").notNull().default(false),
@@ -591,4 +593,91 @@ export const mercuryAccounts = pgTable(
       .on(t.companyId, t.sourceAccountId)
       .where(sql`${t.mapping} is not null and ${t.sourceAccountId} is not null`),
   ],
+);
+
+/**
+ * Every Mercury banking transaction the sync has seen, keyed by Mercury's id: the snapshot that makes each run
+ * idempotent. `amount_cents` is as Mercury sends it (before the account's sign); `state` is what the sync did with it.
+ */
+export const mercuryTransactions = pgTable(
+  "mercury_transactions",
+  {
+    companyId: companyId(),
+    mercuryId: text("mercury_id").notNull(),
+    /** The Mercury account Mercury listed the transaction under. */
+    mercuryAccountId: text("mercury_account_id").notNull(),
+    /** A card transaction's credit account (it books there even when Mercury lists it under checking); else null. */
+    cardId: text("card_id"),
+    kind: text("kind"),
+    status: text("status"),
+    amountCents: cents("amount_cents").notNull(),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+    createdAtMercury: timestamp("created_at_mercury", { withTimezone: true }),
+    counterpartyName: text("counterparty_name"),
+    bankDescription: text("bank_description"),
+    note: text("note"),
+    related: jsonb("related").$type<string[]>(),
+    contentHash: text("content_hash").notNull(),
+    state: text("state", {
+      enum: ["pending", "staged", "posted", "duplicate", "cancelled", "held", "reviewNeeded", "skipped"],
+    }).notNull(),
+    /** The staged row that carries it (states `staged` and later). */
+    importRowId: text("import_row_id"),
+    bankTransactionId: text("bank_transaction_id"),
+    /** `reviewNeeded`: what Mercury changed after posting (`MercuryChange`), or why the row couldn't be placed. */
+    review: jsonb("review"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.companyId, t.mercuryId] }),
+    index("mercury_transactions_state_idx").on(t.companyId, t.state),
+  ],
+);
+
+/** One sync run: started, finished (null while running or if interrupted), its outcome and counts. */
+export const mercurySyncRuns = pgTable(
+  "mercury_sync_runs",
+  {
+    id: id(),
+    companyId: companyId(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    ok: boolean("ok"),
+    errorCode: text("error_code"),
+    /** A fixed sentence (never Mercury's response text or the token). */
+    errorMessage: text("error_message"),
+    counts: jsonb("counts"),
+  },
+  (t) => [index("mercury_sync_runs_company_idx").on(t.companyId, t.startedAt)],
+);
+
+/** Per company: the last successful run and the latest posted date (the next window's lookback anchor). */
+export const mercurySyncState = pgTable("mercury_sync_state", {
+  companyId: text("company_id")
+    .primaryKey()
+    .references(() => companies.id),
+  lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+  lastPostedDate: date("last_posted_date", { mode: "string" }),
+});
+
+/**
+ * A closed Mercury statement of a synced account, as the statement check last read it: the account ledger's
+ * debit-positive balance Mercury implies at `end_date` (`expected_cents`, sign already applied).
+ */
+export const mercuryStatements = pgTable(
+  "mercury_statements",
+  {
+    companyId: companyId(),
+    mercuryAccountId: text("mercury_account_id").notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    ledgerId: text("ledger_id")
+      .notNull()
+      .references(() => ledgers.id),
+    /** Mercury's `endingBalance`, in cents, as sent. */
+    endingCents: cents("ending_cents").notNull(),
+    expectedCents: cents("expected_cents").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.mercuryAccountId, t.endDate] })],
 );

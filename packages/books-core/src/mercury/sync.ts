@@ -1,0 +1,358 @@
+// The daily Mercury sync: reads banking transactions and posts them through the staged-import pipeline (closed-period
+// hold, dedupe, transfers, rules, the gate), never around it. Idempotent per Mercury id; one run per company at a time.
+import { and, count, eq, inArray, max, sql } from "drizzle-orm";
+import { detectInTransaction } from "../cleanup/detectors.ts";
+import type { BooksDb } from "../db/client.ts";
+import { companies, mercuryConnections, mercurySyncRuns, mercurySyncState, mercuryTransactions } from "../db/schema.ts";
+import type { FileStore } from "../files/store.ts";
+import { loadImportAccount } from "../import/batch-data.ts";
+import { writeAudit } from "../ledger/audit.ts";
+import { type MercuryAccountRow, refreshMercuryAccounts, selectMercuryAccountRows } from "./accounts.ts";
+import { detectCardSign } from "./card-sign.ts";
+import { MercuryApiError, type MercuryClient } from "./client.ts";
+import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import {
+  type CheckedAccount,
+  readStatementChecks,
+  type StatementCheck,
+  storeStatementChecks,
+} from "./statements-check.ts";
+import { fetchSnapshots, type ReadyAccount, type Waiting, windowStart } from "./sync-fetch.ts";
+import { applyTransitions, autoPost, reconcile, type Settled } from "./sync-store.ts";
+import { exportSyncStart, FORBIDDEN_MESSAGE, UNAUTHORIZED_MESSAGE, UNREACHABLE_MESSAGE } from "./token.ts";
+
+export type SyncAccountStatus = "synced" | "needsMapping" | "paused" | "error";
+
+export interface SyncAccountResult {
+  mercuryAccountId: string;
+  name: string;
+  status: SyncAccountStatus;
+  /** Transactions Mercury returned for the account this run. */
+  fetched: number;
+  /** Posted this run. */
+  posted: number;
+  /** Still pending at Mercury (never posted until sent). */
+  pending: number;
+  /** Already in the books this run (matched by banking id or fingerprint). */
+  duplicates: number;
+  /** In a closed period this run (never posted). */
+  held: number;
+  /** Waiting for the owner: staged rows to review, and transactions Mercury changed after posting. */
+  needsReview: number;
+}
+
+export interface SyncResult {
+  ok: boolean;
+  accounts: SyncAccountResult[];
+  errorCode: string | null;
+  /** A fixed sentence for the owner: why the run stopped, or what needs review; null when nothing does. */
+  message: string | null;
+}
+
+export type SyncStep = "fetched" | "staged" | "posted";
+
+export interface SyncDeps {
+  client: MercuryClient;
+  store: FileStore;
+  /** Called after each step (progress, and tests interrupting a run). A throw ends the run like any failure. */
+  onStep?: (step: SyncStep) => Promise<void> | void;
+}
+
+export const SYNC_RUNNING_MESSAGE = "A sync is already running for this business.";
+const MERCURY_TROUBLE = "Mercury had a problem answering. The next sync will try again.";
+const STOPPED = "The sync stopped before it finished. The next sync picks up where it left off.";
+
+const running = new WeakMap<object, Set<string>>();
+
+/** One run per company per database at a time: a second caller gets `SYNC_RUNNING`. */
+async function singleFlight<T>(db: BooksDb, companyId: string, work: () => Promise<T>): Promise<T> {
+  const set = running.get(db) ?? new Set<string>();
+  running.set(db, set);
+  if (set.has(companyId)) throw new MercuryError("SYNC_RUNNING", SYNC_RUNNING_MESSAGE);
+  set.add(companyId);
+  try {
+    return await work();
+  } finally {
+    set.delete(companyId);
+  }
+}
+
+/** Whether a run for the company is in progress in this process. */
+export function isSyncRunning(db: BooksDb, companyId: string): boolean {
+  return running.get(db)?.has(companyId) ?? false;
+}
+
+/**
+ * Syncs the company's ready Mercury accounts (see the module note). Throws `READ_ONLY_COMPANY` (mirror),
+ * `NOT_A_WORKING_COMPANY` (demo), `NOT_CONNECTED` and `SYNC_RUNNING`; every other failure is recorded on the run and
+ * returned as `ok: false` with a fixed message (never Mercury's text or the token).
+ */
+export async function syncMercury(
+  db: BooksDb,
+  deps: SyncDeps,
+  companyId: string,
+  opts: { today: string },
+  actor = "mercury-sync",
+): Promise<SyncResult> {
+  await loadMercuryCompany(db, companyId);
+  const [conn] = await db.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, companyId));
+  if (!conn?.tokenLast4) throw new MercuryError("NOT_CONNECTED", "Add a Mercury token first");
+  return singleFlight(db, companyId, () => run(db, deps, companyId, opts.today, actor));
+}
+
+interface Plan {
+  ready: ReadyAccount[];
+  cards: MercuryAccountRow[];
+  results: Map<string, SyncAccountResult>;
+}
+
+const blank = (row: MercuryAccountRow, status: SyncAccountStatus): SyncAccountResult => ({
+  mercuryAccountId: row.mercuryAccountId,
+  name: row.name,
+  status,
+  fetched: 0,
+  posted: 0,
+  pending: 0,
+  duplicates: 0,
+  held: 0,
+  needsReview: 0,
+});
+
+/**
+ * Refreshes the account list, re-checks the sign of any account mapped since its last check (a re-mapped account is
+ * never trusted on old evidence), and sorts accounts: ready ones sync; unmapped and paused ones are reported; "Don't
+ * sync" accounts are left out.
+ */
+async function planAccounts(db: BooksDb, client: MercuryClient, companyId: string): Promise<Plan> {
+  await refreshMercuryAccounts(db, client, companyId);
+  for (const r of await selectMercuryAccountRows(db, companyId)) {
+    if (r.mapping && r.sourceAccountId && r.cardSignEvidence === null) {
+      await detectCardSign(db, client, companyId, r.mercuryAccountId);
+    }
+  }
+  const rows = await selectMercuryAccountRows(db, companyId);
+  const plan: Plan = { ready: [], cards: [], results: new Map() };
+  for (const r of rows) {
+    if (r.mapping === null) plan.results.set(r.mercuryAccountId, blank(r, "needsMapping"));
+    if (!r.mapping || !r.sourceAccountId) continue;
+    if (r.source === "credit") plan.cards.push(r);
+    if (r.cardSign === null) plan.results.set(r.mercuryAccountId, blank(r, "paused"));
+    else {
+      plan.ready.push({ row: r, sourceAccountId: r.sourceAccountId, sign: r.cardSign });
+      plan.results.set(r.mercuryAccountId, blank(r, "synced"));
+    }
+  }
+  return plan;
+}
+
+/**
+ * Ruling C1-2: until a run succeeds, sync start is recomputed at each run's start as the day after the latest
+ * Mercury-export entry (the books start date without export history), so a Dec 28 export refresh after the token was
+ * saved moves it; after the first successful run it is frozen. It lives only in `mercury_connections` (P23).
+ */
+async function resolveSyncStart(db: BooksDb, companyId: string, actor: string): Promise<string> {
+  return db.transaction(async (tx) => {
+    const [conn] = await tx.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, companyId));
+    const [state] = await tx.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, companyId));
+    const [company] = await tx.select().from(companies).where(eq(companies.id, companyId));
+    const fallback = company?.booksStartDate ?? "";
+    if (state?.lastOkAt && conn?.syncStart) return conn.syncStart;
+    const computed = (await exportSyncStart(tx, companyId)) ?? fallback;
+    if (computed === conn?.syncStart) return computed;
+    await tx.update(mercuryConnections).set({ syncStart: computed }).where(eq(mercuryConnections.companyId, companyId));
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "mercury.sync_start",
+      entityType: "mercury_connection",
+      entityId: companyId,
+      before: { syncStart: conn?.syncStart ?? null },
+      after: { syncStart: computed },
+    });
+    return computed;
+  });
+}
+
+interface Failure {
+  code: string;
+  message: string;
+  connection: string | null;
+}
+
+function failureOf(e: unknown): Failure {
+  if (e instanceof MercuryApiError) {
+    if (e.code === "UNAUTHORIZED") return { code: e.code, message: UNAUTHORIZED_MESSAGE, connection: "unauthorized" };
+    if (e.code === "FORBIDDEN") return { code: e.code, message: FORBIDDEN_MESSAGE, connection: "forbidden" };
+    if (e.code === "NETWORK") return { code: e.code, message: UNREACHABLE_MESSAGE, connection: "unreachable" };
+    return { code: e.code, message: MERCURY_TROUBLE, connection: null };
+  }
+  if (e instanceof MercuryError) return { code: e.code, message: e.message, connection: null };
+  return { code: "SYNC_FAILED", message: STOPPED, connection: null };
+}
+
+async function run(db: BooksDb, deps: SyncDeps, companyId: string, today: string, actor: string): Promise<SyncResult> {
+  const [runRow] = await db.insert(mercurySyncRuns).values({ companyId }).returning({ id: mercurySyncRuns.id });
+  const runId = runRow?.id ?? "";
+  let plan: Plan | null = null;
+  try {
+    const syncStart = await resolveSyncStart(db, companyId, actor);
+    plan = await planAccounts(db, deps.client, companyId);
+    const checks = await syncAccounts(db, deps, companyId, { plan, syncStart, today, actor });
+    const result = await summarize(db, companyId, plan);
+    await finish(db, companyId, { runId, today, actor, result, checks });
+    return result;
+  } catch (e) {
+    const failure = failureOf(e);
+    const accounts = [...(plan?.results.values() ?? [])].map((a) =>
+      a.status === "synced" ? { ...a, status: "error" as const } : a,
+    );
+    const result: SyncResult = { ok: false, accounts, errorCode: failure.code, message: failure.message };
+    await finish(db, companyId, { runId, today, actor, result, checks: [], connection: failure.connection });
+    return result;
+  }
+}
+
+interface RunContext {
+  plan: Plan;
+  syncStart: string;
+  today: string;
+  actor: string;
+}
+
+/** Fetch, stage and record, auto-post, settle; then read the closed statements for the check. */
+async function syncAccounts(db: BooksDb, deps: SyncDeps, companyId: string, c: RunContext): Promise<StatementCheck[]> {
+  await reconcile(db, companyId);
+  const windows = new Map<string, string>();
+  for (const a of c.plan.ready) {
+    windows.set(a.row.mercuryAccountId, await windowStart(db, companyId, a.row.mercuryAccountId, c.syncStart));
+  }
+  const waiting = await waitingTxns(db, companyId);
+  const input = { accounts: c.plan.ready, cards: c.plan.cards, windows, waiting, today: c.today };
+  const fetched = await fetchSnapshots(deps.client, input);
+  for (const [id, n] of fetched.fetched) {
+    const r = c.plan.results.get(id);
+    if (r) r.fetched = n;
+  }
+  await deps.onStep?.("fetched");
+  await applyTransitions(db, companyId, { accounts: c.plan.ready, ...fetched }, c.actor);
+  await deps.onStep?.("staged");
+  await autoPost(db, companyId, c.plan.ready, c.actor);
+  addSettled(c.plan, await reconcile(db, companyId));
+  await deps.onStep?.("posted");
+  return statementChecks(db, deps.client, companyId, c);
+}
+
+/** Transactions the last run saw pending, by the account Mercury listed them under. */
+async function waitingTxns(db: BooksDb, companyId: string): Promise<Map<string, Waiting[]>> {
+  const rows = await db
+    .select({
+      id: mercuryTransactions.mercuryId,
+      account: mercuryTransactions.mercuryAccountId,
+      cents: mercuryTransactions.amountCents,
+    })
+    .from(mercuryTransactions)
+    .where(and(eq(mercuryTransactions.companyId, companyId), eq(mercuryTransactions.state, "pending")));
+  const out = new Map<string, Waiting[]>();
+  for (const r of rows) out.set(r.account, [...(out.get(r.account) ?? []), { id: r.id, amountCents: r.cents }]);
+  return out;
+}
+
+function addSettled(plan: Plan, settled: Settled): void {
+  for (const [id, s] of settled) {
+    const r = plan.results.get(id);
+    if (!r) continue;
+    r.posted += s.posted;
+    r.duplicates += s.duplicate;
+    r.held += s.held;
+  }
+}
+
+async function statementChecks(db: BooksDb, client: MercuryClient, companyId: string, c: RunContext) {
+  const out: StatementCheck[] = [];
+  for (const a of c.plan.ready) {
+    const { ledgerId } = await loadImportAccount(db, companyId, a.sourceAccountId);
+    const account: CheckedAccount = { row: a.row, sign: a.sign, ledgerId };
+    try {
+      out.push(...(await readStatementChecks(client, account, { syncStart: c.syncStart, today: c.today })));
+    } catch (e) {
+      // An account Mercury has no statements for (or won't list) is simply not checked.
+      if (!(e instanceof MercuryApiError) || (e.code !== "NOT_FOUND" && e.code !== "BAD_REQUEST")) throw e;
+    }
+  }
+  return out;
+}
+
+/** Current totals per account: transactions still pending, and those waiting for the owner. */
+async function summarize(db: BooksDb, companyId: string, plan: Plan): Promise<SyncResult> {
+  const rows = await db
+    .select({
+      account: sql<string>`coalesce(${mercuryTransactions.cardId}, ${mercuryTransactions.mercuryAccountId})`,
+      state: mercuryTransactions.state,
+      n: count(),
+    })
+    .from(mercuryTransactions)
+    .where(
+      and(
+        eq(mercuryTransactions.companyId, companyId),
+        inArray(mercuryTransactions.state, ["pending", "staged", "reviewNeeded"]),
+      ),
+    )
+    .groupBy(sql`1`, mercuryTransactions.state);
+  for (const r of rows) {
+    const a = plan.results.get(r.account) ?? plan.results.get(r.account);
+    if (!a) continue;
+    if (r.state === "pending") a.pending += r.n;
+    else a.needsReview += r.n;
+  }
+  const accounts = [...plan.results.values()];
+  const review = accounts.reduce((n, a) => n + a.needsReview, 0);
+  const message =
+    review === 0 ? null : `${review} ${review === 1 ? "transaction needs" : "transactions need"} your review`;
+  return { ok: true, accounts, errorCode: null, message };
+}
+
+interface Finish {
+  runId: string;
+  today: string;
+  actor: string;
+  result: SyncResult;
+  checks: StatementCheck[];
+  connection?: string | null;
+}
+
+/** Records the run (one row and one audit row), the statement checks, the sync state, and re-runs detection. */
+async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> {
+  const counts = f.result.accounts.map(({ name: _name, ...a }) => a);
+  await db.transaction(async (tx) => {
+    const { ok, errorCode, message } = f.result;
+    await tx
+      .update(mercurySyncRuns)
+      .set({ finishedAt: sql`now()`, ok, errorCode, errorMessage: ok ? null : message, counts })
+      .where(eq(mercurySyncRuns.id, f.runId));
+    if (ok) {
+      await storeStatementChecks(tx, companyId, f.checks);
+      const [latest] = await tx
+        .select({ d: max(sql<string>`(${mercuryTransactions.postedAt} at time zone 'UTC')::date::text`) })
+        .from(mercuryTransactions)
+        .where(and(eq(mercuryTransactions.companyId, companyId), eq(mercuryTransactions.state, "posted")));
+      const state = { lastOkAt: sql`now()`, lastPostedDate: latest?.d ?? null };
+      await tx
+        .insert(mercurySyncState)
+        .values({ companyId, ...state })
+        .onConflictDoUpdate({ target: mercurySyncState.companyId, set: state });
+    }
+    const status = ok ? "connected" : f.connection;
+    if (status)
+      await tx
+        .update(mercuryConnections)
+        .set({ status, updatedAt: sql`now()` })
+        .where(eq(mercuryConnections.companyId, companyId));
+    await writeAudit(tx, companyId, {
+      actor: f.actor,
+      action: "mercury.sync",
+      entityType: "mercury_sync_run",
+      entityId: f.runId,
+      after: { ok, errorCode, accounts: counts, statementsChecked: f.checks.length },
+    });
+    if (ok) await detectInTransaction(tx, companyId, f.today);
+  });
+}

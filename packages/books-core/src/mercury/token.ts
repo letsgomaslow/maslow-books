@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { and, eq, isNotNull, max, sql } from "drizzle-orm";
 import { journalEntries, mercuryConnections } from "../db/schema.ts";
-import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
+import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { addDays } from "../reports/periods.ts";
 import { mercuryTokenAccount, type SecretStore } from "../secret-store/store.ts";
 import { createMercuryClient, type MercuryClient } from "./client.ts";
@@ -60,7 +60,7 @@ function cleanToken(raw: string): string {
 }
 
 /** The day after the latest entry the Mercury export brought in; null when the company has none. */
-async function exportSyncStart(tx: Tx, companyId: string): Promise<string | null> {
+export async function exportSyncStart(tx: DbOrTx, companyId: string): Promise<string | null> {
   const [row] = await tx
     .select({ latest: max(journalEntries.entryDate) })
     .from(journalEntries)

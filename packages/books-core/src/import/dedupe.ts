@@ -74,7 +74,11 @@ interface Window {
   to: string;
 }
 
-/** The account's posted bank transactions in the window: uploads carry their fingerprint, Mercury-export rows get one. */
+/**
+ * The account's posted bank transactions in the window: uploads carry their fingerprint, Mercury-export rows get one.
+ * A Mercury API row is compared only with transactions that have no banking id: one with a banking id is either the
+ * same transaction (matched exactly by id) or a different one, never a near match (two genuine $4.50 coffees).
+ */
 async function postedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<Candidate[]> {
   const res = await tx.execute<{
     id: string;
@@ -89,7 +93,8 @@ async function postedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<
         coalesce((select e.entry_date from journal_lines l join journal_entries e on e.id = l.journal_entry_id
           where l.bank_transaction_id = bt.id limit 1), (bt.posted_at at time zone 'UTC')::date)::text as date
       from bank_transactions bt
-      where bt.company_id = ${batch.companyId} and bt.source_account_id = ${batch.sourceAccountId}) c
+      where bt.company_id = ${batch.companyId} and bt.source_account_id = ${batch.sourceAccountId}
+        ${batch.format === "mercuryApi" ? sql`and bt.ext_bank_id is null` : sql``}) c
     where c.date between ${w.from} and ${w.to}
     order by c.id`);
   const counts = new Map<string, number>();
@@ -111,7 +116,7 @@ async function postedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<
  */
 async function rowCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<Candidate[]> {
   const found = await tx
-    .select({ row: importRows, status: importBatches.status })
+    .select({ row: importRows, status: importBatches.status, format: importBatches.format })
     .from(importRows)
     .innerJoin(importBatches, eq(importBatches.id, importRows.batchId))
     .where(
@@ -124,7 +129,9 @@ async function rowCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<Can
       ),
     );
   const byBatch = new Map<string, { staged: boolean; rows: RowRecord[] }>();
-  for (const { row, status } of found) {
+  // A Mercury API row and another batch's Mercury API row are the same only by id (`bankIdMatches`).
+  const comparable = found.filter((f) => batch.format !== "mercuryApi" || f.format !== "mercuryApi");
+  for (const { row, status } of comparable) {
     const group = byBatch.get(row.batchId) ?? { staged: status === "staged", rows: [] };
     group.rows.push(row);
     byBatch.set(row.batchId, group);
@@ -148,17 +155,37 @@ const rowCandidate = (r: RowRecord, occ: Map<string, Occurrence>): Candidate => 
   ...(occ.get(r.id) as Occurrence),
 });
 
-/** Mercury API rows only: bank transactions of the company already holding a row's Mercury transaction id. */
-async function bankIdMatches(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<Map<string, string>> {
+/** Mercury API rows only: the company's bank transactions, then rows staged by other sync batches, by Mercury id. */
+async function bankIdMatches(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<Map<string, BankIdHit>> {
   const refs = [...new Set(rows.flatMap((r) => r.bankRef ?? []))];
   if (batch.format !== "mercuryApi" || refs.length === 0) return new Map();
-  const res = await tx.execute<{ id: string; ref: string }>(sql`
-    select id, ext_bank_id as ref from bank_transactions
-    where company_id = ${batch.companyId} and ext_bank_id in (${sql.join(
-      refs.map((r) => sql`${r}`),
-      sql`, `,
-    )})`);
-  return new Map(res.rows.map((r) => [r.ref, r.id]));
+  const list = sql.join(
+    refs.map((r) => sql`${r}`),
+    sql`, `,
+  );
+  const staged = await tx.execute<{ id: string; ref: string }>(sql`
+    select r.id, r.bank_ref as ref from import_rows r join import_batches b on b.id = r.batch_id
+    where b.company_id = ${batch.companyId} and b.format = 'mercuryApi' and b.status = 'staged' and b.id <> ${batch.id}
+      and not r.excluded and r.status not in ('duplicate', 'held') and r.decision is distinct from 'skip'
+      and r.bank_ref in (${list})`);
+  const posted = await tx.execute<{ id: string; ref: string }>(sql`
+    select id, ext_bank_id as ref from bank_transactions where company_id = ${batch.companyId} and ext_bank_id in (${list})`);
+  return new Map([
+    ...staged.rows.map((r): [string, BankIdHit] => [
+      r.ref,
+      { key: `row:${r.id}`, bankTransactionId: null, importRowId: r.id },
+    ]),
+    ...posted.rows.map((r): [string, BankIdHit] => [
+      r.ref,
+      { key: `bt:${r.id}`, bankTransactionId: r.id, importRowId: null },
+    ]),
+  ]);
+}
+
+interface BankIdHit {
+  key: string;
+  bankTransactionId: string | null;
+  importRowId: string | null;
 }
 
 export interface DedupeMatch {
@@ -225,19 +252,7 @@ async function matchRows(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise
   const byBankId = await bankIdMatches(tx, batch, live);
   const pairs = live.flatMap((row) => {
     const hit = row.bankRef ? byBankId.get(row.bankRef) : undefined;
-    const banked: Pair[] = hit
-      ? [
-          {
-            row,
-            key: `bt:${hit}`,
-            bankTransactionId: hit,
-            importRowId: null,
-            kind: "duplicate",
-            correction: false,
-            score: 3,
-          },
-        ]
-      : [];
+    const banked: Pair[] = hit ? [{ row, ...hit, kind: "duplicate", correction: false, score: 3 }] : [];
     return [...banked, ...pairsFor(row, own.get(row.id) as Occurrence, candidates)];
   });
   return assign(pairs);
