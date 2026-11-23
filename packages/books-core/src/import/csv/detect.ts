@@ -2,7 +2,7 @@ import type { Cents } from "../../money.ts";
 import type { StatementKind } from "../types.ts";
 import { hasExplicitSign, MAX_CELL_LENGTH, parseAmount } from "./amounts.ts";
 import { type DateFormat, inferDateFormat } from "./dates.ts";
-import { isDateLike, isMoneyCell, parsedShare } from "./parse.ts";
+import { isDateLike, isMoneyCell, parseCsvRow, parsedShare } from "./parse.ts";
 
 export type AmountMapping =
   | { mode: "signed"; column: number }
@@ -95,23 +95,75 @@ function byHeader(headers: readonly string[], rows: readonly string[][], kind: S
   };
 }
 
-const DEBIT_TYPE = /debit|\bdr\b|withdraw|sale|purchase|fee|charge|check|atm|pos/i;
-const CREDIT_TYPE = /credit|\bcr\b|deposit|payment|refund|return|interest|reversal/i;
+/** Whole words that say money in or money out, whatever the account. */
+const MONEY_IN_WORDS = new Set([
+  "deposit",
+  "deposits",
+  "credit",
+  "credits",
+  "cr",
+  "refund",
+  "refunds",
+  "return",
+  "returns",
+  "reversal",
+  "rebate",
+]);
+const MONEY_OUT_WORDS = new Set([
+  "withdrawal",
+  "withdrawals",
+  "debit",
+  "debits",
+  "dr",
+  "purchase",
+  "purchases",
+  "sale",
+  "sales",
+  "fee",
+  "fees",
+  "charge",
+  "charges",
+]);
 
-/** Type words that say neither money in nor money out leave the guess to the user. */
-function typeReasons(rows: readonly string[][], typeColumn: number): string[] {
-  const unknown = [...new Set(column(rows, typeColumn))].filter(
-    (t) => t !== "" && !DEBIT_TYPE.test(t) && !CREDIT_TYPE.test(t),
-  );
-  return unknown.length === 0 ? [] : [`These types don't say which way the money went: ${unknown.join(", ")}`];
+/** Which way a type says the money went: a bank's payment is a bill paid and its interest earned; a card's the reverse. */
+export function typeDirection(type: string, kind: StatementKind): "in" | "out" | "ambiguous" | "unknown" {
+  const words = type
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+  const into = (w: string): boolean =>
+    MONEY_IN_WORDS.has(w) || (kind === "card" ? w === "payment" : w === "interest" || w === "dividend");
+  const out = (w: string): boolean => MONEY_OUT_WORDS.has(w) || (kind === "card" ? w === "interest" : w === "payment");
+  const [isIn, isOut] = [words.some(into), words.some(out)];
+  if (isIn && isOut) return "ambiguous";
+  return isIn ? "in" : isOut ? "out" : "unknown";
+}
+
+const distinctTypes = (rows: readonly string[][], typeColumn: number): string[] => {
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const t = (r[typeColumn] ?? "").trim().toLowerCase();
+    if (t !== "") seen.add(t);
+  }
+  return [...seen];
+};
+
+/** Types that say both ways, or neither, leave the sign to the user. */
+function typeReasons(rows: readonly string[][], typeColumn: number, kind: StatementKind): string[] {
+  const unclear = new Set<string>();
+  for (const r of rows) {
+    const t = (r[typeColumn] ?? "").trim();
+    const way = t === "" ? "in" : typeDirection(t, kind);
+    if (way === "ambiguous" || way === "unknown") unclear.add(t);
+  }
+  return unclear.size === 0 ? [] : [`These types don't say which way the money went: ${[...unclear].join(", ")}`];
 }
 
 /** A single amount column: signed, unless every value is unsigned and a type column says which way each goes. */
 function amountByContent(rows: readonly string[][], col: number, typeCol: number | undefined, kind: StatementKind) {
   const signed = column(rows, col).some(hasExplicitSign);
   if (signed || typeCol === undefined) return { mode: "signed" as const, column: col };
-  const types = [...new Set(column(rows, typeCol).map((t) => t.toLowerCase()))].filter((t) => t !== "");
-  const debitWords = types.filter((t) => DEBIT_TYPE.test(t) && !(kind === "card" && /payment/.test(t)));
+  const debitWords = distinctTypes(rows, typeCol).filter((t) => typeDirection(t, kind) === "out");
   return { mode: "amountWithType" as const, column: col, typeColumn: typeCol, debitWords };
 }
 
@@ -176,6 +228,19 @@ function paymentEvidence(rows: { f: Cents; text: string }[]): Evidence {
   return positive ? "in" : "out";
 }
 
+/** With split or typed amounts, a running balance must agree with the amounts as read. */
+function typedBalance(rows: readonly string[][], m: CsvMapping, kind: StatementKind): string[] {
+  if (m.balance === null) return [];
+  const pairs: { f: Cents; b: Cents }[] = [];
+  for (const r of rows) {
+    const read = parseCsvRow(r, m);
+    if (typeof read !== "string" && read.balanceCents !== null)
+      pairs.push({ f: read.amountCents, b: read.balanceCents });
+  }
+  const evidence = balanceEvidence(pairs, kind);
+  return evidence === null || evidence === "in" ? [] : ["The running balance doesn't follow the amounts as read"];
+}
+
 const CONVENTION = { in: "moneyInPositive", out: "moneyOutPositive" } as const;
 
 /**
@@ -185,8 +250,9 @@ const CONVENTION = { in: "moneyInPositive", out: "moneyOutPositive" } as const;
  */
 function inferSign(rows: readonly string[][], m: CsvMapping, kind: StatementKind) {
   const reasons: string[] = [];
-  if (m.amount.mode === "amountWithType") reasons.push(...typeReasons(rows, m.amount.typeColumn));
-  if (m.amount.mode !== "signed") return { convention: m.signConvention, reasons };
+  if (m.amount.mode === "amountWithType") reasons.push(...typeReasons(rows, m.amount.typeColumn, kind));
+  if (m.amount.mode !== "signed")
+    return { convention: m.signConvention, reasons: [...reasons, ...typedBalance(rows, m, kind)] };
   const col = m.amount.column;
   const read = (r: readonly string[], i: number | null) => (i === null ? null : parseAmount(r[i] ?? "", m.decimal));
   const parsed = rows.map((r) => ({ f: read(r, col), b: read(r, m.balance), text: r.join(" ") }));
