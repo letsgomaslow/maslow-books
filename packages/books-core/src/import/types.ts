@@ -71,6 +71,16 @@ export type ExtractResult =
 
 export type Extract = (bytes: Uint8Array, ctx: ExtractContext) => Promise<ExtractResult>;
 
+/**
+ * An AI reading that failed on a batch whose own reading was fine: the reading stands (ruling E-6) and the review says
+ * what happened, with a fixed message by code (never the provider's text).
+ */
+export interface AiAttempt {
+  ok: false;
+  message: string;
+  providerId: string | null;
+}
+
 export type ParseFailureReason = "imageOnly" | "unrecognized" | "unreadable" | "needsMapping" | "aiFailed";
 
 export type RowStatus = "new" | "duplicate" | "probableDuplicate" | "held";

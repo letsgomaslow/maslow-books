@@ -159,6 +159,17 @@ const FAILURE_PHRASES: Partial<Record<AiErrorCode, string>> = {
 export const aiReadFailure = (code: AiErrorCode): string =>
   `The AI couldn't read this file (${FAILURE_PHRASES[code] ?? "the provider failed"})`;
 
+/**
+ * What a failed AI reading changes (ruling E-6): a batch that had a good reading keeps it, rows, balances and parse,
+ * and only notes the attempt; a batch with no usable reading (a scan, an unknown layout, an earlier failed AI
+ * reading) gets `parse = aiFailed`.
+ */
+function failedReading(batch: BatchRecord, code: AiErrorCode, providerId: string | null) {
+  const message = aiReadFailure(code);
+  if (batch.parseReason === null) return { aiAttempt: { ok: false as const, message, providerId } };
+  return { parseReason: "aiFailed" as const, parseMessage: message, aiAttempt: null };
+}
+
 /** A staged PDF batch of a writable company. */
 async function stagedPdf(tx: Tx, companyId: string, batchId: string): Promise<BatchRecord & { fileId: string }> {
   await loadWritableCompany(tx, companyId);
@@ -187,7 +198,8 @@ async function readOutcome(ctx: AiRunContext, path: string, kind: StatementKind)
 /**
  * "Read with <provider>": the statement provider reads a staged PDF batch's stored file. Its rows and balances replace
  * the batch's (`extractor 'ai'`, the provider id recorded), and the analyses run again; the batch still posts only if
- * it ties out. A run that fails leaves the rows as they were and sets `parse` to `aiFailed`. Refused before anything
+ * it ties out. A run that fails leaves the rows as they were: a good reading stays and the review notes the attempt
+ * (`aiAttempt`); a batch with no usable reading gets `parse = aiFailed`. Refused before anything
  * is sent (thrown, nothing changes): `NOT_A_PDF_BATCH`, `REMAP_WOULD_DROP_WORK`, and the AI refusals (`NO_PROVIDER`,
  * `DISABLED`, `UNSUPPORTED_INPUT`, …). Audited `import.reextract` with the provider id and outcome, never content.
  */
@@ -214,8 +226,10 @@ export async function reextractWithAi(
       const { rows, balances } = outcome;
       await replaceReading(tx, current, { rows, balances, extractor: "ai", aiProviderId: providerId });
     } else {
-      const failed = { parseReason: "aiFailed" as const, parseMessage: aiReadFailure(outcome.code) };
-      await tx.update(importBatches).set(failed).where(eq(importBatches.id, current.id));
+      await tx
+        .update(importBatches)
+        .set(failedReading(current, outcome.code, providerId))
+        .where(eq(importBatches.id, current.id));
     }
     const after = outcome.ok
       ? { providerId, ok: true, rows: outcome.rows.length }

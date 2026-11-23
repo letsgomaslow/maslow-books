@@ -14,6 +14,7 @@ import { lockedThrough, newlyHeldWarnings, rowsAsOfNow } from "./held.ts";
 import { takenTransfers } from "./transfer-post.ts";
 import { proposalOf } from "./transfers.ts";
 import type {
+  AiAttempt,
   CategorySource,
   CsvPreview,
   Extractor,
@@ -87,6 +88,8 @@ export interface BatchReview {
     sameFileBatch: { id: string; createdAt: Date } | null;
   };
   parse: { ok: true } | { ok: false; reason: ParseFailureReason; message: string };
+  /** The last AI reading that failed without touching a good reading (it doesn't block posting); null otherwise. */
+  aiAttempt: AiAttempt | null;
   csv: CsvPreview | null;
   balances: StatementBalances;
   tieOut: TieOut;
@@ -357,6 +360,7 @@ export async function getBatchReview(db: DbOrTx, companyId: string, batchId: str
     parse: batch.parseReason
       ? { ok: false, reason: batch.parseReason as ParseFailureReason, message: batch.parseMessage ?? "" }
       : { ok: true },
+    aiAttempt: batch.aiAttempt ?? null,
     csv: (batch.csvMapping as { preview?: CsvPreview } | null)?.preview ?? null,
     balances,
     tieOut: tie,

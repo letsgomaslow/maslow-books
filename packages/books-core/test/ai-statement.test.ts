@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFakeAiProvider, type FakeAnswers } from "../src/ai/fake.ts";
 import { createAiRegistry } from "../src/ai/registry.ts";
-import type { AiRequest } from "../src/ai/types.ts";
+import { type AiProvider, type AiRequest, aiFailure } from "../src/ai/types.ts";
 import type { BooksDb } from "../src/db/client.ts";
 import { auditLog, importBatches, journalEntries } from "../src/db/schema.ts";
 import { parseStatementJson, reextractWithAi } from "../src/import/ai/statement.ts";
@@ -124,10 +124,31 @@ describe("Read with AI", () => {
     await expect(postBatch(db, books.companyId, batchId, "test")).rejects.toMatchObject({ code: "NOT_TIED_OUT" });
   });
 
-  it("invalid ai output is reported, not posted", async () => {
+  it("a failed AI reading never makes a good reading worse: the batch that ties out can still post", async () => {
     const batchId = await stagePdf(await renderPdf(checking, LEDGERLINE));
     const before = await getBatchReview(db, books.companyId, batchId);
-    expect(before.rows.length).toBeGreaterThan(0);
+    expect(before.canPost).toBe(true);
+    expect(before.aiAttempt).toBeNull();
+    const registry = await fakeOn(() => ({ transactions: "x" }));
+    const review = await reextract(registry, batchId);
+    expect(review.parse).toEqual({ ok: true });
+    expect(review.rows).toEqual(before.rows);
+    expect(review.balances).toEqual(before.balances);
+    expect(review.batch.extractor).toBe("pdfLocal");
+    expect(review.aiAttempt).toEqual({
+      ok: false,
+      message: "The AI couldn't read this file (invalid output)",
+      providerId: "fake",
+    });
+    expect(review.canPost).toBe(true);
+    expect(await aiRunCount()).toBe(1);
+    const [audit] = await db.select().from(auditLog).where(eq(auditLog.action, "import.reextract"));
+    expect(audit?.after).toMatchObject({ providerId: "fake", ok: false, code: "INVALID_OUTPUT" });
+    expect((await postBatch(db, books.companyId, batchId, "test")).posted).toBe(checking.rows.length);
+  });
+
+  it("invalid ai output on a scan is reported as aiFailed, and the batch can't post", async () => {
+    const batchId = await stagePdf(await renderPdf(checking, SCANNED));
     const registry = await fakeOn(() => ({ transactions: "x" }));
     const review = await reextract(registry, batchId);
     expect(review.parse).toEqual({
@@ -135,13 +156,31 @@ describe("Read with AI", () => {
       reason: "aiFailed",
       message: "The AI couldn't read this file (invalid output)",
     });
-    expect(review.rows).toEqual(before.rows);
-    expect(review.batch.extractor).toBe("pdfLocal");
+    expect(review.rows).toEqual([]);
     expect(review.canPost).toBe(false);
     expect(await aiRunCount()).toBe(1);
-    // A failed reading can be tried again.
-    expect(await readWithAiOffer(db, registry, review)).toEqual({ providerId: "fake", label: "Test provider" });
     await expect(postBatch(db, books.companyId, batchId, "test")).rejects.toMatchObject({ code: "PARSE_FAILED" });
+  });
+
+  it("a TIMEOUT on a parsed batch leaves its rows and parse unchanged", async () => {
+    const batchId = await stagePdf(await renderPdf(checking, LEDGERLINE));
+    const before = await getBatchReview(db, books.companyId, batchId);
+    await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake" }, "test");
+    const fake = createFakeAiProvider({ answers: () => statementJson(checking) });
+    const timingOut: AiProvider = {
+      descriptor: fake.descriptor,
+      status: (opts) => fake.status(opts),
+      run: async () => aiFailure("TIMEOUT"),
+    };
+    const review = await reextract(createAiRegistry([timingOut]), batchId);
+    expect(review.rows).toEqual(before.rows);
+    expect(review.parse).toEqual({ ok: true });
+    expect(review.aiAttempt).toEqual({
+      ok: false,
+      message: "The AI couldn't read this file (it took too long)",
+      providerId: "fake",
+    });
+    expect(review.canPost).toBe(true);
   });
 
   it("no statement provider refuses re-extract, and nothing ran", async () => {

@@ -149,6 +149,7 @@ export async function replaceReading(tx: Tx, batch: BatchRecord, reading: Reread
       warnings: [],
       mustAcknowledge: [],
       acknowledgedAt: null,
+      aiAttempt: null,
     })
     .where(eq(importBatches.id, batch.id))
     .returning();

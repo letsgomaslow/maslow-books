@@ -450,6 +450,8 @@ export const importBatches = pgTable(
     mustAcknowledge: jsonb("must_acknowledge").$type<string[]>(),
     acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
     aiProviderId: text("ai_provider_id"),
+    /** The last AI reading that failed on a batch that already had a good reading (which it left as it was). */
+    aiAttempt: jsonb("ai_attempt").$type<{ ok: false; message: string; providerId: string | null }>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     undoneAt: timestamp("undone_at", { withTimezone: true }),
