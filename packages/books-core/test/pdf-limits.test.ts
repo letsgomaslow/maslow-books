@@ -28,39 +28,61 @@ async function deflatedZeros(width: number, height: number): Promise<Uint8Array>
   return new Uint8Array(Buffer.concat(chunks));
 }
 
-/** One page painting a huge Flate image: about 140 KB on disk, 144 megapixels decoded. */
-async function imageBomb(): Promise<Uint8Array> {
+/** One blank page painting `count` distinct `side × side` gray Flate images (one compressed stream, many objects). */
+async function imagePage(count: number, side: number): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const side = 12_000;
-  const image = doc.context.stream(await deflatedZeros(side, side), {
-    Type: "XObject",
-    Subtype: "Image",
-    Width: side,
-    Height: side,
-    ColorSpace: "DeviceGray",
-    BitsPerComponent: 8,
-    Filter: "FlateDecode",
-  });
+  const zeros = await deflatedZeros(side, side);
   const page = doc.addPage([612, 792]);
-  page.node.setXObject(PDFName.of("Im0"), doc.context.register(image));
-  page.pushOperators(
-    pushGraphicsState(),
-    concatTransformationMatrix(612, 0, 0, 792, 0, 0),
-    drawObject("Im0"),
-    popGraphicsState(),
-  );
+  for (let i = 0; i < count; i++) {
+    const image = doc.context.stream(zeros, {
+      Type: "XObject",
+      Subtype: "Image",
+      Width: side,
+      Height: side,
+      ColorSpace: "DeviceGray",
+      BitsPerComponent: 8,
+      Filter: "FlateDecode",
+    });
+    page.node.setXObject(PDFName.of(`Im${i}`), doc.context.register(image));
+    page.pushOperators(
+      pushGraphicsState(),
+      concatTransformationMatrix(612, 0, 0, 792, 0, 0),
+      drawObject(`Im${i}`),
+      popGraphicsState(),
+    );
+  }
   return doc.save();
 }
 
+/** Peak RSS growth (MB) over the call and `settleMs` after it: decoding queued inside pdf.js shows up after return. */
+async function peakGrowth<T>(fn: () => Promise<T>, settleMs = 1_500): Promise<{ value: T; peakMb: number }> {
+  const before = process.memoryUsage().rss;
+  let peak = before;
+  const timer = setInterval(() => {
+    peak = Math.max(peak, process.memoryUsage().rss);
+  }, 10);
+  try {
+    const value = await fn();
+    await new Promise((resolve) => setTimeout(resolve, settleMs));
+    return { value, peakMb: (Math.max(peak, process.memoryUsage().rss) - before) / 1024 / 1024 };
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 describe("PDF limits", () => {
-  it("a 140 KB image bomb is not decoded", async () => {
-    const bytes = await imageBomb();
-    expect(bytes.length).toBeLessThan(400_000);
-    const before = process.memoryUsage().rss;
-    const result = await extract(bytes);
-    const grownMb = (process.memoryUsage().rss - before) / 1024 / 1024;
-    expect(grownMb).toBeLessThan(150);
-    expect(result.kind).toBe("unrecognized");
+  it("48 images just under the per-image cap on one page are counted, never decoded", async () => {
+    const bytes = await imagePage(48, 4_000);
+    expect(bytes.length).toBeLessThan(1_000_000);
+    const { value, peakMb } = await peakGrowth(() => extract(bytes));
+    expect(value).toEqual({ kind: "imageOnly", pages: 1 });
+    expect(peakMb).toBeLessThan(100);
+  });
+
+  it("a 144-megapixel scan is still a scan (imageOnly), and is not decoded", async () => {
+    const { value, peakMb } = await peakGrowth(async () => extract(await imagePage(1, 12_000)));
+    expect(value).toEqual({ kind: "imageOnly", pages: 1 });
+    expect(peakMb).toBeLessThan(100);
   });
 
   it("a document over 50 pages is refused cleanly", async () => {

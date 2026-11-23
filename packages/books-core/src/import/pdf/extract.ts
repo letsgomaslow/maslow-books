@@ -1,9 +1,9 @@
 // Reads a PDF's text with pdf.js, locally: no network, no AI.
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { getDocument, OPS, VerbosityLevel } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { getDocument, VerbosityLevel } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { ExtractResult, StatementKind } from "../types.ts";
-import { isImageOnly } from "./image-only.ts";
+import { countPageImages, isImageOnly } from "./image-only.ts";
 import { readStatement } from "./layout.ts";
 
 /** pdf.js's own standard-font data (no warning about missing font data, nothing fetched). */
@@ -23,7 +23,7 @@ export interface PdfPage {
   height: number;
   /** Text items with any visible text (whitespace-only items are dropped). */
   items: PdfItem[];
-  /** How many images the page paints. */
+  /** How many images the page's resources hold (counted only when every page is near-empty; never decoded). */
   imageOps: number;
 }
 
@@ -36,9 +36,9 @@ export class PdfLimitError extends Error {}
 const textChars = (items: readonly PdfItem[]): number => items.reduce((n, i) => n + i.str.replace(/\s/g, "").length, 0);
 
 /**
- * Every page's text items (PDF coordinates: y grows upward) and image paint count. pdf.js decodes every image it puts
- * in an operator list, so the list is built only for near-empty pages (all a scan check needs), and images over
- * `PDF_LIMITS.imagePixels` are dropped by pdf.js before decoding.
+ * Every page's text items (PDF coordinates: y grows upward) and image count. pdf.js reads only the text: it decodes
+ * every image an operator list paints, so no operator list is built. When every page is near-empty (a possible
+ * scan), images are counted from the page resources with pdf-lib, which never decodes them.
  */
 export async function readPdfText(bytes: Uint8Array): Promise<{ pages: PdfPage[] }> {
   if (bytes.length > PDF_LIMITS.bytes) throw new PdfLimitError("The file is larger than 20 MB");
@@ -49,18 +49,20 @@ export async function readPdfText(bytes: Uint8Array): Promise<{ pages: PdfPage[]
     verbosity: VerbosityLevel.ERRORS,
     maxImageSize: PDF_LIMITS.imagePixels,
   });
+  const pages: PdfPage[] = [];
   try {
     const pdf = await task.promise;
     if (pdf.numPages > PDF_LIMITS.pages) {
       throw new PdfLimitError(`This PDF has ${pdf.numPages} pages; statements over 50 pages can't be read here`);
     }
-    const pages: PdfPage[] = [];
     for (let number = 1; number <= pdf.numPages; number++)
       pages.push(await readPage(await pdf.getPage(number), number));
-    return { pages };
   } finally {
     await task.destroy();
   }
+  if (pages.some((p) => textChars(p.items) >= 20)) return { pages };
+  const images = await countPageImages(bytes);
+  return { pages: pages.map((p, i) => ({ ...p, imageOps: images[i] ?? 0 })) };
 }
 
 type PdfJsPage = Awaited<ReturnType<Awaited<ReturnType<typeof getDocument>["promise"]>["getPage"]>>;
@@ -73,12 +75,7 @@ async function readPage(page: PdfJsPage, number: number): Promise<PdfPage> {
       ? [{ str: item.str, x: item.transform[4], y: item.transform[5], w: item.width, h: item.height }]
       : [],
   );
-  let imageOps = 0;
-  if (textChars(items) < 20) {
-    const ops = await page.getOperatorList();
-    imageOps = ops.fnArray.filter((f) => f === OPS.paintImageXObject).length;
-  }
-  return { number, width: width ?? 0, height: height ?? 0, items, imageOps };
+  return { number, width: width ?? 0, height: height ?? 0, items, imageOps: 0 };
 }
 
 export interface Cell {
