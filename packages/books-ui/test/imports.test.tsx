@@ -604,7 +604,7 @@ describe("Discard and Undo say what happens (final review C I2)", () => {
   test("a Mercury sync batch: its transactions come back on the next sync", async () => {
     const dialog = await discardCopy({ batch: { ...review().batch, format: "mercuryApi", fileName: null } });
     expect(dialog).toHaveAccessibleDescription(
-      "Nothing from it reaches the books. These Mercury transactions come back on the next sync for you to review again.",
+      "Nothing from it reaches the books. These Mercury transactions come back on the next sync.",
     );
   });
 
@@ -646,7 +646,7 @@ describe("Discard and Undo say what happens (final review C I2)", () => {
     await userEvent.click(await within(panel).findByRole("button", { name: "Undo Mercury sync" }));
     const confirm = await screen.findByRole("dialog", { name: "Undo this import?" });
     expect(confirm).toHaveAccessibleDescription(
-      "The 3 transactions this Mercury sync posted leave the books. They come back on the next sync for you to review again.",
+      "The 3 transactions this Mercury sync posted leave the books. They come back on the next sync.",
     );
   });
 });

@@ -199,8 +199,8 @@ working books, not the mirror.
   ledger in Transactions; it then nets to zero.
 - **Undo waits for what depends on an import.** Undo is refused while a later import or the Mercury sync left
   transactions out as duplicates of it (undo that one first), or while a correcting entry points at it.
-- **Undoing or discarding a Mercury sync batch** takes its transactions back to the sync: the next sync stages them
-  again for review.
+- **Undoing or discarding a Mercury sync batch** takes its transactions back to the sync: the next sync brings them
+  in again (and posts them on its own when the account auto-posts).
 
 ## Data
 

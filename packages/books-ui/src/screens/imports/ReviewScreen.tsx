@@ -174,7 +174,7 @@ function Footer({ review, onPosted }: { review: BatchReview; onPosted: (r: Impor
 function discardText(review: BatchReview): string {
   const again =
     review.batch.format === "mercuryApi"
-      ? "These Mercury transactions come back on the next sync for you to review again."
+      ? "These Mercury transactions come back on the next sync."
       : "You can upload the file again later.";
   if (review.rows.some((r) => r.correctionEntryId !== null)) {
     return `The rest of it never reaches the books, but the correction you posted for a held row stays in the books. ${again}`;

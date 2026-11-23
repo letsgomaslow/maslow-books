@@ -52,7 +52,8 @@ async function syncedDuplicates(tx: Tx, batchId: string): Promise<boolean> {
  */
 export async function assertNoDuplicateDependents(tx: Tx, batchId: string): Promise<void> {
   const names = await laterBatches(tx, batchId);
-  if (await syncedDuplicates(tx, batchId)) names.push("the Mercury sync");
+  const namedSync = names.some((n) => n.startsWith("the Mercury sync"));
+  if (!namedSync && (await syncedDuplicates(tx, batchId))) names.push("the Mercury sync");
   const unique = [...new Set(names)];
   if (unique.length === 0) return;
   throw new ImportBatchError(
