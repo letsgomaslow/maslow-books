@@ -108,7 +108,8 @@ a file is sent only when you ask (Read with …, Suggest categories, or uploadin
 
 **Explore the demo business** (Welcome) or **Businesses → Open the demo business** builds "Riverbend Studio (Demo)"
 on this Mac, offline: four months of synthetic checking (CSV) and card (PDF) statements posted through the real
-import pipeline, rules, and receipts (four attached, two waiting). Demo mode shows a banner and lists only the
+import pipeline, with two monthly client retainers, rules, and receipts (four attached, two waiting). The last
+month is left unreviewed, with a few payees still to categorize. Demo mode shows a banner and lists only the
 demo; **Exit demo mode** goes back to your business (or to Welcome when there is none). **Reset demo** builds it again;
 your own businesses are never touched.
 
@@ -187,6 +188,19 @@ import's latest export entry through the daily sync (above). Run from `maslow-bo
 
 `<new>` is the folder step 3 wrote. Running step 5 before step 4 loses nothing: the report compares against the
 working books, not the mirror.
+
+## Known limitations
+
+- **A transfer leg already posted to Uncategorized can't be paired later.** Pairing only looks at posted legs on a
+  clearing ledger (Credit Card Payments in Transit, Transfers Between Accounts) or a card liability. If one side of a
+  card payment or an own transfer posted to Uncategorized Cash Outflow or Inflow (for example, checking imported now
+  and the card statement next month, without booking the payment to clearing in the review), the other side won't
+  pair with it: both show as uncategorized spending and income. Recategorize both legs by hand to the clearing
+  ledger in Transactions; it then nets to zero.
+- **Undo waits for what depends on an import.** Undo is refused while a later import or the Mercury sync left
+  transactions out as duplicates of it (undo that one first), or while a correcting entry points at it.
+- **Undoing or discarding a Mercury sync batch** takes its transactions back to the sync: the next sync stages them
+  again for review.
 
 ## Data
 
