@@ -169,6 +169,13 @@
       "when": 1795450329604,
       "tag": "0023_import_batches_ai_attempt",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795456284818,
+      "tag": "0024_receipts",
+      "breakpoints": true
     }
   ]
 }

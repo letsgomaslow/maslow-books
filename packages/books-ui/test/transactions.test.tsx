@@ -168,6 +168,7 @@ function entryDetail(id: string, opts: DetailOptions): EntryDetail {
     ],
     autocat: { source: "mercury", method: "llmClassifier", confidence: 0.97, ledgerName: "Software and Subscriptions" },
     history: [],
+    attachments: [],
   };
 }
 

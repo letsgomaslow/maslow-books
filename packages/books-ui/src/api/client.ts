@@ -57,6 +57,10 @@ import type {
   MercuryProfileSuggestion,
   MercurySyncResult,
   MercurySyncStatus,
+  Receipt,
+  ReceiptFieldsInput,
+  ReceiptStatus,
+  ReceiptUploadResult,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -170,8 +174,19 @@ export interface UploadFile {
   data: Blob;
 }
 
-/** The request type by the file's extension (browsers often give a `.csv` no type); the server sniffs the bytes. */
-export const uploadType = (name: string): string => (/\.pdf$/i.test(name) ? "application/pdf" : "text/csv");
+const UPLOAD_TYPES: [RegExp, string][] = [
+  [/\.pdf$/i, "application/pdf"],
+  [/\.png$/i, "image/png"],
+  [/\.jpe?g$/i, "image/jpeg"],
+  [/\.webp$/i, "image/webp"],
+  [/\.gif$/i, "image/gif"],
+];
+
+/**
+ * The request type by the file's extension (browsers often give a `.csv` no type): PDF, an image, else CSV. The
+ * server sniffs the bytes.
+ */
+export const uploadType = (name: string): string => UPLOAD_TYPES.find(([re]) => re.test(name))?.[1] ?? "text/csv";
 
 /** POSTs the file's raw bytes with its name in `X-File-Name` (URI-encoded). */
 function uploader(opts: ClientOptions) {
@@ -197,8 +212,12 @@ export function createBooksClient(opts: ClientOptions) {
   const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
   const co = (companyId: string, path: string) => `/companies/${encodeURIComponent(companyId)}${path}`;
   const id = encodeURIComponent;
+  const base = opts.baseUrl.replace(/\/+$/, "");
   return {
     ...importCalls(call, uploader(opts), co),
+    ...receiptCalls(call, uploader(opts), co),
+    /** Where a stored file (a statement or receipt) is served, for links, images and `<object>`. */
+    fileUrl: (c: string, fileId: string) => `${base}${co(c, `/files/${id(fileId)}`)}`,
     companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
     createCompany: (input: CompanyCreateInput) => call<Company>("POST", "/companies", input),
     renameCompany: (c: string, name: string) => call<Company>("PUT", co(c, "/name"), { name }),
@@ -348,6 +367,26 @@ function importCalls(call: Call, upload: Upload, co: (companyId: string, path: s
     postImport: (c: string, batchId: string) => call<ImportPostResult>("POST", b(c, batchId, "/post")),
     discardImport: (c: string, batchId: string) => call<undefined>("POST", b(c, batchId, "/discard")),
     undoImport: (c: string, batchId: string) => call<ImportUndoResult>("POST", b(c, batchId, "/undo")),
+  };
+}
+
+/** The receipt routes (`/companies/:id/receipts…`). */
+function receiptCalls(call: Call, upload: Upload, co: (companyId: string, path: string) => string) {
+  const r = (c: string, receiptId: string, path = "") => co(c, `/receipts/${encodeURIComponent(receiptId)}${path}`);
+  return {
+    uploadReceipt: (c: string, file: UploadFile) => upload<ReceiptUploadResult>(co(c, "/receipts"), file),
+    receipts: (c: string, filter: { status?: ReceiptStatus }, signal?: AbortSignal) =>
+      call<Receipt[]>("GET", co(c, `/receipts${toQuery(filter)}`), undefined, signal),
+    receipt: (c: string, receiptId: string, signal?: AbortSignal) =>
+      call<Receipt>("GET", r(c, receiptId), undefined, signal),
+    updateReceipt: (c: string, receiptId: string, input: ReceiptFieldsInput) =>
+      call<Receipt>("PUT", r(c, receiptId), input),
+    extractReceipt: (c: string, receiptId: string) => call<Receipt>("POST", r(c, receiptId, "/extract")),
+    attachReceipt: (c: string, receiptId: string, entryId: string) =>
+      call<Receipt>("POST", r(c, receiptId, "/attach"), { entryId }),
+    detachReceipt: (c: string, receiptId: string) => call<Receipt>("POST", r(c, receiptId, "/detach")),
+    applyReceiptCategory: (c: string, receiptId: string) => call<Receipt>("POST", r(c, receiptId, "/apply-category")),
+    dismissReceipt: (c: string, receiptId: string) => call<Receipt>("POST", r(c, receiptId, "/dismiss")),
   };
 }
 

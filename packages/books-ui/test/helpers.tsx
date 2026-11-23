@@ -110,6 +110,9 @@ export const defaultRoutes = (): Record<string, unknown> => ({
   "GET /api/companies": [WORKING, MIRROR],
   [`GET /api/companies/${WORKING.id}/tasks`]: [],
   [`GET /api/companies/${MIRROR.id}/tasks`]: [],
+  // The nav's Receipts count (the inbox).
+  [`GET /api/companies/${WORKING.id}/receipts`]: [],
+  [`GET /api/companies/${MIRROR.id}/receipts`]: [],
 });
 
 /**

@@ -24,6 +24,15 @@ export interface EntryDetail {
   bankTransactions: EntryBankTransaction[];
   autocat: { source: string; method: string; confidence: number | null; ledgerName: string | null } | null;
   history: { at: string; actor: string; action: string; before: unknown; after: unknown }[];
+  /** Files attached to the entry (receipts), oldest first. */
+  attachments: EntryAttachment[];
+}
+
+export interface EntryAttachment {
+  fileId: string;
+  fileName: string;
+  mediaType: string;
+  receiptId: string | null;
 }
 
 export interface EntryLine {
@@ -191,14 +200,31 @@ async function loadHistory(db: BooksDb, companyId: string, entryId: string): Pro
   return res.rows.map((r) => ({ at: r.at, actor: r.actor ?? "", action: r.action, before: r.before, after: r.after }));
 }
 
+async function loadAttachments(db: BooksDb, companyId: string, entryId: string): Promise<EntryAttachment[]> {
+  const res = await db.execute<{ file_id: string; file_name: string; media_type: string; receipt_id: string | null }>(
+    sql`
+    select a.file_id, f.file_name, f.media_type, a.receipt_id
+    from entry_attachments a join files f on f.id = a.file_id
+    where a.entry_id = ${entryId} and a.company_id = ${companyId}
+    order by a.created_at, a.file_id`,
+  );
+  return res.rows.map((r) => ({
+    fileId: r.file_id,
+    fileName: r.file_name,
+    mediaType: r.media_type,
+    receiptId: r.receipt_id,
+  }));
+}
+
 /** Everything the entry panel shows. Throws `NotFoundError` for an unknown id or another company's entry. */
 export async function getEntryDetail(db: BooksDb, companyId: string, entryId: string): Promise<EntryDetail> {
   const entry = await loadEntry(db, companyId, entryId);
-  const [lines, bankTransactions, autocat, history] = await Promise.all([
+  const [lines, bankTransactions, autocat, history, attachments] = await Promise.all([
     loadLines(db, companyId, entryId),
     loadBankTransactions(db, companyId, entryId),
     loadAutocat(db, companyId, entryId),
     loadHistory(db, companyId, entryId),
+    loadAttachments(db, companyId, entryId),
   ]);
-  return { entry, lines, bankTransactions, autocat, history };
+  return { entry, lines, bankTransactions, autocat, history, attachments };
 }

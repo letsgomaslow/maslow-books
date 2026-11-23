@@ -319,3 +319,17 @@ export const heldCorrectionBody = z.object({
   date: isoDate.optional(),
   ignoreDuplicate: z.boolean().optional(),
 });
+
+// ---- Receipts ----
+
+export const receiptListQuery = z.object({
+  status: z.enum(["extracting", "needsReview", "matched", "dismissed"]).optional(),
+});
+/** `PUT /receipts/:id`: the owner's own figures; only the fields sent change (`taxCents: null` clears the tax). */
+export const receiptFieldsBody = z.object({
+  merchant: z.string().max(200).optional(),
+  date: isoDate.optional(),
+  totalCents: cents.optional(),
+  taxCents: cents.nullable().optional(),
+});
+export const receiptAttachBody = z.object({ entryId: z.string().min(1) });

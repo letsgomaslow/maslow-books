@@ -2870,3 +2870,148 @@ kbd {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- Receipts ---------- */
+
+.mb-import__note,
+.mb-receipt__note {
+  padding: 8px 12px;
+  border-left: 3px solid var(--tone-info);
+  background: var(--app-hover);
+}
+
+.mb-receipts {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mb-receipts__list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mb-receipt {
+  display: grid;
+  grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-page);
+}
+
+.mb-receipt__preview {
+  width: 100%;
+  max-height: 320px;
+  border: 1px solid var(--border-hairline);
+  object-fit: contain;
+  object-position: top;
+  background: var(--app-hover);
+}
+
+object.mb-receipt__preview {
+  height: 320px;
+}
+
+.mb-receipt__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mb-receipt__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mb-receipt__fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.mb-receipt__fields .mb-field {
+  margin: 0;
+}
+
+.mb-receipt__candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-receipt__candidates li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--app-row-height);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-receipt__candidates li > :last-child {
+  margin-left: auto;
+}
+
+.mb-receipt__actions,
+.mb-receipt__search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.mb-entry-receipts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.mb-entry-receipts__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-entry-receipts__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mb-entry-receipts__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mb-entry-receipts__thumb {
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--border-hairline);
+  object-fit: cover;
+  object-position: top;
+}
+
+@media (max-width: 720px) {
+  .mb-receipt {
+    grid-template-columns: 1fr;
+  }
+
+  .mb-receipt__fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -6,7 +6,7 @@ export interface NavItem {
   to: string;
   icon?: IconName;
   /** Live count shown beside the label. */
-  badge?: "openTasks";
+  badge?: "openTasks" | "receiptsInbox";
   /** Show the period timeline in the header on this screen. */
   usesPeriod?: boolean;
   /** Shown only while the business is connected to Mercury, or once a Mercury comparison exists. */
@@ -26,6 +26,7 @@ export const BOOKS_NAV: NavItem[] = [
   },
   { label: "Accounts", to: "/accounts", icon: "bank" },
   { label: "Import", to: "/import", icon: "upload" },
+  { label: "Receipts", to: "/receipts", icon: "receipt", badge: "receiptsInbox" },
   { label: "Cleanup tasks", to: "/cleanup-tasks", icon: "tasks", badge: "openTasks" },
   { label: "Journal entries", to: "/journal-entries", icon: "journal", usesPeriod: true },
   { label: "Invoices", to: "/invoices", icon: "invoice" },

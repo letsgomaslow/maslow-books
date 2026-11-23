@@ -33,6 +33,8 @@ import type {
   ManualEntryInput,
   MercuryMappingChoice,
   MercuryProfileApplyInput,
+  ReceiptFieldsInput,
+  ReceiptStatus,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -686,3 +688,68 @@ export const useDiscardImport = () =>
 
 export const useUndoImport = () =>
   useCompanyWrite((api, c, v: { batchId: string }) => api.undoImport(c, v.batchId), IMPORT_BOOKS_WRITE);
+
+// ---------- Receipts ----------
+
+/** The company's receipts with `status` (the inbox is `needsReview`), newest first. */
+export function useReceipts(status: ReceiptStatus) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.receipts(c ?? "", { status }),
+    queryFn: c ? ({ signal }) => client.receipts(c, { status }, signal) : skipToken,
+  });
+}
+
+/** One receipt (its suggested category, its match); idle when `receiptId` is null. */
+export function useReceipt(receiptId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.receipts(c ?? "", { id: receiptId }),
+    queryFn: c && receiptId ? ({ signal }) => client.receipt(c, receiptId, signal) : skipToken,
+  });
+}
+
+/** Where the selected company's stored file is served (for links, images and PDFs); null with no company. */
+export function useFileUrl(): (fileId: string) => string | null {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return (fileId) => (c ? client.fileUrl(c, fileId) : null);
+}
+
+/** A receipt write may attach or detach it: the inbox and the entry panel change, never a figure. */
+const RECEIPT_WRITE: Scope[] = ["receipts", "entry"];
+
+/** Uploads one receipt: the server reads it only when a receipt provider is on, then matches it. */
+export const useUploadReceipt = () =>
+  useCompanyWrite((api, c, v: { file: UploadFile }) => api.uploadReceipt(c, v.file), RECEIPT_WRITE);
+
+export const useUpdateReceipt = () =>
+  useCompanyWrite(
+    (api, c, v: { receiptId: string; input: ReceiptFieldsInput }) => api.updateReceipt(c, v.receiptId, v.input),
+    RECEIPT_WRITE,
+  );
+
+/** "Read with AI" (the owner asked): the receipt is sent to the receipt provider, when one is on. */
+export const useExtractReceipt = () =>
+  useCompanyWrite((api, c, v: { receiptId: string }) => api.extractReceipt(c, v.receiptId), RECEIPT_WRITE);
+
+export const useAttachReceipt = () =>
+  useCompanyWrite(
+    (api, c, v: { receiptId: string; entryId: string }) => api.attachReceipt(c, v.receiptId, v.entryId),
+    RECEIPT_WRITE,
+  );
+
+export const useDetachReceipt = () =>
+  useCompanyWrite((api, c, v: { receiptId: string }) => api.detachReceipt(c, v.receiptId), RECEIPT_WRITE);
+
+export const useDismissReceipt = () =>
+  useCompanyWrite((api, c, v: { receiptId: string }) => api.dismissReceipt(c, v.receiptId), RECEIPT_WRITE);
+
+/** "Use suggested category": recategorizes the matched entry, so every figure may change. */
+export const useApplyReceiptCategory = () =>
+  useCompanyWrite(
+    (api, c, v: { receiptId: string }) => api.applyReceiptCategory(c, v.receiptId),
+    [...LEDGER_WRITE, "receipts"],
+  );

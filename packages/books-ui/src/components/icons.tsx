@@ -19,6 +19,8 @@ const PATHS = {
   lock: "M4.5 7.5h7v6h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2",
   calendar: "M3 4h10v9.5H3zM3 7h10M5.5 2.5v3M10.5 2.5v3",
   upload: "M8 10.5V2.5M5 5.5l3-3 3 3M2.5 10.5v3h11v-3",
+  receipt: "M4 2.5h8v11l-1.5-1-1.5 1-1.5-1-1.5 1-1.5-1-.5.33zM6 5.5h4M6 8h4M6 10.5h2",
+  rules: "M2.5 4h6M2.5 8h4M2.5 12h6M11 2.5 13.5 5 11 7.5M11 8.5l2.5 2.5-2.5 2.5",
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -70,6 +70,7 @@ function detail(id: string, over: Partial<EntryDetail["entry"]>, lines: EntryDet
     bankTransactions: [],
     autocat: null,
     history: [],
+    attachments: [],
   };
 }
 const RENT = detail("je-rent", { description: "Accrue March rent" }, [

@@ -146,6 +146,18 @@ export * from "./money.ts";
 export * from "./parity/compare.ts";
 export * from "./profile/index.ts";
 export * from "./queries/index.ts";
+export * from "./receipts/extract.ts";
+export * from "./receipts/match.ts";
+export * from "./receipts/receipts.ts";
+export {
+  type Extraction,
+  ReceiptError,
+  type ReceiptErrorCode,
+  type ReceiptLineItem,
+  type ReceiptStatus,
+  type ReceiptUpload,
+  type ReceiptView,
+} from "./receipts/views.ts";
 export * from "./reports/index.ts";
 export * from "./rules/apply.ts";
 export * from "./rules/rules.ts";

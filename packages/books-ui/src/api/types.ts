@@ -419,6 +419,15 @@ export interface EntryDetail {
   bankTransactions: EntryBankTransaction[];
   autocat: { source: string; method: string; confidence: number | null; ledgerName: string | null } | null;
   history: { at: IsoTimestamp; actor: string; action: string; before: unknown; after: unknown }[];
+  /** Files attached to the entry (receipts), oldest first; served at `GET /files/:fileId`. */
+  attachments: EntryAttachment[];
+}
+
+export interface EntryAttachment {
+  fileId: string;
+  fileName: string;
+  mediaType: string;
+  receiptId: string | null;
 }
 
 export interface SplitInput {
@@ -817,6 +826,59 @@ export interface RuleSuggestion {
 export interface GroupCategorizeResult {
   updated: number;
   rule: Rule | null;
+}
+
+// ---- Receipts ----
+
+export type ReceiptStatus = "extracting" | "needsReview" | "matched" | "dismissed";
+
+/** A transaction a receipt may belong to; `amountCents` is its bank line (negative: money out). */
+export interface ReceiptMatch {
+  entryId: string;
+  date: IsoDate;
+  description: string;
+  amountCents: CentsString;
+  accountName: string;
+  /** 0–1: amount × date × merchant. */
+  score: number;
+}
+
+export interface ReceiptLineItem {
+  description: string;
+  amountCents: CentsString;
+}
+
+/** `GET /receipts/:id` (and every receipt write). */
+export interface Receipt {
+  id: string;
+  fileId: string;
+  fileName: string;
+  mediaType: string;
+  status: ReceiptStatus;
+  merchant: string | null;
+  date: IsoDate | null;
+  totalCents: CentsString | null;
+  taxCents: CentsString | null;
+  lineItems: ReceiptLineItem[];
+  suggestedLedger: { id: string; name: string } | null;
+  matchedEntry: { id: string; date: IsoDate; description: string; amountCents: CentsString } | null;
+  /** While it needs a match: the best five, best first. */
+  candidates: ReceiptMatch[];
+  extractedBy: "ai" | "user" | null;
+  providerLabel: string | null;
+  /** Why nothing was read (no receipt provider is on, or the reading failed). */
+  extractionMessage: string | null;
+}
+
+/** `POST /receipts`: the receipt, and whether the same file was uploaded before. */
+export type ReceiptUploadResult = Receipt & { duplicate: boolean };
+
+/** `PUT /receipts/:id`: the owner's own figures; only the fields sent change. */
+export interface ReceiptFieldsInput {
+  merchant?: string;
+  date?: IsoDate;
+  totalCents?: CentsString;
+  taxCents?: CentsString | null;
 }
 
 // ---- AI providers ----

@@ -16,6 +16,7 @@ import {
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { isLocked } from "../ledger/entry-validation.ts";
+import { releaseEntryReceipts } from "../receipts/release.ts";
 import { addRuleHits } from "../rules/rules.ts";
 import { type BatchRecord, loadBatch, loadStagedBatch } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
@@ -45,7 +46,7 @@ async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, ent
 
 const effectsOf = (batch: BatchRecord): BatchEffects => (batch.effects as BatchEffects | null) ?? { repoints: [] };
 
-/** Removes entries with their lines (and the tags, autocat results and tasks hanging off them). */
+/** Removes entries with their lines (and the tags, autocat results, tasks and receipt attachments off them). */
 async function removeEntries(tx: Tx, entryIds: string[]): Promise<void> {
   if (entryIds.length === 0) return;
   const lines = await tx
@@ -56,6 +57,7 @@ async function removeEntries(tx: Tx, entryIds: string[]): Promise<void> {
   if (lineIds.length > 0) await tx.delete(lineTags).where(inArray(lineTags.journalLineId, lineIds));
   await tx.delete(tasks).where(inArray(tasks.journalEntryId, entryIds));
   await tx.delete(autocatResults).where(inArray(autocatResults.journalEntryId, entryIds));
+  await releaseEntryReceipts(tx, entryIds);
   await tx.delete(journalLines).where(inArray(journalLines.journalEntryId, entryIds));
   await tx.delete(journalEntries).where(inArray(journalEntries.id, entryIds));
 }

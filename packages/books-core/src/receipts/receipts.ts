@@ -1,0 +1,273 @@
+// Receipts: uploaded, read by the receipt provider the owner turned on (or typed in), matched and attached.
+import { and, asc, eq, isNull } from "drizzle-orm";
+import type { AiRegistry } from "../ai/registry.ts";
+import { chosenProvider, runAiTask } from "../ai/run.ts";
+import { isIsoDate } from "../dates.ts";
+import type { BooksDb } from "../db/client.ts";
+import { ledgers, receipts } from "../db/schema.ts";
+import type { FileStore } from "../files/store.ts";
+import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
+import { loadWritableCompany } from "../ledger/company-state.ts";
+import type { Cents } from "../money.ts";
+import { getAiSettings } from "../settings/app-settings.ts";
+import { settleMatch } from "./attach.ts";
+import { checkReceiptJson, type ReceiptFields, receiptJsonSchema, receiptPrompt } from "./extract.ts";
+import {
+  type Extraction,
+  getReceipt,
+  loadReceiptRow,
+  ReceiptError,
+  type ReceiptUpload,
+  type ReceiptView,
+  storedLineItems,
+} from "./views.ts";
+
+export { applySuggestedCategory, attachReceipt, detachReceipt } from "./attach.ts";
+export { getReceipt, listReceipts } from "./views.ts";
+
+/** What a receipt may be: an image or a PDF. */
+export const RECEIPT_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"] as const;
+
+export const NO_RECEIPT_PROVIDER = "No AI provider is on for receipts. Enter the total and date yourself.";
+
+/** Expense ledgers a suggested category may name (not archived, not the system's uncategorized ledgers). */
+async function expenseLedgers(db: DbOrTx, companyId: string): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: ledgers.id, name: ledgers.name })
+    .from(ledgers)
+    .where(
+      and(
+        eq(ledgers.companyId, companyId),
+        eq(ledgers.type, "expense"),
+        eq(ledgers.archived, false),
+        isNull(ledgers.requiredPurpose),
+      ),
+    )
+    .orderBy(asc(ledgers.sortCode));
+}
+
+/** The receipt waits for the owner: nothing was read (`message` says why). */
+async function markUnread(db: BooksDb, companyId: string, id: string, message: string): Promise<void> {
+  await db
+    .update(receipts)
+    .set({ status: "needsReview", extractionMessage: message })
+    .where(and(eq(receipts.companyId, companyId), eq(receipts.id, id)));
+}
+
+/** Stores a checked reading; audited `receipt.extract` with the provider, outcome and amounts only. */
+async function storeReading(
+  db: BooksDb,
+  ctx: { companyId: string; id: string; actor: string; extraction: Extraction },
+  fields: ReceiptFields,
+  ledgerId: string | null,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .update(receipts)
+      .set({
+        merchant: fields.merchant,
+        receiptDate: fields.date,
+        totalCents: fields.totalCents,
+        taxCents: fields.taxCents,
+        currency: fields.currency,
+        lineItems: storedLineItems(fields.lineItems),
+        suggestedLedgerId: ledgerId,
+        extraction: ctx.extraction,
+        extractionMessage: null,
+      })
+      .where(eq(receipts.id, ctx.id));
+    await writeAudit(tx, ctx.companyId, {
+      actor: ctx.actor,
+      action: "receipt.extract",
+      entityType: "receipt",
+      entityId: ctx.id,
+      after: { providerId: ctx.extraction.providerId, ok: true, totalCents: fields.totalCents.toString() },
+    });
+  });
+}
+
+type ReadTarget = { companyId: string; id: string; fileId: string; mediaType: string; actor: string };
+
+/**
+ * Reads the receipt with the receipt provider, only when one is on (ruling P17: otherwise nothing is sent and it
+ * waits for the owner's figures). A failed or unusable reading leaves the fields empty with the reason.
+ */
+async function readReceipt(db: BooksDb, store: FileStore, registry: AiRegistry, t: ReadTarget): Promise<void> {
+  const chosen = chosenProvider(await getAiSettings(db), registry, "receipt");
+  if (!chosen?.enabled) return markUnread(db, t.companyId, t.id, NO_RECEIPT_PROVIDER);
+  const offered = await expenseLedgers(db, t.companyId);
+  const names = offered.map((l) => l.name);
+  const path = await store.pathFor(t.companyId, t.fileId);
+  const result = await runAiTask(
+    { db, registry, companyId: t.companyId, fileId: t.fileId },
+    {
+      task: "receipt",
+      file: { path, mediaType: t.mediaType },
+      prompt: receiptPrompt(names),
+      schema: receiptJsonSchema,
+      schemaName: "receipt",
+    },
+  );
+  const checked = result.ok ? checkReceiptJson(result.value, names) : { invalid: result.message };
+  if ("invalid" in checked) {
+    await auditFailedRead(db, t, chosen.id, result.ok ? "INVALID_OUTPUT" : result.code);
+    return markUnread(db, t.companyId, t.id, checked.invalid);
+  }
+  const ledgerId = offered.find((l) => l.name === checked.suggestedCategory)?.id ?? null;
+  const extraction: Extraction = {
+    by: "ai",
+    providerId: chosen.id,
+    at: new Date().toISOString(),
+    label: chosen.provider.descriptor.label,
+  };
+  await storeReading(db, { ...t, extraction }, checked, ledgerId);
+}
+
+async function auditFailedRead(db: BooksDb, t: ReadTarget, providerId: string, code: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await writeAudit(tx, t.companyId, {
+      actor: t.actor,
+      action: "receipt.extract",
+      entityType: "receipt",
+      entityId: t.id,
+      after: { providerId, ok: false, code },
+    });
+  });
+}
+
+/** The new receipt row (`extracting`), audited `receipt.upload` (ids only); null when the file already has one. */
+async function insertReceipt(db: BooksDb, companyId: string, fileId: string, actor: string): Promise<string | null> {
+  return db.transaction(async (tx) => {
+    const id = crypto.randomUUID();
+    const inserted = await tx
+      .insert(receipts)
+      .values({ id, companyId, fileId, status: "extracting" })
+      .onConflictDoNothing()
+      .returning({ id: receipts.id });
+    if (inserted.length === 0) return null;
+    const audit = { actor, action: "receipt.upload", entityType: "receipt", entityId: id };
+    await writeAudit(tx, companyId, { ...audit, after: { fileId, status: "extracting" } });
+    return id;
+  });
+}
+
+async function receiptForFile(db: DbOrTx, companyId: string, fileId: string): Promise<string | null> {
+  const [hit] = await db
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(and(eq(receipts.companyId, companyId), eq(receipts.fileId, fileId)));
+  return hit?.id ?? null;
+}
+
+/**
+ * Stores a receipt (the same bytes again return the existing receipt, `duplicate: true`), reads it with the receipt
+ * provider when one is on, then matches it: a clear winner is attached; otherwise it waits in the inbox.
+ */
+export async function uploadReceipt(
+  db: BooksDb,
+  store: FileStore,
+  registry: AiRegistry,
+  companyId: string,
+  input: { fileName: string; mediaType: string; bytes: Uint8Array },
+  actor: string,
+): Promise<ReceiptUpload> {
+  await loadWritableCompany(db, companyId);
+  if (!(RECEIPT_MEDIA_TYPES as readonly string[]).includes(input.mediaType)) {
+    throw new ReceiptError("UNSUPPORTED_FILE", "Receipts are images (PNG, JPEG, WebP, GIF) or PDFs");
+  }
+  const stored = await store.put(companyId, input.bytes, { fileName: input.fileName, mediaType: input.mediaType });
+  const id = await insertReceipt(db, companyId, stored.id, actor);
+  if (id === null) {
+    const known = (await receiptForFile(db, companyId, stored.id)) ?? "";
+    return { ...(await getReceipt(db, companyId, known)), duplicate: true };
+  }
+  await readReceipt(db, store, registry, { companyId, id, fileId: stored.id, mediaType: input.mediaType, actor });
+  await settleMatch(db, companyId, id, actor);
+  return { ...(await getReceipt(db, companyId, id)), duplicate: false };
+}
+
+/** "Read again" (the owner asked): reads a receipt that isn't attached with the receipt provider, then matches. */
+export async function extractReceipt(
+  db: BooksDb,
+  store: FileStore,
+  registry: AiRegistry,
+  companyId: string,
+  receiptId: string,
+  actor: string,
+): Promise<ReceiptView> {
+  await loadWritableCompany(db, companyId);
+  const r = await getReceipt(db, companyId, receiptId);
+  if (r.status === "matched") throw new ReceiptError("RECEIPT_ATTACHED", "Detach the receipt before reading it again");
+  await readReceipt(db, store, registry, { companyId, id: r.id, fileId: r.fileId, mediaType: r.mediaType, actor });
+  await settleMatch(db, companyId, r.id, actor);
+  return getReceipt(db, companyId, r.id);
+}
+
+export interface ReceiptFieldsInput {
+  merchant?: string;
+  date?: string;
+  totalCents?: Cents;
+  taxCents?: Cents | null;
+}
+
+/** The fields as they would be after the edit; RECEIPT_INVALID for a bad date, a total ≤ 0 or tax over the total. */
+function checkedEdit(r: typeof receipts.$inferSelect, f: ReceiptFieldsInput) {
+  const next = {
+    merchant: f.merchant === undefined ? r.merchant : f.merchant.trim() || null,
+    receiptDate: f.date === undefined ? r.receiptDate : f.date,
+    totalCents: f.totalCents === undefined ? r.totalCents : f.totalCents,
+    taxCents: f.taxCents === undefined ? r.taxCents : f.taxCents,
+  };
+  const bad = (m: string) => new ReceiptError("RECEIPT_INVALID", m);
+  if (next.receiptDate !== null && !isIsoDate(next.receiptDate)) throw bad("Enter a real date (YYYY-MM-DD)");
+  if (next.totalCents !== null && next.totalCents <= 0n) throw bad("The total must be more than zero");
+  if (next.taxCents !== null && next.taxCents < 0n) throw bad("The tax can't be negative");
+  if (next.taxCents !== null && next.totalCents !== null && next.taxCents > next.totalCents) {
+    throw bad("The tax can't be more than the total");
+  }
+  return next;
+}
+
+/** JSON-safe for the audit log. */
+const auditable = (o: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v]));
+
+/** The owner's own figures (manual entry), then a fresh match. Audited `receipt.update` with what they changed. */
+export async function updateReceipt(
+  db: BooksDb,
+  companyId: string,
+  receiptId: string,
+  fields: ReceiptFieldsInput,
+  actor: string,
+): Promise<ReceiptView> {
+  await db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    const r = await loadReceiptRow(tx, companyId, receiptId);
+    const next = checkedEdit(r, fields);
+    const edited = Object.keys(fields).filter((k) => fields[k as keyof ReceiptFieldsInput] !== undefined);
+    const pick = (o: Record<string, unknown>) =>
+      auditable(Object.fromEntries(edited.map((k) => [k, o[k === "date" ? "receiptDate" : k]])));
+    const extraction: Extraction = { by: "user", providerId: null, at: new Date().toISOString(), label: null };
+    await tx
+      .update(receipts)
+      .set({ ...next, extraction, extractionMessage: null })
+      .where(eq(receipts.id, r.id));
+    const audit = { actor, action: "receipt.update", entityType: "receipt", entityId: r.id };
+    await writeAudit(tx, companyId, { ...audit, before: pick(r), after: pick(next) });
+  });
+  await settleMatch(db, companyId, receiptId, actor);
+  return getReceipt(db, companyId, receiptId);
+}
+
+/** "Dismiss": the receipt leaves the inbox (RECEIPT_ATTACHED while attached); audited `receipt.dismiss`. */
+export async function dismissReceipt(db: BooksDb, companyId: string, receiptId: string, actor: string) {
+  await db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    const r = await loadReceiptRow(tx, companyId, receiptId);
+    if (r.status === "matched") throw new ReceiptError("RECEIPT_ATTACHED", "Detach the receipt before dismissing it");
+    await tx.update(receipts).set({ status: "dismissed" }).where(eq(receipts.id, r.id));
+    const audit = { actor, action: "receipt.dismiss", entityType: "receipt", entityId: r.id };
+    await writeAudit(tx, companyId, { ...audit, before: { status: r.status }, after: { status: "dismissed" } });
+  });
+  return getReceipt(db, companyId, receiptId);
+}

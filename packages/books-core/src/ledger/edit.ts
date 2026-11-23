@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { autocatResults, journalEntries, journalLines, lineTags, tags, tasks } from "../db/schema.ts";
 import type { Cents } from "../money.ts";
+import { releaseEntryReceipts } from "../receipts/release.ts";
 import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
 import { loadWritableCompany } from "./company-state.ts";
 import { assertDateOpen, assertLedgersExist, validateDate, validateLines } from "./entry-validation.ts";
@@ -380,6 +381,7 @@ export async function deleteManualEntry(db: DbOrTx, companyId: string, entryId: 
       );
       await tx.delete(autocatResults).where(eq(autocatResults.journalEntryId, entryId));
       await tx.delete(tasks).where(eq(tasks.journalEntryId, entryId));
+      await releaseEntryReceipts(tx, [entryId]);
       await tx
         .delete(journalEntries)
         .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.id, entryId)));

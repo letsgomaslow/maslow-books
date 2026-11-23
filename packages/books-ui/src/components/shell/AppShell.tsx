@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Navigate, NavLink, useLocation } from "react-router";
-import { useMercuryConnection, useTasks } from "../../api/hooks";
+import { useMercuryConnection, useReceipts, useTasks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import { Icon } from "../icons";
 import { ToastProvider } from "../Toast";
@@ -140,8 +140,16 @@ function NavEntry({ item, nested = false }: { item: NavItem; nested?: boolean })
     >
       {item.icon ? <Icon name={item.icon} /> : null}
       <span className="mb-nav__label">{item.label}</span> {item.badge === "openTasks" ? <OpenTaskCount /> : null}
+      {item.badge === "receiptsInbox" ? <ReceiptInboxCount /> : null}
     </NavLink>
   );
+}
+
+/** Receipts waiting for a match. */
+function ReceiptInboxCount() {
+  const count = useReceipts("needsReview").data?.length ?? 0;
+  if (count === 0) return null;
+  return <span className="mb-nav__count">{`${count} to match`}</span>;
 }
 
 function OpenTaskCount() {

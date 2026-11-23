@@ -218,7 +218,7 @@ describe("renderers", () => {
     const statement = answers.get(sha(pdf)) as { endingBalance: string; transactions: unknown[] };
     expect(parseAmount(statement.endingBalance, ".")).toBe(s.endingCents);
     expect(statement.transactions).toHaveLength(s.rows.length);
-    expect(answers.get(sha(png))).toMatchObject({ totalCents: "1071", tipCents: "150" });
+    expect(answers.get(sha(png))).toMatchObject({ total: "10.71", currency: "USD", suggestedCategory: null });
   });
 
   it("rng is deterministic and in range", () => {

@@ -795,3 +795,54 @@ export const aiRuns = pgTable(
   },
   (t) => [index("ai_runs_provider_created_idx").on(t.providerId, t.createdAt)],
 );
+
+/**
+ * A receipt: its stored file, the figures read from it (by the receipt provider or typed by the owner), and the
+ * transaction it is matched to. A receipt never changes the books: matching only attaches its file to the entry.
+ * `extraction` says who read it: `{ by: 'ai' | 'user'; providerId; at }`; `extraction_message` why it wasn't read.
+ */
+export const receipts = pgTable(
+  "receipts",
+  {
+    id: id(),
+    companyId: companyId(),
+    fileId: text("file_id")
+      .notNull()
+      .references(() => files.id),
+    status: text("status", { enum: ["extracting", "needsReview", "matched", "dismissed"] }).notNull(),
+    merchant: text("merchant"),
+    receiptDate: date("receipt_date", { mode: "string" }),
+    totalCents: cents("total_cents"),
+    taxCents: cents("tax_cents"),
+    currency: text("currency"),
+    /** `{ description; amountCents (integer string) }[]`. */
+    lineItems: jsonb("line_items").notNull().default([]),
+    suggestedLedgerId: text("suggested_ledger_id").references(() => ledgers.id),
+    extraction: jsonb("extraction"),
+    extractionMessage: text("extraction_message"),
+    matchedEntryId: text("matched_entry_id").references(() => journalEntries.id),
+    matchScore: doublePrecision("match_score"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("receipts_company_file_uq").on(t.companyId, t.fileId),
+    index("receipts_company_status_idx").on(t.companyId, t.status),
+  ],
+);
+
+/** A file attached to an entry (a receipt's, so far). Metadata only: the entry's lines never change for it. */
+export const entryAttachments = pgTable(
+  "entry_attachments",
+  {
+    entryId: text("entry_id")
+      .notNull()
+      .references(() => journalEntries.id),
+    fileId: text("file_id")
+      .notNull()
+      .references(() => files.id),
+    companyId: companyId(),
+    receiptId: text("receipt_id").references(() => receipts.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.entryId, t.fileId] }), index("entry_attachments_receipt_idx").on(t.receiptId)],
+);

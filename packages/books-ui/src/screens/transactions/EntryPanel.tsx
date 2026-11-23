@@ -13,6 +13,7 @@ import { Tabs } from "../../components/Tabs";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, sumCents, toBigCents } from "../../format/money";
+import { EntryReceipts } from "../receipts/EntryReceipts";
 import { SplitEditor } from "./SplitEditor";
 
 export interface EntryPanelProps {
@@ -52,6 +53,8 @@ export function EntryPanel(props: EntryPanelProps) {
   const onNext = next ? () => guard.run(next) : undefined;
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || isTextField(e.target)) return;
+    // Keys from a dialog opened over the panel (a portal) bubble here through React; they aren't the panel's.
+    if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
     const move = { j: onNext, k: onPrev }[e.key];
     if (move) {
       e.preventDefault();
@@ -220,6 +223,7 @@ function TransactionTab({ detail, onPostCorrection, onSplitDirty, onSplitSaved }
         <CategoryLines detail={detail} />
       )}
       {!locked && !readOnly ? <ReviewToggle detail={detail} /> : null}
+      <EntryReceipts detail={detail} />
     </div>
   );
 }

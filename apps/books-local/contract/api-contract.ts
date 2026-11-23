@@ -10,6 +10,8 @@ import type {
   applyMapping,
   applyMercuryProfile,
   applyRuleToExisting,
+  applySuggestedCategory,
+  attachReceipt,
   balanceSheet,
   AiTask as CoreAiTask,
   BalancesPatch as CoreBalancesPatch,
@@ -21,6 +23,7 @@ import type {
   MercuryProfileField as CoreMercuryProfileField,
   ProviderId as CoreProviderId,
   ProviderStatus as CoreProviderStatus,
+  ReceiptFieldsInput as CoreReceiptFieldsInput,
   RowPatch as CoreRowPatch,
   SourceAccountKind as CoreSourceAccountKind,
   TaxClassification as CoreTaxClassification,
@@ -31,12 +34,16 @@ import type {
   confirmMapping,
   csvPreviewForBatch,
   dashboardMetrics,
+  detachReceipt,
   detectCleanupTasks,
+  dismissReceipt,
+  extractReceipt,
   getAiSettings,
   getBatchReview,
   getBusinessProfile,
   getEntryDetail,
   getMercuryConnection,
+  getReceipt,
   getSyncStatus,
   incomeStatement,
   listCompanies,
@@ -45,6 +52,7 @@ import type {
   listJournalEntries,
   listLineEntries,
   listMercuryAccounts,
+  listReceipts,
   listRules,
   listSourceAccounts,
   listTags,
@@ -67,7 +75,9 @@ import type {
   undoBatch,
   updateAiSettings,
   updateBusinessProfile,
+  updateReceipt,
   updateSourceAccount,
+  uploadReceipt,
 } from "@maslow/books-core";
 import type {
   AiProviderId,
@@ -116,6 +126,9 @@ import type {
   MercuryProfileSuggestion,
   MercurySyncResult,
   MercurySyncStatus,
+  Receipt,
+  ReceiptFieldsInput,
+  ReceiptUploadResult,
   Reports,
   Rule,
   RuleApplyResult,
@@ -140,7 +153,7 @@ import type {
   MercuryChangeAppliedBody,
   ShadowDecisionBody,
 } from "../server/routes/mercury.ts";
-import type { mappingBody, rowAddBody, transferBody } from "../server/schemas.ts";
+import type { mappingBody, receiptAttachBody, receiptFieldsBody, rowAddBody, transferBody } from "../server/schemas.ts";
 
 /** What `JSON.stringify` with the server's replacer (`server/json.ts`) makes of a value's type. */
 type Jsonify<T> = T extends bigint
@@ -254,4 +267,19 @@ export type ApiContract = [
   Expect<Same<Jsonify<Parameters<typeof setTransfer>[4]>, ImportTransferChoice>>,
   Expect<Same<z.input<typeof mappingBody>, ImportMappingInput>>,
   Expect<Same<Jsonify<{ mapping: CoreCsvMapping; saveProfile: boolean }>, ImportMappingInput>>,
+  // Receipts (Task 24): upload, the inbox, one receipt, and every receipt write answer with these.
+  Expect<Same<Served<typeof uploadReceipt>, ReceiptUploadResult>>,
+  Expect<Same<Served<typeof listReceipts>, Receipt[]>>,
+  Expect<Same<Served<typeof getReceipt>, Receipt>>,
+  Expect<Same<Served<typeof updateReceipt>, Receipt>>,
+  Expect<Same<Served<typeof extractReceipt>, Receipt>>,
+  Expect<Same<Served<typeof attachReceipt>, Receipt>>,
+  Expect<Same<Served<typeof detachReceipt>, Receipt>>,
+  Expect<Same<Served<typeof applySuggestedCategory>, Receipt>>,
+  Expect<Same<Served<typeof dismissReceipt>, Receipt>>,
+  Expect<Same<Served<typeof getEntryDetail>["attachments"], EntryDetail["attachments"]>>,
+  // What the UI sends: the owner's figures and the entry to attach to.
+  Expect<Same<z.input<typeof receiptFieldsBody>, ReceiptFieldsInput>>,
+  Expect<Same<Jsonify<CoreReceiptFieldsInput>, ReceiptFieldsInput>>,
+  Expect<Same<z.input<typeof receiptAttachBody>, { entryId: string }>>,
 ];

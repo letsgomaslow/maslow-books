@@ -39,10 +39,11 @@ export function isIsoDate(value: string): boolean {
   }
 }
 
-/** `'grid'` → `03/01/2026`; `'long'` → `Mar 1, 2026`. */
-export function formatDate(iso: string, style: "grid" | "long"): string {
+/** `'grid'` → `03/01/2026`; `'long'` → `Mar 1, 2026`; `'short'` → `Mar 1`. */
+export function formatDate(iso: string, style: "grid" | "long" | "short"): string {
   const { year, month, day } = parseIsoDate(iso);
   if (style === "grid") return `${pad(month)}/${pad(day)}/${pad(year, 4)}`;
+  if (style === "short") return `${MONTHS[month - 1]} ${day}`;
   return `${MONTHS[month - 1]} ${day}, ${year}`;
 }
 

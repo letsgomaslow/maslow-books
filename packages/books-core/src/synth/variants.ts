@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { StatementJson } from "../import/ai/statement.ts";
 import { formatCents } from "../money.ts";
+import type { ReceiptJson } from "../receipts/extract.ts";
 import { addDays } from "../reports/periods.ts";
 import { HARBOR_POINT, type LayoutSpec, LEDGERLINE, PRAIRIE, PRAIRIE_TRAILING_MINUS, SUMMIT } from "./banks.ts";
 import { generateStatement, type SynthStatement } from "./ledger.ts";
@@ -74,14 +75,15 @@ export function statementJson(s: SynthStatement): StatementJson {
   };
 }
 
-/** The receipt as an AI extractor's JSON (cents as integer strings in `…Cents` fields). */
-export const receiptJson = (r: SynthReceipt) => ({
+/** The receipt as the AI receipt reader's answer (`ReceiptJson`): figures as printed, no suggested category. */
+export const receiptJson = (r: SynthReceipt): ReceiptJson => ({
   merchant: r.merchant,
   date: r.date,
-  lineItems: r.lineItems.map((i) => ({ label: i.label, amountCents: i.amountCents.toString() })),
-  taxCents: r.taxCents.toString(),
-  tipCents: r.tipCents === undefined ? null : r.tipCents.toString(),
-  totalCents: r.totalCents.toString(),
+  total: formatCents(r.totalCents),
+  tax: formatCents(r.taxCents),
+  currency: "USD",
+  lineItems: r.lineItems.map((i) => ({ description: i.label, amount: formatCents(i.amountCents) })),
+  suggestedCategory: null,
 });
 
 /** The truth for generated files, keyed by the sha256 of their bytes, so a fake AI provider can answer for them. */

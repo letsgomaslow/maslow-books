@@ -14,6 +14,8 @@ import {
   type MercuryErrorCode,
   NotFoundError,
   ProfileFieldError,
+  ReceiptError,
+  type ReceiptErrorCode,
   RuleError,
   SecretStoreError,
   SourceAccountFieldError,
@@ -90,6 +92,15 @@ function aiTaskBody(e: AiTaskError): ErrorBody {
   return { status: 502, error: { code: "AI_FAILED", message: e.message, details: { code: e.code } } };
 }
 
+const RECEIPT_STATUS: Record<ReceiptErrorCode, number> = {
+  RECEIPT_INVALID: 422,
+  RECEIPT_ATTACHED: 409,
+  RECEIPT_NOT_MATCHED: 409,
+  NO_SUGGESTION: 409,
+  ENTRY_IS_SPLIT: 409,
+  UNSUPPORTED_FILE: 415,
+};
+
 export interface ErrorBody {
   status: number;
   error: { code: string; message: string; details?: unknown };
@@ -127,6 +138,7 @@ export function toErrorBody(e: unknown): ErrorBody {
   }
   if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
   if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
+  if (e instanceof ReceiptError) return { status: RECEIPT_STATUS[e.code], error: { code: e.code, message: e.message } };
   if (e instanceof MercuryApiError) {
     return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };
   }
