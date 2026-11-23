@@ -1,0 +1,169 @@
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
+import { createBooks, postImport, reviewRows, uploadStatement } from "./setup.ts";
+import { BOOKS_START, CARD_NAME, CHECKING_NAME, money, type StatementFiles, statementFiles } from "./synth-files.ts";
+
+// Every spec here starts with no business at all: the first run of the app.
+test.use({ seedWith: "empty" });
+
+const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
+const grid = (page: Page): Locator => page.getByRole("grid", { name: "Transactions" });
+
+/** Step 1 and 2: the business, then its details with the EIN typed. */
+async function setUpBusiness(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome to Maslow Books" })).toBeVisible();
+  await page.getByRole("button", { name: "Set up your business" }).click();
+  await page.getByLabel("Business name").fill("Acme Design LLC");
+  await page.getByLabel("Books start date").fill(BOOKS_START);
+  await page.getByRole("radio", { name: "Not sure yet" }).check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Business details" })).toBeVisible();
+  await page.getByLabel("EIN").fill("12-3456789");
+  await page.getByRole("button", { name: "Save and continue" }).click();
+}
+
+/** Step 3: an account of `kind`, opened the day before the books start at the first statement's beginning balance. */
+async function addAccount(page: Page, kind: "Checking" | "Credit card", name: string, openingCents: bigint) {
+  await page.getByRole("button", { name: kind, exact: true }).click();
+  await page.getByLabel("Account name").fill(name);
+  await page.getByLabel("Opening balance", { exact: true }).fill(money(openingCents));
+  await page.getByLabel("Opening balance date").fill("2025-12-31");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.getByRole("list", { name: "Added accounts" })).toContainText(name);
+}
+
+/** Home → "Finish setting up …": setup resumes at step 4, Bring in your transactions. */
+async function backToSetup(page: Page): Promise<void> {
+  await nav(page).getByRole("link", { name: "Home" }).click();
+  await page.getByRole("link", { name: "Finish setting up Acme Design LLC" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Bring in your transactions" })).toBeVisible();
+}
+
+const tieOut = (page: Page): Locator => page.getByRole("region", { name: "Tie-out" });
+
+/** The checking CSV: ties out; its card payment waits on Credit Card Payments in Transit for the card's side. */
+async function importChecking(page: Page, files: StatementFiles): Promise<void> {
+  await page.getByRole("link", { name: "Upload a bank statement" }).click();
+  await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.checkingCsv);
+  await expect(tieOut(page)).toContainText("✓ Ties out");
+  await page.getByRole("combobox", { name: /^Category for Payment/ }).fill("Credit Card Payments in Transit");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /^Apply to Payment/ }).click();
+  await expect(reviewRows(page).filter({ hasText: "Payment to Summit Rewards Card" })).toContainText(
+    "Credit Card Payments in Transit",
+  );
+  await postImport(page, files.truth.checking.rows.length);
+}
+
+/** The card PDF (layout 3): ties out, and its payment pairs with the checking side already posted. */
+async function importCard(page: Page, files: StatementFiles): Promise<void> {
+  await page.getByRole("link", { name: "Upload a card statement" }).click();
+  await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.cardPdf);
+  await expect(tieOut(page)).toContainText("✓ Ties out");
+  await expect(reviewRows(page).filter({ hasText: "PAYMENT - THANK YOU" })).toContainText(
+    `Transfer ↔ ${CHECKING_NAME}`,
+  );
+  await postImport(page, files.truth.card.rows.length);
+  await expect(page.getByRole("status").filter({ hasText: "1 transfer matched" })).toBeVisible();
+}
+
+test("1. onboarding to reports: set up, import a CSV and a PDF, and the card payment nets to zero", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const files = await statementFiles();
+  await setUpBusiness(page);
+  await expect(page.getByRole("heading", { level: 1, name: "Which accounts does the business use?" })).toBeVisible();
+  await addAccount(page, "Checking", CHECKING_NAME, files.truth.checking.beginningCents);
+  await addAccount(page, "Credit card", CARD_NAME, files.truth.card.beginningCents);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await importChecking(page, files);
+  await backToSetup(page);
+  await importCard(page, files);
+  await backToSetup(page);
+  await page.getByRole("button", { name: "Finish setup" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+
+  await page.goto("/transactions?from=2026-01-01&to=2026-01-31");
+  await page.getByRole("searchbox", { name: "Search description" }).fill("payment");
+  for (const d of ["Payment to Summit Rewards Card", "PAYMENT - THANK YOU"]) {
+    const category = new RegExp(`^Change category for ${d}, currently Credit Card Payments in Transit`);
+    await expect(grid(page).getByRole("button", { name: category })).toBeVisible();
+  }
+  await page.goto("/reports/balance-sheet?from=2026-01-01&to=2026-01-31");
+  const sheet = page.getByRole("table", { name: "Balance sheet" });
+  // A zero balance prints as "—" in the reports.
+  await expect(sheet.getByRole("row").filter({ hasText: "Credit Card Payments in Transit" })).toHaveText(
+    /^Credit Card Payments in Transit\s*—$/,
+  );
+  await expect(sheet.getByRole("row").filter({ hasText: CHECKING_NAME })).toContainText(
+    money(files.truth.checking.endingCents),
+  );
+
+  // The EIN typed in step 2 shows masked; the full number isn't in the page.
+  await nav(page).getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("main")).toContainText("••-•••6789");
+  await expect(page.getByRole("main")).not.toContainText("12-3456789");
+});
+
+/** A business with the two accounts (through the API), and January's checking CSV posted through the import screen. */
+async function booksWithChecking(page: Page, files: StatementFiles): Promise<void> {
+  const opening = { checkingCents: files.truth.checking.beginningCents, cardCents: files.truth.card.beginningCents };
+  await createBooks(page.request, opening);
+  await page.goto("/");
+  await uploadStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
+  await expect(tieOut(page)).toContainText("✓ Ties out");
+  await postImport(page, files.truth.checking.rows.length);
+}
+
+test("2. dedupe: the same CSV again is recognized, every row a skipped duplicate, and Post posts 0", async ({
+  page,
+}) => {
+  const files = await statementFiles();
+  await booksWithChecking(page, files);
+  await uploadStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
+  await expect(page.getByText(/^You uploaded this file on [A-Z][a-z]{2} \d{1,2}, \d{4}/)).toBeVisible();
+  const rows = reviewRows(page).filter({ hasText: /\d{2}\/\d{2}\/2026/ });
+  await expect(rows).toHaveCount(files.truth.checking.rows.length);
+  for (const row of await rows.all()) await expect(row).toContainText("Duplicate — skipped");
+  await postImport(page, 0);
+  await expect(page.getByRole("status").filter({ hasText: "Posted 0" })).toContainText(
+    `skipped ${files.truth.checking.rows.length} duplicates`,
+  );
+});
+
+test("3. rule: one Corner Bistro saved as Meals becomes a rule that categorizes the rest", async ({ page }) => {
+  const files = await statementFiles();
+  await booksWithChecking(page, files);
+  await uploadStatement(page, "card", CARD_NAME, files.cardPdf);
+  await postImport(page, files.truth.card.rows.length);
+
+  await page.goto("/transactions?from=2026-01-01&to=2026-01-31");
+  await page.getByRole("searchbox", { name: "Search description" }).fill("Corner Bistro");
+  const bistro = grid(page).locator("tbody").getByRole("row");
+  await expect(bistro).toHaveCount(4);
+  await bistro
+    .first()
+    .getByRole("button", { name: /^Change category for Corner Bistro/ })
+    .click();
+  await page.getByRole("combobox", { name: "Category for Corner Bistro" }).fill("Meals");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Create a rule for 'Corner Bistro' → Meals" }).click();
+  const form = page.getByRole("dialog", { name: "New rule" });
+  await form.getByRole("button", { name: "Save and apply to those 3" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(bistro.getByText("Rule", { exact: true })).toHaveCount(3);
+  await expect(bistro.getByText("Manual", { exact: true })).toHaveCount(1);
+  await expect(bistro.getByRole("button", { name: /currently Meals/ })).toHaveCount(4);
+
+  await page.goto("/reports/profit-and-loss?from=2026-01-01&to=2026-01-31");
+  const meals = page
+    .getByRole("table", { name: "Profit & loss" })
+    .getByRole("row")
+    .filter({ hasText: /^Meals/ });
+  // The month's column and the total: both the generator's Corner Bistro spend on the two statements.
+  const total = money(files.coffee.bothCents).replace(".", "\\.");
+  await expect(meals).toHaveText(new RegExp(`^Meals(\\s*${total}){2}$`));
+});

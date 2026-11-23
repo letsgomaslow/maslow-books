@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { test as base } from "@playwright/test";
+import { type MercuryMock, startMercuryMock } from "../../../packages/books-core/test/support/mock-server.ts";
 import { assertUnderTemp, makeTempDir } from "./temp-dir.ts";
 
 const APP_DIR = fileURLToPath(new URL("..", import.meta.url));
@@ -22,8 +23,23 @@ async function seed(dataDir: string): Promise<void> {
   await run(process.execPath, [SEED_SCRIPT, dataDir], { cwd: APP_DIR });
 }
 
-/** Starts the built app (`npm start`'s command) on `port` over `dataDir`; resolves once it is listening. */
-async function startServer(dataDir: string, port: number): Promise<ChildProcess> {
+/** Where one test's server keeps everything: all beside the temp data dir, never `.data/`. */
+interface TestDirs {
+  dataDir: string;
+  filesDir: string;
+  /** The fake AI provider's answers, `<sha256 of the file>.json` (read when a file is read, so specs add them late). */
+  aiDir: string;
+}
+
+const dirsIn = (dir: string): TestDirs => ({
+  dataDir: join(dir, "books.db"),
+  filesDir: join(dir, "files"),
+  aiDir: join(dir, "ai-answers"),
+});
+
+/** Starts the built app (`npm start`'s command) on `port` over `dirs`; resolves once it is listening. */
+async function startServer(dirs: TestDirs, port: number, mercuryBaseUrl: string): Promise<ChildProcess> {
+  const { dataDir } = dirs;
   await assertUnderTemp(dataDir);
   const child = spawn(process.execPath, [SERVER_SCRIPT], {
     cwd: APP_DIR,
@@ -33,16 +49,17 @@ async function startServer(dataDir: string, port: number): Promise<ChildProcess>
       BOOKS_DATA_DIR: dataDir,
       BOOKS_PORT: String(port),
       // Uploaded statements go beside the temp data dir, never into the real .data/files.
-      BOOKS_FILES_DIR: join(dataDir, "..", "files"),
+      BOOKS_FILES_DIR: dirs.filesDir,
       // Never the real Keychain, the real .env.local, or the real Mercury API.
       BOOKS_SECRET_STORE: "memory",
       BOOKS_MERCURY_ENV_FILE: join(dataDir, "..", "no-env-file.env"),
-      BOOKS_MERCURY_BASE_URL: "http://127.0.0.1:9/api/v1",
+      // A local mock when the spec asks for one (`mercury: true`); otherwise a closed port.
+      BOOKS_MERCURY_BASE_URL: mercuryBaseUrl,
       // The daily sync never runs in e2e (it is off unless set to "on"; said explicitly here).
       BOOKS_MERCURY_SCHEDULER: "off",
       // Only the fake AI provider: no real CLI, API or key is ever used.
       BOOKS_AI_PROVIDERS: "fake",
-      BOOKS_AI_FAKE_DIR: join(dataDir, "..", "ai-answers"),
+      BOOKS_AI_FAKE_DIR: dirs.aiDir,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -85,25 +102,45 @@ async function stopServer(child: ChildProcess): Promise<void> {
   clearTimeout(timer);
 }
 
-interface AppServer {
+interface AppServer extends TestDirs {
   url: string;
 }
 
+/** What a spec sets with `test.use`: the starting books, and whether a mock Mercury API serves this test. */
+interface AppOptions {
+  /** `mini`: the E1–E9 fixture as working books and mirror (default); `empty`: no business at all (a first run). */
+  seedWith: "mini" | "empty";
+  /** Start a local mock Mercury (`mercuryMock`) and point the server at it. */
+  mercury: boolean;
+}
+
+const CLOSED_PORT_URL = "http://127.0.0.1:9/api/v1";
+
 /**
- * `app`: per test, a newly seeded temp data dir and the production server over it on its own port. Torn down
- * (server stopped, dir removed) whether the test passes or fails. `baseURL` points the page at it.
+ * `app`: per test, a temp data dir (seeded, or empty) and the production server over it on its own port. Torn down
+ * (server stopped, dir removed) whether the test passes or fails. `baseURL` points the page at it. `mercuryMock`: the
+ * local Mercury stand-in when `mercury` is on (null otherwise); specs give it routes before the app calls it.
  */
-export const test = base.extend<{ app: AppServer }>({
-  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructured first argument
-  app: async ({}, use, testInfo) => {
+export const test = base.extend<{ app: AppServer; mercuryMock: MercuryMock | null } & AppOptions>({
+  seedWith: ["mini", { option: true }],
+  mercury: [false, { option: true }],
+  mercuryMock: async ({ mercury }, use) => {
+    const mock = mercury ? await startMercuryMock() : null;
+    try {
+      await use(mock);
+    } finally {
+      await mock?.close();
+    }
+  },
+  app: async ({ seedWith, mercuryMock }, use, testInfo) => {
     const dir = await makeTempDir();
     let server: ChildProcess | undefined;
     try {
-      const dataDir = join(dir, "books.db");
-      await seed(dataDir);
+      const dirs = dirsIn(dir);
+      if (seedWith === "mini") await seed(dirs.dataDir);
       const port = BASE_PORT + testInfo.parallelIndex;
-      server = await startServer(dataDir, port);
-      await use({ url: `http://127.0.0.1:${port}` });
+      server = await startServer(dirs, port, mercuryMock?.baseUrl ?? CLOSED_PORT_URL);
+      await use({ url: `http://127.0.0.1:${port}`, ...dirs });
     } finally {
       if (server) await stopServer(server);
       await rm(dir, { recursive: true, force: true });
