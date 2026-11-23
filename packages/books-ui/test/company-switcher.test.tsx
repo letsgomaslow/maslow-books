@@ -208,7 +208,8 @@ describe("company switcher", () => {
       booksStartDate: `${year}-01-01`,
     });
     expect(within(header()).getByRole("combobox", { name: "Company" })).toHaveDisplayValue("Fictional Studio");
-    expect(screen.getByTestId("location")).toHaveTextContent("/onboarding/details");
+    // The switch completes first; the onboarding navigation runs in its callback.
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/onboarding/details"));
   });
 
   test.each([
