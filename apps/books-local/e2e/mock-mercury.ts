@@ -4,49 +4,28 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { MercuryMock, MockRequest } from "../../../packages/books-core/test/support/mock-server.ts";
+import { CARD, CHECKING, type MockTxn, sent } from "../../../packages/books-core/test/support/mercury-world.ts";
+
+// The window filtering, transaction shape and routes are shared with the core sync tests (one place to change).
+export {
+  CARD,
+  CHECKING,
+  type MercuryWorld,
+  type MockTxn,
+  serveWorld,
+} from "../../../packages/books-core/test/support/mercury-world.ts";
 
 const FIXTURE = fileURLToPath(
   new URL("../../../packages/books-core/test/fixtures/mercury-export-mini", import.meta.url),
 );
 
-export const CHECKING = "mx-checking";
-export const CARD = "mx-credit";
 export const ORG_NAME = "Fictional Studio LLC";
+/** `GET /organization`: what Test connection and Fill from Mercury read. */
+export const ORGANIZATION = { id: "org-e2e", legalBusinessName: ORG_NAME, ein: "12-3456789" };
 
-/** A transaction as Mercury's `/transactions` returns it (amount in dollars, money in positive). */
-export interface MockTxn {
-  id: string;
-  accountId: string;
-  amount: number;
-  status: "sent" | "pending";
-  postedAt: string | null;
-  createdAt: string;
-  kind: string;
-  counterpartyName: string;
-  bankDescription: null;
-}
-
-/** A closed credit statement whose lines carry their amounts (card-sign detection's statement method). */
-export interface MockStatement {
-  startDate: string;
-  endDate: string;
-  startingBalance: number;
-  endingBalance: number;
-  transactions: { id: string; amount: number }[];
-}
-
-export interface MercuryWorld {
-  /** `GET /accounts` (depository) and `GET /credit` (cards) list only these. */
-  depository: { id: string; name: string; kind: string }[];
-  credit: { id: string; name: string }[];
-  txns: MockTxn[];
-  statements: Record<string, MockStatement[]>;
-  /** Return posted transactions whatever `postedStart`/`postedEnd` say (the mapping's look back over the export). */
-  ignoreDates: boolean;
-  /** Mercury Books' journal entries (`GET /books/journal-entries`), for the comparison. */
-  booksEntries: unknown[];
-}
+/** A posted transaction from `payee`. */
+export const paid = (id: string, accountId: string, date: string, amount: number, payee: string): MockTxn =>
+  sent(id, accountId, date, amount, { counterpartyName: payee });
 
 const SOURCE_FOLDERS: Record<string, string> = {
   [CHECKING]: "7cba519f-8082-4bf6-a875-e6a93117e599",
@@ -85,23 +64,8 @@ export function exportTxns(accountId: string): MockTxn[] {
   return jsonLines<ExportTxn>(join(FIXTURE, "transactions", SOURCE_FOLDERS[accountId] ?? "")).map((t) => {
     const id = ids.get(t.id);
     if (!id) throw new Error(`no banking id for the fixture's transaction ${t.id}`);
-    return sent(id, accountId, t.datetime.slice(0, 10), t.amount, t.counterpartyName ?? "Unknown");
+    return paid(id, accountId, t.datetime.slice(0, 10), t.amount, t.counterpartyName ?? "Unknown");
   });
-}
-
-/** A posted transaction on `date` (UTC afternoon). */
-export function sent(id: string, accountId: string, date: string, amount: number, payee: string): MockTxn {
-  return {
-    id,
-    accountId,
-    amount,
-    status: "sent",
-    postedAt: `${date}T15:00:00Z`,
-    createdAt: `${date}T14:00:00Z`,
-    kind: accountId === CARD ? "creditCardTransaction" : "externalTransfer",
-    counterpartyName: payee,
-    bankDescription: null,
-  };
 }
 
 /** The fixture's ledger ids in Mercury Books, by sort code (how a Books line names its ledger). */
@@ -132,39 +96,4 @@ export function booksEntry(txn: MockTxn, sortCode: string): unknown {
       { id: `${txn.id}-cat`, amount, debitCredit: "debit", ledgerId: booksLedgerId(sortCode), transactionId: null },
     ],
   };
-}
-
-function inWindow(t: MockTxn, q: URLSearchParams, ignoreDates: boolean): boolean {
-  if (q.get("status[]") === "pending") return t.status === "pending";
-  const date = t.postedAt?.slice(0, 10);
-  if (!date) return false;
-  if (ignoreDates) return true;
-  const start = q.get("postedStart");
-  const end = q.get("postedEnd");
-  return (!start || date >= start) && (!end || date <= end);
-}
-
-/** Serves `world` (read on every request, so a spec may change it between steps). */
-export function serveMercury(mock: MercuryMock, world: MercuryWorld): void {
-  mock.on("GET", "/organization", { organization: { id: "org-e2e", legalBusinessName: ORG_NAME, ein: "12-3456789" } });
-  mock.on("GET", "/accounts", () => ({
-    body: { accounts: world.depository.map((a) => ({ ...a, type: "mercury", status: "active" })) },
-  }));
-  mock.on("GET", "/credit", () => ({ body: { accounts: world.credit.map((a) => ({ ...a, status: "active" })) } }));
-  mock.on("GET", "/transactions", (req: MockRequest) => {
-    const account = req.query.get("accountId[]");
-    const txns = world.txns.filter((t) => t.accountId === account && inWindow(t, req.query, world.ignoreDates));
-    return { body: { transactions: txns, page: { nextPage: null } } };
-  });
-  mock.on("GET", "/account/:account/transaction/:id", (req: MockRequest) => {
-    const hit = world.txns.find((t) => t.id === req.path.split("/").at(-1));
-    return hit ? { body: hit } : { status: 404, body: { errors: { message: "Not found" } } };
-  });
-  mock.on("GET", "/account/:account/statements", () => ({ body: { statements: [] } }));
-  mock.on("GET", "/credit/:card/statements", (req: MockRequest) => ({
-    body: { statements: world.statements[req.path.split("/")[2] ?? ""] ?? [] },
-  }));
-  mock.on("GET", "/books/journal-entries", () => ({
-    body: { journalEntries: world.booksEntries, nextPageToken: null },
-  }));
 }
