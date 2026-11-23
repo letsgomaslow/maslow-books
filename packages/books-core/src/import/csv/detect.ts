@@ -1,6 +1,6 @@
 import type { Cents } from "../../money.ts";
 import type { StatementKind } from "../types.ts";
-import { parseAmount } from "./amounts.ts";
+import { hasExplicitSign, MAX_CELL_LENGTH, parseAmount } from "./amounts.ts";
 import { DATE_FORMATS, type DateFormat, inferDateFormat, parseDateAs } from "./dates.ts";
 import { parsedShare } from "./parse.ts";
 
@@ -111,7 +111,7 @@ function typeReasons(rows: readonly string[][], typeColumn: number): string[] {
 
 /** A single amount column: signed, unless every value is unsigned and a type column says which way each goes. */
 function amountByContent(rows: readonly string[][], col: number, typeCol: number | undefined, kind: StatementKind) {
-  const signed = column(rows, col).some((v) => /^\s*[-(]|-\s*$|(CR|DR)\s*$/i.test(v));
+  const signed = column(rows, col).some(hasExplicitSign);
   if (signed || typeCol === undefined) return { mode: "signed" as const, column: col };
   const types = [...new Set(column(rows, typeCol).map((t) => t.toLowerCase()))].filter((t) => t !== "");
   const debitWords = types.filter((t) => DEBIT_TYPE.test(t) && !(kind === "card" && /payment/.test(t)));
@@ -211,9 +211,9 @@ function inferSign(rows: readonly string[][], m: CsvMapping, kind: StatementKind
 
 /** `,` when most money cells end in `,dd` rather than `.dd`. */
 function decimalOf(rows: readonly string[][], cols: number[]): "." | "," {
-  const cells = cols.flatMap((c) => column(rows, c));
-  const comma = cells.filter((v) => /,\d{2}\)?-?\s*$/.test(v)).length;
-  const dot = cells.filter((v) => /\.\d{2}\)?-?\s*$/.test(v)).length;
+  const cells = cols.flatMap((c) => column(rows, c)).filter((v) => v.length <= MAX_CELL_LENGTH);
+  const comma = cells.filter((v) => /,\d{2}\)?-?$/.test(v)).length;
+  const dot = cells.filter((v) => /\.\d{2}\)?-?$/.test(v)).length;
   return comma > dot ? "," : ".";
 }
 

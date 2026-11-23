@@ -11,10 +11,12 @@ import {
   findProfile,
   getBatchReview,
   guessMapping,
+  hasExplicitSign,
   headerSignature,
   inferDateFormat,
   parseAmount,
   parseCsv,
+  parseDateAs,
   parseRecords,
   postBatch,
   saveProfile,
@@ -133,6 +135,41 @@ describe("amounts and dates", () => {
     expect(inferDateFormat(["13-Feb-2026"]).candidates).toEqual(["DD-Mon-YYYY"]);
     expect(inferDateFormat(["Feb 13, 2026"]).candidates).toEqual(["Mon DD, YYYY"]);
     expect(inferDateFormat(["2/30/2026"]).candidates).toEqual([]);
+  });
+});
+
+describe("hostile cells stay cheap (no regex backtracking)", () => {
+  /** Runs `fn` and checks it took under 50 ms (each call alone: a quadratic regex takes seconds here). */
+  const quick = <T>(fn: () => T): T => {
+    const started = performance.now();
+    const out = fn();
+    expect(performance.now() - started).toBeLessThan(50);
+    return out;
+  };
+
+  it("a 50,000-space date or amount cell returns quickly and reads as nothing", () => {
+    const hostile = `${" ".repeat(50_000)}x`;
+    const digits = `1${" ".repeat(50_000)}1:00x`;
+    for (const format of ["MM/DD/YYYY", "Mon DD, YYYY", "YYYY-MM-DD"] as const) {
+      expect(quick(() => parseDateAs(hostile, format))).toBeNull();
+      expect(quick(() => parseDateAs(digits, format))).toBeNull();
+    }
+    expect(quick(() => inferDateFormat([hostile])).candidates).toEqual([]);
+    expect(quick(() => parseAmount(hostile, "."))).toBeNull();
+    expect(quick(() => parseAmount(`${" ".repeat(50_000)}CRx`, ","))).toBeNull();
+    expect(quick(() => hasExplicitSign(`-${" ".repeat(50_000)}x`))).toBe(false);
+    const recs = [
+      ["Date", "Description", "Amount"],
+      [hostile, hostile, `1.00${" ".repeat(50_000)}x`],
+    ];
+    expect(quick(() => guessMapping(recs, "bank")).confidence).toBe("low");
+  });
+
+  it("a trailing time is dropped from a date", () => {
+    expect(parseDateAs("01/15/2026 10:30", "MM/DD/YYYY")).toBe("2026-01-15");
+    expect(parseDateAs("01/15/2026 10:30:15 PM", "MM/DD/YYYY")).toBe("2026-01-15");
+    expect(parseDateAs("Jan 15, 2026 9:05AM", "Mon DD, YYYY")).toBe("2026-01-15");
+    expect(parseDateAs("x".repeat(65), "MM/DD/YYYY")).toBeNull();
   });
 });
 

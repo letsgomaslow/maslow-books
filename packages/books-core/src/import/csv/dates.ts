@@ -1,4 +1,5 @@
 import { isIsoDate } from "../../dates.ts";
+import { MAX_CELL_LENGTH } from "./amounts.ts";
 
 export type DateFormat =
   | "YYYY-MM-DD"
@@ -38,9 +39,18 @@ function numericParts(value: string): { a: number; b: number; year: string } | n
   return m ? { a: Number(m[1]), b: Number(m[2]), year: m[3] ?? "" } : null;
 }
 
+/** The cell with a trailing time (`10:30`, `10:30:15`, `10:30 AM`, `10:30PM`) dropped; split on spaces, no backtracking. */
+function withoutTime(raw: string): string {
+  const tokens = raw.trim().split(/\s+/);
+  if (tokens.length > 1 && /^[AP]M$/i.test(tokens.at(-1) ?? "")) tokens.pop();
+  if (tokens.length > 1 && /^\d{1,2}:\d{2}(:\d{2})?([AP]M)?$/i.test(tokens.at(-1) ?? "")) tokens.pop();
+  return tokens.join(" ");
+}
+
 /** `value` read as `format`: an ISO date, or null when it doesn't fit the format or isn't a real date. */
 export function parseDateAs(raw: string, format: DateFormat): string | null {
-  const value = raw.trim().replace(/\s+\d{1,2}:\d{2}(:\d{2})?\s*([AP]M)?$/i, "");
+  if (raw.length > MAX_CELL_LENGTH) return null;
+  const value = withoutTime(raw);
   if (format === "YYYY-MM-DD") {
     const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(value);
     return m ? iso(Number(m[1]), Number(m[2]), Number(m[3])) : null;
