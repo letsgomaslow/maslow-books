@@ -167,9 +167,21 @@ interface FooterProps {
   count: number | null;
   onCancel: () => void;
   onApply: () => void;
+  /** Set once the rule saved but applying it failed: only the apply is tried again. */
+  retry: (() => void) | null;
 }
 
-function FormFooter({ formId, ready, count, onCancel, onApply }: FooterProps) {
+function FormFooter({ formId, ready, count, onCancel, onApply, retry }: FooterProps) {
+  if (retry) {
+    return (
+      <>
+        <Button onClick={onCancel}>Close</Button>
+        <Button variant="primary" onClick={retry}>
+          Try applying again
+        </Button>
+      </>
+    );
+  }
   return (
     <>
       <Button onClick={onCancel}>Cancel</Button>
@@ -185,6 +197,49 @@ function FormFooter({ formId, ready, count, onCancel, onApply }: FooterProps) {
   );
 }
 
+/** The toast for a saved (and maybe applied) rule. */
+const savedText = (r: Rule, updated: number | null): string =>
+  `Rule saved: ${r.name}${updated === null ? "" : `; ${updated} categorized`}`;
+
+/**
+ * Save (and maybe apply). A rule that saves but fails to apply is kept as `applyFailed`: the form stays open with
+ * the server's reason, and "Try applying again" retries only the apply (the rule is never saved twice).
+ */
+function useSubmit(opts: { rule: Rule | null; draft: Draft; match: RuleMatch | null; onClose: () => void }) {
+  const toast = useToast();
+  const save = useSaveRule();
+  const apply = useApplyRule();
+  const [applyFailed, setApplyFailed] = useState<{ rule: Rule; message: string } | null>(null);
+  const applyTo = async (saved: Rule) => {
+    try {
+      const { updated } = await apply.mutateAsync({ id: saved.id });
+      toast.show(savedText(saved, updated), { tone: "success" });
+      opts.onClose();
+    } catch (e) {
+      setApplyFailed({ rule: saved, message: e instanceof Error ? e.message : "Something went wrong" });
+    }
+  };
+  const run = async (andApply: boolean) => {
+    const { match, draft, rule } = opts;
+    if (!match || !draft.ledgerId) return;
+    const input = { name: draft.name.trim(), match, ledgerId: draft.ledgerId, enabled: rule?.enabled ?? true };
+    const saved = await save.mutateAsync({ id: rule?.id, input }).catch(() => null);
+    if (!saved) return;
+    if (andApply) return applyTo(saved);
+    toast.show(savedText(saved, null), { tone: "success" });
+    opts.onClose();
+  };
+  const retryApply = () => {
+    if (applyFailed) void applyTo(applyFailed.rule);
+  };
+  const problem = applyFailed
+    ? `The rule was saved, but applying it failed: ${applyFailed.message}`
+    : save.error
+      ? `Could not save the rule: ${save.error.message}`
+      : null;
+  return { run, retryApply, applyFailed, problem, busy: save.isPending || apply.isPending };
+}
+
 export interface RuleFormProps {
   onClose: () => void;
   /** The rule to change; null for a new one. */
@@ -196,28 +251,15 @@ export interface RuleFormProps {
 /** A rule in a side panel: what it matches, its category, a live preview, "Save" and "Save and apply to those N". */
 export function RuleForm({ onClose, rule = null, fromEntryId = null }: RuleFormProps) {
   const formId = useId();
-  const toast = useToast();
   const ledgers = useLedgers().data ?? [];
-  const save = useSaveRule();
-  const apply = useApplyRule();
   const { draft, set } = useDraft(rule, fromEntryId);
   const match = useMemo(() => matchOf(draft), [draft]);
   const preview = usePreviewText(match);
-  const busy = save.isPending || apply.isPending;
-  const ready = match !== null && draft.ledgerId !== null && !busy;
-  const submit = async (andApply: boolean) => {
-    if (!match || !draft.ledgerId) return;
-    const input = { name: draft.name.trim(), match, ledgerId: draft.ledgerId, enabled: rule?.enabled ?? true };
-    const saved = await save.mutateAsync({ id: rule?.id, input }).catch(() => null);
-    if (!saved) return;
-    const applied = andApply ? await apply.mutateAsync({ id: saved.id }).catch(() => null) : null;
-    const done = applied ? `; ${applied.updated} categorized` : "";
-    toast.show(`Rule saved: ${saved.name}${done}`, { tone: "success" });
-    onClose();
-  };
+  const submit = useSubmit({ rule, draft, match, onClose });
+  const ready = match !== null && draft.ledgerId !== null && !submit.busy;
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (ready) void submit(false);
+    if (ready) void submit.run(false);
   };
   const footer = (
     <FormFooter
@@ -225,10 +267,10 @@ export function RuleForm({ onClose, rule = null, fromEntryId = null }: RuleFormP
       ready={ready}
       count={preview.count}
       onCancel={onClose}
-      onApply={() => void submit(true)}
+      onApply={() => void submit.run(true)}
+      retry={submit.applyFailed ? submit.retryApply : null}
     />
   );
-  const error = save.error ?? apply.error;
   return (
     <SidePanel open onClose={onClose} title={rule ? `Edit rule: ${rule.name}` : "New rule"} footer={footer} width={480}>
       <form id={formId} className="mb-rule-form" onSubmit={onSubmit}>
@@ -242,7 +284,7 @@ export function RuleForm({ onClose, rule = null, fromEntryId = null }: RuleFormP
         <p className="mb-rule-form__preview" aria-live="polite">
           {preview.text}
         </p>
-        <ErrorAlert message={error ? `Could not save the rule: ${error.message}` : null} />
+        <ErrorAlert message={submit.problem} />
       </form>
     </SidePanel>
   );

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type EntryDetail, type Rule, RulesScreen, type TransactionRow, TransactionsScreen } from "../src/index";
-import { type Call, defaultRoutes, ledgerNode, renderInShell, stubLayout, WORKING } from "./helpers";
+import { apiError, type Call, defaultRoutes, ledgerNode, renderInShell, stubLayout, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const LEDGERS = [
@@ -127,6 +127,41 @@ describe("Rules", () => {
         body: { name: "Bluebird", match: { descriptionContains: ["BLUEBIRD"] }, ledgerId: "l-office", enabled: true },
       },
       { method: "POST", path: `${co}/rules/r-new/apply`, body: undefined },
+    ]);
+  });
+
+  test("a rule that saves but fails to apply says so, and retries only the apply", async () => {
+    let applies = 0;
+    const { calls } = renderInShell(
+      "/rules",
+      {
+        ...common(),
+        [`GET ${co}/rules`]: RULES,
+        [`POST ${co}/rules`]: (c: Call) => rule({ id: "r-new", ...(c.body as object) }),
+        [`POST ${co}/rules/r-new/apply`]: () =>
+          applies++ === 0 ? apiError(409, "CLOSED_PERIOD", "Entry e-9 is in a closed period") : { updated: 14 },
+      },
+      RULE_SCREENS,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "New rule" }));
+    const form = await screen.findByRole("dialog", { name: "New rule" });
+    await userEvent.type(within(form).getByLabelText("Rule name"), "Bluebird");
+    await userEvent.type(within(form).getByLabelText("If description contains"), "BLUEBIRD");
+    await userEvent.type(within(form).getByRole("combobox", { name: "Then category" }), "Office");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(await within(form).findByRole("button", { name: "Save and apply to those 14" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(
+      "The rule was saved, but applying it failed: Entry e-9 is in a closed period",
+    );
+    expect(screen.getByRole("dialog", { name: "New rule" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Rule saved: Bluebird/)).not.toBeInTheDocument();
+    await userEvent.click(within(form).getByRole("button", { name: "Try applying again" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New rule" })).not.toBeInTheDocument());
+    expect(await screen.findByText("Rule saved: Bluebird; 14 categorized")).toBeInTheDocument();
+    expect(posts(calls).map((c) => c.path)).toEqual([
+      `${co}/rules`,
+      `${co}/rules/r-new/apply`,
+      `${co}/rules/r-new/apply`,
     ]);
   });
 
