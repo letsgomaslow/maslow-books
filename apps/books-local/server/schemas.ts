@@ -223,3 +223,12 @@ export function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T
 
 /** The pasted Mercury token; checked (and never echoed) by books-core. */
 export const mercuryTokenBody = z.object({ token: z.string().max(2000) });
+
+/** The Business details fields Mercury can fill in (`POST /mercury/profile-suggestion/apply`). */
+export const mercuryApplyBody = z.object({
+  fields: z
+    .array(z.enum(["legalName", "tradeName", "ein", "addressStreet", "addressCity", "addressState", "addressZip"]))
+    .max(7),
+  renameCompany: z.boolean(),
+  einToken: z.string().max(200).nullish(),
+});

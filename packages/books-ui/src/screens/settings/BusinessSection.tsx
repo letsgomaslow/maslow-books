@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { useBusinessProfile } from "../../api/hooks";
+import { useBusinessProfile, useMercuryConnection } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { BusinessProfile } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -14,6 +14,7 @@ import {
   TAX_READY_NOTE,
   US_STATE_NAMES,
 } from "./businessProfile";
+import { FillFromMercuryDialog } from "./mercury/FillFromMercuryDialog";
 import { RenameBusinessDialog } from "./RenameBusinessDialog";
 import { Section } from "./Section";
 
@@ -28,6 +29,8 @@ export function BusinessSection({ readOnly }: { readOnly: boolean }) {
   const { company } = useCompany();
   const [editing, setEditing] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [filling, setFilling] = useState(false);
+  const mercury = useMercuryConnection(!readOnly && company?.isDemo === false);
   let body: ReactNode;
   if (profile.error) body = <ErrorAlert message={`Could not load business details: ${profile.error.message}`} />;
   else if (!profile.data) body = <p className="mb-report__loading">Loading business details…</p>;
@@ -39,8 +42,10 @@ export function BusinessSection({ readOnly }: { readOnly: boolean }) {
         <div className="mb-settings__actions">
           <Button onClick={() => setEditing(true)}>Edit details</Button>
           <Button onClick={() => setRenaming(true)}>Rename business</Button>
+          {mercury.data?.connected ? <Button onClick={() => setFilling(true)}>Fill from Mercury</Button> : null}
         </div>
       )}
+      {filling ? <FillFromMercuryDialog onClose={() => setFilling(false)} /> : null}
       {renaming && company ? (
         <RenameBusinessDialog
           initialName={profile.data?.legalName ?? company.name}

@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { useImportMercuryToken, useMercuryConnection, useRemoveMercuryToken } from "../../../api/hooks";
+import {
+  useImportMercuryToken,
+  useMercuryConnection,
+  useRemoveMercuryToken,
+  useTestMercuryConnection,
+} from "../../../api/hooks";
 import type { MercuryConnection } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
@@ -38,6 +43,7 @@ export function MercurySection() {
   const connection = useMercuryConnection();
   const importToken = useImportMercuryToken();
   const remove = useRemoveMercuryToken();
+  const test = useTestMercuryConnection();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [imported, setImported] = useState(false);
@@ -46,7 +52,7 @@ export function MercurySection() {
     const saved = await importToken.mutateAsync(undefined).catch(() => null);
     if (saved) setImported(true);
   };
-  const failure = connection.error ?? importToken.error ?? remove.error;
+  const failure = connection.error ?? importToken.error ?? remove.error ?? test.error;
   return (
     <Section title="Mercury connection">
       {c ? <ConnectionStatus connection={c} /> : <p className="mb-report__loading">Loading the connection…</p>}
@@ -58,6 +64,11 @@ export function MercurySection() {
           {c.envFileExists ? (
             <Button disabled={importToken.isPending} onClick={() => void runImport()}>
               Import token from .env.local
+            </Button>
+          ) : null}
+          {c.connected ? (
+            <Button disabled={test.isPending} onClick={() => test.mutate(undefined)}>
+              {test.isPending ? "Testing…" : "Test connection"}
             </Button>
           ) : null}
           {c.connected ? (

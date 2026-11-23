@@ -99,6 +99,41 @@ export interface MercuryConnection {
   envFileExists: boolean;
 }
 
+/** A business-details field name. */
+export type ProfileField = keyof BusinessProfile;
+
+/** The business-details fields Mercury's API can fill in. */
+export type MercuryProfileField =
+  | "legalName"
+  | "tradeName"
+  | "ein"
+  | "addressStreet"
+  | "addressCity"
+  | "addressState"
+  | "addressZip";
+
+/**
+ * `GET /mercury/profile-suggestion`: Mercury's values beside the current ones. EIN values arrive masked
+ * (`••-•••1234`); `einToken` stands in for the real one, which stays on the server.
+ */
+export interface MercuryProfileSuggestion {
+  fields: { field: ProfileField; current: string | null; mercury: string; masked: boolean }[];
+  companyName: string;
+  einToken: string | null;
+}
+
+/** `POST /mercury/profile-suggestion/apply`. */
+export interface MercuryProfileApplyInput {
+  fields: MercuryProfileField[];
+  renameCompany: boolean;
+  einToken?: string | null;
+}
+
+export interface MercuryProfileApplyResult {
+  applied: ProfileField[];
+  companyName: string | null;
+}
+
 // ---- Accounts (source accounts) ----
 
 export type SourceAccountKind = "checking" | "savings" | "creditCard" | "loan" | "cash" | "other";

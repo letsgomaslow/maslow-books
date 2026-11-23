@@ -5,6 +5,7 @@ import { journalEntries, mercuryConnections } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { addDays } from "../reports/periods.ts";
 import { mercuryTokenAccount, type SecretStore } from "../secret-store/store.ts";
+import { createMercuryClient, type MercuryClient } from "./client.ts";
 import { loadMercuryCompany, MercuryError } from "./errors.ts";
 
 export type MercuryConnectionStatus =
@@ -196,4 +197,18 @@ export async function getMercuryConnection(
     statusMessage: STATUS_MESSAGES[status] ?? null,
     envFileExists: opts.envFilePath ? existsSync(opts.envFilePath) : false,
   };
+}
+
+/**
+ * A client carrying the company's saved token; `NOT_CONNECTED` (before any call to Mercury) when there is none.
+ * The token stays inside the client: callers never see it.
+ */
+export async function mercuryClientFor(
+  secrets: SecretStore,
+  companyId: string,
+  opts: { baseUrl: string; fetch?: typeof fetch },
+): Promise<MercuryClient> {
+  const token = await secrets.get(mercuryTokenAccount(companyId));
+  if (token === null) throw new MercuryError("NOT_CONNECTED", "Add a Mercury token first");
+  return createMercuryClient({ baseUrl: opts.baseUrl, token, fetch: opts.fetch });
 }

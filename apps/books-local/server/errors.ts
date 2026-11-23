@@ -2,9 +2,11 @@ import {
   CloseBlockedError,
   CompanyNameError,
   EntryValidationError,
+  FORBIDDEN_MESSAGE,
   ImportBatchError,
   ImportGateError,
   LedgerEditError,
+  MercuryApiError,
   MercuryError,
   type MercuryErrorCode,
   NotFoundError,
@@ -12,6 +14,8 @@ import {
   RuleError,
   SecretStoreError,
   SourceAccountFieldError,
+  UNAUTHORIZED_MESSAGE,
+  UNREACHABLE_MESSAGE,
 } from "@maslow/books-core";
 import type { ErrorRequestHandler, RequestHandler, Response } from "express";
 import { ZodError } from "zod";
@@ -54,6 +58,15 @@ const MERCURY_STATUS: Record<MercuryErrorCode, number> = {
   INVALID_MAPPING: 422,
 };
 
+/** What the owner reads when Mercury refused or failed; never Mercury's own text (it may echo what was sent). */
+function mercuryApiMessage(e: MercuryApiError): string {
+  if (e.code === "UNAUTHORIZED") return UNAUTHORIZED_MESSAGE;
+  if (e.code === "FORBIDDEN") return FORBIDDEN_MESSAGE;
+  if (e.code === "NETWORK") return UNREACHABLE_MESSAGE;
+  if (e.code === "RATE_LIMITED") return "Mercury is busy right now. Try again in a few minutes.";
+  return "Mercury couldn't answer right now. Try again later.";
+}
+
 export interface ErrorBody {
   status: number;
   error: { code: string; message: string; details?: unknown };
@@ -91,6 +104,9 @@ export function toErrorBody(e: unknown): ErrorBody {
   }
   if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
   if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
+  if (e instanceof MercuryApiError) {
+    return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };
+  }
   if (e instanceof MercuryError) return { status: MERCURY_STATUS[e.code], error: { code: e.code, message: e.message } };
   if (e instanceof SecretStoreError) {
     return { status: e.code === "SECRET_STORE_FAILED" ? 503 : 422, error: { code: e.code, message: e.message } };

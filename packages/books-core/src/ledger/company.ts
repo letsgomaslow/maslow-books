@@ -156,7 +156,7 @@ export function normalizeCompanyName(name: string): string {
  * keeps Mercury's name (READ_ONLY_COMPANY). The CLI finds its companies by `mercury_role`, so it keeps working.
  */
 export async function renameCompany(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   name: string,
   actor: string,

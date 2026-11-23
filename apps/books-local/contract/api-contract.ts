@@ -4,9 +4,11 @@
  * `npm run typecheck` fails when the two drift apart. books-ui still never imports books-core.
  */
 import type {
+  applyMercuryProfile,
   applyRuleToExisting,
   balanceSheet,
   LegalStructure as CoreLegalStructure,
+  MercuryProfileField as CoreMercuryProfileField,
   SourceAccountKind as CoreSourceAccountKind,
   TaxClassification as CoreTaxClassification,
   UsState as CoreUsState,
@@ -51,6 +53,9 @@ import type {
   LineResult,
   ListResult,
   MercuryConnection,
+  MercuryProfileApplyResult,
+  MercuryProfileField,
+  MercuryProfileSuggestion,
   Reports,
   Rule,
   RuleApplyResult,
@@ -66,6 +71,7 @@ import type {
   UsState,
 } from "@maslow/books-ui";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
+import type { MaskedProfileSuggestion } from "../server/routes/mercury.ts";
 
 /** What `JSON.stringify` with the server's replacer (`server/json.ts`) makes of a value's type. */
 type Jsonify<T> = T extends bigint
@@ -130,4 +136,8 @@ export type ApiContract = [
   Expect<Same<Served<typeof categorizeGroup>, GroupCategorizeResult>>,
   // Mercury connection (Plan 3 Task 8): GET /mercury/connection and every token write answer with it.
   Expect<Same<Served<typeof getMercuryConnection>, MercuryConnection>>,
+  // Fill from Mercury (Task 9): the route masks the suggestion's EIN and adds its token.
+  Expect<Same<Jsonify<MaskedProfileSuggestion>, MercuryProfileSuggestion>>,
+  Expect<Same<Served<typeof applyMercuryProfile>, MercuryProfileApplyResult>>,
+  Expect<Same<CoreMercuryProfileField, MercuryProfileField>>,
 ];

@@ -22,6 +22,9 @@ import type {
   ListResult,
   ManualEntryInput,
   MercuryConnection,
+  MercuryProfileApplyInput,
+  MercuryProfileApplyResult,
+  MercuryProfileSuggestion,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -184,6 +187,11 @@ export function createBooksClient(opts: ClientOptions) {
     saveMercuryToken: (c: string, token: string) => call<MercuryConnection>("PUT", co(c, "/mercury/token"), { token }),
     importMercuryToken: (c: string) => call<MercuryConnection>("POST", co(c, "/mercury/token/import-env")),
     removeMercuryToken: (c: string) => call<MercuryConnection>("DELETE", co(c, "/mercury/token")),
+    testMercuryConnection: (c: string) => call<MercuryConnection>("POST", co(c, "/mercury/connection/test")),
+    mercuryProfileSuggestion: (c: string, signal?: AbortSignal) =>
+      get<MercuryProfileSuggestion>(co(c, "/mercury/profile-suggestion"), signal),
+    applyMercuryProfile: (c: string, input: MercuryProfileApplyInput) =>
+      call<MercuryProfileApplyResult>("POST", co(c, "/mercury/profile-suggestion/apply"), input),
   };
 }
 

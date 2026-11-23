@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type BooksDb, createMemorySecretStore, type SecretStore } from "@maslow/books-core";
+import { type BooksDb, createMemorySecretStore, MERCURY_API_BASE, type SecretStore } from "@maslow/books-core";
 import express from "express";
 import { errorHandler, notFoundHandler } from "./errors.ts";
 import { loopbackOnly } from "./host-guard.ts";
@@ -22,9 +22,6 @@ import { tagRoutes } from "./routes/tags.ts";
 import { taskRoutes } from "./routes/tasks.ts";
 import { transactionRoutes } from "./routes/transactions.ts";
 import { companyScope } from "./scope.ts";
-
-/** The Mercury banking API; the token is only ever sent here (or to a localhost mock). */
-export const MERCURY_API_BASE = "https://api.mercury.com/api/v1";
 
 export interface AppOptions {
   /** Built client (`apps/books-local/dist`). Served with an SPA fallback only when the directory exists. */

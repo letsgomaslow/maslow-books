@@ -2420,6 +2420,16 @@ kbd {
   padding-left: 20px;
 }
 
+.mb-mercury__table {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.mb-mercury__table th[scope="row"] {
+  text-align: left;
+  font-weight: 600;
+}
+
 .mb-settings__actions {
   display: flex;
   flex-wrap: wrap;

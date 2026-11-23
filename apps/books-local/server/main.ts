@@ -7,10 +7,11 @@ import {
   createKeychainSecretStore,
   createMemorySecretStore,
   DatabaseLockedError,
+  mercuryBaseUrlFromEnv,
   openDatabase,
   type SecretStore,
 } from "@maslow/books-core";
-import { type AppOptions, createApp, MERCURY_API_BASE } from "./app.ts";
+import { type AppOptions, createApp } from "./app.ts";
 
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 5180;
@@ -38,7 +39,7 @@ function appOptions(): AppOptions {
     secrets: secretStoreFromEnv(),
     mercury: {
       envFilePath: process.env.BOOKS_MERCURY_ENV_FILE || ENV_FILE,
-      baseUrl: process.env.BOOKS_MERCURY_BASE_URL || MERCURY_API_BASE,
+      baseUrl: mercuryBaseUrlFromEnv(),
     },
   };
 }

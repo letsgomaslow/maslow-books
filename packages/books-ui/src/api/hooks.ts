@@ -21,6 +21,7 @@ import type {
   LedgerUpdateInput,
   LineFilter,
   ManualEntryInput,
+  MercuryProfileApplyInput,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -203,13 +204,25 @@ export function useBusinessProfile() {
   });
 }
 
-/** The Mercury connection as stored (no call to Mercury). */
-export function useMercuryConnection() {
+/** The Mercury connection as stored (no call to Mercury); idle while `enabled` is false. */
+export function useMercuryConnection(enabled = true) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.mercury(c ?? "", "connection"),
-    queryFn: c ? ({ signal }) => client.mercuryConnection(c, signal) : skipToken,
+    queryFn: c && enabled ? ({ signal }) => client.mercuryConnection(c, signal) : skipToken,
+  });
+}
+
+/** What Mercury would fill in (a fresh call each time it opens; its EIN token is short-lived, so never cached). */
+export function useMercuryProfileSuggestion() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.mercury(c ?? "", "profile-suggestion"),
+    queryFn: c ? ({ signal }) => client.mercuryProfileSuggestion(c, signal) : skipToken,
+    gcTime: 0,
+    staleTime: 0,
   });
 }
 
@@ -390,3 +403,10 @@ export const useImportMercuryToken = () =>
 
 export const useRemoveMercuryToken = () =>
   useCompanyWrite((api, c, _v: undefined) => api.removeMercuryToken(c), ["mercury"]);
+
+export const useTestMercuryConnection = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.testMercuryConnection(c), ["mercury"]);
+
+/** Saves the chosen Mercury details (and maybe the name): the profile and the company list change. */
+export const useApplyMercuryProfile = () =>
+  useCompanyWrite((api, c, v: MercuryProfileApplyInput) => api.applyMercuryProfile(c, v), "company");

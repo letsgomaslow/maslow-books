@@ -1,17 +1,26 @@
 import {
+  applyMercuryProfile,
   type BooksDb,
   EntryValidationError,
+  getBusinessProfile,
   getMercuryConnection,
   importTokenFromEnvFile,
+  type MercuryClient,
   MercuryError,
+  type MercuryProfileSuggestion,
+  maskEin,
+  mercuryClientFor,
+  mercuryProfileSuggestion,
   removeMercuryToken,
   type SecretStore,
   saveMercuryToken,
+  testMercuryConnection,
 } from "@maslow/books-core";
 import { type Response, Router } from "express";
+import { createEinTokens, type EinTokens } from "../ein-tokens.ts";
 import { ApiError } from "../errors.ts";
 import { sendJson } from "../json.ts";
-import { mercuryTokenBody, parse } from "../schemas.ts";
+import { mercuryApplyBody, mercuryTokenBody, parse } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 export interface MercuryDeps {
@@ -37,9 +46,48 @@ async function guardTokenWrite<T>(write: () => Promise<T>): Promise<T> {
   }
 }
 
+/** `GET /mercury/profile-suggestion`: EIN values masked, the real one held server-side behind `einToken`. */
+export type MaskedProfileSuggestion = MercuryProfileSuggestion & { einToken: string | null };
+
+function masked(s: MercuryProfileSuggestion, companyId: string, tokens: EinTokens): MaskedProfileSuggestion {
+  const ein = s.fields.find((f) => f.field === "ein");
+  return {
+    companyName: s.companyName,
+    einToken: ein ? tokens.issue(companyId, ein.mercury) : null,
+    fields: s.fields.map((f) =>
+      f.masked ? { ...f, current: maskEin(f.current), mercury: maskEin(f.mercury) ?? "" } : f,
+    ),
+  };
+}
+
+/** The suggestion, read fresh from Mercury beside the current profile. */
+async function suggestionFor(db: BooksDb, client: MercuryClient, companyId: string) {
+  return mercuryProfileSuggestion(client, await getBusinessProfile(db, companyId));
+}
+
+function profileRoutes(router: Router, db: BooksDb, clientFor: (companyId: string) => Promise<MercuryClient>) {
+  const tokens = createEinTokens();
+  router.get("/mercury/profile-suggestion", async (_req, res) => {
+    const { id } = companyOf(res);
+    sendJson(res, masked(await suggestionFor(db, await clientFor(id), id), id, tokens));
+  });
+  router.post("/mercury/profile-suggestion/apply", async (req, res) => {
+    const { id } = companyOf(res);
+    const body = parse(mercuryApplyBody, req.body);
+    const ein = body.fields.includes("ein") ? tokens.redeem(id, body.einToken) : null;
+    if (body.fields.includes("ein") && ein === null) {
+      throw new MercuryError("EIN_TOKEN_EXPIRED", "The EIN from Mercury expired. Open Fill from Mercury again.");
+    }
+    const suggestion = await suggestionFor(db, await clientFor(id), id);
+    sendJson(res, await applyMercuryProfile(db, id, suggestion, { ...body, ein }, ACTOR));
+  });
+}
+
 /** The Mercury connection: the token (stored only in the secret store), its test, and what Mercury offers. */
 export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
   const router = Router({ mergeParams: true });
+  const clientFor = (companyId: string) =>
+    mercuryClientFor(deps.secrets, companyId, { baseUrl: deps.baseUrl, fetch: deps.fetch });
   const connection = async (res: Response) =>
     sendJson(res, await getMercuryConnection(db, companyOf(res).id, { envFilePath: deps.envFilePath }));
   router.get("/mercury/connection", async (_req, res) => connection(res));
@@ -58,5 +106,11 @@ export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
     await guardTokenWrite(() => removeMercuryToken(db, deps.secrets, companyOf(res).id, ACTOR));
     await connection(res);
   });
+  router.post("/mercury/connection/test", async (_req, res) => {
+    const { id } = companyOf(res);
+    await testMercuryConnection(db, deps.secrets, id, await clientFor(id));
+    await connection(res);
+  });
+  profileRoutes(router, db, clientFor);
   return router;
 }
