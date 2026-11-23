@@ -167,14 +167,18 @@ function amountByContent(rows: readonly string[][], col: number, typeCol: number
   return { mode: "amountWithType" as const, column: col, typeColumn: typeCol, debitWords };
 }
 
+/** Rows sampled to find columns by header or content. */
+const COLUMN_SAMPLE = 500;
+
 /** Columns by content for a file with no usable header: dates, then money columns, then the longest text. */
 function byContent(rows: readonly string[][], width: number): Columns {
-  const indexes = Array.from({ length: width }, (_, i) => i);
-  const date = indexes.find((i) => share(column(rows, i), isDateLike) >= 0.9) ?? null;
-  const money = indexes.filter((i) => i !== date && share(column(rows, i), isMoneyCell) >= 0.9);
+  const columns = Array.from({ length: width }, (_, i) => column(rows, i));
+  const indexes = columns.map((_, i) => i);
+  const date = indexes.find((i) => share(columns[i] ?? [], isDateLike) >= 0.9) ?? null;
+  const money = indexes.filter((i) => i !== date && share(columns[i] ?? [], isMoneyCell) >= 0.9);
+  const avg = columns.map((c) => c.reduce((n, v) => n + v.length, 0) / Math.max(1, rows.length));
   const text = indexes.filter((i) => i !== date && !money.includes(i));
-  const avg = (i: number): number => column(rows, i).reduce((n, v) => n + v.length, 0) / Math.max(1, rows.length);
-  const description = text.sort((a, b) => avg(b) - avg(a)).slice(0, 1);
+  const description = text.sort((a, b) => (avg[b] ?? 0) - (avg[a] ?? 0)).slice(0, 1);
   const [first, second, third] = money;
   if (first === undefined) return { date, description, amount: null, balance: null, reference: null };
   const oneOf = rows.every((r) => ((r[first] ?? "").trim() === "") !== ((r[second ?? -1] ?? "").trim() === ""));
@@ -306,8 +310,11 @@ function dateFormatOf(rows: readonly string[][], date: number | null, reasons: s
 export function guessMapping(records: readonly string[][], kind: StatementKind): MappingGuess {
   const headerRow = findHeaderRow(records);
   const rows = records.slice(headerRow + 1);
-  const width = Math.max(0, ...records.map((r) => r.length));
-  const found = headerRow >= 0 ? byHeader(records[headerRow] ?? [], rows, kind) : byContent(rows, width);
+  // Columns are found from a sample (linear in the file, whatever its shape); every row is read below.
+  const sample = rows.slice(0, COLUMN_SAMPLE);
+  let width = 0;
+  for (const r of sample) width = Math.max(width, r.length);
+  const found = headerRow >= 0 ? byHeader(records[headerRow] ?? [], sample, kind) : byContent(sample, width);
   const reasons: string[] = [];
   const dateFormat = dateFormatOf(rows, found.date, reasons);
   if (!found.amount) reasons.push("No amount column was found");

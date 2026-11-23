@@ -23,7 +23,9 @@ function consistency(lines: readonly string[], delimiter: Delimiter): number {
     const n = fieldCount(line, delimiter);
     if (n >= 2) tally.set(n, (tally.get(n) ?? 0) + 1);
   }
-  return Math.max(0, ...tally.values());
+  let best = 0;
+  for (const n of tally.values()) best = Math.max(best, n);
+  return best;
 }
 
 /** The delimiter with the most consistent field count over the first 20 non-empty lines (`,` on a tie). */

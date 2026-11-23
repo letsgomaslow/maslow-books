@@ -11,7 +11,7 @@ import { ImportBatchError } from "../errors.ts";
 import { reanalyzeOtherBatches, replaceRows } from "../stage.ts";
 import type { CsvPreview, Extract as ExtractFn, ExtractResult } from "../types.ts";
 import { type CsvMapping, guessMapping, type MappingGuess } from "./detect.ts";
-import { parseCsv, readCsvRecords } from "./parse.ts";
+import { parseCsv, parseCsvRecords, readCsv } from "./parse.ts";
 
 /** sha256 of the lowercased, trimmed header cells joined with `|`. */
 export function headerSignature(headers: readonly string[]): string {
@@ -23,7 +23,8 @@ export function headerSignature(headers: readonly string[]): string {
 /** The header cells, or `column 1…n` for a file without a header. */
 function headersOf(records: readonly string[][], headerRow: number): string[] {
   if (headerRow >= 0) return records[headerRow] ?? [];
-  const width = Math.max(0, ...records.map((r) => r.length));
+  let width = 0;
+  for (const r of records) width = Math.max(width, r.length);
   return Array.from({ length: width }, (_, i) => `column ${i + 1}`);
 }
 
@@ -119,13 +120,16 @@ export function csvPreview(records: readonly string[][], guess: MappingGuess, pr
  */
 export function csvExtractor(db: DbOrTx, companyId: string, sourceAccountId: string): ExtractFn {
   return async (bytes, ctx): Promise<ExtractResult> => {
-    const records = readCsvRecords(bytes).map((r) => r.cells);
+    const file = readCsv(bytes);
+    if ("error" in file) return { kind: "unreadable", reason: file.error };
+    const records = file.records.map((r) => r.cells);
     if (records.length === 0) return { kind: "unreadable", reason: "The file has no rows" };
     const guess = guessMapping(records, ctx.statementKind);
     const signature = headerSignature(headersOf(records, guess.mapping.headerRow));
     const profile = await findProfile(db, companyId, { sourceAccountId, headerSignature: signature });
-    if (profile) return parseCsv(bytes, { ...profile.mapping, headerRow: guess.mapping.headerRow }, ctx.statementKind);
-    if (guess.confidence === "high") return parseCsv(bytes, guess.mapping, ctx.statementKind);
+    const kind = ctx.statementKind;
+    if (profile) return parseCsvRecords(file.records, { ...profile.mapping, headerRow: guess.mapping.headerRow }, kind);
+    if (guess.confidence === "high") return parseCsvRecords(file.records, guess.mapping, kind);
     return { kind: "needsMapping", csv: csvPreview(records, guess, null) };
   };
 }
@@ -204,7 +208,8 @@ export async function applyMapping(
     const read = parseCsv(bytes, mapping, batch.statementKind);
     if (read.kind !== "rows")
       throw new ImportBatchError("MAPPING_READS_NOTHING", "No rows could be read with these columns");
-    const records = readCsvRecords(bytes).map((r) => r.cells);
+    const file = readCsv(bytes);
+    const records = "error" in file ? [] : file.records.map((r) => r.cells);
     const signature = headerSignature(headersOf(records, mapping.headerRow));
     const profile = opts.saveProfile
       ? await saveProfile(

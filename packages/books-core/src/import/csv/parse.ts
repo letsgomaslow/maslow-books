@@ -12,10 +12,26 @@ export const isDateLike = (cell: string): boolean => DATE_FORMATS.some((f) => pa
 export const isMoneyCell = (cell: string): boolean =>
   /\d[.,]\d{2}\b/.test(cell) && (parseAmount(cell, ".") !== null || parseAmount(cell, ",") !== null);
 
-/** The file's records, decoded and split (blank lines dropped). */
-export function readCsvRecords(bytes: Uint8Array): CsvRecord[] {
+/** What a CSV may hold: larger files are refused before (bytes) or right after (rows, columns, cells) splitting. */
+export const CSV_LIMITS = { bytes: 10 * 1024 * 1024, records: 100_000, columns: 64, cellChars: 1_000 } as const;
+
+/** Why the split file is over a limit, or null. */
+function overLimit(records: readonly CsvRecord[]): string | null {
+  if (records.length > CSV_LIMITS.records) return "The file has more than 100,000 rows";
+  for (const r of records) {
+    if (r.cells.length > CSV_LIMITS.columns) return "A row has more than 64 columns";
+    for (const c of r.cells) if (c.length > CSV_LIMITS.cellChars) return "A cell is longer than 1,000 characters";
+  }
+  return null;
+}
+
+/** The file's records, decoded and split (blank lines dropped), or why it is too big to read. */
+export function readCsv(bytes: Uint8Array): { records: CsvRecord[] } | { error: string } {
+  if (bytes.length > CSV_LIMITS.bytes) return { error: "The file is larger than 10 MB" };
   const { text } = decodeText(bytes);
-  return parseRecordLines(text, sniffDelimiter(text));
+  const records = parseRecordLines(text, sniffDelimiter(text));
+  const error = overLimit(records);
+  return error === null ? { records } : { error };
 }
 
 export interface CsvRow {
@@ -121,7 +137,13 @@ function mustAcknowledge(skips: readonly Skip[], firstRead: number, lastRead: nu
  * those that may be transactions must be acknowledged before posting.
  */
 export function parseCsv(bytes: Uint8Array, mapping: CsvMapping, kind: StatementKind): ExtractResult {
-  const records = readCsvRecords(bytes).slice(mapping.headerRow + 1);
+  const file = readCsv(bytes);
+  return "error" in file ? { kind: "unreadable", reason: file.error } : parseCsvRecords(file.records, mapping, kind);
+}
+
+/** `parseCsv` over records already read. */
+export function parseCsvRecords(all: readonly CsvRecord[], mapping: CsvMapping, kind: StatementKind): ExtractResult {
+  const records = all.slice(Math.max(0, mapping.headerRow + 1));
   const read: CsvRow[] = [];
   const readAt: number[] = [];
   const skips: Skip[] = [];
