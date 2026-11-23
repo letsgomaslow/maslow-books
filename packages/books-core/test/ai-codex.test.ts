@@ -67,9 +67,10 @@ describe("Codex provider", () => {
       "--skip-git-repo-check",
       "-C",
       workDir,
+      // Ruling E-3: the prompt comes before `--image`, whose `<FILE>...` would take a following prompt as a file.
+      PROMPT,
       "--image",
       "image.png",
-      PROMPT,
     ]);
     expect(call.files).toEqual(["image.png", "schema.json"]);
     expect(JSON.parse(call.schemaJson ?? "{}")).toMatchObject({
@@ -78,6 +79,20 @@ describe("Codex provider", () => {
     });
     expect(call.options.env?.CODEX_API_KEY).toBeUndefined();
     expect(call.options.env?.OPENAI_API_KEY).toBeUndefined();
+  });
+
+  it("for a PNG with no model, the argument after the image path is not the prompt (ruling E-3)", async () => {
+    const { calls } = await runWith("codex/ok.jsonl");
+    const args = calls[0]?.args ?? [];
+    const image = args.indexOf("--image");
+    expect(args[image + 1]).toBe("image.png");
+    expect(args[image + 2]).toBeUndefined();
+    expect(args.indexOf(PROMPT)).toBeLessThan(image);
+  });
+
+  it("the model goes before the prompt, and the prompt before the image", async () => {
+    const { calls } = await runWith("codex/ok.jsonl", { model: "gpt-6.2-astra" });
+    expect(calls[0]?.args.slice(-5)).toEqual(["-m", "gpt-6.2-astra", PROMPT, "--image", "image.png"]);
   });
 
   it("the model goes before the prompt; no file means no --image", async () => {

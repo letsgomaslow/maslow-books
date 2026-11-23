@@ -95,14 +95,18 @@ function parseEvents<T>(stdout: string, exitCode: number | null, req: AiRequest<
   return value.success ? { ok: true, value: value.data, usage, model } : aiFailure("INVALID_OUTPUT", fail);
 }
 
-/** Exactly these flags; `--image` only for an image, `-m` only when a model is set, the prompt last. */
+/**
+ * Exactly these flags; `-m` only when a model is set, `--image` only for an image. The prompt comes before `--image`
+ * (ruling E-3, overriding the brief's prompt-last order): `-i, --image <FILE>...` takes every value up to the next
+ * flag, so a prompt right after it would be read as a second image. `exec --help` doesn't document `--`.
+ */
 function codexArgs(req: AiRequest<unknown>, workDir: string, base: string | null): string[] {
   return [
     ...["exec", "--json", "--output-schema", SCHEMA_FILE, "--sandbox", "read-only", "--ephemeral"],
     ...["--skip-git-repo-check", "-C", workDir],
-    ...(base ? ["--image", base] : []),
     ...(req.model ? ["-m", req.model] : []),
     req.prompt,
+    ...(base ? ["--image", base] : []),
   ];
 }
 
