@@ -226,6 +226,14 @@ describe("import upload, review, post and history", () => {
     expect((await call(h, "POST", `${co}/imports/${batchId}/acknowledge`)).status).toBe(204);
     const after = await call<Review>(h, "GET", `${co}/imports/${batchId}`);
     expect(after.body.canPost).toBe(true);
+    // Ruling F-2: the audit keeps how many lines and where, never their text or a row's description.
+    const [audit] = await h.db
+      .select({ after: schema.auditLog.after })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, "import.acknowledge_skipped"));
+    expect(audit?.after).toEqual({ count: 1, lines: [17], pages: [] });
+    expect(JSON.stringify(audit)).not.toContain("End of statement");
+    expect(JSON.stringify(audit)).not.toContain("Old Mill Hardware");
     expect((await call(h, "POST", `${co}/imports/${batchId}/discard`)).status).toBe(204);
   });
 

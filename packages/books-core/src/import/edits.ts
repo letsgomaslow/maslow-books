@@ -58,9 +58,20 @@ async function editing<T>(
   });
 }
 
+/** Where the skipped lines were (CSV "Line N skipped…", PDF "Page N: skipped…"), never what they said (ruling F-2). */
+function skippedWhere(items: readonly string[]): { count: number; lines: number[]; pages: number[] } {
+  const numbers = (re: RegExp) =>
+    items.flatMap((item) => {
+      const n = re.exec(item)?.[1];
+      return n ? [Number(n)] : [];
+    });
+  return { count: items.length, lines: numbers(/^Line (\d+) /), pages: numbers(/^Page (\d+):/) };
+}
+
 /**
  * The user has looked at the skipped lines the review lists and confirms none is a missing transaction (or has added
- * it by hand): the `UNACKNOWLEDGED_SKIPS` blocker lifts. Audited `import.acknowledge_skipped`.
+ * it by hand): the `UNACKNOWLEDGED_SKIPS` blocker lifts. Audited `import.acknowledge_skipped` with the lines' count
+ * and numbers only.
  */
 export async function acknowledgeSkipped(db: BooksDb, companyId: string, batchId: string, actor: string) {
   await editing(db, companyId, batchId, async (tx, batch) => {
@@ -70,7 +81,7 @@ export async function acknowledgeSkipped(db: BooksDb, companyId: string, batchId
       action: "import.acknowledge_skipped",
       entityType: "import_batch",
       entityId: batch.id,
-      after: { items: batch.mustAcknowledge ?? [] },
+      after: skippedWhere(batch.mustAcknowledge ?? []),
     });
   });
 }
