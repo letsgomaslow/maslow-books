@@ -69,6 +69,13 @@ export function nextDay(iso: string): string {
   return firstDay(addMonths({ year, month }, 1));
 }
 
+/** `iso` moved by `n` calendar days (negative goes back), e.g. the start of "the last 30 days". */
+export function addDays(iso: string, n: number): string {
+  const { year, month, day } = parseIsoDate(iso);
+  const moved = new Date(Date.UTC(year, month - 1, day + n));
+  return `${pad(moved.getUTCFullYear(), 4)}-${pad(moved.getUTCMonth() + 1)}-${pad(moved.getUTCDate())}`;
+}
+
 /** Every month from `from` through `to`, inclusive. */
 export function monthsBetween(from: YearMonth, to: YearMonth): YearMonth[] {
   const out: YearMonth[] = [];

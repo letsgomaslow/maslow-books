@@ -13,6 +13,8 @@ export type ProviderUsageSummary = {
   /** The sum of the costs that are known (reported or estimated); runs without one are counted apart. */
   knownCostMicroUsd: bigint;
   runsWithoutCost: number;
+  /** Runs whose cost is our estimate from list prices, not the provider's own figure. */
+  estimatedCostRuns: number;
 };
 
 /** Every provider's runs (since `since`, a `YYYY-MM-DD` date, when given), by provider id. */
@@ -27,6 +29,7 @@ export async function aiUsageSummary(db: DbOrTx, opts: { since?: string } = {}):
       outputTokens: sql<string>`coalesce(sum(${aiRuns.outputTokens}), 0)::text`,
       knownCost: sql<string>`coalesce(sum(${aiRuns.costMicroUsd}), 0)::text`,
       runsWithoutCost: sql<string>`(count(*) filter (where ${aiRuns.costMicroUsd} is null))::text`,
+      estimatedCostRuns: sql<string>`(count(*) filter (where ${aiRuns.costSource} = 'estimate'))::text`,
     })
     .from(aiRuns)
     .where(opts.since === undefined ? undefined : gte(aiRuns.createdAt, sql`${opts.since}::date`))
@@ -43,6 +46,7 @@ export async function aiUsageSummary(db: DbOrTx, opts: { since?: string } = {}):
             outputTokens: Number(r.outputTokens),
             knownCostMicroUsd: BigInt(r.knownCost),
             runsWithoutCost: Number(r.runsWithoutCost),
+            estimatedCostRuns: Number(r.estimatedCostRuns),
           },
         ]
       : [],
@@ -58,4 +62,5 @@ export const emptyUsage = (providerId: ProviderId): ProviderUsageSummary => ({
   outputTokens: 0,
   knownCostMicroUsd: 0n,
   runsWithoutCost: 0,
+  estimatedCostRuns: 0,
 });

@@ -18,7 +18,16 @@ import {
   TrialBalanceScreen,
   useCompany,
 } from "../src/index";
-import { type Call, MIRROR, mockFetch, NOT_CONNECTED, renderInShell, TestProviders, WORKING } from "./helpers";
+import {
+  type Call,
+  MIRROR,
+  mockFetch,
+  NO_AI_ROUTES,
+  NOT_CONNECTED,
+  renderInShell,
+  TestProviders,
+  WORKING,
+} from "./helpers";
 
 const MIRROR_BANNER = "Mercury mirror — read-only copy for comparison";
 const DEMO_BANNER = "Demo business — sample data, not real books";
@@ -100,7 +109,7 @@ function emptyDashboard() {
 
 /** `mockFetch` routes for `companies`, with every company's reads answered empty. */
 function routesFor(companies: Company[] | ((c: Call) => Company[]), extra: Record<string, unknown> = {}) {
-  const routes: Record<string, unknown> = { "GET /api/companies": companies, ...extra };
+  const routes: Record<string, unknown> = { "GET /api/companies": companies, ...NO_AI_ROUTES, ...extra };
   return new Proxy(routes, {
     has: (target, key) => key in target || (typeof key === "string" && emptyAnswer(key.slice(4)) !== undefined),
     get: (target, key) => (key in target ? target[key as string] : emptyAnswer(String(key).slice(4))),

@@ -38,6 +38,9 @@ export const queryKeys = {
   businessProfile: scoped<never>("businessProfile"),
   sourceAccounts: scoped<never>("sourceAccounts"),
   mercury: scoped<string>("mercury"),
+  /** App-wide, not per company: the AI providers and their usage. `ai()` is the prefix that invalidates both. */
+  ai: (part?: "providers" | "usage", params?: object): readonly unknown[] =>
+    part === undefined ? ["books", "ai"] : params === undefined ? ["books", "ai", part] : ["books", "ai", part, params],
 };
 
 /** Query scopes a write can make stale. */

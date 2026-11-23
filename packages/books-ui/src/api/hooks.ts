@@ -10,6 +10,8 @@ import { ApiError, type BooksClient } from "./client";
 import { queryKeys, type Scope } from "./keys";
 import { useBooksApi, useCompany } from "./provider";
 import type {
+  AiProviderId,
+  AiSettingsPatch,
   BusinessProfilePatch,
   CompanyCreateInput,
   CorrectionInput,
@@ -504,3 +506,50 @@ export const useDetectMercurySign = () =>
     (api, c, v: { mercuryAccountId: string }) => api.detectMercurySign(c, v.mercuryAccountId),
     ["mercury"],
   );
+
+// ---------- AI providers (app-wide, not per company: these work whichever business is selected) ----------
+
+/** The providers with their status, the owner's choices, keys (last 4 only) and usage. Lists only: nothing is checked. */
+export function useAiProviders() {
+  const client = useBooksApi();
+  return useQuery({ queryKey: queryKeys.ai("providers"), queryFn: ({ signal }) => client.aiProviders(signal) });
+}
+
+/** Each provider's runs since `since` (`YYYY-MM-DD`). */
+export function useAiUsage(params: { since: IsoDate }) {
+  const client = useBooksApi();
+  return useQuery({ queryKey: queryKeys.ai("usage", params), queryFn: ({ signal }) => client.aiUsage(params, signal) });
+}
+
+/** An AI write: resolves after the provider list and usage are refreshed. */
+function useAiWrite<V, R>(run: (client: BooksClient, vars: V) => Promise<R>, options: { gcTime?: number } = {}) {
+  const client = useBooksApi();
+  const qc = useQueryClient();
+  return useMutation<R, Error, V>({
+    ...options,
+    mutationFn: async (vars) => {
+      const result = await run(client, vars);
+      await qc.invalidateQueries({ queryKey: queryKeys.ai() });
+      return result;
+    },
+  });
+}
+
+/** Sends only the fields that change; turning a provider on is the owner's consent to send it files. */
+export const useUpdateAiSettings = () => useAiWrite((api, v: AiSettingsPatch) => api.updateAiSettings(v));
+
+/**
+ * Its variables are the pasted key: `gcTime: 0` drops the finished mutation from the cache at once, and the caller
+ * calls `reset()` when it settles, so the key outlives neither the request nor the dialog.
+ */
+export const useSetProviderKey = () =>
+  useAiWrite((api, v: { providerId: AiProviderId; key: string }) => api.setAiProviderKey(v.providerId, v.key), {
+    gcTime: 0,
+  });
+
+export const useRemoveProviderKey = () =>
+  useAiWrite((api, v: { providerId: AiProviderId }) => api.removeAiProviderKey(v.providerId));
+
+/** "Check again": the server may contact the provider (the owner asked); the list then shows the result. */
+export const useCheckProvider = () =>
+  useAiWrite((api, v: { providerId: AiProviderId }) => api.checkAiProvider(v.providerId));

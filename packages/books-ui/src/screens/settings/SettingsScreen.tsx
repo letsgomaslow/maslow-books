@@ -6,6 +6,7 @@ import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, todayIso } from "../../format/date";
+import { AiProvidersSection } from "./ai/AiProvidersSection";
 import { BusinessSection } from "./BusinessSection";
 import { CloseDialog } from "./CloseDialog";
 import { MercurySection } from "./mercury/MercurySection";
@@ -19,8 +20,9 @@ export const DATA_FOLDER_NOTE = "Data is stored in the folder set by BOOKS_DATA_
 type SettingsDialog = "close" | "reopen" | "taxes";
 
 /**
- * Business details (the owner's legal and tax facts), the Mercury connection (working businesses only), company
- * facts (with the taxes-filed date), month close (checklist, close, reopen) and the tag list. The mirror only views.
+ * Business details (the owner's legal and tax facts), the Mercury connection (working businesses only), the AI
+ * providers (app-wide, whichever business is selected), company facts (with the taxes-filed date), month close
+ * (checklist, close, reopen) and the tag list. The mirror only views its own books.
  */
 export function SettingsScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
@@ -30,6 +32,7 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
       <PageHeader title="Settings" />
       {company ? <BusinessSection readOnly={readOnly} /> : null}
       {company && !readOnly && !company.isDemo ? <MercurySection /> : null}
+      <AiProvidersSection today={today ?? todayIso()} />
       {company ? (
         <CompanySection company={company} readOnly={readOnly} onChangeTaxes={() => setDialog("taxes")} />
       ) : (

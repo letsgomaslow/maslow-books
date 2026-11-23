@@ -59,11 +59,14 @@ function keyRoutes(router: Router, db: BooksDb, deps: AiDeps): void {
     const { id } = providerOf(deps, req, { takesKey: true }).descriptor;
     const { key } = parse(aiKeyBody, req.body);
     await guardKeyWrite(() => setProviderKey(db, deps.secrets, id, key, ACTOR));
+    // A "Check again" result was about the old key: the listing says "not checked" until the owner checks again.
+    deps.registry.forgetCheck(id);
     res.status(204).end();
   });
   router.delete("/providers/:id/key", async (req, res) => {
     const { id } = providerOf(deps, req, { takesKey: true }).descriptor;
     await guardKeyWrite(() => removeProviderKey(db, deps.secrets, id, ACTOR));
+    deps.registry.forgetCheck(id);
     res.status(204).end();
   });
 }

@@ -6,6 +6,11 @@ import { aiUsageSummary, emptyUsage, type ProviderUsageSummary } from "./usage.t
 export type ProviderListing = {
   descriptor: ProviderDescriptor;
   status: ProviderStatus;
+  /**
+   * True when `status` came from a probe (the provider is on, or the owner clicked "Check again"); false when it was
+   * built without contacting anyone, so a sign-in or key it shows is not confirmed yet (ruling E-4).
+   */
+  checked: boolean;
   enabled: boolean;
   hasKey: boolean;
   keyLast4: string | null;
@@ -23,14 +28,19 @@ export interface AiRegistry {
   listProviders(db: DbOrTx): Promise<ProviderListing[]>;
   /** "Check again": a fresh status that may contact the vendor; remembered while the provider is off. */
   check(id: ProviderId): Promise<ProviderStatus | undefined>;
+  /** Drops the provider's "Check again" result (its key was saved or removed, so the result no longer holds). */
+  forgetCheck(id: ProviderId): void;
 }
 
 export function createAiRegistry(providers: AiProvider[]): AiRegistry {
   const byId = new Map(providers.map((p) => [p.descriptor.id, p]));
   if (byId.size !== providers.length) throw new Error("Two AI providers share an id");
   const checked = new Map<ProviderId, ProviderStatus>();
-  const statusOf = async (p: AiProvider, enabled: boolean): Promise<ProviderStatus> =>
-    enabled ? p.status({ probe: true }) : (checked.get(p.descriptor.id) ?? p.status({ probe: false }));
+  const statusOf = async (p: AiProvider, enabled: boolean): Promise<{ status: ProviderStatus; checked: boolean }> => {
+    if (enabled) return { status: await p.status({ probe: true }), checked: true };
+    const cached = checked.get(p.descriptor.id);
+    return cached ? { status: cached, checked: true } : { status: await p.status({ probe: false }), checked: false };
+  };
   return {
     providers,
     get: (id) => byId.get(id),
@@ -43,7 +53,7 @@ export function createAiRegistry(providers: AiProvider[]): AiRegistry {
           const keyLast4 = keys.get(id) ?? null;
           return {
             descriptor: p.descriptor,
-            status: await statusOf(p, enabled),
+            ...(await statusOf(p, enabled)),
             enabled,
             hasKey: keyLast4 !== null,
             keyLast4,
@@ -58,6 +68,9 @@ export function createAiRegistry(providers: AiProvider[]): AiRegistry {
       const status = await p.status({ probe: true });
       checked.set(id, status);
       return status;
+    },
+    forgetCheck(id) {
+      checked.delete(id);
     },
   };
 }

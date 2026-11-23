@@ -37,6 +37,7 @@ type Listing = {
   providers: {
     descriptor: { id: string };
     status: { state: string };
+    checked: boolean;
     enabled: boolean;
     hasKey: boolean;
     keyLast4: string | null;
@@ -131,6 +132,19 @@ describe("AI routes", () => {
     const r = await call<{ state: string }>(h, "POST", "/api/ai/providers/fake/check");
     expect(r.status).toBe(200);
     expect(r.body.state).toBe("connected");
+  });
+
+  it("saving or removing a key forgets that provider's Check again result", async () => {
+    await call(h, "PUT", "/api/ai/settings", { enabled: [] });
+    const checked = async () => (await call<Listing>(h, "GET", "/api/ai/providers")).body.providers[0]?.checked;
+    await call(h, "POST", "/api/ai/providers/fake/check");
+    expect(await checked()).toBe(true);
+    await call(h, "PUT", "/api/ai/providers/fake/key", { key: KEY });
+    expect(await checked()).toBe(false);
+    await call(h, "POST", "/api/ai/providers/fake/check");
+    await call(h, "DELETE", "/api/ai/providers/fake/key");
+    expect(await checked()).toBe(false);
+    await call(h, "PUT", "/api/ai/settings", { enabled: ["fake"] });
   });
 
   it("GET /api/ai/usage sums the runs, cost as a string", async () => {

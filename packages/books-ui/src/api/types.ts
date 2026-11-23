@@ -871,12 +871,16 @@ export interface AiUsageSummary {
   outputTokens: number;
   knownCostMicroUsd: string;
   runsWithoutCost: number;
+  /** Runs whose cost is an estimate from list prices, not the provider's own figure. */
+  estimatedCostRuns: number;
 }
 
 /** One provider in `GET /ai/providers`. The key itself never reaches the browser, only its last 4. */
 export interface AiProviderListing {
   descriptor: AiProviderDescriptor;
   status: AiProviderStatus;
+  /** False while `status` was told without contacting anyone (the provider is off and "Check again" wasn't used). */
+  checked: boolean;
   enabled: boolean;
   hasKey: boolean;
   keyLast4: string | null;

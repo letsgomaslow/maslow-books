@@ -180,24 +180,31 @@ describe("AI framework", () => {
     await db.execute(sql`delete from ai_runs`);
     const priced = { inputTokens: 100, outputTokens: 10, costMicroUsd: 500n, costSource: "provider" as const };
     const unpriced = { inputTokens: 50, outputTokens: 5, costMicroUsd: null, costSource: null };
+    const estimated = { inputTokens: 10, outputTokens: 1, costMicroUsd: 7n, costSource: "estimate" as const };
     const ctx = (p: AiProvider) => ({ db, registry: createAiRegistry([p]), companyId, fileId: null });
     await updateAiSettings(db, { enabled: ["fake", "codex"], defaultProvider: "fake", overrides: {} }, "test");
     await runAiTask(ctx(createFakeAiProvider({ answers: () => ANSWER, usage: priced })), request());
     await runAiTask(ctx(createFakeAiProvider({ answers: () => ANSWER, usage: priced })), request());
     await runAiTask(ctx(createFakeAiProvider({ answers: () => ({}), usage: unpriced })), request());
+    await runAiTask(ctx(createFakeAiProvider({ answers: () => ANSWER, usage: estimated })), request());
     await updateAiSettings(db, { defaultProvider: "codex" }, "test");
     await runAiTask(ctx(createFakeAiProvider({ id: "codex", answers: () => ANSWER, usage: unpriced })), request());
     const summary = await aiUsageSummary(db, {});
     expect(summary.find((s) => s.providerId === "fake")).toEqual({
       providerId: "fake",
-      runs: 3,
+      runs: 4,
       failures: 1,
-      inputTokens: 250,
-      outputTokens: 25,
-      knownCostMicroUsd: 1000n,
+      inputTokens: 260,
+      outputTokens: 26,
+      knownCostMicroUsd: 1007n,
       runsWithoutCost: 1,
+      estimatedCostRuns: 1,
     });
-    expect(summary.find((s) => s.providerId === "codex")).toMatchObject({ runs: 1, runsWithoutCost: 1 });
+    expect(summary.find((s) => s.providerId === "codex")).toMatchObject({
+      runs: 1,
+      runsWithoutCost: 1,
+      estimatedCostRuns: 0,
+    });
     expect(await aiUsageSummary(db, { since: "2999-01-01" })).toEqual([]);
   });
 
@@ -328,5 +335,29 @@ describe("AI registry", () => {
     offStatus.mockClear();
     await registry.check("anthropic");
     expect(offStatus).toHaveBeenCalledWith({ probe: true });
+  });
+
+  it("checked tells a probed status from one built without contacting anyone; forgetCheck drops the result", async () => {
+    const off = createFakeAiProvider({ id: "anthropic", answers: () => ANSWER });
+    const on = createFakeAiProvider({ id: "claude-code", answers: () => ANSWER });
+    await updateAiSettings(db, { enabled: ["claude-code"] }, "test");
+    const registry = createAiRegistry([off, on]);
+    const checkedOf = async () => (await registry.listProviders(db)).map((p) => [p.descriptor.id, p.checked]);
+    expect(await checkedOf()).toEqual([
+      ["anthropic", false],
+      ["claude-code", true],
+    ]);
+    await registry.check("anthropic");
+    expect(await checkedOf()).toEqual([
+      ["anthropic", true],
+      ["claude-code", true],
+    ]);
+    const status = vi.spyOn(off, "status");
+    registry.forgetCheck("anthropic");
+    expect(await checkedOf()).toEqual([
+      ["anthropic", false],
+      ["claude-code", true],
+    ]);
+    expect(status).toHaveBeenCalledWith({ probe: false });
   });
 });

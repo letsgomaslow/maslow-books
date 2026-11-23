@@ -38,6 +38,15 @@ export const NOT_CONNECTED = {
   hasComparison: false,
 } as const;
 
+/** The app-wide AI routes with no providers (`GET /ai/providers`, `GET /ai/usage`), for screens that show Settings. */
+export const NO_AI_ROUTES: Record<string, unknown> = {
+  "GET /api/ai/providers": {
+    providers: [],
+    settings: { enabled: [], defaultProvider: null, overrides: {}, models: {} },
+  },
+  "GET /api/ai/usage": [],
+};
+
 export interface Call {
   method: string;
   path: string;
