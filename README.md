@@ -96,8 +96,9 @@ a file is sent only when you ask (Read with …, Suggest categories, or uploadin
 - **Claude Code** and **Codex** use the CLI already installed and signed in on this Mac, with your own subscription:
   for your personal use on this Mac. Claude Code needs poppler for PDFs over 10 pages: `brew install poppler`.
   The Gemini CLI is detected but not supported yet.
-- **Anthropic API** and **OpenAI API** use your API key, stored in the macOS Keychain (never in the database, logs
-  or exports; shown as `••••` and the last 4).
+- **Anthropic API**, **OpenAI API** and **Gemini API** use your API key, stored in the macOS Keychain (never in the
+  database, logs or exports; shown as `••••` and the last 4). Files go to that company (Gemini: Google; create the
+  key in Google AI Studio).
 - Status is a guess until **Check again** asks the provider. Choose a default provider and, per task, another one
   (reading statements, reading receipts, suggesting categories).
 - **Usage** lists the last 30 days' runs, failures, tokens and cost per provider.
