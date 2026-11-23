@@ -11,6 +11,7 @@ import {
   createFakeAiProvider,
   createFileStore,
   createGeminiCliProvider,
+  createGeminiProvider,
   createMemorySecretStore,
   createOpenAiProvider,
   defaultFilesDir,
@@ -76,12 +77,15 @@ export function aiProvidersFromEnv(env: NodeJS.ProcessEnv, secrets: SecretStore)
   if (choice !== undefined && choice !== "") {
     throw new Error(`BOOKS_AI_PROVIDERS must be "fake" or unset, got "${choice}"`);
   }
+  return [createClaudeCodeProvider(), createCodexProvider(), createGeminiCliProvider(), ...apiKeyProviders(secrets)];
+}
+
+/** The API-key providers, in the order Settings lists them; `fetch` is for tests (the real one otherwise). */
+export function apiKeyProviders(secrets: SecretStore, fetch?: typeof globalThis.fetch): AiProvider[] {
   return [
-    createClaudeCodeProvider(),
-    createCodexProvider(),
-    createGeminiCliProvider(),
-    createAnthropicProvider({ secrets }),
-    createOpenAiProvider({ secrets }),
+    createAnthropicProvider({ secrets, fetch }),
+    createOpenAiProvider({ secrets, fetch }),
+    createGeminiProvider({ secrets, fetch }),
   ];
 }
 

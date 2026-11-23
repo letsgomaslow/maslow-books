@@ -13,7 +13,7 @@ import {
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { aiProvidersFromEnv, createApp } from "../app.ts";
+import { aiProvidersFromEnv, apiKeyProviders, createApp } from "../app.ts";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 const KEY = "sk-test-SECRET-123456";
@@ -198,5 +198,15 @@ describe("AI routes", () => {
     expect(aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "fake" }, secrets).map((p) => p.descriptor.id)).toEqual(["fake"]);
     expect(() => aiProvidersFromEnv({}, secrets)).toThrow(/inject/);
     expect(() => aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "real" }, secrets)).toThrow(/BOOKS_AI_PROVIDERS/);
+  });
+
+  it("the API-key providers (with a fetch that never answers) are Anthropic, OpenAI and Gemini, in that order", () => {
+    const never: typeof fetch = () => Promise.reject(new Error("no network in tests"));
+    const providers = apiKeyProviders(secrets, never);
+    expect(providers.map((p) => [p.descriptor.kind, p.descriptor.label])).toEqual([
+      ["api", "Anthropic API (your key)"],
+      ["api", "OpenAI API (your key)"],
+      ["api", "Gemini API (your key)"],
+    ]);
   });
 });

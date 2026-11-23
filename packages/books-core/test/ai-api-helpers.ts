@@ -17,11 +17,11 @@ export type Replay = { status?: number; fixture: string };
 export function replayFetch(route: (url: string) => Replay) {
   const requests: SeenRequest[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const headers = Object.fromEntries(new Headers(init?.headers).entries());
-    const body = typeof init?.body === "string" ? init.body : "";
-    requests.push({ url, method: init?.method ?? "GET", headers, body });
-    const reply = route(url);
+    // Some SDKs (Google's) call `fetch(request)` with everything on a `Request`; others pass `(url, init)`.
+    const req = input instanceof Request ? input : new Request(input, init);
+    const headers = Object.fromEntries(req.headers.entries());
+    requests.push({ url: req.url, method: req.method, headers, body: await req.text() });
+    const reply = route(req.url);
     const status = reply.status ?? 200;
     return new Response(await fixture(reply.fixture), {
       status,

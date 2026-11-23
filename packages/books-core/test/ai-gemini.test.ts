@@ -1,0 +1,174 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createGeminiProvider } from "../src/ai/api/gemini.ts";
+import { createMemorySecretStore } from "../src/secret-store/memory.ts";
+import { aiKeyAccount, type SecretStore } from "../src/secret-store/store.ts";
+import { allButHeader, type Replay, replayFetch } from "./ai-api-helpers.ts";
+
+const KEY = "AIza-test-SECRET-987654";
+const receipt = z.object({ merchant: z.string(), total: z.string() });
+let dir: string;
+let pdf: string;
+let png: string;
+let secrets: SecretStore;
+
+beforeAll(async () => {
+  // Leak guard: only the injected replay ever answers. Anything reaching the real `fetch` fails the test.
+  vi.stubGlobal("fetch", () => {
+    throw new Error("real network: the Gemini tests must never call Google");
+  });
+  dir = await mkdtemp(join(tmpdir(), "books-gemini-"));
+  pdf = join(dir, "Statement scan.pdf");
+  png = join(dir, "receipt.png");
+  await writeFile(pdf, "%PDF-1.4 synthetic statement");
+  await writeFile(png, "synthetic png");
+  secrets = createMemorySecretStore();
+  await secrets.set(aiKeyAccount("gemini"), KEY);
+});
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const req = (over: { model?: string; file?: { path: string; mediaType: string } } = {}) => ({
+  task: "receipt" as const,
+  file: { path: png, mediaType: "image/png" },
+  prompt: "Read this receipt.",
+  schema: receipt,
+  schemaName: "receipt",
+  ...over,
+});
+
+async function runWith(reply: Replay, over: Parameters<typeof req>[0] = {}, store: SecretStore = secrets) {
+  const replay = replayFetch(() => reply);
+  const result = await createGeminiProvider({ secrets: store, fetch: replay.fetch }).run(req(over));
+  return { result, requests: replay.requests };
+}
+
+type Block = { type: string; data?: string; mime_type?: string; text?: string };
+type Body = { model: string; input: Block[]; response_format: Record<string, unknown> };
+const bodyOf = (r: { body: string } | undefined): Body => JSON.parse(r?.body ?? "{}") as Body;
+
+describe("Gemini API provider", () => {
+  it("gemini contract: a PDF as a document block, an image as an image block, a JSON schema, the key header", async () => {
+    const pdfRun = await runWith(
+      { fixture: "gemini/receipt-ok.json" },
+      { file: { path: pdf, mediaType: "application/pdf" } },
+    );
+    const [sent] = pdfRun.requests;
+    if (!sent) throw new Error("nothing was sent");
+    const body = bodyOf(sent);
+    expect(sent.method).toBe("POST");
+    expect(sent.url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
+    expect(body.model).toBe("gemini-4-hydrogen");
+    const [file, text] = body.input;
+    expect(file).toEqual({
+      type: "document",
+      data: Buffer.from("%PDF-1.4 synthetic statement").toString("base64"),
+      mime_type: "application/pdf",
+    });
+    expect(text).toEqual({ type: "text", text: "Read this receipt." });
+    expect(body.response_format).toMatchObject({
+      type: "text",
+      mime_type: "application/json",
+      schema: { type: "object", required: ["merchant", "total"] },
+    });
+    expect(sent.headers["x-goog-api-key"]).toBe(KEY);
+    expect(allButHeader(sent, "x-goog-api-key")).not.toContain("SECRET-987654");
+    // The owner's file name never leaves this computer.
+    expect(sent.body).not.toContain("Statement scan");
+
+    const image = bodyOf((await runWith({ fixture: "gemini/receipt-ok.json" })).requests[0]).input[0];
+    expect(image).toEqual({
+      type: "image",
+      data: Buffer.from("synthetic png").toString("base64"),
+      mime_type: "image/png",
+    });
+  });
+
+  it("gemini parses a receipt with usage; no cost", async () => {
+    const { result } = await runWith({ fixture: "gemini/receipt-ok.json" });
+    expect(result).toEqual({
+      ok: true,
+      value: { merchant: "Corner Supply Co", total: "10.71" },
+      usage: { inputTokens: 1500, outputTokens: 30, costMicroUsd: null, costSource: null },
+      model: "gemini-4-hydrogen",
+    });
+  });
+
+  it.each(["gemini/truncated.json", "gemini/wrong-shape.json"])(
+    "%s is INVALID_OUTPUT, with no raw output or key in the message",
+    async (fixture) => {
+      const { result } = await runWith({ fixture });
+      expect(result).toMatchObject({ ok: false, code: "INVALID_OUTPUT", model: "gemini-4-hydrogen" });
+      if (result.ok) throw new Error("expected a failure");
+      expect(result.message).toBe("The AI provider's answer didn't match the expected format. (Gemini API)");
+      expect(result.message).not.toMatch(/RAW-OUTPUT|SECRET/);
+    },
+  );
+
+  it("an incomplete interaction is NO_STRUCTURED_OUTPUT; 401 is AUTH_FAILED with no key or Google text", async () => {
+    expect((await runWith({ fixture: "gemini/incomplete.json" })).result).toMatchObject({
+      ok: false,
+      code: "NO_STRUCTURED_OUTPUT",
+    });
+    const denied = await runWith({ status: 401, fixture: "gemini/error-401.json" });
+    expect(denied.result).toMatchObject({ ok: false, code: "AUTH_FAILED" });
+    expect(JSON.stringify(denied.result)).not.toMatch(/SECRET|invalid, or expired/);
+    expect(denied.requests).toHaveLength(1);
+  });
+
+  it("with no key saved it is KEY_MISSING and sends nothing", async () => {
+    const { result, requests } = await runWith({ fixture: "gemini/receipt-ok.json" }, {}, createMemorySecretStore());
+    expect(result).toMatchObject({ ok: false, code: "KEY_MISSING" });
+    expect(requests).toHaveLength(0);
+  });
+});
+
+describe("Gemini status and descriptor", () => {
+  const statusWith = async (reply: Replay, store: SecretStore = secrets) => {
+    const replay = replayFetch(() => reply);
+    const provider = createGeminiProvider({ secrets: store, fetch: replay.fetch });
+    return { provider, status: await provider.status({ probe: true }), requests: replay.requests };
+  };
+
+  it("no key is keyMissing; a 401 from the models list is keyInvalid; a 200 is connected", async () => {
+    const none = await statusWith({ fixture: "gemini/models.json" }, createMemorySecretStore());
+    expect(none.status.state).toBe("keyMissing");
+    expect(none.requests).toHaveLength(0);
+    expect((await statusWith({ status: 401, fixture: "gemini/error-401.json" })).status.state).toBe("keyInvalid");
+    const ok = await statusWith({ fixture: "gemini/models.json" });
+    expect(ok.status.state).toBe("connected");
+    expect(ok.requests[0]?.url).toMatch(/^https:\/\/generativelanguage\.googleapis\.com\/v1beta\/models/);
+    expect(ok.requests[0]?.method).toBe("GET");
+  });
+
+  it("without a probe, a saved key is not checked and nothing is sent", async () => {
+    const replay = replayFetch(() => ({ fixture: "gemini/models.json" }));
+    const status = await createGeminiProvider({ secrets, fetch: replay.fetch }).status();
+    expect(status.state).toBe("connected");
+    expect(replay.requests).toHaveLength(0);
+  });
+
+  it("the descriptor: Gemini API (your key), Google, files sent to Google, PDFs and images, not personal use only", () => {
+    const { fetch } = replayFetch(() => ({ fixture: "gemini/models.json" }));
+    expect(createGeminiProvider({ secrets, fetch }).descriptor).toMatchObject({
+      id: "gemini",
+      kind: "api",
+      label: "Gemini API (your key)",
+      vendor: "Google",
+      dataNote: "Files are sent to Google",
+      signInHint: "Create a key in Google AI Studio, then paste it here",
+      capabilities: { pdf: true, image: true, structuredJson: true, reportsUsage: true, reportsCost: false },
+      defaultModel: "gemini-4-hydrogen",
+      personalUseOnly: false,
+    });
+  });
+
+  it("api providers refuse to construct under tests without an injected fetch", () => {
+    expect(() => createGeminiProvider({ secrets })).toThrow(/inject/i);
+  });
+});

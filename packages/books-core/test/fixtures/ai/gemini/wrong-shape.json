@@ -1,0 +1,11 @@
+{
+  "id": "v1_interaction_test_shape",
+  "status": "completed",
+  "created": "2026-11-23T12:00:00Z",
+  "updated": "2026-11-23T12:00:02Z",
+  "model": "gemini-4-hydrogen",
+  "steps": [
+    { "type": "model_output", "content": [{ "type": "text", "text": "{\"vendor\":\"RAW-OUTPUT\",\"amount\":10.71}" }] }
+  ],
+  "usage": { "total_input_tokens": 1500, "total_output_tokens": 20, "total_tokens": 1520 }
+}

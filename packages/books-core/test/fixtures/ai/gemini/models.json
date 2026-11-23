@@ -1,0 +1,5 @@
+{
+  "models": [
+    { "name": "models/gemini-4-hydrogen", "baseModelId": "gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"] }
+  ]
+}
