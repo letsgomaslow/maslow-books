@@ -8,6 +8,7 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, todayIso } from "../../format/date";
 import { BusinessSection } from "./BusinessSection";
 import { CloseDialog } from "./CloseDialog";
+import { MercurySection } from "./mercury/MercurySection";
 import { ReopenDialog } from "./ReopenDialog";
 import { Section } from "./Section";
 import { TAXES_FILED_NOTE, TaxesFiledDialog } from "./TaxesFiledDialog";
@@ -18,8 +19,8 @@ export const DATA_FOLDER_NOTE = "Data is stored in the folder set by BOOKS_DATA_
 type SettingsDialog = "close" | "reopen" | "taxes";
 
 /**
- * Business details (the owner's legal and tax facts), company facts (with the taxes-filed date), month close
- * (checklist, close, reopen) and the tag list. The mirror only views.
+ * Business details (the owner's legal and tax facts), the Mercury connection (working businesses only), company
+ * facts (with the taxes-filed date), month close (checklist, close, reopen) and the tag list. The mirror only views.
  */
 export function SettingsScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
@@ -28,6 +29,7 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
     <div className="mb-settings">
       <PageHeader title="Settings" />
       {company ? <BusinessSection readOnly={readOnly} /> : null}
+      {company && !readOnly && !company.isDemo ? <MercurySection /> : null}
       {company ? (
         <CompanySection company={company} readOnly={readOnly} onChangeTaxes={() => setDialog("taxes")} />
       ) : (

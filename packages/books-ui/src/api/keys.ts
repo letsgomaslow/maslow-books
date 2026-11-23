@@ -37,6 +37,7 @@ export const queryKeys = {
   tags: scoped<never>("tags"),
   businessProfile: scoped<never>("businessProfile"),
   sourceAccounts: scoped<never>("sourceAccounts"),
+  mercury: scoped<string>("mercury"),
 };
 
 /** Query scopes a write can make stale. */
@@ -53,4 +54,5 @@ export type Scope =
   | "invoices"
   | "tags"
   | "businessProfile"
-  | "sourceAccounts";
+  | "sourceAccounts"
+  | "mercury";

@@ -1,0 +1,78 @@
+import { useState } from "react";
+import { useImportMercuryToken, useMercuryConnection, useRemoveMercuryToken } from "../../../api/hooks";
+import type { MercuryConnection } from "../../../api/types";
+import { Button } from "../../../components/Button";
+import { ErrorAlert } from "../../../components/ErrorAlert";
+import { useToast } from "../../../components/Toast";
+import { Section } from "../Section";
+import { maskedToken, TokenDialog } from "./TokenDialog";
+
+/** The connection in one line of text. */
+export function connectionText(c: MercuryConnection): string {
+  if (!c.connected || !c.tokenLast4) return "Not connected";
+  const token = `token ${maskedToken(c.tokenLast4)}`;
+  if (c.org) return `Connected to ${c.org.name} · ${token}`;
+  return `Token saved · ${token}`;
+}
+
+function EnvImportAdvice() {
+  return (
+    <p className="mb-settings__text" role="status">
+      Token saved to your Mac's Keychain. After the Dec 28 export run, delete <code>maslow-books/.env.local</code> (the
+      export script still reads it until then).
+    </p>
+  );
+}
+
+function ConnectionStatus({ connection }: { connection: MercuryConnection }) {
+  return (
+    <>
+      <p>{connectionText(connection)}</p>
+      {connection.statusMessage ? <p className="mb-report__error">{connection.statusMessage}</p> : null}
+    </>
+  );
+}
+
+/** Settings → Mercury connection (working businesses only): the token, kept in the Keychain. */
+export function MercurySection() {
+  const connection = useMercuryConnection();
+  const importToken = useImportMercuryToken();
+  const remove = useRemoveMercuryToken();
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const [imported, setImported] = useState(false);
+  const c = connection.data;
+  const runImport = async () => {
+    const saved = await importToken.mutateAsync(undefined).catch(() => null);
+    if (saved) setImported(true);
+  };
+  const failure = connection.error ?? importToken.error ?? remove.error;
+  return (
+    <Section title="Mercury connection">
+      {c ? <ConnectionStatus connection={c} /> : <p className="mb-report__loading">Loading the connection…</p>}
+      {imported ? <EnvImportAdvice /> : null}
+      <ErrorAlert message={failure ? `Mercury connection: ${failure.message}` : null} />
+      {c ? (
+        <div className="mb-settings__actions">
+          <Button onClick={() => setAdding(true)}>{c.connected ? "Replace token" : "Add token"}</Button>
+          {c.envFileExists ? (
+            <Button disabled={importToken.isPending} onClick={() => void runImport()}>
+              Import token from .env.local
+            </Button>
+          ) : null}
+          {c.connected ? (
+            <Button disabled={remove.isPending} onClick={() => remove.mutate(undefined)}>
+              Remove token
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {adding ? (
+        <TokenDialog
+          onClose={() => setAdding(false)}
+          onSaved={(last4) => toast.show(`Token saved · ${maskedToken(last4)}`, { tone: "success" })}
+        />
+      ) : null}
+    </Section>
+  );
+}

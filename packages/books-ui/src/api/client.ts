@@ -21,6 +21,7 @@ import type {
   LineResult,
   ListResult,
   ManualEntryInput,
+  MercuryConnection,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -178,6 +179,11 @@ export function createBooksClient(opts: ClientOptions) {
       call<SourceAccount>("POST", co(c, "/source-accounts"), input),
     updateSourceAccount: (c: string, accountId: string, input: SourceAccountUpdateInput) =>
       call<SourceAccount>("PUT", co(c, `/source-accounts/${id(accountId)}`), input),
+    mercuryConnection: (c: string, signal?: AbortSignal) =>
+      get<MercuryConnection>(co(c, "/mercury/connection"), signal),
+    saveMercuryToken: (c: string, token: string) => call<MercuryConnection>("PUT", co(c, "/mercury/token"), { token }),
+    importMercuryToken: (c: string) => call<MercuryConnection>("POST", co(c, "/mercury/token/import-env")),
+    removeMercuryToken: (c: string) => call<MercuryConnection>("DELETE", co(c, "/mercury/token")),
   };
 }
 

@@ -5,9 +5,12 @@ import {
   ImportBatchError,
   ImportGateError,
   LedgerEditError,
+  MercuryError,
+  type MercuryErrorCode,
   NotFoundError,
   ProfileFieldError,
   RuleError,
+  SecretStoreError,
   SourceAccountFieldError,
 } from "@maslow/books-core";
 import type { ErrorRequestHandler, RequestHandler, Response } from "express";
@@ -39,6 +42,17 @@ const CONFLICT_CODES = new Set([
   "TAXES_FILED_AFTER_CLOSE",
   "MISSING_OPENING_LEDGER",
 ]);
+
+const MERCURY_STATUS: Record<MercuryErrorCode, number> = {
+  INVALID_TOKEN: 422,
+  ENV_TOKEN_NOT_FOUND: 404,
+  NOT_A_WORKING_COMPANY: 409,
+  NOT_CONNECTED: 409,
+  EIN_TOKEN_EXPIRED: 409,
+  UNKNOWN_MERCURY_ACCOUNT: 404,
+  ALREADY_MAPPED: 409,
+  INVALID_MAPPING: 422,
+};
 
 export interface ErrorBody {
   status: number;
@@ -77,6 +91,10 @@ export function toErrorBody(e: unknown): ErrorBody {
   }
   if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
   if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
+  if (e instanceof MercuryError) return { status: MERCURY_STATUS[e.code], error: { code: e.code, message: e.message } };
+  if (e instanceof SecretStoreError) {
+    return { status: e.code === "SECRET_STORE_FAILED" ? 503 : 422, error: { code: e.code, message: e.message } };
+  }
   if (e instanceof EntryValidationError) {
     return { status: CONFLICT_CODES.has(e.code) ? 409 : 422, error: { code: e.code, message: e.message } };
   }

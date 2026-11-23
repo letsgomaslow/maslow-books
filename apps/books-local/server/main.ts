@@ -1,14 +1,47 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
-import { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "@maslow/books-core";
-import { createApp } from "./app.ts";
+import {
+  type BooksDb,
+  closeDatabase,
+  createKeychainSecretStore,
+  createMemorySecretStore,
+  DatabaseLockedError,
+  openDatabase,
+  type SecretStore,
+} from "@maslow/books-core";
+import { type AppOptions, createApp, MERCURY_API_BASE } from "./app.ts";
 
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 5180;
 /** `<maslow-books>/.data/books.db`, resolved from this file so it does not depend on the cwd. */
 const DEFAULT_DATA_DIR = fileURLToPath(new URL("../../../.data/books.db", import.meta.url));
 const CLIENT_DIR = fileURLToPath(new URL("../dist", import.meta.url));
+/** `<maslow-books>/.env.local`: the only env file the token import reads (its existence is checked, not its text). */
+const ENV_FILE = fileURLToPath(new URL("../../../.env.local", import.meta.url));
+
+/**
+ * `BOOKS_SECRET_STORE=memory` keeps secrets in this process only (e2e); otherwise the macOS Keychain, or memory with a
+ * warning on other platforms.
+ */
+function secretStoreFromEnv(): SecretStore {
+  if (process.env.BOOKS_SECRET_STORE === "memory") return createMemorySecretStore();
+  if (process.platform === "darwin") return createKeychainSecretStore();
+  console.warn("books: no Keychain on this platform; Mercury tokens are kept in memory until the server stops");
+  return createMemorySecretStore();
+}
+
+/** Server-side settings only: `BOOKS_MERCURY_ENV_FILE` lets e2e point the import away from the real file. */
+function appOptions(): AppOptions {
+  return {
+    staticDir: process.env.NODE_ENV === "production" ? CLIENT_DIR : undefined,
+    secrets: secretStoreFromEnv(),
+    mercury: {
+      envFilePath: process.env.BOOKS_MERCURY_ENV_FILE || ENV_FILE,
+      baseUrl: process.env.BOOKS_MERCURY_BASE_URL || MERCURY_API_BASE,
+    },
+  };
+}
 
 function portFromEnv(): number {
   const raw = process.env.BOOKS_PORT;
@@ -18,10 +51,9 @@ function portFromEnv(): number {
   return port;
 }
 
-function listen(db: BooksDb, port: number): Promise<Server> {
-  const staticDir = process.env.NODE_ENV === "production" ? CLIENT_DIR : undefined;
+function listen(db: BooksDb, port: number, opts: AppOptions): Promise<Server> {
   return new Promise((resolve, reject) => {
-    const server = createApp(db, { staticDir }).listen(port, HOST, () => resolve(server));
+    const server = createApp(db, opts).listen(port, HOST, () => resolve(server));
     server.once("error", reject);
   });
 }
@@ -42,6 +74,7 @@ function shutdownOnSignal(server: Server, db: BooksDb): void {
 
 /** Open the database (taking its lock), serve the API on 127.0.0.1, close cleanly on SIGINT/SIGTERM. */
 export async function main(): Promise<void> {
+  const opts = appOptions();
   const dataDir = process.env.BOOKS_DATA_DIR ?? DEFAULT_DATA_DIR;
   let db: BooksDb;
   try {
@@ -54,7 +87,7 @@ export async function main(): Promise<void> {
     throw e;
   }
   try {
-    const server = await listen(db, portFromEnv());
+    const server = await listen(db, portFromEnv(), opts);
     shutdownOnSignal(server, db);
     console.log(`Maslow Books API listening on http://${HOST}:${(server.address() as AddressInfo).port}`);
   } catch (e) {

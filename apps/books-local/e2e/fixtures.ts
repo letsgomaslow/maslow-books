@@ -27,7 +27,16 @@ async function startServer(dataDir: string, port: number): Promise<ChildProcess>
   await assertUnderTemp(dataDir);
   const child = spawn(process.execPath, [SERVER_SCRIPT], {
     cwd: APP_DIR,
-    env: { ...process.env, NODE_ENV: "production", BOOKS_DATA_DIR: dataDir, BOOKS_PORT: String(port) },
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      BOOKS_DATA_DIR: dataDir,
+      BOOKS_PORT: String(port),
+      // Never the real Keychain, the real .env.local, or the real Mercury API.
+      BOOKS_SECRET_STORE: "memory",
+      BOOKS_MERCURY_ENV_FILE: join(dataDir, "..", "no-env-file.env"),
+      BOOKS_MERCURY_BASE_URL: "http://127.0.0.1:9/api/v1",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { type BusinessProfile, type CloseChecklist, COMPANY_STORAGE_KEY, SettingsScreen } from "../src/index";
-import { apiError, type Call, MIRROR, renderInShell, WORKING } from "./helpers";
+import { apiError, type Call, MIRROR, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const TODAY = "2026-11-22";
@@ -66,6 +66,7 @@ function settingsRoutes(extra: Record<string, unknown> = {}): Record<string, unk
     [`GET /api/companies/${MIRROR.id}/tags`]: { groups: [] },
     [`GET /api/companies/${MIRROR.id}/close/checklist`]: checklist(1),
     [`GET ${co}/business-profile`]: NO_PROFILE,
+    [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
     [`GET /api/companies/${MIRROR.id}/business-profile`]: NO_PROFILE,
     ...extra,
   };

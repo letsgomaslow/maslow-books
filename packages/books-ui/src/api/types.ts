@@ -77,6 +77,28 @@ export interface BusinessProfile {
 /** `PUT /business-profile`: only the fields that changed; null clears one. */
 export type BusinessProfilePatch = Partial<BusinessProfile>;
 
+// ---- Mercury connection ----
+
+export type MercuryConnectionStatus =
+  | "notConnected"
+  | "untested"
+  | "connected"
+  | "unauthorized"
+  | "forbidden"
+  | "unreachable";
+
+/** `GET /mercury/connection` (and every token write's answer). The token itself never reaches the browser. */
+export interface MercuryConnection {
+  connected: boolean;
+  tokenLast4: string | null;
+  org: { id: string; name: string } | null;
+  syncStart: IsoDate | null;
+  status: MercuryConnectionStatus;
+  statusMessage: string | null;
+  /** `maslow-books/.env.local` exists, so its token can be imported. */
+  envFileExists: boolean;
+}
+
 // ---- Accounts (source accounts) ----
 
 export type SourceAccountKind = "checking" | "savings" | "creditCard" | "loan" | "cash" | "other";

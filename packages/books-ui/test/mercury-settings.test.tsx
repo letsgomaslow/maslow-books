@@ -1,0 +1,121 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import { COMPANY_STORAGE_KEY, type MercuryConnection, SettingsScreen } from "../src/index";
+import { type Call, MIRROR, renderInShell, WORKING } from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+const DISCONNECTED: MercuryConnection = {
+  connected: false,
+  tokenLast4: null,
+  org: null,
+  syncStart: null,
+  status: "notConnected",
+  statusMessage: null,
+  envFileExists: false,
+};
+const SAVED: MercuryConnection = { ...DISCONNECTED, connected: true, tokenLast4: "3456", status: "untested" };
+
+function routes(connection: MercuryConnection, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    "GET /api/companies": [WORKING, MIRROR],
+    [`GET ${co}/tasks`]: [],
+    [`GET ${co}/tags`]: { groups: [] },
+    [`GET ${co}/business-profile`]: { registeredStates: [] },
+    [`GET ${co}/mercury/connection`]: connection,
+    [`PUT ${co}/mercury/token`]: SAVED,
+    [`POST ${co}/mercury/token/import-env`]: { ...SAVED, tokenLast4: "9876", envFileExists: true },
+    ...extra,
+  };
+}
+const renderSettings = (r: Record<string, unknown>) =>
+  renderInShell("/settings", r, [{ path: "settings", element: <SettingsScreen today="2026-11-22" /> }]);
+const section = () => screen.findByRole("region", { name: "Mercury connection" });
+
+describe("Settings → Mercury connection", () => {
+  test("not connected: the status says so, and the token steps render in order with Read Only", async () => {
+    renderSettings(routes(DISCONNECTED));
+    const region = await section();
+    await waitFor(() => expect(within(region).getByText("Not connected")).toBeInTheDocument());
+    await userEvent.click(within(region).getByRole("button", { name: "Add token" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Mercury" });
+    const steps = within(dialog)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent ?? "");
+    expect(steps).toHaveLength(5);
+    expect(steps[0]).toContain("Settings → API Tokens");
+    expect(steps[0]).toContain("app.mercury.com/settings/tokens");
+    expect(steps[1]).toContain("Create an API Token");
+    expect(steps[2]).toContain("Read Only");
+    expect(steps[2]).toContain("no IP allowlist");
+    expect(steps[3]).toContain("secret-token:");
+    expect(steps[4]).toContain("Paste it here");
+    expect(dialog).toHaveTextContent(
+      "Mercury deletes a token that goes unused for 45 days. The daily sync keeps it in use.",
+    );
+  });
+
+  test("the token field is a password field, never prefilled; saving shows ••••3456", async () => {
+    let current = DISCONNECTED;
+    const { calls } = renderSettings(
+      routes(DISCONNECTED, {
+        [`GET ${co}/mercury/connection`]: () => current,
+        [`PUT ${co}/mercury/token`]: () => {
+          current = SAVED;
+          return SAVED;
+        },
+      }),
+    );
+    const region = await section();
+    await userEvent.click(await within(region).findByRole("button", { name: "Add token" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Mercury" });
+    const field = within(dialog).getByLabelText("Mercury API token");
+    expect(field).toHaveAttribute("type", "password");
+    expect(field).toHaveValue("");
+    await userEvent.type(field, "secret-token:TEST-abcdef123456");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save token" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Connect Mercury" })).toBeNull());
+    expect(calls.find((c: Call) => c.method === "PUT")?.body).toEqual({ token: "secret-token:TEST-abcdef123456" });
+    await waitFor(() => expect(region).toHaveTextContent("••••3456"));
+    expect(region).not.toHaveTextContent("abcdef");
+  });
+
+  test("connected: status names the org and the masked token", async () => {
+    const connected = { ...SAVED, status: "connected" as const, org: { id: "o1", name: "Fictional Studio LLC" } };
+    renderSettings(routes(connected));
+    const region = await section();
+    await waitFor(() => expect(region).toHaveTextContent("Connected to Fictional Studio LLC · token ••••3456"));
+  });
+
+  test("the env import button shows only when the file exists, and its success gives the delete-after-Dec-28 advice", async () => {
+    renderSettings(routes({ ...DISCONNECTED, envFileExists: true }));
+    const region = await section();
+    await userEvent.click(await within(region).findByRole("button", { name: "Import token from .env.local" }));
+    await waitFor(() =>
+      expect(region).toHaveTextContent(
+        "Token saved to your Mac's Keychain. After the Dec 28 export run, delete maslow-books/.env.local (the export script still reads it until then).",
+      ),
+    );
+  });
+
+  test("no env file: no import button", async () => {
+    renderSettings(routes(DISCONNECTED));
+    const region = await section();
+    await within(region).findByRole("button", { name: "Add token" });
+    expect(within(region).queryByRole("button", { name: "Import token from .env.local" })).toBeNull();
+  });
+
+  test("the mirror has no Mercury connection section", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    const m = `/api/companies/${MIRROR.id}`;
+    renderSettings({
+      ...routes(DISCONNECTED),
+      [`GET ${m}/tasks`]: [],
+      [`GET ${m}/tags`]: { groups: [] },
+      [`GET ${m}/business-profile`]: { registeredStates: [] },
+    });
+    await screen.findByRole("region", { name: "Company" });
+    expect(screen.queryByRole("region", { name: "Mercury connection" })).toBeNull();
+    localStorage.clear();
+  });
+});

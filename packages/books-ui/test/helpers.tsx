@@ -26,6 +26,17 @@ export const MIRROR = {
   onboardedAt: "2026-01-01T00:00:00.000Z",
 } as const;
 
+/** `GET /mercury/connection` before a token is saved. */
+export const NOT_CONNECTED = {
+  connected: false,
+  tokenLast4: null,
+  org: null,
+  syncStart: null,
+  status: "notConnected",
+  statusMessage: null,
+  envFileExists: false,
+} as const;
+
 export interface Call {
   method: string;
   path: string;

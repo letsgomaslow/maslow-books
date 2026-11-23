@@ -220,3 +220,6 @@ export function parse<T extends z.ZodType>(schema: T, data: unknown): z.output<T
   if (!result.success) throw result.error;
   return result.data;
 }
+
+/** The pasted Mercury token; checked (and never echoed) by books-core. */
+export const mercuryTokenBody = z.object({ token: z.string().max(2000) });

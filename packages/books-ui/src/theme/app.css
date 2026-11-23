@@ -2412,6 +2412,14 @@ kbd {
   gap: 6px;
 }
 
+.mb-mercury__steps ol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
 .mb-settings__actions {
   display: flex;
   flex-wrap: wrap;

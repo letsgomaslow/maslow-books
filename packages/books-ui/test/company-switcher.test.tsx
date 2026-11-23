@@ -18,7 +18,7 @@ import {
   TrialBalanceScreen,
   useCompany,
 } from "../src/index";
-import { type Call, MIRROR, mockFetch, renderInShell, TestProviders, WORKING } from "./helpers";
+import { type Call, MIRROR, mockFetch, NOT_CONNECTED, renderInShell, TestProviders, WORKING } from "./helpers";
 
 const MIRROR_BANNER = "Mercury mirror — read-only copy for comparison";
 const DEMO_BANNER = "Demo business — sample data, not real books";
@@ -60,6 +60,7 @@ function emptyAnswer(path: string): unknown {
   if (scope === "/tasks" || scope === "/invoices" || scope === "/ledgers") return [];
   if (scope === "/tags") return { groups: [] };
   if (scope === "/business-profile") return NO_PROFILE;
+  if (scope === "/mercury/connection") return NOT_CONNECTED;
   if (scope === "/transactions" || scope === "/journal-entries") return { rows: [], total: 0 };
   if (scope === "/line-entries") return { rows: [], total: 0, openingBalanceCents: "0", closingBalanceCents: "0" };
   if (scope === "/reports/balance-sheet")

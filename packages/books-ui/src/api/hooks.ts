@@ -203,6 +203,16 @@ export function useBusinessProfile() {
   });
 }
 
+/** The Mercury connection as stored (no call to Mercury). */
+export function useMercuryConnection() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.mercury(c ?? "", "connection"),
+    queryFn: c ? ({ signal }) => client.mercuryConnection(c, signal) : skipToken,
+  });
+}
+
 /** The accounts the books are kept for, each with its ledger, class and balance. */
 export function useSourceAccounts() {
   const client = useBooksApi();
@@ -371,3 +381,12 @@ export const useUpdateSourceAccount = () =>
     (api, c, v: { id: string; input: SourceAccountUpdateInput }) => api.updateSourceAccount(c, v.id, v.input),
     ACCOUNT_WRITE,
   );
+
+export const useSaveMercuryToken = () =>
+  useCompanyWrite((api, c, v: { token: string }) => api.saveMercuryToken(c, v.token), ["mercury"]);
+
+export const useImportMercuryToken = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.importMercuryToken(c), ["mercury"]);
+
+export const useRemoveMercuryToken = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.removeMercuryToken(c), ["mercury"]);

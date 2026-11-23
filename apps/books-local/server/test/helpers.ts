@@ -11,7 +11,7 @@ import {
   listTransactions,
   openDatabase,
 } from "@maslow/books-core";
-import { createApp } from "../app.ts";
+import { type AppOptions, createApp } from "../app.ts";
 
 export const FIXTURE = fileURLToPath(
   new URL("../../../../packages/books-core/test/fixtures/mercury-export-mini", import.meta.url),
@@ -32,12 +32,12 @@ async function importInto(db: BooksDb, name: string, mode: ImportMode): Promise<
 }
 
 /** An in-memory database seeded with both fixture imports (working and mirror), served on a random port. */
-export async function startHarness(): Promise<Harness> {
+export async function startHarness(opts: AppOptions = {}): Promise<Harness> {
   const db = await openDatabase();
   const workingId = await importInto(db, "Working books", "working");
   const mirrorId = await importInto(db, "Mercury mirror", "mirror");
   const server: Server = await new Promise((resolve) => {
-    const s = createApp(db).listen(0, "127.0.0.1", () => resolve(s));
+    const s = createApp(db, opts).listen(0, "127.0.0.1", () => resolve(s));
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {

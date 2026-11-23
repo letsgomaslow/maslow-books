@@ -61,6 +61,7 @@ export { GeneralLedgerScreen } from "./screens/reports/GeneralLedgerScreen";
 export { ReportScreen, type ReportScreenProps, type StatementKind } from "./screens/reports/ReportScreen";
 export { TrialBalanceScreen } from "./screens/reports/TrialBalanceScreen";
 export { CloseDialog, type CloseDialogProps } from "./screens/settings/CloseDialog";
+export { connectionText, MercurySection } from "./screens/settings/mercury/MercurySection";
 export { SettingsScreen } from "./screens/settings/SettingsScreen";
 export { CorrectionDialog, type CorrectionDialogProps } from "./screens/tasks/CorrectionDialog";
 export { TasksScreen } from "./screens/tasks/TasksScreen";

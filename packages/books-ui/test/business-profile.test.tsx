@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { type BusinessProfile, COMPANY_STORAGE_KEY, SettingsScreen } from "../src/index";
-import { type Call, MIRROR, MockReply, renderInShell, WORKING } from "./helpers";
+import { type Call, MIRROR, MockReply, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const EMPTY: BusinessProfile = {
@@ -42,6 +42,7 @@ function routes(profile: BusinessProfile = PROFILE, put?: unknown): Record<strin
     [`GET ${co}/tasks`]: [],
     [`GET ${co}/tags`]: { groups: [] },
     [`GET ${co}/business-profile`]: profile,
+    [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
     [`PUT ${co}/business-profile`]: put ?? ((c: Call) => ({ ...profile, ...(c.body as Partial<BusinessProfile>) })),
     [`GET /api/companies/${MIRROR.id}/tasks`]: [],
     [`GET /api/companies/${MIRROR.id}/tags`]: { groups: [] },

@@ -17,6 +17,7 @@ import type {
   detectCleanupTasks,
   getBusinessProfile,
   getEntryDetail,
+  getMercuryConnection,
   incomeStatement,
   listCompanies,
   listInvoices,
@@ -49,6 +50,7 @@ import type {
   LegalStructure,
   LineResult,
   ListResult,
+  MercuryConnection,
   Reports,
   Rule,
   RuleApplyResult,
@@ -126,4 +128,6 @@ export type ApiContract = [
   Expect<Same<Served<typeof applyRuleToExisting>, RuleApplyResult>>,
   Expect<Same<Served<typeof ruleFromCategorization>, RuleSuggestion>>,
   Expect<Same<Served<typeof categorizeGroup>, GroupCategorizeResult>>,
+  // Mercury connection (Plan 3 Task 8): GET /mercury/connection and every token write answer with it.
+  Expect<Same<Served<typeof getMercuryConnection>, MercuryConnection>>,
 ];

@@ -541,3 +541,22 @@ export const rules = pgTable(
   },
   (t) => [index("rules_company_priority_idx").on(t.companyId, t.priority)],
 );
+
+/**
+ * A company's Mercury banking API connection. The token itself lives only in the `SecretStore`
+ * (`mercury-token:<companyId>`); this row holds its last 4 for display.
+ */
+export const mercuryConnections = pgTable("mercury_connections", {
+  companyId: text("company_id")
+    .primaryKey()
+    .references(() => companies.id),
+  tokenLast4: text("token_last4"),
+  connectedAt: timestamp("connected_at", { withTimezone: true }),
+  orgId: text("org_id"),
+  orgName: text("org_name"),
+  /** The first day the daily sync owns: the day after the latest Mercury-export entry. Set once. */
+  syncStart: date("sync_start", { mode: "string" }),
+  /** `MercuryConnectionStatus` */
+  status: text("status").notNull().default("notConnected"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
