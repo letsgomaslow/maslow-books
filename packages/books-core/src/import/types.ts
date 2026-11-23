@@ -60,6 +60,8 @@ export type ExtractResult =
       rows: NormalizedRow[];
       balances: StatementBalances;
       warnings: string[];
+      /** Skipped content that may be a transaction: posting waits until the user acknowledges it. */
+      mustAcknowledge?: string[];
       extractor: "csv" | "pdfLocal" | "ai";
     }
   | { kind: "needsMapping"; csv: CsvPreview }

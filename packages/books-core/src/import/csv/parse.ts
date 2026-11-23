@@ -1,10 +1,16 @@
 import type { Cents } from "../../money.ts";
 import type { ExtractResult, NormalizedRow, StatementBalances, StatementKind } from "../types.ts";
 import { parseAmount } from "./amounts.ts";
-import { parseDateAs } from "./dates.ts";
+import { DATE_FORMATS, parseDateAs } from "./dates.ts";
 import { decodeText } from "./decode.ts";
 import type { CsvMapping } from "./detect.ts";
 import { type CsvRecord, parseRecordLines, sniffDelimiter } from "./sniff.ts";
+
+/** A cell that reads as a date in any supported format. */
+export const isDateLike = (cell: string): boolean => DATE_FORMATS.some((f) => parseDateAs(cell, f) !== null);
+/** A cell that reads as money (with cents) under either decimal mark. */
+export const isMoneyCell = (cell: string): boolean =>
+  /\d[.,]\d{2}\b/.test(cell) && (parseAmount(cell, ".") !== null || parseAmount(cell, ",") !== null);
 
 /** The file's records, decoded and split (blank lines dropped). */
 export function readCsvRecords(bytes: Uint8Array): CsvRecord[] {
@@ -94,17 +100,42 @@ function owedPositive(rows: CsvRow[], kind: StatementKind): CsvRow[] {
   return rows.map((r) => ({ ...r, balanceCents: r.balanceCents === null ? null : -r.balanceCents }));
 }
 
-/** The file read with `mapping`: rows in file order, balances from the balance column, skipped rows as warnings. */
+interface Skip {
+  at: number;
+  message: string;
+  cells: readonly string[];
+}
+
+/**
+ * Skipped records the user must acknowledge (ruling D-2): any that carries a date or an amount, and any past either
+ * end of the rows read (the balances come from those ends, so a lost edge row would still tie out).
+ */
+function mustAcknowledge(skips: readonly Skip[], firstRead: number, lastRead: number): string[] {
+  return skips
+    .filter((s) => s.at < firstRead || s.at > lastRead || s.cells.some((c) => isDateLike(c.trim()) || isMoneyCell(c)))
+    .map((s) => s.message);
+}
+
+/**
+ * The file read with `mapping`: rows in file order, balances from the balance column; skipped rows are warnings, and
+ * those that may be transactions must be acknowledged before posting.
+ */
 export function parseCsv(bytes: Uint8Array, mapping: CsvMapping, kind: StatementKind): ExtractResult {
   const records = readCsvRecords(bytes).slice(mapping.headerRow + 1);
   const read: CsvRow[] = [];
-  const warnings: string[] = [];
-  for (const r of records) {
+  const readAt: number[] = [];
+  const skips: Skip[] = [];
+  for (const [at, r] of records.entries()) {
     const parsed = parseCsvRow(r.cells, mapping);
-    if (typeof parsed === "string") warnings.push(`Line ${r.line} skipped: ${parsed}`);
-    else read.push(parsed);
+    if (typeof parsed === "string") skips.push({ at, message: `Line ${r.line} skipped: ${parsed}`, cells: r.cells });
+    else {
+      read.push(parsed);
+      readAt.push(at);
+    }
   }
   if (read.length === 0) return { kind: "unrecognized", reason: "No rows could be read with these columns" };
+  const warnings = skips.map((s) => s.message);
+  const blocking = mustAcknowledge(skips, readAt[0] ?? 0, readAt.at(-1) ?? 0);
   const csvRows = owedPositive(read, kind);
   const rows: NormalizedRow[] = csvRows.map((r, index) => ({
     index,
@@ -115,5 +146,6 @@ export function parseCsv(bytes: Uint8Array, mapping: CsvMapping, kind: Statement
     bankRef: r.bankRef,
     page: null,
   }));
-  return { kind: "rows", rows, balances: balancesOf(csvRows, kind), warnings, extractor: "csv" };
+  const balances = balancesOf(csvRows, kind);
+  return { kind: "rows", rows, balances, warnings, mustAcknowledge: blocking, extractor: "csv" };
 }

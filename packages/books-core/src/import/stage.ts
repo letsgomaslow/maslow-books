@@ -27,6 +27,8 @@ export interface StageRowsInput {
   rows: NormalizedRow[];
   balances: StatementBalances;
   warnings?: string[];
+  /** Skipped content the user must acknowledge before the batch can post. */
+  mustAcknowledge?: string[];
   /** The stored original; null for rows that come without a file (the Mercury sync). */
   fileId?: string | null;
   aiProviderId?: string | null;
@@ -145,6 +147,7 @@ async function createBatch(
       parseReason: failure?.reason ?? null,
       parseMessage: failure?.message ?? null,
       warnings: input.warnings ?? [],
+      mustAcknowledge: input.mustAcknowledge ?? [],
       aiProviderId: input.aiProviderId ?? null,
     })
     .returning();
@@ -227,6 +230,7 @@ export async function stageStatement(
           rows: result.rows,
           balances: result.balances,
           warnings: result.warnings,
+          mustAcknowledge: result.mustAcknowledge ?? [],
         }
       : {
           ...base,

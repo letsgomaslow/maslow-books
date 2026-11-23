@@ -1,4 +1,10 @@
-export type ImportBlocker = "PARSE_FAILED" | "NEEDS_BALANCES" | "NOT_TIED_OUT" | "UNDECIDED_ROWS" | "TRANSFER_TAKEN";
+export type ImportBlocker =
+  | "PARSE_FAILED"
+  | "NEEDS_BALANCES"
+  | "NOT_TIED_OUT"
+  | "UNDECIDED_ROWS"
+  | "TRANSFER_TAKEN"
+  | "UNACKNOWLEDGED_SKIPS";
 
 /** A batch that may not post yet: the review's blockers say why. */
 export class ImportGateError extends Error {

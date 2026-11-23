@@ -173,6 +173,8 @@ async function updateBatch(tx: Tx, batchId: string, mapping: CsvMapping, read: R
       parseReason: null,
       parseMessage: null,
       warnings: read.warnings,
+      mustAcknowledge: read.mustAcknowledge ?? [],
+      acknowledgedAt: null,
     })
     .where(eq(importBatches.id, batchId))
     .returning();

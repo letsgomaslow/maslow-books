@@ -6,9 +6,12 @@ const DELIMITERS: readonly Delimiter[] = [",", ";", "\t", "|"];
 function fieldCount(line: string, delimiter: Delimiter): number {
   let n = 1;
   let quoted = false;
+  let fieldStart = true;
   for (const ch of line) {
-    if (ch === '"') quoted = !quoted;
-    else if (ch === delimiter && !quoted) n++;
+    if (quoted) quoted = ch !== '"';
+    else if (ch === '"' && fieldStart) quoted = true;
+    else if (ch === delimiter) n++;
+    fieldStart = !quoted && ch === delimiter;
   }
   return n;
 }
@@ -44,37 +47,43 @@ export interface CsvRecord {
   line: number;
 }
 
-/** RFC 4180 records (quotes, doubled quotes, CRLF or LF, newlines inside quotes); blank records are dropped. */
+/**
+ * RFC 4180 records: a `"` opens a quoted field only at the start of a field (`24" Monitor` is plain text); inside
+ * one, `""` is a quote and newlines are kept. CRLF or LF; blank records are dropped.
+ */
 export function parseRecordLines(text: string, delimiter: Delimiter): CsvRecord[] {
   const out: CsvRecord[] = [];
   let cells: string[] = [];
   let cell = "";
   let quoted = false;
+  let fieldStart = true;
   let line = 1;
   let start = 1;
-  const endRecord = (): void => {
+  const endField = (): void => {
     cells.push(cell);
+    cell = "";
+    fieldStart = true;
+  };
+  const endRecord = (): void => {
+    endField();
     if (cells.some((c) => c.trim() !== "")) out.push({ cells, line: start });
     cells = [];
-    cell = "";
   };
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
+    const ch = text[i] ?? "";
     if (quoted) {
       if (ch === '"' && text[i + 1] === '"') [cell, i] = [`${cell}"`, i + 1];
       else if (ch === '"') quoted = false;
       else cell += ch;
       if (ch === "\n") line++;
-    } else if (ch === '"') quoted = true;
-    else if (ch === delimiter) {
-      cells.push(cell);
-      cell = "";
-    } else if (ch === "\n" || ch === "\r") {
+    } else if (ch === '"' && fieldStart) [quoted, fieldStart] = [true, false];
+    else if (ch === delimiter) endField();
+    else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && text[i + 1] === "\n") i++;
       endRecord();
       line++;
       start = line;
-    } else cell += ch;
+    } else [cell, fieldStart] = [cell + ch, false];
   }
   if (cell !== "" || cells.length > 0) endRecord();
   return out;

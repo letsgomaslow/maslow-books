@@ -102,6 +102,8 @@ export interface BatchReview {
   blockers: ImportBlocker[];
   /** The extractor's warnings, and rows the close date has caught since staging (they will be held). */
   warnings: string[];
+  /** Skipped content that may be a transaction; the batch posts only once the user acknowledges it. */
+  acknowledge: { items: string[]; acknowledgedAt: Date | null };
 }
 
 export const balancesOf = (b: BatchRecord): StatementBalances => ({
@@ -266,6 +268,7 @@ function blockersOf(batch: BatchRecord, tie: TieOut, counts: BatchReview["counts
   if (tie.status === "difference") blockers.push("NOT_TIED_OUT");
   if (counts.undecided > 0) blockers.push("UNDECIDED_ROWS");
   if (taken > 0) blockers.push("TRANSFER_TAKEN");
+  if ((batch.mustAcknowledge ?? []).length > 0 && batch.acknowledgedAt === null) blockers.push("UNACKNOWLEDGED_SKIPS");
   return blockers;
 }
 
@@ -360,5 +363,6 @@ export async function getBatchReview(db: DbOrTx, companyId: string, batchId: str
     canPost: staged && blockers.length === 0,
     blockers,
     warnings: [...(batch.warnings ?? []), ...newlyHeldWarnings(now.newlyHeld)],
+    acknowledge: { items: batch.mustAcknowledge ?? [], acknowledgedAt: batch.acknowledgedAt },
   };
 }

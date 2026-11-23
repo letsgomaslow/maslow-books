@@ -1,8 +1,8 @@
 import type { Cents } from "../../money.ts";
 import type { StatementKind } from "../types.ts";
 import { hasExplicitSign, MAX_CELL_LENGTH, parseAmount } from "./amounts.ts";
-import { DATE_FORMATS, type DateFormat, inferDateFormat, parseDateAs } from "./dates.ts";
-import { parsedShare } from "./parse.ts";
+import { type DateFormat, inferDateFormat } from "./dates.ts";
+import { isDateLike, isMoneyCell, parsedShare } from "./parse.ts";
 
 export type AmountMapping =
   | { mode: "signed"; column: number }
@@ -50,10 +50,7 @@ const ROLES: [Role, RegExp][] = [
 ];
 
 const roleOf = (header: string): Role | null => ROLES.find(([, re]) => re.test(header))?.[0] ?? null;
-const isDateLike = (cell: string): boolean => DATE_FORMATS.some((f) => parseDateAs(cell, f) !== null);
 const isMoneyLike = (cell: string): boolean => /\d[.,]\d{2}\b/.test(cell) && parseAmount(cell, ".") !== null;
-const isMoneyCell = (cell: string): boolean =>
-  /\d[.,]\d{2}\b/.test(cell) && (parseAmount(cell, ".") !== null || parseAmount(cell, ",") !== null);
 
 /** The first row with 2 or more header words whose next row looks like data; −1 when there is none. */
 export function findHeaderRow(records: readonly string[][]): number {
@@ -228,7 +225,8 @@ function dateFormatOf(rows: readonly string[][], date: number | null, reasons: s
     reasons.push("No column of dates was found");
     return "MM/DD/YYYY";
   }
-  const { candidates, ambiguous } = inferDateFormat(column(rows, date));
+  // Junk rows (a footer, a note) don't spoil the format; they are skipped (and flagged) when the file is read.
+  const { candidates, ambiguous } = inferDateFormat(column(rows, date).filter(isDateLike));
   if (ambiguous) reasons.push("The dates read both as month/day and as day/month");
   if (candidates.length === 0) reasons.push("The dates are in a format we don't recognize");
   return candidates[0] ?? "MM/DD/YYYY";

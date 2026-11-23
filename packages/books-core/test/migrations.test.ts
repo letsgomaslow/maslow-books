@@ -82,6 +82,22 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("import_batches_acknowledge: existing batches have nothing to acknowledge", async () => {
+    const { db, close } = await upgradeFrom(21, async (old) => {
+      await seedWithBankFeed(old);
+      await old.execute(sql`insert into import_batches (id, company_id, source_account_id, statement_kind, format, extractor, warnings)
+        values ('b1', 'w', 'sa-1', 'bank', 'csv', 'csv', '["Line 3 skipped: no date"]')`);
+    });
+    try {
+      const rows = await db.execute(sql`select id, warnings, must_acknowledge, acknowledged_at from import_batches`);
+      expect(rows.rows).toEqual([
+        { id: "b1", warnings: ["Line 3 skipped: no date"], must_acknowledge: null, acknowledged_at: null },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
   it("import_profiles: an empty table; staged batches and their mappings are untouched", async () => {
     const { db, close } = await upgradeFrom(20, async (old) => {
       await seedWithBankFeed(old);

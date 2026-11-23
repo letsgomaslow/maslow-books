@@ -58,6 +58,23 @@ async function editing<T>(
   });
 }
 
+/**
+ * The user has looked at the skipped lines the review lists and confirms none is a missing transaction (or has added
+ * it by hand): the `UNACKNOWLEDGED_SKIPS` blocker lifts. Audited `import.acknowledge_skipped`.
+ */
+export async function acknowledgeSkipped(db: BooksDb, companyId: string, batchId: string, actor: string) {
+  await editing(db, companyId, batchId, async (tx, batch) => {
+    await tx.update(importBatches).set({ acknowledgedAt: new Date() }).where(eq(importBatches.id, batch.id));
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.acknowledge_skipped",
+      entityType: "import_batch",
+      entityId: batch.id,
+      after: { items: batch.mustAcknowledge ?? [] },
+    });
+  });
+}
+
 /** The user types or fixes the statement's balances (source becomes `user`), audited `import.set_balances`. */
 export async function setBalances(
   db: BooksDb,

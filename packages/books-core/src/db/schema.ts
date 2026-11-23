@@ -445,6 +445,10 @@ export const importBatches = pgTable(
     parseReason: text("parse_reason"),
     parseMessage: text("parse_message"),
     warnings: jsonb("warnings").$type<string[]>(),
+    /** Skipped content that could be a transaction (a dated or money cell, or a skip past the first or last row read):
+     * posting waits until the user acknowledges it (`acknowledged_at`). */
+    mustAcknowledge: jsonb("must_acknowledge").$type<string[]>(),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
     aiProviderId: text("ai_provider_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     postedAt: timestamp("posted_at", { withTimezone: true }),
