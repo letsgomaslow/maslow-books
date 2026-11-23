@@ -27,34 +27,58 @@ export interface PdfPage {
   imageOps: number;
 }
 
-/** Every page's text items (PDF coordinates: y grows upward) and image paint count. */
+/** What a statement PDF may be: bigger files and longer documents are refused before any page is read. */
+export const PDF_LIMITS = { bytes: 20 * 1024 * 1024, pages: 50, imagePixels: 4096 * 4096 } as const;
+
+/** A PDF over a limit: `extractStatementPdf` reports it as `unreadable` with the message. */
+export class PdfLimitError extends Error {}
+
+const textChars = (items: readonly PdfItem[]): number => items.reduce((n, i) => n + i.str.replace(/\s/g, "").length, 0);
+
+/**
+ * Every page's text items (PDF coordinates: y grows upward) and image paint count. pdf.js decodes every image it puts
+ * in an operator list, so the list is built only for near-empty pages (all a scan check needs), and images over
+ * `PDF_LIMITS.imagePixels` are dropped by pdf.js before decoding.
+ */
 export async function readPdfText(bytes: Uint8Array): Promise<{ pages: PdfPage[] }> {
+  if (bytes.length > PDF_LIMITS.bytes) throw new PdfLimitError("The file is larger than 20 MB");
   const task = getDocument({
     data: bytes.slice(),
     disableFontFace: true,
     standardFontDataUrl: STANDARD_FONTS,
     verbosity: VerbosityLevel.ERRORS,
+    maxImageSize: PDF_LIMITS.imagePixels,
   });
   try {
     const pdf = await task.promise;
-    const pages: PdfPage[] = [];
-    for (let number = 1; number <= pdf.numPages; number++) {
-      const page = await pdf.getPage(number);
-      const [, , width, height] = page.view;
-      const content = await page.getTextContent();
-      const items = content.items.flatMap((item) =>
-        "str" in item && item.str.trim() !== ""
-          ? [{ str: item.str, x: item.transform[4], y: item.transform[5], w: item.width, h: item.height }]
-          : [],
-      );
-      const ops = await page.getOperatorList();
-      const imageOps = ops.fnArray.filter((f) => f === OPS.paintImageXObject).length;
-      pages.push({ number, width: width ?? 0, height: height ?? 0, items, imageOps });
+    if (pdf.numPages > PDF_LIMITS.pages) {
+      throw new PdfLimitError(`This PDF has ${pdf.numPages} pages; statements over 50 pages can't be read here`);
     }
+    const pages: PdfPage[] = [];
+    for (let number = 1; number <= pdf.numPages; number++)
+      pages.push(await readPage(await pdf.getPage(number), number));
     return { pages };
   } finally {
     await task.destroy();
   }
+}
+
+type PdfJsPage = Awaited<ReturnType<Awaited<ReturnType<typeof getDocument>["promise"]>["getPage"]>>;
+
+async function readPage(page: PdfJsPage, number: number): Promise<PdfPage> {
+  const [, , width, height] = page.view;
+  const content = await page.getTextContent();
+  const items = content.items.flatMap((item) =>
+    "str" in item && item.str.trim() !== ""
+      ? [{ str: item.str, x: item.transform[4], y: item.transform[5], w: item.width, h: item.height }]
+      : [],
+  );
+  let imageOps = 0;
+  if (textChars(items) < 20) {
+    const ops = await page.getOperatorList();
+    imageOps = ops.fnArray.filter((f) => f === OPS.paintImageXObject).length;
+  }
+  return { number, width: width ?? 0, height: height ?? 0, items, imageOps };
 }
 
 export interface Cell {
@@ -91,6 +115,7 @@ export async function extractStatementPdf(bytes: Uint8Array, kind: StatementKind
   try {
     pages = (await readPdfText(bytes)).pages;
   } catch (e) {
+    if (e instanceof PdfLimitError) return { kind: "unreadable", reason: e.message };
     return { kind: "unreadable", reason: `This PDF can't be opened: ${e instanceof Error ? e.message : String(e)}` };
   }
   if (isImageOnly(pages)) return { kind: "imageOnly", pages: pages.length };

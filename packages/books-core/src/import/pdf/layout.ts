@@ -117,16 +117,40 @@ function furniture(pages: readonly PageLines[], columns: readonly Column[], pitc
       (l) => (!attached.has(l) || inMargin(l, page.height)) && !headerColumns(l) && classify(l, columns).date === null,
     );
   });
-  const key = (l: Line): string => textOf(l).replace(/\d/g, "#");
-  const out = new Set<Line>();
-  const needed = Math.max(2, Math.ceil(pages.length / 2));
-  for (const lines of candidates) {
+  // Each key's y positions, page by page (sorted), so every line is checked against its own key only.
+  const keys = new Map<Line, string>();
+  const byKey = new Map<string, Map<number, number[]>>();
+  for (const [page, lines] of candidates.entries()) {
     for (const line of lines) {
-      const on = candidates.filter((other) => other.some((o) => key(o) === key(line) && Math.abs(o.y - line.y) <= 6));
-      if (on.length >= needed) out.add(line);
+      const key = textOf(line).replace(/\d/g, "#");
+      keys.set(line, key);
+      const pagesOfKey = byKey.get(key) ?? new Map<number, number[]>();
+      byKey.set(key, pagesOfKey);
+      const ys = pagesOfKey.get(page) ?? [];
+      pagesOfKey.set(page, ys);
+      ys.push(line.y);
     }
   }
+  for (const pagesOfKey of byKey.values()) for (const ys of pagesOfKey.values()) ys.sort((a, b) => a - b);
+  const out = new Set<Line>();
+  const needed = Math.max(2, Math.ceil(pages.length / 2));
+  for (const [line, key] of keys) {
+    let on = 0;
+    for (const ys of byKey.get(key)?.values() ?? []) if (hasNear(ys, line.y, 6)) on++;
+    if (on >= needed) out.add(line);
+  }
   return out;
+}
+
+/** Whether sorted `ys` holds a value within `tolerance` of `y` (binary search). */
+function hasNear(ys: readonly number[], y: number, tolerance: number): boolean {
+  let [lo, hi] = [0, ys.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((ys[mid] ?? 0) < y - tolerance) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < ys.length && (ys[lo] ?? 0) <= y + tolerance;
 }
 
 interface RawRow {
