@@ -1,0 +1,76 @@
+// Noisy statement variants for the PDF accuracy test, and the generator's truth as AI extractor answers.
+import { createHash } from "node:crypto";
+import { addDays } from "../reports/periods.ts";
+import { HARBOR_POINT, type LayoutSpec, LEDGERLINE, PRAIRIE, PRAIRIE_TRAILING_MINUS, SUMMIT } from "./banks.ts";
+import { generateStatement, type SynthStatement } from "./ledger.ts";
+import type { SynthReceipt } from "./receipts.ts";
+import { createRng, type Rng } from "./rng.ts";
+
+const BASES: readonly LayoutSpec[] = [LEDGERLINE, HARBOR_POINT, SUMMIT, PRAIRIE, PRAIRIE_TRAILING_MINUS];
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+function randomStatement(rng: Rng, layout: LayoutSpec): SynthStatement {
+  const periodStart = `${rng.int(2024, 2026)}-${pad(rng.int(1, 12))}-${pad(rng.int(1, 28))}`;
+  const periodEnd = addDays(periodStart, rng.int(27, 30));
+  const beginningCents = BigInt(rng.int(0, layout.kind === "bank" ? 5_000_000 : 500_000));
+  const rowCount = rng.int(5, 120);
+  const maxSuffixes = rng.int(0, 4);
+  return generateStatement(rng, { kind: layout.kind, periodStart, periodEnd, beginningCents, rowCount, maxSuffixes });
+}
+
+function noisyLayout(rng: Rng, base: LayoutSpec, rowCount: number): LayoutSpec {
+  const breaks = Array.from({ length: rng.int(0, 3) }, () => rng.int(1, Math.max(1, rowCount - 1)));
+  return {
+    ...base,
+    rowsPerPage: rng.int(8, 40),
+    pageBreaks: [...new Set(breaks)].sort((a, b) => a - b),
+    wrapAt: base.wrapAt === null ? null : rng.int(16, 32),
+    jitter: { seed: rng.int(1, 1_000_000), px: 2 },
+  };
+}
+
+/**
+ * `count` statements in random variants of the four text layouts: month lengths, 5–120 rows, description lengths,
+ * page breaks at random rows, and ±2 pt jitter (per row in y, per cell in x).
+ */
+export function noisyVariants(seed: number, count: number): { layout: LayoutSpec; statement: SynthStatement }[] {
+  const rng = createRng(seed);
+  return Array.from({ length: count }, () => {
+    const base = rng.pick(BASES);
+    const statement = randomStatement(rng, base);
+    return { layout: noisyLayout(rng, base, statement.rows.length), statement };
+  });
+}
+
+export type FakeAiItem =
+  | { bytes: Uint8Array; statement: SynthStatement }
+  | { bytes: Uint8Array; receipt: SynthReceipt };
+
+/** The statement as an AI extractor's JSON (cents as integer strings in `…Cents` fields). */
+export const statementJson = (s: SynthStatement) => ({
+  periodStart: s.periodStart,
+  periodEnd: s.periodEnd,
+  beginningBalanceCents: s.beginningCents.toString(),
+  endingBalanceCents: s.endingCents.toString(),
+  rows: s.rows.map((r) => ({ date: r.date, description: r.description, amountCents: r.amountCents.toString() })),
+});
+
+/** The receipt as an AI extractor's JSON (cents as integer strings in `…Cents` fields). */
+export const receiptJson = (r: SynthReceipt) => ({
+  merchant: r.merchant,
+  date: r.date,
+  lineItems: r.lineItems.map((i) => ({ label: i.label, amountCents: i.amountCents.toString() })),
+  taxCents: r.taxCents.toString(),
+  tipCents: r.tipCents === undefined ? null : r.tipCents.toString(),
+  totalCents: r.totalCents.toString(),
+});
+
+/** The truth for generated files, keyed by the sha256 of their bytes, so a fake AI provider can answer for them. */
+export function fakeAiResponses(items: readonly FakeAiItem[]): Map<string, unknown> {
+  return new Map(
+    items.map((item) => [
+      createHash("sha256").update(item.bytes).digest("hex"),
+      "statement" in item ? statementJson(item.statement) : receiptJson(item.receipt),
+    ]),
+  );
+}
