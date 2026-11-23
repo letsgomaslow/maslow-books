@@ -4,6 +4,7 @@ import type { BooksDb } from "../src/db/client.ts";
 import { bankTransactions, sourceAccounts } from "../src/db/schema.ts";
 import {
   createCompany,
+  discardBatch,
   editRow,
   fingerprint,
   getBatchReview,
@@ -11,6 +12,7 @@ import {
   normalizeDescription,
   postBatch,
   similarity,
+  undoBatch,
 } from "../src/index.ts";
 import { MINI_EXPORT, newTestDb } from "./helpers.ts";
 import { type Books, booksFor, row, starterBooks } from "./import-helpers.ts";
@@ -169,6 +171,39 @@ describe("dedupe", () => {
     expect(second.rows.map((x) => x.status)).toEqual(["duplicate", "duplicate"]);
     expect(second.rows.every((x) => x.duplicateOf?.batchId === first && x.duplicateOf.importRowId)).toBe(true);
     expect(await statuses(first)).toEqual(["new", "new"]);
+  });
+});
+
+describe("flags follow the batch they point at", () => {
+  const rows = () => [row("2026-03-02", "VENDOR A", -700n), row("2026-03-03", "VENDOR B", -800n)];
+
+  it("undoing the posted batch a copy repeats makes the copy's rows new again, and they post", async () => {
+    const first = await books.stage(checking.id, rows());
+    await postBatch(db, books.companyId, first, "test");
+    const copy = await books.stage(checking.id, rows());
+    expect(await statuses(copy)).toEqual(["duplicate", "duplicate"]);
+    await undoBatch(db, books.companyId, first, "test");
+    const r = await review(copy);
+    expect(r.rows.map((x) => [x.status, x.decision, x.duplicateOf])).toEqual([
+      ["new", "post", null],
+      ["new", "post", null],
+    ]);
+    expect((await postBatch(db, books.companyId, copy, "test")).posted).toBe(2);
+  });
+
+  it("discarding a staged statement frees exactly one of its staged copies", async () => {
+    const first = await books.stage(checking.id, rows());
+    const b = await books.stage(checking.id, rows());
+    const c = await books.stage(checking.id, rows());
+    expect([await statuses(b), await statuses(c)]).toEqual([
+      ["duplicate", "duplicate"],
+      ["duplicate", "duplicate"],
+    ]);
+    await discardBatch(db, books.companyId, first, "test");
+    const after = [await statuses(b), await statuses(c)].map((s) => s.join(",")).sort();
+    expect(after).toEqual(["duplicate,duplicate", "new,new"]);
+    expect(await books.auditCount("import.discard")).toBe(1);
+    await expect(discardBatch(db, books.companyId, first, "test")).rejects.toMatchObject({ code: "BATCH_NOT_STAGED" });
   });
 });
 

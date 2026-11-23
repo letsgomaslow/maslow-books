@@ -13,6 +13,7 @@ import {
 import {
   addBusinessDays,
   createCompany,
+  discardBatch,
   editRow,
   findClearingLedger,
   getBatchReview,
@@ -211,6 +212,15 @@ describe("transfers in a new business", () => {
     await postBatch(db, b().companyId, out, "test");
     expect((await firstRow(into))?.transfer).toMatchObject({ confirmed: true, counterpart: { type: "posted" } });
     await undoBatch(db, b().companyId, out, "test");
+    expect((await firstRow(into))?.transfer).toBeNull();
+    expect((await firstRow(into))?.category.source).toBeNull();
+  });
+
+  it("discarding one side of a staged pair leaves the other unpaired", async () => {
+    const out = await b().stage(checking.id, [row("2026-03-03", "PAYMENT TO CARD", -50000n)]);
+    const into = await b().stage(card.id, [row("2026-03-04", "PAYMENT THANK YOU", 50000n)], { kind: "card" });
+    expect((await firstRow(into))?.category.source).toBe("transfer");
+    await discardBatch(db, b().companyId, out, "test");
     expect((await firstRow(into))?.transfer).toBeNull();
     expect((await firstRow(into))?.category.source).toBeNull();
   });

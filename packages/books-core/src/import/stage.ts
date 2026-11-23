@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { importBatches, importRows } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
@@ -86,6 +86,27 @@ async function insertRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Pr
       decision: "post" as const,
     })),
   );
+}
+
+/**
+ * After a batch leaves the books or the queue (undo, discard): the account's other staged batches are analyzed again
+ * in full, oldest first (their duplicate flags may point at it), then every staged batch's transfers and rules.
+ */
+export async function reanalyzeAfterRemoval(tx: Tx, companyId: string, removed: BatchRecord): Promise<void> {
+  const sameAccount = await tx
+    .select()
+    .from(importBatches)
+    .where(
+      and(
+        eq(importBatches.companyId, companyId),
+        eq(importBatches.sourceAccountId, removed.sourceAccountId),
+        eq(importBatches.status, "staged"),
+        ne(importBatches.id, removed.id),
+      ),
+    )
+    .orderBy(asc(importBatches.createdAt), asc(importBatches.id));
+  for (const other of sameAccount) await analyzeBatch(tx, other);
+  await refreshOtherBatches(tx, companyId, removed.id);
 }
 
 async function createBatch(
