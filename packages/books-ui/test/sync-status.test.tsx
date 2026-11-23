@@ -78,6 +78,16 @@ describe("Settings → Mercury connection → Daily sync", () => {
     expect(items).toEqual(["Mercury Checking: Synced", "Mercury Credit: Paused: card sign"]);
   });
 
+  test("an account waiting for its first statement check says how many rows to review (ruling C2-4)", async () => {
+    const waiting = { ...STATUS, accounts: [account({ status: "awaitingStatement", posted: 0, needsReview: 3 })] };
+    renderSettings(routes(waiting));
+    const region = await syncRegion();
+    expect(
+      await within(region).findByText("Mercury Checking: Waiting for first statement check: review 3 staged"),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Sync needs review — see Settings" })).toBeInTheDocument();
+  });
+
   test("the last error is shown in words", async () => {
     const failed: MercurySyncStatus = {
       ...STATUS,

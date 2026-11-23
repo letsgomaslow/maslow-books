@@ -49,7 +49,7 @@ export function SyncStatus({ now = new Date() }: { now?: Date }) {
       {s && s.accounts.length > 0 ? (
         <ul className="mb-mercury__sync-accounts">
           {s.accounts.map((a) => (
-            <li key={a.mercuryAccountId}>{`${a.name}: ${syncStatusText(a.status)}`}</li>
+            <li key={a.mercuryAccountId}>{`${a.name}: ${syncStatusText(a)}`}</li>
           ))}
         </ul>
       ) : null}

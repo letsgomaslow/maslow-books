@@ -106,7 +106,8 @@ export type ProfileField = keyof BusinessProfile;
 
 // ---- Mercury daily sync ----
 
-export type MercurySyncAccountStatus = "synced" | "needsMapping" | "paused" | "error";
+/** `awaitingStatement`: the sign is only the default; synced batches wait for review until a statement ties out. */
+export type MercurySyncAccountStatus = "synced" | "needsMapping" | "paused" | "awaitingStatement" | "error";
 
 /** One account in a sync's result: its status and what the run did. */
 export interface MercurySyncAccount {
@@ -192,7 +193,7 @@ export interface ShadowDecisionResult {
 /** `POST /mercury/books-pull`. */
 export interface BooksPullResult {
   fetched: number;
-  stopped: "booksEnded" | "forbidden" | null;
+  stopped: "booksEnded" | "notFound" | "forbidden" | null;
 }
 
 /** `POST /rules`: a new categorization rule. */

@@ -492,6 +492,10 @@ export const useShadowDecision = () =>
     [...LEDGER_WRITE, "mercury"],
   );
 
+/** "Pull again": reads Mercury Books' categorizations now (it also lifts a pause, or a freeze before Dec 31). */
+export const usePullMercuryBooks = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.pullMercuryBooks(c), ["mercury"]);
+
 /** Saves a new categorization rule (it applies to rows staged from now on). */
 export const useCreateRule = () => useCompanyWrite((api, c, v: RuleInput) => api.createRule(c, v), ["mercury"]);
 

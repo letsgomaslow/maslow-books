@@ -143,6 +143,17 @@ describe("Mercury comparison", () => {
     });
   });
 
+  test("a paused comparison offers Pull again, which calls the Books pull (review I2)", async () => {
+    const paused = { ...REPORT, pausedMessage: "Mercury Books didn't answer (404) on Mar 10, 2026." };
+    const { calls } = renderScreen(
+      routes(paused, { [`POST ${co}/mercury/books-pull`]: { fetched: 3, stopped: null } }),
+    );
+    expect(await screen.findByText("Mercury Books didn't answer (404) on Mar 10, 2026.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Pull again" }));
+    expect(await screen.findByText("Pulled 3 categorizations from Mercury Books.")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path === `${co}/mercury/books-pull`)).toBe(true);
+  });
+
   test("after Mercury Books ends the comparison says it is final", async () => {
     renderScreen(routes({ ...REPORT, frozenOn: "2026-12-31" }));
     expect(

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Link } from "react-router";
-import { useMercuryComparison, useShadowDecision } from "../../api/hooks";
+import { useMercuryComparison, usePullMercuryBooks, useShadowDecision } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { ShadowFilter, ShadowReport, ShadowRow, ShadowSource } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -53,6 +53,31 @@ function Headline({ report }: { report: ShadowReport }) {
       ) : null}
       {report.pausedMessage ? <p className="mb-report__error">{report.pausedMessage}</p> : null}
     </>
+  );
+}
+
+const PULL_TEXT = {
+  booksEnded: "Mercury Books has ended; the comparison is final.",
+  notFound: "Mercury Books didn't answer (404). The comparison stays paused.",
+  forbidden: "Mercury Books refused access (403). The comparison stays paused.",
+} as const;
+
+/** "Pull again": reads Mercury Books now; says what happened. */
+function PullAgain() {
+  const pull = usePullMercuryBooks();
+  const [said, setSaid] = useState<string | null>(null);
+  const run = async () => {
+    const r = await pull.mutateAsync(undefined).catch(() => null);
+    if (r) setSaid(r.stopped ? PULL_TEXT[r.stopped] : `Pulled ${r.fetched} categorizations from Mercury Books.`);
+  };
+  return (
+    <div className="mb-settings__actions">
+      <Button disabled={pull.isPending} onClick={() => void run()}>
+        {pull.isPending ? "Pulling…" : "Pull again"}
+      </Button>
+      {said ? <p role="status">{said}</p> : null}
+      <ErrorAlert message={pull.error ? `Could not pull from Mercury Books: ${pull.error.message}` : null} />
+    </div>
   );
 }
 
@@ -185,12 +210,14 @@ export function MercuryComparisonScreen() {
   const report = useMercuryComparison({ filter });
   const actions = useRowActions(setRuleFor);
   const filterId = useId();
+  const { readOnly } = useCompany();
   const r = report.data;
   return (
     <div className="mb-comparison">
       <PageHeader title="Mercury comparison" />
       <ErrorAlert message={report.error ? `Could not load the comparison: ${report.error.message}` : null} />
       {r ? <Headline report={r} /> : <p className="mb-report__loading">Loading the comparison…</p>}
+      {r && !readOnly && (r.pausedMessage || r.frozenOn) ? <PullAgain /> : null}
       {r && r.byMethod.length > 0 ? <ByMethod report={r} /> : null}
       <div className="mb-field">
         <label htmlFor={filterId} className="mb-field__label">

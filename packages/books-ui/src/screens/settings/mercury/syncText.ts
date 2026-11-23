@@ -1,6 +1,6 @@
 import type { MercurySyncAccount, MercurySyncAccountStatus, MercurySyncStatus } from "../../../api/types";
 
-const STATUS_TEXT: Record<MercurySyncAccountStatus, string> = {
+const STATUS_TEXT: Record<Exclude<MercurySyncAccountStatus, "awaitingStatement">, string> = {
   synced: "Synced",
   needsMapping: "Needs mapping",
   paused: "Paused: card sign",
@@ -8,7 +8,10 @@ const STATUS_TEXT: Record<MercurySyncAccountStatus, string> = {
 };
 
 /** An account's sync status, as text (never a color alone). */
-export const syncStatusText = (s: MercurySyncAccountStatus): string => STATUS_TEXT[s];
+export const syncStatusText = (a: Pick<MercurySyncAccount, "status" | "needsReview">): string =>
+  a.status === "awaitingStatement"
+    ? `Waiting for first statement check: review ${a.needsReview} staged`
+    : STATUS_TEXT[a.status];
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
@@ -47,6 +50,7 @@ export function syncedAgo(iso: string, now: Date): string {
 /** The header's one line: a paused account or a stopped run first, else how long ago it synced. */
 export function indicatorText(s: MercurySyncStatus, now: Date): string {
   if (s.accounts.some((a) => a.status === "paused")) return "Sync paused — see Settings";
+  if (s.accounts.some((a) => a.status === "awaitingStatement")) return "Sync needs review — see Settings";
   if (s.lastRun?.ok === false) return "Sync stopped — see Settings";
   if (s.lastOkAt) return `Synced ${syncedAgo(s.lastOkAt, now)}`;
   return "Not synced yet";
@@ -56,6 +60,8 @@ export function indicatorText(s: MercurySyncStatus, now: Date): string {
 export function attentionText(s: MercurySyncStatus, now: Date): string {
   const paused = s.accounts.filter((a) => a.status === "paused").length;
   if (paused > 0) return `Paused: ${plural(paused, "account", "accounts")}`;
+  const waiting = s.accounts.filter((a) => a.status === "awaitingStatement").length;
+  if (waiting > 0) return `Waiting for a statement check: ${plural(waiting, "account", "accounts")}`;
   if (s.lastRun?.ok === false) return "Stopped";
   return s.lastOkAt ? `Synced ${syncedAgo(s.lastOkAt, now)}` : "Not synced yet";
 }
