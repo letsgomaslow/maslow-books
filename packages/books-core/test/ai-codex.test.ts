@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createCodexProvider } from "../src/ai/cli/codex.ts";
+import { CODEX_API_KEY_PROBLEM, CODEX_UNKNOWN_SIGN_IN, createCodexProvider } from "../src/ai/cli/codex.ts";
 import { createAiRegistry } from "../src/ai/registry.ts";
 import { runAiTask } from "../src/ai/run.ts";
 import { createCompany } from "../src/ledger/company.ts";
@@ -145,10 +145,41 @@ describe("Codex status", () => {
     return { status, calls: runner.calls };
   }
 
-  it("login status exit 0 is connected, its first line as the detail", async () => {
+  it("signed in with ChatGPT is connected, with fixed text (final review B I3)", async () => {
     const { status, calls } = await statusWith({ stdout: "Logged in using ChatGPT\nPlan: plus\n" });
-    expect(status).toEqual({ state: "connected", version: "0.145.0", detail: "Logged in using ChatGPT", problems: [] });
+    expect(status).toEqual({
+      state: "connected",
+      version: "0.145.0",
+      detail: "Signed in with your ChatGPT plan",
+      problems: [],
+    });
     expect(calls.map((c) => c.args.join(" "))).toEqual(["--version", "login status"]);
+  });
+
+  it.each([
+    ["an API key on stderr", { stderr: "Logged in using an API key - sk-proj-***ABCDE\n" }],
+    ["an API key on stdout", { stdout: "Logged in using an API key - sk-proj-***ABCDE\n" }],
+    ["an access token", { stdout: "Logged in using access token\n" }],
+    ["a Bedrock key", { stderr: "Logged in using Amazon Bedrock API key\n" }],
+  ])("signed in with %s is not connected, and no CLI text reaches the client", async (_what, reply) => {
+    const { status } = await statusWith(reply);
+    expect(status).toEqual({
+      state: "installedNotSignedIn",
+      version: "0.145.0",
+      detail: "Signed in with an API key or token",
+      problems: [CODEX_API_KEY_PROBLEM],
+    });
+    expect(JSON.stringify(status)).not.toMatch(/sk-proj|ABCDE|Logged in/);
+  });
+
+  it("an exit-0 answer that doesn't name ChatGPT is not connected, in fixed words", async () => {
+    const { status } = await statusWith({ stdout: "Some new mode: secret-thing-123\n" });
+    expect(status).toEqual({
+      state: "installedNotSignedIn",
+      version: "0.145.0",
+      detail: "Signed in",
+      problems: [CODEX_UNKNOWN_SIGN_IN],
+    });
   });
 
   it("login status non-zero is installedNotSignedIn; without probe it isn't asked", async () => {

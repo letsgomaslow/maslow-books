@@ -34,6 +34,11 @@ const LABEL = "Anthropic API";
 const DEFAULT_MODEL = "claude-opus-5-5";
 /** Server-side refusal fallback: a declined request is retried on Anthropic's default fallback model. */
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+/**
+ * Pinned host and quiet logs (final review B I1): an explicit option beats `ANTHROPIC_BASE_URL` (a gateway in the
+ * owner's shell would get the key and the file) and `ANTHROPIC_LOG` (debug logs request bodies).
+ */
+const PINNED = { baseURL: "https://api.anthropic.com", logLevel: "off" } as const;
 const RUN_TIMEOUT_MS = 120_000;
 const STATUS_TIMEOUT_MS = 15_000;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
@@ -130,13 +135,19 @@ export function createAnthropicProvider(opts: { secrets: SecretStore; fetch?: ty
       const apiKey = await key();
       if (apiKey === null) return { state: "keyMissing", version: null, detail: DESCRIPTOR.signInHint, problems: [] };
       if (!o.probe) return { state: "connected", version: null, detail: "Key saved; not checked yet", problems: [] };
-      return checkKey(new Anthropic({ apiKey, fetch, maxRetries: 0, timeout: STATUS_TIMEOUT_MS }));
+      return checkKey(new Anthropic({ ...PINNED, apiKey, fetch, maxRetries: 0, timeout: STATUS_TIMEOUT_MS }));
     },
     async run<T>(req: AiRequest<T>): Promise<AiRunResult<T>> {
       const model = req.model ?? DEFAULT_MODEL;
       const apiKey = await key();
       if (apiKey === null) return aiFailure("KEY_MISSING", { phrase: LABEL, model });
-      const client = new Anthropic({ apiKey, fetch, maxRetries: 2, timeout: req.timeoutMs ?? RUN_TIMEOUT_MS });
+      const client = new Anthropic({
+        ...PINNED,
+        apiKey,
+        fetch,
+        maxRetries: 2,
+        timeout: req.timeoutMs ?? RUN_TIMEOUT_MS,
+      });
       try {
         return await runOnce(client, req, model);
       } catch (e) {

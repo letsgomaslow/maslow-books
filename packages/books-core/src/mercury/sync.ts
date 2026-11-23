@@ -191,7 +191,10 @@ interface Failure {
   diagnostic?: string;
 }
 
-function failureOf(e: unknown): Failure {
+/** The client's own token redaction, for a diagnostic (a fake client has none). */
+const scrubOf = (client: MercuryClient) => (text: string) => client.scrub?.(text) ?? text;
+
+function failureOf(e: unknown, client: MercuryClient): Failure {
   if (e instanceof MercuryApiError) {
     if (e.code === "UNAUTHORIZED") return { code: e.code, message: UNAUTHORIZED_MESSAGE, connection: "unauthorized" };
     if (e.code === "FORBIDDEN") return { code: e.code, message: FORBIDDEN_MESSAGE, connection: "forbidden" };
@@ -199,7 +202,7 @@ function failureOf(e: unknown): Failure {
     return { code: e.code, message: MERCURY_TROUBLE, connection: null };
   }
   if (e instanceof MercuryError) return { code: e.code, message: e.message, connection: null };
-  return { code: "SYNC_FAILED", message: STOPPED, connection: null, diagnostic: diagnosticOf(e) };
+  return { code: "SYNC_FAILED", message: STOPPED, connection: null, diagnostic: diagnosticOf(e, scrubOf(client)) };
 }
 
 async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOptions, actor: string) {
@@ -219,7 +222,7 @@ async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOpt
     await finish(db, companyId, { runId, today, at, actor, result, checks });
     return result;
   } catch (e) {
-    const failure = failureOf(e);
+    const failure = failureOf(e, deps.client);
     const accounts = [...(plan?.results.values() ?? [])].map((a) =>
       a.status === "synced" ? { ...a, status: "error" as const } : a,
     );
@@ -283,7 +286,7 @@ async function pullBooks(
     await pullMercuryBooks(db, client, companyId, { from: addDays(w.syncStart, -14), to: w.today });
   } catch (e) {
     // Whatever went wrong (Mercury, or a reply the pull couldn't read or store), the banking run still finishes `ok`.
-    await recordBooksPullError(db, companyId, diagnosticOf(e));
+    await recordBooksPullError(db, companyId, diagnosticOf(e, scrubOf(client)));
   }
 }
 

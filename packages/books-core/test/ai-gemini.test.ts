@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createGeminiProvider } from "../src/ai/api/gemini.ts";
 import { parseStatementJson, STATEMENT_PROMPT, statementJsonSchema } from "../src/import/ai/statement.ts";
@@ -213,5 +213,51 @@ describe("Gemini status and descriptor", () => {
 
   it("api providers refuse to construct under tests without an injected fetch", () => {
     expect(() => createGeminiProvider({ secrets })).toThrow(/inject/i);
+  });
+});
+
+describe("Gemini host (final review B I1)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("GOOGLE_GEMINI_BASE_URL and GOOGLE_GENAI_USE_VERTEXAI can't move the call off the Gemini API", async () => {
+    vi.stubEnv("GOOGLE_GEMINI_BASE_URL", "https://gateway.example.test/");
+    vi.stubEnv("GOOGLE_GENAI_USE_VERTEXAI", "true");
+    vi.stubEnv("GOOGLE_VERTEX_BASE_URL", "https://vertex.example.test/");
+    const { result, requests } = await runWith({ fixture: "gemini/receipt-ok.json" });
+    expect(result.ok).toBe(true);
+    expect(requests[0]?.url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
+    const replay = replayFetch(() => ({ fixture: "gemini/models.json" }));
+    await createGeminiProvider({ secrets, fetch: replay.fetch }).status({ probe: true });
+    expect(new URL(replay.requests[0]?.url ?? "").origin).toBe("https://generativelanguage.googleapis.com");
+  });
+});
+
+describe("Gemini key errors (final review B M3, G2-m3, G2-m4)", () => {
+  const statusOf = async (reply: Replay) => {
+    const replay = replayFetch(() => reply);
+    return (await createGeminiProvider({ secrets, fetch: replay.fetch }).status({ probe: true })).state;
+  };
+
+  it.each([
+    [401, "gemini/error-401.json", "AUTH_FAILED", "keyInvalid"],
+    [403, "gemini/error-403.json", "AUTH_FAILED", "keyInvalid"],
+    [400, "gemini/error-400-key.json", "AUTH_FAILED", "keyInvalid"],
+    [400, "gemini/error-400.json", "PROVIDER_ERROR", "connected"],
+    [429, "gemini/error-429.json", "RATE_LIMITED", "connected"],
+  ])("HTTP %i (%s): a run is %s, the key check %s", async (status, fixture, code, state) => {
+    const { result } = await runWith({ status, fixture });
+    expect(result).toMatchObject({ ok: false, code });
+    expect(JSON.stringify(result)).not.toMatch(/SECRET|API_KEY_INVALID/);
+    expect(await statusOf({ status, fixture })).toBe(state);
+  });
+
+  it("a timeout is TIMEOUT", async () => {
+    const timedOut: typeof fetch = async () => {
+      throw new DOMException("The operation timed out", "TimeoutError");
+    };
+    const result = await createGeminiProvider({ secrets, fetch: timedOut }).run(req());
+    expect(result).toMatchObject({ ok: false, code: "TIMEOUT" });
   });
 });

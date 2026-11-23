@@ -110,6 +110,32 @@ function codexArgs(req: AiRequest<unknown>, workDir: string, base: string | null
   ];
 }
 
+export const CODEX_API_KEY_PROBLEM =
+  "Codex is signed in with an API key or token; this provider uses your ChatGPT plan. Run `codex login` and choose ChatGPT, or use the OpenAI API provider for keys.";
+export const CODEX_UNKNOWN_SIGN_IN =
+  "Codex didn't say it is signed in with ChatGPT; this provider uses your ChatGPT plan. Run `codex login` and choose ChatGPT.";
+
+/**
+ * `codex login status`, read from stdout and stderr together and mapped to fixed text (final review B I3): only a
+ * ChatGPT sign-in is connected; an API key, token or Bedrock key would bill the API, and the CLI's own words (which
+ * can show part of a key) never reach the client.
+ */
+function signInStatus(
+  r: { code: number | null; stdout: string; stderr: string },
+  version: string | null,
+): ProviderStatus {
+  if (r.code !== 0) return { state: "installedNotSignedIn", version, detail: DESCRIPTOR.signInHint, problems: [] };
+  const text = `${r.stdout}\n${r.stderr}`;
+  if (/Logged in using ChatGPT/i.test(text)) {
+    return { state: "connected", version, detail: "Signed in with your ChatGPT plan", problems: [] };
+  }
+  if (/API key|access token|Bedrock/i.test(text)) {
+    const detail = "Signed in with an API key or token";
+    return { state: "installedNotSignedIn", version, detail, problems: [CODEX_API_KEY_PROBLEM] };
+  }
+  return { state: "installedNotSignedIn", version, detail: "Signed in", problems: [CODEX_UNKNOWN_SIGN_IN] };
+}
+
 async function status(run: CommandRunner, opts: StatusOptions = {}): Promise<ProviderStatus> {
   const { installed, version } = await detectCli(run, "codex");
   if (!installed) return { state: "notInstalled", version: null, detail: "Codex isn't installed.", problems: [] };
@@ -122,9 +148,7 @@ async function status(run: CommandRunner, opts: StatusOptions = {}): Promise<Pro
     };
   }
   const r = await run("codex", ["login", "status"], { env: envWithout(STRIP_ENV), timeoutMs: STATUS_TIMEOUT_MS });
-  if (r.code !== 0) return { state: "installedNotSignedIn", version, detail: DESCRIPTOR.signInHint, problems: [] };
-  const detail = r.stdout.split(/\r?\n/)[0]?.trim() || "Signed in";
-  return { state: "connected", version, detail, problems: [] };
+  return signInStatus(r, version);
 }
 
 /** Codex (`codex exec`). Under tests it refuses to exist unless a fake `run` is injected. */

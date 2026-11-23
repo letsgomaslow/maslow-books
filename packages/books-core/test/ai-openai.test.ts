@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createOpenAiProvider } from "../src/ai/api/openai.ts";
 import { createMemorySecretStore } from "../src/secret-store/memory.ts";
@@ -131,5 +131,29 @@ describe("OpenAI status", () => {
 
   it("api providers refuse to construct under tests without an injected fetch", () => {
     expect(() => createOpenAiProvider({ secrets })).toThrow(/inject/i);
+  });
+});
+
+describe("OpenAI host (final review B I1)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("OPENAI_BASE_URL, OPENAI_ORG_ID and OPENAI_PROJECT_ID change nothing, and OPENAI_LOG logs nothing", async () => {
+    vi.stubEnv("OPENAI_BASE_URL", "https://gateway.example.test/v1");
+    vi.stubEnv("OPENAI_ORG_ID", "org-stray");
+    vi.stubEnv("OPENAI_PROJECT_ID", "proj-stray");
+    vi.stubEnv("OPENAI_LOG", "debug");
+    const logged = [vi.spyOn(console, "debug"), vi.spyOn(console, "info"), vi.spyOn(console, "log")];
+    const { requests } = await runWith({ fixture: "openai/receipt-ok.json" });
+    const [sent] = requests;
+    expect(new URL(sent?.url ?? "").origin).toBe("https://api.openai.com");
+    expect(sent?.headers).not.toHaveProperty("openai-organization");
+    expect(sent?.headers).not.toHaveProperty("openai-project");
+    const replay = replayFetch(() => ({ fixture: "openai/models.json" }));
+    await createOpenAiProvider({ secrets, fetch: replay.fetch }).status({ probe: true });
+    expect(new URL(replay.requests[0]?.url ?? "").origin).toBe("https://api.openai.com");
+    for (const spy of logged) expect(spy).not.toHaveBeenCalled();
   });
 });

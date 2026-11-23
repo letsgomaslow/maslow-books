@@ -41,7 +41,7 @@ async function runWith(reply: Reply | string) {
 }
 
 describe("Claude Code provider", () => {
-  it("claude args are exactly the locked-down set", async () => {
+  it("claude args are exactly the locked-down set: no user settings, hooks or plugins (final review B I2)", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-should-not-pass");
     vi.stubEnv("CLAUDE_CODE_USE_BEDROCK", "1");
     const { calls } = await runWith("claude-code/ok.json");
@@ -67,6 +67,10 @@ describe("Claude Code provider", () => {
       "dontAsk",
       "--permission-prompts",
       "none",
+      "--setting-sources",
+      "project,local",
+      "--settings",
+      '{"disableAllHooks":true}',
       "--max-turns",
       "4",
     ]);

@@ -51,6 +51,8 @@ export interface MercuryClient {
   /** Books paging: `pageToken=<nextPageToken>`, other filters resent unchanged. */
   getAllBooks<T>(path: string, query: MercuryQuery, itemsKey: string): Promise<T[]>;
   requestCount(): number;
+  /** `text` with this client's token replaced (diagnostics never hold it); a fake client may leave it out. */
+  scrub?(text: string): string;
 }
 
 const ALLOWED_BASES = [
@@ -169,5 +171,7 @@ export function createMercuryClient(opts: MercuryClientOptions): MercuryClient {
       const token = page.nextPageToken as string | null | undefined;
       return token ? { ...query, pageToken: token } : null;
     });
-  return { get, getAllCursor, getAllBooks, requestCount: () => requests };
+  const bare = opts.token.replace(/^secret-token:/, "");
+  const scrub = (text: string): string => text.replaceAll(opts.token, "[token]").replaceAll(bare, "[token]");
+  return { get, getAllCursor, getAllBooks, requestCount: () => requests, scrub };
 }

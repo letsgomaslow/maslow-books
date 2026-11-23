@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createAnthropicProvider } from "../src/ai/api/anthropic.ts";
 import { createMemorySecretStore } from "../src/secret-store/memory.ts";
@@ -156,5 +156,24 @@ describe("Anthropic status", () => {
 
   it("api providers refuse to construct under tests without an injected fetch", () => {
     expect(() => createAnthropicProvider({ secrets })).toThrow(/inject/i);
+  });
+});
+
+describe("Anthropic host (final review B I1)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("ANTHROPIC_BASE_URL can't move the key or the file off api.anthropic.com, and ANTHROPIC_LOG logs nothing", async () => {
+    vi.stubEnv("ANTHROPIC_BASE_URL", "https://gateway.example.test");
+    vi.stubEnv("ANTHROPIC_LOG", "debug");
+    const logged = [vi.spyOn(console, "debug"), vi.spyOn(console, "info"), vi.spyOn(console, "log")];
+    const { requests } = await runWith({ fixture: "anthropic/statement-ok.json" });
+    expect(new URL(requests[0]?.url ?? "").origin).toBe("https://api.anthropic.com");
+    const replay = replayFetch(() => ({ fixture: "anthropic/model.json" }));
+    await createAnthropicProvider({ secrets, fetch: replay.fetch }).status({ probe: true });
+    expect(new URL(replay.requests[0]?.url ?? "").origin).toBe("https://api.anthropic.com");
+    for (const spy of logged) expect(spy).not.toHaveBeenCalled();
   });
 });

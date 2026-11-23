@@ -44,7 +44,9 @@ describe("Mercury client", () => {
     expect(mock.requests[0]?.authorization).toBe(`Bearer ${TOKEN}`);
     expect(mock.requests[0]?.query.get("limit")).toBe("1");
     expect(mock.requests[0]?.query.has("skip")).toBe(false);
-    expect(Object.keys(client()).sort()).toEqual(["get", "getAllBooks", "getAllCursor", "requestCount"]);
+    expect(Object.keys(client()).sort()).toEqual(["get", "getAllBooks", "getAllCursor", "requestCount", "scrub"]);
+    const bare = TOKEN.replace(/^secret-token:/, "");
+    expect(client().scrub?.(`a ${TOKEN} b ${bare}`)).toBe("a [token] b [token]");
   });
 
   it("retries 429 with Retry-After then succeeds", async () => {

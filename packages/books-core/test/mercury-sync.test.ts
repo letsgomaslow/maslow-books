@@ -30,6 +30,7 @@ import {
   UNAUTHORIZED_MESSAGE,
   undoBatch,
 } from "../src/index.ts";
+import { diagnosticOf } from "../src/mercury/errors.ts";
 import { addExportEntry, withFixtureCopy } from "./helpers.ts";
 import {
   bankRowCount,
@@ -40,6 +41,7 @@ import {
   type SyncScene,
   sent,
   syncScene,
+  TOKEN,
 } from "./support/mercury-sync-fixture.ts";
 import { answer, type MercuryMock, startMercuryMock } from "./support/mock-server.ts";
 
@@ -710,6 +712,26 @@ describe("syncMercury", () => {
     expect(r.message).not.toContain("boom");
     const [runRow] = await s.db.select().from(mercurySyncRuns);
     expect(runRow?.counts).toMatchObject({ diagnostic: "TypeError: boom at secret-token:[redacted]" });
+  });
+
+  it("the diagnostic never holds the token, token-shaped text or a query's params (final review B M1)", async () => {
+    const bare = TOKEN.slice("secret-token:".length);
+    const r = await run({
+      onStep: async (step) => {
+        if (step === "staged") throw new TypeError(`boom ${bare} near AbCdEfGhIjKlMnOpQrStUvWx`);
+      },
+    });
+    expect(r.ok).toBe(false);
+    const [runRow] = await s.db.select().from(mercurySyncRuns);
+    const diagnostic = (runRow?.counts as { diagnostic?: string } | null)?.diagnostic ?? "";
+    expect(diagnostic).toMatch(/^TypeError: boom /);
+    expect(diagnostic).not.toContain(bare);
+    expect(diagnostic).not.toContain("AbCdEfGhIjKlMnOpQrStUvWx");
+    const query = new Error("Failed query: insert into x values ($1, $2)\nparams: 55500,Meals,-1200");
+    expect(diagnosticOf(query)).toBe("Error: Failed query: insert into x values ($1, $2)");
+    expect(diagnosticOf(new Error(`at ${TOKEN} and ${bare}`), (t) => t.replaceAll(bare, "[token]"))).toBe(
+      "Error: at secret-token:[redacted] and [token]",
+    );
   });
 
   it("a working re-import of the export after a sync is refused whole: nothing is booked twice", async () => {

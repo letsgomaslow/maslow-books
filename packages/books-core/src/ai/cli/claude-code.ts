@@ -27,6 +27,7 @@ const STRIP_ENV = [
   "CLAUDE_CODE_USE_FOUNDRY",
 ];
 const RUN_TIMEOUT_MS = 120_000;
+const NO_HOOKS = JSON.stringify({ disableAllHooks: true });
 const STATUS_TIMEOUT_MS = 15_000;
 const LABEL = "Claude Code";
 
@@ -98,13 +99,19 @@ function parseResult<T>(stdout: string, req: AiRequest<T>): AiRunResult<T> {
   return value.success ? { ok: true, value: value.data, usage, model } : aiFailure("INVALID_OUTPUT", fail);
 }
 
-/** Exactly these flags: read-only tools, no MCP, no skills, nothing saved, nobody to ask, a few turns at most. */
+/**
+ * Exactly these flags: read-only tools, no MCP, no skills, nothing saved, nobody to ask, a few turns at most. The
+ * owner's user settings (their hooks and enabled plugins) never load, and no hook runs (final review B I2):
+ * `--setting-sources project,local` reads only the empty work directory's sources, and `disableAllHooks` stops any
+ * other hook. Both flags are in `claude --help` 2.1.323; `disableAllHooks` is confirmed in the owner's live run.
+ */
 function claudeArgs(req: AiRequest<unknown>, schemaJson: string, base: string | null): string[] {
   const prompt = base ? `${req.prompt}\n\nFile: ./${base}` : req.prompt;
   return [
     ...["-p", prompt, "--output-format", "json", "--json-schema", schemaJson],
     ...["--tools", "Read", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--disable-slash-commands"],
     ...["--no-session-persistence", "--permission-mode", "dontAsk", "--permission-prompts", "none"],
+    ...["--setting-sources", "project,local", "--settings", NO_HOOKS],
     ...["--max-turns", "4"],
     ...(req.model ? ["--model", req.model] : []),
   ];

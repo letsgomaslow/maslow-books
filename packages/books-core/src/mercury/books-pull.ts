@@ -123,12 +123,14 @@ async function recordPull(tx: Tx, companyId: string, set: PullState, action: str
     .values({ companyId, ...set })
     .onConflictDoUpdate({ target: mercurySyncState.companyId, set });
   if (!action) return;
+  // The diagnostic stays on the sync state only: an audit row never carries error text (final review B M1).
+  const { booksPullDiagnostic: _kept, ...audited } = set;
   await writeAudit(tx, companyId, {
     actor: "mercury-sync",
     action,
     entityType: "mercury_connection",
     entityId: companyId,
-    after: { ...set },
+    after: audited,
   });
 }
 

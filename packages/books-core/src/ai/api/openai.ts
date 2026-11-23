@@ -28,6 +28,11 @@ const SDK: SdkErrorClasses = {
 const LABEL = "OpenAI API";
 /** The model the OpenAI PDF guide's examples used on 2026-11-22 (see `prices.ts`). */
 const DEFAULT_MODEL = "gpt-6.2-astra";
+/**
+ * Pinned host, no organization or project header, quiet logs (final review B I1): explicit options beat
+ * `OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and `OPENAI_LOG` from the owner's shell.
+ */
+const PINNED = { baseURL: "https://api.openai.com/v1", organization: null, project: null, logLevel: "off" } as const;
 const RUN_TIMEOUT_MS = 120_000;
 const STATUS_TIMEOUT_MS = 15_000;
 
@@ -139,7 +144,7 @@ export function createOpenAiProvider(opts: { secrets: SecretStore; fetch?: typeo
       const apiKey = await key();
       if (apiKey === null) return { state: "keyMissing", version: null, detail: DESCRIPTOR.signInHint, problems: [] };
       if (!o.probe) return { state: "connected", version: null, detail: "Key saved; not checked yet", problems: [] };
-      const client = new OpenAI({ apiKey, fetch, maxRetries: 0, timeout: STATUS_TIMEOUT_MS });
+      const client = new OpenAI({ ...PINNED, apiKey, fetch, maxRetries: 0, timeout: STATUS_TIMEOUT_MS });
       return checkKey(client, (ids) => {
         models = ids;
       });
@@ -148,7 +153,7 @@ export function createOpenAiProvider(opts: { secrets: SecretStore; fetch?: typeo
       const model = req.model ?? DEFAULT_MODEL;
       const apiKey = await key();
       if (apiKey === null) return aiFailure("KEY_MISSING", { phrase: LABEL, model });
-      const client = new OpenAI({ apiKey, fetch, maxRetries: 2, timeout: req.timeoutMs ?? RUN_TIMEOUT_MS });
+      const client = new OpenAI({ ...PINNED, apiKey, fetch, maxRetries: 2, timeout: req.timeoutMs ?? RUN_TIMEOUT_MS });
       try {
         return await runOnce(client, req, model);
       } catch (e) {

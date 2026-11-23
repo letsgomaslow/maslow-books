@@ -223,6 +223,11 @@ describe("pullMercuryBooks", () => {
     const [state] = await s.db.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, s.companyId));
     expect(state).toMatchObject({ booksPull: "error" });
     expect(state?.booksPullDiagnostic).toMatch(/Error: /);
+    const [audit] = await s.db
+      .select({ after: auditLog.after })
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "mercury.books_error")));
+    expect(audit?.after).toEqual({ booksPull: "error" });
     expect(state?.lastOkAt).not.toBeNull();
     expect((await shadowComparison(s.db, s.companyId, {})).pausedMessage).toBe(
       "Mercury Books sent a reply the comparison couldn't read. It is paused; each daily sync tries again.",

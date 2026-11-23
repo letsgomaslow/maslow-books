@@ -40,8 +40,19 @@ export async function loadMercuryCompany(db: DbOrTx, companyId: string): Promise
   return company;
 }
 
-/** An unexpected error's class and message for a diagnostic column: token-shaped text redacted, at most 500 chars. */
-export function diagnosticOf(e: unknown): string {
+/** Runs of 20 or more token characters: an unprefixed Mercury token (`cleanToken` accepts them) or any other key. */
+const TOKEN_SHAPED = /[A-Za-z0-9_\-+/=.]{20,}/g;
+
+/**
+ * An unexpected error's class and message for a diagnostic column (final review B M1): `scrub` first (the client
+ * redacts its own token), then `secret-token:` text and token-shaped runs; a query's `params:` (row data) is cut off;
+ * at most 500 chars.
+ */
+export function diagnosticOf(e: unknown, scrub: (text: string) => string = (t) => t): string {
   const text = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-  return text.replace(/secret-token:\S*/g, "secret-token:[redacted]").slice(0, 500);
+  const [beforeParams = ""] = text.split(/\s*\bparams:/);
+  return scrub(beforeParams)
+    .replace(/secret-token:\S*/g, "secret-token:[redacted]")
+    .replace(TOKEN_SHAPED, "[redacted]")
+    .slice(0, 500);
 }

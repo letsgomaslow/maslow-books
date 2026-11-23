@@ -134,19 +134,40 @@ function httpStatus(e: unknown): number | null {
   return typeof statusCode === "number" ? statusCode : null;
 }
 
+/** Google's body names a bad key (`reason: "API_KEY_INVALID"`, sent with HTTP 400). Only tested, never passed on. */
+function namesBadKey(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  const body = (e as { error?: unknown }).error;
+  return `${e.message} ${body === undefined ? "" : JSON.stringify(body)}`.includes("API_KEY_INVALID");
+}
+
+/** Google refused the key: 401, 403, or a 400 whose body says `API_KEY_INVALID` (the same in a run and a check). */
+function keyRejected(e: unknown): boolean {
+  const status = httpStatus(e);
+  return status === 401 || status === 403 || (status === 400 && namesBadKey(e));
+}
+
 /** A thrown error as a code, by HTTP status (docs: 401 authentication, 429 rate or quota). Never its message. */
 function errorCode(e: unknown): AiErrorCode {
   const status = httpStatus(e);
-  if (status === 401) return "AUTH_FAILED";
+  if (keyRejected(e)) return "AUTH_FAILED";
   if (status === 429) return "RATE_LIMITED";
   if (status === null && e instanceof Error && /timeout|abort/i.test(e.name)) return "TIMEOUT";
   return "PROVIDER_ERROR";
 }
 
+/**
+ * The Gemini API's own host, never Vertex (final review B I1): explicit options beat `GOOGLE_GEMINI_BASE_URL`,
+ * `GOOGLE_VERTEX_BASE_URL`, `GOOGLE_GENAI_USE_VERTEXAI` and `GOOGLE_GENAI_USE_ENTERPRISE` (Vertex would use the
+ * machine's Google Cloud credentials). The SDK has no log level option.
+ */
+const BASE_URL = "https://generativelanguage.googleapis.com/";
+
 function client(apiKey: string, fetch: typeof globalThis.fetch, timeout: number, attempts: number): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { fetch, apiVersion: API_VERSION, timeout, retryOptions: { attempts } },
+    vertexai: false,
+    httpOptions: { fetch, baseUrl: BASE_URL, apiVersion: API_VERSION, timeout, retryOptions: { attempts } },
   });
 }
 
@@ -160,13 +181,13 @@ async function runOnce<T>(ai: GoogleGenAI, req: AiRequest<T>, model: string): Pr
   return fromAnswer(interaction, req, model);
 }
 
-/** Lists the models (the key check): 401 is a rejected key; anything else leaves the key saved but unconfirmed. */
+/** Lists the models (the key check): a rejected key (`keyRejected`) is keyInvalid; anything else leaves it unconfirmed. */
 async function checkKey(ai: GoogleGenAI): Promise<ProviderStatus> {
   try {
     await ai.models.list();
     return { state: "connected", version: null, detail: "Google accepted the key", problems: [] };
   } catch (e) {
-    if (httpStatus(e) === 401 || httpStatus(e) === 403) {
+    if (keyRejected(e)) {
       return { state: "keyInvalid", version: null, detail: "Google rejected the key", problems: [] };
     }
     const problems = ["Couldn't check the key with Google right now. Try again later."];
