@@ -1,6 +1,6 @@
 import { aiRuns } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
-import { getAiSettings } from "../settings/app-settings.ts";
+import { type AiSettings, getAiSettings } from "../settings/app-settings.ts";
 import type { AiRegistry } from "./registry.ts";
 import {
   type AiErrorCode,
@@ -75,6 +75,17 @@ async function recordRun(
   });
 }
 
+/** The provider the settings choose for `task` (`overrides[task]`, else the default), whether or not it is on. */
+export function chosenProvider(
+  settings: AiSettings,
+  registry: AiRegistry,
+  task: AiTask,
+): { id: ProviderId; provider: AiProvider; enabled: boolean } | null {
+  const id = settings.overrides[task] ?? settings.defaultProvider;
+  const provider = id ? registry.get(id) : undefined;
+  return id && provider ? { id, provider, enabled: settings.enabled.includes(id) } : null;
+}
+
 /**
  * Runs a task on the provider the settings choose (`overrides[task]`, else the default). Refused before anything is
  * sent: no choice (`NO_PROVIDER`), a provider that is off (`DISABLED`), a file it can't read (`UNSUPPORTED_INPUT`),
@@ -82,11 +93,11 @@ async function recordRun(
  */
 export async function runAiTask<T>(ctx: AiRunContext, req: AiRequest<T>): Promise<AiRunResult<T>> {
   const settings = await getAiSettings(ctx.db);
-  const id = settings.overrides[req.task] ?? settings.defaultProvider;
-  const provider = id ? ctx.registry.get(id) : undefined;
-  if (!id || !provider) return aiFailure("NO_PROVIDER", { phrase: TASK_NOUNS[req.task] });
+  const chosen = chosenProvider(settings, ctx.registry, req.task);
+  if (!chosen) return aiFailure("NO_PROVIDER", { phrase: TASK_NOUNS[req.task] });
+  const { id, provider } = chosen;
   const { label } = provider.descriptor;
-  if (!settings.enabled.includes(id)) return aiFailure("DISABLED", { phrase: label });
+  if (!chosen.enabled) return aiFailure("DISABLED", { phrase: label });
   const refusal = inputRefusal(provider, req);
   if (refusal) return aiFailure("UNSUPPORTED_INPUT", { message: refusal });
   const status = await provider.status({ probe: true });

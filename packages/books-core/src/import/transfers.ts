@@ -10,7 +10,7 @@ import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
 import type { BatchRecord, RowRecord } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
-import type { TransferCounterpart, TransferKind, TransferProposal } from "./types.ts";
+import { chosenByUser, type TransferCounterpart, type TransferKind, type TransferProposal } from "./types.ts";
 
 type JsonProposal = Omit<TransferProposal, "counterpart"> & {
   counterpart: Omit<TransferCounterpart, "amountCents"> & { amountCents: string };
@@ -417,7 +417,7 @@ export function proposalFor(graph: TransferGraph, node: TransferNode, paired: Pa
 /** A confirmed proposal books the row to its clearing ledger, unless the user chose the row's category. */
 function applyCategory(r: RowRecord): void {
   const stored = storedTransfer(r);
-  if (stored?.proposal?.confirmed && r.categorySource !== "user") {
+  if (stored?.proposal?.confirmed && !chosenByUser(r.categorySource)) {
     r.ledgerId = stored.clearingLedgerId;
     r.categorySource = "transfer";
     r.ruleId = null;

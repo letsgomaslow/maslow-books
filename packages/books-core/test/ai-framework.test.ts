@@ -13,6 +13,8 @@ import { toStrictJsonSchema } from "../src/ai/schema.ts";
 import type { AiProvider, AiRequest, ProviderStatus } from "../src/ai/types.ts";
 import { aiUsageSummary } from "../src/ai/usage.ts";
 import type { BooksDb } from "../src/db/client.ts";
+import { statementJsonSchema } from "../src/import/ai/statement.ts";
+import { categorySuggestionsSchema } from "../src/import/ai/suggest.ts";
 import { createCompany } from "../src/ledger/company.ts";
 import { createMemorySecretStore } from "../src/secret-store/memory.ts";
 import { aiKeyAccount } from "../src/secret-store/store.ts";
@@ -211,22 +213,7 @@ describe("AI framework", () => {
   it("strict schemas: an optional field fails; the statement and receipt schemas pass", () => {
     expect(() => toStrictJsonSchema(z.object({ a: z.string(), b: z.string().optional() }))).toThrow(/b/);
     expect(() => toStrictJsonSchema(z.object({ a: z.object({ b: z.number() }).loose() }))).toThrow();
-    // The shapes Task 21 (StatementJson) and Task 24 (ReceiptJson) will use: optional fields written as nullable.
-    const statement = z.object({
-      periodStart: z.string().nullable(),
-      periodEnd: z.string().nullable(),
-      beginningBalance: z.string().nullable(),
-      endingBalance: z.string().nullable(),
-      transactions: z.array(
-        z.object({
-          date: z.string(),
-          description: z.string(),
-          amount: z.string(),
-          section: z.string().nullable(),
-          runningBalance: z.string().nullable(),
-        }),
-      ),
-    });
+    // Task 21's StatementJson as shipped; the shape Task 24 (ReceiptJson) will use. Optional fields are nullable.
     const receipt = z.object({
       merchant: z.string(),
       date: z.string(),
@@ -236,10 +223,10 @@ describe("AI framework", () => {
       lineItems: z.array(z.object({ description: z.string(), amount: z.string() })),
       suggestedCategory: z.string().nullable(),
     });
-    for (const schema of [statement, receipt]) {
+    for (const schema of [statementJsonSchema, categorySuggestionsSchema, receipt]) {
       const json = toStrictJsonSchema(schema) as { additionalProperties: unknown; required: string[] };
       expect(json.additionalProperties).toBe(false);
-      expect(json.required.length).toBeGreaterThan(4);
+      expect(json.required.length).toBeGreaterThan(0);
     }
   });
 

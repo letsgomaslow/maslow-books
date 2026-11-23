@@ -35,6 +35,8 @@ export { addBusinessDays, businessDaysBetween, daysBetween, isIsoDate, localToda
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
 export { createFileStore, defaultFilesDir, type FileStore, type StoredFile } from "./files/store.ts";
+export * from "./import/ai/statement.ts";
+export * from "./import/ai/suggest.ts";
 export { hasExplicitSign, parseAmount } from "./import/csv/amounts.ts";
 export { DATE_FORMATS, type DateFormat, inferDateFormat, parseDateAs } from "./import/csv/dates.ts";
 export { decodeText, type TextEncodingName } from "./import/csv/decode.ts";

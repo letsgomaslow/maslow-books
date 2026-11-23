@@ -75,7 +75,11 @@ export type ParseFailureReason = "imageOnly" | "unrecognized" | "unreadable" | "
 
 export type RowStatus = "new" | "duplicate" | "probableDuplicate" | "held";
 export type RowDecision = "post" | "skip";
-export type CategorySource = "rule" | "user" | "transfer";
+/** How a staged row got its category: a rule, the user's pick, a transfer, or an AI suggestion the user applied. */
+export type CategorySource = "rule" | "user" | "transfer" | "ai";
+
+/** A category the user chose (by hand, or by applying an AI suggestion): no analysis replaces it. */
+export const chosenByUser = (source: CategorySource | null): boolean => source === "user" || source === "ai";
 
 export type TransferKind = "cardPayment" | "ownTransfer";
 

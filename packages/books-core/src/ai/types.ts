@@ -126,3 +126,26 @@ export function aiFailure(
     model: opts.model ?? null,
   };
 }
+
+/** Refused before anything was sent: no provider, one that is off or can't take the file, or one not set up. */
+const REFUSED_BEFORE_SENDING = new Set<AiErrorCode>([
+  "NO_PROVIDER",
+  "DISABLED",
+  "UNSUPPORTED_INPUT",
+  "NOT_INSTALLED",
+  "NOT_SIGNED_IN",
+  "KEY_MISSING",
+]);
+
+/** Whether a failure with `code` happened before anything was sent to the provider (nothing ran, nothing to record). */
+export const refusedBeforeSending = (code: AiErrorCode): boolean => REFUSED_BEFORE_SENDING.has(code);
+
+/** A failed AI task, for callers that throw rather than return the result (statement reading, suggestions). */
+export class AiTaskError extends Error {
+  readonly code: AiErrorCode;
+  constructor(code: AiErrorCode, message: string) {
+    super(message);
+    this.name = "AiTaskError";
+    this.code = code;
+  }
+}

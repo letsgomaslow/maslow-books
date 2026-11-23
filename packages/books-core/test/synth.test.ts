@@ -5,6 +5,7 @@ import { inflateSync } from "node:zlib";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { describe, expect, it } from "vitest";
 import { daysBetween } from "../src/dates.ts";
+import { parseAmount } from "../src/import/csv/amounts.ts";
 import { tieOut } from "../src/import/gate.ts";
 import { CANONICAL_LAYOUTS, HARBOR_POINT, LEDGERLINE, PRAIRIE, SCANNED, SUMMIT } from "../src/synth/banks.ts";
 import { CSV_LAYOUTS, renderCsv } from "../src/synth/csv.ts";
@@ -214,7 +215,9 @@ describe("renderers", () => {
       { bytes: png, receipt: RECEIPT },
     ]);
     const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-    expect(answers.get(sha(pdf))).toMatchObject({ endingBalanceCents: s.endingCents.toString() });
+    const statement = answers.get(sha(pdf)) as { endingBalance: string; transactions: unknown[] };
+    expect(parseAmount(statement.endingBalance, ".")).toBe(s.endingCents);
+    expect(statement.transactions).toHaveLength(s.rows.length);
     expect(answers.get(sha(png))).toMatchObject({ totalCents: "1071", tipCents: "150" });
   });
 

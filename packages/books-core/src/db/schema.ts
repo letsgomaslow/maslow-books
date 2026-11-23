@@ -503,7 +503,7 @@ export const importRows = pgTable(
     /** A probable duplicate of a row staged in another batch of the same account. */
     duplicateOfImportRowId: text("duplicate_of_import_row_id"),
     ledgerId: text("ledger_id"),
-    categorySource: text("category_source", { enum: ["rule", "user", "transfer"] }),
+    categorySource: text("category_source", { enum: ["rule", "user", "transfer", "ai"] }),
     ruleId: text("rule_id"),
     transfer: jsonb("transfer"),
     postedBankTransactionId: text("posted_bank_transaction_id"),

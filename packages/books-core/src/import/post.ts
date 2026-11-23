@@ -68,6 +68,7 @@ const METHOD: Record<NonNullable<RowRecord["categorySource"]>, string> = {
   rule: "rule",
   user: "user",
   transfer: "matched",
+  ai: "ai",
 };
 
 /** One bank-feed row: a bank transaction and its entry (account line +amount, category line −amount). */

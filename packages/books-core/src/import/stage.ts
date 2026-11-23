@@ -6,17 +6,19 @@ import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { validateDate } from "../ledger/entry-validation.ts";
 import { analyzeBatch } from "./analyses.ts";
-import { assertKindMatches, type BatchRecord, loadImportAccount } from "./batch-data.ts";
-import type {
-  CsvPreview,
-  Extract,
-  Extractor,
-  ExtractResult,
-  ImportFormat,
-  NormalizedRow,
-  ParseFailureReason,
-  StatementBalances,
-  StatementKind,
+import { assertKindMatches, type BatchRecord, loadImportAccount, loadRows } from "./batch-data.ts";
+import { ImportBatchError } from "./errors.ts";
+import {
+  type CsvPreview,
+  chosenByUser,
+  type Extract,
+  type Extractor,
+  type ExtractResult,
+  type ImportFormat,
+  type NormalizedRow,
+  type ParseFailureReason,
+  type StatementBalances,
+  type StatementKind,
 } from "./types.ts";
 
 export interface StageRowsInput {
@@ -95,6 +97,65 @@ export async function insertRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow
 export async function replaceRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Promise<void> {
   await tx.delete(importRows).where(eq(importRows.batchId, batch.id));
   await insertRows(tx, batch, rows);
+}
+
+/**
+ * A new reading of a batch's file replaces its rows: refused (`REMAP_WOULD_DROP_WORK`) while any row carries the
+ * user's work (an edit, an added or excluded row, a category they chose, a dismissal or a posted correction).
+ */
+export async function assertNothingToLose(tx: Tx, batch: BatchRecord, how: string): Promise<void> {
+  const rows = await loadRows(tx, batch.id);
+  const touched = rows.filter(
+    (r) =>
+      r.postedEntryId !== null || r.dismissed || r.edited || r.added || r.excluded || chosenByUser(r.categorySource),
+  );
+  if (touched.length === 0) return;
+  throw new ImportBatchError(
+    "REMAP_WOULD_DROP_WORK",
+    `${touched.length} row${touched.length === 1 ? " has" : "s have"} your changes or a posted correction; ` +
+      `discard this import and upload the file again ${how}`,
+  );
+}
+
+/** A staged batch's new reading of its file (by AI): its rows, balances and who read it. */
+export interface Rereading {
+  rows: NormalizedRow[];
+  balances: StatementBalances;
+  extractor: Extractor;
+  aiProviderId: string | null;
+}
+
+/**
+ * Replaces a staged batch's rows and balances with a new reading of its file, clears its parse failure, warnings and
+ * skipped lines (they were the old reading's), and re-runs the analyses here and on the account's other batches.
+ */
+export async function replaceReading(tx: Tx, batch: BatchRecord, reading: Rereading): Promise<BatchRecord> {
+  for (const r of reading.rows) validateDate(r.date);
+  await replaceRows(tx, batch, reading.rows);
+  const { balances } = reading;
+  const [updated] = await tx
+    .update(importBatches)
+    .set({
+      extractor: reading.extractor,
+      aiProviderId: reading.aiProviderId,
+      periodStart: balances.periodStart,
+      periodEnd: balances.periodEnd,
+      beginningCents: balances.beginningCents,
+      endingCents: balances.endingCents,
+      balanceSource: balances.source,
+      parseReason: null,
+      parseMessage: null,
+      csvMapping: null,
+      warnings: [],
+      mustAcknowledge: [],
+      acknowledgedAt: null,
+    })
+    .where(eq(importBatches.id, batch.id))
+    .returning();
+  if (!updated) throw new Error("import batch was not updated");
+  await analyzeBatch(tx, updated);
+  await reanalyzeOtherBatches(tx, batch.companyId, updated);
+  return updated;
 }
 
 /**

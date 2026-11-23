@@ -1,3 +1,4 @@
+import { type AiStatementContext, aiStatementExtractor } from "../ai/statement.ts";
 import type { Extract, ExtractResult, StatementKind } from "../types.ts";
 import { extractStatementPdf } from "./extract.ts";
 
@@ -17,9 +18,9 @@ export const localPdfExtractor: StatementExtractor = {
   extract: (bytes, ctx) => extractStatementPdf(bytes, ctx.kind),
 };
 
-/** The statement extractors on offer (Task 21 adds the AI extractor, used only on request). */
-export function statementExtractors(): StatementExtractor[] {
-  return [localPdfExtractor];
+/** The statement extractors on offer: the local one, and with an AI context (on request only) the AI extractor. */
+export function statementExtractors(ai?: AiStatementContext): StatementExtractor[] {
+  return ai ? [localPdfExtractor, aiStatementExtractor(ai)] : [localPdfExtractor];
 }
 
 /** The local PDF extractor in the staging pipeline's shape (`stageStatement`'s `extract`). */

@@ -246,11 +246,13 @@ export interface GroupCategorizeInput {
   ledgerId: string;
   /** Also save a rule `descriptionContains [payeeKey]` for future imports. */
   saveRule: boolean;
+  /** `ai` when the user applied an AI suggestion as it was offered (the comparison then counts it as AI); default `user`. */
+  source?: "user" | "ai";
 }
 
 /**
- * Categorizes every uncategorized new row of a payee group (`category_source 'user'`), and with `saveRule` saves the
- * matching rule. Audited `import.categorize_group` (and `rule.save`).
+ * Categorizes every uncategorized new row of a payee group (`category_source 'user'`, or `'ai'` for an applied AI
+ * suggestion), and with `saveRule` saves the matching rule. Audited `import.categorize_group` (and `rule.save`).
  */
 export async function categorizeGroup(
   db: BooksDb,
@@ -267,7 +269,7 @@ export async function categorizeGroup(
     if (rows.length > 0) {
       await tx
         .update(importRows)
-        .set({ ledgerId: input.ledgerId, categorySource: "user", ruleId: null })
+        .set({ ledgerId: input.ledgerId, categorySource: input.source ?? "user", ruleId: null })
         .where(
           inArray(
             importRows.id,
@@ -284,7 +286,13 @@ export async function categorizeGroup(
       action: "import.categorize_group",
       entityType: "import_batch",
       entityId: batch.id,
-      after: { payeeKey: input.payeeKey, ledgerId: input.ledgerId, rows: rows.length, ruleId: rule?.id ?? null },
+      after: {
+        payeeKey: input.payeeKey,
+        ledgerId: input.ledgerId,
+        source: input.source ?? "user",
+        rows: rows.length,
+        ruleId: rule?.id ?? null,
+      },
     });
     return { updated: rows.length, rule };
   });

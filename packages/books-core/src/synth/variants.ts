@@ -1,5 +1,7 @@
 // Noisy statement variants for the PDF accuracy test, and the generator's truth as AI extractor answers.
 import { createHash } from "node:crypto";
+import type { StatementJson } from "../import/ai/statement.ts";
+import { formatCents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
 import { HARBOR_POINT, type LayoutSpec, LEDGERLINE, PRAIRIE, PRAIRIE_TRAILING_MINUS, SUMMIT } from "./banks.ts";
 import { generateStatement, type SynthStatement } from "./ledger.ts";
@@ -46,14 +48,31 @@ export type FakeAiItem =
   | { bytes: Uint8Array; statement: SynthStatement }
   | { bytes: Uint8Array; receipt: SynthReceipt };
 
-/** The statement as an AI extractor's JSON (cents as integer strings in `…Cents` fields). */
-export const statementJson = (s: SynthStatement) => ({
-  periodStart: s.periodStart,
-  periodEnd: s.periodEnd,
-  beginningBalanceCents: s.beginningCents.toString(),
-  endingBalanceCents: s.endingCents.toString(),
-  rows: s.rows.map((r) => ({ date: r.date, description: r.description, amountCents: r.amountCents.toString() })),
-});
+/**
+ * The statement as the AI statement reader's answer (`StatementJson`), figures as printed. A bank statement prints
+ * signed amounts and a running balance; a card statement prints every amount positive under "Payments and Credits"
+ * (money in) or "Purchases and Adjustments" (charges), with no running balance, as the Summit layout does.
+ */
+export function statementJson(s: SynthStatement): StatementJson {
+  let balance = s.beginningCents;
+  const transactions = s.rows.map((r) => {
+    if (s.kind === "card") {
+      const section = r.amountCents > 0n ? "Payments and Credits" : "Purchases and Adjustments";
+      const amount = formatCents(r.amountCents < 0n ? -r.amountCents : r.amountCents);
+      return { date: r.date, description: r.description, amount, section, runningBalance: null };
+    }
+    balance += r.amountCents;
+    const amount = formatCents(r.amountCents);
+    return { date: r.date, description: r.description, amount, section: null, runningBalance: formatCents(balance) };
+  });
+  return {
+    periodStart: s.periodStart,
+    periodEnd: s.periodEnd,
+    beginningBalance: formatCents(s.beginningCents),
+    endingBalance: formatCents(s.endingCents),
+    transactions,
+  };
+}
 
 /** The receipt as an AI extractor's JSON (cents as integer strings in `…Cents` fields). */
 export const receiptJson = (r: SynthReceipt) => ({

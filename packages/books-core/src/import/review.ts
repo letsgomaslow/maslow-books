@@ -1,8 +1,12 @@
 import { and, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import type { AiRegistry } from "../ai/registry.ts";
+import { chosenProvider } from "../ai/run.ts";
+import type { ProviderId } from "../ai/types.ts";
 import { bankTransactions, files, importBatches, importRows, ledgers, sourceAccounts } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { payeeKey, titleCase } from "../rules/suggest.ts";
+import { getAiSettings } from "../settings/app-settings.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
 import type { ImportBlocker } from "./errors.ts";
 import { type Continuity, continuity, type TieOut, tieOut } from "./gate.ts";
@@ -365,4 +369,32 @@ export async function getBatchReview(db: DbOrTx, companyId: string, batchId: str
     warnings: [...(batch.warnings ?? []), ...newlyHeldWarnings(now.newlyHeld)],
     acknowledge: { items: batch.mustAcknowledge ?? [], acknowledgedAt: batch.acknowledgedAt },
   };
+}
+
+/** "Read with <provider>", or why it can't be offered. */
+export type ReadWithAiOffer = { providerId: ProviderId; label: string } | { providerId: null; message: string };
+
+export const TURN_ON_AI_HINT = "Turn on an AI provider in Settings → AI providers to read this file.";
+
+/** Readings the local PDF reader (or an earlier AI reading) couldn't make: an AI reading may do better. */
+const AI_MAY_READ = new Set<ParseFailureReason>(["imageOnly", "unrecognized", "aiFailed"]);
+
+/**
+ * Whether the review offers "Read with <provider label>": only for a staged PDF whose reading failed (a scan, a layout
+ * the local reader doesn't know, or a failed AI reading, which may be tried again) or doesn't tie out; null otherwise.
+ * The offer names the statement provider when it is on and reads PDFs; else it says how to turn one on.
+ */
+export async function readWithAiOffer(
+  db: DbOrTx,
+  registry: AiRegistry,
+  review: BatchReview,
+): Promise<ReadWithAiOffer | null> {
+  if (review.batch.format !== "pdf" || review.batch.status !== "staged") return null;
+  const unread = !review.parse.ok && AI_MAY_READ.has(review.parse.reason);
+  if (!unread && review.tieOut.status !== "difference") return null;
+  const chosen = chosenProvider(await getAiSettings(db), registry, "statement");
+  if (chosen?.enabled && chosen.provider.descriptor.capabilities.pdf) {
+    return { providerId: chosen.id, label: chosen.provider.descriptor.label };
+  }
+  return { providerId: null, message: TURN_ON_AI_HINT };
 }

@@ -6,9 +6,9 @@ import type { FileStore } from "../../files/store.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../../ledger/audit.ts";
 import { loadWritableCompany } from "../../ledger/company-state.ts";
 import { analyzeBatch } from "../analyses.ts";
-import { type BatchRecord, loadRows, loadStagedBatch } from "../batch-data.ts";
+import { loadStagedBatch } from "../batch-data.ts";
 import { ImportBatchError } from "../errors.ts";
-import { reanalyzeOtherBatches, replaceRows } from "../stage.ts";
+import { assertNothingToLose, reanalyzeOtherBatches, replaceRows } from "../stage.ts";
 import type { CsvPreview, Extract as ExtractFn, ExtractResult } from "../types.ts";
 import { type CsvMapping, guessMapping, type MappingGuess } from "./detect.ts";
 import { parseCsv, parseCsvRecords, readCsv } from "./parse.ts";
@@ -134,23 +134,6 @@ export function csvExtractor(db: DbOrTx, companyId: string, sourceAccountId: str
   };
 }
 
-/**
- * A remap replaces every row, so it is refused once the user has worked on them: a held row corrected or dismissed
- * (the only record that the transaction is already handled), or a row edited, added, excluded or categorized.
- */
-async function assertNothingToLose(tx: Tx, batch: BatchRecord): Promise<void> {
-  const rows = await loadRows(tx, batch.id);
-  const touched = rows.filter(
-    (r) => r.postedEntryId !== null || r.dismissed || r.edited || r.added || r.excluded || r.categorySource === "user",
-  );
-  if (touched.length === 0) return;
-  throw new ImportBatchError(
-    "REMAP_WOULD_DROP_WORK",
-    `${touched.length} row${touched.length === 1 ? " has" : "s have"} your changes or a posted correction; ` +
-      "discard this import and upload the file again to read it with other columns",
-  );
-}
-
 type RowsResult = Extract<ExtractResult, { kind: "rows" }>;
 
 async function reread(db: BooksDb, store: FileStore, companyId: string, batchId: string) {
@@ -204,7 +187,7 @@ export async function applyMapping(
   return db.transaction(async (tx) => {
     await loadWritableCompany(tx, companyId);
     const batch = await loadStagedBatch(tx, companyId, batchId);
-    await assertNothingToLose(tx, batch);
+    await assertNothingToLose(tx, batch, "to read it with other columns");
     const read = parseCsv(bytes, mapping, batch.statementKind);
     if (read.kind !== "rows")
       throw new ImportBatchError("MAPPING_READS_NOTHING", "No rows could be read with these columns");
