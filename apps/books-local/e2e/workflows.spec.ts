@@ -286,3 +286,25 @@ test("8. keyboard only: Tab to the grid, ArrowDown, Enter opens the panel, Esc r
   await expect(dialog).toHaveCount(0);
   await expect(e8).toBeFocused();
 });
+
+test("9. create a business from the keyboard: Enter submits, Esc returns focus to the Businesses button", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const businesses = page.getByRole("banner").getByRole("button", { name: "Businesses" });
+  await businesses.click();
+  await page.getByRole("menuitem", { name: "Create a business…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create a business" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(businesses).toBeFocused();
+
+  await businesses.click();
+  await page.getByRole("menuitem", { name: "Create a business…" }).click();
+  await dialog.getByLabel("Business name").fill("Fictional Studio");
+  await dialog.getByLabel("Business name").press("Enter");
+  await expect(page).toHaveURL(/\/onboarding\/details$/);
+  const company = page.getByRole("banner").getByRole("combobox", { name: "Company" });
+  await expect(company.locator("option:checked")).toHaveText(/^Fictional Studio/);
+});
