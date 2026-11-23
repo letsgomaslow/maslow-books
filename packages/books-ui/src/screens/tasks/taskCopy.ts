@@ -30,6 +30,16 @@ export const TASK_KINDS: Record<string, TaskKindCopy> = {
     title: "Equity categorized automatically",
     explanation: "Mercury's automation categorized this as owner equity; equity entries need a human decision.",
   },
+  mercuryChangedAfterPost: {
+    title: "Mercury changed a transaction after it was booked",
+    explanation:
+      "Mercury now shows a different amount, date or status for a transaction already in your books. Nothing was changed: apply Mercury's change, or post a correcting entry if the period is closed.",
+  },
+  mercuryStatementMismatch: {
+    title: "Mercury statement doesn't match the books",
+    explanation:
+      "At the end of a closed Mercury statement, this account's balance in the books differs from the statement's ending balance.",
+  },
 };
 
 /** A kind this screen has no copy for still gets a heading (its id) rather than disappearing. */
@@ -45,6 +55,8 @@ export function kindsOf(tasks: Task[]): string[] {
 export interface TaskFacts {
   /** The flagged amount (entry tasks) or ledger balance (balance tasks); null when the detail has none. */
   amountCents: CentsString | null;
+  /** A `mercuryChangedAfterPost` task's Mercury transaction id (for "Apply Mercury's change"). */
+  mercuryId: string | null;
 }
 
 /**
@@ -52,9 +64,10 @@ export interface TaskFacts {
  * is `Task.priorPeriod`, judged live by the server, not the detail's snapshot.)
  */
 export function taskFacts(detail: unknown): TaskFacts {
-  if (typeof detail !== "object" || detail === null) return { amountCents: null };
+  if (typeof detail !== "object" || detail === null) return { amountCents: null, mercuryId: null };
   const amount = "amountCents" in detail ? detail.amountCents : undefined;
-  return { amountCents: typeof amount === "string" && /^-?\d+$/.test(amount) ? amount : null };
+  const mercuryId = "mercuryId" in detail && typeof detail.mercuryId === "string" ? detail.mercuryId : null;
+  return { amountCents: typeof amount === "string" && /^-?\d+$/.test(amount) ? amount : null, mercuryId };
 }
 
 /** What a row is about: the entry's description, else the ledger's name, else the task title. */

@@ -36,6 +36,8 @@ async function startServer(dataDir: string, port: number): Promise<ChildProcess>
       BOOKS_SECRET_STORE: "memory",
       BOOKS_MERCURY_ENV_FILE: join(dataDir, "..", "no-env-file.env"),
       BOOKS_MERCURY_BASE_URL: "http://127.0.0.1:9/api/v1",
+      // The daily sync never runs in e2e (it is off unless set to "on"; said explicitly here).
+      BOOKS_MERCURY_SCHEDULER: "off",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

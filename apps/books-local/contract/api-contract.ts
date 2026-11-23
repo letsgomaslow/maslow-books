@@ -22,6 +22,7 @@ import type {
   getBusinessProfile,
   getEntryDetail,
   getMercuryConnection,
+  getSyncStatus,
   incomeStatement,
   listCompanies,
   listInvoices,
@@ -38,6 +39,7 @@ import type {
   reorderRules,
   ruleFromCategorization,
   saveRule,
+  syncMercury,
   trialBalance,
   updateBusinessProfile,
   updateSourceAccount,
@@ -56,11 +58,14 @@ import type {
   LineResult,
   ListResult,
   MercuryAccount,
+  MercuryChangeApplied,
   MercuryConnection,
   MercuryMappingChoice,
   MercuryProfileApplyResult,
   MercuryProfileField,
   MercuryProfileSuggestion,
+  MercurySyncResult,
+  MercurySyncStatus,
   Reports,
   Rule,
   RuleApplyResult,
@@ -76,7 +81,7 @@ import type {
   UsState,
 } from "@maslow/books-ui";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
-import type { MaskedProfileSuggestion } from "../server/routes/mercury.ts";
+import type { MaskedProfileSuggestion, MercuryChangeAppliedBody } from "../server/routes/mercury.ts";
 
 /** What `JSON.stringify` with the server's replacer (`server/json.ts`) makes of a value's type. */
 type Jsonify<T> = T extends bigint
@@ -149,4 +154,8 @@ export type ApiContract = [
   Expect<Same<Served<typeof listMercuryAccounts>[number], MercuryAccount>>,
   Expect<Same<Served<typeof confirmMapping>, MercuryAccount>>,
   Expect<Same<CoreMercuryMappingChoice, MercuryMappingChoice>>,
+  // Daily sync (Task 12): POST /mercury/sync, GET /mercury/sync/status, and applying a change Mercury made.
+  Expect<Same<Served<typeof syncMercury>, MercurySyncResult>>,
+  Expect<Same<Served<typeof getSyncStatus>, MercurySyncStatus>>,
+  Expect<Same<Jsonify<MercuryChangeAppliedBody>, MercuryChangeApplied>>,
 ];

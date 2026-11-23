@@ -56,8 +56,13 @@ const DASHBOARD: Dashboard = {
   attention: { unreviewed: 3, openTasks: 2, uncategorizedCents: "750" },
 };
 
-function renderHome(path: string, dashboard: Dashboard = DASHBOARD, today = "2026-11-22") {
-  const mocked = mockFetch({ ...defaultRoutes(), [`GET ${co}/dashboard`]: dashboard });
+function renderHome(
+  path: string,
+  dashboard: Dashboard = DASHBOARD,
+  today = "2026-11-22",
+  extra: Record<string, unknown> = {},
+) {
+  const mocked = mockFetch({ ...defaultRoutes(), [`GET ${co}/dashboard`]: dashboard, ...extra });
   const urls: URL[] = [];
   const fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     urls.push(new URL(String(input), "http://localhost"));
@@ -172,5 +177,56 @@ describe("Home dashboard", () => {
       const requests = urls.filter((u) => u.pathname === `${co}/dashboard`);
       expect(requests.at(-1)?.search).toBe(`?${JAN}`);
     });
+  });
+});
+
+describe("Home → Needs attention → Mercury sync", () => {
+  const connected = {
+    connected: true,
+    tokenLast4: "3456",
+    org: null,
+    syncStart: "2026-11-22",
+    status: "connected",
+    statusMessage: null,
+    envFileExists: false,
+  };
+  const paused = {
+    mercuryAccountId: "mx-credit",
+    name: "Mercury Credit",
+    status: "paused",
+    fetched: 0,
+    posted: 0,
+    pending: 0,
+    duplicates: 0,
+    held: 0,
+    needsReview: 0,
+  };
+  const status = {
+    lastRun: null,
+    lastOkAt: null,
+    nextRunAfter: null,
+    accounts: [paused],
+    pendingReviewBatches: 1,
+  };
+
+  test("a connected business gets Mercury sync lines that link to Settings", async () => {
+    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", {
+      [`GET ${co}/mercury/connection`]: connected,
+      [`GET ${co}/mercury/sync/status`]: status,
+    });
+    const attention = await card("Needs attention");
+    const sync = await within(attention).findByRole("link", { name: /^Mercury sync\s*Paused: 1 account$/ });
+    expect(sync).toHaveAttribute("href", "/settings");
+    expect(within(attention).getByRole("link", { name: /^Mercury batches to review\s*1$/ })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+  });
+
+  test("no Mercury lines before a token is saved", async () => {
+    renderHome(`/?${JAN}`);
+    const attention = await card("Needs attention");
+    await within(attention).findByRole("link", { name: /Transactions to review/ });
+    expect(within(attention).queryByRole("link", { name: /Mercury/ })).toBeNull();
   });
 });

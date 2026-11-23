@@ -2436,6 +2436,26 @@ kbd {
   gap: 8px;
 }
 
+.mb-mercury__sync {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mb-mercury__sync-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.mb-sync-indicator {
+  color: var(--text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .mb-settings__tag-group {
   display: flex;
   flex-direction: column;

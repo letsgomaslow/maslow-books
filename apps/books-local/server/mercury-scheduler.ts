@@ -1,0 +1,134 @@
+// The daily Mercury sync: once when the server starts, then an hourly check that runs any connected working business
+// whose last good sync is 24 hours old (a Mac that slept catches up the same day). "Sync now" shares the same runner;
+// books-core allows one run per business at a time (`SYNC_RUNNING`).
+import {
+  type BooksDb,
+  type FileStore,
+  loadMercuryCompany,
+  localToday,
+  type MercuryClient,
+  MercuryError,
+  type SecretStore,
+  type SyncResult,
+  syncCandidates,
+  syncMercury,
+} from "@maslow/books-core";
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const JITTER_MS = 5 * 60_000;
+
+export interface MercurySchedulerDeps {
+  db: BooksDb;
+  secrets: SecretStore;
+  /** A client carrying the business's token (`mercuryClientFor`); throws `NOT_CONNECTED` without one. */
+  clientFactory: (companyId: string) => Promise<MercuryClient>;
+  store: FileStore;
+  now: () => Date;
+  /** Injected in tests (a fake clock); default `setTimeout`, unref'd so it never keeps the process alive. */
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  /** 0–1, for the ±5 minute jitter; default `Math.random`. */
+  random?: () => number;
+  /** One line per failed scheduled run (a code, never Mercury's text or the token); default `console.warn`. */
+  log?: (line: string) => void;
+}
+
+/** Runs a sync on demand ("Sync now"); `idle` waits for every run in flight (before the database closes). */
+export interface MercurySyncRunner {
+  runNow(companyId: string): Promise<SyncResult>;
+  idle(): Promise<void>;
+}
+
+export interface MercuryScheduler extends MercurySyncRunner {
+  /** Clears the timers; a run in flight finishes (await `idle`). */
+  stop(): void;
+}
+
+/** The daily schedule runs only when `BOOKS_MERCURY_SCHEDULER=on`, and never under tests. */
+export function schedulerEnabled(env: NodeJS.ProcessEnv): boolean {
+  return env.BOOKS_MERCURY_SCHEDULER === "on" && !env.VITEST;
+}
+
+/** A sync runner with no timers: what "Sync now" uses when the schedule is off. */
+export function createMercurySync(deps: MercurySchedulerDeps): MercurySyncRunner {
+  const inFlight = new Set<Promise<unknown>>();
+  const runNow = (companyId: string): Promise<SyncResult> => {
+    const run = (async () => {
+      // The mirror and a demo are refused before the token is even looked up.
+      await loadMercuryCompany(deps.db, companyId);
+      const client = await deps.clientFactory(companyId);
+      const now = deps.now();
+      return syncMercury(deps.db, { client, store: deps.store }, companyId, { today: localToday(now), now });
+    })();
+    inFlight.add(run);
+    void run.catch(() => {}).finally(() => inFlight.delete(run));
+    return run;
+  };
+  const idle = async () => {
+    while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
+  };
+  return { runNow, idle };
+}
+
+/** Starts the schedule: a run per connected working business right away, then the hourly check. */
+export function startMercuryScheduler(deps: MercurySchedulerDeps): MercuryScheduler {
+  const runner = createMercurySync(deps);
+  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms).unref());
+  const clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  const random = deps.random ?? Math.random;
+  const log = deps.log ?? ((line: string) => console.warn(line));
+  const timers = new Set<unknown>();
+  const work = new Set<Promise<void>>();
+  let stopped = false;
+
+  const later = (fn: () => Promise<void>, ms: number) => {
+    const handle = setTimer(() => {
+      timers.delete(handle);
+      if (stopped) return;
+      const done = fn().finally(() => work.delete(done));
+      work.add(done);
+    }, ms);
+    timers.add(handle);
+  };
+  const hourly = () => HOUR_MS + Math.round((random() * 2 - 1) * JITTER_MS);
+  const runOne = async (companyId: string) => {
+    try {
+      const result = await runner.runNow(companyId);
+      if (!result.ok) log(`books: the Mercury sync of ${companyId} stopped (${result.errorCode})`);
+    } catch (e) {
+      // A Sync now already running is fine; anything else is reported by code only.
+      if (e instanceof MercuryError && e.code === "SYNC_RUNNING") return;
+      log(`books: the Mercury sync of ${companyId} failed (${e instanceof MercuryError ? e.code : "error"})`);
+    }
+  };
+  const runDue = async (all: boolean) => {
+    const now = deps.now().getTime();
+    for (const c of await syncCandidates(deps.db)) {
+      if (stopped) return;
+      if (all || !c.lastOkAt || now - c.lastOkAt.getTime() >= DAY_MS) await runOne(c.companyId);
+    }
+  };
+  const tick = async () => {
+    await runDue(false);
+    if (!stopped) later(tick, hourly());
+  };
+
+  // The start-up run first; the hourly check is armed once it is done.
+  later(async () => {
+    await runDue(true);
+    if (!stopped) later(tick, hourly());
+  }, 0);
+  return {
+    runNow: runner.runNow,
+    async idle() {
+      while (work.size > 0) await Promise.allSettled([...work]);
+      await runner.idle();
+    },
+    stop() {
+      stopped = true;
+      for (const h of timers) clearTimer(h);
+      timers.clear();
+    },
+  };
+}

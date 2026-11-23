@@ -67,8 +67,8 @@ function toResponse(value: unknown, call: Call): Response {
 
 /**
  * A `fetch` that answers by `METHOD /path` (query string ignored) and records every call. A route's value is
- * the JSON of a 200, a `MockReply`, or a function of the call returning either (e.g. to answer differently
- * each time).
+ * the JSON of a 200, a `MockReply`, or a function of the call returning either, or a Promise of either (e.g. to
+ * answer differently each time, or later).
  */
 export function mockFetch(routes: Record<string, unknown>) {
   const calls: Call[] = [];
@@ -81,7 +81,10 @@ export function mockFetch(routes: Record<string, unknown>) {
     if (!(key in routes)) {
       return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: key } }), { status: 404 });
     }
-    return toResponse(routes[key], call);
+    // A route function may answer later (a Promise), to hold a request in flight.
+    const route = routes[key];
+    const answer = typeof route === "function" ? await (route as (c: Call) => unknown)(call) : route;
+    return toResponse(answer, call);
   });
   return { fetch: fn as unknown as typeof fetch, calls };
 }

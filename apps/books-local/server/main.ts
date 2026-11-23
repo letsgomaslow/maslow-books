@@ -11,7 +11,8 @@ import {
   openDatabase,
   type SecretStore,
 } from "@maslow/books-core";
-import { type AppOptions, createApp } from "./app.ts";
+import { type AppOptions, createApp, mercurySyncDeps } from "./app.ts";
+import { createMercurySync, schedulerEnabled, startMercuryScheduler } from "./mercury-scheduler.ts";
 
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 5180;
@@ -59,11 +60,13 @@ function listen(db: BooksDb, port: number, opts: AppOptions): Promise<Server> {
   });
 }
 
-function shutdownOnSignal(server: Server, db: BooksDb): void {
+/** On SIGINT/SIGTERM: `beforeClose` (stop the Mercury schedule, let a sync in flight finish), the server, the database. */
+function shutdownOnSignal(server: Server, db: BooksDb, beforeClose: () => Promise<void>): void {
   let closing = false;
   const stop = async (): Promise<void> => {
     if (closing) return;
     closing = true;
+    await beforeClose();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await closeDatabase(db);
@@ -88,9 +91,18 @@ export async function main(): Promise<void> {
     throw e;
   }
   try {
-    const server = await listen(db, portFromEnv(), opts);
-    shutdownOnSignal(server, db);
+    const syncDeps = mercurySyncDeps(db, opts);
+    const runner = createMercurySync(syncDeps);
+    const server = await listen(db, portFromEnv(), { ...opts, mercury: { ...opts.mercury, sync: runner } });
+    // Off unless BOOKS_MERCURY_SCHEDULER=on: nothing syncs on its own until the owner has seen a dry run.
+    const scheduler = schedulerEnabled(process.env) ? startMercuryScheduler(syncDeps) : null;
+    shutdownOnSignal(server, db, async () => {
+      scheduler?.stop();
+      await scheduler?.idle();
+      await runner.idle();
+    });
     console.log(`Maslow Books API listening on http://${HOST}:${(server.address() as AddressInfo).port}`);
+    if (scheduler) console.log("Mercury daily sync: on");
   } catch (e) {
     await closeDatabase(db);
     throw e;

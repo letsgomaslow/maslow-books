@@ -22,11 +22,14 @@ import type {
   ListResult,
   ManualEntryInput,
   MercuryAccount,
+  MercuryChangeApplied,
   MercuryConnection,
   MercuryMappingChoice,
   MercuryProfileApplyInput,
   MercuryProfileApplyResult,
   MercuryProfileSuggestion,
+  MercurySyncResult,
+  MercurySyncStatus,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -198,6 +201,11 @@ export function createBooksClient(opts: ClientOptions) {
       call<MercuryAccount>("PUT", co(c, `/mercury/accounts/${id(mercuryAccountId)}/mapping`), choice),
     detectMercurySign: (c: string, mercuryAccountId: string) =>
       call<MercuryAccount>("POST", co(c, `/mercury/accounts/${id(mercuryAccountId)}/detect-sign`)),
+    syncMercury: (c: string) => call<MercurySyncResult>("POST", co(c, "/mercury/sync")),
+    mercurySyncStatus: (c: string, signal?: AbortSignal) =>
+      get<MercurySyncStatus>(co(c, "/mercury/sync/status"), signal),
+    applyMercuryChange: (c: string, mercuryId: string) =>
+      call<MercuryChangeApplied>("POST", co(c, `/mercury/changes/${id(mercuryId)}/apply`)),
     applyMercuryProfile: (c: string, input: MercuryProfileApplyInput) =>
       call<MercuryProfileApplyResult>("POST", co(c, "/mercury/profile-suggestion/apply"), input),
   };

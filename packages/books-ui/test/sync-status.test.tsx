@@ -1,0 +1,184 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import { type MercuryConnection, type MercurySyncResult, type MercurySyncStatus, SettingsScreen } from "../src/index";
+import { MIRROR, renderInShell, WORKING } from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+const CONNECTED: MercuryConnection = {
+  connected: true,
+  tokenLast4: "3456",
+  org: { id: "org", name: "Maslow AI" },
+  syncStart: "2026-11-22",
+  status: "connected",
+  statusMessage: null,
+  envFileExists: false,
+};
+const HOUR = 3_600_000;
+/** 9:02 AM today, local time (so the text doesn't depend on the test machine's time zone). */
+const nineToday = (() => {
+  const d = new Date();
+  d.setHours(9, 2, 0, 0);
+  return d;
+})();
+
+const account = (over: Partial<MercurySyncStatus["accounts"][number]>) => ({
+  mercuryAccountId: "mx-checking",
+  name: "Mercury Checking",
+  status: "synced" as const,
+  fetched: 3,
+  posted: 3,
+  pending: 0,
+  duplicates: 0,
+  held: 0,
+  needsReview: 0,
+  ...over,
+});
+
+const STATUS: MercurySyncStatus = {
+  lastRun: { startedAt: nineToday.toISOString(), finishedAt: nineToday.toISOString(), ok: true, message: null },
+  lastOkAt: nineToday.toISOString(),
+  nextRunAfter: new Date(nineToday.getTime() + 24 * HOUR).toISOString(),
+  accounts: [
+    account({}),
+    account({ mercuryAccountId: "mx-credit", name: "Mercury Credit", status: "paused", fetched: 0, posted: 0 }),
+  ],
+  pendingReviewBatches: 0,
+};
+
+function routes(status: MercurySyncStatus, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    "GET /api/companies": [WORKING, MIRROR],
+    [`GET ${co}/tasks`]: [],
+    [`GET ${co}/tags`]: { groups: [] },
+    [`GET ${co}/business-profile`]: { registeredStates: [] },
+    [`GET ${co}/mercury/accounts`]: [],
+    [`GET ${co}/source-accounts`]: [],
+    [`GET ${co}/mercury/connection`]: CONNECTED,
+    [`GET ${co}/mercury/sync/status`]: status,
+    ...extra,
+  };
+}
+
+const renderSettings = (r: Record<string, unknown>) =>
+  renderInShell("/settings", r, [{ path: "settings", element: <SettingsScreen today="2026-11-22" /> }]);
+const syncRegion = () => screen.findByRole("region", { name: "Daily sync" });
+
+describe("Settings → Mercury connection → Daily sync", () => {
+  test("the last sync, per-account statuses as text, and a paused card in words", async () => {
+    renderSettings(routes(STATUS));
+    const region = await syncRegion();
+    await waitFor(() =>
+      expect(within(region).getByText("Last synced today at 9:02 AM · 3 new transactions")).toBeInTheDocument(),
+    );
+    const items = within(region)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(items).toEqual(["Mercury Checking: Synced", "Mercury Credit: Paused: card sign"]);
+  });
+
+  test("the last error is shown in words", async () => {
+    const failed: MercurySyncStatus = {
+      ...STATUS,
+      lastRun: { ...STATUS.lastRun, ok: false, message: "Couldn't reach Mercury." } as MercurySyncStatus["lastRun"],
+    };
+    renderSettings(routes(failed));
+    const region = await syncRegion();
+    expect(await within(region).findByText("The last sync stopped: Couldn't reach Mercury.")).toBeInTheDocument();
+  });
+
+  test("Sync now posts /mercury/sync, says Syncing… while it runs, then what it did", async () => {
+    let finish: (r: MercurySyncResult) => void = () => {};
+    const result: MercurySyncResult = { ok: true, accounts: [account({ posted: 2 })], errorCode: null, message: null };
+    const { calls } = renderSettings(
+      routes(STATUS, {
+        [`POST ${co}/mercury/sync`]: () =>
+          new Promise<MercurySyncResult>((resolve) => {
+            finish = resolve;
+          }),
+      }),
+    );
+    const region = await syncRegion();
+    await userEvent.click(await within(region).findByRole("button", { name: "Sync now" }));
+    expect(await within(region).findByRole("button", { name: "Syncing…" })).toBeDisabled();
+    expect(calls.some((c) => c.method === "POST" && c.path === `${co}/mercury/sync`)).toBe(true);
+    finish(result);
+    expect(await within(region).findByText("Synced: 2 new transactions")).toBeInTheDocument();
+  });
+
+  test("a sync waiting for review says how many", async () => {
+    renderSettings(routes({ ...STATUS, pendingReviewBatches: 2 }));
+    const region = await syncRegion();
+    expect(await within(region).findByText("2 synced batches need your review")).toBeInTheDocument();
+  });
+});
+
+describe("SyncIndicator (header)", () => {
+  test("Synced 2 h ago, a link to Settings", async () => {
+    const twoHoursAgo = new Date(Date.now() - 2 * HOUR - 60_000).toISOString();
+    const ok = { ...STATUS, lastOkAt: twoHoursAgo, accounts: [account({})] };
+    renderSettings(routes(ok));
+    const link = await screen.findByRole("link", { name: "Synced 2 h ago" });
+    expect(link).toHaveAttribute("href", "/settings");
+  });
+
+  test("a paused account: Sync paused — see Settings", async () => {
+    renderSettings(routes(STATUS));
+    expect(await screen.findByRole("link", { name: "Sync paused — see Settings" })).toBeInTheDocument();
+  });
+
+  test("not shown before a token is saved", async () => {
+    renderSettings(
+      routes(STATUS, {
+        [`GET ${co}/mercury/connection`]: { ...CONNECTED, connected: false, tokenLast4: null, status: "notConnected" },
+      }),
+    );
+    await screen.findByRole("region", { name: "Mercury connection" });
+    expect(screen.queryByRole("link", { name: /Sync/ })).toBeNull();
+  });
+});
+
+describe("Cleanup tasks → Mercury changed a transaction", () => {
+  const changed = {
+    id: "t-m1",
+    companyId: WORKING.id,
+    kind: "mercuryChangedAfterPost",
+    status: "open",
+    periodDate: "2026-11-20",
+    title: "Mercury changed a transaction you already have: amount -$12.00 → -$15.00",
+    detail: { mercuryId: "m-1", changes: [{ field: "amount", from: "-$12.00", to: "-$15.00" }], priorPeriod: false },
+    journalEntryId: "e-m1",
+    ledgerId: null,
+    createdAt: "2026-11-20T10:00:00Z",
+    resolvedAt: null,
+    entryDescription: "Blue Bottle",
+    ledgerName: null,
+    priorPeriod: false,
+  };
+
+  test("Apply Mercury's change posts the change's route", async () => {
+    const { TasksScreen } = await import("../src/index");
+    const { calls } = renderInShell(
+      "/cleanup-tasks",
+      routes(STATUS, {
+        [`GET ${co}/tasks`]: [changed],
+        [`POST ${co}/mercury/changes/m-1/apply`]: { applied: true },
+      }),
+      [{ path: "cleanup-tasks", element: <TasksScreen /> }],
+    );
+    expect(await screen.findByText("Mercury changed a transaction after it was booked")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Apply Mercury's change Blue Bottle" }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "POST" && c.path === `${co}/mercury/changes/m-1/apply`)).toBe(true),
+    );
+  });
+
+  test("a locked one offers only the correcting entry", async () => {
+    const { TasksScreen } = await import("../src/index");
+    renderInShell("/cleanup-tasks", routes(STATUS, { [`GET ${co}/tasks`]: [{ ...changed, priorPeriod: true }] }), [
+      { path: "cleanup-tasks", element: <TasksScreen /> },
+    ]);
+    expect(await screen.findByRole("button", { name: "Post correcting entry Blue Bottle" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Apply Mercury's change/ })).toBeNull();
+  });
+});

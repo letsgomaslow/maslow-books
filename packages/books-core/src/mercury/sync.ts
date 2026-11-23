@@ -51,6 +51,13 @@ export interface SyncResult {
 
 export type SyncStep = "fetched" | "staged" | "posted";
 
+export interface SyncOptions {
+  /** The owner's calendar date: the window ends here, and only statements closed before it are checked. */
+  today: string;
+  /** The clock the run is stamped with (the scheduler's, so a fake clock in tests); default the database's now(). */
+  now?: Date;
+}
+
 export interface SyncDeps {
   client: MercuryClient;
   store: FileStore;
@@ -91,13 +98,13 @@ export async function syncMercury(
   db: BooksDb,
   deps: SyncDeps,
   companyId: string,
-  opts: { today: string },
+  opts: SyncOptions,
   actor = "mercury-sync",
 ): Promise<SyncResult> {
   await loadMercuryCompany(db, companyId);
   const [conn] = await db.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, companyId));
   if (!conn?.tokenLast4) throw new MercuryError("NOT_CONNECTED", "Add a Mercury token first");
-  return singleFlight(db, companyId, () => run(db, deps, companyId, opts.today, actor));
+  return singleFlight(db, companyId, () => run(db, deps, companyId, opts, actor));
 }
 
 interface Plan {
@@ -189,8 +196,12 @@ function failureOf(e: unknown): Failure {
   return { code: "SYNC_FAILED", message: STOPPED, connection: null };
 }
 
-async function run(db: BooksDb, deps: SyncDeps, companyId: string, today: string, actor: string): Promise<SyncResult> {
-  const [runRow] = await db.insert(mercurySyncRuns).values({ companyId }).returning({ id: mercurySyncRuns.id });
+async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOptions, actor: string) {
+  const { today, now: at } = opts;
+  const [runRow] = await db
+    .insert(mercurySyncRuns)
+    .values({ companyId, ...(at ? { startedAt: at } : {}) })
+    .returning({ id: mercurySyncRuns.id });
   const runId = runRow?.id ?? "";
   let plan: Plan | null = null;
   try {
@@ -198,7 +209,7 @@ async function run(db: BooksDb, deps: SyncDeps, companyId: string, today: string
     plan = await planAccounts(db, deps.client, companyId);
     const checks = await syncAccounts(db, deps, companyId, { plan, syncStart, today, actor });
     const result = await summarize(db, companyId, plan);
-    await finish(db, companyId, { runId, today, actor, result, checks });
+    await finish(db, companyId, { runId, today, at, actor, result, checks });
     return result;
   } catch (e) {
     const failure = failureOf(e);
@@ -206,7 +217,7 @@ async function run(db: BooksDb, deps: SyncDeps, companyId: string, today: string
       a.status === "synced" ? { ...a, status: "error" as const } : a,
     );
     const result: SyncResult = { ok: false, accounts, errorCode: failure.code, message: failure.message };
-    await finish(db, companyId, { runId, today, actor, result, checks: [], connection: failure.connection });
+    await finish(db, companyId, { runId, today, at, actor, result, checks: [], connection: failure.connection });
     return result;
   }
 }
@@ -313,6 +324,7 @@ async function summarize(db: BooksDb, companyId: string, plan: Plan): Promise<Sy
 interface Finish {
   runId: string;
   today: string;
+  at: Date | undefined;
   actor: string;
   result: SyncResult;
   checks: StatementCheck[];
@@ -321,12 +333,13 @@ interface Finish {
 
 /** Records the run (one row and one audit row), the statement checks, the sync state, and re-runs detection. */
 async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> {
-  const counts = f.result.accounts.map(({ name: _name, ...a }) => a);
+  // The run keeps each account's counts (the status screen shows the last run); the audit row keeps them without names.
+  const counts = f.result.accounts;
   await db.transaction(async (tx) => {
     const { ok, errorCode, message } = f.result;
     await tx
       .update(mercurySyncRuns)
-      .set({ finishedAt: sql`now()`, ok, errorCode, errorMessage: ok ? null : message, counts })
+      .set({ finishedAt: f.at ?? sql`now()`, ok, errorCode, errorMessage: ok ? null : message, counts })
       .where(eq(mercurySyncRuns.id, f.runId));
     if (ok) {
       await storeStatementChecks(tx, companyId, f.checks);
@@ -334,7 +347,7 @@ async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> 
         .select({ d: max(sql<string>`(${mercuryTransactions.postedAt} at time zone 'UTC')::date::text`) })
         .from(mercuryTransactions)
         .where(and(eq(mercuryTransactions.companyId, companyId), eq(mercuryTransactions.state, "posted")));
-      const state = { lastOkAt: sql`now()`, lastPostedDate: latest?.d ?? null };
+      const state = { lastOkAt: f.at ?? sql`now()`, lastPostedDate: latest?.d ?? null };
       await tx
         .insert(mercurySyncState)
         .values({ companyId, ...state })
@@ -351,7 +364,7 @@ async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> 
       action: "mercury.sync",
       entityType: "mercury_sync_run",
       entityId: f.runId,
-      after: { ok, errorCode, accounts: counts, statementsChecked: f.checks.length },
+      after: { ok, errorCode, accounts: counts.map(({ name: _n, ...a }) => a), statementsChecked: f.checks.length },
     });
     if (ok) await detectInTransaction(tx, companyId, f.today);
   });

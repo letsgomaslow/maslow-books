@@ -102,6 +102,45 @@ export interface MercuryConnection {
 /** A business-details field name. */
 export type ProfileField = keyof BusinessProfile;
 
+// ---- Mercury daily sync ----
+
+export type MercurySyncAccountStatus = "synced" | "needsMapping" | "paused" | "error";
+
+/** One account in a sync's result: its status and what the run did. */
+export interface MercurySyncAccount {
+  mercuryAccountId: string;
+  name: string;
+  status: MercurySyncAccountStatus;
+  fetched: number;
+  posted: number;
+  pending: number;
+  duplicates: number;
+  held: number;
+  needsReview: number;
+}
+
+/** `POST /mercury/sync` ("Sync now"). `message` is a fixed sentence for the owner. */
+export interface MercurySyncResult {
+  ok: boolean;
+  accounts: MercurySyncAccount[];
+  errorCode: string | null;
+  message: string | null;
+}
+
+/** `GET /mercury/sync/status`. Timestamps are ISO strings; `lastRun.ok` is null while a run is in progress. */
+export interface MercurySyncStatus {
+  lastRun: { startedAt: string; finishedAt: string | null; ok: boolean | null; message: string | null } | null;
+  lastOkAt: string | null;
+  nextRunAfter: string | null;
+  accounts: MercurySyncAccount[];
+  pendingReviewBatches: number;
+}
+
+/** `POST /mercury/changes/:mercuryId/apply`. */
+export interface MercuryChangeApplied {
+  applied: boolean;
+}
+
 /** The business-details fields Mercury's API can fill in. */
 export type MercuryProfileField =
   | "legalName"

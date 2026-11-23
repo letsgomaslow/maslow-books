@@ -215,6 +215,16 @@ export function useMercuryConnection(enabled = true) {
   });
 }
 
+/** What the daily sync did last, per account (no call to Mercury); idle while `enabled` is false. */
+export function useMercurySyncStatus(enabled = true) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.mercury(c ?? "", "sync-status"),
+    queryFn: c && enabled ? ({ signal }) => client.mercurySyncStatus(c, signal) : skipToken,
+  });
+}
+
 /** Mercury accounts and their mappings, as stored (no call to Mercury). */
 export function useMercuryAccounts(enabled = true) {
   const client = useBooksApi();
@@ -439,6 +449,16 @@ export const useSetMercuryMapping = () =>
     (api, c, v: { mercuryAccountId: string; choice: MercuryMappingChoice }) =>
       api.setMercuryMapping(c, v.mercuryAccountId, v.choice),
     MERCURY_ACCOUNT_WRITE,
+  );
+
+/** "Sync now": the sync may post entries, raise tasks and change any screen, so the whole company refreshes. */
+export const useSyncMercury = () => useCompanyWrite((api, c, _v: undefined) => api.syncMercury(c), "company");
+
+/** "Apply Mercury's change" on a cleanup task: the entry, its task and the sync status change. */
+export const useApplyMercuryChange = () =>
+  useCompanyWrite(
+    (api, c, v: { mercuryId: string }) => api.applyMercuryChange(c, v.mercuryId),
+    [...LEDGER_WRITE, "mercury"],
   );
 
 export const useDetectMercurySign = () =>

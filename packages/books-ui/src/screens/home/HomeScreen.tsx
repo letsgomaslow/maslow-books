@@ -1,6 +1,6 @@
 import { type ReactNode, useId } from "react";
 import { Link } from "react-router";
-import { useDashboard } from "../../api/hooks";
+import { useDashboard, useMercuryConnection, useMercurySyncStatus } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Dashboard, LedgerShare } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
@@ -8,6 +8,7 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { type Period, useUrlPeriod } from "../../components/shell/period";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
+import { attentionText } from "../settings/mercury/syncText";
 import { LineChart } from "./charts";
 
 /** Categories listed per card (the API sends up to 15). */
@@ -102,7 +103,28 @@ function Facts({ rows, label }: { rows: { label: string; value: string }[]; labe
   );
 }
 
+interface AttentionItem {
+  label: string;
+  value: string;
+  to: string;
+}
+
+/** "Mercury sync" lines for a connected working business: its state, and synced batches waiting for review. */
+function useMercuryAttention(): AttentionItem[] {
+  const { company } = useCompany();
+  const working = company?.kind === "working" && !company.isDemo;
+  const connection = useMercuryConnection(working);
+  const connected = working && connection.data?.connected === true;
+  const status = useMercurySyncStatus(connected).data;
+  if (!connected || !status) return [];
+  const items = [{ label: "Mercury sync", value: attentionText(status, new Date()), to: "/settings" }];
+  const batches = status.pendingReviewBatches;
+  if (batches > 0) items.push({ label: "Mercury batches to review", value: String(batches), to: "/settings" });
+  return items;
+}
+
 function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
+  const mercury = useMercuryAttention();
   const booksStart = useCompany().company?.booksStartDate ?? period.from;
   const { unreviewed, openTasks, uncategorizedCents } = data.attention;
   const items = [
@@ -118,6 +140,7 @@ function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
       // A balance to date: every uncategorized transaction from the start of the books.
       to: withPeriod("/transactions", { method: "uncategorized" }, { from: booksStart, to: period.to }),
     },
+    ...mercury,
   ];
   return (
     <Card title="Needs attention" wide>

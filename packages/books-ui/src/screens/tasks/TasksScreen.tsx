@@ -1,6 +1,6 @@
 import { useCallback, useId } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { useRefreshTasks, useSetTaskStatus, useTasks } from "../../api/hooks";
+import { useApplyMercuryChange, useRefreshTasks, useSetTaskStatus, useTasks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Task, TaskStatus } from "../../api/types";
 import { Badge } from "../../components/Badge";
@@ -166,9 +166,10 @@ function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string)
   );
 }
 
-type ActionId = "open" | "fix" | "correct" | "dismiss" | "resolve" | "reopen";
+type ActionId = "open" | "apply" | "fix" | "correct" | "dismiss" | "resolve" | "reopen";
 const ACTION_LABEL: Record<ActionId, string> = {
   open: "Open",
+  apply: "Apply Mercury's change",
   fix: "Fix",
   correct: "Post correcting entry",
   dismiss: "Dismiss",
@@ -185,6 +186,8 @@ export function taskActions(task: Task, locked: boolean, readOnly: boolean): Act
   const active = task.status === "open" && !readOnly;
   const out: ActionId[] = [];
   if (!entry || locked || !active) out.push("open");
+  // Mercury changed a booked transaction: in an open period its change can be applied (never silently).
+  if (active && entry && !locked && taskFacts(task.detail).mercuryId) out.push("apply");
   if (active && entry) out.push(locked ? "correct" : "fix");
   if (active) out.push("dismiss", "resolve");
   if (!readOnly && task.status !== "open") out.push("reopen");
@@ -202,9 +205,9 @@ function TaskActions(props: { task: Task; locked: boolean; onCorrect: (entryId: 
         <Button
           key={action}
           size="sm"
-          variant={action === "fix" || action === "correct" ? "secondary" : "ghost"}
+          variant={action === "fix" || action === "correct" || action === "apply" ? "secondary" : "ghost"}
           aria-label={`${ACTION_LABEL[action]} ${label}`}
-          disabled={run.pending && (action === "dismiss" || action === "resolve" || action === "reopen")}
+          disabled={run.pending && action !== "open" && action !== "fix" && action !== "correct"}
           onClick={() => run.act(action)}
         >
           {ACTION_LABEL[action]}
@@ -221,10 +224,22 @@ function useTaskAction(task: Task, onCorrect: (entryId: string) => void) {
   const openEntry = useOpenEntry();
   const navigate = useNavigate();
   const setStatus = useSetTaskStatus();
+  const apply = useApplyMercuryChange();
   const toast = useToast();
   const booksStart = useCompany().company?.booksStartDate;
   const act = (action: ActionId) => {
     const status = STATUS_OF[action];
+    const mercuryId = taskFacts(task.detail).mercuryId;
+    if (action === "apply" && mercuryId) {
+      apply.mutate(
+        { mercuryId },
+        {
+          onSuccess: () => toast.show(`Applied Mercury's change: ${taskLabel(task)}`, { tone: "success" }),
+          onError: (e) => toast.show(`Could not apply Mercury's change: ${e.message}`, { tone: "error" }),
+        },
+      );
+      return;
+    }
     if (status) {
       setStatus.mutate(
         { taskId: task.id, status },
@@ -243,5 +258,5 @@ function useTaskAction(task: Task, onCorrect: (entryId: string) => void) {
       navigate(`/reports/general-ledger?${params.toString()}`);
     }
   };
-  return { act, pending: setStatus.isPending };
+  return { act, pending: setStatus.isPending || apply.isPending };
 }

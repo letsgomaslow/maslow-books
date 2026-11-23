@@ -1,9 +1,18 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type BooksDb, createMemorySecretStore, MERCURY_API_BASE, type SecretStore } from "@maslow/books-core";
+import {
+  type BooksDb,
+  createFileStore,
+  createMemorySecretStore,
+  defaultFilesDir,
+  MERCURY_API_BASE,
+  mercuryClientFor,
+  type SecretStore,
+} from "@maslow/books-core";
 import express from "express";
 import { errorHandler, notFoundHandler } from "./errors.ts";
 import { loopbackOnly } from "./host-guard.ts";
+import { createMercurySync, type MercurySchedulerDeps, type MercurySyncRunner } from "./mercury-scheduler.ts";
 import { businessProfileRoutes } from "./routes/business-profile.ts";
 import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
@@ -28,16 +37,35 @@ export interface AppOptions {
   staticDir?: string;
   /** Where tokens and keys live; default an in-memory store (`main.ts` picks the Keychain on macOS). */
   secrets?: SecretStore;
-  /** The Mercury connection's settings: the fixed `.env.local` path, the API base URL and a test `fetch`. */
-  mercury?: { envFilePath?: string; baseUrl?: string; fetch?: typeof fetch };
+  /**
+   * The Mercury connection's settings: the fixed `.env.local` path, the API base URL, a test `fetch`, and the sync
+   * runner `main.ts` shares with the daily schedule (default: one of this app's own).
+   */
+  mercury?: { envFilePath?: string; baseUrl?: string; fetch?: typeof fetch; sync?: MercurySyncRunner };
 }
 
-function mercuryDeps(opts: AppOptions): MercuryDeps {
+/** What the sync runner and the daily schedule need: the token's client, the file store and the clock. */
+export function mercurySyncDeps(db: BooksDb, opts: AppOptions): MercurySchedulerDeps {
+  const secrets = opts.secrets ?? createMemorySecretStore();
+  const baseUrl = opts.mercury?.baseUrl ?? MERCURY_API_BASE;
   return {
-    secrets: opts.secrets ?? createMemorySecretStore(),
+    db,
+    secrets,
+    clientFactory: (companyId) => mercuryClientFor(secrets, companyId, { baseUrl, fetch: opts.mercury?.fetch }),
+    store: createFileStore(defaultFilesDir(), db),
+    now: () => new Date(),
+  };
+}
+
+function mercuryDeps(db: BooksDb, opts: AppOptions): MercuryDeps {
+  // One store for the token routes and the sync: a token saved here is the one the sync reads.
+  const secrets = opts.secrets ?? createMemorySecretStore();
+  return {
+    secrets,
     envFilePath: opts.mercury?.envFilePath,
     baseUrl: opts.mercury?.baseUrl ?? MERCURY_API_BASE,
     fetch: opts.mercury?.fetch,
+    sync: opts.mercury?.sync ?? createMercurySync(mercurySyncDeps(db, { ...opts, secrets })),
   };
 }
 
@@ -63,7 +91,7 @@ function scopedRoutes(db: BooksDb, opts: AppOptions): express.Router {
   ]) {
     router.use(routes(db));
   }
-  router.use(mercuryRoutes(db, mercuryDeps(opts)));
+  router.use(mercuryRoutes(db, mercuryDeps(db, opts)));
   return router;
 }
 

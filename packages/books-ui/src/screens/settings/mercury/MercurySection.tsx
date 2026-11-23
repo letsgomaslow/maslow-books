@@ -11,6 +11,7 @@ import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
 import { Section } from "../Section";
 import { AccountMapping } from "./AccountMapping";
+import { SyncStatus } from "./SyncStatus";
 import { maskedToken, TokenDialog } from "./TokenDialog";
 
 /** The connection in one line of text. */
@@ -80,6 +81,7 @@ export function MercurySection() {
         </div>
       ) : null}
       {c?.connected ? <AccountMapping /> : null}
+      {c?.connected ? <SyncStatus /> : null}
       {adding ? (
         <TokenDialog
           onClose={() => setAdding(false)}

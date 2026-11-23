@@ -58,10 +58,12 @@ export {
   type SyncAccountResult,
   type SyncAccountStatus,
   type SyncDeps,
+  type SyncOptions,
   type SyncResult,
   type SyncStep,
   syncMercury,
 } from "./mercury/sync.ts";
+export { getSyncStatus, type MercurySyncStatus, syncCandidates } from "./mercury/sync-status.ts";
 export * from "./mercury/token.ts";
 export {
   type KnownTxn,

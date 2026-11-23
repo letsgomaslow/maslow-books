@@ -56,6 +56,9 @@ const MERCURY_STATUS: Record<MercuryErrorCode, number> = {
   UNKNOWN_MERCURY_ACCOUNT: 404,
   ALREADY_MAPPED: 409,
   INVALID_MAPPING: 422,
+  SYNC_RUNNING: 409,
+  NO_MERCURY_CHANGE: 409,
+  MERCURY_CHANGE_UNSUPPORTED: 409,
 };
 
 /** What the owner reads when Mercury refused or failed; never Mercury's own text (it may echo what was sent). */
