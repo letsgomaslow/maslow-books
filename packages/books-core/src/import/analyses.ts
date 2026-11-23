@@ -5,7 +5,7 @@ import type { Tx } from "../ledger/audit.ts";
 import { rulesAnalysis } from "../rules/apply.ts";
 import { type BatchRecord, defaultDecision, loadRows, type RowRecord } from "./batch-data.ts";
 import { dedupeAnalysis } from "./dedupe.ts";
-import { holdAnalysis } from "./held.ts";
+import { heldDecision, holdAnalysis } from "./held.ts";
 import { transferAnalysis } from "./transfers.ts";
 
 /**
@@ -56,7 +56,8 @@ export async function analyzeBatch(tx: Tx, batch: BatchRecord, opts: { crossBatc
   }
   for (const r of rows) {
     const was = before.get(r.id);
-    if (was && was.status !== r.status) r.decision = defaultDecision(r.status);
+    if (r.status === "held") r.decision = heldDecision(r);
+    else if (was && was.status !== r.status) r.decision = defaultDecision(r.status);
     if (was?.key === snapshot(r)) continue;
     await tx.update(importRows).set(analyzed(r)).where(eq(importRows.id, r.id));
   }

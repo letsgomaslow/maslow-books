@@ -1,18 +1,64 @@
 import { eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { importRows } from "../db/schema.ts";
-import { type Tx, writeAudit } from "../ledger/audit.ts";
+import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { postEntry } from "../ledger/post.ts";
 import { addDays } from "../reports/periods.ts";
 import { type BatchRecord, loadBatch, loadImportAccount, loadRow, type RowRecord } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
 
-/** Rows dated on or before the close date are held: they count in the tie-out but never post. */
+/** A held row the user already handled (corrected or dismissed): it never posts, whatever the close date says now. */
+export const handledHeld = (r: Pick<RowRecord, "postedEntryId" | "dismissed">): boolean =>
+  r.postedEntryId !== null || r.dismissed;
+
+/** The date on or before which nothing may post: the close date (taxes are never filed past it, but check both). */
+export async function lockedThrough(tx: DbOrTx, companyId: string): Promise<string | null> {
+  const { closeDate, taxesFiledThrough } = await loadCompany(tx, companyId);
+  if (closeDate === null) return taxesFiledThrough;
+  return taxesFiledThrough !== null && taxesFiledThrough > closeDate ? taxesFiledThrough : closeDate;
+}
+
+/** A held row is dismissed (`skip`) once handled or already in the books; otherwise it waits for the user. */
+export const heldDecision = (r: RowRecord): RowRecord["decision"] =>
+  handledHeld(r) || r.duplicateOfBankTransactionId || r.duplicateOfImportRowId ? "skip" : null;
+
+/**
+ * The batch's rows as they stand now: a row on or before the lock date, or one the user already handled, is held,
+ * whatever it was staged as (the books may have closed since). The review and the post both use this, so a batch
+ * the review says can post never fails on a newly locked row.
+ */
+export function rowsAsOfNow(
+  rows: readonly RowRecord[],
+  locked: string | null,
+): { rows: RowRecord[]; newlyHeld: number } {
+  let newlyHeld = 0;
+  const now = rows.map((r) => {
+    const lockedNow = handledHeld(r) || (locked !== null && r.date <= locked);
+    if (r.status === "held" || !lockedNow) return r;
+    if (!r.excluded) newlyHeld++;
+    const held = { ...r, status: "held" as const };
+    return { ...held, decision: heldDecision(held) };
+  });
+  return { rows: now, newlyHeld };
+}
+
+/** The review's and the post result's note about rows the close date has caught since staging. */
+export const newlyHeldWarnings = (n: number): string[] =>
+  n === 0 ? [] : [`${n} ${n === 1 ? "row is" : "rows are"} now in a closed period and will be held, not posted`];
+
+/**
+ * Rows dated on or before the close date are held: they count in the tie-out but never post. A row the user already
+ * corrected or dismissed stays held even after the books are reopened, so it can never post a second time.
+ */
 export async function holdAnalysis(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<void> {
-  const { closeDate } = await loadCompany(tx, batch.companyId);
+  const locked = await lockedThrough(tx, batch.companyId);
   for (const r of rows) {
-    r.status = closeDate !== null && r.date <= closeDate ? "held" : "new";
+    if (handledHeld(r)) {
+      r.status = "held";
+      continue;
+    }
+    r.status = locked !== null && r.date <= locked ? "held" : "new";
     r.duplicateOfBankTransactionId = null;
     r.duplicateOfImportRowId = null;
   }
@@ -32,6 +78,24 @@ async function loadHeldRow(tx: Tx, companyId: string, batchId: string, rowId: st
   return { batch, row };
 }
 
+/** A held row whose transaction was corrected before (in an earlier batch) is never corrected again. */
+async function assertNotInBooks(tx: Tx, row: RowRecord, ignoreDuplicate: boolean): Promise<void> {
+  if (row.duplicateOfImportRowId) {
+    const [earlier] = await tx
+      .select({ entryId: importRows.postedEntryId })
+      .from(importRows)
+      .where(eq(importRows.id, row.duplicateOfImportRowId));
+    if (earlier?.entryId) {
+      throw new ImportBatchError("ALREADY_CORRECTED", "This transaction already has a prior-period correction");
+    }
+  }
+  if (ignoreDuplicate || (!row.duplicateOfBankTransactionId && !row.duplicateOfImportRowId)) return;
+  throw new ImportBatchError(
+    "ALREADY_IN_BOOKS",
+    "This transaction is already in the books; dismiss it (or confirm it is a different payment)",
+  );
+}
+
 /** The user leaves a held row out of the books (decision `skip`), audited `import.dismiss_held`. */
 export async function dismissHeldRow(
   db: BooksDb,
@@ -42,7 +106,7 @@ export async function dismissHeldRow(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const { row } = await loadHeldRow(tx, companyId, batchId, rowId);
-    await tx.update(importRows).set({ decision: "skip" }).where(eq(importRows.id, row.id));
+    await tx.update(importRows).set({ decision: "skip", dismissed: true }).where(eq(importRows.id, row.id));
     await writeAudit(tx, companyId, {
       actor,
       action: "import.dismiss_held",
@@ -59,6 +123,8 @@ export interface HeldCorrectionInput {
   note: string;
   /** Default: the first open day (the day after the close date). Must be after the close date. */
   date?: string;
+  /** The row matches a transaction already in the books, and the user says it is a different payment. */
+  ignoreDuplicate?: boolean;
 }
 
 /**
@@ -76,6 +142,7 @@ export async function postHeldRowAsCorrection(
 ): Promise<{ entryId: string }> {
   return db.transaction(async (tx) => {
     const { batch, row } = await loadHeldRow(tx, companyId, batchId, rowId);
+    await assertNotInBooks(tx, row, input.ignoreDuplicate ?? false);
     const { closeDate } = await loadCompany(tx, companyId);
     const account = await loadImportAccount(tx, companyId, batch.sourceAccountId);
     const memo = `Originally dated ${row.date}: ${input.note}`;

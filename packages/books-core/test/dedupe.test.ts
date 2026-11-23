@@ -207,6 +207,32 @@ describe("flags follow the batch they point at", () => {
   });
 });
 
+describe("flags follow edits to the row they point at", () => {
+  const rows = () => [row("2026-03-02", "CLIENT DEPOSIT", 100000n), row("2026-03-03", "CORNER BISTRO", -4500n)];
+
+  it.each([
+    ["decided skip", { decision: "skip" as const }],
+    ["excluded", { excluded: true }],
+    ["moved to another date", { date: "2026-03-20" }],
+    ["given another amount", { amountCents: 99999n }],
+  ])("a copy's duplicate becomes new when the row it repeats is %s, so the deposit posts once", async (_how, patch) => {
+    const a = await books.stage(checking.id, rows());
+    const copy = await books.stage(checking.id, rows());
+    expect(await statuses(copy)).toEqual(["duplicate", "duplicate"]);
+    const [deposit] = (await review(a)).rows;
+    await editRow(db, books.companyId, a, deposit?.id ?? "", patch, "test");
+    expect((await review(copy)).rows.map((x) => [x.status, x.decision])).toEqual([
+      ["new", "post"],
+      ["duplicate", "skip"],
+    ]);
+    const posted = await db.select().from(bankTransactions).where(eq(bankTransactions.description, "CLIENT DEPOSIT"));
+    expect(posted).toEqual([]);
+    await postBatch(db, books.companyId, copy, "test");
+    const deposits = await db.select().from(bankTransactions).where(eq(bankTransactions.amountCents, 100000n));
+    expect(deposits).toHaveLength(1);
+  });
+});
+
 describe("Mercury-export rows are candidates", () => {
   it("a CSV for Mercury Checking containing E8 flags E8's row", async () => {
     const mercury = await newTestDb();

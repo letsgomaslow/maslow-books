@@ -89,24 +89,25 @@ async function insertRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Pr
 }
 
 /**
- * After a batch leaves the books or the queue (undo, discard): the account's other staged batches are analyzed again
- * in full, oldest first (their duplicate flags may point at it), then every staged batch's transfers and rules.
+ * After a batch changes (an edit) or leaves the books or the queue (undo, discard): the account's other staged
+ * batches are analyzed again in full, oldest first (their duplicate flags may point at its rows), then every staged
+ * batch's transfers and rules. No real transaction can then be skipped in both batches.
  */
-export async function reanalyzeAfterRemoval(tx: Tx, companyId: string, removed: BatchRecord): Promise<void> {
+export async function reanalyzeOtherBatches(tx: Tx, companyId: string, changed: BatchRecord): Promise<void> {
   const sameAccount = await tx
     .select()
     .from(importBatches)
     .where(
       and(
         eq(importBatches.companyId, companyId),
-        eq(importBatches.sourceAccountId, removed.sourceAccountId),
+        eq(importBatches.sourceAccountId, changed.sourceAccountId),
         eq(importBatches.status, "staged"),
-        ne(importBatches.id, removed.id),
+        ne(importBatches.id, changed.id),
       ),
     )
     .orderBy(asc(importBatches.createdAt), asc(importBatches.id));
   for (const other of sameAccount) await analyzeBatch(tx, other);
-  await refreshOtherBatches(tx, companyId, removed.id);
+  await refreshOtherBatches(tx, companyId, changed.id);
 }
 
 async function createBatch(

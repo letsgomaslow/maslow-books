@@ -11,7 +11,7 @@ import { analyzeBatch } from "./analyses.ts";
 import { type BatchRecord, loadRow, loadRows, loadStagedBatch, type RowRecord } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
 import { groupable } from "./review.ts";
-import { refreshOtherBatches } from "./stage.ts";
+import { reanalyzeOtherBatches } from "./stage.ts";
 import {
   candidatesOf,
   findClearingLedger,
@@ -53,7 +53,7 @@ async function editing<T>(
     const batch = await loadStagedBatch(tx, companyId, batchId);
     const result = await edit(tx, batch);
     await analyzeBatch(tx, batch);
-    await refreshOtherBatches(tx, companyId, batch.id);
+    await reanalyzeOtherBatches(tx, companyId, batch);
     return result;
   });
 }

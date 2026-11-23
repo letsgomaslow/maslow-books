@@ -1,0 +1,1 @@
+ALTER TABLE "import_rows" ADD COLUMN "dismissed" boolean DEFAULT false NOT NULL;

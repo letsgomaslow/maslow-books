@@ -485,6 +485,8 @@ export const importRows = pgTable(
     postedBankTransactionId: text("posted_bank_transaction_id"),
     /** The prior-period correction posted for a held row. */
     postedEntryId: text("posted_entry_id"),
+    /** The user dismissed this held row: it stays out of the books whatever later analyses find. */
+    dismissed: boolean("dismissed").notNull().default(false),
   },
   (t) => [index("import_rows_batch_idx").on(t.batchId, t.idx)],
 );

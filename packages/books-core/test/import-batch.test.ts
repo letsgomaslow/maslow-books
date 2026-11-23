@@ -108,6 +108,7 @@ describe("post", () => {
       transfersMatched: 0,
       entriesRepointed: 0,
       needsCorrection: [],
+      warnings: [],
     });
     const entries = await entriesOf(batchId);
     expect(entries).toHaveLength(3);

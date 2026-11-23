@@ -1,4 +1,4 @@
-export type ImportBlocker = "PARSE_FAILED" | "NEEDS_BALANCES" | "NOT_TIED_OUT" | "UNDECIDED_ROWS";
+export type ImportBlocker = "PARSE_FAILED" | "NEEDS_BALANCES" | "NOT_TIED_OUT" | "UNDECIDED_ROWS" | "TRANSFER_TAKEN";
 
 /** A batch that may not post yet: the review's blockers say why. */
 export class ImportGateError extends Error {
@@ -24,7 +24,8 @@ export type ImportBatchCode =
   | "MISSING_UNCATEGORIZED_LEDGER"
   | "MISSING_CLEARING_LEDGER"
   | "NOT_A_TRANSFER_CANDIDATE"
-  | "UNDO_BLOCKED_BY_LATER_BATCH";
+  | "UNDO_BLOCKED_BY_LATER_BATCH"
+  | "ALREADY_IN_BOOKS";
 
 /** The books say no to an import action (HTTP 409). */
 export class ImportBatchError extends Error {

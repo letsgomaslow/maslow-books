@@ -6,6 +6,8 @@ import { payeeKey, titleCase } from "../rules/suggest.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
 import type { ImportBlocker } from "./errors.ts";
 import { type Continuity, continuity, type TieOut, tieOut } from "./gate.ts";
+import { lockedThrough, newlyHeldWarnings, rowsAsOfNow } from "./held.ts";
+import { takenTransfers } from "./transfer-post.ts";
 import { proposalOf } from "./transfers.ts";
 import type {
   CategorySource,
@@ -28,6 +30,8 @@ export interface DuplicateOf {
   description: string;
   amountCents: Cents;
   batchId: string | null;
+  /** The repeated row is a held row that already has a prior-period correction: this one is already in the books. */
+  correctionEntryId: string | null;
 }
 
 export interface ReviewRow {
@@ -52,6 +56,8 @@ export interface ReviewRow {
   };
   /** A held row's prior-period correction, once posted. */
   correctionEntryId: string | null;
+  /** A held row whose transaction the books already hold (booked, or corrected before): dismiss it, don't correct it. */
+  alreadyInBooks: boolean;
 }
 
 export interface ReviewGroup {
@@ -94,6 +100,8 @@ export interface BatchReview {
   };
   canPost: boolean;
   blockers: ImportBlocker[];
+  /** The extractor's warnings, and rows the close date has caught since staging (they will be held). */
+  warnings: string[];
 }
 
 export const balancesOf = (b: BatchRecord): StatementBalances => ({
@@ -134,6 +142,7 @@ async function bankDuplicates(db: DbOrTx, ids: string[]): Promise<Map<string, Du
         description: r.description ?? "",
         amountCents: r.amountCents,
         batchId: r.batchId,
+        correctionEntryId: null,
       },
     ]),
   );
@@ -152,6 +161,7 @@ async function stagedDuplicates(db: DbOrTx, ids: string[]): Promise<Map<string, 
         description: r.description,
         amountCents: r.amountCents,
         batchId: r.batchId,
+        correctionEntryId: r.postedEntryId,
       },
     ]),
   );
@@ -197,6 +207,7 @@ function toReviewRow(r: RowRecord, l: Lookups): ReviewRow {
       ruleId: r.ruleId,
     },
     correctionEntryId: r.postedEntryId,
+    alreadyInBooks: r.status === "held" && duplicateOf !== null,
   };
 }
 
@@ -223,7 +234,7 @@ function countsOf(rows: readonly ReviewRow[]): BatchReview["counts"] {
   const n = (f: (r: ReviewRow) => boolean) => live.filter(f).length;
   return {
     total: live.length,
-    toPost: n((r) => r.status !== "held" && r.decision === "post"),
+    toPost: n((r) => r.status !== "held" && r.decision === "post" && r.amountCents !== 0n),
     duplicates: n((r) => r.status === "duplicate"),
     probable: n((r) => r.status === "probableDuplicate"),
     held: n((r) => r.status === "held"),
@@ -232,12 +243,13 @@ function countsOf(rows: readonly ReviewRow[]): BatchReview["counts"] {
   };
 }
 
-function blockersOf(batch: BatchRecord, tie: TieOut, counts: BatchReview["counts"]): ImportBlocker[] {
+function blockersOf(batch: BatchRecord, tie: TieOut, counts: BatchReview["counts"], taken: number): ImportBlocker[] {
   const blockers: ImportBlocker[] = [];
   if (batch.parseReason) blockers.push("PARSE_FAILED");
   if (tie.status === "needsBalances") blockers.push("NEEDS_BALANCES");
   if (tie.status === "difference") blockers.push("NOT_TIED_OUT");
   if (counts.undecided > 0) blockers.push("UNDECIDED_ROWS");
+  if (taken > 0) blockers.push("TRANSFER_TAKEN");
   return blockers;
 }
 
@@ -289,7 +301,18 @@ async function sameFileBatch(db: DbOrTx, batch: BatchRecord): Promise<{ id: stri
 /** Everything the review screen shows for a batch, and whether it may post (`canPost`, `blockers`). */
 export async function getBatchReview(db: DbOrTx, companyId: string, batchId: string): Promise<BatchReview> {
   const batch = await loadBatch(db, companyId, batchId);
-  const records = await loadRows(db, batch.id);
+  const stored = await loadRows(db, batch.id);
+  const staged = batch.status === "staged";
+  const now = staged ? rowsAsOfNow(stored, await lockedThrough(db, companyId)) : { rows: stored, newlyHeld: 0 };
+  const records = now.rows;
+  const taken = staged
+    ? (
+        await takenTransfers(
+          db,
+          records.filter((r) => r.status !== "held"),
+        )
+      ).length
+    : 0;
   const lookups: Lookups = {
     bank: await bankDuplicates(
       db,
@@ -304,7 +327,7 @@ export async function getBatchReview(db: DbOrTx, companyId: string, batchId: str
   const rows = records.map((r) => toReviewRow(r, lookups));
   const tie = batchTieOut(batch, records);
   const counts = countsOf(rows);
-  const blockers = blockersOf(batch, tie, counts);
+  const blockers = blockersOf(batch, tie, counts, taken);
   const balances = balancesOf(batch);
   return {
     batch: await header(db, batch),
@@ -318,7 +341,8 @@ export async function getBatchReview(db: DbOrTx, companyId: string, batchId: str
     rows,
     groups: groupsOf(records),
     counts,
-    canPost: batch.status === "staged" && blockers.length === 0,
+    canPost: staged && blockers.length === 0,
     blockers,
+    warnings: [...(batch.warnings ?? []), ...newlyHeldWarnings(now.newlyHeld)],
   };
 }

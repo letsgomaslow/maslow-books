@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import {
   auditLog,
+  bankTransactions,
+  importRows,
   journalEntries,
   journalLines,
   ledgers,
@@ -10,6 +12,7 @@ import {
   tasks,
   transferMatches,
 } from "../src/db/schema.ts";
+import { settleTransfer } from "../src/import/transfer-post.ts";
 import {
   addBusinessDays,
   createCompany,
@@ -19,6 +22,7 @@ import {
   getBatchReview,
   importMercuryExport,
   postBatch,
+  postEntry,
   reopenBooks,
   setCloseDate,
   setTransfer,
@@ -223,6 +227,89 @@ describe("transfers in a new business", () => {
     await discardBatch(db, b().companyId, out, "test");
     expect((await firstRow(into))?.transfer).toBeNull();
     expect((await firstRow(into))?.category.source).toBeNull();
+  });
+
+  /** A Mercury-export-style bank-feed row (no import batch) on `clearing`, as the export leaves history. */
+  async function exportRow(account: { id: string; ledgerId: string }, date: string, cents: bigint, clearing: string) {
+    const bankTransactionId = crypto.randomUUID();
+    await db.insert(bankTransactions).values({
+      id: bankTransactionId,
+      companyId: b().companyId,
+      sourceAccountId: account.id,
+      amountCents: cents,
+      postedAt: new Date(`${date}T12:00:00Z`),
+      description: cents < 0n ? "TRANSFER TO SAVINGS" : "TRANSFER FROM CHECKING",
+    });
+    await postEntry(
+      db,
+      b().companyId,
+      {
+        date,
+        description: "Transfer",
+        creationSource: "transaction",
+        lines: [
+          { ledgerId: account.ledgerId, amountCents: cents, bankTransactionId },
+          { ledgerId: clearing, amountCents: -cents },
+        ],
+      },
+      "test",
+    );
+    return bankTransactionId;
+  }
+
+  it("an already-netted export transfer is proposed, never auto-confirmed, and clearing stays at zero", async () => {
+    const savings = await b().account("Savings", "savings");
+    const l19000 = await b().ledger("19000");
+    const checkingLeg = await exportRow(checking, "2026-03-03", -50000n, l19000);
+    await exportRow(savings, "2026-03-03", 50000n, l19000);
+    expect(await balance("19000")).toBe(0n);
+    const into = await b().stage(card.id, [row("2026-03-04", "PAYMENT THANK YOU", 50000n)], { kind: "card" });
+    const proposed = await firstRow(into);
+    expect(proposed?.transfer).toMatchObject({
+      confirmed: false,
+      counterpart: { type: "posted", id: checkingLeg },
+    });
+    expect(proposed?.category.source).toBeNull();
+    await postBatch(db, b().companyId, into, "test");
+    expect(await balance("19000")).toBe(0n);
+    expect(await categoryCodesOf(into)).toEqual(["43600"]);
+    expect(await db.$count(transferMatches)).toBe(0);
+  });
+
+  it("the user can still confirm an export-history counterpart with one choice", async () => {
+    const l19300 = await b().ledger("19300");
+    const checkingLeg = await exportRow(checking, "2026-03-03", -50000n, l19300);
+    const into = await b().stage(card.id, [row("2026-03-04", "PAYMENT THANK YOU", 50000n)], { kind: "card" });
+    const cardRow = await firstRow(into);
+    await setTransfer(db, b().companyId, into, cardRow?.id ?? "", { counterpartId: checkingLeg }, "test");
+    expect((await firstRow(into))?.transfer).toMatchObject({ confirmed: true });
+    expect((await postBatch(db, b().companyId, into, "test")).transfersMatched).toBe(1);
+    expect(await balance("19300")).toBe(0n);
+  });
+
+  it("a second claim on a matched counterpart is a typed error, not a silent skip", async () => {
+    const l19300 = await b().ledger("19300");
+    const out = await b().stage(checking.id, [row("2026-03-03", "PAYMENT TO CARD", -50000n)]);
+    const [payment] = (await review(out)).rows;
+    await editRow(db, b().companyId, out, payment?.id ?? "", { ledgerId: l19300 }, "test");
+    await postBatch(db, b().companyId, out, "test");
+    const into = await b().stage(card.id, [row("2026-03-04", "PAYMENT THANK YOU", 50000n)], { kind: "card" });
+    const [cardRow] = await db.select().from(importRows).where(eq(importRows.batchId, into));
+    const [paymentRow] = await db.select().from(importRows).where(eq(importRows.batchId, out));
+    const paymentBt = paymentRow?.postedBankTransactionId ?? "";
+    const otherBt = await exportRow(card, "2026-03-05", 50000n, l19300);
+    await db.insert(transferMatches).values({
+      companyId: b().companyId,
+      kind: "cardPayment",
+      fromBankTransactionId: paymentBt,
+      toBankTransactionId: otherBt,
+      method: "user",
+    });
+    if (!cardRow) throw new Error("no card row");
+    const ctx = { companyId: b().companyId, batchId: into, closeDate: null, actor: "test" };
+    await expect(db.transaction((tx) => settleTransfer({ ...ctx, tx }, cardRow, otherBt))).rejects.toMatchObject({
+      code: "TRANSFER_TAKEN",
+    });
   });
 
   it("an unmatched row that looks like a transfer stays uncategorized", async () => {

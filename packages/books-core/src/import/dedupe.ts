@@ -6,6 +6,7 @@ import type { Tx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
 import type { BatchRecord, RowRecord } from "./batch-data.ts";
+import { handledHeld } from "./held.ts";
 
 const NOISE_WORDS = new Set(["POS", "DEBIT", "PURCHASE", "ACH", "CARD"]);
 
@@ -102,39 +103,48 @@ async function postedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<
   });
 }
 
-/** Rows of the account's other staged batches that may still post (not duplicates, held, skipped or excluded). */
-async function stagedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<Candidate[]> {
+/**
+ * Rows of the account's other batches in the window: rows of open (staged) batches that may still post (not
+ * duplicates, held, skipped or excluded), and rows of any batch that carry a posted prior-period correction (so a
+ * restaged copy of a corrected transaction is recognized). Occurrences are numbered within each row's own batch.
+ */
+async function rowCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<Candidate[]> {
   const found = await tx
-    .select({ row: importRows })
+    .select({ row: importRows, status: importBatches.status })
     .from(importRows)
     .innerJoin(importBatches, eq(importBatches.id, importRows.batchId))
     .where(
       and(
         eq(importBatches.companyId, batch.companyId),
         eq(importBatches.sourceAccountId, batch.sourceAccountId),
-        eq(importBatches.status, "staged"),
         ne(importBatches.id, batch.id),
         eq(importRows.excluded, false),
         between(importRows.date, w.from, w.to),
       ),
     );
-  const byBatch = new Map<string, RowRecord[]>();
-  for (const { row } of found) byBatch.set(row.batchId, [...(byBatch.get(row.batchId) ?? []), row]);
-  return [...byBatch.values()].flatMap((rows) => {
+  const byBatch = new Map<string, { staged: boolean; rows: RowRecord[] }>();
+  for (const { row, status } of found) {
+    const group = byBatch.get(row.batchId) ?? { staged: status === "staged", rows: [] };
+    group.rows.push(row);
+    byBatch.set(row.batchId, group);
+  }
+  return [...byBatch.values()].flatMap(({ staged, rows }) => {
     const occ = occurrences(batch.sourceAccountId, rows);
-    return rows
-      .filter((r) => r.status !== "duplicate" && r.status !== "held" && r.decision !== "skip")
-      .map((r) => ({
-        key: `row:${r.id}`,
-        bankTransactionId: null,
-        importRowId: r.id,
-        date: r.date,
-        amountCents: r.amountCents,
-        description: r.description,
-        ...(occ.get(r.id) as Occurrence),
-      }));
+    return rows.filter((r) => r.postedEntryId !== null || (staged && mayPost(r))).map((r) => rowCandidate(r, occ));
   });
 }
+
+const mayPost = (r: RowRecord): boolean => r.status !== "duplicate" && r.status !== "held" && r.decision !== "skip";
+
+const rowCandidate = (r: RowRecord, occ: Map<string, Occurrence>): Candidate => ({
+  key: `row:${r.id}`,
+  bankTransactionId: null,
+  importRowId: r.id,
+  date: r.date,
+  amountCents: r.amountCents,
+  description: r.description,
+  ...(occ.get(r.id) as Occurrence),
+});
 
 /** Mercury API rows only: bank transactions of the company already holding a row's Mercury transaction id. */
 async function bankIdMatches(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<Map<string, string>> {
@@ -184,7 +194,8 @@ function assign(pairs: Pair[]): void {
     if (claimed.has(p.key) || done.has(p.row.id)) continue;
     claimed.add(p.key);
     done.add(p.row.id);
-    p.row.status = p.kind;
+    // A held row stays held (it never posts); its match only says it is already in the books.
+    if (p.row.status !== "held") p.row.status = p.kind;
     p.row.duplicateOfBankTransactionId = p.bankTransactionId;
     p.row.duplicateOfImportRowId = p.importRowId;
   }
@@ -194,14 +205,16 @@ function assign(pairs: Pair[]): void {
  * Flags rows the books (or another staged statement of the account) already hold: a Mercury API row whose
  * transaction id is already booked, or the same fingerprint and occurrence, is a `duplicate` (default skip); the
  * same amount within 3 days at similarity ≥ 0.5, or within 1 day at any similarity, is a `probableDuplicate`
- * (the user decides). Never silent: every flag is shown in the review and reversible.
+ * (the user decides). A held row keeps its status and only records the match. A row matching a held row that was
+ * corrected in an earlier batch is that correction's duplicate. Never silent: every flag is shown in the review.
  */
 export async function dedupeAnalysis(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<void> {
-  const live = rows.filter((r) => !r.excluded && r.status !== "held");
+  // Held rows are checked too ("already in the books"); rows the user already corrected or dismissed are not.
+  const live = rows.filter((r) => !r.excluded && !handledHeld(r));
   if (live.length === 0) return;
   const dates = live.map((r) => r.date).sort();
   const w = { from: addDays(dates[0] ?? "", -3), to: addDays(dates.at(-1) ?? "", 3) };
-  const candidates = [...(await postedCandidates(tx, batch, w)), ...(await stagedCandidates(tx, batch, w))];
+  const candidates = [...(await postedCandidates(tx, batch, w)), ...(await rowCandidates(tx, batch, w))];
   const own = occurrences(batch.sourceAccountId, rows);
   const byBankId = await bankIdMatches(tx, batch, live);
   const pairs = live.flatMap((row) => {

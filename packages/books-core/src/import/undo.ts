@@ -20,7 +20,7 @@ import { addRuleHits } from "../rules/rules.ts";
 import { type BatchRecord, loadBatch, loadStagedBatch } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
 import type { BatchEffects } from "./post.ts";
-import { reanalyzeAfterRemoval } from "./stage.ts";
+import { reanalyzeOtherBatches } from "./stage.ts";
 import { assertNoLaterMatches, assertRepointsOpen, reverseRepoints } from "./transfer-post.ts";
 
 /** Entries the batch posted (its bank-feed rows and held-row corrections). */
@@ -99,7 +99,7 @@ export async function undoBatch(
       entityId: batch.id,
       after: { removedEntries: entries.length, restoredEntries: effects.repoints.length },
     });
-    await reanalyzeAfterRemoval(tx, companyId, batch);
+    await reanalyzeOtherBatches(tx, companyId, batch);
     await detectInTransaction(tx, companyId, localToday());
     return { removed: entries.length };
   });
@@ -119,6 +119,6 @@ export async function discardBatch(db: BooksDb, companyId: string, batchId: stri
       before: { status: "staged" },
       after: { status: "discarded" },
     });
-    await reanalyzeAfterRemoval(tx, companyId, batch);
+    await reanalyzeOtherBatches(tx, companyId, batch);
   });
 }

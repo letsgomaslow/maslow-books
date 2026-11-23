@@ -89,6 +89,8 @@ export interface TransferNode {
   /** Posted: the clearing ledger its entry uses. Existing: the card liability ledger its line is on. */
   ledger: Ledger | null;
   locked: boolean;
+  /** A posted bank transaction no import booked (Mercury-export history): proposed, never confirmed automatically. */
+  history: boolean;
   /** Staged rows: the user's chosen counterpart key, null when the user removed the proposal, else undefined. */
   fixed?: string | null;
 }
@@ -149,6 +151,7 @@ function stagedNode(r: RowRecord, accountId: string): TransferNode {
     entryId: null,
     ledger: null,
     locked: false,
+    history: false,
     fixed,
   };
 }
@@ -189,6 +192,7 @@ type BookedRow = {
   entry_id: string;
   ledger_id: string;
   ledger_name: string;
+  batch_id: string | null;
 };
 
 /** Booked bank transactions in the window whose entry's other line is on `ledgerSql` and that no match holds yet. */
@@ -196,7 +200,7 @@ async function booked(tx: Tx, companyId: string, w: Window, ledgerSql: ReturnTyp
   const res = await tx.execute<BookedRow>(sql`
     select distinct on (bt.id) bt.id as bt_id, bt.source_account_id as account_id, bt.amount_cents::text as cents,
       coalesce(e.description, bt.description) as description, e.entry_date::text as date, e.id as entry_id,
-      lg.id as ledger_id, lg.name as ledger_name
+      lg.id as ledger_id, lg.name as ledger_name, bt.import_batch_id as batch_id
     from bank_transactions bt
     join journal_lines bl on bl.bank_transaction_id = bt.id
     join journal_entries e on e.id = bl.journal_entry_id
@@ -225,6 +229,7 @@ async function bookedNodes(tx: Tx, batch: BatchRecord, staged: TransferNode[], a
     entryId: r.entry_id,
     ledger: { id: r.ledger_id, name: r.ledger_name },
     locked: isLocked(r.date, closeDate),
+    history: type === "posted" && r.batch_id === null,
   });
   const posted = (await booked(tx, batch.companyId, w, CLEARING_LEDGER_SQL, false)).map((r) => node(r, "posted"));
   const payable = await booked(tx, batch.companyId, w, CARD_PAYABLE_LEDGER_SQL, true);
@@ -308,6 +313,8 @@ function degrees(edges: readonly TransferEdge[]): Map<string, number> {
 
 function noteFor(other: TransferNode, clearing: Ledger | null): string | null {
   if (!clearing) return "Add a Transfers Between Accounts ledger (19000) from the Chart of accounts to match transfers";
+  if (other.history)
+    return `Booked from your Mercury history on ${other.date}: confirm it if this is the same transfer`;
   if (other.type !== "existingCardPayable") return null;
   const what = `${other.date} ${other.description}`;
   const from = other.ledger?.name ?? "the card liability";
@@ -325,7 +332,9 @@ export function proposalFor(graph: TransferGraph, node: TransferNode, paired: Pa
   const { edge, other } = paired;
   const clearing = other.type === "posted" ? other.ledger : graph.clearing[edge.kind];
   const action = other.type === "existingCardPayable" ? (other.locked ? "needsCorrection" : "repointToClearing") : null;
-  const sole = degree.get(node.key) === 1 && degree.get(other.key) === 1 && edge.score >= 0.7;
+  // History from the Mercury export holds both legs of its own transfers, unmatched: one leg may look like the other
+  // side of a new payment by coincidence, so it is only ever proposed; the user confirms it with one choice.
+  const sole = degree.get(node.key) === 1 && degree.get(other.key) === 1 && edge.score >= 0.7 && !other.history;
   const proposal: JsonProposal = {
     kind: edge.kind,
     counterpart: {

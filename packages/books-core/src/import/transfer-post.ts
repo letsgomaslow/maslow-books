@@ -1,11 +1,11 @@
 // Internal: what posting and undoing a batch do for its transfer rows.
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { importRows, journalEntries, journalLines, ledgers, transferMatches } from "../db/schema.ts";
-import type { Tx } from "../ledger/audit.ts";
+import type { DbOrTx, Tx } from "../ledger/audit.ts";
 import { recategorizeEntry, type Split } from "../ledger/edit.ts";
 import { isLocked } from "../ledger/entry-validation.ts";
 import type { RowRecord } from "./batch-data.ts";
-import { ImportBatchError } from "./errors.ts";
+import { ImportBatchError, ImportGateError } from "./errors.ts";
 import { type StoredTransfer, storedTransfer } from "./transfers.ts";
 
 /** An existing entry posting moved to clearing, and how it was before (for undo). */
@@ -50,7 +50,14 @@ async function recordMatch(
     })
     .onConflictDoNothing()
     .returning({ id: transferMatches.id });
-  return inserted.length > 0;
+  if (inserted.length === 0) {
+    throw new ImportGateError(
+      "TRANSFER_TAKEN",
+      ["TRANSFER_TAKEN"],
+      "The other side of this transfer was matched by another import in the meantime; review the batch again",
+    );
+  }
+  return true;
 }
 
 /** Moves the existing entry's card-liability line(s) to the clearing ledger (audited `entry.recategorize`). */
@@ -163,4 +170,34 @@ export async function reverseRepoints(tx: Tx, companyId: string, repoints: Repoi
     }));
     await recategorizeEntry(tx, companyId, r.entryId, splits, actor, { method: r.method, reason: "undoTransferMatch" });
   }
+}
+
+/** The counterpart bank transaction a confirmed transfer row will be matched with, if it is booked yet. */
+async function counterpartBankTransaction(tx: DbOrTx, stored: StoredTransfer): Promise<string | null> {
+  const p = stored.proposal;
+  if (!p?.confirmed) return null;
+  if (p.counterpart.type !== "staged") return stored.bankTransactionId;
+  const [r] = await tx
+    .select({ bt: importRows.postedBankTransactionId })
+    .from(importRows)
+    .where(eq(importRows.id, p.counterpart.id));
+  return r?.bt ?? null;
+}
+
+/** Transfer rows whose counterpart another match already holds: posting them would fail (`TRANSFER_TAKEN`). */
+export async function takenTransfers(tx: DbOrTx, rows: readonly RowRecord[]): Promise<RowRecord[]> {
+  const taken: RowRecord[] = [];
+  for (const r of rows) {
+    const stored = storedTransfer(r);
+    if (r.excluded || r.categorySource !== "transfer" || !stored) continue;
+    const bt = await counterpartBankTransaction(tx, stored);
+    if (!bt) continue;
+    const [hit] = await tx
+      .select({ id: transferMatches.id })
+      .from(transferMatches)
+      .where(or(eq(transferMatches.fromBankTransactionId, bt), eq(transferMatches.toBankTransactionId, bt)))
+      .limit(1);
+    if (hit) taken.push(r);
+  }
+  return taken;
 }

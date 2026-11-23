@@ -1,8 +1,8 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { detectInTransaction } from "../cleanup/detectors.ts";
 import { localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
-import { bankTransactions, importBatches, importRows, ledgers } from "../db/schema.ts";
+import { bankTransactions, importBatches, importRows } from "../db/schema.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { postEntry } from "../ledger/post.ts";
@@ -17,10 +17,12 @@ import {
   type RowRecord,
 } from "./batch-data.ts";
 import { type Occurrence, occurrences } from "./dedupe.ts";
-import { ImportBatchError, ImportGateError } from "./errors.ts";
+import { ImportGateError } from "./errors.ts";
+import { lockedThrough, newlyHeldWarnings, rowsAsOfNow } from "./held.ts";
 import { getBatchReview } from "./review.ts";
 import { refreshOtherBatches } from "./stage.ts";
 import { type Repoint, type SettleContext, settleTransfer } from "./transfer-post.ts";
+import { uncategorizedLedger } from "./uncategorized.ts";
 
 export interface PostResult {
   posted: number;
@@ -30,6 +32,8 @@ export interface PostResult {
   entriesRepointed: number;
   /** Locked existing entries a transfer matched: the user fixes each with a prior-period correction. */
   needsCorrection: { entryId: string; link: string }[];
+  /** Rows the close date caught since staging (held, not posted). */
+  warnings: string[];
 }
 
 /** What posting changed beyond the batch's own rows, kept on the batch so undo can reverse it. */
@@ -45,7 +49,7 @@ interface PostContext {
   batch: BatchRecord;
   account: ImportAccount;
   actor: string;
-  uncategorized: Map<string, string>;
+  locked: string | null;
   fingerprints: Map<string, Occurrence>;
   settle: SettleContext;
   rules: Map<string, RuleView>;
@@ -53,27 +57,11 @@ interface PostContext {
   effects: BatchEffects;
 }
 
-async function uncategorizedLedgers(tx: Tx, companyId: string): Promise<Map<string, string>> {
-  const rows = await tx
-    .select({ id: ledgers.id, purpose: ledgers.requiredPurpose })
-    .from(ledgers)
-    .where(and(eq(ledgers.companyId, companyId), inArray(ledgers.requiredPurpose, ["uncatInflow", "uncatOutflow"])));
-  return new Map(rows.map((r) => [r.purpose ?? "", r.id]));
-}
-
-/** The row's category, else Uncategorized Cash Inflow or Outflow by its sign. */
-function categoryOf(ctx: PostContext, row: RowRecord): string {
+/** The row's category, else Uncategorized Cash Inflow or Outflow by its sign (created if the chart lacks it). */
+async function categoryOf(ctx: PostContext, row: RowRecord): Promise<string> {
   if (row.ledgerId) return row.ledgerId;
   const purpose = row.amountCents > 0n ? "uncatInflow" : "uncatOutflow";
-  const id = ctx.uncategorized.get(purpose);
-  if (!id) {
-    const name = purpose === "uncatInflow" ? "Uncategorized Cash Inflow" : "Uncategorized Cash Outflow";
-    throw new ImportBatchError(
-      "MISSING_UNCATEGORIZED_LEDGER",
-      `This company has no ${name} ledger; add it from the Chart of accounts or categorize "${row.description}"`,
-    );
-  }
-  return id;
+  return uncategorizedLedger(ctx.tx, ctx.companyId, purpose, ctx.actor);
 }
 
 const METHOD: Record<NonNullable<RowRecord["categorySource"]>, string> = {
@@ -113,7 +101,7 @@ async function postRow(ctx: PostContext, row: RowRecord): Promise<{ bankTransact
       importBatchId: batch.id,
       lines: [
         { ledgerId: ctx.account.ledgerId, amountCents: row.amountCents, bankTransactionId },
-        { ledgerId: categoryOf(ctx, row), amountCents: -row.amountCents },
+        { ledgerId: await categoryOf(ctx, row), amountCents: -row.amountCents },
       ],
     },
     ctx.actor,
@@ -157,13 +145,24 @@ async function settle(ctx: PostContext, row: RowRecord, bankTransactionId: strin
   if (done.needsCorrection) ctx.result.needsCorrection.push(done.needsCorrection);
 }
 
+/** A row the close date caught since staging is stored as held, so the batch shows what happened to it. */
+async function keepHeld(ctx: PostContext, row: RowRecord, wasHeld: boolean): Promise<void> {
+  ctx.result.held++;
+  if (wasHeld) return;
+  await ctx.tx.update(importRows).set({ status: "held", decision: row.decision }).where(eq(importRows.id, row.id));
+}
+
+/** Posts the rows decided `post`; held rows (stored, newly locked, or already handled by the user) never post. */
 async function postRows(ctx: PostContext): Promise<void> {
-  const rows = await loadRows(ctx.tx, ctx.batch.id);
-  ctx.fingerprints = occurrences(ctx.batch.sourceAccountId, rows);
+  const stored = await loadRows(ctx.tx, ctx.batch.id);
+  const wasHeld = new Set(stored.filter((r) => r.status === "held").map((r) => r.id));
+  const { rows, newlyHeld } = rowsAsOfNow(stored, ctx.locked);
+  ctx.result.warnings.push(...newlyHeldWarnings(newlyHeld));
+  ctx.fingerprints = occurrences(ctx.batch.sourceAccountId, stored);
   for (const row of rows) {
     if (row.excluded) continue;
-    if (row.status === "held") ctx.result.held++;
-    else if (row.decision === "post") {
+    if (row.status === "held") await keepHeld(ctx, row, wasHeld.has(row.id));
+    else if (row.decision === "post" && row.amountCents !== 0n) {
       const { bankTransactionId } = await postRow(ctx, row);
       ctx.result.posted++;
       await settle(ctx, row, bankTransactionId);
@@ -186,11 +185,19 @@ export async function postBatch(db: BooksDb, companyId: string, batchId: string,
       batch,
       account: await loadImportAccount(tx, companyId, batch.sourceAccountId),
       actor,
-      uncategorized: await uncategorizedLedgers(tx, companyId),
+      locked: await lockedThrough(tx, companyId),
       fingerprints: new Map(),
       settle: { tx, companyId, batchId: batch.id, closeDate, actor },
       rules: new Map((await listRules(tx, companyId)).map((r) => [r.id, r])),
-      result: { posted: 0, skipped: 0, held: 0, transfersMatched: 0, entriesRepointed: 0, needsCorrection: [] },
+      result: {
+        posted: 0,
+        skipped: 0,
+        held: 0,
+        transfersMatched: 0,
+        entriesRepointed: 0,
+        needsCorrection: [],
+        warnings: [],
+      },
       effects: { repoints: [], ruleHits: {} },
     };
     await postRows(ctx);
@@ -199,7 +206,7 @@ export async function postBatch(db: BooksDb, companyId: string, batchId: string,
       .update(importBatches)
       .set({ status: "posted", postedAt: new Date(), effects: ctx.effects })
       .where(eq(importBatches.id, batch.id));
-    const { needsCorrection, ...counts } = ctx.result;
+    const { needsCorrection, warnings: _warnings, ...counts } = ctx.result;
     await writeAudit(tx, companyId, {
       actor,
       action: "import.post",

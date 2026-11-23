@@ -82,6 +82,22 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("import_rows_dismissed: staged rows that already exist are not dismissed", async () => {
+    const { db, close } = await upgradeFrom(14, async (old) => {
+      await seedWithBankFeed(old);
+      await old.execute(sql`insert into import_batches (id, company_id, source_account_id, statement_kind, format, extractor)
+        values ('b1', 'w', 'sa-1', 'bank', 'csv', 'csv')`);
+      await old.execute(sql`insert into import_rows (id, batch_id, company_id, idx, date, description, amount_cents, status, decision)
+        values ('r1', 'b1', 'w', 0, '2025-06-01', 'Card payment', -5000, 'held', 'skip')`);
+    });
+    try {
+      const rows = await db.execute(sql`select id, status, decision, dismissed from import_rows`);
+      expect(rows.rows).toEqual([{ id: "r1", status: "held", decision: "skip", dismissed: false }]);
+    } finally {
+      await close();
+    }
+  });
+
   it("rules: an empty table; the books, batches and matches are untouched", async () => {
     const { db, close } = await upgradeFrom(13, seedWithBankFeed);
     try {
