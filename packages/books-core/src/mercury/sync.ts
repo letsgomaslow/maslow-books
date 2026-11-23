@@ -185,7 +185,11 @@ interface Failure {
   code: string;
   message: string;
   connection: string | null;
+  /** An unexpected error's class and message, for the run row only (token-shaped text redacted). */
+  diagnostic?: string;
 }
+
+const scrub = (text: string): string => text.replace(/secret-token:\S*/g, "secret-token:[redacted]").slice(0, 500);
 
 function failureOf(e: unknown): Failure {
   if (e instanceof MercuryApiError) {
@@ -195,7 +199,8 @@ function failureOf(e: unknown): Failure {
     return { code: e.code, message: MERCURY_TROUBLE, connection: null };
   }
   if (e instanceof MercuryError) return { code: e.code, message: e.message, connection: null };
-  return { code: "SYNC_FAILED", message: STOPPED, connection: null };
+  const diagnostic = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  return { code: "SYNC_FAILED", message: STOPPED, connection: null, diagnostic: scrub(diagnostic) };
 }
 
 async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOptions, actor: string) {
@@ -220,7 +225,8 @@ async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOpt
       a.status === "synced" ? { ...a, status: "error" as const } : a,
     );
     const result: SyncResult = { ok: false, accounts, errorCode: failure.code, message: failure.message };
-    await finish(db, companyId, { runId, today, at, actor, result, checks: [], connection: failure.connection });
+    const { connection, diagnostic } = failure;
+    await finish(db, companyId, { runId, today, at, actor, result, checks: [], connection, diagnostic });
     return result;
   }
 }
@@ -345,6 +351,7 @@ async function summarize(db: BooksDb, companyId: string, plan: Plan): Promise<Sy
 }
 
 interface Finish {
+  diagnostic?: string;
   runId: string;
   today: string;
   at: Date | undefined;
@@ -357,7 +364,7 @@ interface Finish {
 /** Records the run (one row and one audit row), the statement checks, the sync state, and re-runs detection. */
 async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> {
   // The run keeps each account's counts (the status screen shows the last run); the audit row keeps them without names.
-  const counts = f.result.accounts;
+  const counts = f.diagnostic ? { accounts: f.result.accounts, diagnostic: f.diagnostic } : f.result.accounts;
   await db.transaction(async (tx) => {
     const { ok, errorCode, message } = f.result;
     await tx
@@ -387,7 +394,12 @@ async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> 
       action: "mercury.sync",
       entityType: "mercury_sync_run",
       entityId: f.runId,
-      after: { ok, errorCode, accounts: counts.map(({ name: _n, ...a }) => a), statementsChecked: f.checks.length },
+      after: {
+        ok,
+        errorCode,
+        accounts: f.result.accounts.map(({ name: _n, ...a }) => a),
+        statementsChecked: f.checks.length,
+      },
     });
     if (ok) await detectInTransaction(tx, companyId, f.today);
   });

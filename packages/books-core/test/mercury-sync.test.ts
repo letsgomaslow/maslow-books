@@ -17,6 +17,7 @@ import {
   createFileStore,
   createMercuryClient,
   getBatchReview,
+  importMercuryExport,
   postEntry,
   type SyncResult,
   saveRule,
@@ -24,6 +25,7 @@ import {
   syncMercury,
   UNAUTHORIZED_MESSAGE,
 } from "../src/index.ts";
+import { addExportEntry, withFixtureCopy } from "./helpers.ts";
 import {
   bankRowCount,
   CARD,
@@ -395,6 +397,26 @@ describe("syncMercury", () => {
     });
   });
 
+  it("a flipped card's statement is read with the card's sign", async () => {
+    await s.setSign(CARD, "flipped");
+    s.world.txns.push(sent("c-1", CARD, "2026-03-03", 30));
+    await run();
+    const ledger = await s.ledgerId("2101");
+    const res = await s.db.execute<{ total: string }>(sql`select coalesce(sum(l.amount_cents), 0)::text as total
+      from journal_lines l join journal_entries e on e.id = l.journal_entry_id
+      where l.ledger_id = ${ledger} and e.entry_date <= '2026-03-05'`);
+    const debit = Number(res.rows[0]?.total ?? "0") / 100;
+    // Mercury's balance follows its own (flipped) amount sign: the books' debit balance negated.
+    s.world.statements[CARD] = [{ id: "cs-ok", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: -debit }];
+    await run();
+    expect(await openTasks("mercuryStatementMismatch")).toHaveLength(0);
+    s.world.statements[CARD] = [
+      { id: "cs-off", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: -debit + 1 },
+    ];
+    await run();
+    expect((await openTasks("mercuryStatementMismatch"))[0]?.ledgerId).toBe(ledger);
+  });
+
   it("401 stops the run with the token message; no rows written", async () => {
     s.world.txns.push(...threeChecking());
     mock.on("GET", "/accounts", answer(401, { errors: { message: "bad token secret-token:TEST-abcdef123456" } }));
@@ -483,6 +505,43 @@ describe("syncMercury", () => {
     const review = await getBatchReview(s.db, s.companyId, batch?.id ?? "");
     expect(review.tieOut.status).toBe("notVerifiable");
     expect(review.blockers).toEqual(["UNDECIDED_ROWS"]);
+  });
+
+  it("an unexpected failure keeps a diagnostic on the run row (never in the message)", async () => {
+    s.world.txns.push(...threeChecking());
+    const r = await run({
+      onStep: async (step) => {
+        if (step === "staged") throw new TypeError("boom at secret-token:abc123");
+      },
+    });
+    expect(r).toMatchObject({ ok: false, errorCode: "SYNC_FAILED" });
+    expect(r.message).not.toContain("boom");
+    const [runRow] = await s.db.select().from(mercurySyncRuns);
+    expect(runRow?.counts).toMatchObject({ diagnostic: "TypeError: boom at secret-token:[redacted]" });
+  });
+
+  it("a working re-import of the export after a sync is refused whole: nothing is booked twice", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    const before = await counts();
+    await withFixtureCopy(
+      async (dir) => {
+        await addExportEntry(dir, {
+          label: "E11",
+          date: "2026-03-03",
+          lines: [
+            ["55500", "debit", 12],
+            ["1101", "credit", 12],
+          ],
+        });
+      },
+      async (dir) => {
+        await expect(
+          importMercuryExport(s.db, { exportDir: dir, companyId: s.companyId, mode: "working", actor: "test" }),
+        ).rejects.toMatchObject({ code: "WORKING_REIMPORT_WOULD_CHANGE" });
+      },
+    );
+    expect(await counts()).toEqual(before);
   });
 
   it("the mirror is read-only", async () => {

@@ -172,6 +172,17 @@ describe("pullMercuryBooks", () => {
     expect(report.compared).toBe(3);
   });
 
+  it("a later successful pull lifts a freeze (a 404 from a wrong path or scope isn't the end)", async () => {
+    mock.on("GET", "/books/journal-entries", answer(404));
+    await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to: today });
+    mock.on("GET", "/books/journal-entries", { journalEntries: booksEntries, nextPageToken: null });
+    expect(await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to: today })).toEqual({
+      fetched: 3,
+      stopped: null,
+    });
+    expect((await shadowComparison(s.db, s.companyId, {})).frozenOn).toBeNull();
+  });
+
   it("a 403 pauses the pull and reports it, without freezing (ruling P19)", async () => {
     mock.on("GET", "/books/journal-entries", answer(403));
     const r = await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to: today });

@@ -95,8 +95,13 @@ export async function storeCategorizations(tx: Tx, companyId: string, rows: Cate
   return changed;
 }
 
-async function recordPull(db: DbOrTx, companyId: string, state: { booksPull: "ok" | "forbidden"; endedOn?: string }) {
-  const set = { booksPull: state.booksPull, ...(state.endedOn ? { booksEndedOn: state.endedOn } : {}) };
+/** `endedOn`: a date freezes the comparison, null lifts a freeze (Books answered after all), undefined keeps it. */
+async function recordPull(
+  db: DbOrTx,
+  companyId: string,
+  state: { booksPull: "ok" | "forbidden"; endedOn?: string | null },
+) {
+  const set = { booksPull: state.booksPull, ...(state.endedOn !== undefined ? { booksEndedOn: state.endedOn } : {}) };
   await db
     .insert(mercurySyncState)
     .values({ companyId, ...set })
@@ -148,7 +153,8 @@ export async function pullMercuryBooks(
   const rows = entries.flatMap((e) => categorizationsOf(e, byBooksId));
   await db.transaction(async (tx) => {
     const changed = await storeCategorizations(tx, companyId, rows);
-    await recordPull(tx, companyId, { booksPull: "ok" });
+    // Books answered: a 404 seen earlier (a wrong path or scope) wasn't its end.
+    await recordPull(tx, companyId, { booksPull: "ok", endedOn: null });
     if (changed === 0) return;
     await writeAudit(tx, companyId, {
       actor: "mercury-sync",

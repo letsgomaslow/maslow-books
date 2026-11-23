@@ -68,14 +68,16 @@ export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<Merc
       ),
     );
   const lastOkAt = state?.lastOkAt ?? null;
-  const last = (run?.counts as SyncAccountResult[] | null) ?? [];
+  // A failed run's row may hold `{ accounts, diagnostic }` instead of the account list.
+  const stored = run?.counts as SyncAccountResult[] | { accounts?: SyncAccountResult[] } | null;
+  const last = (Array.isArray(stored) ? stored : stored?.accounts) ?? [];
   return {
     lastRun: run
       ? { startedAt: run.startedAt, finishedAt: run.finishedAt, ok: run.ok, message: run.errorMessage }
       : null,
     lastOkAt,
     nextRunAfter: lastOkAt ? new Date(lastOkAt.getTime() + DAY_MS) : null,
-    accounts: accountsOf(await listMercuryAccounts(db, companyId), Array.isArray(last) ? last : []),
+    accounts: accountsOf(await listMercuryAccounts(db, companyId), last),
     pendingReviewBatches: batches?.n ?? 0,
   };
 }
