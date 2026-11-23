@@ -310,7 +310,10 @@ export async function proposeMapping(
   const unmapped = (await selectMercuryAccountRows(db, companyId)).filter((r) => r.mapping === null);
   const overlap = new Map<string, string | null>();
   for (const r of unmapped) {
-    const txns = await fetchMercuryTransactions(client, r.mercuryAccountId, { postedStart });
+    // Mercury's `accountId[]` filter isn't documented: count only transactions that name this account themselves.
+    const txns = (await fetchMercuryTransactions(client, r.mercuryAccountId, { postedStart })).filter(
+      (t) => t.accountId === r.mercuryAccountId,
+    );
     overlap.set(r.mercuryAccountId, await overlapSource(db, companyId, txns));
   }
   await db.transaction(async (tx) => {

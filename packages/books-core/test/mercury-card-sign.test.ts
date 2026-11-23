@@ -45,53 +45,58 @@ async function rowsOf(name: string) {
   return rows.map((r) => ({ id: r.id ?? "", cents: r.cents }));
 }
 
-/** The mock's card transactions: each stored row's id with `sign(cents)` as its banking amount. */
-function serveCard(sign: (cents: bigint, i: number) => bigint, extra: { id: string; amount: number }[] = []) {
+type Line = { id: string; amount: number };
+/** Card transactions Mercury returns beyond the overlap rows (a statement's lines). */
+let statementLines: Line[];
+/** Extra transactions served for any account query (a mock that ignores `accountId[]`). */
+let leaked: (Line & { accountId: string })[];
+
+/**
+ * The mock's transactions. For the card: the first `count` stored rows' ids with `sign(cents)` as their banking
+ * amount (no overlap rows when `sign` is null), plus `statementLines`. For checking: its stored rows as-is.
+ */
+function serveCard(sign: ((cents: bigint, i: number) => bigint) | null, count = Number.POSITIVE_INFINITY) {
   mock.on("GET", "/transactions", (req) => {
     const account = req.query.get("accountId[]");
+    const overlap = sign === null ? [] : cardRows.slice(0, count);
     const own =
       account === CARD
-        ? cardRows.map((r, i) => ({
-            id: r.id,
-            accountId: CARD,
-            kind: "creditCardTransaction",
-            amount: dollars(sign(r.cents, i)),
-          }))
+        ? [
+            ...overlap.map((r, i) => ({
+              id: r.id,
+              accountId: CARD,
+              kind: "creditCardTransaction",
+              amount: dollars(sign?.(r.cents, i) ?? 0n),
+            })),
+            ...statementLines.map((l) => ({ ...l, accountId: CARD, kind: "creditCardTransaction" })),
+          ]
         : [];
     const checking =
       account === CHECKING
         ? checkingRows.map((r) => ({ id: r.id, accountId: CHECKING, amount: dollars(r.cents) }))
         : [];
-    return {
-      body: { transactions: [...own, ...checking, ...(account === CARD ? extra : [])], page: { nextPage: null } },
-    };
+    return { body: { transactions: [...own, ...checking, ...leaked], page: { nextPage: null } } };
   });
 }
 
-function serveStatement(statement: {
-  startingBalance: number;
-  endingBalance: number;
-  transactions: { id: string; amount: number }[];
-}) {
+/** A credit statement in Mercury's documented shape: balances under `details.accountDetails`, an id list of lines. */
+const documented = (id: string, startDate: string, endDate: string, start: number, end: number, ids: string[]) => ({
+  id,
+  startDate,
+  endDate,
+  details: { accountDetails: { startingBalance: start, endingBalance: end } },
+  transactions: ids,
+});
+
+/** The latest closed statement ends 2026-09-30; its lines are served as card transactions. */
+function serveStatement(statement: { startingBalance: number; endingBalance: number; transactions: Line[] }) {
+  statementLines = statement.transactions;
+  const ids = statement.transactions.map((t) => t.id);
   mock.on("GET", `/credit/${CARD}/statements`, {
     statements: [
-      {
-        id: "st-open",
-        startDate: "2099-01-01",
-        endDate: "2099-01-31",
-        startingBalance: 0,
-        endingBalance: 999,
-        transactions: [],
-      },
-      { id: "st-1", startDate: "2026-09-01", endDate: "2026-09-30", ...statement },
-      {
-        id: "st-0",
-        startDate: "2026-08-01",
-        endDate: "2026-08-31",
-        startingBalance: 1,
-        endingBalance: 1,
-        transactions: [],
-      },
+      documented("st-open", "2099-01-01", "2099-01-31", 0, 999, []),
+      documented("st-1", "2026-09-01", "2026-09-30", statement.startingBalance, statement.endingBalance, ids),
+      documented("st-0", "2026-08-01", "2026-08-31", 1, 1, []),
     ],
   });
 }
@@ -104,6 +109,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   mock.reset();
+  statementLines = [];
+  leaked = [];
   db = await newTestDb();
   ({ id: companyId } = await createCompany(db, {
     name: "Working",
@@ -163,8 +170,7 @@ describe("card sign", () => {
   });
 
   it("statement method confirms the sign for a new user", async () => {
-    serveCard(() => 0n, []);
-    mock.on("GET", "/transactions", { transactions: [], page: { nextPage: null } });
+    serveCard(null);
     // Owed is negative: -100.00 owed, two charges and a refund, -145.00 owed at the end.
     serveStatement({
       startingBalance: -100,
@@ -184,7 +190,7 @@ describe("card sign", () => {
   });
 
   it("a statement that ties out only with negated amounts is flipped", async () => {
-    mock.on("GET", "/transactions", { transactions: [], page: { nextPage: null } });
+    serveCard(null);
     serveStatement({ startingBalance: -100, endingBalance: -145, transactions: [{ id: "s1", amount: 45 }] });
     expect((await detectCardSign(db, client(), companyId, CARD)).sign).toBe("flipped");
   });
@@ -198,13 +204,13 @@ describe("card sign", () => {
   });
 
   it("a statement that ties out neither way stops the card", async () => {
-    mock.on("GET", "/transactions", { transactions: [], page: { nextPage: null } });
+    serveCard(null);
     serveStatement({ startingBalance: -100, endingBalance: -145, transactions: [{ id: "s1", amount: -10 }] });
     expect((await detectCardSign(db, client(), companyId, CARD)).sign).toBeNull();
   });
 
   it("no evidence at all stops the card", async () => {
-    mock.on("GET", "/transactions", { transactions: [], page: { nextPage: null } });
+    serveCard(null);
     const r = await detectCardSign(db, client(), companyId, CARD);
     expect(r).toEqual({ sign: null, evidence: [] });
     expect((await cardView())?.syncState).toBe("paused");
@@ -220,5 +226,90 @@ describe("card sign", () => {
     expect((await detectCardSign(db, client(), companyId, CHECKING)).sign).toBeNull();
     const checking = (await listMercuryAccounts(db, companyId)).find((a) => a.mercuryAccountId === CHECKING);
     expect(checking?.syncState).toBe("paused");
+  });
+
+  it("a depository account with 2 flipped matches pauses (too few to confirm, enough to veto)", async () => {
+    await confirmMapping(db, companyId, CHECKING, { sourceAccountId: await sourceId("Mercury Checking") }, "test");
+    mock.on("GET", "/transactions", {
+      transactions: checkingRows.slice(0, 2).map((r) => ({ id: r.id, accountId: CHECKING, amount: dollars(-r.cents) })),
+      page: { nextPage: null },
+    });
+    const r = await detectCardSign(db, client(), companyId, CHECKING);
+    expect(r.sign).toBeNull();
+    expect(r.evidence[0]).toMatchObject({ method: "overlap", matches: 2, agreeing: 2 });
+  });
+
+  it("a depository account with 2 as-is matches is ready (nothing points the other way)", async () => {
+    await confirmMapping(db, companyId, CHECKING, { sourceAccountId: await sourceId("Mercury Checking") }, "test");
+    mock.on("GET", "/transactions", {
+      transactions: checkingRows.slice(0, 2).map((r) => ({ id: r.id, accountId: CHECKING, amount: dollars(r.cents) })),
+      page: { nextPage: null },
+    });
+    expect((await detectCardSign(db, client(), companyId, CHECKING)).sign).toBe("asIs");
+  });
+
+  it("a card with 2 flipped overlap rows and an as-is statement pauses", async () => {
+    serveCard((c) => -c, 2);
+    serveStatement({ startingBalance: -100, endingBalance: -145, transactions: [{ id: "s1", amount: -45 }] });
+    const r = await detectCardSign(db, client(), companyId, CARD);
+    expect(r.evidence.map((e) => [e.method, e.matches, e.agreeing])).toEqual([
+      ["overlap", 2, 2],
+      ["statement", 1, 1],
+    ]);
+    expect(r.sign).toBeNull();
+  });
+
+  it("a card with 2 as-is overlap rows and an as-is statement is as-is", async () => {
+    serveCard((c) => c, 2);
+    serveStatement({ startingBalance: -100, endingBalance: -145, transactions: [{ id: "s1", amount: -45 }] });
+    expect((await detectCardSign(db, client(), companyId, CARD)).sign).toBe("asIs");
+  });
+});
+
+describe("credit statement shape", () => {
+  it("falls back to top-level balances (and inline line amounts) when details.accountDetails is absent", async () => {
+    serveCard(null);
+    mock.on("GET", `/credit/${CARD}/statements`, {
+      statements: [
+        {
+          id: "flat",
+          startDate: "2026-09-01",
+          endDate: "2026-09-30",
+          startingBalance: -100,
+          endingBalance: -145,
+          transactions: [{ id: "f1", amount: -45 }],
+        },
+      ],
+    });
+    const r = await detectCardSign(db, client(), companyId, CARD);
+    expect(r.sign).toBe("asIs");
+    expect(r.evidence[0]).toMatchObject({ method: "statement", matches: 1, agreeing: 1 });
+  });
+
+  it("a statement without balances is no evidence: never a veto, so strong overlap still confirms", async () => {
+    mock.on("GET", `/credit/${CARD}/statements`, {
+      statements: [{ id: "bare", startDate: "2026-09-01", endDate: "2026-09-30", details: {}, transactions: [] }],
+    });
+    const r = await detectCardSign(db, client(), companyId, CARD);
+    expect(r.sign).toBe("asIs");
+    expect(r.evidence.map((e) => e.method)).toEqual(["overlap"]);
+  });
+
+  it("a statement listing a line Mercury doesn't return is no evidence, and alone confirms nothing", async () => {
+    serveCard(null);
+    mock.on("GET", `/credit/${CARD}/statements`, {
+      statements: [documented("st-1", "2026-09-01", "2026-09-30", -100, -145, ["missing"])],
+    });
+    expect(await detectCardSign(db, client(), companyId, CARD)).toEqual({ sign: null, evidence: [] });
+  });
+});
+
+describe("account scoping", () => {
+  it("the overlap compares only rows booked to the mapped source account", async () => {
+    // Mercury returns checking's banking ids on the card query, with the opposite sign; they must not count.
+    leaked = checkingRows.map((r) => ({ id: r.id, accountId: CARD, amount: dollars(-r.cents) }));
+    const r = await detectCardSign(db, client(), companyId, CARD);
+    expect(r.sign).toBe("asIs");
+    expect(r.evidence[0]).toMatchObject({ method: "overlap", matches: 4, agreeing: 4 });
   });
 });

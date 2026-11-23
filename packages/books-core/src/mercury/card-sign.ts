@@ -36,6 +36,8 @@ export interface CardSignResult {
 type Verdict = CardSign | "inconsistent" | null;
 interface Finding {
   verdict: Verdict;
+  /** Evidence too thin to confirm (fewer than 3 overlap matches) still points one way, and vetoes the other. */
+  lean?: CardSign;
   evidence?: CardSignEvidence;
 }
 
@@ -50,14 +52,20 @@ function cents(amount: unknown): Cents | null {
   }
 }
 
-/** Mercury's amount for each banking id the books already hold, beside the stored amount (zeros say nothing). */
-async function overlapPairs(db: DbOrTx, companyId: string, txns: MercuryTransaction[]) {
+/**
+ * Mercury's amount for each banking id the books already hold, beside the stored amount (zeros say nothing). Once the
+ * account has a source account, only rows booked to it count: another account's rows say nothing about this one.
+ */
+async function overlapPairs(db: DbOrTx, row: MercuryAccountRow, txns: MercuryTransaction[]) {
   const byId = new Map(txns.map((t) => [t.id, cents(t.amount)]));
   if (byId.size === 0) return [];
+  const scope = row.sourceAccountId ? eq(bankTransactions.sourceAccountId, row.sourceAccountId) : undefined;
   const stored = await db
     .select({ id: bankTransactions.extBankId, cents: bankTransactions.amountCents })
     .from(bankTransactions)
-    .where(and(eq(bankTransactions.companyId, companyId), inArray(bankTransactions.extBankId, [...byId.keys()])));
+    .where(
+      and(eq(bankTransactions.companyId, row.companyId), inArray(bankTransactions.extBankId, [...byId.keys()]), scope),
+    );
   return stored.flatMap((s) => {
     const bank = byId.get(s.id ?? "");
     return bank === undefined || bank === 0n || s.cents === 0n ? [] : [{ bank, books: s.cents }];
@@ -79,17 +87,30 @@ function overlapFinding(pairs: { bank: Cents | null; books: Cents }[]): Finding 
   const same = sign === "asIs" ? "the same amounts" : "the opposite sign";
   if (matches < 3) {
     const detail = `Only ${matches} transactions overlap with your books (they have ${same}); at least 3 are needed`;
-    return { verdict: null, evidence: { ...base, detail } };
+    return { verdict: null, lean: sign, evidence: { ...base, detail } };
   }
   return { verdict: sign, evidence: { ...base, detail: `${matches} transactions already in your books have ${same}` } };
 }
 
-interface Statement {
+interface StatementBalances {
   startDate?: string | null;
   endDate?: string | null;
   startingBalance?: number | null;
   endingBalance?: number | null;
+}
+
+/**
+ * A credit statement. Mercury documents the balances under `details.accountDetails` and the lines as a
+ * `transactions[]` id list (spec §8); top-level fields and inline line amounts are read only as a fallback.
+ */
+interface Statement extends StatementBalances {
+  details?: { accountDetails?: StatementBalances | null } | null;
   transactions?: (string | { id: string; amount?: number | null })[] | null;
+}
+
+/** A field from the documented place, else from the top level. */
+function field<K extends keyof StatementBalances>(s: Statement, key: K): StatementBalances[K] | undefined {
+  return s.details?.accountDetails?.[key] ?? s[key];
 }
 
 /** The latest statement that has closed (ends before today). */
@@ -98,11 +119,9 @@ async function latestClosedStatement(client: MercuryClient, cardId: string): Pro
     `/credit/${encodeURIComponent(cardId)}/statements`,
   );
   const today = localToday();
-  const closed = statements.filter((s) => s.endDate && s.endDate < today);
-  return closed.reduce<Statement | null>(
-    (best, s) => (!best || (s.endDate ?? "") > (best.endDate ?? "") ? s : best),
-    null,
-  );
+  const endOf = (s: Statement) => field(s, "endDate") ?? "";
+  const closed = statements.filter((s) => endOf(s) !== "" && endOf(s) < today);
+  return closed.reduce<Statement | null>((best, s) => (!best || endOf(s) > endOf(best) ? s : best), null);
 }
 
 /** Each statement line's amount: its own, or the card transaction with its id; null when one is missing. */
@@ -116,8 +135,8 @@ async function statementAmounts(client: MercuryClient, cardId: string, s: Statem
       fetched ??= new Map(
         (
           await fetchMercuryTransactions(client, cardId, {
-            postedStart: s.startDate ?? undefined,
-            postedEnd: s.endDate ?? undefined,
+            postedStart: field(s, "startDate") ?? undefined,
+            postedEnd: field(s, "endDate") ?? undefined,
           })
         ).map((t) => [t.id, t.amount]),
       );
@@ -129,18 +148,20 @@ async function statementAmounts(client: MercuryClient, cardId: string, s: Statem
   return out;
 }
 
-/** Statement balances are signed account amounts (owed is negative): start + Σ amounts = end decides the sign. */
+/**
+ * Statement balances are signed account amounts (owed is negative): start + Σ amounts = end decides the sign. A
+ * statement that can't be read (no balances, or a line Mercury doesn't return) is no evidence: it neither confirms
+ * nor vetoes (controller ruling on I2).
+ */
 async function statementFinding(client: MercuryClient, cardId: string): Promise<Finding> {
   const s = await latestClosedStatement(client, cardId);
   if (!s) return { verdict: null };
   const amounts = await statementAmounts(client, cardId, s);
-  const start = cents(s.startingBalance);
-  const end = cents(s.endingBalance);
-  const base = { method: "statement" as const, matches: amounts?.length ?? 0 };
-  const label = `Statement ending ${s.endDate}`;
-  if (amounts === null || start === null || end === null) {
-    return { verdict: "inconsistent", evidence: { ...base, agreeing: 0, detail: `${label} couldn't be read in full` } };
-  }
+  const start = cents(field(s, "startingBalance"));
+  const end = cents(field(s, "endingBalance"));
+  if (amounts === null || start === null || end === null) return { verdict: null };
+  const base = { method: "statement" as const, matches: amounts.length };
+  const label = `Statement ending ${field(s, "endDate")}`;
   const sum = amounts.reduce((a, b) => a + b, 0n);
   if (sum === 0n) return { verdict: null };
   const asIs = start + sum === end;
@@ -157,17 +178,24 @@ async function statementFinding(client: MercuryClient, cardId: string): Promise<
   return { verdict: asIs ? "asIs" : "flipped", evidence: { ...base, agreeing: base.matches, detail } };
 }
 
+const confirmed = (f: Finding): CardSign | null => (f.verdict === "asIs" || f.verdict === "flipped" ? f.verdict : null);
+
 /**
- * Every method with evidence must agree; any inconsistent method, or disagreement, stops the account. A card with no
- * evidence stops; a depository account with none follows Mercury's documented sign (as-is), and a flip stops it.
+ * Every method with evidence must agree, thin evidence included: any inconsistent method, or any two directions,
+ * stops the account. Only a confirmed method can set a card's sign; a card with none stops. A depository account
+ * with nothing pointing to a flip follows Mercury's documented sign (as-is); any flip stops it.
  */
 function combine(findings: Finding[], depository: boolean): CardSign | null {
   if (findings.some((f) => f.verdict === "inconsistent")) return null;
-  const signs = new Set(findings.flatMap((f) => (f.verdict === "asIs" || f.verdict === "flipped" ? [f.verdict] : [])));
-  if (signs.size > 1) return null;
-  const [sign] = [...signs];
-  if (depository) return sign === "flipped" ? null : "asIs";
-  return sign ?? null;
+  const directions = new Set(
+    findings.flatMap((f) => {
+      const direction = confirmed(f) ?? f.lean;
+      return direction ? [direction] : [];
+    }),
+  );
+  if (directions.size > 1) return null;
+  if (depository) return directions.has("flipped") ? null : "asIs";
+  return findings.map(confirmed).find((sign) => sign !== null) ?? null;
 }
 
 async function store(db: DbOrTx, row: MercuryAccountRow, result: CardSignResult): Promise<void> {
@@ -206,7 +234,7 @@ export async function detectCardSign(
   const txns = (
     await fetchMercuryTransactions(client, mercuryAccountId, { postedStart: addDays(localToday(), -OVERLAP_DAYS) })
   ).filter((t) => !t.accountId || t.accountId === mercuryAccountId || (card && t.kind?.startsWith("creditCard")));
-  const findings = [overlapFinding(await overlapPairs(db, companyId, txns))];
+  const findings = [overlapFinding(await overlapPairs(db, row, txns))];
   if (card) findings.push(await statementFinding(client, mercuryAccountId));
   const result: CardSignResult = {
     sign: combine(findings, !card),

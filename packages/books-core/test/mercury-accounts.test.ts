@@ -196,6 +196,35 @@ describe("proposeMapping", () => {
   });
 });
 
+describe("proposeMapping when Mercury ignores the accountId[] filter", () => {
+  it("each transaction counts only for its own accountId: a savings account is never mapped to checking", async () => {
+    const ids = await checkingIds();
+    // Sorts before "Mercury Checking", so it is proposed first.
+    const savings = { ...SAVINGS, name: "Business Savings" };
+    mock.on("GET", "/accounts", { accounts: [CHECKING, savings] });
+    mock.on("GET", "/transactions", {
+      transactions: ids.map((id) => ({ id, accountId: "mx-checking", amount: 1 })),
+      page: { nextPage: null },
+    });
+    await refreshMercuryAccounts(db, client(), companyId);
+    const rows = await proposeMapping(db, client(), companyId);
+    expect(view(rows, "mx-savings")).toMatchObject({ mapping: null, sourceAccountId: null });
+    expect(view(rows, "mx-checking")).toMatchObject({
+      mapping: "auto",
+      sourceAccountId: await sourceId("Mercury Checking"),
+    });
+  });
+
+  it("transactions without an accountId never count toward an automatic mapping", async () => {
+    const ids = await checkingIds();
+    mock.on("GET", "/accounts", { accounts: [{ ...CHECKING, name: "Ops" }] });
+    mock.on("GET", "/transactions", { transactions: ids.map((id) => ({ id, amount: 1 })), page: { nextPage: null } });
+    await refreshMercuryAccounts(db, client(), companyId);
+    const rows = await proposeMapping(db, client(), companyId);
+    expect(view(rows, "mx-checking").mapping).toBeNull();
+  });
+});
+
 describe("confirmMapping", () => {
   it("maps to an existing account, audited", async () => {
     await refreshMercuryAccounts(db, client(), companyId);
