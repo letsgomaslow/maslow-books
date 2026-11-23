@@ -59,6 +59,7 @@ import type {
   reorderRules,
   ruleFromCategorization,
   saveRule,
+  setTransfer,
   shadowComparison,
   stageStatement,
   syncMercury,
@@ -91,9 +92,12 @@ import type {
   HeldCorrectionResult,
   ImportBalancesPatch,
   ImportHistoryRow,
+  ImportMappingInput,
   ImportPostResult,
   ImportRowAdded,
+  ImportRowInput,
   ImportRowPatch,
+  ImportTransferChoice,
   ImportUndoResult,
   ImportUploadResult,
   InvoiceRow,
@@ -128,6 +132,7 @@ import type {
   TransactionRow,
   UsState,
 } from "@maslow/books-ui";
+import type { z } from "zod";
 import type { AiProvidersBody } from "../server/routes/ai.ts";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
 import type {
@@ -135,6 +140,7 @@ import type {
   MercuryChangeAppliedBody,
   ShadowDecisionBody,
 } from "../server/routes/mercury.ts";
+import type { mappingBody, rowAddBody, transferBody } from "../server/schemas.ts";
 
 /** What `JSON.stringify` with the server's replacer (`server/json.ts`) makes of a value's type. */
 type Jsonify<T> = T extends bigint
@@ -241,4 +247,11 @@ export type ApiContract = [
   Expect<Same<Jsonify<CoreRowPatch>, ImportRowPatch>>,
   Expect<Same<Jsonify<CoreGroupCategorizeInput>, GroupCategorizeInput>>,
   Expect<Same<Jsonify<CoreHeldCorrectionInput>, HeldCorrectionInput>>,
+  // The other import bodies: what the route's zod schema reads as JSON, and what the core function takes.
+  Expect<Same<z.input<typeof rowAddBody>, ImportRowInput>>,
+  Expect<Same<Jsonify<Parameters<typeof addRow>[3]>, ImportRowInput>>,
+  Expect<Same<z.input<typeof transferBody>, ImportTransferChoice>>,
+  Expect<Same<Jsonify<Parameters<typeof setTransfer>[4]>, ImportTransferChoice>>,
+  Expect<Same<z.input<typeof mappingBody>, ImportMappingInput>>,
+  Expect<Same<Jsonify<{ mapping: CoreCsvMapping; saveProfile: boolean }>, ImportMappingInput>>,
 ];

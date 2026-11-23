@@ -15,7 +15,6 @@ import type {
   Company,
   CompanyCreateInput,
   CorrectionInput,
-  CsvMapping,
   CsvPreview,
   Dashboard,
   DateRange,
@@ -27,11 +26,13 @@ import type {
   ImportBalancesPatch,
   ImportBatchStatus,
   ImportHistoryRow,
+  ImportMappingInput,
   ImportPostResult,
   ImportRowAdded,
   ImportRowInput,
   ImportRowPatch,
   ImportStatementKind,
+  ImportTransferChoice,
   ImportUndoResult,
   ImportUploadResult,
   InvoiceFilter,
@@ -322,7 +323,7 @@ function importCalls(call: Call, upload: Upload, co: (companyId: string, path: s
     importReview: (c: string, batchId: string, signal?: AbortSignal) => get<BatchReview>(b(c, batchId), signal),
     importCsvPreview: (c: string, batchId: string, signal?: AbortSignal) =>
       get<CsvPreview>(b(c, batchId, "/csv-preview"), signal),
-    applyImportMapping: (c: string, batchId: string, body: { mapping: CsvMapping; saveProfile: boolean }) =>
+    applyImportMapping: (c: string, batchId: string, body: ImportMappingInput) =>
       call<MappingApplied>("PUT", b(c, batchId, "/mapping"), body),
     setImportBalances: (c: string, batchId: string, patch: ImportBalancesPatch) =>
       call<undefined>("PUT", b(c, batchId, "/balances"), patch),
@@ -331,8 +332,10 @@ function importCalls(call: Call, upload: Upload, co: (companyId: string, path: s
       call<undefined>("PATCH", b(c, batchId, `/rows/${row(rowId)}`), patch),
     addImportRow: (c: string, batchId: string, input: ImportRowInput) =>
       call<ImportRowAdded>("POST", b(c, batchId, "/rows"), input),
-    setImportTransfer: (c: string, batchId: string, rowId: string, counterpartId: string | null) =>
-      call<undefined>("PUT", b(c, batchId, `/rows/${row(rowId)}/transfer`), { counterpartId }),
+    setImportTransfer: (c: string, batchId: string, rowId: string, counterpartId: string | null) => {
+      const body: ImportTransferChoice = { counterpartId };
+      return call<undefined>("PUT", b(c, batchId, `/rows/${row(rowId)}/transfer`), body);
+    },
     categorizeImportGroup: (c: string, batchId: string, input: GroupCategorizeInput) =>
       call<GroupCategorizeResult>("POST", b(c, batchId, "/groups"), input),
     dismissHeldRow: (c: string, batchId: string, rowId: string) =>

@@ -234,6 +234,17 @@ export interface MappingApplied {
   profileId: string | null;
 }
 
+/** `PUT /imports/:batchId/mapping`: the columns, and whether to remember them for the account. */
+export interface ImportMappingInput {
+  mapping: CsvMapping;
+  saveProfile: boolean;
+}
+
+/** `PUT /imports/:batchId/rows/:rowId/transfer`: the row's other side (one of its candidates), or null for none. */
+export interface ImportTransferChoice {
+  counterpartId: string | null;
+}
+
 /** `PUT /imports/:batchId/balances`: only the fields that change; null clears one. */
 export interface ImportBalancesPatch {
   periodStart?: IsoDate | null;
