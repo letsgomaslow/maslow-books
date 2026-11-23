@@ -70,7 +70,7 @@ export async function refreshOtherBatches(tx: Tx, companyId: string, exceptBatch
 }
 
 /** The statement's rows, as staged: every row starts `new` and decided `post` until the analyses run. */
-async function insertRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Promise<void> {
+export async function insertRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Promise<void> {
   if (rows.length === 0) return;
   await tx.insert(importRows).values(
     rows.map((r) => ({
@@ -87,6 +87,12 @@ async function insertRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Pr
       decision: "post" as const,
     })),
   );
+}
+
+/** A staged batch's rows replaced by a new reading of its file (a CSV mapping applied). */
+export async function replaceRows(tx: Tx, batch: BatchRecord, rows: NormalizedRow[]): Promise<void> {
+  await tx.delete(importRows).where(eq(importRows.batchId, batch.id));
+  await insertRows(tx, batch, rows);
 }
 
 /**

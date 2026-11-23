@@ -141,6 +141,13 @@
       "when": 1795405003252,
       "tag": "0019_mercury_sync_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795411629785,
+      "tag": "0020_import_profiles",
+      "breakpoints": true
     }
   ]
 }

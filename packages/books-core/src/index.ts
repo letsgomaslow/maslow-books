@@ -22,6 +22,28 @@ export { addBusinessDays, businessDaysBetween, daysBetween, isIsoDate, localToda
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
 export { createFileStore, defaultFilesDir, type FileStore, type StoredFile } from "./files/store.ts";
+export { hasExplicitSign, parseAmount } from "./import/csv/amounts.ts";
+export { DATE_FORMATS, type DateFormat, inferDateFormat, parseDateAs } from "./import/csv/dates.ts";
+export { decodeText, type TextEncodingName } from "./import/csv/decode.ts";
+export {
+  type AmountMapping,
+  type CsvMapping,
+  findHeaderRow,
+  guessMapping,
+  type MappingGuess,
+  type SignConvention,
+} from "./import/csv/detect.ts";
+export { parseCsv } from "./import/csv/parse.ts";
+export {
+  applyMapping,
+  csvExtractor,
+  csvPreview,
+  findProfile,
+  headerSignature,
+  type ImportProfile,
+  saveProfile,
+} from "./import/csv/profiles.ts";
+export { type Delimiter, parseRecords, sniffDelimiter } from "./import/csv/sniff.ts";
 export * from "./import/dedupe.ts";
 export * from "./import/edits.ts";
 export * from "./import/errors.ts";
@@ -38,7 +60,14 @@ export * from "./import/mercury-export/load.ts";
 export * from "./import/mercury-export/read.ts";
 export * from "./import/post.ts";
 export * from "./import/review.ts";
-export * from "./import/stage.ts";
+export {
+  reanalyzeOtherBatches,
+  refreshOtherBatches,
+  type StageRowsInput,
+  type StageStatementInput,
+  stageRows,
+  stageStatement,
+} from "./import/stage.ts";
 export type { Repoint, Settled } from "./import/transfer-post.ts";
 export * from "./import/transfers.ts";
 export * from "./import/types.ts";

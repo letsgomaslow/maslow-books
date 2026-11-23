@@ -25,7 +25,9 @@ export type ImportBatchCode =
   | "MISSING_CLEARING_LEDGER"
   | "NOT_A_TRANSFER_CANDIDATE"
   | "UNDO_BLOCKED_BY_LATER_BATCH"
-  | "ALREADY_IN_BOOKS";
+  | "ALREADY_IN_BOOKS"
+  | "NOT_A_CSV_BATCH"
+  | "MAPPING_READS_NOTHING";
 
 /** The books say no to an import action (HTTP 409). */
 export class ImportBatchError extends Error {

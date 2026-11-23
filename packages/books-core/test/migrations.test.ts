@@ -82,6 +82,34 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("import_profiles: an empty table; staged batches and their mappings are untouched", async () => {
+    const { db, close } = await upgradeFrom(20, async (old) => {
+      await seedWithBankFeed(old);
+      await old.execute(sql`insert into import_batches (id, company_id, source_account_id, statement_kind, format, extractor, csv_mapping, parse_reason)
+        values ('b1', 'w', 'sa-1', 'bank', 'csv', 'csv', '{"preview":{"headers":["Date"],"sampleRows":[]}}', 'needsMapping')`);
+    });
+    try {
+      expect((await db.execute(sql`select count(*)::int as n from import_profiles`)).rows).toEqual([{ n: 0 }]);
+      const batches = await db.execute(sql`select id, parse_reason, profile_id, csv_mapping from import_batches`);
+      expect(batches.rows).toEqual([
+        {
+          id: "b1",
+          parse_reason: "needsMapping",
+          profile_id: null,
+          csv_mapping: { preview: { headers: ["Date"], sampleRows: [] } },
+        },
+      ]);
+      await db.execute(sql`insert into import_profiles (id, company_id, source_account_id, header_signature, mapping)
+        values ('p1', 'w', 'sa-1', 'sig', '{}')`);
+      const [profile] = (
+        await db.execute(sql`select last_used_at, created_at is not null as created from import_profiles`)
+      ).rows;
+      expect(profile).toEqual({ last_used_at: null, created: true });
+    } finally {
+      await close();
+    }
+  });
+
   it("import_rows_dismissed: rows dismissed before the column existed are backfilled; others are not", async () => {
     const { db, close } = await upgradeFrom(14, async (old) => {
       await seedWithBankFeed(old);

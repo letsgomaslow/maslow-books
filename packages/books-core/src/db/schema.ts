@@ -453,6 +453,23 @@ export const importBatches = pgTable(
   (t) => [index("import_batches_company_account_idx").on(t.companyId, t.sourceAccountId)],
 );
 
+/** A saved CSV column mapping: found again by the account and the file's header signature. */
+export const importProfiles = pgTable(
+  "import_profiles",
+  {
+    id: id(),
+    companyId: companyId(),
+    sourceAccountId: text("source_account_id").references(() => sourceAccounts.id),
+    /** sha256 of the lowercased, trimmed header cells joined with `|`. */
+    headerSignature: text("header_signature").notNull(),
+    /** `CsvMapping`. */
+    mapping: jsonb("mapping").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  },
+  (t) => [index("import_profiles_company_signature_idx").on(t.companyId, t.headerSignature)],
+);
+
 /** A statement row in a batch. Pointers to bank transactions carry no foreign key: undo of another batch may remove them. */
 export const importRows = pgTable(
   "import_rows",

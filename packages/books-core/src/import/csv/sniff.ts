@@ -1,0 +1,86 @@
+export type Delimiter = "," | ";" | "\t" | "|";
+
+const DELIMITERS: readonly Delimiter[] = [",", ";", "\t", "|"];
+
+/** Fields on one physical line, counting only delimiters outside quotes. */
+function fieldCount(line: string, delimiter: Delimiter): number {
+  let n = 1;
+  let quoted = false;
+  for (const ch of line) {
+    if (ch === '"') quoted = !quoted;
+    else if (ch === delimiter && !quoted) n++;
+  }
+  return n;
+}
+
+/** How many lines share the most common field count (only counts of 2 or more score). */
+function consistency(lines: readonly string[], delimiter: Delimiter): number {
+  const tally = new Map<number, number>();
+  for (const line of lines) {
+    const n = fieldCount(line, delimiter);
+    if (n >= 2) tally.set(n, (tally.get(n) ?? 0) + 1);
+  }
+  return Math.max(0, ...tally.values());
+}
+
+/** The delimiter with the most consistent field count over the first 20 non-empty lines (`,` on a tie). */
+export function sniffDelimiter(text: string): Delimiter {
+  const lines = text
+    .split(/\r\n|\n|\r/)
+    .filter((l) => l.trim() !== "")
+    .slice(0, 20);
+  let best: Delimiter = ",";
+  let bestScore = 0;
+  for (const d of DELIMITERS) {
+    const score = consistency(lines, d);
+    if (score > bestScore) [best, bestScore] = [d, score];
+  }
+  return best;
+}
+
+/** A record and the 1-based line it starts on. */
+export interface CsvRecord {
+  cells: string[];
+  line: number;
+}
+
+/** RFC 4180 records (quotes, doubled quotes, CRLF or LF, newlines inside quotes); blank records are dropped. */
+export function parseRecordLines(text: string, delimiter: Delimiter): CsvRecord[] {
+  const out: CsvRecord[] = [];
+  let cells: string[] = [];
+  let cell = "";
+  let quoted = false;
+  let line = 1;
+  let start = 1;
+  const endRecord = (): void => {
+    cells.push(cell);
+    if (cells.some((c) => c.trim() !== "")) out.push({ cells, line: start });
+    cells = [];
+    cell = "";
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') [cell, i] = [`${cell}"`, i + 1];
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+      if (ch === "\n") line++;
+    } else if (ch === '"') quoted = true;
+    else if (ch === delimiter) {
+      cells.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      endRecord();
+      line++;
+      start = line;
+    } else cell += ch;
+  }
+  if (cell !== "" || cells.length > 0) endRecord();
+  return out;
+}
+
+/** The records' cells (see `parseRecordLines`). */
+export function parseRecords(text: string, delimiter: Delimiter): string[][] {
+  return parseRecordLines(text, delimiter).map((r) => r.cells);
+}

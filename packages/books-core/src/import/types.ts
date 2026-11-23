@@ -1,4 +1,5 @@
 import type { Cents } from "../money.ts";
+import type { CsvMapping } from "./csv/detect.ts";
 
 /** What the user said the file is (the import chooser): it sets the sign convention and the account class. */
 export type StatementKind = "bank" | "card";
@@ -31,10 +32,17 @@ export interface StatementBalances {
   source: "file" | "user" | null;
 }
 
-/** A CSV the parser could not map on its own. A stub until the CSV importer (Plan 3 Task 15) fills it in. */
+/** A CSV the parser could not map on its own: its headers, the first rows, and the best guess to start from. */
 export interface CsvPreview {
   headers: string[];
-  sampleRows: string[][];
+  /** The first 8 data rows. */
+  sample: string[][];
+  mapping: CsvMapping;
+  confidence: "high" | "low";
+  /** Why the guess is low-confidence (empty when it is high). */
+  reasons: string[];
+  dateAmbiguous: boolean;
+  profileId: string | null;
 }
 
 /** What an extractor knows about the file it reads (the Mercury sync and AI extraction pass the same context). */
