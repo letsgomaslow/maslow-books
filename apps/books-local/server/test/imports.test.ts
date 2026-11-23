@@ -1,6 +1,9 @@
 import { createFakeAiProvider, schema } from "@maslow/books-core";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { LEDGERLINE } from "../../../../packages/books-core/src/synth/banks.ts";
+import { generateActivity } from "../../../../packages/books-core/src/synth/ledger.ts";
+import { renderPdf } from "../../../../packages/books-core/src/synth/pdf.ts";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 /** A bank export with running balances from $1,000.00 that ties out; `tag` makes the bytes unique (files dedupe). */
@@ -39,6 +42,19 @@ function blankPdf(): Uint8Array {
   for (const o of offsets) body += `${String(o).padStart(10, "0")} 00000 n \n`;
   body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return new TextEncoder().encode(body);
+}
+
+/** A synthetic one-month checking statement (fictional bank, fixed seed) laid out as a text PDF that ties out. */
+async function textPdf(): Promise<{ bytes: Uint8Array; rows: number }> {
+  const ledger = generateActivity({
+    seed: 2201,
+    start: "2026-04-01",
+    months: 1,
+    accounts: [{ key: "checking", kind: "checking", openingCents: 1_250_000n }],
+  });
+  const statement = ledger.accounts[0]?.statements[0];
+  if (!statement) throw new Error("no synthetic statement");
+  return { bytes: await renderPdf(statement, LEDGERLINE), rows: statement.rows.length };
 }
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -162,6 +178,36 @@ describe("import upload, review, post and history", () => {
     expect(undone.status).toBe(200);
     const after = await call<{ status: string; posted: number }[]>(h, "GET", `${co}/imports?status=undone`);
     expect(after.body).toEqual([expect.objectContaining({ status: "undone", posted: 0 })]);
+  });
+
+  it("a text PDF statement uploads, reviews as read locally and tied out, and posts", async () => {
+    const acct = await call<{ id: string }>(h, "POST", `${co}/source-accounts`, {
+      name: "PDF checking",
+      kind: "checking",
+    });
+    const pdf = await textPdf();
+    const r = await upload(uploadTo(acct.body.id), pdf.bytes, { fileName: "april.pdf", type: "application/pdf" });
+    expect(r.status).toBe(201);
+    const review = await call<Review & { batch: { format: string; extractor: string } }>(
+      h,
+      "GET",
+      `${co}/imports/${r.body.batchId}`,
+    );
+    expect(review.body.parse).toEqual({ ok: true });
+    expect(review.body.batch).toMatchObject({ format: "pdf", extractor: "pdfLocal", fileName: "april.pdf" });
+    expect(review.body.rows).toHaveLength(pdf.rows);
+    expect(review.body.tieOut.status).toBe("tiesOut");
+    expect(review.body.canPost).toBe(true);
+    expect(review.body.aiOffer).toBeNull();
+    const posted = await call<{ posted: number }>(h, "POST", `${co}/imports/${r.body.batchId}/post`);
+    expect(posted.status).toBe(200);
+    expect(posted.body.posted).toBe(pdf.rows);
+    const history = await call<{ id: string; status: string; posted: number }[]>(
+      h,
+      "GET",
+      `${co}/imports?sourceAccountId=${acct.body.id}`,
+    );
+    expect(history.body).toEqual([expect.objectContaining({ id: r.body.batchId, status: "posted", posted: pdf.rows })]);
   });
 
   it("refuses a 21 MB body (413 FILE_TOO_LARGE) and an image (415 UNSUPPORTED_FILE)", async () => {
