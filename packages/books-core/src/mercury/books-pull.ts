@@ -95,45 +95,82 @@ export async function storeCategorizations(tx: Tx, companyId: string, rows: Cate
   return changed;
 }
 
-/** `endedOn`: a date freezes the comparison, null lifts a freeze (Books answered after all), undefined keeps it. */
-async function recordPull(
-  db: DbOrTx,
-  companyId: string,
-  state: { booksPull: "ok" | "forbidden"; endedOn?: string | null },
-) {
-  const set = { booksPull: state.booksPull, ...(state.endedOn !== undefined ? { booksEndedOn: state.endedOn } : {}) };
-  await db
+type PullState = Partial<
+  Pick<
+    typeof mercurySyncState.$inferInsert,
+    "booksPull" | "booksPullDiagnostic" | "booksEndedOn" | "booksNotFoundDays" | "booksNotFoundOn"
+  >
+>;
+
+/** Days in a row a pull may answer 404 before the end date before the comparison freezes (review I2). */
+export const BOOKS_NOT_FOUND_DAYS = 3;
+
+const OK_STATE: PullState = {
+  booksPull: "ok",
+  booksPullDiagnostic: null,
+  booksEndedOn: null,
+  booksNotFoundDays: 0,
+  booksNotFoundOn: null,
+};
+
+/** Writes the pull's state; audited (`action`) only when something changed, so a repeated outcome writes nothing. */
+async function recordPull(tx: Tx, companyId: string, set: PullState, action: string | null): Promise<void> {
+  const [before] = await tx.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, companyId));
+  const changed = Object.entries(set).some(([k, v]) => (before as Record<string, unknown> | undefined)?.[k] !== v);
+  if (before && !changed) return;
+  await tx
     .insert(mercurySyncState)
     .values({ companyId, ...set })
     .onConflictDoUpdate({ target: mercurySyncState.companyId, set });
+  if (!action) return;
+  await writeAudit(tx, companyId, {
+    actor: "mercury-sync",
+    action,
+    entityType: "mercury_connection",
+    entityId: companyId,
+    after: { ...set },
+  });
 }
 
-/** A 404 records Books' end (the comparison freezes as of `on`); a 403 only pauses the pull. Audited either way. */
-async function stopPull(db: BooksDb, companyId: string, ended: boolean, on: string) {
-  await db.transaction(async (tx) => {
-    await writeAudit(tx, companyId, {
-      actor: "mercury-sync",
-      action: ended ? "mercury.books_ended" : "mercury.books_forbidden",
-      entityType: "mercury_connection",
-      entityId: companyId,
-      after: { on },
-    });
-    await recordPull(tx, companyId, ended ? { booksPull: "ok", endedOn: on } : { booksPull: "forbidden" });
+/**
+ * A 404 before the end date pauses the pull (each daily sync retries); on or after Dec 31, or on the
+ * `BOOKS_NOT_FOUND_DAYS`th day in a row, Books has ended and the comparison freezes as of `on`. A 403 only pauses.
+ */
+async function stopPull(db: BooksDb, companyId: string, notFound: boolean, on: string) {
+  return db.transaction(async (tx) => {
+    if (!notFound) {
+      await recordPull(tx, companyId, { booksPull: "forbidden", booksPullDiagnostic: null }, "mercury.books_forbidden");
+      return "forbidden" as const;
+    }
+    const [state] = await tx.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, companyId));
+    const days = state?.booksNotFoundOn === on ? state.booksNotFoundDays : (state?.booksNotFoundDays ?? 0) + 1;
+    const ended = on >= MERCURY_BOOKS_END || days >= BOOKS_NOT_FOUND_DAYS;
+    const set: PullState = { booksPull: "notFound", booksNotFoundDays: days, booksNotFoundOn: on };
+    if (ended) set.booksEndedOn = state?.booksEndedOn ?? on;
+    await recordPull(tx, companyId, set, ended ? "mercury.books_ended" : "mercury.books_not_found");
+    return ended ? ("booksEnded" as const) : ("notFound" as const);
   });
-  return ended ? ("booksEnded" as const) : ("forbidden" as const);
+}
+
+/** A pull that failed some other way (a reply it couldn't read or store): paused, with the reason kept. */
+export async function recordBooksPullError(db: BooksDb, companyId: string, diagnostic: string): Promise<void> {
+  await db.transaction((tx) =>
+    recordPull(tx, companyId, { booksPull: "error", booksPullDiagnostic: diagnostic }, "mercury.books_error"),
+  );
 }
 
 /**
  * Reads Mercury Books' journal entries for `from`–`to` (`GET /books/journal-entries`, Books paging) and stores each
- * synced transaction's categorization by banking id. A 404 means Books has ended: the comparison freezes as of `to`
- * (`stopped: 'booksEnded'`); a 403 pauses the pull and is reported, never taken as the end (`stopped: 'forbidden'`).
+ * synced transaction's categorization by banking id. A 404 pauses (`notFound`) until the end date or several days in a
+ * row, then freezes the comparison (`booksEnded`); a 403 pauses and is reported, never taken as the end (`forbidden`).
+ * A successful pull lifts any pause or freeze.
  */
 export async function pullMercuryBooks(
   db: BooksDb,
   client: MercuryClient,
   companyId: string,
   window: { from: string; to: string },
-): Promise<{ fetched: number; stopped: "booksEnded" | "forbidden" | null }> {
+): Promise<{ fetched: number; stopped: "booksEnded" | "notFound" | "forbidden" | null }> {
   await loadMercuryCompany(db, companyId);
   const query = {
     startDate: window.from,
@@ -154,7 +191,7 @@ export async function pullMercuryBooks(
   await db.transaction(async (tx) => {
     const changed = await storeCategorizations(tx, companyId, rows);
     // Books answered: a 404 seen earlier (a wrong path or scope) wasn't its end.
-    await recordPull(tx, companyId, { booksPull: "ok", endedOn: null });
+    await recordPull(tx, companyId, OK_STATE, null);
     if (changed === 0) return;
     await writeAudit(tx, companyId, {
       actor: "mercury-sync",

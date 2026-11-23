@@ -134,6 +134,13 @@
       "when": 1795402206350,
       "tag": "0018_mercury_books_categorizations",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795405003252,
+      "tag": "0019_mercury_sync_fixes",
+      "breakpoints": true
     }
   ]
 }

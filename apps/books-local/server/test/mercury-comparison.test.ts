@@ -128,12 +128,12 @@ describe("Mercury comparison routes", () => {
     expect(after.body.rows[0]).toMatchObject({ agree: true, decision: "useMercury" });
   });
 
-  it("POST /mercury/books-pull pulls on demand; a 404 says Books has ended", async () => {
+  it("POST /mercury/books-pull pulls on demand; a 404 before Dec 31 only pauses", async () => {
     const ok = await call<{ fetched: number; stopped: string | null }>(h, "POST", w("/mercury/books-pull"), {});
     expect(ok.body).toEqual({ fetched: 1, stopped: null });
     mock.on("GET", "/books/journal-entries", answer(404));
     const ended = await call<{ stopped: string }>(h, "POST", w("/mercury/books-pull"), {});
-    expect(ended.body.stopped).toBe("booksEnded");
+    expect(ended.body.stopped).toBe("notFound");
   });
 
   it("bad filters are refused; the mirror is read-only", async () => {

@@ -416,7 +416,8 @@ export async function confirmMapping(
     const row = await loadMercuryAccountRow(tx, companyId, mercuryAccountId);
     const sourceAccountId = await targetOf(tx, row, choice, actor);
     // The sign was confirmed against the old source account's rows: a new target is checked again (C1 minor M13).
-    const resign = sourceAccountId !== row.sourceAccountId ? { cardSign: null, cardSignEvidence: null } : {};
+    const resign =
+      sourceAccountId !== row.sourceAccountId ? { cardSign: null, cardSignEvidence: null, signVerifiedOn: null } : {};
     const [updated] = await tx
       .update(mercuryAccounts)
       .set({ sourceAccountId, mapping: "user", ...resign, updatedAt: sql`now()` })

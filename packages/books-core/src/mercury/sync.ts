@@ -9,10 +9,11 @@ import { loadImportAccount } from "../import/batch-data.ts";
 import { writeAudit } from "../ledger/audit.ts";
 import { addDays } from "../reports/periods.ts";
 import { type MercuryAccountRow, refreshMercuryAccounts, selectMercuryAccountRows } from "./accounts.ts";
-import { MERCURY_BOOKS_END, pullMercuryBooks } from "./books-pull.ts";
+import { MERCURY_BOOKS_END, pullMercuryBooks, recordBooksPullError } from "./books-pull.ts";
 import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
-import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import { diagnosticOf, loadMercuryCompany, MercuryError } from "./errors.ts";
+import { signGate } from "./sign-gate.ts";
 import {
   type CheckedAccount,
   readStatementChecks,
@@ -23,7 +24,8 @@ import { fetchSnapshots, type ReadyAccount, type Waiting, windowStart } from "./
 import { applyTransitions, autoPost, reconcile, type Settled } from "./sync-store.ts";
 import { exportSyncStart, FORBIDDEN_MESSAGE, UNAUTHORIZED_MESSAGE, UNREACHABLE_MESSAGE } from "./token.ts";
 
-export type SyncAccountStatus = "synced" | "needsMapping" | "paused" | "error";
+/** `awaitingStatement`: the sign is only the default, so synced batches wait for review until a statement ties out. */
+export type SyncAccountStatus = "synced" | "needsMapping" | "paused" | "awaitingStatement" | "error";
 
 export interface SyncAccountResult {
   mercuryAccountId: string;
@@ -189,8 +191,6 @@ interface Failure {
   diagnostic?: string;
 }
 
-const scrub = (text: string): string => text.replace(/secret-token:\S*/g, "secret-token:[redacted]").slice(0, 500);
-
 function failureOf(e: unknown): Failure {
   if (e instanceof MercuryApiError) {
     if (e.code === "UNAUTHORIZED") return { code: e.code, message: UNAUTHORIZED_MESSAGE, connection: "unauthorized" };
@@ -199,8 +199,7 @@ function failureOf(e: unknown): Failure {
     return { code: e.code, message: MERCURY_TROUBLE, connection: null };
   }
   if (e instanceof MercuryError) return { code: e.code, message: e.message, connection: null };
-  const diagnostic = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-  return { code: "SYNC_FAILED", message: STOPPED, connection: null, diagnostic: scrub(diagnostic) };
+  return { code: "SYNC_FAILED", message: STOPPED, connection: null, diagnostic: diagnosticOf(e) };
 }
 
 async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOptions, actor: string) {
@@ -255,10 +254,16 @@ async function syncAccounts(db: BooksDb, deps: SyncDeps, companyId: string, c: R
   await deps.onStep?.("fetched");
   await applyTransitions(db, companyId, { accounts: c.plan.ready, ...fetched }, c.actor);
   await deps.onStep?.("staged");
-  await autoPost(db, companyId, c.plan.ready, c.actor);
+  const checks = await statementChecks(db, deps.client, companyId, c);
+  const gate = await signGate(db, companyId, c.plan.ready, checks, c.today);
+  for (const a of gate.awaiting) {
+    const r = c.plan.results.get(a.row.mercuryAccountId);
+    if (r) r.status = "awaitingStatement";
+  }
+  await autoPost(db, companyId, gate.postable, c.actor);
   addSettled(c.plan, await reconcile(db, companyId));
   await deps.onStep?.("posted");
-  return statementChecks(db, deps.client, companyId, c);
+  return checks;
 }
 
 /**
@@ -277,7 +282,8 @@ async function pullBooks(
   try {
     await pullMercuryBooks(db, client, companyId, { from: addDays(w.syncStart, -14), to: w.today });
   } catch (e) {
-    if (!(e instanceof MercuryApiError)) throw e;
+    // Whatever went wrong (Mercury, or a reply the pull couldn't read or store), the banking run still finishes `ok`.
+    await recordBooksPullError(db, companyId, diagnosticOf(e));
   }
 }
 

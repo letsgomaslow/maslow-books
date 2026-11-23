@@ -49,7 +49,10 @@ function beforeBooks(snap: TxnSnapshot, unstageRowId: string | null): Transition
 }
 
 /** How Mercury's transaction now differs from the books' copy: amount, date, and a status that is no longer sent. */
-export function changesOf(booked: NonNullable<KnownTxn["booked"]>, snap: TxnSnapshot): SyncChange[] {
+export function changesOf(
+  booked: NonNullable<KnownTxn["booked"]>,
+  snap: Pick<TxnSnapshot, "booksCents" | "postedDate" | "status">,
+): SyncChange[] {
   const changes: SyncChange[] = [];
   if (snap.booksCents !== booked.amountCents) {
     changes.push({ field: "amount", from: money(booked.amountCents), to: money(snap.booksCents) });

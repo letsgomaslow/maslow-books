@@ -585,6 +585,11 @@ export const mercuryAccounts = pgTable(
     cardSign: text("card_sign", { enum: ["asIs", "flipped"] }),
     /** `CardSignEvidence[]` from the last detection; null until detection has run. */
     cardSignEvidence: jsonb("card_sign_evidence"),
+    /**
+     * When a closed statement first tied out with this account's sign (ruling C2-4). An account whose sign is only
+     * the default (no evidence) stages its synced batches for review until then.
+     */
+    signVerifiedOn: date("sign_verified_on", { mode: "string" }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -662,8 +667,16 @@ export const mercurySyncState = pgTable("mercury_sync_state", {
   lastPostedDate: date("last_posted_date", { mode: "string" }),
   /** Mercury Books answered 404 (it has ended): the shadow comparison is frozen as of this date. */
   booksEndedOn: date("books_ended_on", { mode: "string" }),
-  /** The last Books pull: `ok`, or `forbidden` (a 403: paused and reported, never "ended"). */
-  booksPull: text("books_pull", { enum: ["ok", "forbidden"] }),
+  /**
+   * The last Books pull: `ok`; `forbidden` (a 403) or `notFound` (a 404 before the end date) pause and are retried by
+   * each daily sync; `error` (a reply the pull couldn't read or store) is kept with `books_pull_diagnostic`.
+   */
+  booksPull: text("books_pull", { enum: ["ok", "forbidden", "notFound", "error"] }),
+  /** Why the last pull failed (`error`): the error's class and message, token-shaped text redacted. */
+  booksPullDiagnostic: text("books_pull_diagnostic"),
+  /** Consecutive days a pull answered 404 (several in a row before the end date freeze the comparison). */
+  booksNotFoundDays: integer("books_not_found_days").notNull().default(0),
+  booksNotFoundOn: date("books_not_found_on", { mode: "string" }),
 });
 
 /**

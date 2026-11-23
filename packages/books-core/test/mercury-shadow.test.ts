@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { auditLog, bankTransactions, mercuryBooksCategorizations } from "../src/db/schema.ts";
+import { auditLog, bankTransactions, mercuryBooksCategorizations, mercurySyncState } from "../src/db/schema.ts";
 import {
   backfillFromMirror,
   createCompany,
@@ -163,24 +163,70 @@ describe("pullMercuryBooks", () => {
     ]);
   });
 
-  it("Books ended (404) freezes the comparison; the rows stay", async () => {
+  it("a 404 before Dec 31 only pauses: the next daily sync tries again (review I2)", async () => {
     mock.on("GET", "/books/journal-entries", answer(404));
     const r = await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to: today });
+    expect(r).toEqual({ fetched: 0, stopped: "notFound" });
+    const report = await shadowComparison(s.db, s.companyId, {});
+    expect(report.frozenOn).toBeNull();
+    expect(report.pausedMessage).toBe(
+      "Mercury Books didn't answer (404) on Mar 10, 2026. The comparison is paused; each daily sync tries again.",
+    );
+    expect(report.compared).toBe(3);
+    const pulls = () => mock.requests.filter((q) => q.path === "/books/journal-entries").length;
+    const before = pulls();
+    await syncMercury(s.db, { client: s.client(), store: store() }, s.companyId, { today: "2026-03-11" });
+    expect(pulls()).toBe(before + 1);
+  });
+
+  it("a 404 on or after Dec 31 freezes the comparison; the rows stay", async () => {
+    mock.on("GET", "/books/journal-entries", answer(404));
+    const r = await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-12-01", to: "2026-12-31" });
     expect(r).toEqual({ fetched: 0, stopped: "booksEnded" });
     const report = await shadowComparison(s.db, s.companyId, {});
-    expect(report.frozenOn).not.toBeNull();
-    expect(report.compared).toBe(3);
+    expect(report).toMatchObject({ frozenOn: "2026-12-31", pausedMessage: null, compared: 3 });
+  });
+
+  it("three daily 404s in a row freeze it early; the same day twice counts once", async () => {
+    mock.on("GET", "/books/journal-entries", answer(404));
+    const pull = (to: string) => pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to });
+    expect((await pull("2026-03-10")).stopped).toBe("notFound");
+    expect((await pull("2026-03-10")).stopped).toBe("notFound");
+    expect((await pull("2026-03-11")).stopped).toBe("notFound");
+    expect((await pull("2026-03-12")).stopped).toBe("booksEnded");
+    expect((await shadowComparison(s.db, s.companyId, {})).frozenOn).toBe("2026-03-12");
   });
 
   it("a later successful pull lifts a freeze (a 404 from a wrong path or scope isn't the end)", async () => {
     mock.on("GET", "/books/journal-entries", answer(404));
-    await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to: today });
+    for (const to of ["2026-03-10", "2026-03-11", "2026-03-12"]) {
+      await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to });
+    }
     mock.on("GET", "/books/journal-entries", { journalEntries: booksEntries, nextPageToken: null });
     expect(await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to: today })).toEqual({
       fetched: 3,
       stopped: null,
     });
-    expect((await shadowComparison(s.db, s.companyId, {})).frozenOn).toBeNull();
+    const report = await shadowComparison(s.db, s.companyId, {});
+    expect(report).toMatchObject({ frozenOn: null, pausedMessage: null });
+  });
+
+  it("a Books reply the pull can't read never fails the banking sync (review I1)", async () => {
+    const broken = (await booksEntry("m-1", -1200, "55500", "rule")) as { lineEntries: { amount: unknown }[] };
+    const cat = broken.lineEntries[1];
+    if (cat) cat.amount = null;
+    booksEntries = [broken];
+    s.world.txns.push(sent("m-4", CHECKING, "2026-03-06", -7));
+    const r = await syncMercury(s.db, { client: s.client(), store: store() }, s.companyId, { today: "2026-03-11" });
+    expect(r.ok).toBe(true);
+    expect(r.accounts.find((a) => a.mercuryAccountId === CHECKING)?.posted).toBe(1);
+    const [state] = await s.db.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, s.companyId));
+    expect(state).toMatchObject({ booksPull: "error" });
+    expect(state?.booksPullDiagnostic).toMatch(/Error: /);
+    expect(state?.lastOkAt).not.toBeNull();
+    expect((await shadowComparison(s.db, s.companyId, {})).pausedMessage).toBe(
+      "Mercury Books sent a reply the comparison couldn't read. It is paused; each daily sync tries again.",
+    );
   });
 
   it("a 403 pauses the pull and reports it, without freezing (ruling P19)", async () => {

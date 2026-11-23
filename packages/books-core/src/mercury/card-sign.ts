@@ -205,7 +205,13 @@ async function store(db: DbOrTx, row: MercuryAccountRow, result: CardSignResult)
   await db.transaction(async (tx) => {
     await tx
       .update(mercuryAccounts)
-      .set({ cardSign: result.sign, cardSignEvidence: result.evidence, updatedAt: sql`now()` })
+      .set({
+        cardSign: result.sign,
+        cardSignEvidence: result.evidence,
+        // A different sign was never checked against a statement (ruling C2-4).
+        ...(result.sign !== row.cardSign ? { signVerifiedOn: null } : {}),
+        updatedAt: sql`now()`,
+      })
       .where(
         and(eq(mercuryAccounts.companyId, row.companyId), eq(mercuryAccounts.mercuryAccountId, row.mercuryAccountId)),
       );

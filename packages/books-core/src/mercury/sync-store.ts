@@ -11,21 +11,12 @@ import { getBatchReview } from "../import/review.ts";
 import { stageRows } from "../import/stage.ts";
 import type { NormalizedRow } from "../import/types.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
+import { flagBookedDifferences, type ReviewNote, reopenRaised, reviewOf, settleHandled } from "./review-state.ts";
 import { snapshotOf, type TxnSnapshot } from "./snapshots.ts";
 import type { ReadyAccount, Unplaced } from "./sync-fetch.ts";
-import { type KnownTxn, type MercuryTxnState, type SyncChange, type Transition, transition } from "./transitions.ts";
+import { type KnownTxn, type MercuryTxnState, type Transition, transition } from "./transitions.ts";
 
 type TxnRow = typeof mercuryTransactions.$inferInsert;
-
-/** What a `reviewNeeded` row keeps: what changed, in words, and where it settles once resolved. */
-export interface ReviewNote {
-  summary: string;
-  changes?: SyncChange[];
-  settled?: MercuryTxnState;
-  booksCents?: string;
-  postedDate?: string | null;
-  reason?: string;
-}
 
 /** A duplicate (settled, or under review) of a transaction the sync didn't book itself: its date isn't compared. */
 const duplicateOf = (r: { state: MercuryTxnState; review: ReviewNote | null }): boolean =>
@@ -108,13 +99,8 @@ export interface Planned {
   step: Transition;
 }
 
-const reviewOf = (snap: TxnSnapshot, changes: SyncChange[], known: KnownTxn | undefined): ReviewNote => ({
-  summary: changes.map((c) => `${c.field} ${c.from} → ${c.to}`).join("; "),
-  changes,
-  settled: known?.state === "reviewNeeded" ? (known.settled ?? "posted") : (known?.state ?? "posted"),
-  booksCents: snap.booksCents.toString(),
-  postedDate: snap.postedDate,
-});
+const settledOf = (known: KnownTxn | undefined): MercuryTxnState =>
+  known?.state === "reviewNeeded" ? (known.settled ?? "posted") : (known?.state ?? "posted");
 
 /** The snapshot row for a planned step (staged rows get their import row id afterwards). */
 function rowFor(p: Planned, known: KnownTxn | undefined, card: boolean): Omit<TxnRow, "companyId"> | null {
@@ -129,7 +115,7 @@ function rowFor(p: Planned, known: KnownTxn | undefined, card: boolean): Omit<Tx
     case "refresh":
       return { ...base, state: p.step.state, ...(p.step.state === "reviewNeeded" ? {} : { review: null }) };
     case "changed":
-      return { ...base, state: "reviewNeeded", review: reviewOf(p.snap, p.step.changes, known) };
+      return { ...base, state: "reviewNeeded", review: reviewOf(p.snap, p.step.changes, settledOf(known)) };
   }
 }
 
@@ -221,6 +207,7 @@ export async function applyTransitions(db: BooksDb, companyId: string, input: Ap
       );
     }
     await recordUnplaced(tx, companyId, input.unplaced, known);
+    await reopenRaised(tx, companyId);
     return planned;
   });
 }
@@ -268,6 +255,7 @@ export async function reconcile(db: BooksDb, companyId: string): Promise<Settled
       join import_batches b on b.id = r.batch_id
       where mt.company_id = ${companyId} and mt.state = 'staged' and b.status <> 'staged'`);
     const settled: Settled = new Map();
+    await settleHandled(tx, companyId);
     for (const r of res.rows) {
       await tx
         .update(mercuryTransactions)
@@ -277,6 +265,12 @@ export async function reconcile(db: BooksDb, companyId: string): Promise<Settled
       c[r.outcome]++;
       settled.set(r.book_to, c);
     }
+    await flagBookedDifferences(
+      tx,
+      companyId,
+      res.rows.filter((r) => r.outcome === "posted" || r.outcome === "duplicate").map((r) => r.id),
+    );
+    await reopenRaised(tx, companyId);
     await tx.execute(sql`update mercury_transactions mt set state = 'skipped', bank_transaction_id = null, review = null
       where mt.company_id = ${companyId} and mt.state in ('posted', 'reviewNeeded') and mt.bank_transaction_id is not null
         and not exists (select 1 from bank_transactions bt where bt.id = mt.bank_transaction_id)`);

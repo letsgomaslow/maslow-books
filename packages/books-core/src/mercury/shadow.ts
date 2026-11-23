@@ -1,6 +1,6 @@
 // The shadow comparison: our categories for synced transactions against Mercury Books', with the owner's answers.
 import { eq, sql } from "drizzle-orm";
-import { localToday } from "../dates.ts";
+import { formatLongDate, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { mercurySyncState, shadowDecisions } from "../db/schema.ts";
 import { lockedThrough } from "../import/held.ts";
@@ -51,6 +51,19 @@ export interface ShadowReport {
 }
 
 export const BOOKS_FORBIDDEN_MESSAGE = "Mercury Books refused access (403). The comparison is paused.";
+const BOOKS_ERROR_MESSAGE =
+  "Mercury Books sent a reply the comparison couldn't read. It is paused; each daily sync tries again.";
+
+/** Why the daily pull is paused, in words (never while frozen). */
+function pausedMessageOf(state: typeof mercurySyncState.$inferSelect | undefined): string | null {
+  if (state?.booksPull === "forbidden") return BOOKS_FORBIDDEN_MESSAGE;
+  if (state?.booksPull === "error") return BOOKS_ERROR_MESSAGE;
+  if (state?.booksPull === "notFound" && state.booksNotFoundOn) {
+    const on = formatLongDate(state.booksNotFoundOn);
+    return `Mercury Books didn't answer (404) on ${on}. The comparison is paused; each daily sync tries again.`;
+  }
+  return null;
+}
 
 type Compared = {
   mercury_txn_id: string;
@@ -192,7 +205,7 @@ async function decisionsOf(db: DbOrTx, companyId: string): Promise<Map<string, S
 async function frozenState(db: DbOrTx, companyId: string) {
   const [state] = await db.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, companyId));
   const frozenOn = state?.booksEndedOn ?? (localToday() > MERCURY_BOOKS_END ? MERCURY_BOOKS_END : null);
-  return { frozenOn, pausedMessage: state?.booksPull === "forbidden" && !frozenOn ? BOOKS_FORBIDDEN_MESSAGE : null };
+  return { frozenOn, pausedMessage: frozenOn ? null : pausedMessageOf(state) };
 }
 
 const FILTERS: Record<ShadowFilter, (r: ShadowRow) => boolean> = {

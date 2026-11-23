@@ -44,7 +44,8 @@ function accountsOf(views: MercuryAccountView[], last: SyncAccountResult[]): Syn
     const now = statusNow(v);
     if (now === null) return [];
     const prior = ran.get(v.mercuryAccountId);
-    const status = now === "synced" && prior?.status === "error" ? "error" : now;
+    const kept = prior?.status === "error" || prior?.status === "awaitingStatement";
+    const status = now === "synced" && kept && prior ? prior.status : now;
     return [{ ...(prior ?? zero(v, now)), name: v.name, status }];
   });
 }

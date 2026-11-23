@@ -39,3 +39,9 @@ export async function loadMercuryCompany(db: DbOrTx, companyId: string): Promise
   }
   return company;
 }
+
+/** An unexpected error's class and message for a diagnostic column: token-shaped text redacted, at most 500 chars. */
+export function diagnosticOf(e: unknown): string {
+  const text = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  return text.replace(/secret-token:\S*/g, "secret-token:[redacted]").slice(0, 500);
+}

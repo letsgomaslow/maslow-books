@@ -5,6 +5,7 @@ import {
   bankTransactions,
   importBatches,
   journalEntries,
+  mercuryAccounts,
   mercuryConnections,
   mercurySyncRuns,
   mercuryTransactions,
@@ -19,9 +20,11 @@ import {
   getBatchReview,
   importMercuryExport,
   postEntry,
+  postPriorPeriodCorrection,
   type SyncResult,
   saveRule,
   setCloseDate,
+  setTaskStatus,
   syncMercury,
   UNAUTHORIZED_MESSAGE,
 } from "../src/index.ts";
@@ -272,6 +275,134 @@ describe("syncMercury", () => {
     await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
     await expect(applyMercuryChange(s.db, s.companyId, "m-1", "owner")).rejects.toMatchObject({
       code: "CLOSED_PERIOD",
+    });
+  });
+
+  it("a lookback duplicate whose amount differs from the export asks, never edits (review I4)", async () => {
+    const e9 = await exportRow(s.db, s.companyId, "E9");
+    s.world.ignoreDates = true;
+    s.world.txns.push(sent(e9.id, CHECKING, e9.date, Number(e9.cents + 200n) / 100));
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ duplicates: 1, posted: 0, needsReview: 1 });
+    expect((await stateOf(e9.id))?.state).toBe("reviewNeeded");
+    expect((await bySyncedId(e9.id))?.amountCents).toBe(e9.cents);
+    const [task] = await openTasks("mercuryChangedAfterPost");
+    expect(task?.title).toBe("Mercury changed a transaction you already have: amount $250.00 → $252.00");
+  });
+
+  it("a correction posted for a changed locked entry settles the review (review I3)", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    s.world.txns = [sent("m-1", CHECKING, "2026-03-03", -15)];
+    await run();
+    await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
+    const entry = await entryOf((await bySyncedId("m-1"))?.id ?? "");
+    await postPriorPeriodCorrection(
+      s.db,
+      s.companyId,
+      {
+        correctsEntryId: entry?.id ?? "",
+        lines: [
+          { ledgerId: await s.ledgerId("1101"), amountCents: -300n },
+          { ledgerId: await s.ledgerId("59900"), amountCents: 300n },
+        ],
+        note: "Mercury settled at 15.00",
+      },
+      "owner",
+    );
+    const r = await run();
+    expect(account(r, CHECKING).needsReview).toBe(0);
+    expect((await stateOf("m-1"))?.state).toBe("posted");
+  });
+
+  it("dismissing the change's task settles the review (review I3)", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    s.world.txns = [sent("m-1", CHECKING, "2026-03-03", -15)];
+    await run();
+    const [task] = await openTasks("mercuryChangedAfterPost");
+    await setTaskStatus(s.db, s.companyId, task?.id ?? "", "dismissed", "owner");
+    const r = await run();
+    expect(account(r, CHECKING).needsReview).toBe(0);
+    expect(r.message).toBeNull();
+  });
+
+  it("applying a reversal posts a reversing entry; the original stays (review I3)", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    const entry = await entryOf((await bySyncedId("m-1"))?.id ?? "");
+    const original = await linesOf(entry?.id ?? "");
+    s.world.txns = [{ ...sent("m-1", CHECKING, "2026-03-03", -12), status: "reversed" }];
+    await run();
+    await applyMercuryChange(s.db, s.companyId, "m-1", "owner");
+    expect(await linesOf(entry?.id ?? "")).toEqual(original);
+    const res = await s.db.execute<{ id: string; date: string; prior: boolean }>(sql`select id,
+      entry_date::text as date, prior_period_correction as prior from journal_entries where corrects_entry_id = ${entry?.id ?? ""}`);
+    const reversal = res.rows[0];
+    expect(reversal).toMatchObject({ date: "2026-03-03", prior: false });
+    expect(await linesOf(reversal?.id ?? "")).toEqual(original.map((l) => ({ ...l, cents: -l.cents })));
+    expect((await stateOf("m-1"))?.state).toBe("cancelled");
+    expect(await openTasks("mercuryChangedAfterPost")).toHaveLength(0);
+    expect(account(await run(), CHECKING).needsReview).toBe(0);
+  });
+
+  it("applying a reversal of a locked entry posts a prior-period correction in the first open day", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    const entry = await entryOf((await bySyncedId("m-1"))?.id ?? "");
+    s.world.txns = [{ ...sent("m-1", CHECKING, "2026-03-03", -12), status: "reversed" }];
+    await run();
+    await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
+    await applyMercuryChange(s.db, s.companyId, "m-1", "owner");
+    const res = await s.db.execute<{ date: string; prior: boolean }>(sql`select entry_date::text as date,
+      prior_period_correction as prior from journal_entries where corrects_entry_id = ${entry?.id ?? ""}`);
+    expect(res.rows[0]).toMatchObject({ date: "2026-03-05", prior: true });
+  });
+
+  describe("an account whose sign is only the default (ruling C2-4)", () => {
+    /** Mapped and ready with no sign evidence: Mercury's documented sign, by default (ruling C1-3). */
+    const defaultSign = () =>
+      s.db
+        .update(mercuryAccounts)
+        .set({ cardSign: "asIs", cardSignEvidence: [] })
+        .where(and(eq(mercuryAccounts.companyId, s.companyId), eq(mercuryAccounts.mercuryAccountId, CHECKING)));
+    /** The checking ledger's balance through 2026-03-05 plus `extra` cents, in dollars. */
+    const balance = async (extra: bigint) => {
+      const res = await s.db.execute<{ total: string }>(sql`select coalesce(sum(l.amount_cents), 0)::text as total
+        from journal_lines l join journal_entries e on e.id = l.journal_entry_id
+        where l.ledger_id = ${await s.ledgerId("1101")} and e.entry_date <= '2026-03-05'`);
+      return Number(BigInt(res.rows[0]?.total ?? "0") + extra) / 100;
+    };
+    const statement = (endingBalance: number) => {
+      s.world.statements[CHECKING] = [{ id: "st", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance }];
+    };
+
+    it("stages for review until its first statement check passes, then auto-posts", async () => {
+      await defaultSign();
+      s.world.txns.push(...threeChecking());
+      const waiting = await run();
+      expect(account(waiting, CHECKING)).toMatchObject({ status: "awaitingStatement", posted: 0, needsReview: 3 });
+      expect(await bySyncedId("m-1")).toBeUndefined();
+      statement(await balance(24750n));
+      const verified = await run();
+      expect(account(verified, CHECKING)).toMatchObject({ status: "synced", posted: 3, needsReview: 0 });
+      const [row] = await s.db.select().from(mercuryAccounts).where(eq(mercuryAccounts.mercuryAccountId, CHECKING));
+      expect(row?.signVerifiedOn).toBe(TODAY);
+      s.world.txns.push(sent("m-4", CHECKING, "2026-03-08", -3));
+      expect(account(await run(), CHECKING)).toMatchObject({ status: "synced", posted: 1 });
+    });
+
+    it("keeps waiting while the statement doesn't tie out with the staged rows", async () => {
+      await defaultSign();
+      s.world.txns.push(...threeChecking());
+      statement((await balance(24750n)) + 1);
+      const r = await run();
+      expect(account(r, CHECKING)).toMatchObject({ status: "awaitingStatement", posted: 0, needsReview: 3 });
+    });
+
+    it("an account whose sign came from evidence auto-posts at once", async () => {
+      s.world.txns.push(...threeChecking());
+      expect(account(await run(), CHECKING)).toMatchObject({ status: "synced", posted: 3 });
     });
   });
 
