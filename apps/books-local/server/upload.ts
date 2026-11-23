@@ -48,8 +48,11 @@ const startsWith = (bytes: Uint8Array, sig: readonly number[], at = 0): boolean 
 
 const ascii = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
 
-/** A NUL in the first 8 KB means binary (a spreadsheet, an archive …), not a text export. */
-const looksBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8192).includes(0);
+/** A UTF-16 byte-order mark: text whose ASCII characters each carry a NUL byte (books-core decodes it). */
+const utf16Bom = (bytes: Uint8Array): boolean => startsWith(bytes, [0xff, 0xfe]) || startsWith(bytes, [0xfe, 0xff]);
+
+/** A NUL in the first 8 KB means binary (a spreadsheet, an archive …), unless a UTF-16 byte-order mark says text. */
+const looksBinary = (bytes: Uint8Array): boolean => !utf16Bom(bytes) && bytes.subarray(0, 8192).includes(0);
 
 /** The file's type by its first bytes (never the name or the request's Content-Type): PDF, an image, or text. */
 export function sniffMediaType(bytes: Uint8Array): SniffedType {

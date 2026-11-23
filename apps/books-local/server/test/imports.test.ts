@@ -43,6 +43,18 @@ function blankPdf(): Uint8Array {
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 
+/** `text` as UTF-16 with its byte-order mark (Excel's "Unicode text" export). */
+function utf16(text: string, order: "le" | "be"): Uint8Array {
+  const bytes = new Uint8Array(2 + text.length * 2);
+  bytes.set(order === "le" ? [0xff, 0xfe] : [0xfe, 0xff]);
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    const [hi, lo] = [unit >> 8, unit & 0xff];
+    bytes.set(order === "le" ? [lo, hi] : [hi, lo], 2 + i * 2);
+  }
+  return bytes;
+}
+
 let h: Harness;
 /** The prompt's first payee and first ledger (`- <payee>: n, total` and `- <ledger>` lines). */
 function firstOf(prompt: string, heading: string): string {
@@ -162,6 +174,28 @@ describe("import upload, review, post and history", () => {
     expect(png.body.error.code).toBe("UNSUPPORTED_FILE");
     const json = await call<ErrorBody>(h, "POST", uploadTo(checkingId), { not: "a file" });
     expect(json.status).toBe(415);
+  });
+
+  it.each([
+    ["UTF-16LE", "le"],
+    ["UTF-16BE", "be"],
+  ] as const)("a %s CSV with its byte-order mark stages and reaches review", async (_name, order) => {
+    const r = await upload(uploadTo(checkingId), utf16(bankCsv(`utf16${order}`), order), { fileName: `${order}.csv` });
+    expect(r.status).toBe(201);
+    const review = await call<Review>(h, "GET", `${co}/imports/${r.body.batchId}`);
+    expect(review.body.parse).toEqual({ ok: true });
+    expect(review.body.rows).toHaveLength(6);
+    expect(review.body.tieOut.status).toBe("tiesOut");
+    await call(h, "POST", `${co}/imports/${r.body.batchId}/discard`);
+  });
+
+  it("still refuses real binaries named .csv (415): a PNG, and a zip with NULs", async () => {
+    const png = await upload(uploadTo(checkingId), PNG, { fileName: "photo.csv" });
+    expect(png.status).toBe(415);
+    const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0, 0x08, 0, 0x21, 0]);
+    const xlsx = await upload(uploadTo(checkingId), zip, { fileName: "export.csv" });
+    expect(xlsx.status).toBe(415);
+    expect(xlsx.body.error.code).toBe("UNSUPPORTED_FILE");
   });
 
   it("keeps only the file name's last part: ../../etc/passwd is stored as passwd", async () => {
