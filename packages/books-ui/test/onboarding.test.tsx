@@ -231,9 +231,9 @@ describe("onboarding wizard", () => {
     expect(screen.getByText("Step 4 of 4")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Finish setup" }));
 
-    expect(await heading("You're set up")).toHaveFocus();
-    await userEvent.click(await screen.findByRole("button", { name: "Go to Home" }));
-    await waitFor(() => expect(location()).toHaveTextContent(/^\/(\?|$)/));
+    // Step 5 records completion, then goes Home by itself.
+    expect(await heading("Home")).toBeInTheDocument();
+    expect(location()).toHaveTextContent(/^\/(\?|$)/);
 
     expect(writes(calls)).toEqual([
       "POST /api/companies",
@@ -350,6 +350,29 @@ describe("onboarding wizard", () => {
     expect(await heading("Business details")).toBeInTheDocument();
     expect(await screen.findByText(/Fill from Mercury appears once a Mercury token is saved/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Fill from Mercury" })).not.toBeInTheDocument();
+  });
+});
+
+describe("step 5", () => {
+  test("a failed completion stays on step 5 with Try again", async () => {
+    let fail = true;
+    renderApp(
+      "/onboarding/done",
+      blankSlate({
+        "GET /api/companies": [business()],
+        [`POST ${co}/onboarding/complete`]: () => {
+          if (fail) return new MockReply(500, { error: { code: "INTERNAL", message: "disk full" } });
+          return undefined;
+        },
+        [`GET ${co}/dashboard`]: () => new Promise(() => {}),
+      }),
+    );
+    expect(await heading("You're set up")).toHaveFocus();
+    expect(await screen.findByText("Could not finish setup: disk full")).toBeInTheDocument();
+    expect(location()).toHaveTextContent("/onboarding/done");
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await heading("Home")).toBeInTheDocument();
   });
 });
 
