@@ -12,6 +12,7 @@ import {
   createFileStore,
   DEMO_COMPANY_TABLES,
   DemoError,
+  dashboardMetrics,
   type FileStore,
   getBusinessProfile,
   importMercuryExport,
@@ -22,6 +23,8 @@ import {
   resetDemo,
   trialBalance,
 } from "../src/index.ts";
+import { addDays } from "../src/reports/periods.ts";
+import { addMonths } from "../src/synth/ledger.ts";
 import { booksSnapshot, MINI_EXPORT, newTestDb } from "./helpers.ts";
 
 const TODAY = "2026-11-23";
@@ -121,7 +124,14 @@ describe("demo business", () => {
     expect(await ledgerBalance(f.db, demoId, "19300")).toBe(0n);
 
     const rules = await listRules(f.db, demoId);
-    expect(rules.map((r) => r.ledgerName).sort()).toEqual(["Meals", "Office Supplies", "Software and Subscriptions"]);
+    expect(rules.map((r) => r.ledgerName).sort()).toEqual([
+      "Meals",
+      "Office Supplies",
+      "Services Revenue",
+      "Services Revenue",
+      "Services Revenue",
+      "Software and Subscriptions",
+    ]);
     for (const r of rules) expect(r.hitCount).toBeGreaterThan(0);
 
     const receipts = await listReceipts(f.db, demoId, {});
@@ -217,6 +227,34 @@ describe("demo determinism", () => {
         expect(await projection(a.db, one.companyId)).toBe(await projection(b.db, two.companyId));
       } finally {
         await Promise.all([dispose(a), dispose(b)]);
+      }
+    },
+    SLOW,
+  );
+});
+
+describe("the demo's Home month (final review C I4)", () => {
+  /** Home opens on last month: the month before `today`'s. */
+  const lastMonth = (today: string) => {
+    const from = addMonths(`${today.slice(0, 7)}-01`, -1);
+    return { from, to: addDays(addMonths(from, 1), -1) };
+  };
+
+  it.each(["2026-11-23", "2027-01-15"])(
+    "built on %s, it earns more than it spends, with a modest uncategorized backlog left to review",
+    async (today) => {
+      const f = await fixture();
+      try {
+        const { companyId } = await createDemoBusiness(f.db, f.store, { today }, "demo-test");
+        const home = await dashboardMetrics(f.db, companyId, lastMonth(today));
+        expect(home.revenue.totalCents).toBeGreaterThan(0n);
+        expect(home.expenses.netMarginPct).toBeGreaterThan(0);
+        const uncategorized = home.attention.uncategorizedCents;
+        const backlog = uncategorized < 0n ? -uncategorized : uncategorized;
+        expect(backlog).toBeGreaterThan(0n);
+        expect(backlog).toBeLessThan(home.revenue.totalCents / 5n);
+      } finally {
+        await dispose(f);
       }
     },
     SLOW,

@@ -12,7 +12,14 @@ import { updateBusinessProfile } from "../profile/business-profile.ts";
 import type { BusinessProfileInput } from "../profile/fields.ts";
 import { addDays } from "../reports/periods.ts";
 import { saveRule } from "../rules/rules.ts";
-import { addMonths, generateActivity, type SynthLedger, type SynthStatement } from "../synth/ledger.ts";
+import {
+  addMonths,
+  byDate,
+  endingOf,
+  generateActivity,
+  type SynthLedger,
+  type SynthStatement,
+} from "../synth/ledger.ts";
 import { addReceipts, demoReceipts } from "./receipts.ts";
 import { DemoError, findDemoCompany } from "./reset.ts";
 import { type DemoContext, importMonth } from "./statements.ts";
@@ -49,6 +56,19 @@ const RULES: [name: string, code: string][] = [
   ["Northwind Cloud", "54020"],
   ["Corner Bistro", "55500"],
   ["Bluebird Office Supply", "55620"],
+  // Client money is booked as earned, so the last month's review is spending only (final review C I4).
+  ["Client Payment", "41200"],
+  ["Wire In", "41200"],
+  ["Deposit", "41200"],
+];
+
+/**
+ * The studio's two standing retainers, paid into checking every month: steady income, so every month (the one Home
+ * opens on included) looks like a healthy small business, not the random draw of deposits (final review C I4).
+ */
+const RETAINERS: { day: number; description: string; amountCents: bigint }[] = [
+  { day: 4, description: "Client Payment Fairweather Labs Retainer", amountCents: 1_150_000n },
+  { day: 17, description: "Wire In Tamarack Design Co Retainer", amountCents: 680_000n },
 ];
 
 export interface DemoOptions {
@@ -88,6 +108,27 @@ async function addRules(ctx: DemoContext): Promise<void> {
     const input = { name, match: { descriptionContains: [name] }, ledgerId: ctx.ledger(code) };
     await saveRule(ctx.db, ctx.companyId, input, ctx.actor);
   }
+}
+
+/** Checking with the retainers added to every month; each statement starts where the one before ended. */
+function withRetainers(activity: SynthLedger): SynthLedger {
+  const accounts = activity.accounts.map((a) => {
+    if (a.kind !== "checking") return a;
+    let beginningCents: bigint | null = null;
+    const statements = a.statements.map((s) => {
+      const extra = RETAINERS.map((r) => ({ ...r, date: addDays(s.periodStart, r.day) }));
+      const rows = byDate([
+        ...s.rows,
+        ...extra.map(({ date, description, amountCents }) => ({ date, description, amountCents })),
+      ]);
+      const begin: bigint = beginningCents ?? s.beginningCents;
+      const next = { ...s, rows, beginningCents: begin, endingCents: endingOf(s.kind, begin, rows) };
+      beginningCents = next.endingCents;
+      return next;
+    });
+    return { ...a, statements };
+  });
+  return { accounts };
 }
 
 function statementsOf(activity: SynthLedger, key: string): SynthStatement[] {
@@ -133,7 +174,7 @@ async function importActivity(ctx: DemoContext, accounts: { checking: string; ca
 }
 
 /**
- * Creates the Demo business (DEMO_EXISTS names the one there is): profile, two accounts, three rules, four months of
+ * Creates the Demo business (DEMO_EXISTS names the one there is): profile, two accounts, six rules, four months of
  * checking (CSV) and card (PDF) statements posted with their card payments matched, six receipts (four attached), the
  * last month unreviewed, onboarding done. Fully offline: no AI provider, no Mercury, no Keychain. Every write is
  * audited as `actor`, and nothing reads or writes any other business.
@@ -155,15 +196,17 @@ export async function createDemoBusiness(
   await updateBusinessProfile(db, companyId, PROFILE, actor);
   const accounts = await addAccounts(ctx, booksStart);
   await addRules(ctx);
-  const activity = generateActivity({
-    seed: opts.seed ?? DEFAULT_SEED,
-    start: booksStart,
-    months: MONTHS,
-    accounts: [
-      { key: "checking", kind: "checking", openingCents: OPENING.checking },
-      { key: "card", kind: "creditCard", openingCents: OPENING.card },
-    ],
-  });
+  const activity = withRetainers(
+    generateActivity({
+      seed: opts.seed ?? DEFAULT_SEED,
+      start: booksStart,
+      months: MONTHS,
+      accounts: [
+        { key: "checking", kind: "checking", openingCents: OPENING.checking },
+        { key: "card", kind: "creditCard", openingCents: OPENING.card },
+      ],
+    }),
+  );
   await importActivity(ctx, accounts, activity);
   await reviewEarlierMonths(ctx, addMonths(thisMonth, -1));
   await addReceipts(ctx, demoReceipts(activity, addDays(thisMonth, -1), opts.today));

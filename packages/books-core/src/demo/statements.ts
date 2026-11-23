@@ -46,6 +46,18 @@ const CATEGORY_BY_PAYEE: [string, string][] = [
   ["wire in", "41200"],
 ];
 
+/**
+ * The payees the last month leaves for the visitor to categorize: a modest, realistic backlog for the review story
+ * (Café Rouge is in every month), not the whole month (final review C I4).
+ */
+const LEFT_FOR_REVIEW = [
+  "café rouge",
+  "fernhill florist",
+  "orchard street parking",
+  "old mill hardware",
+  "tidewater shipping",
+];
+
 function payeeCode(label: string): string | null {
   const text = label.toLowerCase().replace(/^refund /, "");
   return CATEGORY_BY_PAYEE.find(([start]) => text.startsWith(start))?.[1] ?? null;
@@ -98,13 +110,17 @@ async function confirmTransfers(ctx: DemoContext, batchId: string): Promise<void
   }
 }
 
-/** Categorizes the payee groups a rule didn't (a month the owner has already been through), by a row's full text. */
-async function categorize(ctx: DemoContext, batchId: string): Promise<void> {
+/**
+ * Categorizes the payee groups a rule didn't, by a row's full text: every one in a month the owner has been through,
+ * all but `LEFT_FOR_REVIEW` in the last.
+ */
+async function categorize(ctx: DemoContext, batchId: string, lastMonth: boolean): Promise<void> {
   const r = await review(ctx, batchId);
   for (const group of r.groups) {
     const row = r.rows.find((x) => x.category.ledgerId === null && payeeKey(x.description) === group.payeeKey);
     const code = row ? payeeCode(row.description) : null;
-    if (code === null) continue;
+    const left = lastMonth && LEFT_FOR_REVIEW.some((p) => row?.description.toLowerCase().startsWith(p));
+    if (code === null || left) continue;
     const input = { payeeKey: group.payeeKey, ledgerId: ctx.ledger(code), saveRule: false };
     await categorizeGroup(ctx.db, ctx.companyId, batchId, input, ctx.actor);
   }
@@ -119,7 +135,7 @@ async function post(ctx: DemoContext, batchId: string): Promise<void> {
 export interface DemoMonth {
   checking: { accountId: string; statement: SynthStatement };
   card: { accountId: string; statement: SynthStatement };
-  /** The last month stays uncategorized beyond the rules, so the review flow has work. */
+  /** The last month leaves a few payees uncategorized (and every entry unreviewed), so the review flow has work. */
   categorized: boolean;
 }
 
@@ -133,7 +149,7 @@ export async function importMonth(ctx: DemoContext, m: DemoMonth): Promise<void>
   }
   for (const batchId of batches) {
     await confirmTransfers(ctx, batchId);
-    if (m.categorized) await categorize(ctx, batchId);
+    await categorize(ctx, batchId, !m.categorized);
   }
   for (const batchId of batches) await post(ctx, batchId);
 }
