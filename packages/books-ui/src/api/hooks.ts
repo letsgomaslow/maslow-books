@@ -343,17 +343,21 @@ function invalidate(qc: QueryClient, companyId: string, scopes: Scope[] | "compa
 function useCompanyWrite<V, R>(
   run: (client: BooksClient, companyId: string, vars: V) => Promise<R>,
   affected: Scope[] | "company",
-  options: { gcTime?: number } = {},
+  options: { gcTime?: number; runsAi?: boolean } = {},
 ) {
   const client = useBooksApi();
   const qc = useQueryClient();
   const { company, readOnly } = useCompany();
+  const { runsAi, ...mutationOptions } = options;
   return useMutation<R, Error, V>({
-    ...options,
+    ...mutationOptions,
     mutationFn: async (vars) => {
       if (!company) throw new ApiError(0, "NO_COMPANY", "No company is selected");
       if (readOnly) throw new ApiError(409, "READ_ONLY_COMPANY", `${company.name} is read-only`);
-      const result = await run(client, company.id, vars);
+      const result = await run(client, company.id, vars).finally(() => {
+        // A provider run is counted (a failed one too): Settings → AI providers' usage is out of date.
+        if (runsAi) void qc.invalidateQueries({ queryKey: queryKeys.ai("usage") });
+      });
       await invalidate(qc, company.id, affected);
       return result;
     },
@@ -711,11 +715,13 @@ export const usePostHeldCorrection = () =>
 
 /** "Read with <provider>": the owner asked, so the server sends the file to the chosen provider. */
 export const useReadImportWithAi = () =>
-  useCompanyWrite((api, c, v: { batchId: string }) => api.readImportWithAi(c, v.batchId), IMPORT_WRITE);
+  useCompanyWrite((api, c, v: { batchId: string }) => api.readImportWithAi(c, v.batchId), IMPORT_WRITE, {
+    runsAi: true,
+  });
 
 /** "Suggest categories": the owner asked; nothing is categorized until a group is applied. */
 export const useSuggestImportCategories = () =>
-  useCompanyWrite((api, c, v: { batchId: string }) => api.suggestImportCategories(c, v.batchId), []);
+  useCompanyWrite((api, c, v: { batchId: string }) => api.suggestImportCategories(c, v.batchId), [], { runsAi: true });
 
 export const usePostImport = () =>
   useCompanyWrite((api, c, v: { batchId: string }) => api.postImport(c, v.batchId), IMPORT_BOOKS_WRITE);
@@ -760,7 +766,7 @@ const RECEIPT_WRITE: Scope[] = ["receipts", "entry"];
 
 /** Uploads one receipt: the server reads it only when a receipt provider is on, then matches it. */
 export const useUploadReceipt = () =>
-  useCompanyWrite((api, c, v: { file: UploadFile }) => api.uploadReceipt(c, v.file), RECEIPT_WRITE);
+  useCompanyWrite((api, c, v: { file: UploadFile }) => api.uploadReceipt(c, v.file), RECEIPT_WRITE, { runsAi: true });
 
 export const useUpdateReceipt = () =>
   useCompanyWrite(
@@ -770,7 +776,9 @@ export const useUpdateReceipt = () =>
 
 /** "Read with AI" (the owner asked): the receipt is sent to the receipt provider, when one is on. */
 export const useExtractReceipt = () =>
-  useCompanyWrite((api, c, v: { receiptId: string }) => api.extractReceipt(c, v.receiptId), RECEIPT_WRITE);
+  useCompanyWrite((api, c, v: { receiptId: string }) => api.extractReceipt(c, v.receiptId), RECEIPT_WRITE, {
+    runsAi: true,
+  });
 
 export const useAttachReceipt = () =>
   useCompanyWrite(

@@ -14,6 +14,7 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { formatDate, todayIso } from "../../format/date";
 import { AiOfferAction } from "./AiOfferAction";
 import { DecisionsPanel } from "./DecisionsPanel";
 import { GroupsPanel } from "./GroupsPanel";
@@ -231,6 +232,17 @@ function Remap({ batchId, onDone }: { batchId: string; onDone: () => void }) {
 
 const STATUS_TEXT = { staged: "In review", posted: "Posted", discarded: "Discarded", undone: "Undone" } as const;
 
+/** The same file (same SHA-256) was uploaded before: "You uploaded this file on Mar 3, 2026", on the local calendar. */
+function SameFileNote({ earlier }: { earlier: { id: string; createdAt: string } }) {
+  const day = formatDate(todayIso(new Date(earlier.createdAt)), "long");
+  return (
+    <p className="mb-report__warning">
+      {`You uploaded this file on ${day}. `}
+      <Link to={`/import/${encodeURIComponent(earlier.id)}`}>Open that import</Link>
+    </p>
+  );
+}
+
 /** `/import/:batchId`: the statement review, top to bottom, ending with Post. */
 export function ReviewScreen() {
   const { batchId = "" } = useParams();
@@ -262,6 +274,7 @@ function Review({ batchId }: { batchId: string }) {
         actions={canRemap && !remapping ? <Button onClick={() => setRemapping(true)}>Change columns</Button> : null}
       />
       {r ? <p className="mb-muted">{`${r.batch.sourceAccountName} · ${STATUS_TEXT[r.batch.status]}`}</p> : null}
+      {r?.batch.sameFileBatch ? <SameFileNote earlier={r.batch.sameFileBatch} /> : null}
       {posted ? <PostedSummary result={posted} batchId={batchId} /> : null}
       {body}
     </div>

@@ -6,6 +6,7 @@ import {
   type BatchReview,
   ImportChooser,
   type ImportReviewRow,
+  queryKeys,
   ReviewScreen,
   type SourceAccount,
 } from "../src/index";
@@ -265,6 +266,20 @@ describe("Statement review", () => {
     expect(screen.getByRole("button", { name: "Post 2 transactions" })).toBeEnabled();
   });
 
+  test("a file uploaded before says so, with the day and a link to that import (spec: same SHA-256)", async () => {
+    // Midday UTC: the same calendar day in any US time zone.
+    const earlier = { id: "b-0", createdAt: "2026-02-03T12:00:00.000Z" };
+    renderReview(review({ batch: { ...review().batch, sameFileBatch: earlier } }));
+    const note = await screen.findByText(/^You uploaded this file on Feb 3, 2026/);
+    expect(within(note).getByRole("link", { name: "Open that import" })).toHaveAttribute("href", "/import/b-0");
+  });
+
+  test("a new file shows no earlier-upload note", async () => {
+    renderReview(review());
+    await screen.findByRole("region", { name: "Tie-out" });
+    expect(screen.queryByText(/You uploaded this file on/)).toBeNull();
+  });
+
   test("a difference disables Post and shows Off by 5.00 at the first break", async () => {
     renderReview(
       review({
@@ -449,6 +464,22 @@ describe("Statement review", () => {
     expect(within(problem).getByText(/looks like a scan/)).toBeInTheDocument();
     await userEvent.click(within(problem).getByRole("button", { name: "Read with Test provider" }));
     await waitFor(() => expect(writes(calls).map((c) => c.path)).toEqual([`${B}/read-with-ai`]));
+  });
+
+  test("Read with <provider> marks Settings' AI usage out of date (the run is counted)", async () => {
+    const scan = {
+      parse: { ok: false as const, reason: "imageOnly" as const, message: "This PDF is a scanned image" },
+      aiOffer: { providerId: "fake" as const, label: "Test provider" },
+      rows: [],
+      canPost: false,
+      blockers: ["PARSE_FAILED" as const],
+    };
+    const { queryClient } = renderReview(review(scan), { [`POST ${B}/read-with-ai`]: review() });
+    const usageKey = queryKeys.ai("usage", { since: "2026-02-01" });
+    queryClient.setQueryData(usageKey, []);
+    const problem = await screen.findByRole("region", { name: "Can't read it" });
+    await userEvent.click(within(problem).getByRole("button", { name: "Read with Test provider" }));
+    await waitFor(() => expect(queryClient.getQueryState(usageKey)?.isInvalidated).toBe(true));
   });
 
   test("with no AI provider on, a scan shows the hint with a link to Settings", async () => {
