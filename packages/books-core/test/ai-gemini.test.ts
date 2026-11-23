@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createGeminiProvider } from "../src/ai/api/gemini.ts";
+import { parseStatementJson, STATEMENT_PROMPT, statementJsonSchema } from "../src/import/ai/statement.ts";
+import { tieOut } from "../src/import/gate.ts";
 import { createMemorySecretStore } from "../src/secret-store/memory.ts";
 import { aiKeyAccount, type SecretStore } from "../src/secret-store/store.ts";
 import { allButHeader, type Replay, replayFetch } from "./ai-api-helpers.ts";
@@ -119,6 +121,47 @@ describe("Gemini API provider", () => {
     expect(denied.result).toMatchObject({ ok: false, code: "AUTH_FAILED" });
     expect(JSON.stringify(denied.result)).not.toMatch(/SECRET|invalid, or expired/);
     expect(denied.requests).toHaveLength(1);
+  });
+
+  it("a card statement fixture parses through the statement schema: lines, signs and balances, tied out", async () => {
+    const replay = replayFetch(() => ({ fixture: "gemini/statement-ok.json" }));
+    const result = await createGeminiProvider({ secrets, fetch: replay.fetch }).run({
+      task: "statement",
+      file: { path: pdf, mediaType: "application/pdf" },
+      prompt: STATEMENT_PROMPT,
+      schema: statementJsonSchema,
+      schemaName: "statement",
+    });
+    if (!result.ok) throw new Error(`expected the statement to parse: ${result.message}`);
+    expect(result.usage).toMatchObject({ inputTokens: 5120, outputTokens: 410 });
+    // The nested schema went out strict: every transaction field required, no extra keys.
+    const sent = bodyOf(replay.requests[0]).response_format.schema as Record<string, unknown>;
+    expect(sent).not.toHaveProperty("$schema");
+    expect(sent).toMatchObject({
+      properties: {
+        transactions: {
+          type: "array",
+          items: {
+            additionalProperties: false,
+            required: ["date", "description", "amount", "section", "runningBalance"],
+          },
+        },
+      },
+    });
+    const { rows, balances } = parseStatementJson(result.value, "card");
+    expect(rows.map((r) => [r.date, r.description, r.amountCents])).toEqual([
+      ["2026-01-05", "PAYMENT - THANK YOU", 20_000n],
+      ["2026-01-07", "Bluebird Office Supply", -4_510n],
+      ["2026-01-14", "Corner Bistro", -1_234n],
+      ["2026-01-22", "Granite Peak Software Online", -125_000n],
+    ]);
+    expect(balances).toMatchObject({
+      periodStart: "2026-01-01",
+      periodEnd: "2026-01-31",
+      beginningCents: 54_321n,
+      endingCents: 165_065n,
+    });
+    expect(tieOut(rows, balances, "card").status).toBe("tiesOut");
   });
 
   it("with no key saved it is KEY_MISSING and sends nothing", async () => {

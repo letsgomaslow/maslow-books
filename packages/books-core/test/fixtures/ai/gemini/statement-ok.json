@@ -1,0 +1,23 @@
+{
+  "id": "v1_interaction_test_statement",
+  "status": "completed",
+  "created": "2026-11-23T12:00:00Z",
+  "updated": "2026-11-23T12:00:09Z",
+  "model": "gemini-4-hydrogen",
+  "steps": [
+    {
+      "type": "model_output",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"periodStart\":\"2026-01-01\",\"periodEnd\":\"2026-01-31\",\"beginningBalance\":\"543.21\",\"endingBalance\":\"1,650.65\",\"transactions\":[{\"date\":\"2026-01-05\",\"description\":\"PAYMENT - THANK YOU\",\"amount\":\"200.00\",\"section\":\"Payments and Credits\",\"runningBalance\":null},{\"date\":\"2026-01-07\",\"description\":\"Bluebird Office Supply\",\"amount\":\"45.10\",\"section\":\"Purchases and Adjustments\",\"runningBalance\":null},{\"date\":\"2026-01-14\",\"description\":\"Corner Bistro\",\"amount\":\"12.34\",\"section\":\"Purchases and Adjustments\",\"runningBalance\":null},{\"date\":\"2026-01-22\",\"description\":\"Granite Peak Software Online\",\"amount\":\"1,250.00\",\"section\":\"Purchases and Adjustments\",\"runningBalance\":null}]}"
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "total_input_tokens": 5120,
+    "total_output_tokens": 410,
+    "total_tokens": 5530
+  }
+}
