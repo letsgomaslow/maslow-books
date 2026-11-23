@@ -100,11 +100,12 @@ export async function undoBatch(
     );
     await assertUndoable(tx, companyId, batch, [...entries, ...reversals]);
     await tx.delete(transferMatches).where(eq(transferMatches.batchId, batch.id));
-    const resynced = await resyncMercuryRows(tx, companyId, batch);
     await removeEntries(
       tx,
       [...reversals, ...entries].map((e) => e.id),
     );
+    // After the entries: a held row's correction left with them, so its transaction goes back to the sync too.
+    const resynced = await resyncMercuryRows(tx, companyId, batch);
     await takeOut(tx, companyId, batch, actor);
     await writeAudit(tx, companyId, {
       actor,

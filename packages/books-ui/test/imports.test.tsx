@@ -616,6 +616,17 @@ describe("Discard and Undo say what happens (final review C I2)", () => {
     );
   });
 
+  test("a Mercury sync batch with a posted held-row correction: that one stays, the others come back (N1)", async () => {
+    const held = row({ id: "r-h", status: "held", correctionEntryId: "e-fix" });
+    const dialog = await discardCopy({
+      batch: { ...review().batch, format: "mercuryApi", fileName: null },
+      rows: [row({}), held],
+    });
+    expect(dialog).toHaveAccessibleDescription(
+      "The rest of it never reaches the books, but the correction you posted for a held row stays in the books. The other Mercury transactions come back on the next sync.",
+    );
+  });
+
   test("Undo of a Mercury sync batch says its transactions come back on the next sync", async () => {
     renderInShell(
       "/accounts",

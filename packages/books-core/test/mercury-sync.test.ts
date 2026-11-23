@@ -18,9 +18,12 @@ import {
   createFileStore,
   createMercuryClient,
   discardBatch,
+  editRow,
   getBatchReview,
   importMercuryExport,
+  postBatch,
   postEntry,
+  postHeldRowAsCorrection,
   postPriorPeriodCorrection,
   type SyncResult,
   saveRule,
@@ -834,6 +837,70 @@ describe("undo and discard of a synced batch (final review A I1, C2 m8, C2 obser
     expect(account(r, CHECKING)).toMatchObject({ needsReview: 1 });
     expect((await stateOf("m-1"))?.state).toBe("staged");
     expect(await syncBatches("staged")).toHaveLength(1);
+  });
+
+  /** A staged sync batch (m-5 looks like a CSV row already booked) holding m-1 in the closed period, corrected. */
+  async function correctedHeldInStagedBatch() {
+    await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
+    await s.db.insert(bankTransactions).values({
+      companyId: s.companyId,
+      sourceAccountId: await s.sourceId("Mercury Checking"),
+      amountCents: -2000n,
+      postedAt: new Date("2026-03-06T12:00:00Z"),
+      description: "Payee m-5 store",
+    });
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12), sent("m-5", CHECKING, "2026-03-06", -20));
+    await run();
+    const [staged] = await syncBatches("staged");
+    const batchId = staged?.id ?? "";
+    const held = (await getBatchReview(s.db, s.companyId, batchId)).rows.find((r) => r.status === "held");
+    const input = { ledgerId: await ledgerIdOf("55500"), note: "March fee" };
+    await postHeldRowAsCorrection(s.db, s.companyId, batchId, held?.id ?? "", input, "owner");
+    return { batchId, heldRowId: held?.id ?? "" };
+  }
+  const corrections = () =>
+    s.db.$count(
+      journalEntries,
+      and(eq(journalEntries.companyId, s.companyId), eq(journalEntries.creationSource, "correction")),
+    );
+  const ledgerIdOf = async (code: string) => {
+    const res = await s.db.execute<{ id: string }>(
+      sql`select id from ledgers where company_id = ${s.companyId} and sort_code = ${code}`,
+    );
+    return res.rows[0]?.id ?? "";
+  };
+
+  it("discarding a sync batch keeps a held row's posted correction out of the sync: never booked twice (N1)", async () => {
+    const { batchId, heldRowId } = await correctedHeldInStagedBatch();
+    expect(await corrections()).toBe(1);
+    await discardBatch(s.db, s.companyId, batchId, "owner");
+    expect((await stateOf("m-1"))?.state).not.toBe("pending");
+    expect((await stateOf("m-5"))?.state).toBe("pending");
+    await run();
+    expect((await stateOf("m-1"))?.state).not.toMatch(/^(pending|staged|held)$/);
+    const restaged = await s.db.execute<{ n: number }>(sql`select count(*)::int as n from import_rows r
+      join import_batches b on b.id = r.batch_id where b.status = 'staged' and r.bank_ref = 'm-1'`);
+    expect(restaged.rows[0]?.n).toBe(0);
+    const again = { ledgerId: await ledgerIdOf("55500"), note: "again" };
+    await expect(postHeldRowAsCorrection(s.db, s.companyId, batchId, heldRowId, again, "owner")).rejects.toMatchObject({
+      code: "BATCH_NOT_STAGED",
+    });
+    expect(await corrections()).toBe(1);
+  });
+
+  it("undoing a sync batch takes a held row's correction out with it, so the row may come back once (N1)", async () => {
+    const { batchId } = await correctedHeldInStagedBatch();
+    const review = await getBatchReview(s.db, s.companyId, batchId);
+    for (const r of review.rows.filter((x) => x.status === "probableDuplicate")) {
+      await editRow(s.db, s.companyId, batchId, r.id, { decision: "skip" }, "owner");
+    }
+    await postBatch(s.db, s.companyId, batchId, "owner");
+    await undoBatch(s.db, s.companyId, batchId, "owner");
+    expect(await corrections()).toBe(0);
+    expect((await stateOf("m-1"))?.state).toBe("pending");
+    await run();
+    expect((await stateOf("m-1"))?.state).toBe("staged");
+    expect(await corrections()).toBe(0);
   });
 
   it("undoing a synced batch removes the Mercury reversal that pointed at it, and a reversed one stays out", async () => {

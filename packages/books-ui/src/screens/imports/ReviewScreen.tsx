@@ -172,13 +172,17 @@ function Footer({ review, onPosted }: { review: BatchReview; onPosted: (r: Impor
  * a correction already posted for a held row stays in the books.
  */
 function discardText(review: BatchReview): string {
-  const again =
-    review.batch.format === "mercuryApi"
-      ? "These Mercury transactions come back on the next sync."
-      : "You can upload the file again later.";
+  const sync = review.batch.format === "mercuryApi";
   if (review.rows.some((r) => r.correctionEntryId !== null)) {
+    // The corrected held row stays out of the sync (N1); the batch's other transactions come back.
+    const again = sync
+      ? "The other Mercury transactions come back on the next sync."
+      : "You can upload the file again later.";
     return `The rest of it never reaches the books, but the correction you posted for a held row stays in the books. ${again}`;
   }
+  const again = sync
+    ? "These Mercury transactions come back on the next sync."
+    : "You can upload the file again later.";
   return `Nothing from it reaches the books. ${again}`;
 }
 
