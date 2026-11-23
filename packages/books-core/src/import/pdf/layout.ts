@@ -1,4 +1,5 @@
 // Layout heuristics: furniture, the column header, rows (with wrapped text), years, sections and balances.
+import { daysBetween } from "../../dates.ts";
 import type { Cents } from "../../money.ts";
 import { hasExplicitSign, parseAmount } from "../csv/amounts.ts";
 import { parseDateAs } from "../csv/dates.ts";
@@ -208,18 +209,37 @@ function amountOf(r: RawRow, kind: StatementKind): Cents | null {
   return kind === "card" ? -value : value;
 }
 
-/** `MM/DD` takes the statement period's year; a December row of a Dec→Jan statement takes the start year. */
-function dateOf(r: RawRow, period: { periodStart: string | null; periodEnd: string | null }): string | null {
+/** How far outside the statement period a row's date may fall (card transactions dated before the period opens). */
+const PERIOD_TOLERANCE_DAYS = 45;
+
+type Period = { periodStart: string | null; periodEnd: string | null };
+type Dated = { date: string } | { skip: string };
+
+/** Days from `date` to the period (0 inside it). */
+const distance = (date: string, start: string, end: string): number =>
+  date < start ? daysBetween(date, start) : date > end ? daysBetween(end, date) : 0;
+
+/**
+ * The row's date: `MM/DD` takes the year (around the period's years) that puts it nearest the period, so 12/31 on a
+ * January statement is the December before. A date more than 45 days outside the period is skipped, not guessed.
+ */
+function dateOf(r: RawRow, period: Period): Dated {
   const pad = (n: number): string => String(n).padStart(2, "0");
+  const printed = `${pad(r.month)}/${pad(r.day)}${r.year === undefined ? "" : `/${r.year}`}`;
+  const { periodStart: start, periodEnd: end } = period;
   if (r.year !== undefined) {
-    const format = r.year.length === 4 ? "MM/DD/YYYY" : "M/D/YY";
-    return parseDateAs(`${r.month}/${r.day}/${r.year}`, format);
+    const date = parseDateAs(`${r.month}/${r.day}/${r.year}`, r.year.length === 4 ? "MM/DD/YYYY" : "M/D/YY");
+    if (date === null) return { skip: `${printed} is not a date` };
+    if (!start || !end || distance(date, start, end) <= PERIOD_TOLERANCE_DAYS) return { date };
+    return { skip: `${printed} is outside the statement period ${start} to ${end}` };
   }
-  if (!period.periodStart || !period.periodEnd) return null;
-  const [startYear, startMonth] = period.periodStart.split("-").map(Number);
-  const endYear = Number(period.periodEnd.slice(0, 4));
-  const year = startYear === endYear || r.month >= (startMonth ?? 1) ? startYear : endYear;
-  return parseDateAs(`${pad(r.month)}/${pad(r.day)}/${year}`, "MM/DD/YYYY");
+  if (!start || !end) return { skip: `${printed} has no year and the statement period wasn't found` };
+  const [first, last] = [Number(start.slice(0, 4)), Number(end.slice(0, 4))];
+  const years = [first - 1, first, last, last + 1];
+  const candidates = years.flatMap((y) => parseDateAs(`${pad(r.month)}/${pad(r.day)}/${y}`, "MM/DD/YYYY") ?? []);
+  const nearest = candidates.sort((a, b) => distance(a, start, end) - distance(b, start, end))[0];
+  if (nearest !== undefined && distance(nearest, start, end) <= PERIOD_TOLERANCE_DAYS) return { date: nearest };
+  return { skip: `${printed} is outside the statement period ${start} to ${end}` };
 }
 
 /** The first money figure on the first line carrying `label`. */
@@ -265,18 +285,18 @@ export function readStatement(pages: readonly PageLines[], kind: StatementKind):
   if (state.rows.length === 0) return { kind: "unrecognized", reason: "No transactions found under the column header" };
   const balances = balancesOf(pages);
   const rows: NormalizedRow[] = [];
-  const warnings: string[] = [];
+  const skipped: string[] = [];
   for (const r of state.rows) {
-    const date = dateOf(r, balances);
+    const dated = dateOf(r, balances);
     const amountCents = amountOf(r, kind);
     const balance = r.money.balance === undefined ? null : parseAmount(r.money.balance, ".");
-    if (date === null || amountCents === null) {
-      warnings.push(`Page ${r.page}: skipped "${r.description}" (${date === null ? "no date" : "no amount"})`);
+    if ("skip" in dated || amountCents === null) {
+      skipped.push(`Page ${r.page}: skipped "${r.description}" (${"skip" in dated ? dated.skip : "no amount"})`);
       continue;
     }
     rows.push({
       index: rows.length,
-      date,
+      date: dated.date,
       description: r.description,
       amountCents,
       runningBalanceCents: balance,
@@ -284,5 +304,9 @@ export function readStatement(pages: readonly PageLines[], kind: StatementKind):
       page: r.page,
     });
   }
-  return { kind: "rows", rows, balances, warnings, extractor: "pdfLocal" };
+  if (rows.length === 0) {
+    return { kind: "unrecognized", reason: `No transaction could be read: ${skipped.length} dated lines were skipped` };
+  }
+  // Every skipped line here was dated and carried money: each may be a transaction, so posting waits for the user.
+  return { kind: "rows", rows, balances, warnings: skipped, mustAcknowledge: skipped, extractor: "pdfLocal" };
 }
