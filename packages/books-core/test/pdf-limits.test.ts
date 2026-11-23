@@ -8,7 +8,7 @@ import {
   pushGraphicsState,
   StandardFonts,
 } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { Line } from "../src/import/pdf/extract.ts";
 import { type PageLines, readStatement } from "../src/import/pdf/layout.ts";
 import { localPdfExtractor } from "../src/import/pdf/registry.ts";
@@ -70,8 +70,28 @@ async function peakGrowth<T>(fn: () => Promise<T>, settleMs = 1_500): Promise<{ 
   }
 }
 
+/**
+ * The re-review's NB1 probe: a blank page plus one unreferenced Flate object stream of zeros, about 400 KB on disk
+ * and 400 MB inflated. A parser that inflates every object stream (pdf-lib's load) grows by about 1000:1.
+ */
+async function objectStreamBomb(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.addPage([612, 792]);
+  const zeros = await deflatedZeros(4_000, 100_000);
+  doc.context.register(doc.context.stream(zeros, { Type: "ObjStm", N: 1, First: 10, Filter: "FlateDecode" }));
+  return doc.save();
+}
+
 describe("PDF limits", () => {
-  it("48 images just under the per-image cap on one page are counted, never decoded", async () => {
+  // pdf.js's first document loads its worker code (about 200 MB of RSS, once): warm it up so the memory checks
+  // measure only the file under test.
+  beforeAll(async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    await extract(await doc.save());
+  });
+
+  it("48 large images on a text-less page are never decoded, and the page is imageOnly", async () => {
     const bytes = await imagePage(48, 4_000);
     expect(bytes.length).toBeLessThan(1_000_000);
     const { value, peakMb } = await peakGrowth(() => extract(bytes));
@@ -83,6 +103,15 @@ describe("PDF limits", () => {
     const { value, peakMb } = await peakGrowth(async () => extract(await imagePage(1, 12_000)));
     expect(value).toEqual({ kind: "imageOnly", pages: 1 });
     expect(peakMb).toBeLessThan(100);
+  });
+
+  it("a 400 MB object-stream bomb with no text is never inflated: it is imageOnly, in bounded memory", async () => {
+    const bytes = await objectStreamBomb();
+    expect(bytes.length).toBeLessThan(500_000);
+    const { value, peakMb } = await peakGrowth(() => extract(bytes));
+    expect(peakMb).toBeLessThan(200);
+    expect(value.kind).not.toBe("rows");
+    expect(value).toEqual({ kind: "imageOnly", pages: 1 });
   });
 
   it("a document over 50 pages is refused cleanly", async () => {

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { getDocument, VerbosityLevel } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { ExtractResult, StatementKind } from "../types.ts";
-import { countPageImages, isImageOnly } from "./image-only.ts";
+import { isImageOnly } from "./image-only.ts";
 import { readStatement } from "./layout.ts";
 
 /** pdf.js's own standard-font data (no warning about missing font data, nothing fetched). */
@@ -23,22 +23,17 @@ export interface PdfPage {
   height: number;
   /** Text items with any visible text (whitespace-only items are dropped). */
   items: PdfItem[];
-  /** How many images the page's resources hold (counted only when every page is near-empty; never decoded). */
-  imageOps: number;
 }
 
 /** What a statement PDF may be: bigger files and longer documents are refused before any page is read. */
-export const PDF_LIMITS = { bytes: 20 * 1024 * 1024, pages: 50, imagePixels: 4096 * 4096 } as const;
+export const PDF_LIMITS = { bytes: 20 * 1024 * 1024, pages: 50 } as const;
 
 /** A PDF over a limit: `extractStatementPdf` reports it as `unreadable` with the message. */
 export class PdfLimitError extends Error {}
 
-const textChars = (items: readonly PdfItem[]): number => items.reduce((n, i) => n + i.str.replace(/\s/g, "").length, 0);
-
 /**
- * Every page's text items (PDF coordinates: y grows upward) and image count. pdf.js reads only the text: it decodes
- * every image an operator list paints, so no operator list is built. When every page is near-empty (a possible
- * scan), images are counted from the page resources with pdf-lib, which never decodes them.
+ * Every page's text items (PDF coordinates: y grows upward). pdf.js reads only the text: it decodes every image an
+ * operator list paints, so no operator list is built, and no other parser reads the file (ruling D-4).
  */
 export async function readPdfText(bytes: Uint8Array): Promise<{ pages: PdfPage[] }> {
   if (bytes.length > PDF_LIMITS.bytes) throw new PdfLimitError("The file is larger than 20 MB");
@@ -47,7 +42,6 @@ export async function readPdfText(bytes: Uint8Array): Promise<{ pages: PdfPage[]
     disableFontFace: true,
     standardFontDataUrl: STANDARD_FONTS,
     verbosity: VerbosityLevel.ERRORS,
-    maxImageSize: PDF_LIMITS.imagePixels,
   });
   const pages: PdfPage[] = [];
   try {
@@ -60,9 +54,7 @@ export async function readPdfText(bytes: Uint8Array): Promise<{ pages: PdfPage[]
   } finally {
     await task.destroy();
   }
-  if (pages.some((p) => textChars(p.items) >= 20)) return { pages };
-  const images = await countPageImages(bytes);
-  return { pages: pages.map((p, i) => ({ ...p, imageOps: images[i] ?? 0 })) };
+  return { pages };
 }
 
 type PdfJsPage = Awaited<ReturnType<Awaited<ReturnType<typeof getDocument>["promise"]>["getPage"]>>;
@@ -75,7 +67,7 @@ async function readPage(page: PdfJsPage, number: number): Promise<PdfPage> {
       ? [{ str: item.str, x: item.transform[4], y: item.transform[5], w: item.width, h: item.height }]
       : [],
   );
-  return { number, width: width ?? 0, height: height ?? 0, items, imageOps: 0 };
+  return { number, width: width ?? 0, height: height ?? 0, items };
 }
 
 export interface Cell {
