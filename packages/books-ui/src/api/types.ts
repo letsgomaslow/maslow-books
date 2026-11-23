@@ -196,9 +196,12 @@ export interface BooksPullResult {
   stopped: "booksEnded" | "notFound" | "forbidden" | null;
 }
 
-/** `POST /rules`: a new categorization rule. */
+/** `POST /rules` (a new rule) and `PUT /rules/:id` (the whole rule, changed). */
 export interface RuleInput {
   name: string;
+  /** Rules are tried lowest first; a new rule goes last when this is left out. */
+  priority?: number;
+  enabled?: boolean;
   match: RuleMatch;
   ledgerId: string;
 }
@@ -417,7 +420,14 @@ export interface EntryDetail {
   };
   lines: EntryLine[];
   bankTransactions: EntryBankTransaction[];
-  autocat: { source: string; method: string; confidence: number | null; ledgerName: string | null } | null;
+  autocat: {
+    source: string;
+    method: string;
+    confidence: number | null;
+    ledgerName: string | null;
+    /** A rule's categorization: the rule's name and the words it matched. */
+    rule: { name: string; matched: string | null } | null;
+  } | null;
   history: { at: IsoTimestamp; actor: string; action: string; before: unknown; after: unknown }[];
   /** Files attached to the entry (receipts), oldest first; served at `GET /files/:fileId`. */
   attachments: EntryAttachment[];

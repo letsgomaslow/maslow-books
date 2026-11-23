@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useCallback, useState } from "react";
 import { useEntry, useLedgers, useSetReview } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
-import type { EntryDetail } from "../../api/types";
+import type { EntryDetail, LedgerNode, SplitInput } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { ClosedPeriodNote } from "../../components/ClosedPeriodNote";
@@ -14,6 +14,7 @@ import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, sumCents, toBigCents } from "../../format/money";
 import { EntryReceipts } from "../receipts/EntryReceipts";
+import { ledgerNameOf, type RuleOffer, ruleOfferLabel } from "./ruleOffer";
 import { SplitEditor } from "./SplitEditor";
 
 export interface EntryPanelProps {
@@ -29,6 +30,12 @@ export interface EntryPanelProps {
   onSplitDirtyChange?: (dirty: boolean) => void;
   /** The split editor saved this entry's categories (a grid edit staged for it is now stale). */
   onSplitSaved?: (entryId: string) => void;
+  /** A one-category save in the panel: the screen offers a rule for it (a toast, and `ruleOffer` here). */
+  onRuleOffer?: (offer: RuleOffer) => void;
+  /** The offer shown in the panel (keyboard users can't reach the toast past the panel's focus trap). */
+  ruleOffer?: RuleOffer | null;
+  /** "Create a rule …": opens the rule form prefilled from the entry. */
+  onCreateRule?: (entryId: string) => void;
 }
 
 // Where j/k are typed text, not shortcuts (checkboxes and switches are not text fields).
@@ -88,6 +95,7 @@ export function EntryPanel(props: EntryPanelProps) {
                     onPostCorrection={onPostCorrection}
                     onSplitDirty={guard.report}
                     onSplitSaved={props.onSplitSaved}
+                    rules={{ offer: props.ruleOffer ?? null, onOffer: props.onRuleOffer, onCreate: props.onCreateRule }}
                   />
                 ),
               },
@@ -181,16 +189,47 @@ const humanize = (key: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+interface RuleHooks {
+  offer: RuleOffer | null;
+  onOffer?: (offer: RuleOffer) => void;
+  onCreate?: (entryId: string) => void;
+}
+
 interface TransactionTabProps {
   detail: EntryDetail;
   onPostCorrection: (id: string) => void;
   onSplitDirty: (dirty: boolean) => void;
   onSplitSaved?: (entryId: string) => void;
+  rules: RuleHooks;
 }
 
-function TransactionTab({ detail, onPostCorrection, onSplitDirty, onSplitSaved }: TransactionTabProps) {
+/** After a save to one category: tells the screen (which offers a rule for the payee). */
+function useSplitSaved(detail: EntryDetail, ledgers: LedgerNode[], props: TransactionTabProps) {
+  const { onSplitSaved, rules } = props;
+  return (entryId: string, splits: SplitInput[]) => {
+    onSplitSaved?.(entryId);
+    const [only] = splits;
+    const ledgerName = only && splits.length === 1 ? ledgerNameOf(ledgers, only.ledgerId) : null;
+    const payee = detail.bankTransactions[0]?.description || detail.entry.description;
+    if (ledgerName && rules.onOffer) rules.onOffer({ entryId, payee, ledgerName });
+  };
+}
+
+function RuleOfferButton({ detail, rules }: { detail: EntryDetail; rules: RuleHooks }) {
+  const { offer, onCreate } = rules;
+  if (!offer || offer.entryId !== detail.entry.id || !onCreate) return null;
+  return (
+    <Button size="sm" onClick={() => onCreate(offer.entryId)}>
+      {ruleOfferLabel(offer)}
+    </Button>
+  );
+}
+
+function TransactionTab(props: TransactionTabProps) {
+  const { detail, onPostCorrection, onSplitDirty } = props;
   const { readOnly } = useCompany();
   const ledgers = useLedgers().data ?? [];
+  const onSplitSaved = useSplitSaved(detail, ledgers, props);
   const total = bankTotal(detail);
   const { locked } = detail.entry;
   const editable = !locked && !readOnly && detail.bankTransactions.length > 0;
@@ -222,6 +261,7 @@ function TransactionTab({ detail, onPostCorrection, onSplitDirty, onSplitSaved }
       ) : (
         <CategoryLines detail={detail} />
       )}
+      {readOnly ? null : <RuleOfferButton detail={detail} rules={props.rules} />}
       {!locked && !readOnly ? <ReviewToggle detail={detail} /> : null}
       <EntryReceipts detail={detail} />
     </div>
@@ -365,6 +405,7 @@ export function categorizationSource(detail: EntryDetail): string {
   if (detail.entry.badge === "uncategorized") return "Not categorized yet";
   const a = detail.autocat;
   if (!a) return "No categorization record";
+  if (a.rule) return a.rule.matched ? `Rule: ${a.rule.name} (matched '${a.rule.matched}')` : `Rule: ${a.rule.name}`;
   const source = a.source.charAt(0).toUpperCase() + a.source.slice(1);
   const parts = [source, a.method, a.confidence === null ? null : `${Math.round(a.confidence * 100)}%`];
   return parts.filter(Boolean).join(" · ");

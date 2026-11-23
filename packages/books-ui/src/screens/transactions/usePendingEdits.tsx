@@ -85,7 +85,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 function useSave(edits: Edits, setEdits: (update: (prev: Edits) => Edits) => void) {
   const recategorize = useRecategorizeMany();
   const [saving, setSaving] = useState(false);
-  const save = async (): Promise<{ saved: number; failed: number }> => {
+  const save = async (): Promise<{ saved: number; failed: number; savedEdits: PendingEdit[] }> => {
     const list = [...edits.values()];
     setSaving(true);
     const batch = list.map((e) => ({
@@ -112,7 +112,8 @@ function useSave(edits: Edits, setEdits: (update: (prev: Edits) => Edits) => voi
       return next;
     });
     const failed = results.filter((r) => r.status === "rejected").length;
-    return { saved: list.length - failed, failed };
+    const savedEdits = list.filter((_, i) => results[i]?.status === "fulfilled");
+    return { saved: list.length - failed, failed, savedEdits };
   };
   return { save, saving };
 }

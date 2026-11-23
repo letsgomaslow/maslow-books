@@ -132,6 +132,7 @@ import type {
   Reports,
   Rule,
   RuleApplyResult,
+  RuleInput,
   RulePreview,
   RuleSuggestion,
   ShadowDecisionResult,
@@ -153,7 +154,14 @@ import type {
   MercuryChangeAppliedBody,
   ShadowDecisionBody,
 } from "../server/routes/mercury.ts";
-import type { mappingBody, receiptAttachBody, receiptFieldsBody, rowAddBody, transferBody } from "../server/schemas.ts";
+import type {
+  mappingBody,
+  receiptAttachBody,
+  receiptFieldsBody,
+  rowAddBody,
+  ruleBody,
+  transferBody,
+} from "../server/schemas.ts";
 
 /** What `JSON.stringify` with the server's replacer (`server/json.ts`) makes of a value's type. */
 type Jsonify<T> = T extends bigint
@@ -282,4 +290,7 @@ export type ApiContract = [
   Expect<Same<z.input<typeof receiptFieldsBody>, ReceiptFieldsInput>>,
   Expect<Same<Jsonify<CoreReceiptFieldsInput>, ReceiptFieldsInput>>,
   Expect<Same<z.input<typeof receiptAttachBody>, { entryId: string }>>,
+  // Rules screen (Task 25): the Why tab's rule evidence, and the whole rule the form and the Enabled switch send.
+  Expect<Same<Served<typeof getEntryDetail>["autocat"], EntryDetail["autocat"]>>,
+  Expect<Same<z.input<typeof ruleBody>, RuleInput>>,
 ];

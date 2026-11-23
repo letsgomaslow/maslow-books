@@ -44,6 +44,7 @@ export const BOOKS_NAV: NavItem[] = [
     ],
   },
   { label: "Chart of accounts", to: "/chart-of-accounts", icon: "chart" },
+  { label: "Rules", to: "/rules", icon: "rules" },
   { label: "Settings", to: "/settings", icon: "settings" },
 ];
 

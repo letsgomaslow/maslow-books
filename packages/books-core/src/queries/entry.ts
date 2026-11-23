@@ -22,7 +22,14 @@ export interface EntryDetail {
   };
   lines: EntryLine[];
   bankTransactions: EntryBankTransaction[];
-  autocat: { source: string; method: string; confidence: number | null; ledgerName: string | null } | null;
+  autocat: {
+    source: string;
+    method: string;
+    confidence: number | null;
+    ledgerName: string | null;
+    /** For a rule's categorization: the rule's name and the words it matched. */
+    rule: { name: string; matched: string | null } | null;
+  } | null;
   history: { at: string; actor: string; action: string; before: unknown; after: unknown }[];
   /** Files attached to the entry (receipts), oldest first. */
   attachments: EntryAttachment[];
@@ -175,8 +182,9 @@ async function loadAutocat(db: BooksDb, companyId: string, entryId: string): Pro
     method: string | null;
     confidence: string | null;
     ledger_name: string | null;
+    evidence: unknown;
   }>(sql`
-    select ar.source, ar.method, ar.confidence::text as confidence, lg.name as ledger_name
+    select ar.source, ar.method, ar.confidence::text as confidence, lg.name as ledger_name, ar.evidence
     from autocat_results ar left join ledgers lg on lg.id = ar.ledger_id
     where ar.journal_entry_id = ${entryId} and ar.company_id = ${companyId}
     order by ar.created_at desc nulls last, ar.id desc limit 1`);
@@ -187,7 +195,17 @@ async function loadAutocat(db: BooksDb, companyId: string, entryId: string): Pro
     method: r.method ?? "",
     confidence: r.confidence === null ? null : Number(r.confidence),
     ledgerName: r.ledger_name,
+    rule: r.source === "rule" ? ruleEvidence(r.evidence) : null,
   };
+}
+
+/** `{ ruleName, matched }` from a rule's autocat evidence (written by `recordRuleCategory`). */
+function ruleEvidence(evidence: unknown): { name: string; matched: string | null } | null {
+  if (typeof evidence !== "object" || evidence === null || !("ruleName" in evidence)) return null;
+  const { ruleName } = evidence;
+  const matched = "matched" in evidence ? evidence.matched : null;
+  if (typeof ruleName !== "string") return null;
+  return { name: ruleName, matched: typeof matched === "string" ? matched : null };
 }
 
 async function loadHistory(db: BooksDb, companyId: string, entryId: string): Promise<EntryDetail["history"]> {

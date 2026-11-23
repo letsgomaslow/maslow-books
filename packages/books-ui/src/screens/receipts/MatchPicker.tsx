@@ -66,8 +66,17 @@ export function MatchPicker({ receipt, onClose }: { receipt: Receipt; onClose: (
   const filter = searchFilter(q.amount, q.from, q.to);
   const found = useTransactions(filter ?? { limit: 1 });
   const rows = filter ? (found.data?.rows ?? []).filter((r) => r.amountCents.startsWith("-")) : [];
+  // The attached receipt leaves the list with the button that opened this dialog: focus goes to the heading.
+  const closeAttached = () => {
+    onClose();
+    setTimeout(() => {
+      if (document.activeElement === null || document.activeElement === document.body) {
+        document.querySelector<HTMLElement>("h1")?.focus();
+      }
+    }, 0);
+  };
   const choose = (entryId: string) =>
-    attach.mutateAsync({ receiptId: receipt.id, entryId }).then(onClose, (e: Error) => {
+    attach.mutateAsync({ receiptId: receipt.id, entryId }).then(closeAttached, (e: Error) => {
       toast.show(`Could not attach: ${e.message}`, { tone: "error" });
     });
   return (

@@ -15,6 +15,7 @@ import { Badge, type BadgeTone } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { DataGrid, type DataGridApi, type GridColumn, type GridSort } from "../../components/DataGrid";
 import { Dialog } from "../../components/Dialog";
+import { useFocusHeadingOnClose } from "../../components/focus";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { useSidePanelParam } from "../../components/SidePanel";
@@ -22,7 +23,9 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
+import { RuleForm } from "../rules/RuleForm";
 import { EntryPanel } from "./EntryPanel";
+import { type RuleOffer, ruleOfferLabel } from "./ruleOffer";
 import { BADGE_LABEL, type TransactionSort, TransactionsFilters, useTransactionFilters } from "./TransactionsFilters";
 import { type PendingEdit, usePendingEdits } from "./usePendingEdits";
 
@@ -65,6 +68,7 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   const onRowKeyDown = useRowKeys({ readOnly, picker, selection, onHelp: () => setDialog("shortcuts") });
   const columns = useColumns(pending.edits, readOnly, picker.open);
   const postCorrection = useCorrectionHandler(onPostCorrection);
+  const rules = useRuleOffers();
 
   return (
     <div className="mb-tx">
@@ -92,6 +96,7 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
           pending={pending}
           onClearSelection={() => selection.set([])}
           onSetCategory={() => setDialog("bulkCategory")}
+          onCreateRule={rules.create}
         />
       )}
       {picker.target ? <CategoryPopover target={picker.target} ledgers={ledgers} picker={picker} /> : null}
@@ -107,7 +112,11 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
         onPostCorrection={postCorrection}
         onSplitDirtyChange={pending.setSplitDirty}
         onSplitSaved={pending.unstage}
+        onRuleOffer={rules.offerFromPanel}
+        ruleOffer={rules.panelOffer}
+        onCreateRule={rules.create}
       />
+      {rules.form}
       {pending.prompt}
     </div>
   );
@@ -254,6 +263,32 @@ function useRowSelection(rows: TransactionRow[], filterKey: string, companyId: s
     return rows.filter((r) => ids.has(rowId(r)));
   }, [rows, selected]);
   return { selected, rows: selectedRows, set: setSelected, toggle };
+}
+
+/**
+ * "Create a rule for 'PAYEE' → Category" after a categorization is saved: a toast (grid and panel saves) and, for a
+ * panel save, the same button in the panel. Choosing it opens `RuleForm` prefilled from the entry.
+ */
+function useRuleOffers() {
+  const toast = useToast();
+  const [ruleFor, setRuleFor] = useState<string | null>(null);
+  const [panelOffer, setPanelOffer] = useState<RuleOffer | null>(null);
+  const create = useCallback((entryId: string) => setRuleFor(entryId), []);
+  const offerFromPanel = useCallback(
+    (offer: RuleOffer) => {
+      setPanelOffer(offer);
+      toast.show("Make this a rule?", {
+        action: { label: ruleOfferLabel(offer), onClick: () => create(offer.entryId) },
+      });
+    },
+    [toast, create],
+  );
+  // The panel's offer stays (it is shown only for its entry), so closing the form returns focus to it; from a
+  // toast (gone by then), focus goes to the screen's heading.
+  useFocusHeadingOnClose(ruleFor);
+  const close = () => setRuleFor(null);
+  const form = ruleFor ? <RuleForm fromEntryId={ruleFor} onClose={close} /> : null;
+  return { create, offerFromPanel, panelOffer, form };
 }
 
 /** "Post correcting entry": the caller's handler, else Cleanup tasks with `?correct=<entryId>` (ruling R1). */
@@ -560,17 +595,18 @@ interface ActionBarProps {
   pending: Pending;
   onClearSelection: () => void;
   onSetCategory: () => void;
+  onCreateRule: (entryId: string) => void;
 }
 
 /** Bottom bar: bulk actions for the selection, and "N pending · Save · Discard" for staged edits. */
-function ActionBar({ selectedRows, pending, onClearSelection, onSetCategory }: ActionBarProps) {
+function ActionBar({ selectedRows, pending, onClearSelection, onSetCategory, onCreateRule }: ActionBarProps) {
   if (selectedRows.length === 0 && pending.count === 0) return null;
   return (
     <div className="mb-tx-actionbar">
       {selectedRows.length > 0 ? (
         <BulkActions rows={selectedRows} onClear={onClearSelection} onSetCategory={onSetCategory} />
       ) : null}
-      {pending.count > 0 ? <PendingActions pending={pending} /> : null}
+      {pending.count > 0 ? <PendingActions pending={pending} onCreateRule={onCreateRule} /> : null}
     </div>
   );
 }
@@ -618,12 +654,24 @@ function BulkActions({ rows, onClear, onSetCategory }: BulkActionsProps) {
   );
 }
 
-function PendingActions({ pending }: { pending: Pending }) {
+/** The rule offered after a grid save: for the first category saved (a rule has one payee and one category). */
+const offerOf = (edit: PendingEdit): RuleOffer => ({
+  entryId: edit.entryId,
+  payee: edit.label,
+  ledgerName: edit.ledgerName,
+});
+
+function PendingActions({ pending, onCreateRule }: { pending: Pending; onCreateRule: (entryId: string) => void }) {
   const toast = useToast();
   const save = async () => {
-    const { saved, failed } = await pending.save();
-    if (failed > 0) toast.show(`${failed} not saved (marked in the grid); ${saved} saved`, { tone: "error" });
-    else toast.show(`${saved} ${saved === 1 ? "category" : "categories"} saved`, { tone: "success" });
+    const { saved, failed, savedEdits } = await pending.save();
+    if (failed > 0) return toast.show(`${failed} not saved (marked in the grid); ${saved} saved`, { tone: "error" });
+    const [first] = savedEdits;
+    const offer = first ? offerOf(first) : null;
+    toast.show(`${saved} ${saved === 1 ? "category" : "categories"} saved`, {
+      tone: "success",
+      action: offer ? { label: ruleOfferLabel(offer), onClick: () => onCreateRule(offer.entryId) } : undefined,
+    });
   };
   return (
     <section className="mb-tx-actionbar__group mb-tx-actionbar__group--pending" aria-label="Unsaved changes">

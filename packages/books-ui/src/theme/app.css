@@ -3015,3 +3015,51 @@ object.mb-receipt__preview {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.mb-toast__action {
+  padding: 2px 8px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--maslow-white);
+  background: transparent;
+  border: 1px solid var(--maslow-white);
+  border-radius: var(--app-control-radius);
+  cursor: pointer;
+}
+
+/* ---------- Rules ---------- */
+
+.mb-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mb-rules__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.mb-rules__order {
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.mb-rule-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mb-rule-form__range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mb-rule-form__preview {
+  padding: 8px 12px;
+  border-left: 3px solid var(--tone-info);
+  background: var(--app-hover);
+}

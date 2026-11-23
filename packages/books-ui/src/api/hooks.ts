@@ -39,6 +39,7 @@ import type {
   Reports,
   ReviewStatus,
   RuleInput,
+  RuleMatch,
   ShadowDecision,
   ShadowFilter,
   SourceAccountCreateInput,
@@ -509,7 +510,8 @@ export const usePullMercuryBooks = () =>
   useCompanyWrite((api, c, _v: undefined) => api.pullMercuryBooks(c), ["mercury"]);
 
 /** Saves a new categorization rule (it applies to rows staged from now on). */
-export const useCreateRule = () => useCompanyWrite((api, c, v: RuleInput) => api.createRule(c, v), ["mercury"]);
+export const useCreateRule = () =>
+  useCompanyWrite((api, c, v: RuleInput) => api.createRule(c, v), ["mercury", "rules", "imports"]);
 
 export const useDetectMercurySign = () =>
   useCompanyWrite(
@@ -753,3 +755,45 @@ export const useApplyReceiptCategory = () =>
     (api, c, v: { receiptId: string }) => api.applyReceiptCategory(c, v.receiptId),
     [...LEDGER_WRITE, "receipts"],
   );
+
+// ---------- Categorization rules ----------
+
+/** The company's rules in the order they are tried. */
+export function useRules() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.rules(c ?? "", { list: true }),
+    queryFn: c ? ({ signal }) => client.rules(c, signal) : skipToken,
+  });
+}
+
+/** What a draft rule would change now (a read: nothing is saved); idle while `match` is null. */
+export function useRulePreview(match: RuleMatch | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.rules(c ?? "", { preview: match }),
+    queryFn: c && match ? ({ signal }) => client.previewRule(c, match, signal) : skipToken,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** A rule changes how statements are staged (the Rules list, staged imports, the Mercury comparison). */
+const RULE_WRITE: Scope[] = ["rules", "imports", "mercury"];
+
+/** Adds a rule (no `id`) or changes one (`id`: the whole rule is sent). */
+export const useSaveRule = () =>
+  useCompanyWrite(
+    (api, c, v: { id?: string; input: RuleInput }) =>
+      v.id === undefined ? api.createRule(c, v.input) : api.updateRule(c, v.id, v.input),
+    RULE_WRITE,
+  );
+
+/** Sends every rule's id in the new order. */
+export const useReorderRules = () =>
+  useCompanyWrite((api, c, v: { ids: string[] }) => api.reorderRules(c, v.ids), RULE_WRITE);
+
+/** "Save and apply": categorizes the matching transactions, so every figure may change. */
+export const useApplyRule = () =>
+  useCompanyWrite((api, c, v: { id: string }) => api.applyRule(c, v.id), [...LEDGER_WRITE, ...RULE_WRITE]);

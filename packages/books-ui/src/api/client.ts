@@ -65,7 +65,10 @@ import type {
   Reports,
   ReviewStatus,
   Rule,
+  RuleApplyResult,
   RuleInput,
+  RuleMatch,
+  RulePreview,
   RuleSuggestion,
   ShadowDecision,
   ShadowDecisionResult,
@@ -300,6 +303,14 @@ export function createBooksClient(opts: ClientOptions) {
     ruleSuggestion: (c: string, entryId: string, signal?: AbortSignal) =>
       get<RuleSuggestion>(co(c, `/entries/${id(entryId)}/rule-suggestion`), signal),
     createRule: (c: string, input: RuleInput) => call<Rule>("POST", co(c, "/rules"), input),
+    rules: (c: string, signal?: AbortSignal) => get<Rule[]>(co(c, "/rules"), signal),
+    updateRule: (c: string, ruleId: string, input: RuleInput) =>
+      call<Rule>("PUT", co(c, `/rules/${id(ruleId)}`), input),
+    /** The rules in `ids` order first (all of them, in the new order); answers with every rule. */
+    reorderRules: (c: string, ids: string[]) => call<Rule[]>("POST", co(c, "/rules/reorder"), { ids }),
+    previewRule: (c: string, match: RuleMatch, signal?: AbortSignal) =>
+      call<RulePreview>("POST", co(c, "/rules/preview"), { match }, signal),
+    applyRule: (c: string, ruleId: string) => call<RuleApplyResult>("POST", co(c, `/rules/${id(ruleId)}/apply`)),
     mercurySyncStatus: (c: string, signal?: AbortSignal) =>
       get<MercurySyncStatus>(co(c, "/mercury/sync/status"), signal),
     applyMercuryChange: (c: string, mercuryId: string) =>

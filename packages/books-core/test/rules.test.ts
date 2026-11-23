@@ -10,6 +10,7 @@ import {
   editRow,
   firstMatchingRule,
   getBatchReview,
+  getEntryDetail,
   listRules,
   listTransactions,
   postBatch,
@@ -163,6 +164,9 @@ describe("rules on import", () => {
       evidence: { ruleId: r.id, ruleName: "Bistro", matched: "CORNER BISTRO" },
     });
     expect(Number(autocat?.confidence)).toBe(1);
+    // The entry panel's Why tab: "Rule: Bistro (matched 'CORNER BISTRO')".
+    const detail = await getEntryDetail(db, books.companyId, tx?.entryId ?? "");
+    expect(detail.autocat?.rule).toEqual({ name: "Bistro", matched: "CORNER BISTRO" });
     const [after] = await listRules(db, books.companyId);
     expect(after?.hitCount).toBe(1);
     expect(after?.lastAppliedAt).not.toBeNull();

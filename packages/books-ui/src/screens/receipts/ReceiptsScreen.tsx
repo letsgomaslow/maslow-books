@@ -1,7 +1,8 @@
-import { Link, useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { useReceipts } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { ReceiptStatus } from "../../api/types";
+import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
@@ -32,6 +33,7 @@ function ReceiptList({ status }: { status: ReceiptStatus }) {
 /** `/receipts`: the inbox. Tabs Needs a match / Matched / Dismissed (in `?status=`), one card per receipt. */
 export function ReceiptsScreen() {
   const { readOnly } = useCompany();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const status = TABS.find((t) => t.id === params.get("status"))?.id ?? "needsReview";
   const waiting = useReceipts("needsReview").data?.length;
@@ -50,9 +52,9 @@ export function ReceiptsScreen() {
         title="Receipts"
         actions={
           readOnly ? null : (
-            <Link className="mb-button mb-button--primary" to="/receipts/upload">
+            <Button variant="primary" onClick={() => navigate("/receipts/upload")}>
               Upload receipts
-            </Link>
+            </Button>
           )
         }
       />
