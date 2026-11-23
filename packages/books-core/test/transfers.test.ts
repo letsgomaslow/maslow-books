@@ -210,6 +210,37 @@ describe("transfers in a new business", () => {
     expect(await b().auditCount("import.set_transfer")).toBe(2);
   });
 
+  it.each(["checking", "card"])(
+    "pairings the owner chose hold when the %s batch posts first (final A I2)",
+    async (first) => {
+      const out = await b().stage(checking.id, [
+        row("2026-03-03", "PAYMENT A", -50000n),
+        row("2026-03-03", "PAYMENT B", -50000n),
+      ]);
+      const into = await b().stage(
+        card.id,
+        [row("2026-03-04", "PAYMENT ONE", 50000n), row("2026-03-04", "PAYMENT TWO", 50000n)],
+        { kind: "card" },
+      );
+      const [a, bRow] = (await review(out)).rows;
+      const [one, two] = (await review(into)).rows;
+      await setTransfer(db, b().companyId, into, one?.id ?? "", { counterpartId: a?.id ?? "" }, "test");
+      await setTransfer(db, b().companyId, into, two?.id ?? "", { counterpartId: bRow?.id ?? "" }, "test");
+      const [firstBatch, secondBatch] = first === "checking" ? [out, into] : [into, out];
+      await postBatch(db, b().companyId, firstBatch, "test");
+      const waiting = (await review(secondBatch)).rows;
+      expect(waiting.map((r) => [r.transfer?.confirmed, r.category.source])).toEqual([
+        [true, "transfer"],
+        [true, "transfer"],
+      ]);
+      expect((await postBatch(db, b().companyId, secondBatch, "test")).transfersMatched).toBe(2);
+      expect(await balance("19300")).toBe(0n);
+      expect(await balance("43600")).toBe(0n);
+      expect(await balance("59900")).toBe(0n);
+      expect(await db.$count(transferMatches)).toBe(2);
+    },
+  );
+
   it("a staged side follows its counterpart when that batch posts or is undone", async () => {
     const out = await b().stage(checking.id, [row("2026-03-03", "PAYMENT TO CARD", -50000n)]);
     const into = await b().stage(card.id, [row("2026-03-04", "PAYMENT THANK YOU", 50000n)], { kind: "card" });

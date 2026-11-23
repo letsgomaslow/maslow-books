@@ -9,6 +9,7 @@ import {
   DatabaseLockedError,
   mercuryBaseUrlFromEnv,
   openDatabase,
+  recoverInterruptedReceipts,
   type SecretStore,
 } from "@maslow/books-core";
 import { type AppOptions, aiProvidersFromEnv, createApp, mercurySyncDeps } from "./app.ts";
@@ -81,6 +82,14 @@ function shutdownOnSignal(server: Server, db: BooksDb, beforeClose: () => Promis
   process.on("SIGTERM", stop);
 }
 
+/** Receipts the last run left mid-read (it stopped while reading) go back to the inbox; this process holds the lock. */
+async function recoverReceipts(db: BooksDb): Promise<void> {
+  const n = await recoverInterruptedReceipts(db);
+  if (n === 0) return;
+  const what = n === 1 ? "1 receipt was" : `${n} receipts were`;
+  console.log(`${what} being read when Books last stopped: ${n === 1 ? "it is" : "they are"} back in the inbox`);
+}
+
 /** Open the database (taking its lock), serve the API on 127.0.0.1, close cleanly on SIGINT/SIGTERM. */
 export async function main(): Promise<void> {
   const opts = appOptions();
@@ -96,6 +105,7 @@ export async function main(): Promise<void> {
     throw e;
   }
   try {
+    await recoverReceipts(db);
     const syncDeps = mercurySyncDeps(db, opts);
     const runner = createMercurySync(syncDeps);
     const server = await listen(db, portFromEnv(), { ...opts, mercury: { ...opts.mercury, sync: runner } });

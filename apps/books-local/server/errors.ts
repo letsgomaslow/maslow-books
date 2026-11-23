@@ -2,6 +2,7 @@ import {
   type AiErrorCode,
   AiSettingsError,
   AiTaskError,
+  CategoryFieldError,
   CloseBlockedError,
   CompanyEditError,
   CompanyNameError,
@@ -121,7 +122,7 @@ export function toErrorBody(e: unknown): ErrorBody {
     const issues = e.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
     return { status: 400, error: { code: "VALIDATION_ERROR", message: "Invalid request", details: { issues } } };
   }
-  if (e instanceof ProfileFieldError || e instanceof SourceAccountFieldError) {
+  if (e instanceof ProfileFieldError || e instanceof SourceAccountFieldError || e instanceof CategoryFieldError) {
     // Same shape as a zod failure, so the client reads field errors one way.
     const issues = [{ path: e.field, message: e.message }];
     return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };

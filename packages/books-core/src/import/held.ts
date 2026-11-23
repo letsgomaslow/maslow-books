@@ -6,6 +6,7 @@ import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { postEntry } from "../ledger/post.ts";
 import { addDays } from "../reports/periods.ts";
 import { type BatchRecord, handledHeld, loadBatch, loadImportAccount, loadRow, type RowRecord } from "./batch-data.ts";
+import { assertRowCategory } from "./category-target.ts";
 import { liveMatch } from "./dedupe.ts";
 import { ImportBatchError } from "./errors.ts";
 import { reanalyzeOtherBatches } from "./stage.ts";
@@ -145,6 +146,7 @@ export async function postHeldRowAsCorrection(
     await assertNotInBooks(tx, batch, row, input.ignoreDuplicate ?? false);
     const { closeDate } = await loadCompany(tx, companyId);
     const account = await loadImportAccount(tx, companyId, batch.sourceAccountId);
+    await assertRowCategory(tx, companyId, batch.sourceAccountId, input.ledgerId);
     const memo = `Originally dated ${row.date}: ${input.note}`;
     const { id } = await postEntry(
       tx,

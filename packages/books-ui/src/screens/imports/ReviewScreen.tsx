@@ -7,12 +7,14 @@ import {
   useImportReview,
   useLedgers,
   usePostImport,
+  useSourceAccounts,
 } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { BatchReview, ImportBlocker, ImportPostResult } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { withoutLedgers } from "../../components/LedgerPicker";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, todayIso } from "../../format/date";
 import { AiOfferAction } from "./AiOfferAction";
@@ -198,8 +200,11 @@ function DiscardDialog(props: { open: boolean; batchId: string; onClose: () => v
 function ReviewBody({ review, onPosted }: { review: BatchReview; onPosted: (r: ImportPostResult) => void }) {
   const { readOnly } = useCompany();
   const ledgers = useLedgers();
+  const accounts = useSourceAccounts();
   const editable = !readOnly && review.batch.status === "staged";
-  const nodes = ledgers.data ?? [];
+  // Rows never book back onto the statement's own account (final review A I3).
+  const own = accounts.data?.find((a) => a.id === review.batch.sourceAccountId)?.ledgerId ?? null;
+  const nodes = withoutLedgers(ledgers.data ?? [], [own]);
   return (
     <>
       <TieOutPanel review={review} editable={editable} />

@@ -23,6 +23,7 @@ import {
   dismissReceipt,
   getReceipt,
   listReceipts,
+  recoverInterruptedReceipts,
   updateReceipt,
   uploadReceipt,
 } from "../src/receipts/receipts.ts";
@@ -424,5 +425,52 @@ describe("receipts", () => {
     await deleteManualEntry(db, books.companyId, entryId, "test");
     expect(await getReceipt(db, books.companyId, view.id)).toMatchObject({ status: "needsReview", matchedEntry: null });
     expect(await db.select().from(entryAttachments)).toEqual([]);
+  });
+});
+
+describe("a receipt never stays stuck reading (final review A F2-2)", () => {
+  const STUCK = "Reading this receipt was interrupted. Choose Read again, or enter the total and date yourself.";
+
+  it("a read that throws leaves the receipt in the inbox with a fixed message, never the error's text", async () => {
+    const registry = await aiOn(() => receiptJson(BISTRO));
+    const broken = {
+      ...books.store,
+      pathFor: async () => {
+        throw new Error("ENOENT /Users/owner/private/receipt.png");
+      },
+    };
+    const { file } = await receiptFile(BISTRO);
+    const view = await uploadReceipt(db, broken, registry, books.companyId, file, "test");
+    expect(view).toMatchObject({ status: "needsReview", extractionMessage: STUCK, duplicate: false });
+    const audits = await db.select({ before: auditLog.before, after: auditLog.after }).from(auditLog);
+    expect(JSON.stringify(audits)).not.toContain("/Users/owner");
+  });
+
+  it("at start, every receipt still reading is sent to the inbox, audited", async () => {
+    const { file } = await receiptFile(BISTRO);
+    const stored = await books.store.put(books.companyId, file.bytes, { fileName: "r.png", mediaType: "image/png" });
+    await db
+      .insert(receipts)
+      .values({ id: "r-stuck", companyId: books.companyId, fileId: stored.id, status: "extracting" });
+    expect(await recoverInterruptedReceipts(db)).toBe(1);
+    expect(await getReceipt(db, books.companyId, "r-stuck")).toMatchObject({
+      status: "needsReview",
+      extractionMessage: STUCK,
+    });
+    expect(await books.auditCount("receipt.read_interrupted")).toBe(1);
+    const inbox = await listReceipts(db, books.companyId, { status: "needsReview" });
+    expect(inbox.map((r) => r.id)).toContain("r-stuck");
+    expect(await recoverInterruptedReceipts(db)).toBe(0);
+  });
+
+  it("uploading the same bytes again recovers a receipt stuck reading for over five minutes", async () => {
+    const { file } = await receiptFile(BISTRO);
+    const stored = await books.store.put(books.companyId, file.bytes, { fileName: "r.png", mediaType: "image/png" });
+    const old = new Date(Date.now() - 6 * 60_000);
+    await db
+      .insert(receipts)
+      .values({ id: "r-old", companyId: books.companyId, fileId: stored.id, status: "extracting", createdAt: old });
+    const again = await upload(createAiRegistry([]), file);
+    expect(again).toMatchObject({ id: "r-old", status: "needsReview", extractionMessage: STUCK, duplicate: true });
   });
 });

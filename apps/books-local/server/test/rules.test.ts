@@ -111,6 +111,23 @@ describe("rules", () => {
     expect(mirror.status).toBe(409);
     expect(mirror.body.error.code).toBe("READ_ONLY_COMPANY");
   });
+
+  it("an account's ledger as the category → 400 naming ledgerId (final review A I3)", async () => {
+    const [account] = await h.db
+      .select({ ledgerId: schema.sourceAccounts.ledgerId })
+      .from(schema.sourceAccounts)
+      .where(and(eq(schema.sourceAccounts.companyId, h.workingId), eq(schema.sourceAccounts.name, "Mercury Checking")));
+    const r = await call<ErrorBody>(h, "POST", w("/rules"), {
+      name: "x",
+      match: { descriptionContains: ["TRANSFER"] },
+      ledgerId: account?.ledgerId ?? "",
+    });
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe("VALIDATION_ERROR");
+    expect(r.body.error.details).toEqual({
+      issues: [{ path: "ledgerId", message: expect.stringMatching(/^A rule can't book to Mercury Checking/) }],
+    });
+  });
 });
 
 describe("import groups", () => {

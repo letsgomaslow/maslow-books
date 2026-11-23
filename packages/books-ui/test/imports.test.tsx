@@ -383,6 +383,23 @@ describe("Statement review", () => {
     expect(within(decisions).getByRole("button", { name: "Confirm transfer: PAYMENT TO SUMMIT" })).toBeEnabled();
   });
 
+  test("the category pickers never offer the statement's own account (final review A I3)", async () => {
+    renderReview(
+      review({
+        groups: [{ payeeKey: "GITHUB INC", label: "Github Inc", count: 3, totalCents: "-1200", ledgerId: null }],
+      }),
+      { [`GET ${co}/source-accounts`]: ACCOUNTS },
+    );
+    const groups = await screen.findByRole("region", { name: "Categorize" });
+    await waitFor(async () => {
+      await userEvent.click(within(groups).getByRole("combobox", { name: "Category for Github Inc" }));
+      const ledgerOptions = screen
+        .getAllByRole("option")
+        .flatMap((o) => (/^\d{5}/.test(o.textContent ?? "") ? [o.textContent] : []));
+      expect(ledgerOptions).toEqual(["60100Software", "60300Meals"]);
+    });
+  });
+
   test("categorizing a payee group with Save as a rule sends payeeKey, ledgerId and saveRule", async () => {
     const { calls } = renderReview(
       review({

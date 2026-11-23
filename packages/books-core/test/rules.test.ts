@@ -233,6 +233,35 @@ describe("rules on import", () => {
   });
 });
 
+describe("a category can't be the account itself (final review A I3, B m9)", () => {
+  const coffee = () => [row("2026-03-02", "CORNER BISTRO", -4500n), row("2026-03-09", "CORNER BISTRO", -500n)];
+  const refused = { name: "CategoryFieldError", code: "CATEGORY_IS_ACCOUNT", field: "ledgerId" };
+
+  it("a row or a payee group refuses the batch account's own ledger, and allows another account's", async () => {
+    const savings = await books.account("Savings", "savings");
+    const batchId = await books.stage(checking.id, coffee());
+    const [first] = (await review(batchId)).rows;
+    const edit = (ledgerId: string) => editRow(db, books.companyId, batchId, first?.id ?? "", { ledgerId }, "test");
+    await expect(edit(checking.ledgerId)).rejects.toMatchObject(refused);
+    const group = { payeeKey: "CORNER BISTRO", ledgerId: checking.ledgerId, saveRule: false };
+    await expect(categorizeGroup(db, books.companyId, batchId, group, "test")).rejects.toMatchObject(refused);
+    expect((await review(batchId)).rows.every((r) => r.category.ledgerId !== checking.ledgerId)).toBe(true);
+    await edit(savings.ledgerId);
+    expect((await review(batchId)).rows[0]?.category.ledgerId).toBe(savings.ledgerId);
+  });
+
+  it("a rule refuses any account's ledger; a group saved with such a rule changes nothing", async () => {
+    const savings = await books.account("Savings", "savings");
+    const input = { name: "X", match: { descriptionContains: ["TRANSFER"] }, ledgerId: savings.ledgerId };
+    await expect(saveRule(db, books.companyId, input, "test")).rejects.toMatchObject(refused);
+    const batchId = await books.stage(checking.id, coffee());
+    const group = { payeeKey: "CORNER BISTRO", ledgerId: savings.ledgerId, saveRule: true };
+    await expect(categorizeGroup(db, books.companyId, batchId, group, "test")).rejects.toMatchObject(refused);
+    expect((await review(batchId)).rows.every((r) => r.category.ledgerId === null)).toBe(true);
+    expect(await listRules(db, books.companyId)).toHaveLength(0);
+  });
+});
+
 describe("existing transactions", () => {
   it("apply to existing never touches reviewed or locked entries", async () => {
     const batchId = await books.stage(checking.id, [

@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { auditLog, journalEntries, ledgers } from "../src/db/schema.ts";
+import { auditLog, importBatches, journalEntries, ledgers } from "../src/db/schema.ts";
 import {
   accountClass,
   balanceSheet,
@@ -9,12 +9,16 @@ import {
   createSourceAccount,
   importMercuryExport,
   listSourceAccounts,
+  localToday,
+  postBatch,
   postEntry,
   type ReportRow,
   setCloseDate,
+  undoBatch,
   updateSourceAccount,
 } from "../src/index.ts";
 import { MINI_EXPORT, newTestDb } from "./helpers.ts";
+import { booksFor, row } from "./import-helpers.ts";
 
 let db: BooksDb;
 let companyId: string;
@@ -276,5 +280,28 @@ describe("listSourceAccounts", () => {
     expect(byName["Mercury Credit"]).toMatchObject({ accountClass: "card", kind: null, origin: "mercury" });
     expect(byName["Mercury Checking"]).toMatchObject({ accountClass: "bank", ledgerCode: "1101" });
     expect(byName["Mercury Checking"]?.balanceCents).toBeGreaterThan(0n);
+  });
+
+  it("lastImport is the latest posted batch: its id, the local day it posted and its period end (final A I4)", async () => {
+    const books = await booksFor(db, companyId);
+    const checking = await books.account("Checking", "checking");
+    await books.account("Savings", "savings");
+    const first = await books.stage(checking.id, [row("2026-02-03", "FEB", -100n)]);
+    await postBatch(db, companyId, first, "test");
+    const second = await books.stage(checking.id, [row("2026-03-03", "MAR", -100n)]);
+    await postBatch(db, companyId, second, "test");
+    await books.stage(checking.id, [row("2026-04-03", "STAGED ONLY", -100n)]);
+    const [batch] = await db.select().from(importBatches).where(eq(importBatches.id, second));
+    const byName = Object.fromEntries((await listSourceAccounts(db, companyId)).map((a) => [a.name, a]));
+    expect(byName.Checking?.lastImport).toEqual({
+      batchId: second,
+      date: localToday(batch?.postedAt ?? new Date(0)),
+      periodEnd: "2026-03-03",
+    });
+    expect(byName.Savings?.lastImport).toBeNull();
+    await undoBatch(db, companyId, second, "test");
+    const after = (await listSourceAccounts(db, companyId)).find((a) => a.id === checking.id);
+    expect(after?.lastImport?.batchId).toBe(first);
+    await books.close();
   });
 });

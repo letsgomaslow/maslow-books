@@ -10,7 +10,7 @@ import {
 import type { Rule, RuleMatch } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
-import { LedgerPicker } from "../../components/LedgerPicker";
+import { LedgerPicker, withoutLedgers } from "../../components/LedgerPicker";
 import { SidePanel } from "../../components/SidePanel";
 import { useToast } from "../../components/Toast";
 import { formatCents, parseDecimalCents } from "../../format/money";
@@ -251,7 +251,12 @@ export interface RuleFormProps {
 /** A rule in a side panel: what it matches, its category, a live preview, "Save" and "Save and apply to those N". */
 export function RuleForm({ onClose, rule = null, fromEntryId = null }: RuleFormProps) {
   const formId = useId();
-  const ledgers = useLedgers().data ?? [];
+  const accounts = useSourceAccounts().data ?? [];
+  // A rule applies to every statement: it never books to an account's own ledger (final review B m9).
+  const ledgers = withoutLedgers(
+    useLedgers().data ?? [],
+    accounts.map((a) => a.ledgerId),
+  );
   const { draft, set } = useDraft(rule, fromEntryId);
   const match = useMemo(() => matchOf(draft), [draft]);
   const preview = usePreviewText(match);

@@ -41,6 +41,18 @@ function typedOver(label: string, value: string): string {
   return value;
 }
 
+/**
+ * The chart without the ledgers in `ids` (their children stay, one level up): a picker that must not offer an account
+ * the money moved through (final review A I3).
+ */
+export function withoutLedgers(nodes: LedgerNode[], ids: readonly (string | null)[]): LedgerNode[] {
+  if (ids.length === 0) return nodes;
+  return nodes.flatMap((n) => {
+    const children = withoutLedgers(n.children, ids);
+    return ids.includes(n.id) ? children : [{ ...n, children }];
+  });
+}
+
 export const ledgerLabel = (item: { sortCode: string; name: string }): string => `${item.sortCode} ${item.name}`;
 
 export interface LedgerPickerProps {

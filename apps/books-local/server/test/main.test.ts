@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { closeDatabase, createCompany, openDatabase, schema } from "@maslow/books-core";
 import { afterAll, describe, expect, it } from "vitest";
 
 const MAIN = fileURLToPath(new URL("../main.ts", import.meta.url));
@@ -67,5 +68,29 @@ describe("main", () => {
 
     first.kill("SIGTERM");
     expect(await firstOut.done).toBe(0);
+  });
+
+  it("sends receipts left mid-read by the last run back to the inbox at start (final review A F2-2)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "books-local-"));
+    dirs.push(dir);
+    const db = await openDatabase({ dataDir: dir });
+    const { id: companyId } = await createCompany(db, { name: "Acme", booksStartDate: "2026-01-01" });
+    const [file] = await db
+      .insert(schema.files)
+      .values({ companyId, sha256: "a".repeat(64), fileName: "r.png", mediaType: "image/png", byteSize: 1 })
+      .returning();
+    await db.insert(schema.receipts).values({ companyId, fileId: file?.id ?? "", status: "extracting" });
+    await closeDatabase(db);
+    const child = start(dir);
+    children.push(child);
+    const out = collect(child);
+    await until(out.out, /listening on/);
+    child.kill("SIGTERM");
+    expect(await out.done).toBe(0);
+    expect(out.out()).toContain("1 receipt was being read when Books last stopped: it is back in the inbox");
+    const after = await openDatabase({ dataDir: dir });
+    const rows = await after.select({ status: schema.receipts.status }).from(schema.receipts);
+    await closeDatabase(after);
+    expect(rows).toEqual([{ status: "needsReview" }]);
   });
 });

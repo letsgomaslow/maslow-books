@@ -9,6 +9,7 @@ import { type RuleView, saveRule } from "../rules/rules.ts";
 import { payeeKey, titleCase } from "../rules/suggest.ts";
 import { analyzeBatch } from "./analyses.ts";
 import { type BatchRecord, loadRow, loadRows, loadStagedBatch, type RowRecord } from "./batch-data.ts";
+import { assertRowCategory } from "./category-target.ts";
 import { ImportBatchError } from "./errors.ts";
 import { groupable } from "./review.ts";
 import { reanalyzeOtherBatches } from "./stage.ts";
@@ -115,7 +116,8 @@ export async function setBalances(
   });
 }
 
-async function rowChanges(tx: Tx, companyId: string, row: RowRecord, patch: RowPatch): Promise<Partial<RowRecord>> {
+async function rowChanges(tx: Tx, batch: BatchRecord, row: RowRecord, patch: RowPatch): Promise<Partial<RowRecord>> {
+  const companyId = batch.companyId;
   const changes: Partial<RowRecord> = {};
   if (patch.date !== undefined) validateDate(patch.date);
   for (const k of ["date", "description", "amountCents"] as const) {
@@ -129,7 +131,10 @@ async function rowChanges(tx: Tx, companyId: string, row: RowRecord, patch: RowP
     changes.decision = patch.decision;
   }
   if (patch.ledgerId !== undefined) {
-    if (patch.ledgerId !== null) await assertLedgersExist(tx, companyId, [patch.ledgerId]);
+    if (patch.ledgerId !== null) {
+      await assertLedgersExist(tx, companyId, [patch.ledgerId]);
+      await assertRowCategory(tx, companyId, batch.sourceAccountId, patch.ledgerId);
+    }
     changes.ledgerId = patch.ledgerId;
     changes.categorySource = patch.ledgerId === null ? null : "user";
     changes.ruleId = null;
@@ -148,7 +153,7 @@ export async function editRow(
 ): Promise<void> {
   await editing(db, companyId, batchId, async (tx, batch) => {
     const row = await loadRow(tx, batch, rowId);
-    const changes = await rowChanges(tx, companyId, row, patch);
+    const changes = await rowChanges(tx, batch, row, patch);
     if (Object.keys(changes).length > 0) await tx.update(importRows).set(changes).where(eq(importRows.id, row.id));
     await writeAudit(tx, companyId, {
       actor,
@@ -274,6 +279,7 @@ export async function categorizeGroup(
 ): Promise<{ updated: number; rule: RuleView | null }> {
   return editing(db, companyId, batchId, async (tx, batch) => {
     await assertLedgersExist(tx, companyId, [input.ledgerId]);
+    await assertRowCategory(tx, companyId, batch.sourceAccountId, input.ledgerId);
     const rows = (await loadRows(tx, batch.id)).filter(
       (r) => groupable(r) && payeeKey(r.description) === input.payeeKey,
     );

@@ -48,6 +48,19 @@ const rentEntries = () =>
     .from(bankTransactions)
     .where(and(eq(bankTransactions.companyId, books.companyId), eq(bankTransactions.description, "JANUARY RENT")));
 
+describe("a held row's correction can't book to the account itself (final review A I3)", () => {
+  it("refuses the account's own ledger and posts nothing", async () => {
+    const batchId = await stageClosedJanuary();
+    const rent = await rowOn(batchId, "2026-01-20");
+    const input = { ledgerId: checking.ledgerId, note: "x" };
+    await expect(postHeldRowAsCorrection(db, books.companyId, batchId, rent.id, input, "t")).rejects.toMatchObject({
+      code: "CATEGORY_IS_ACCOUNT",
+      field: "ledgerId",
+    });
+    expect((await rowOn(batchId, "2026-01-20")).correctionEntryId ?? null).toBeNull();
+  });
+});
+
 describe("a held row the user handled stays handled", () => {
   it("a corrected held row never posts again after the books are reopened and the batch is re-analyzed", async () => {
     const batchId = await stageClosedJanuary();

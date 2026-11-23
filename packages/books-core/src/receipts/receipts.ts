@@ -1,5 +1,5 @@
 // Receipts: uploaded, read by the receipt provider the owner turned on (or typed in), matched and attached.
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, lt } from "drizzle-orm";
 import type { AiRegistry } from "../ai/registry.ts";
 import { chosenProvider, runAiTask } from "../ai/run.ts";
 import { isIsoDate } from "../dates.ts";
@@ -29,6 +29,10 @@ export { getReceipt, listReceipts } from "./views.ts";
 export const RECEIPT_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"] as const;
 
 export const NO_RECEIPT_PROVIDER = "No AI provider is on for receipts. Enter the total and date yourself.";
+export const READ_INTERRUPTED =
+  "Reading this receipt was interrupted. Choose Read again, or enter the total and date yourself.";
+/** Longer than any read can take (the AI run timeout is 2 minutes): a receipt still reading after this is stuck. */
+const STALE_READ_MS = 5 * 60_000;
 
 /** Expense ledgers a suggested category may name (not archived, not the system's uncategorized ledgers). */
 async function expenseLedgers(db: DbOrTx, companyId: string): Promise<{ id: string; name: string }[]> {
@@ -123,6 +127,50 @@ async function readReceipt(db: BooksDb, store: FileStore, registry: AiRegistry, 
   await storeReading(db, { ...t, extraction }, checked, ledgerId);
 }
 
+/** Reads the receipt; whatever throws (the file, the provider), it waits in the inbox with a fixed message. */
+async function readOrRelease(db: BooksDb, store: FileStore, registry: AiRegistry, t: ReadTarget): Promise<void> {
+  try {
+    await readReceipt(db, store, registry, t);
+  } catch {
+    // Never the error's text: it may hold a file path or the provider's words.
+    await markUnread(db, t.companyId, t.id, READ_INTERRUPTED);
+  }
+}
+
+/**
+ * Receipts left `extracting` by a read that never finished (the server stopped mid-read) go to the inbox with
+ * `READ_INTERRUPTED`, audited `receipt.read_interrupted`. At server start every one is stale (one process holds the
+ * database); otherwise only those of `companyId` older than `olderThan`. Returns how many.
+ */
+export async function recoverInterruptedReceipts(
+  db: BooksDb,
+  only?: { companyId: string; olderThan: Date },
+): Promise<number> {
+  return db.transaction(async (tx) => {
+    const where = only
+      ? and(
+          eq(receipts.status, "extracting"),
+          eq(receipts.companyId, only.companyId),
+          lt(receipts.createdAt, only.olderThan),
+        )
+      : eq(receipts.status, "extracting");
+    const stuck = await tx
+      .update(receipts)
+      .set({ status: "needsReview", extractionMessage: READ_INTERRUPTED })
+      .where(where)
+      .returning({ id: receipts.id, companyId: receipts.companyId });
+    for (const r of stuck) {
+      const audit = { actor: "system", action: "receipt.read_interrupted", entityType: "receipt", entityId: r.id };
+      await writeAudit(tx, r.companyId, {
+        ...audit,
+        before: { status: "extracting" },
+        after: { status: "needsReview" },
+      });
+    }
+    return stuck.length;
+  });
+}
+
 async function auditFailedRead(db: BooksDb, t: ReadTarget, providerId: string, code: string): Promise<void> {
   await db.transaction(async (tx) => {
     await writeAudit(tx, t.companyId, {
@@ -179,9 +227,10 @@ export async function uploadReceipt(
   const id = await insertReceipt(db, companyId, stored.id, actor);
   if (id === null) {
     const known = (await receiptForFile(db, companyId, stored.id)) ?? "";
+    await recoverInterruptedReceipts(db, { companyId, olderThan: new Date(Date.now() - STALE_READ_MS) });
     return { ...(await getReceipt(db, companyId, known)), duplicate: true };
   }
-  await readReceipt(db, store, registry, { companyId, id, fileId: stored.id, mediaType: input.mediaType, actor });
+  await readOrRelease(db, store, registry, { companyId, id, fileId: stored.id, mediaType: input.mediaType, actor });
   await settleMatch(db, companyId, id, actor);
   return { ...(await getReceipt(db, companyId, id)), duplicate: false };
 }
@@ -198,7 +247,7 @@ export async function extractReceipt(
   await loadWritableCompany(db, companyId);
   const r = await getReceipt(db, companyId, receiptId);
   if (r.status === "matched") throw new ReceiptError("RECEIPT_ATTACHED", "Detach the receipt before reading it again");
-  await readReceipt(db, store, registry, { companyId, id: r.id, fileId: r.fileId, mediaType: r.mediaType, actor });
+  await readOrRelease(db, store, registry, { companyId, id: r.id, fileId: r.fileId, mediaType: r.mediaType, actor });
   await settleMatch(db, companyId, r.id, actor);
   return getReceipt(db, companyId, r.id);
 }

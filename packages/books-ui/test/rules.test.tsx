@@ -63,6 +63,29 @@ beforeAll(() => {
 });
 afterAll(() => restoreLayout());
 
+describe("Rule form category", () => {
+  test("never offers an account's ledger (final review B m9)", async () => {
+    renderInShell(
+      "/rules",
+      {
+        ...common(),
+        [`GET ${co}/source-accounts`]: [{ id: "sa-1", ledgerId: "l-chk", name: "Checking", archived: false }],
+        [`GET ${co}/rules`]: RULES,
+      },
+      RULE_SCREENS,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "New rule" }));
+    const form = await screen.findByRole("dialog", { name: "New rule" });
+    await waitFor(async () => {
+      await userEvent.click(within(form).getByRole("combobox", { name: "Then category" }));
+      const ledgerOptions = screen
+        .getAllByRole("option")
+        .flatMap((o) => (/^\d{5}/.test(o.textContent ?? "") ? [o.textContent] : []));
+      expect(ledgerOptions).toEqual(["55620Office Supplies", "55500Meals"]);
+    });
+  });
+});
+
 describe("Rules", () => {
   test("saving a categorization offers a rule for the payee; the offer opens a prefilled form", async () => {
     renderInShell(

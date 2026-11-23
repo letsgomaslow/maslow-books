@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { isIsoDate } from "../dates.ts";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { isIsoDate, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
-import { journalEntries, journalLines, ledgers, sourceAccounts } from "../db/schema.ts";
+import { importBatches, journalEntries, journalLines, ledgers, sourceAccounts } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { deleteManualEntry } from "../ledger/edit.ts";
@@ -107,7 +107,7 @@ export interface SourceAccountView {
   ledgerCode: string | null;
   /** In statement terms: the bank balance, or the amount owed on a card or loan. */
   balanceCents: Cents;
-  /** The latest import batch; always null until import batches exist (Plan 3 Task 4). */
+  /** The latest posted import batch: its id, the local day it posted and the statement's period end; null if none. */
   lastImport: { batchId: string; date: string; periodEnd: string | null } | null;
   archived: boolean;
 }
@@ -373,6 +373,28 @@ export async function updateSourceAccount(
   });
 }
 
+type LastImport = SourceAccountView["lastImport"];
+
+/** Per account, its latest posted batch: id, the owner's local day it posted, and the statement's period end. */
+async function lastImports(db: DbOrTx, companyId: string): Promise<Map<string, NonNullable<LastImport>>> {
+  const posted = await db
+    .select({
+      id: importBatches.id,
+      accountId: importBatches.sourceAccountId,
+      postedAt: importBatches.postedAt,
+      periodEnd: importBatches.periodEnd,
+    })
+    .from(importBatches)
+    .where(and(eq(importBatches.companyId, companyId), eq(importBatches.status, "posted")))
+    .orderBy(desc(importBatches.postedAt), desc(importBatches.id));
+  const out = new Map<string, NonNullable<LastImport>>();
+  for (const b of posted) {
+    if (out.has(b.accountId) || !b.postedAt) continue;
+    out.set(b.accountId, { batchId: b.id, date: localToday(b.postedAt), periodEnd: b.periodEnd });
+  }
+  return out;
+}
+
 async function selectViews(db: DbOrTx, companyId: string, onlyId?: string): Promise<SourceAccountView[]> {
   const balances = db
     .select({
@@ -395,6 +417,7 @@ async function selectViews(db: DbOrTx, companyId: string, onlyId?: string): Prom
     .leftJoin(balances, eq(balances.ledgerId, sourceAccounts.ledgerId))
     .where(and(eq(sourceAccounts.companyId, companyId), onlyId ? inArray(sourceAccounts.id, [onlyId]) : undefined))
     .orderBy(asc(sourceAccounts.archived), asc(ledgers.sortCode), asc(sourceAccounts.name));
+  const imports = await lastImports(db, companyId);
   return rows.map(({ account: a, code, fat, total }) => {
     const cls = classOf(a.kind, fat);
     const debitPositive = BigInt(total ?? "0");
@@ -409,7 +432,7 @@ async function selectViews(db: DbOrTx, companyId: string, onlyId?: string): Prom
       ledgerId: a.ledgerId,
       ledgerCode: code,
       balanceCents: cls === "bank" ? debitPositive : -debitPositive,
-      lastImport: null,
+      lastImport: imports.get(a.id) ?? null,
       archived: a.archived,
     };
   });

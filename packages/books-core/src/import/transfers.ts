@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { classOf } from "../accounts/source-accounts.ts";
 import { CARD_PAYABLE_LEDGER_SQL, CLEARING_LEDGER_SQL } from "../cleanup/detectors.ts";
 import { businessDaysBetween } from "../dates.ts";
@@ -183,10 +183,43 @@ async function stagedNodes(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promi
         ne(importBatches.id, batch.id),
       ),
     );
-  return [
+  const nodes = [
     ...others.filter((o) => pairable(o.row)).map((o) => stagedNode(o.row, o.accountId)),
     ...rows.filter(pairable).map((r) => stagedNode(r, batch.sourceAccountId)),
   ];
+  await followPostedChoices(tx, nodes);
+  return nodes;
+}
+
+/**
+ * A chosen counterpart that was a staged row and has since posted is now its bank transaction (`bt:`): the owner's
+ * pairing holds whichever side posts first (final review A I2).
+ */
+async function followPostedChoices(tx: Tx, nodes: TransferNode[]): Promise<void> {
+  const ids = nodes.flatMap((n) => (n.fixed?.startsWith("row:") ? [n.fixed.slice(4)] : []));
+  if (ids.length === 0) return;
+  const posted = await tx
+    .select({ id: importRows.id, bt: importRows.postedBankTransactionId })
+    .from(importRows)
+    .where(and(inArray(importRows.id, ids), isNotNull(importRows.postedBankTransactionId)));
+  const btOf = new Map(posted.map((p) => [`row:${p.id}`, `bt:${p.bt}`]));
+  for (const n of nodes) if (n.fixed) n.fixed = btOf.get(n.fixed) ?? n.fixed;
+}
+
+/** A posted side keeps the pairing the owner chose on its import row before it posted (its counterpart's key). */
+async function carryPostedChoices(tx: Tx, nodes: TransferNode[]): Promise<void> {
+  const ids = nodes.flatMap((n) => (n.type === "posted" && n.bankTransactionId ? [n.bankTransactionId] : []));
+  if (ids.length === 0) return;
+  const rows = await tx
+    .select({ bt: importRows.postedBankTransactionId, transfer: importRows.transfer })
+    .from(importRows)
+    .where(inArray(importRows.postedBankTransactionId, ids));
+  const chosen = new Map<string, string>();
+  for (const r of rows) {
+    const stored = storedTransfer(r);
+    if (r.bt && stored?.userSet && stored.proposal) chosen.set(`bt:${r.bt}`, keyOf(stored.proposal.counterpart));
+  }
+  for (const n of nodes) n.fixed = chosen.get(n.key) ?? n.fixed;
 }
 
 interface Window {
@@ -272,6 +305,7 @@ async function bookedNodes(tx: Tx, batch: BatchRecord, staged: TransferNode[], a
   const posted = (await booked(tx, batch.companyId, w, CLEARING_LEDGER_SQL, false)).map((r) => node(r, "posted"));
   const payable = await booked(tx, batch.companyId, w, CARD_PAYABLE_LEDGER_SQL, true);
   const existing = payable.filter((r) => !accounts.get(r.account_id)?.card).map((r) => node(r, "existingCardPayable"));
+  await carryPostedChoices(tx, posted);
   return [...posted, ...existing];
 }
 

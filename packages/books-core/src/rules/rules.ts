@@ -1,5 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { ledgers, rules } from "../db/schema.ts";
+import { assertRuleCategory } from "../import/category-target.ts";
 import { normalizeDescription } from "../import/dedupe.ts";
 import { refreshOtherBatches } from "../import/stage.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
@@ -138,6 +139,7 @@ export async function saveRule(db: DbOrTx, companyId: string, input: RuleInput, 
     await loadWritableCompany(tx, companyId);
     const match = cleanMatch(input.match);
     await assertLedgersExist(tx, companyId, [input.ledgerId]);
+    await assertRuleCategory(tx, companyId, input.ledgerId);
     const before = input.id ? await loadRuleRow(tx, companyId, input.id) : null;
     const [last] = await tx
       .select({ max: sql<number | null>`max(${rules.priority})` })
