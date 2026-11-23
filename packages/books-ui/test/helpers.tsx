@@ -50,7 +50,14 @@ export const NO_AI_ROUTES: Record<string, unknown> = {
 export interface Call {
   method: string;
   path: string;
+  /** Parsed JSON; a raw upload body (a Blob) as sent. */
   body: unknown;
+}
+
+function bodyOf(init: RequestInit | undefined): unknown {
+  const body = init?.body;
+  if (body === undefined || body === null) return undefined;
+  return typeof body === "string" ? JSON.parse(body) : body;
 }
 
 /** A non-200 answer for `mockFetch` (opt-in: plain route values answer 200). */
@@ -85,7 +92,7 @@ export function mockFetch(routes: Record<string, unknown>) {
   const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     const method = init?.method ?? "GET";
-    const call = { method, path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    const call = { method, path: url.pathname, body: bodyOf(init) };
     calls.push(call);
     const key = `${method} ${url.pathname}`;
     if (!(key in routes)) {

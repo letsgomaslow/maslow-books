@@ -1,6 +1,6 @@
 import { type FormEvent, useId, useState } from "react";
 import { useCreateSourceAccount } from "../../api/hooks";
-import type { SourceAccountCreateInput, SourceAccountKind } from "../../api/types";
+import type { SourceAccount, SourceAccountCreateInput, SourceAccountKind } from "../../api/types";
 import { Button } from "../../components/Button";
 import { DateField } from "../../components/DateField";
 import { ErrorAlert } from "../../components/ErrorAlert";
@@ -73,9 +73,16 @@ function KindField({ value, onChange }: { value: SourceAccountKind; onChange: (k
   );
 }
 
+export interface AccountFormProps {
+  /** Called with the new account once saved; with nothing on Cancel. */
+  onDone: (saved?: SourceAccount) => void;
+  /** The type the form starts on (the import chooser's card flow starts on Credit card). */
+  initialKind?: SourceAccountKind;
+}
+
 /** Add an account: type, name, institution, last 4 and an optional opening balance (statement terms). */
-export function AccountForm({ onDone }: { onDone: () => void }) {
-  const [draft, setDraft] = useState<Draft>(EMPTY);
+export function AccountForm({ onDone, initialKind }: AccountFormProps) {
+  const [draft, setDraft] = useState<Draft>({ ...EMPTY, kind: initialKind ?? EMPTY.kind });
   const [tried, setTried] = useState(false);
   const create = useCreateSourceAccount();
   const toast = useToast();
@@ -89,7 +96,7 @@ export function AccountForm({ onDone }: { onDone: () => void }) {
     const saved = await create.mutateAsync(inputOf(draft)).catch(() => null);
     if (!saved) return;
     toast.show(`Added ${saved.name}`, { tone: "success" });
-    onDone();
+    onDone(saved);
   };
   return (
     <form className="mb-accounts__form" onSubmit={(e) => void submit(e)}>
@@ -133,7 +140,7 @@ export function AccountForm({ onDone }: { onDone: () => void }) {
       />
       <ErrorAlert message={create.error ? `Could not add the account: ${create.error.message}` : null} />
       <div className="mb-settings__actions">
-        <Button onClick={onDone}>Cancel</Button>
+        <Button onClick={() => onDone()}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={create.isPending}>
           {create.isPending ? "Saving…" : "Save account"}
         </Button>

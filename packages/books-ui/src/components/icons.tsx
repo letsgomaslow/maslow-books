@@ -18,6 +18,7 @@ const PATHS = {
   sortNone: "M5.5 6 8 3.5 10.5 6M5.5 10 8 12.5 10.5 10",
   lock: "M4.5 7.5h7v6h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2",
   calendar: "M3 4h10v9.5H3zM3 7h10M5.5 2.5v3M10.5 2.5v3",
+  upload: "M8 10.5V2.5M5 5.5l3-3 3 3M2.5 10.5v3h11v-3",
 } as const;
 
 export type IconName = keyof typeof PATHS;

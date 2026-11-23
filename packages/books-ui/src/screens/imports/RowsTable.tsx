@@ -1,0 +1,212 @@
+import { type FormEvent, useState } from "react";
+import { useAddImportRow, useEditImportRow } from "../../api/hooks";
+import type { BatchReview, ImportReviewRow, ImportRowPatch, LedgerNode } from "../../api/types";
+import { Button } from "../../components/Button";
+import { DataGrid, type GridColumn } from "../../components/DataGrid";
+import { DateField } from "../../components/DateField";
+import { Dialog } from "../../components/Dialog";
+import { ErrorAlert } from "../../components/ErrorAlert";
+import { LedgerPicker } from "../../components/LedgerPicker";
+import { formatDate, isIsoDate } from "../../format/date";
+import { formatCents, parseDecimalCents } from "../../format/money";
+import { TextField } from "../chart/fields";
+
+/** The row's status in words (never colour alone). */
+export function rowStatus(r: ImportReviewRow): string {
+  if (r.excluded) return "Excluded";
+  if (r.status === "held") return "Held: closed period";
+  if (r.transfer) return `Transfer ↔ ${r.transfer.counterpart.accountName}`;
+  if (r.status === "duplicate") return r.decision === "post" ? "Duplicate — posting" : "Duplicate — skipped";
+  if (r.status === "probableDuplicate") return "Possible duplicate";
+  if (r.decision === "skip") return "Skipped";
+  return r.added ? "New (added by you)" : "New";
+}
+
+const SOURCE_TEXT = { rule: "Rule", user: "You", transfer: "Transfer", ai: "AI" } as const;
+
+function categoryText(r: ImportReviewRow): string {
+  const { ledgerName, source } = r.category;
+  if (!ledgerName) return r.transfer ? "Transfer" : "Uncategorized";
+  return source ? `${ledgerName} (${SOURCE_TEXT[source]})` : ledgerName;
+}
+
+interface Draft {
+  date: string;
+  description: string;
+  amount: string;
+  ledgerId: string | null;
+}
+
+const draftOf = (r: ImportReviewRow | null): Draft => ({
+  date: r?.date ?? "",
+  description: r?.description ?? "",
+  amount: r ? formatCents(r.amountCents) : "",
+  ledgerId: r?.category.ledgerId ?? null,
+});
+
+/** Only what changed; null when the draft can't be saved (with why). */
+function patchOf(row: ImportReviewRow | null, d: Draft): { patch: ImportRowPatch } | { problem: string } {
+  const cents = parseDecimalCents(d.amount);
+  if (!isIsoDate(d.date)) return { problem: "Choose the date" };
+  if (d.description.trim() === "") return { problem: "Enter a description" };
+  if (cents === null) return { problem: "Enter the amount, e.g. -12.50 for money out" };
+  const patch: ImportRowPatch = {};
+  if (d.date !== row?.date) patch.date = d.date;
+  if (d.description.trim() !== row?.description) patch.description = d.description.trim();
+  if (cents.toString() !== row?.amountCents) patch.amountCents = cents.toString();
+  if (row && d.ledgerId !== row.category.ledgerId) patch.ledgerId = d.ledgerId;
+  return { patch };
+}
+
+/** Edit a row (date, description, amount, category), or add one the file missed (`row` null). */
+function RowDialog(props: {
+  batchId: string;
+  row: ImportReviewRow | null;
+  ledgers: LedgerNode[];
+  onClose: () => void;
+}) {
+  const { batchId, row } = props;
+  const edit = useEditImportRow();
+  const add = useAddImportRow();
+  const [d, setD] = useState<Draft>(() => draftOf(row));
+  const [problem, setProblem] = useState<string | null>(null);
+  const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    const result = patchOf(row, d);
+    if ("problem" in result) return setProblem(result.problem);
+    const { patch } = result;
+    const input = { date: d.date, description: d.description.trim(), amountCents: patch.amountCents ?? "0" };
+    const done = row
+      ? await edit.mutateAsync({ batchId, rowId: row.id, patch }).then(
+          () => true,
+          () => false,
+        )
+      : await add.mutateAsync({ batchId, input }).then(
+          () => true,
+          () => false,
+        );
+    if (done) props.onClose();
+  };
+  const error = edit.error ?? add.error;
+  return (
+    <Dialog open onClose={props.onClose} title={row ? "Edit row" : "Add a row"} size="md">
+      <form onSubmit={(e) => void save(e)} className="mb-import__row-form">
+        <DateField label="Date" value={d.date} onChange={(date) => set({ date })} />
+        <TextField
+          label="Description"
+          value={d.description}
+          disabled={false}
+          onChange={(description) => set({ description })}
+        />
+        <TextField
+          label="Amount"
+          value={d.amount}
+          disabled={false}
+          hint="Money in to the account is positive; money out is negative"
+          problem={problem}
+          onChange={(amount) => set({ amount })}
+        />
+        {row ? (
+          <LedgerPicker
+            label="Category"
+            ledgers={props.ledgers}
+            value={d.ledgerId}
+            onChange={(ledgerId) => set({ ledgerId })}
+          />
+        ) : null}
+        <ErrorAlert message={error ? `Could not save the row: ${error.message}` : null} />
+        <div className="mb-settings__actions">
+          <Button onClick={props.onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={edit.isPending || add.isPending}>
+            Save row
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function RowActions(props: { row: ImportReviewRow; batchId: string; onEdit: () => void }) {
+  const edit = useEditImportRow();
+  const { row, batchId } = props;
+  if (row.status === "held") return <span className="mb-muted">See below</span>;
+  const patch = (p: ImportRowPatch) => edit.mutate({ batchId, rowId: row.id, patch: p });
+  const skip = row.decision !== "skip";
+  return (
+    <span className="mb-import__row-actions">
+      <Button size="sm" variant="ghost" aria-label={`Edit: ${row.description}`} onClick={props.onEdit}>
+        Edit
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`${row.excluded ? "Include" : "Exclude"}: ${row.description}`}
+        onClick={() => patch({ excluded: !row.excluded })}
+      >
+        {row.excluded ? "Include" : "Exclude"}
+      </Button>
+      {row.excluded ? null : (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`${skip ? "Skip" : "Post"}: ${row.description}`}
+          onClick={() => patch({ decision: skip ? "skip" : "post" })}
+        >
+          {skip ? "Skip" : "Post"}
+        </Button>
+      )}
+    </span>
+  );
+}
+
+/** The statement's rows: date, description, amount, status in words, category, and row actions. */
+export function RowsTable({
+  review,
+  ledgers,
+  editable,
+}: {
+  review: BatchReview;
+  ledgers: LedgerNode[];
+  editable: boolean;
+}) {
+  const [editing, setEditing] = useState<ImportReviewRow | "new" | null>(null);
+  const batchId = review.batch.id;
+  const columns: GridColumn<ImportReviewRow>[] = [
+    { id: "date", header: "Date", cell: (r) => formatDate(r.date, "grid"), width: 110 },
+    { id: "description", header: "Description", cell: (r) => r.description, width: "minmax(200px, 2fr)" },
+    { id: "amount", header: "Amount", cell: (r) => formatCents(r.amountCents), align: "end", width: 120 },
+    { id: "status", header: "Status", cell: rowStatus, width: "minmax(160px, 1fr)" },
+    { id: "category", header: "Category", cell: categoryText, width: "minmax(160px, 1fr)" },
+  ];
+  if (editable) {
+    const actions = (r: ImportReviewRow) => <RowActions row={r} batchId={batchId} onEdit={() => setEditing(r)} />;
+    columns.push({ id: "actions", header: "Actions", cell: actions, width: 220 });
+  }
+  return (
+    <section className="mb-import__panel" aria-label="Rows">
+      <DataGrid
+        ariaLabel="Statement rows"
+        rows={review.rows}
+        columns={columns}
+        getRowId={(r) => r.id}
+        height={Math.min(480, 44 + review.rows.length * 40)}
+        onActivate={editable ? (r) => r.status !== "held" && setEditing(r) : undefined}
+        empty={<p className="mb-muted">No rows were read from this file.</p>}
+      />
+      {editable && review.parse.ok ? (
+        <Button size="sm" onClick={() => setEditing("new")}>
+          Add a row the file missed
+        </Button>
+      ) : null}
+      {editing ? (
+        <RowDialog
+          batchId={batchId}
+          row={editing === "new" ? null : editing}
+          ledgers={ledgers}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+    </section>
+  );
+}

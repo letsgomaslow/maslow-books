@@ -9,6 +9,7 @@ import { SidePanel } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
+import { ImportHistory } from "../imports/ImportHistory";
 import { AccountForm, KIND_LABELS } from "./AccountForm";
 
 const CLASS_LABELS = { bank: "Bank account", card: "Credit card", loan: "Loan" } as const;
@@ -55,7 +56,7 @@ export function AccountsScreen() {
         title="Import history"
         subtitle={history?.name}
       >
-        <EmptyState title="No imports yet" description="Statements you import into this account will be listed here." />
+        {history ? <ImportHistory account={history} /> : null}
       </SidePanel>
     </div>
   );

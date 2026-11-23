@@ -1,0 +1,582 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  AccountsScreen,
+  type BatchReview,
+  ImportChooser,
+  type ImportReviewRow,
+  ReviewScreen,
+  type SourceAccount,
+} from "../src/index";
+import {
+  apiError,
+  type Call,
+  defaultRoutes,
+  ledgerNode,
+  NO_AI_ROUTES,
+  renderInShell,
+  requestedUrls,
+  stubLayout,
+  WORKING,
+} from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+const B = `${co}/imports/b-1`;
+
+const account = (over: Partial<SourceAccount>): SourceAccount => ({
+  id: "sa-chk",
+  name: "Checking",
+  kind: "checking",
+  accountClass: "bank",
+  origin: "manual",
+  institution: null,
+  last4: null,
+  ledgerId: "l-chk",
+  ledgerCode: "10100",
+  balanceCents: "0",
+  lastImport: null,
+  archived: false,
+  ...over,
+});
+const ACCOUNTS = [
+  account({}),
+  account({ id: "sa-card", name: "Summit card", kind: "creditCard", accountClass: "card", ledgerCode: "20100" }),
+  account({ id: "sa-sav", name: "Savings", kind: "savings" }),
+];
+
+const LEDGERS = [
+  ledgerNode("l-chk", "10100", "Checking", "asset"),
+  ledgerNode("l-soft", "60100", "Software", "expense"),
+  ledgerNode("l-meals", "60300", "Meals", "expense"),
+];
+
+const row = (over: Partial<ImportReviewRow>): ImportReviewRow => ({
+  id: "r-1",
+  index: 0,
+  date: "2026-02-03",
+  description: "GITHUB INC",
+  amountCents: "-400",
+  runningBalanceCents: null,
+  excluded: false,
+  edited: false,
+  added: false,
+  status: "new",
+  decision: "post",
+  duplicateOf: null,
+  transfer: null,
+  category: { ledgerId: null, ledgerName: null, source: null, ruleId: null },
+  correctionEntryId: null,
+  alreadyInBooks: false,
+  ...over,
+});
+
+function review(over: Partial<BatchReview> = {}): BatchReview {
+  return {
+    batch: {
+      id: "b-1",
+      sourceAccountId: "sa-chk",
+      sourceAccountName: "Checking",
+      statementKind: "bank",
+      format: "csv",
+      extractor: "csv",
+      fileName: "february.csv",
+      status: "staged",
+      createdAt: "2026-03-01T10:00:00.000Z",
+      postedAt: null,
+      sameFileBatch: null,
+    },
+    parse: { ok: true },
+    aiAttempt: null,
+    aiOffer: null,
+    csv: null,
+    balances: {
+      periodStart: "2026-02-01",
+      periodEnd: "2026-02-28",
+      beginningCents: "100000",
+      endingCents: "120975",
+      source: "file",
+    },
+    tieOut: { status: "tiesOut", expectedEndingCents: "120975", differenceCents: "0", firstBreak: null },
+    continuity: { status: "connected", ledgerBalanceCents: "100000" },
+    rows: [row({}), row({ id: "r-2", index: 1, description: "CLIENT PAYMENT", amountCents: "21375" })],
+    groups: [],
+    counts: { total: 2, toPost: 2, duplicates: 0, probable: 0, held: 0, transfers: 0, undecided: 0 },
+    canPost: true,
+    blockers: [],
+    warnings: [],
+    acknowledge: { items: [], acknowledgedAt: null },
+    ...over,
+  };
+}
+
+const IMPORT_SCREENS = [
+  { path: "import", element: <ImportChooser /> },
+  { path: "import/:batchId", element: <ReviewScreen /> },
+];
+
+function renderReview(answer: BatchReview | ((c: Call) => unknown), routes: Record<string, unknown> = {}) {
+  return renderInShell(
+    "/import/b-1",
+    {
+      ...defaultRoutes(),
+      ...NO_AI_ROUTES,
+      "GET /api/ai/settings": { enabled: [], defaultProvider: null, overrides: {}, models: {} },
+      [`GET ${co}/ledgers`]: LEDGERS,
+      [`GET ${B}`]: answer,
+      ...routes,
+    },
+    IMPORT_SCREENS,
+  );
+}
+
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
+
+let restoreLayout: () => void;
+beforeAll(() => {
+  restoreLayout = stubLayout({ clientHeight: 720, clientWidth: 1200, scrollHeight: 36 * 6 });
+});
+afterAll(() => restoreLayout());
+
+describe("Import chooser", () => {
+  const renderChooser = (routes: Record<string, unknown> = {}) =>
+    renderInShell(
+      "/import",
+      { ...defaultRoutes(), [`GET ${co}/source-accounts`]: ACCOUNTS, ...routes },
+      IMPORT_SCREENS,
+    );
+
+  test("shows the three choices; a credit card statement lists only card accounts", async () => {
+    renderChooser();
+    expect(await screen.findByRole("heading", { level: 1, name: "Import" })).toBeInTheDocument();
+    expect(screen.getByText("What are you bringing in?")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Bank account statement — checking, savings or cash \(CSV or PDF\)/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Receipts \(photos or PDFs\)/ })).toHaveAttribute(
+      "href",
+      "/receipts/upload",
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Credit card statement \(CSV or PDF\)/ }));
+    const accounts = await screen.findByRole("radiogroup", { name: "Which card?" });
+    expect(
+      within(accounts)
+        .getAllByRole("radio")
+        .map((r) => r.closest("label")?.textContent),
+    ).toEqual(["Summit card"]);
+    expect(screen.getByRole("button", { name: "Add an account" })).toBeInTheDocument();
+  });
+
+  test("uploads each file as its own batch, in turn, and opens the review of a single one", async () => {
+    const { calls, fetch } = renderChooser({
+      [`POST ${co}/imports`]: { batchId: "b-9" },
+      ...NO_AI_ROUTES,
+      [`GET ${co}/imports/b-9`]: review(),
+      [`GET ${co}/ledgers`]: LEDGERS,
+      "GET /api/ai/settings": { enabled: [], defaultProvider: null, overrides: {}, models: {} },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /Bank account statement/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Savings" }));
+    const input = screen.getByLabelText("Choose statement files (CSV or PDF)");
+    expect(input).toHaveAttribute("accept", ".csv,.pdf");
+    await userEvent.upload(input, new File(["Date,Amount\n"], "feb.csv", { type: "text/csv" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/import/b-9"));
+    expect(writes(calls)).toHaveLength(1);
+    expect(requestedUrls(fetch).find((u) => u.includes("/imports?"))).toContain(
+      "/imports?sourceAccountId=sa-sav&kind=bank",
+    );
+  });
+});
+
+describe("Column mapping", () => {
+  const preview = {
+    headers: ["Date", "Details", "Value", "Ref"],
+    sample: [
+      ["03/04/2026", "GITHUB INC", "-4.00", "A1"],
+      ["03/05/2026", "CLIENT", "213.75", "A2"],
+    ],
+    mapping: {
+      headerRow: 0,
+      date: 0,
+      description: [1],
+      amount: { mode: "signed" as const, column: 2 },
+      balance: null,
+      reference: null,
+      dateFormat: "MM/DD/YYYY" as const,
+      signConvention: "moneyInPositive" as const,
+      decimal: "." as const,
+    },
+    confidence: "low" as const,
+    reasons: ["dates could be month/day or day/month"],
+    dateAmbiguous: true,
+    profileId: null,
+  };
+  const needsMapping = review({
+    parse: { ok: false, reason: "needsMapping", message: "Choose which columns hold the date, description and amount" },
+    csv: preview,
+    rows: [],
+    canPost: false,
+    blockers: ["PARSE_FAILED", "NEEDS_BALANCES"],
+    tieOut: { status: "needsBalances", expectedEndingCents: null, differenceCents: null, firstBreak: null },
+  });
+
+  test("asks which reading of an ambiguous date is right and posts the chosen mapping", async () => {
+    const { calls } = renderReview(needsMapping, {
+      [`PUT ${B}/mapping`]: { batchId: "b-1", rows: 2, profileId: null },
+    });
+    expect(await screen.findByText("Is 03/04/2026 March 4 or April 3?")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "March 4" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "April 3" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Column 4 (Ref) holds" }), "Reference");
+    expect(screen.getByRole("checkbox", { name: "Remember for this account" })).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Read the file with these columns" }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]).toEqual({
+      method: "PUT",
+      path: `${B}/mapping`,
+      body: {
+        mapping: { ...preview.mapping, dateFormat: "DD/MM/YYYY", reference: 3 },
+        saveProfile: true,
+      },
+    });
+  });
+
+  test("a remap refused after the owner's work offers to discard and upload again", async () => {
+    const { calls } = renderReview(needsMapping, {
+      [`PUT ${B}/mapping`]: apiError(409, "REMAP_WOULD_DROP_WORK", "1 row has your changes"),
+      [`POST ${B}/discard`]: undefined,
+      [`GET ${co}/source-accounts`]: ACCOUNTS,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Read the file with these columns" }));
+    expect(await screen.findByText(/1 row has your changes/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Discard this import and upload again" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/import$/));
+    expect(writes(calls).map((c) => c.path)).toEqual([`${B}/mapping`, `${B}/discard`]);
+  });
+});
+
+describe("Statement review", () => {
+  test("a statement that ties out says so in text; a difference disables Post and says by how much", async () => {
+    renderReview(review());
+    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    expect(within(tie).getByText(/Ties out/)).toBeInTheDocument();
+    expect(within(tie).getByText(/Beginning 1,000\.00 \+ transactions 209\.75 = 1,209\.75/)).toBeInTheDocument();
+    expect(within(tie).getByText("Connects to your last statement")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Post 2 transactions" })).toBeEnabled();
+  });
+
+  test("a difference disables Post and shows Off by 5.00 at the first break", async () => {
+    renderReview(
+      review({
+        tieOut: {
+          status: "difference",
+          expectedEndingCents: "120475",
+          differenceCents: "500",
+          firstBreak: { index: 1, computedCents: "120475", statedCents: "120975" },
+        },
+        continuity: { status: "gap", ledgerBalanceCents: "95000" },
+        canPost: false,
+        blockers: ["NOT_TIED_OUT"],
+      }),
+    );
+    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    expect(within(tie).getByText(/Off by 5\.00 — first difference at row 2 \(02\/03\/2026\)/)).toBeInTheDocument();
+    expect(within(tie).getByText("Your books show 950.00 on Jan 31; this statement starts at 1,000.00")).toBeVisible();
+    expect(within(tie).getByRole("textbox", { name: "Statement ending balance" })).toHaveValue("1,209.75");
+    expect(screen.getByRole("button", { name: "Post 2 transactions" })).toBeDisabled();
+    expect(screen.getByText(/doesn't tie out/)).toBeInTheDocument();
+  });
+
+  test("a probable duplicate needs a choice before Post enables", async () => {
+    let decided = false;
+    const dup = row({
+      id: "r-2",
+      index: 1,
+      description: "CLIENT PAYMENT",
+      amountCents: "21375",
+      status: "probableDuplicate",
+      decision: null,
+      duplicateOf: {
+        bankTransactionId: "bt-1",
+        importRowId: null,
+        date: "2026-02-02",
+        description: "Client payment",
+        amountCents: "21375",
+        batchId: null,
+        correctionEntryId: null,
+      },
+    });
+    const { calls } = renderReview(
+      () =>
+        decided
+          ? review({ rows: [row({}), { ...dup, decision: "post" }] })
+          : review({
+              rows: [row({}), dup],
+              canPost: false,
+              blockers: ["UNDECIDED_ROWS"],
+              counts: { total: 2, toPost: 1, duplicates: 0, probable: 1, held: 0, transfers: 0, undecided: 1 },
+            }),
+      {
+        [`PATCH ${B}/rows/r-2`]: () => {
+          decided = true;
+          return undefined;
+        },
+      },
+    );
+    const decisions = await screen.findByRole("region", { name: "Needs your decision" });
+    expect(within(decisions).getByText(/Client payment/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Post 1 transaction" })).toBeDisabled();
+    await userEvent.click(within(decisions).getByRole("button", { name: "Post anyway: CLIENT PAYMENT" }));
+    expect(await screen.findByRole("button", { name: "Post 2 transactions" })).toBeEnabled();
+    expect(writes(calls)).toEqual([{ method: "PATCH", path: `${B}/rows/r-2`, body: { decision: "post" } }]);
+  });
+
+  test("a transfer row reads Transfer ↔ <account>, and the repoint is spelled out", async () => {
+    const note =
+      "Also move the 02/04/2026 payment of 500.00 from Credit Cards Payable to Credit Card Payments in Transit";
+    renderReview(
+      review({
+        rows: [
+          row({
+            description: "PAYMENT TO SUMMIT",
+            amountCents: "-50000",
+            transfer: {
+              kind: "cardPayment",
+              counterpart: {
+                type: "existingCardPayable",
+                id: "e-9",
+                accountName: "Summit card",
+                date: "2026-02-04",
+                amountCents: "50000",
+                description: "Payment",
+                locked: false,
+              },
+              score: 0.9,
+              existingEntryAction: "repointToClearing",
+              confirmed: false,
+              note,
+              correctionLink: null,
+            },
+          }),
+        ],
+      }),
+    );
+    const grid = await screen.findByRole("grid", { name: "Statement rows" });
+    expect(within(grid).getByText("Transfer ↔ Summit card")).toBeInTheDocument();
+    const decisions = screen.getByRole("region", { name: "Needs your decision" });
+    expect(within(decisions).getByText(note)).toBeInTheDocument();
+    expect(within(decisions).getByRole("button", { name: "Confirm transfer: PAYMENT TO SUMMIT" })).toBeEnabled();
+  });
+
+  test("categorizing a payee group with Save as a rule sends payeeKey, ledgerId and saveRule", async () => {
+    const { calls } = renderReview(
+      review({
+        groups: [{ payeeKey: "GITHUB INC", label: "Github Inc", count: 3, totalCents: "-1200", ledgerId: null }],
+      }),
+      { [`POST ${B}/groups`]: { updated: 3, rule: null } },
+    );
+    const groups = await screen.findByRole("region", { name: "Categorize" });
+    expect(within(groups).getByText("Github Inc")).toBeInTheDocument();
+    await userEvent.type(within(groups).getByRole("combobox", { name: "Category for Github Inc" }), "Software");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(within(groups).getByRole("checkbox", { name: "Save as a rule" }));
+    await userEvent.click(within(groups).getByRole("button", { name: "Apply to Github Inc" }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]?.body).toEqual({ payeeKey: "GITHUB INC", ledgerId: "l-soft", saveRule: true });
+  });
+
+  test("Suggest categories prefills the pickers; applying the suggestion as offered sends source ai", async () => {
+    const { calls } = renderReview(
+      review({
+        groups: [{ payeeKey: "GITHUB INC", label: "Github Inc", count: 3, totalCents: "-1200", ledgerId: null }],
+      }),
+      {
+        "GET /api/ai/settings": { enabled: ["fake"], defaultProvider: "fake", overrides: {}, models: {} },
+        [`POST ${B}/suggest-categories`]: {
+          providerId: "fake",
+          providerLabel: "Test provider",
+          suggestions: [{ payeeKey: "GITHUB INC", ledgerId: "l-soft", ledgerName: "Software", why: "Code hosting" }],
+        },
+        [`POST ${B}/groups`]: { updated: 3, rule: null },
+      },
+    );
+    const groups = await screen.findByRole("region", { name: "Categorize" });
+    expect(writes(calls)).toEqual([]);
+    await userEvent.click(await within(groups).findByRole("button", { name: "Suggest categories" }));
+    expect(await within(groups).findByText("Suggested by Test provider")).toBeInTheDocument();
+    expect(within(groups).getByRole("combobox", { name: "Category for Github Inc" })).toHaveValue("60100 Software");
+    await userEvent.click(within(groups).getByRole("button", { name: "Apply to Github Inc" }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(2));
+    expect(writes(calls)[1]?.body).toEqual({
+      payeeKey: "GITHUB INC",
+      ledgerId: "l-soft",
+      saveRule: false,
+      source: "ai",
+    });
+  });
+
+  test("held rows say Held: closed period and offer no Post action", async () => {
+    renderReview(
+      review({
+        rows: [
+          row({}),
+          row({ id: "r-h", index: 1, date: "2025-12-30", description: "LATE FEE", status: "held", decision: null }),
+        ],
+        counts: { total: 2, toPost: 1, duplicates: 0, probable: 0, held: 1, transfers: 0, undecided: 0 },
+      }),
+    );
+    const grid = await screen.findByRole("grid", { name: "Statement rows" });
+    const heldRow = within(grid).getByRole("row", { name: /LATE FEE/ });
+    expect(within(heldRow).getByText("Held: closed period")).toBeInTheDocument();
+    expect(within(heldRow).queryByRole("button", { name: /^Post/ })).not.toBeInTheDocument();
+    const held = screen.getByRole("region", { name: "Held: closed period" });
+    expect(within(held).getByRole("button", { name: "Dismiss: LATE FEE" })).toBeInTheDocument();
+    expect(within(held).getByRole("button", { name: "Post as correction: LATE FEE" })).toBeInTheDocument();
+  });
+
+  test("a scan explains itself and offers Read with <provider>; without one, the Settings hint", async () => {
+    const scan = {
+      batch: { ...review().batch, format: "pdf" as const, extractor: "pdfLocal" as const, fileName: "scan.pdf" },
+      parse: { ok: false as const, reason: "imageOnly" as const, message: "This PDF is a scanned image" },
+      rows: [],
+      canPost: false,
+      blockers: ["PARSE_FAILED" as const, "NEEDS_BALANCES" as const],
+    };
+    const { calls } = renderReview(review({ ...scan, aiOffer: { providerId: "fake", label: "Test provider" } }), {
+      [`POST ${B}/read-with-ai`]: review(),
+    });
+    const problem = await screen.findByRole("region", { name: "Can't read it" });
+    expect(within(problem).getByText(/looks like a scan/)).toBeInTheDocument();
+    await userEvent.click(within(problem).getByRole("button", { name: "Read with Test provider" }));
+    await waitFor(() => expect(writes(calls).map((c) => c.path)).toEqual([`${B}/read-with-ai`]));
+  });
+
+  test("with no AI provider on, a scan shows the hint with a link to Settings", async () => {
+    renderReview(
+      review({
+        batch: { ...review().batch, format: "pdf", extractor: "pdfLocal" },
+        parse: { ok: false, reason: "imageOnly", message: "This PDF is a scanned image" },
+        aiOffer: { reason: "Turn on an AI provider in Settings → AI providers to read this file." },
+        aiAttempt: { ok: false, message: "The AI couldn't read this file (it took too long)", providerId: "fake" },
+        rows: [],
+        canPost: false,
+        blockers: ["PARSE_FAILED"],
+      }),
+    );
+    const problem = await screen.findByRole("region", { name: "Can't read it" });
+    expect(within(problem).getByText(/Turn on an AI provider/)).toBeInTheDocument();
+    expect(within(problem).getByRole("link", { name: "Settings → AI providers" })).toHaveAttribute("href", "/settings");
+    expect(screen.getByText(/it took too long/)).toBeInTheDocument();
+  });
+
+  test("skipped lines are listed and one click acknowledges them", async () => {
+    const { calls } = renderReview(
+      review({
+        acknowledge: { items: ['Line 17 skipped: unreadable date "End of statement"'], acknowledgedAt: null },
+        canPost: false,
+        blockers: ["UNACKNOWLEDGED_SKIPS"],
+      }),
+      { [`POST ${B}/acknowledge`]: undefined },
+    );
+    const skipped = await screen.findByRole("region", { name: "Skipped lines" });
+    expect(within(skipped).getByText(/End of statement/)).toBeInTheDocument();
+    await userEvent.click(within(skipped).getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(writes(calls).map((c) => c.path)).toEqual([`${B}/acknowledge`]));
+  });
+
+  test("posting shows the summary with a link to the batch's transactions", async () => {
+    let posted = false;
+    renderReview(
+      () => (posted ? review({ batch: { ...review().batch, status: "posted" }, canPost: false }) : review()),
+      {
+        [`POST ${B}/post`]: () => {
+          posted = true;
+          return {
+            posted: 2,
+            skipped: 3,
+            held: 0,
+            transfersMatched: 2,
+            entriesRepointed: 1,
+            needsCorrection: [{ entryId: "e-1", link: "/journal-entries?entry=e-1&correct=1" }],
+            warnings: [],
+          };
+        },
+      },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Post 2 transactions" }));
+    expect(
+      await screen.findByText(
+        "Posted 2 · skipped 3 duplicates · 2 transfers matched · 1 earlier payment moved to Credit Card Payments in Transit",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View these transactions" })).toHaveAttribute(
+      "href",
+      "/transactions?batch=b-1",
+    );
+    expect(screen.getByText("Post correcting entries (1)")).toBeInTheDocument();
+  });
+});
+
+describe("Discard", () => {
+  test("asks first, then returns to the chooser once the import is discarded", async () => {
+    let discarded = false;
+    const { calls } = renderReview(
+      () => (discarded ? review({ batch: { ...review().batch, status: "discarded" }, canPost: false }) : review()),
+      {
+        [`POST ${B}/discard`]: () => {
+          discarded = true;
+          return undefined;
+        },
+        [`GET ${co}/source-accounts`]: ACCOUNTS,
+      },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    const confirm = await screen.findByRole("dialog", { name: "Discard this import?" });
+    expect(writes(calls)).toEqual([]);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Discard import" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/import$/));
+    expect(writes(calls).map((c) => c.path)).toEqual([`${B}/discard`]);
+  });
+});
+
+describe("Import history on Accounts", () => {
+  test("Undo asks for confirmation and shows the locked message on 409", async () => {
+    const { calls } = renderInShell(
+      "/accounts",
+      {
+        ...defaultRoutes(),
+        [`GET ${co}/source-accounts`]: [ACCOUNTS[0]],
+        [`GET ${co}/imports`]: [
+          {
+            id: "b-1",
+            fileName: "february.csv",
+            sourceAccountId: "sa-chk",
+            sourceAccountName: "Checking",
+            statementKind: "bank",
+            format: "csv",
+            status: "posted",
+            periodStart: "2026-02-01",
+            periodEnd: "2026-02-28",
+            posted: 42,
+            createdAt: "2026-03-01T10:00:00.000Z",
+            postedAt: "2026-03-01T10:05:00.000Z",
+          },
+        ],
+        [`POST ${B}/undo`]: apiError(409, "UNDO_LOCKED", "Part of this import is in a closed period"),
+      },
+      [{ path: "accounts", element: <AccountsScreen /> }],
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Import history for Checking" }));
+    const panel = await screen.findByRole("dialog", { name: "Import history" });
+    const history = await within(panel).findByRole("table", { name: "Imports" });
+    const line = within(history).getByRole("row", { name: /february\.csv/ });
+    expect(within(line).getByText("Posted")).toBeInTheDocument();
+    expect(within(line).getByText("42")).toBeInTheDocument();
+    await userEvent.click(within(line).getByRole("button", { name: "Undo february.csv" }));
+    const confirm = await screen.findByRole("dialog", { name: "Undo this import?" });
+    expect(writes(calls)).toEqual([]);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Undo import" }));
+    expect(await within(confirm).findByText("Part of this import is in a closed period")).toBeInTheDocument();
+    expect(writes(calls).map((c) => c.path)).toEqual([`${B}/undo`]);
+  });
+});

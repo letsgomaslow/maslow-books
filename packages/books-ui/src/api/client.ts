@@ -287,6 +287,8 @@ export function createBooksClient(opts: ClientOptions) {
     applyMercuryProfile: (c: string, input: MercuryProfileApplyInput) =>
       call<MercuryProfileApplyResult>("POST", co(c, "/mercury/profile-suggestion/apply"), input),
     aiProviders: (signal?: AbortSignal) => get<AiProviders>("/ai/providers", signal),
+    /** The owner's AI choices alone: no provider is probed for them. */
+    aiSettings: (signal?: AbortSignal) => get<AiSettings>("/ai/settings", signal),
     updateAiSettings: (patch: AiSettingsPatch) => call<AiSettings>("PUT", "/ai/settings", patch),
     setAiProviderKey: (providerId: AiProviderId, key: string) =>
       call<undefined>("PUT", `/ai/providers/${id(providerId)}/key`, { key }),

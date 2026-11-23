@@ -523,6 +523,15 @@ export function useAiProviders() {
   return useQuery({ queryKey: queryKeys.ai("providers"), queryFn: ({ signal }) => client.aiProviders(signal) });
 }
 
+/**
+ * The owner's AI choices only (which providers are on, which does what). Unlike `useAiProviders`, it probes no
+ * provider, so a screen may read it without contacting anyone (ruling P17).
+ */
+export function useAiSettings() {
+  const client = useBooksApi();
+  return useQuery({ queryKey: queryKeys.ai("settings"), queryFn: ({ signal }) => client.aiSettings(signal) });
+}
+
 /** Each provider's runs since `since` (`YYYY-MM-DD`). */
 export function useAiUsage(params: { since: IsoDate }) {
   const client = useBooksApi();

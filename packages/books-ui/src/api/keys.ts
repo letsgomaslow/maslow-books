@@ -41,7 +41,7 @@ export const queryKeys = {
   /** Import batches: an account's history, a batch's review and its CSV preview. */
   imports: scoped<object>("imports"),
   /** App-wide, not per company: the AI providers and their usage. `ai()` is the prefix that invalidates both. */
-  ai: (part?: "providers" | "usage", params?: object): readonly unknown[] =>
+  ai: (part?: "providers" | "usage" | "settings", params?: object): readonly unknown[] =>
     part === undefined ? ["books", "ai"] : params === undefined ? ["books", "ai", part] : ["books", "ai", part, params],
 };
 

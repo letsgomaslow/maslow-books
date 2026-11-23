@@ -1,0 +1,119 @@
+import { useState } from "react";
+import { Link } from "react-router";
+import { useImportHistory, useUndoImport } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
+import type { ImportHistoryRow, SourceAccount } from "../../api/types";
+import { Button } from "../../components/Button";
+import { Dialog } from "../../components/Dialog";
+import { EmptyState } from "../../components/EmptyState";
+import { ErrorAlert } from "../../components/ErrorAlert";
+import { useToast } from "../../components/Toast";
+import { formatDate } from "../../format/date";
+
+const STATUS_TEXT: Record<ImportHistoryRow["status"], string> = {
+  staged: "In review",
+  posted: "Posted",
+  discarded: "Discarded",
+  undone: "Undone",
+};
+
+const nameOf = (b: ImportHistoryRow): string => b.fileName ?? "Mercury sync";
+
+function period(b: ImportHistoryRow): string {
+  if (!b.periodStart || !b.periodEnd) return "—";
+  return `${formatDate(b.periodStart, "grid")} – ${formatDate(b.periodEnd, "grid")}`;
+}
+
+/** "Undo this import?": takes its transactions back out of the books; a locked one says why (`UNDO_LOCKED`). */
+function UndoDialog({ batch, onClose }: { batch: ImportHistoryRow; onClose: () => void }) {
+  const undo = useUndoImport();
+  const toast = useToast();
+  const run = () =>
+    undo.mutateAsync({ batchId: batch.id }).then(
+      ({ removed }) => {
+        toast.show(`Undid ${nameOf(batch)}: removed ${removed} entries`, { tone: "success" });
+        onClose();
+      },
+      () => {},
+    );
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Undo this import?"
+      description={`The ${batch.posted} transactions ${nameOf(batch)} posted leave the books. You can import the file again.`}
+      size="sm"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={run} disabled={undo.isPending}>
+            Undo import
+          </Button>
+        </>
+      }
+    >
+      <ErrorAlert message={undo.error ? undo.error.message : null} />
+    </Dialog>
+  );
+}
+
+function Actions({ batch, onUndo }: { batch: ImportHistoryRow; onUndo: () => void }) {
+  const { readOnly } = useCompany();
+  if (batch.status === "staged") return <Link to={`/import/${batch.id}`}>Continue review</Link>;
+  if (batch.status !== "posted" || readOnly) return null;
+  return (
+    <Button size="sm" variant="ghost" aria-label={`Undo ${nameOf(batch)}`} onClick={onUndo}>
+      Undo
+    </Button>
+  );
+}
+
+/** An account's imports, newest first: file, period, status, posted count, and Undo or Continue review. */
+export function ImportHistory({ account }: { account: SourceAccount }) {
+  const history = useImportHistory(account.id);
+  const [undoing, setUndoing] = useState<ImportHistoryRow | null>(null);
+  if (history.error) return <ErrorAlert message={`Could not load the imports: ${history.error.message}`} />;
+  if (!history.data) return <p className="mb-report__loading">Loading imports…</p>;
+  if (history.data.length === 0) {
+    return (
+      <EmptyState
+        title="No imports yet"
+        description="Statements you import into this account will be listed here."
+        action={<Link to="/import">Import a statement</Link>}
+      />
+    );
+  }
+  return (
+    <>
+      <table className="mb-journal" aria-label="Imports">
+        <thead>
+          <tr>
+            <th scope="col">File</th>
+            <th scope="col">Period</th>
+            <th scope="col">Status</th>
+            <th scope="col" className="mb-num">
+              Posted
+            </th>
+            <th scope="col">
+              <span className="mb-sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {history.data.map((b) => (
+            <tr key={b.id}>
+              <th scope="row">{nameOf(b)}</th>
+              <td>{period(b)}</td>
+              <td>{STATUS_TEXT[b.status]}</td>
+              <td className="mb-num">{b.posted}</td>
+              <td>
+                <Actions batch={b} onUndo={() => setUndoing(b)} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {undoing ? <UndoDialog batch={undoing} onClose={() => setUndoing(null)} /> : null}
+    </>
+  );
+}

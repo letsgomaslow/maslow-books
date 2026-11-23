@@ -42,8 +42,10 @@ export interface FilterValues {
   min: string;
   max: string;
   sort: TransactionSort;
+  /** One import batch's transactions (`?batch=<id>`, from the import summary), whatever their dates. */
+  batch: string | null;
 }
-type ParamName = "tab" | "review" | "method" | "account" | "category" | "q" | "min" | "max" | "sort";
+type ParamName = "tab" | "review" | "method" | "account" | "category" | "q" | "min" | "max" | "sort" | "batch";
 export type FilterPatch = Partial<Record<ParamName, string | null>>;
 
 const oneOf = <T extends string>(options: readonly T[], value: string | null): T | null =>
@@ -60,6 +62,7 @@ function readValues(p: URLSearchParams): FilterValues {
     min: p.get("min") ?? "",
     max: p.get("max") ?? "",
     sort: oneOf(SORTS, p.get("sort")) ?? "dateDesc",
+    batch: p.get("batch") || null,
   };
 }
 
@@ -72,8 +75,10 @@ function centsParam(typed: string): string | undefined {
 
 function toFilter(v: FilterValues, from: string, to: string): Omit<TransactionFilter, "limit" | "offset"> {
   return {
-    from,
-    to,
+    // An import's transactions are shown whatever the period.
+    from: v.batch ? undefined : from,
+    to: v.batch ? undefined : to,
+    batchId: v.batch ?? undefined,
     tab: v.tab === "all" ? undefined : v.tab,
     review: v.review ?? undefined,
     badges: v.methods.length > 0 ? v.methods : undefined,
@@ -120,10 +125,21 @@ export function useTransactionFilters() {
     values.category !== null ||
     values.q !== "" ||
     values.min !== "" ||
-    values.max !== "";
+    values.max !== "" ||
+    values.batch !== null;
   const clear = useCallback(
     () =>
-      update({ tab: null, review: null, method: null, account: null, category: null, q: null, min: null, max: null }),
+      update({
+        tab: null,
+        review: null,
+        method: null,
+        account: null,
+        category: null,
+        q: null,
+        min: null,
+        max: null,
+        batch: null,
+      }),
     [update],
   );
   return { values, filter, update, clear, active };
@@ -196,6 +212,11 @@ function FilterBar({ values, update, clear, active, accounts, ledgers, categoryL
         onChange={(category) => update({ category })}
       />
       <AmountFilter min={values.min} max={values.max} update={update} />
+      {values.batch ? (
+        <Button variant="secondary" size="sm" onClick={() => update({ batch: null })}>
+          One import only · Show all
+        </Button>
+      ) : null}
       {active ? (
         <Button variant="ghost" size="sm" className="mb-tx-filters__clear" onClick={clear}>
           Clear filters
