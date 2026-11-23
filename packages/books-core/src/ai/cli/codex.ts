@@ -1,0 +1,149 @@
+// Codex on the owner's ChatGPT plan, run headless (`codex exec`) in a read-only sandbox that keeps no session, and
+// answering through `--output-schema`. Codex has no documented PDF input, so it reads images only.
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import type { CommandRunner } from "../../secret-store/run-command.ts";
+import { toStrictJsonSchema } from "../schema.ts";
+import {
+  type AiProvider,
+  type AiRequest,
+  type AiRunResult,
+  type AiUsage,
+  aiFailure,
+  type ProviderDescriptor,
+  type ProviderStatus,
+  type StatusOptions,
+} from "../types.ts";
+import { cliRunner, detectCli } from "./detect.ts";
+import { envWithout, notFound, runCli } from "./run-cli.ts";
+
+/** Env that would move Codex off the ChatGPT plan onto an API key. */
+const STRIP_ENV = ["CODEX_API_KEY", "OPENAI_API_KEY"];
+const RUN_TIMEOUT_MS = 120_000;
+const STATUS_TIMEOUT_MS = 15_000;
+const LABEL = "Codex";
+const SCHEMA_FILE = "schema.json";
+
+const DESCRIPTOR: ProviderDescriptor = {
+  id: "codex",
+  kind: "cli",
+  label: "Codex (your ChatGPT plan)",
+  vendor: "OpenAI",
+  dataNote: "Files are sent to OpenAI",
+  signInHint: "Run `codex login` in Terminal",
+  // No documented PDF input.
+  capabilities: { pdf: false, image: true, structuredJson: true, reportsUsage: true, reportsCost: false },
+  models: null,
+  defaultModel: null,
+  personalUseOnly: true,
+};
+
+/** The `codex exec --json` events this adapter reads (one JSON object per line). */
+const eventSchema = z.object({
+  type: z.string(),
+  item: z.object({ type: z.string(), text: z.string().optional() }).optional(),
+  usage: z
+    .object({ input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative() })
+    .optional(),
+});
+type CodexEvent = z.infer<typeof eventSchema>;
+
+function eventsOf(stdout: string): CodexEvent[] {
+  return stdout.split(/\r?\n/).flatMap((line) => {
+    if (line.trim() === "") return [];
+    try {
+      const parsed = eventSchema.safeParse(JSON.parse(line));
+      return parsed.success ? [parsed.data] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** The run's outcome from its events: a failure, the last agent message, and the turn's token counts. */
+function summarize(events: CodexEvent[]): { failed: boolean; text: string | null; usage: AiUsage | null } {
+  let failed = false;
+  let text: string | null = null;
+  let usage: AiUsage | null = null;
+  for (const e of events) {
+    if (e.type === "turn.failed" || e.type === "error") failed = true;
+    if (e.type === "item.completed" && e.item?.type === "agent_message" && e.item.text !== undefined) {
+      text = e.item.text;
+    }
+    if (e.type === "turn.completed" && e.usage) {
+      const { input_tokens, output_tokens } = e.usage;
+      usage = { inputTokens: input_tokens, outputTokens: output_tokens, costMicroUsd: null, costSource: null };
+    }
+  }
+  return { failed, text, usage };
+}
+
+function parseEvents<T>(stdout: string, exitCode: number | null, req: AiRequest<T>): AiRunResult<T> {
+  const { failed, text, usage } = summarize(eventsOf(stdout));
+  const model = req.model ?? null;
+  const fail = { phrase: LABEL, usage, model };
+  if (failed || exitCode !== 0) return aiFailure("PROVIDER_ERROR", fail);
+  if (text === null) return aiFailure("NO_STRUCTURED_OUTPUT", fail);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return aiFailure("INVALID_OUTPUT", fail);
+  }
+  const value = req.schema.safeParse(raw);
+  return value.success ? { ok: true, value: value.data, usage, model } : aiFailure("INVALID_OUTPUT", fail);
+}
+
+/** Exactly these flags; `--image` only for an image, `-m` only when a model is set, the prompt last. */
+function codexArgs(req: AiRequest<unknown>, workDir: string, base: string | null): string[] {
+  return [
+    ...["exec", "--json", "--output-schema", SCHEMA_FILE, "--sandbox", "read-only", "--ephemeral"],
+    ...["--skip-git-repo-check", "-C", workDir],
+    ...(base ? ["--image", base] : []),
+    ...(req.model ? ["-m", req.model] : []),
+    req.prompt,
+  ];
+}
+
+async function status(run: CommandRunner, opts: StatusOptions = {}): Promise<ProviderStatus> {
+  const { installed, version } = await detectCli(run, "codex");
+  if (!installed) return { state: "notInstalled", version: null, detail: "Codex isn't installed.", problems: [] };
+  if (!opts.probe) {
+    return {
+      state: "installedNotSignedIn",
+      version,
+      detail: "Sign-in not checked yet. Choose Check again.",
+      problems: [],
+    };
+  }
+  const r = await run("codex", ["login", "status"], { env: envWithout(STRIP_ENV), timeoutMs: STATUS_TIMEOUT_MS });
+  if (r.code !== 0) return { state: "installedNotSignedIn", version, detail: DESCRIPTOR.signInHint, problems: [] };
+  const detail = r.stdout.split(/\r?\n/)[0]?.trim() || "Signed in";
+  return { state: "connected", version, detail, problems: [] };
+}
+
+/** Codex (`codex exec`). Under tests it refuses to exist unless a fake `run` is injected. */
+export function createCodexProvider(opts: { run?: CommandRunner } = {}): AiProvider {
+  const run = cliRunner(opts.run, LABEL);
+  return {
+    descriptor: DESCRIPTOR,
+    status: (o) => status(run, o),
+    async run<T>(req: AiRequest<T>): Promise<AiRunResult<T>> {
+      const model = req.model ?? null;
+      if (req.file && !req.file.mediaType.toLowerCase().startsWith("image/")) {
+        return aiFailure("UNSUPPORTED_INPUT", { phrase: LABEL, model });
+      }
+      const schemaJson = JSON.stringify(toStrictJsonSchema(req.schema));
+      const { result } = await runCli(run, "codex", ({ workDir, base }) => codexArgs(req, workDir, base), {
+        file: req.file,
+        timeoutMs: req.timeoutMs ?? RUN_TIMEOUT_MS,
+        stripEnv: STRIP_ENV,
+        prepare: (workDir) => writeFile(join(workDir, SCHEMA_FILE), schemaJson),
+      });
+      if (result.timedOut) return aiFailure("TIMEOUT", { phrase: LABEL, model });
+      if (notFound(result)) return aiFailure("NOT_INSTALLED", { phrase: LABEL, model });
+      return parseEvents(result.stdout, result.code, req);
+    },
+  };
+}

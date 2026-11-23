@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000000a1"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"Reading the receipt image."}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"{\"merchant\":\"Draft\",\"total\":\"0.00\"}"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"merchant\":\"Corner Supply Co\",\"total\":\"10.71\"}"}}
+{"type":"turn.completed","usage":{"input_tokens":2400,"cached_input_tokens":0,"output_tokens":85}}

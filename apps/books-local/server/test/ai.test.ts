@@ -13,7 +13,7 @@ import {
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createApp } from "../app.ts";
+import { aiProvidersFromEnv, createApp } from "../app.ts";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 const KEY = "sk-test-SECRET-123456";
@@ -170,5 +170,11 @@ describe("AI routes", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await closeDatabase(db);
     }
+  });
+
+  it("BOOKS_AI_PROVIDERS=fake registers only the fake; the real adapters refuse to exist under tests", () => {
+    expect(aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "fake" }).map((p) => p.descriptor.id)).toEqual(["fake"]);
+    expect(() => aiProvidersFromEnv({})).toThrow(/inject/);
+    expect(() => aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "real" })).toThrow(/BOOKS_AI_PROVIDERS/);
   });
 });

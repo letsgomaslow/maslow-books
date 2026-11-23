@@ -4,8 +4,11 @@ import {
   type AiProvider,
   type BooksDb,
   createAiRegistry,
+  createClaudeCodeProvider,
+  createCodexProvider,
   createFakeAiProvider,
   createFileStore,
+  createGeminiCliProvider,
   createMemorySecretStore,
   defaultFilesDir,
   fakeAnswersFromDir,
@@ -54,7 +57,7 @@ export interface AppOptions {
 /**
  * The AI providers from env: `BOOKS_AI_PROVIDERS=fake` registers only the fake, answering from
  * `BOOKS_AI_FAKE_DIR/<sha256>.json` (e2e, and any run that must never reach a real provider). Unset: the real
- * adapters (Tasks 18, 19 and 21 add them).
+ * adapters, which contact nobody until the owner turns one on or clicks "Check again".
  */
 export function aiProvidersFromEnv(env: NodeJS.ProcessEnv): AiProvider[] {
   const choice = env.BOOKS_AI_PROVIDERS;
@@ -62,9 +65,10 @@ export function aiProvidersFromEnv(env: NodeJS.ProcessEnv): AiProvider[] {
     const dir = env.BOOKS_AI_FAKE_DIR;
     return [createFakeAiProvider({ answers: dir ? fakeAnswersFromDir(dir) : new Map() })];
   }
-  if (choice !== undefined && choice !== "")
+  if (choice !== undefined && choice !== "") {
     throw new Error(`BOOKS_AI_PROVIDERS must be "fake" or unset, got "${choice}"`);
-  return [];
+  }
+  return [createClaudeCodeProvider(), createCodexProvider(), createGeminiCliProvider()];
 }
 
 /** What the sync runner and the daily schedule need: the token's client, the file store and the clock. */

@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"00000000-0000-4000-8000-0000000000a3"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Here is the receipt: Corner Supply Co, $10.71"}}
+{"type":"turn.completed","usage":{"input_tokens":2400,"cached_input_tokens":0,"output_tokens":20}}

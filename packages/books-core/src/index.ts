@@ -12,6 +12,10 @@ export {
   type SourceAccountView,
   updateSourceAccount,
 } from "./accounts/source-accounts.ts";
+export * from "./ai/cli/claude-code.ts";
+export * from "./ai/cli/codex.ts";
+export { detectCli } from "./ai/cli/detect.ts";
+export * from "./ai/cli/gemini-cli.ts";
 export * from "./ai/fake.ts";
 export * from "./ai/prices.ts";
 export * from "./ai/registry.ts";
