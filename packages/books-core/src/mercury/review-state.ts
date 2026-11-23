@@ -80,19 +80,20 @@ export async function flagBookedDifferences(tx: Tx, companyId: string, ids: stri
 }
 
 /**
- * Review I3: a change the owner has handled settles: its entry has a posted correction, or the owner resolved or
- * dismissed its task. The snapshot keeps Mercury's current values, so the same change is never raised again.
+ * Review I3: a change the owner has answered settles: the owner resolved or dismissed its task after the change was
+ * raised. Posting a correction resolves the entry's open task (`postPriorPeriodCorrection`), so it settles the change
+ * pending then, and only that one (re-review N1). The snapshot keeps Mercury's values: the same change isn't raised
+ * again, while a later change is.
  */
 export async function settleHandled(tx: Tx, companyId: string): Promise<void> {
   await tx.execute(sql`
     update mercury_transactions mt set state = coalesce(mt.review->>'settled', 'posted'), review = null
     where mt.company_id = ${companyId} and mt.state = 'reviewNeeded' and mt.bank_transaction_id is not null
-      and exists (select 1 from journal_lines l where l.bank_transaction_id = mt.bank_transaction_id and (
-        exists (select 1 from journal_entries ce where ce.corrects_entry_id = l.journal_entry_id)
-        or exists (select 1 from tasks t where t.company_id = mt.company_id and t.kind = 'mercuryChangedAfterPost'
-          and t.journal_entry_id = l.journal_entry_id and t.status in ('resolved', 'dismissed')
+      and exists (select 1 from journal_lines l join tasks t on t.journal_entry_id = l.journal_entry_id
+        where l.bank_transaction_id = mt.bank_transaction_id and t.company_id = mt.company_id
+          and t.kind = 'mercuryChangedAfterPost' and t.status in ('resolved', 'dismissed')
           and coalesce(t.detail->>'userSet', 'false') = 'true'
-          and t.resolved_at >= coalesce((mt.review->>'raisedAt')::timestamptz, '-infinity'))))`);
+          and t.resolved_at >= coalesce((mt.review->>'raisedAt')::timestamptz, '-infinity'))`);
 }
 
 /**

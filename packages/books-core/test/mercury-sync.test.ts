@@ -400,10 +400,69 @@ describe("syncMercury", () => {
       expect(account(r, CHECKING)).toMatchObject({ status: "awaitingStatement", posted: 0, needsReview: 3 });
     });
 
+    it("a statement before any synced row can't test the sign: keeps waiting", async () => {
+      await defaultSign();
+      s.world.txns.push(...threeChecking());
+      const res = await s.db.execute<{ total: string }>(sql`select coalesce(sum(l.amount_cents), 0)::text as total
+        from journal_lines l join journal_entries e on e.id = l.journal_entry_id
+        where l.ledger_id = ${await s.ledgerId("1101")} and e.entry_date <= '2026-03-02'`);
+      const ledger = Number(res.rows[0]?.total ?? "0") / 100;
+      s.world.statements[CHECKING] = [
+        { id: "st", startDate: "2026-03-01", endDate: "2026-03-02", endingBalance: ledger },
+      ];
+      expect(account(await run(), CHECKING)).toMatchObject({ status: "awaitingStatement", posted: 0 });
+    });
+
+    it("synced rows that net to zero can't test the sign: keeps waiting", async () => {
+      await defaultSign();
+      s.world.txns.push(sent("z-1", CHECKING, "2026-03-03", -50), sent("z-2", CHECKING, "2026-03-04", 50));
+      statement(await balance(0n));
+      expect(account(await run(), CHECKING)).toMatchObject({ status: "awaitingStatement", posted: 0 });
+    });
+
+    it("a statement that ties only with the opposite sign never releases", async () => {
+      await defaultSign();
+      s.world.txns.push(...threeChecking());
+      // The bank's real balance moved by -247.50: Mercury's amounts read as-is would be +247.50.
+      statement(await balance(-24750n));
+      expect(account(await run(), CHECKING)).toMatchObject({ status: "awaitingStatement", posted: 0 });
+    });
+
     it("an account whose sign came from evidence auto-posts at once", async () => {
       s.world.txns.push(...threeChecking());
       expect(account(await run(), CHECKING)).toMatchObject({ status: "synced", posted: 3 });
     });
+  });
+
+  it("a correction answers only the change pending then: a later reversal asks again (re-review N1)", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    s.world.txns = [sent("m-1", CHECKING, "2026-03-03", -15)];
+    await run();
+    await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
+    const entry = await entryOf((await bySyncedId("m-1"))?.id ?? "");
+    await postPriorPeriodCorrection(
+      s.db,
+      s.companyId,
+      {
+        correctsEntryId: entry?.id ?? "",
+        lines: [
+          { ledgerId: await s.ledgerId("1101"), amountCents: -300n },
+          { ledgerId: await s.ledgerId("59900"), amountCents: 300n },
+        ],
+        note: "Mercury settled at 15.00",
+      },
+      "owner",
+    );
+    expect(account(await run(), CHECKING).needsReview).toBe(0);
+    s.world.txns = [{ ...sent("m-1", CHECKING, "2026-03-03", -15), status: "reversed" }];
+    const r = await run();
+    expect(account(r, CHECKING).needsReview).toBe(1);
+    expect((await stateOf("m-1"))?.state).toBe("reviewNeeded");
+    const [task] = await openTasks("mercuryChangedAfterPost");
+    expect(task?.journalEntryId).toBe(entry?.id);
+    expect(task?.title).toContain("status sent → reversed");
+    expect(account(await run(), CHECKING).needsReview).toBe(1);
   });
 
   it("held rows in a closed period", async () => {

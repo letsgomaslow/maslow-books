@@ -182,7 +182,8 @@ function automatedEquityCategorization(ctx: Ctx): Promise<Pass> {
 
 /**
  * A transaction the sync already booked (or found already booked) that Mercury changed since: one task per entry,
- * until the owner applies the change, posts a correction, or Mercury changes it back.
+ * until the owner applies the change, resolves or dismisses the task (a correction resolves it), or Mercury changes it
+ * back. A corrected entry still counts: a change Mercury makes after the correction is a new question (re-review N1).
  */
 function mercuryChangedAfterPost(ctx: Ctx): Promise<Pass> {
   return insertTasks(
@@ -197,7 +198,6 @@ function mercuryChangedAfterPost(ctx: Ctx): Promise<Pass> {
     join journal_lines l on l.bank_transaction_id = mt.bank_transaction_id
     join journal_entries e on e.id = l.journal_entry_id
     where mt.company_id = ${ctx.companyId} and mt.state = 'reviewNeeded' and e.entry_date <= ${ctx.asOf}::date
-      and ${UNCORRECTED_SQL}
     order by e.id, mt.mercury_id`,
   );
 }
