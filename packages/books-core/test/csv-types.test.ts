@@ -74,3 +74,21 @@ describe("type words say which way the money went (whole words only)", () => {
     expect(guess.reasons.join(" ")).toMatch(/running balance/);
   });
 });
+
+describe("type words are read from every row, not a sample", () => {
+  it("a Fee first seen after row 600 is money out", () => {
+    const records = [
+      HEADER,
+      ...Array.from({ length: 600 }, (_, i) => [
+        `01/${String((i % 28) + 1).padStart(2, "0")}/2026`,
+        `Row ${i}`,
+        "10.00",
+        i % 2 === 0 ? "Deposit" : "Withdrawal",
+      ]),
+      ["01/28/2026", "Annual service", "95.00", "Fee"],
+    ];
+    const { guess, amounts: got } = amounts(records, "bank");
+    expect(guess.mapping.amount).toMatchObject({ mode: "amountWithType", debitWords: ["withdrawal", "fee"] });
+    expect(got.at(-1)).toBe(-9500n);
+  });
+});

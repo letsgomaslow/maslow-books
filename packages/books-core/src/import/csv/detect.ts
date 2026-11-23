@@ -76,13 +76,18 @@ interface Columns {
   reference: number | null;
 }
 
-/** Columns by header words (a date column must also hold dates). */
-function byHeader(headers: readonly string[], rows: readonly string[][], kind: StatementKind): Columns {
+/** Columns by header words. The date column is checked on `sample`; the amount's signs and types on every row. */
+function byHeader(
+  headers: readonly string[],
+  sample: readonly string[][],
+  rows: readonly string[][],
+  kind: StatementKind,
+): Columns {
   const all = (role: Role): number[] => headers.flatMap((h, i) => (roleOf(h) === role ? [i] : []));
   const [debit] = all("debit");
   const [credit] = all("credit");
   const [amountColumn] = all("amount");
-  const date = all("date").find((i) => share(column(rows, i), isDateLike) >= 0.9) ?? null;
+  const date = all("date").find((i) => share(column(sample, i), isDateLike) >= 0.9) ?? null;
   let amount: AmountMapping | null = null;
   if (debit !== undefined && credit !== undefined) amount = { mode: "debitCredit", debit, credit };
   else if (amountColumn !== undefined) amount = amountByContent(rows, amountColumn, all("type")[0], kind);
@@ -314,7 +319,7 @@ export function guessMapping(records: readonly string[][], kind: StatementKind):
   const sample = rows.slice(0, COLUMN_SAMPLE);
   let width = 0;
   for (const r of sample) width = Math.max(width, r.length);
-  const found = headerRow >= 0 ? byHeader(records[headerRow] ?? [], sample, kind) : byContent(sample, width);
+  const found = headerRow >= 0 ? byHeader(records[headerRow] ?? [], sample, rows, kind) : byContent(sample, width);
   const reasons: string[] = [];
   const dateFormat = dateFormatOf(rows, found.date, reasons);
   if (!found.amount) reasons.push("No amount column was found");
