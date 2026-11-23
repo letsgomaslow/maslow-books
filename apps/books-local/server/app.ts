@@ -1,10 +1,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type AiProvider,
   type BooksDb,
+  createAiRegistry,
+  createFakeAiProvider,
   createFileStore,
   createMemorySecretStore,
   defaultFilesDir,
+  fakeAnswersFromDir,
   MERCURY_API_BASE,
   mercuryClientFor,
   type SecretStore,
@@ -13,6 +17,7 @@ import express from "express";
 import { errorHandler, notFoundHandler } from "./errors.ts";
 import { loopbackOnly } from "./host-guard.ts";
 import { createMercurySync, type MercurySchedulerDeps, type MercurySyncRunner } from "./mercury-scheduler.ts";
+import { aiRoutes } from "./routes/ai.ts";
 import { businessProfileRoutes } from "./routes/business-profile.ts";
 import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
@@ -42,6 +47,24 @@ export interface AppOptions {
    * runner `main.ts` shares with the daily schedule (default: one of this app's own).
    */
   mercury?: { envFilePath?: string; baseUrl?: string; fetch?: typeof fetch; sync?: MercurySyncRunner };
+  /** The AI providers this server offers (`main.ts` builds them from env); default none. */
+  ai?: { providers: AiProvider[] };
+}
+
+/**
+ * The AI providers from env: `BOOKS_AI_PROVIDERS=fake` registers only the fake, answering from
+ * `BOOKS_AI_FAKE_DIR/<sha256>.json` (e2e, and any run that must never reach a real provider). Unset: the real
+ * adapters (Tasks 18, 19 and 21 add them).
+ */
+export function aiProvidersFromEnv(env: NodeJS.ProcessEnv): AiProvider[] {
+  const choice = env.BOOKS_AI_PROVIDERS;
+  if (choice === "fake") {
+    const dir = env.BOOKS_AI_FAKE_DIR;
+    return [createFakeAiProvider({ answers: dir ? fakeAnswersFromDir(dir) : new Map() })];
+  }
+  if (choice !== undefined && choice !== "")
+    throw new Error(`BOOKS_AI_PROVIDERS must be "fake" or unset, got "${choice}"`);
+  return [];
 }
 
 /** What the sync runner and the daily schedule need: the token's client, the file store and the clock. */
@@ -104,13 +127,16 @@ function serveClient(app: express.Express, dir: string): void {
 }
 
 /** The local JSON API over books-core; listens nowhere until the caller does. */
-export function createApp(db: BooksDb, opts: AppOptions = {}): express.Express {
+export function createApp(db: BooksDb, options: AppOptions = {}): express.Express {
+  // One store for every route: a key or token saved here is the one the providers and the sync read.
+  const opts = { ...options, secrets: options.secrets ?? createMemorySecretStore() };
   const app = express();
   app.disable("x-powered-by");
   app.use(loopbackOnly);
   app.use(express.json({ limit: "1mb" }));
   app.use("/api/companies", companyRoutes(db));
   app.use("/api/companies/:companyId", scopedRoutes(db, opts));
+  app.use("/api/ai", aiRoutes(db, { registry: createAiRegistry(opts.ai?.providers ?? []), secrets: opts.secrets }));
   app.use("/api", notFoundHandler);
   if (opts.staticDir && existsSync(opts.staticDir)) serveClient(app, opts.staticDir);
   app.use(errorHandler);

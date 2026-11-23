@@ -38,6 +38,9 @@ async function startServer(dataDir: string, port: number): Promise<ChildProcess>
       BOOKS_MERCURY_BASE_URL: "http://127.0.0.1:9/api/v1",
       // The daily sync never runs in e2e (it is off unless set to "on"; said explicitly here).
       BOOKS_MERCURY_SCHEDULER: "off",
+      // Only the fake AI provider: no real CLI, API or key is ever used.
+      BOOKS_AI_PROVIDERS: "fake",
+      BOOKS_AI_FAKE_DIR: join(dataDir, "..", "ai-answers"),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

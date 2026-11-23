@@ -11,7 +11,7 @@ import {
   openDatabase,
   type SecretStore,
 } from "@maslow/books-core";
-import { type AppOptions, createApp, mercurySyncDeps } from "./app.ts";
+import { type AppOptions, aiProvidersFromEnv, createApp, mercurySyncDeps } from "./app.ts";
 import { createMercurySync, schedulerEnabled, startMercuryScheduler } from "./mercury-scheduler.ts";
 
 const HOST = "127.0.0.1";
@@ -33,7 +33,10 @@ function secretStoreFromEnv(): SecretStore {
   return createMemorySecretStore();
 }
 
-/** Server-side settings only: `BOOKS_MERCURY_ENV_FILE` lets e2e point the import away from the real file. */
+/**
+ * Server-side settings only: `BOOKS_MERCURY_ENV_FILE` lets e2e point the import away from the real file, and
+ * `BOOKS_AI_PROVIDERS=fake` keeps it away from every real AI provider.
+ */
 function appOptions(): AppOptions {
   return {
     staticDir: process.env.NODE_ENV === "production" ? CLIENT_DIR : undefined,
@@ -42,6 +45,7 @@ function appOptions(): AppOptions {
       envFilePath: process.env.BOOKS_MERCURY_ENV_FILE || ENV_FILE,
       baseUrl: mercuryBaseUrlFromEnv(),
     },
+    ai: { providers: aiProvidersFromEnv(process.env) },
   };
 }
 

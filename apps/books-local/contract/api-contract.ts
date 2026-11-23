@@ -4,12 +4,16 @@
  * `npm run typecheck` fails when the two drift apart. books-ui still never imports books-core.
  */
 import type {
+  aiUsageSummary,
   applyMercuryProfile,
   applyRuleToExisting,
   balanceSheet,
+  AiTask as CoreAiTask,
   LegalStructure as CoreLegalStructure,
   MercuryMappingChoice as CoreMercuryMappingChoice,
   MercuryProfileField as CoreMercuryProfileField,
+  ProviderId as CoreProviderId,
+  ProviderStatus as CoreProviderStatus,
   SourceAccountKind as CoreSourceAccountKind,
   TaxClassification as CoreTaxClassification,
   UsState as CoreUsState,
@@ -43,10 +47,17 @@ import type {
   shadowComparison,
   syncMercury,
   trialBalance,
+  updateAiSettings,
   updateBusinessProfile,
   updateSourceAccount,
 } from "@maslow/books-core";
 import type {
+  AiProviderId,
+  AiProviderStatus,
+  AiProviders,
+  AiSettings,
+  AiTask,
+  AiUsageSummary,
   BooksPullResult,
   BusinessProfile,
   CloseChecklist,
@@ -85,6 +96,7 @@ import type {
   TransactionRow,
   UsState,
 } from "@maslow/books-ui";
+import type { AiProvidersBody } from "../server/routes/ai.ts";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
 import type {
   MaskedProfileSuggestion,
@@ -171,4 +183,11 @@ export type ApiContract = [
   Expect<Same<Served<typeof shadowComparison>, ShadowReport>>,
   Expect<Same<Jsonify<ShadowDecisionBody>, ShadowDecisionResult>>,
   Expect<Same<Served<typeof pullMercuryBooks>, BooksPullResult>>,
+  // AI providers (Task 17): the list with the settings, a settings write, "Check again" and usage.
+  Expect<Same<Jsonify<AiProvidersBody>, AiProviders>>,
+  Expect<Same<Served<typeof updateAiSettings>, AiSettings>>,
+  Expect<Same<Jsonify<CoreProviderStatus>, AiProviderStatus>>,
+  Expect<Same<Served<typeof aiUsageSummary>, AiUsageSummary[]>>,
+  Expect<Same<CoreProviderId, AiProviderId>>,
+  Expect<Same<CoreAiTask, AiTask>>,
 ];

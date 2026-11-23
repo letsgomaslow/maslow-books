@@ -12,6 +12,13 @@ export {
   type SourceAccountView,
   updateSourceAccount,
 } from "./accounts/source-accounts.ts";
+export * from "./ai/fake.ts";
+export * from "./ai/prices.ts";
+export * from "./ai/registry.ts";
+export * from "./ai/run.ts";
+export * from "./ai/schema.ts";
+export * from "./ai/types.ts";
+export * from "./ai/usage.ts";
 export { STARTER_CHART, type StarterLedger } from "./chart/starter.ts";
 export { TAX_CATEGORIES, type TaxCategory } from "./chart/tax-categories.ts";
 export * from "./cleanup/detectors.ts";
@@ -137,3 +144,4 @@ export * from "./secret-store/keychain.ts";
 export * from "./secret-store/memory.ts";
 export * from "./secret-store/run-command.ts";
 export * from "./secret-store/store.ts";
+export * from "./settings/app-settings.ts";

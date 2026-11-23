@@ -46,3 +46,7 @@ export function assertSecretAccount(account: string): void {
 
 /** The secret store account holding a company's Mercury API token. */
 export const mercuryTokenAccount = (companyId: string): string => `mercury-token:${companyId}`;
+
+/** The secret store account holding an AI provider's API key for an owner. */
+export const aiKeyAccount = (providerId: string, ownerId: string = LOCAL_OWNER_ID): string =>
+  `ai-key:${providerId}:${ownerId}`;

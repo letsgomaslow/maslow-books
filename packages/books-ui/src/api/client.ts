@@ -1,4 +1,10 @@
 import type {
+  AiProviderId,
+  AiProviderStatus,
+  AiProviders,
+  AiSettings,
+  AiSettingsPatch,
+  AiUsageSummary,
   ApiErrorBody,
   BooksPullResult,
   BusinessProfile,
@@ -227,6 +233,15 @@ export function createBooksClient(opts: ClientOptions) {
       call<MercuryChangeApplied>("POST", co(c, `/mercury/changes/${id(mercuryId)}/apply`)),
     applyMercuryProfile: (c: string, input: MercuryProfileApplyInput) =>
       call<MercuryProfileApplyResult>("POST", co(c, "/mercury/profile-suggestion/apply"), input),
+    aiProviders: (signal?: AbortSignal) => get<AiProviders>("/ai/providers", signal),
+    updateAiSettings: (patch: AiSettingsPatch) => call<AiSettings>("PUT", "/ai/settings", patch),
+    setAiProviderKey: (providerId: AiProviderId, key: string) =>
+      call<undefined>("PUT", `/ai/providers/${id(providerId)}/key`, { key }),
+    removeAiProviderKey: (providerId: AiProviderId) => call<undefined>("DELETE", `/ai/providers/${id(providerId)}/key`),
+    checkAiProvider: (providerId: AiProviderId) =>
+      call<AiProviderStatus>("POST", `/ai/providers/${id(providerId)}/check`),
+    aiUsage: (params: { since?: IsoDate } = {}, signal?: AbortSignal) =>
+      get<AiUsageSummary[]>(`/ai/usage${toQuery(params)}`, signal),
   };
 }
 

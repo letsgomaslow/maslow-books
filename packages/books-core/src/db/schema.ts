@@ -757,3 +757,39 @@ export const shadowDecisions = pgTable(
   },
   (t) => [primaryKey({ columns: [t.companyId, t.entryId] })],
 );
+
+/** App-wide settings (not per company), one JSON value per key: `ai` holds `AiSettings`. */
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Which AI providers have an API key saved. The key itself lives only in the secret store; this keeps its last 4. */
+export const aiProviderKeys = pgTable("ai_provider_keys", {
+  providerId: text("provider_id").primaryKey(),
+  last4: text("last4").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One AI run: who answered, how it went and what it used. Never the prompt, the output, a file name or a key. */
+export const aiRuns = pgTable(
+  "ai_runs",
+  {
+    id: id(),
+    companyId: companyId(),
+    providerId: text("provider_id").notNull(),
+    task: text("task").notNull(),
+    model: text("model"),
+    ok: boolean("ok").notNull(),
+    errorCode: text("error_code"),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    costMicroUsd: bigint("cost_micro_usd", { mode: "bigint" }),
+    costSource: text("cost_source", { enum: ["provider", "estimate"] }),
+    durationMs: integer("duration_ms").notNull(),
+    fileId: text("file_id").references(() => files.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ai_runs_provider_created_idx").on(t.providerId, t.createdAt)],
+);

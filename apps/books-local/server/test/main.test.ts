@@ -9,7 +9,13 @@ const MAIN = fileURLToPath(new URL("../main.ts", import.meta.url));
 
 function start(dir: string): ChildProcess {
   return spawn("node", [MAIN], {
-    env: { ...process.env, BOOKS_DATA_DIR: dir, BOOKS_PORT: "0", BOOKS_SECRET_STORE: "memory" },
+    env: {
+      ...process.env,
+      BOOKS_DATA_DIR: dir,
+      BOOKS_PORT: "0",
+      BOOKS_SECRET_STORE: "memory",
+      BOOKS_AI_PROVIDERS: "fake",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
 }

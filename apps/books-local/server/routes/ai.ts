@@ -1,0 +1,92 @@
+import {
+  type AiProvider,
+  type AiRegistry,
+  AiSettingsError,
+  aiSettingsPatchSchema,
+  aiUsageSummary,
+  type BooksDb,
+  getAiSettings,
+  isProviderId,
+  removeProviderKey,
+  type SecretStore,
+  SecretStoreError,
+  setProviderKey,
+  updateAiSettings,
+} from "@maslow/books-core";
+import { type Request, Router } from "express";
+import { ApiError } from "../errors.ts";
+import { sendJson } from "../json.ts";
+import { aiKeyBody, aiUsageQuery, parse } from "../schemas.ts";
+import { ACTOR } from "../scope.ts";
+
+export interface AiDeps {
+  registry: AiRegistry;
+  /** The same store the API providers read their keys from. */
+  secrets: SecretStore;
+}
+
+/** `GET /api/ai/providers`. */
+export interface AiProvidersBody {
+  providers: Awaited<ReturnType<AiRegistry["listProviders"]>>;
+  settings: Awaited<ReturnType<typeof getAiSettings>>;
+}
+
+/** The provider named by `:id`, if this server has it (and, for keys, if it takes one). */
+function providerOf(deps: AiDeps, req: Request, opts: { takesKey?: boolean } = {}): AiProvider {
+  const raw = String(req.params.id);
+  const provider = isProviderId(raw) ? deps.registry.get(raw) : undefined;
+  if (!provider || (opts.takesKey && provider.descriptor.kind !== "api")) {
+    throw new ApiError(404, "NOT_FOUND", "No such AI provider");
+  }
+  return provider;
+}
+
+/**
+ * A key write either fails for a reason the owner can act on (a refusal with a fixed message) or with a fixed 500:
+ * nothing thrown below (a database or Keychain error) reaches the response or the log, in case it carries the key.
+ */
+async function guardKeyWrite(write: () => Promise<unknown>): Promise<void> {
+  try {
+    await write();
+  } catch (e) {
+    if (e instanceof AiSettingsError || e instanceof SecretStoreError) throw e;
+    throw new ApiError(500, "KEY_SAVE_FAILED", "The key could not be saved.");
+  }
+}
+
+function keyRoutes(router: Router, db: BooksDb, deps: AiDeps): void {
+  router.put("/providers/:id/key", async (req, res) => {
+    const { id } = providerOf(deps, req, { takesKey: true }).descriptor;
+    const { key } = parse(aiKeyBody, req.body);
+    await guardKeyWrite(() => setProviderKey(db, deps.secrets, id, key, ACTOR));
+    res.status(204).end();
+  });
+  router.delete("/providers/:id/key", async (req, res) => {
+    const { id } = providerOf(deps, req, { takesKey: true }).descriptor;
+    await guardKeyWrite(() => removeProviderKey(db, deps.secrets, id, ACTOR));
+    res.status(204).end();
+  });
+}
+
+/** AI providers (app-wide, not per business): their status, the owner's choices, API keys and usage. */
+export function aiRoutes(db: BooksDb, deps: AiDeps): Router {
+  const router = Router();
+  router.get("/providers", async (_req, res) => {
+    const body: AiProvidersBody = {
+      providers: await deps.registry.listProviders(db),
+      settings: await getAiSettings(db),
+    };
+    sendJson(res, body);
+  });
+  router.put("/settings", async (req, res) => {
+    sendJson(res, await updateAiSettings(db, parse(aiSettingsPatchSchema, req.body), ACTOR));
+  });
+  keyRoutes(router, db, deps);
+  router.post("/providers/:id/check", async (req, res) => {
+    sendJson(res, await deps.registry.check(providerOf(deps, req).descriptor.id));
+  });
+  router.get("/usage", async (req, res) => {
+    sendJson(res, await aiUsageSummary(db, parse(aiUsageQuery, req.query)));
+  });
+  return router;
+}

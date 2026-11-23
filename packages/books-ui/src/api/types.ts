@@ -817,6 +817,89 @@ export interface GroupCategorizeResult {
   rule: Rule | null;
 }
 
+// ---- AI providers ----
+
+export type AiTask = "statement" | "receipt" | "categorySuggestion";
+
+export type AiProviderId = "claude-code" | "codex" | "gemini-cli" | "anthropic" | "openai" | "gemini" | "fake";
+
+export interface AiProviderCapabilities {
+  pdf: boolean;
+  image: boolean;
+  structuredJson: boolean;
+  reportsUsage: boolean;
+  reportsCost: boolean;
+}
+
+export interface AiProviderDescriptor {
+  id: AiProviderId;
+  kind: "cli" | "api";
+  label: string;
+  vendor: "Anthropic" | "OpenAI" | "Google" | "Test";
+  /** e.g. "Files are sent to Anthropic". */
+  dataNote: string;
+  signInHint: string;
+  capabilities: AiProviderCapabilities;
+  models: string[] | null;
+  defaultModel: string | null;
+  /** The subscription CLIs: for the owner's personal use on this Mac. */
+  personalUseOnly: boolean;
+}
+
+export type AiProviderState =
+  | "connected"
+  | "installedNotSignedIn"
+  | "notInstalled"
+  | "keyMissing"
+  | "keyInvalid"
+  | "unsupported";
+
+/** A provider's status; `POST /ai/providers/:id/check` answers with a fresh one. */
+export interface AiProviderStatus {
+  state: AiProviderState;
+  version: string | null;
+  detail: string;
+  problems: string[];
+}
+
+/** A provider's runs (`GET /ai/usage`); `knownCostMicroUsd` is an integer string of micro-USD. */
+export interface AiUsageSummary {
+  providerId: AiProviderId;
+  runs: number;
+  failures: number;
+  inputTokens: number;
+  outputTokens: number;
+  knownCostMicroUsd: string;
+  runsWithoutCost: number;
+}
+
+/** One provider in `GET /ai/providers`. The key itself never reaches the browser, only its last 4. */
+export interface AiProviderListing {
+  descriptor: AiProviderDescriptor;
+  status: AiProviderStatus;
+  enabled: boolean;
+  hasKey: boolean;
+  keyLast4: string | null;
+  usage: AiUsageSummary;
+}
+
+/** The owner's AI choices (`PUT /ai/settings` takes any of the fields and answers with all of them). */
+export interface AiSettings {
+  /** Turning a provider on is the owner's consent to send it files. */
+  enabled: AiProviderId[];
+  defaultProvider: AiProviderId | null;
+  overrides: Partial<Record<AiTask, AiProviderId>>;
+  models: Partial<Record<AiProviderId, string>>;
+}
+
+export type AiSettingsPatch = Partial<AiSettings>;
+
+/** `GET /ai/providers`. */
+export interface AiProviders {
+  providers: AiProviderListing[];
+  settings: AiSettings;
+}
+
 /** `{ error }` body of every failed API call. */
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown };

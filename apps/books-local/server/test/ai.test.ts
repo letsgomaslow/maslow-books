@@ -1,0 +1,174 @@
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+  aiKeyAccount,
+  closeDatabase,
+  createAiRegistry,
+  createFakeAiProvider,
+  createMemorySecretStore,
+  openDatabase,
+  runAiTask,
+  type SecretStore,
+} from "@maslow/books-core";
+import { sql } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createApp } from "../app.ts";
+import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
+
+const KEY = "sk-test-SECRET-123456";
+
+let h: Harness;
+let secrets: SecretStore;
+const fake = createFakeAiProvider({ answers: () => ({ ok: "yes" }) });
+
+beforeAll(async () => {
+  secrets = createMemorySecretStore();
+  h = await startHarness({ secrets, ai: { providers: [fake] } });
+});
+afterAll(async () => {
+  await h.close();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+type Listing = {
+  providers: {
+    descriptor: { id: string };
+    status: { state: string };
+    enabled: boolean;
+    hasKey: boolean;
+    keyLast4: string | null;
+  }[];
+  settings: { enabled: string[]; defaultProvider: string | null };
+};
+
+function captureConsole(): () => string {
+  const lines: string[] = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      lines.push(args.map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : String(a))).join(" "));
+    });
+  }
+  return () => lines.join("\n");
+}
+
+describe("AI routes", () => {
+  it("GET /api/ai/providers lists the fake as connected and off", async () => {
+    const r = await call<Listing>(h, "GET", "/api/ai/providers");
+    expect(r.status).toBe(200);
+    expect(r.body.providers).toEqual([
+      expect.objectContaining({
+        descriptor: expect.objectContaining({ id: "fake" }),
+        status: expect.objectContaining({ state: "connected" }),
+        enabled: false,
+        hasKey: false,
+        keyLast4: null,
+      }),
+    ]);
+    expect(r.body.settings).toEqual({ enabled: [], defaultProvider: null, overrides: {}, models: {} });
+  });
+
+  it("PUT /api/ai/settings turns the fake on; unknown provider ids are refused", async () => {
+    const r = await call(h, "PUT", "/api/ai/settings", { enabled: ["fake"], defaultProvider: "fake" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ enabled: ["fake"], defaultProvider: "fake" });
+    const list = await call<Listing>(h, "GET", "/api/ai/providers");
+    expect(list.body.providers[0]?.enabled).toBe(true);
+    const bad = await call<ErrorBody>(h, "PUT", "/api/ai/settings", { enabled: ["gpt-nine"] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("PUT …/key stores the key; GET shows only that there is one and its last 4", async () => {
+    const output = captureConsole();
+    const r = await call(h, "PUT", "/api/ai/providers/fake/key", { key: KEY });
+    expect(r.status).toBe(204);
+    expect(await secrets.get(aiKeyAccount("fake"))).toBe(KEY);
+    const list = await call<Listing>(h, "GET", "/api/ai/providers");
+    expect(list.body.providers[0]).toMatchObject({ hasKey: true, keyLast4: "3456" });
+    const bad = await call<ErrorBody>(h, "PUT", "/api/ai/providers/fake/key", { key: "has a space-SECRET-123456" });
+    expect(bad.status).toBe(422);
+    for (const text of [JSON.stringify(list.body), JSON.stringify(bad.body), output()]) {
+      expect(text).not.toContain("SECRET-123456");
+    }
+    const removed = await call(h, "DELETE", "/api/ai/providers/fake/key");
+    expect(removed.status).toBe(204);
+    expect(await secrets.get(aiKeyAccount("fake"))).toBeNull();
+  });
+
+  it("an unknown provider is 404", async () => {
+    const r = await call<ErrorBody>(h, "PUT", "/api/ai/providers/gpt-nine/key", { key: KEY });
+    expect(r.status).toBe(404);
+    expect(JSON.stringify(r.body)).not.toContain("SECRET");
+  });
+
+  it("a 500 inside the key route answers a fixed body without the key, and logs nothing of it", async () => {
+    const output = captureConsole();
+    const failing: SecretStore = {
+      get: async () => null,
+      set: async (_a, value) => {
+        throw new Error(`boom ${value}`);
+      },
+      delete: async () => {},
+    };
+    const h2 = await startHarness({ secrets: failing, ai: { providers: [fake] } });
+    try {
+      const r = await call<ErrorBody>(h2, "PUT", "/api/ai/providers/fake/key", { key: KEY });
+      expect(r.status).toBe(500);
+      expect(r.body.error).toEqual({ code: "KEY_SAVE_FAILED", message: "The key could not be saved." });
+      expect(JSON.stringify(r.body)).not.toContain("SECRET");
+      expect(output()).not.toContain("SECRET");
+      const rows = await h2.db.execute(sql`select * from ai_provider_keys`);
+      expect(rows.rows).toHaveLength(0);
+    } finally {
+      await h2.close();
+    }
+  });
+
+  it("POST …/check answers a fresh status", async () => {
+    const r = await call<{ state: string }>(h, "POST", "/api/ai/providers/fake/check");
+    expect(r.status).toBe(200);
+    expect(r.body.state).toBe("connected");
+  });
+
+  it("GET /api/ai/usage sums the runs, cost as a string", async () => {
+    const registry = createAiRegistry([fake]);
+    const req = {
+      task: "receipt" as const,
+      file: null,
+      prompt: "p",
+      schema: z.object({ ok: z.string() }),
+      schemaName: "r",
+    };
+    await runAiTask({ db: h.db, registry, companyId: h.workingId, fileId: null }, req);
+    const r = await call<{ providerId: string; runs: number; knownCostMicroUsd: string }[]>(h, "GET", "/api/ai/usage");
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual([expect.objectContaining({ providerId: "fake", runs: 1, knownCostMicroUsd: "0" })]);
+    const later = await call<unknown[]>(h, "GET", "/api/ai/usage?since=2999-01-01");
+    expect(later.body).toEqual([]);
+    const bad = await call<ErrorBody>(h, "GET", "/api/ai/usage?since=yesterday");
+    expect(bad.status).toBe(400);
+  });
+
+  it("with no business yet, settings and keys are 409 NO_BUSINESS", async () => {
+    const db = await openDatabase();
+    const server: Server = await new Promise((resolve) => {
+      const s = createApp(db, { secrets, ai: { providers: [fake] } }).listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const empty = { ...h, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    try {
+      const settings = await call<ErrorBody>(empty, "PUT", "/api/ai/settings", { enabled: ["fake"] });
+      expect(settings.status).toBe(409);
+      expect(settings.body.error.code).toBe("NO_BUSINESS");
+      const key = await call<ErrorBody>(empty, "PUT", "/api/ai/providers/fake/key", { key: KEY });
+      expect(key.status).toBe(409);
+      expect(key.body.error.code).toBe("NO_BUSINESS");
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await closeDatabase(db);
+    }
+  });
+});

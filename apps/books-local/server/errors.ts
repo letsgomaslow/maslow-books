@@ -1,4 +1,5 @@
 import {
+  AiSettingsError,
   CloseBlockedError,
   CompanyNameError,
   EntryValidationError,
@@ -112,6 +113,7 @@ export function toErrorBody(e: unknown): ErrorBody {
     return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };
   }
   if (e instanceof MercuryError) return { status: MERCURY_STATUS[e.code], error: { code: e.code, message: e.message } };
+  if (e instanceof AiSettingsError) return { status: 409, error: { code: e.code, message: e.message } };
   if (e instanceof SecretStoreError) {
     return { status: e.code === "SECRET_STORE_FAILED" ? 503 : 422, error: { code: e.code, message: e.message } };
   }
