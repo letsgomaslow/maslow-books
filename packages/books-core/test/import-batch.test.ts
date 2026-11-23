@@ -10,6 +10,7 @@ import {
   editRow,
   getBatchReview,
   postBatch,
+  postEntry,
   postHeldRowAsCorrection,
   setBalances,
   setCloseDate,
@@ -316,6 +317,22 @@ describe("undo", () => {
     await postBatch(db, books.companyId, batchId, "test");
     await setCloseDate(db, books.companyId, "2026-03-31", "test");
     await expect(undoBatch(db, books.companyId, batchId, "test")).rejects.toMatchObject({ code: "UNDO_LOCKED" });
+    expect(await entriesOf(batchId)).toHaveLength(3);
+  });
+
+  it("a file batch with an owner's correction pointing at it can't be undone (UNDO_BLOCKED_BY_CORRECTION)", async () => {
+    const batchId = await books.stage(checking.id, THREE);
+    await postBatch(db, books.companyId, batchId, "test");
+    const [first] = await entriesOf(batchId);
+    const lines = [
+      { ledgerId: checking.ledgerId, amountCents: -100000n },
+      { ledgerId: await books.ledger("43600"), amountCents: 100000n },
+    ];
+    const input = { date: "2026-03-02", description: "Fix", creationSource: "correction", lines };
+    await postEntry(db, books.companyId, { ...input, correctsEntryId: first?.id ?? "" }, "test");
+    await expect(undoBatch(db, books.companyId, batchId, "test")).rejects.toMatchObject({
+      code: "UNDO_BLOCKED_BY_CORRECTION",
+    });
     expect(await entriesOf(batchId)).toHaveLength(3);
   });
 });

@@ -23,6 +23,8 @@ import { ImportBatchError } from "./errors.ts";
 import type { BatchEffects } from "./post.ts";
 import { reanalyzeOtherBatches } from "./stage.ts";
 import { assertNoLaterMatches, assertRepointsOpen, reverseRepoints } from "./transfer-post.ts";
+import { assertNoDuplicateDependents } from "./undo-deps.ts";
+import { correctionsOf, resyncMercuryRows } from "./undo-mercury.ts";
 
 /** Entries the batch posted (its bank-feed rows and held-row corrections). */
 async function batchEntries(tx: Tx, batchId: string) {
@@ -42,6 +44,7 @@ async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, ent
   }
   await assertRepointsOpen(tx, effectsOf(batch).repoints, closeDate);
   await assertNoLaterMatches(tx, batch.id);
+  await assertNoDuplicateDependents(tx, batch.id);
 }
 
 const effectsOf = (batch: BatchRecord): BatchEffects => (batch.effects as BatchEffects | null) ?? { repoints: [] };
@@ -62,10 +65,24 @@ async function removeEntries(tx: Tx, entryIds: string[]): Promise<void> {
   await tx.delete(journalEntries).where(inArray(journalEntries.id, entryIds));
 }
 
+/** What undo takes out besides the entries: matches, bank transactions, repoints, rule hits, posted row links. */
+async function takeOut(tx: Tx, companyId: string, batch: BatchRecord, actor: string): Promise<void> {
+  const effects = effectsOf(batch);
+  await tx.delete(bankTransactions).where(eq(bankTransactions.importBatchId, batch.id));
+  await reverseRepoints(tx, companyId, effects.repoints, actor);
+  await addRuleHits(tx, effects.ruleHits ?? {}, -1);
+  await tx
+    .update(importRows)
+    .set({ postedBankTransactionId: null, postedEntryId: null })
+    .where(eq(importRows.batchId, batch.id));
+  await tx.update(importBatches).set({ status: "undone", undoneAt: new Date() }).where(eq(importBatches.id, batch.id));
+}
+
 /**
  * Takes a posted batch back out of the books: its entries, lines and bank transactions go, and what posting changed
- * elsewhere (`effects`) is reversed. `UNDO_LOCKED` once any of it is on or before the close date. Audited
- * `import.undo`; the cleanup detectors run afterwards.
+ * elsewhere (`effects`) is reversed. A sync batch's transactions go back to the sync, and Mercury reversals of its
+ * entries leave with them. `UNDO_LOCKED` once any of it is on or before the close date; refused while a later batch
+ * or the sync depends on it. Audited `import.undo`; the cleanup detectors run afterwards.
  */
 export async function undoBatch(
   db: BooksDb,
@@ -76,30 +93,30 @@ export async function undoBatch(
   return db.transaction(async (tx) => {
     const batch = await loadBatch(tx, companyId, batchId);
     const entries = await batchEntries(tx, batch.id);
-    await assertUndoable(tx, companyId, batch, entries);
-    const effects = effectsOf(batch);
-    await tx.delete(transferMatches).where(eq(transferMatches.batchId, batch.id));
-    await removeEntries(
+    const reversals = await correctionsOf(
       tx,
+      batch,
       entries.map((e) => e.id),
     );
-    await tx.delete(bankTransactions).where(eq(bankTransactions.importBatchId, batch.id));
-    await reverseRepoints(tx, companyId, effects.repoints, actor);
-    await addRuleHits(tx, effects.ruleHits ?? {}, -1);
-    await tx
-      .update(importRows)
-      .set({ postedBankTransactionId: null, postedEntryId: null })
-      .where(eq(importRows.batchId, batch.id));
-    await tx
-      .update(importBatches)
-      .set({ status: "undone", undoneAt: new Date() })
-      .where(eq(importBatches.id, batch.id));
+    await assertUndoable(tx, companyId, batch, [...entries, ...reversals]);
+    await tx.delete(transferMatches).where(eq(transferMatches.batchId, batch.id));
+    const resynced = await resyncMercuryRows(tx, companyId, batch);
+    await removeEntries(
+      tx,
+      [...reversals, ...entries].map((e) => e.id),
+    );
+    await takeOut(tx, companyId, batch, actor);
     await writeAudit(tx, companyId, {
       actor,
       action: "import.undo",
       entityType: "import_batch",
       entityId: batch.id,
-      after: { removedEntries: entries.length, restoredEntries: effects.repoints.length },
+      after: {
+        removedEntries: entries.length,
+        restoredEntries: effectsOf(batch).repoints.length,
+        removedReversals: reversals.length,
+        resyncedMercuryTransactions: resynced,
+      },
     });
     await reanalyzeOtherBatches(tx, companyId, batch);
     await detectInTransaction(tx, companyId, localToday());
@@ -113,13 +130,14 @@ export async function discardBatch(db: BooksDb, companyId: string, batchId: stri
     await loadWritableCompany(tx, companyId);
     const batch = await loadStagedBatch(tx, companyId, batchId);
     await tx.update(importBatches).set({ status: "discarded" }).where(eq(importBatches.id, batch.id));
+    const resynced = await resyncMercuryRows(tx, companyId, batch);
     await writeAudit(tx, companyId, {
       actor,
       action: "import.discard",
       entityType: "import_batch",
       entityId: batch.id,
       before: { status: "staged" },
-      after: { status: "discarded" },
+      after: { status: "discarded", ...(resynced > 0 ? { resyncedMercuryTransactions: resynced } : {}) },
     });
     await reanalyzeOtherBatches(tx, companyId, batch);
   });

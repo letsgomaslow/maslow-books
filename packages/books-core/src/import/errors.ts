@@ -31,6 +31,7 @@ export type ImportBatchCode =
   | "MISSING_CLEARING_LEDGER"
   | "NOT_A_TRANSFER_CANDIDATE"
   | "UNDO_BLOCKED_BY_LATER_BATCH"
+  | "UNDO_BLOCKED_BY_CORRECTION"
   | "ALREADY_IN_BOOKS"
   | "NOT_A_CSV_BATCH"
   | "MAPPING_READS_NOTHING"
@@ -44,5 +45,15 @@ export class ImportBatchError extends Error {
     super(message);
     this.name = "ImportBatchError";
     this.code = code;
+  }
+}
+
+/** A category the books can't take for this transaction (HTTP 400 naming the field, like a form error). */
+export class CategoryFieldError extends Error {
+  readonly code = "CATEGORY_IS_ACCOUNT";
+  readonly field = "ledgerId";
+  constructor(message: string) {
+    super(message);
+    this.name = "CategoryFieldError";
   }
 }

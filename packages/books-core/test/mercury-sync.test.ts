@@ -17,6 +17,7 @@ import {
   createCompany,
   createFileStore,
   createMercuryClient,
+  discardBatch,
   getBatchReview,
   importMercuryExport,
   postEntry,
@@ -27,6 +28,7 @@ import {
   setTaskStatus,
   syncMercury,
   UNAUTHORIZED_MESSAGE,
+  undoBatch,
 } from "../src/index.ts";
 import { addExportEntry, withFixtureCopy } from "./helpers.ts";
 import {
@@ -744,6 +746,89 @@ describe("syncMercury", () => {
     await expect(
       syncMercury(s.db, { client: s.client(), store: store() }, mirror, { today: TODAY }),
     ).rejects.toMatchObject({ code: "READ_ONLY_COMPANY" });
+  });
+});
+
+describe("undo and discard of a synced batch (final review A I1, C2 m8, C2 observation 4)", () => {
+  const syncBatches = (status: "posted" | "staged") =>
+    s.db
+      .select({ id: importBatches.id })
+      .from(importBatches)
+      .where(
+        and(
+          eq(importBatches.companyId, s.companyId),
+          eq(importBatches.format, "mercuryApi"),
+          eq(importBatches.status, status),
+        ),
+      );
+  const syncedCount = (id: string) => s.db.$count(bankTransactions, eq(bankTransactions.extBankId, id));
+
+  it("undoing a synced batch returns its transactions to the sync: the next run books them again", async () => {
+    s.world.txns.push(...threeChecking());
+    await run();
+    const [batch] = await syncBatches("posted");
+    await undoBatch(s.db, s.companyId, batch?.id ?? "", "owner");
+    expect(await syncedCount("m-1")).toBe(0);
+    expect(await stateOf("m-1")).toMatchObject({ state: "pending", importRowId: null, bankTransactionId: null });
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ posted: 3 });
+    expect(await syncedCount("m-1")).toBe(1);
+    expect((await stateOf("m-1"))?.state).toBe("posted");
+    const [audit] = await s.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "import.undo")));
+    expect(audit?.after).toMatchObject({ resyncedMercuryTransactions: 3, removedReversals: 0 });
+  });
+
+  it("an undone transaction outside the next run's window is looked up by id and comes back", async () => {
+    s.world.txns.push(sent("m-old", CHECKING, "2026-02-20", -9));
+    await run();
+    const [old] = await syncBatches("posted");
+    s.world.txns.push(sent("m-new", CHECKING, "2026-04-15", -3));
+    await run({ today: "2026-04-20" });
+    await undoBatch(s.db, s.companyId, old?.id ?? "", "owner");
+    await run({ today: "2026-04-21" });
+    expect(mock.requests.some((q) => q.path === `/account/${CHECKING}/transaction/m-old`)).toBe(true);
+    expect(await syncedCount("m-old")).toBe(1);
+    expect((await stateOf("m-old"))?.state).toBe("posted");
+  });
+
+  it("discarding a staged synced batch stages its transactions again on the next run", async () => {
+    // A transaction a CSV upload already booked, worded differently: the synced batch waits for review.
+    await s.db.insert(bankTransactions).values({
+      companyId: s.companyId,
+      sourceAccountId: await s.sourceId("Mercury Checking"),
+      amountCents: -1200n,
+      postedAt: new Date("2026-03-03T12:00:00Z"),
+      description: "Payee m-1 store",
+    });
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    const [staged] = await syncBatches("staged");
+    await discardBatch(s.db, s.companyId, staged?.id ?? "", "owner");
+    expect((await stateOf("m-1"))?.state).toBe("pending");
+    const r = await run();
+    expect(account(r, CHECKING)).toMatchObject({ needsReview: 1 });
+    expect((await stateOf("m-1"))?.state).toBe("staged");
+    expect(await syncBatches("staged")).toHaveLength(1);
+  });
+
+  it("undoing a synced batch removes the Mercury reversal that pointed at it, and a reversed one stays out", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    const entry = await entryOf((await bySyncedId("m-1"))?.id ?? "");
+    s.world.txns = [{ ...sent("m-1", CHECKING, "2026-03-03", -12), status: "reversed" }];
+    await run();
+    await applyMercuryChange(s.db, s.companyId, "m-1", "owner");
+    const [batch] = await syncBatches("posted");
+    await undoBatch(s.db, s.companyId, batch?.id ?? "", "owner");
+    const left = await s.db.execute(sql`select id from journal_entries where corrects_entry_id = ${entry?.id ?? ""}`);
+    expect(left.rows).toHaveLength(0);
+    expect(await s.db.$count(journalEntries, eq(journalEntries.id, entry?.id ?? ""))).toBe(0);
+    await run();
+    expect((await stateOf("m-1"))?.state).toBe("cancelled");
+    expect(await syncedCount("m-1")).toBe(0);
   });
 });
 

@@ -1,0 +1,54 @@
+// Undo and discard of a Mercury sync batch (final review A I1, C2 m8, C2 observation 4): its transactions go back to
+// the sync, and a Mercury reversal of one of its entries leaves with it.
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { importRows, journalEntries, mercuryTransactions } from "../db/schema.ts";
+import type { Tx } from "../ledger/audit.ts";
+import type { BatchRecord } from "./batch-data.ts";
+import { ImportBatchError } from "./errors.ts";
+
+/**
+ * The batch's synced transactions return to `pending` with no stored content, so the next sync reads each one again
+ * (by id when it is outside the window) and stages it like a new one: Mercury decides again what it is. Returns how
+ * many. Nothing for a file batch.
+ */
+export async function resyncMercuryRows(tx: Tx, companyId: string, batch: BatchRecord): Promise<number> {
+  if (batch.format !== "mercuryApi") return 0;
+  const back = await tx
+    .update(mercuryTransactions)
+    .set({ state: "pending", contentHash: "", importRowId: null, bankTransactionId: null, review: null })
+    .where(
+      and(
+        eq(mercuryTransactions.companyId, companyId),
+        inArray(
+          mercuryTransactions.importRowId,
+          sql`(select ${importRows.id} from ${importRows} where ${importRows.batchId} = ${batch.id})`,
+        ),
+      ),
+    )
+    .returning({ id: mercuryTransactions.mercuryId });
+  return back.length;
+}
+
+/**
+ * Entries outside the batch that correct one of its entries. For a sync batch these are Mercury reversals (the
+ * owner's "Apply Mercury's change"), which leave with it; for a file batch undo is refused
+ * (`UNDO_BLOCKED_BY_CORRECTION`), so an owner's own correction is never removed silently.
+ */
+export async function correctionsOf(
+  tx: Tx,
+  batch: BatchRecord,
+  entryIds: string[],
+): Promise<{ id: string; date: string }[]> {
+  if (entryIds.length === 0) return [];
+  const found = await tx
+    .select({ id: journalEntries.id, date: journalEntries.entryDate })
+    .from(journalEntries)
+    .where(and(inArray(journalEntries.correctsEntryId, entryIds), notInArray(journalEntries.id, entryIds)));
+  if (found.length > 0 && batch.format !== "mercuryApi") {
+    throw new ImportBatchError(
+      "UNDO_BLOCKED_BY_CORRECTION",
+      "A correcting entry points at a transaction in this import; delete that correction first",
+    );
+  }
+  return found;
+}

@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { bankTransactions, sourceAccounts } from "../src/db/schema.ts";
+import { bankTransactions, mercuryTransactions, sourceAccounts } from "../src/db/schema.ts";
 import {
   createCompany,
   discardBatch,
@@ -189,6 +189,53 @@ describe("flags follow the batch they point at", () => {
       ["new", "post", null],
     ]);
     expect((await postBatch(db, books.companyId, copy, "test")).posted).toBe(2);
+  });
+
+  it("undo is refused while a later posted batch skipped rows as duplicates of it (final A C1)", async () => {
+    const a = await books.stage(checking.id, rows());
+    await postBatch(db, books.companyId, a, "test");
+    const later = await books.stage(checking.id, [row("2026-03-03", "VENDOR B", -800n), row("2026-03-04", "C", -900n)]);
+    expect(await statuses(later)).toEqual(["duplicate", "new"]);
+    expect(await postBatch(db, books.companyId, later, "test")).toMatchObject({ posted: 1, skipped: 1 });
+    const bankBefore = await db.$count(bankTransactions, eq(bankTransactions.companyId, books.companyId));
+    const refused = undoBatch(db, books.companyId, a, "test");
+    await expect(refused).rejects.toMatchObject({ code: "UNDO_BLOCKED_BY_LATER_BATCH" });
+    await expect(refused).rejects.toThrow(
+      "Undo the Checking import for Mar 3, 2026 to Mar 4, 2026 first: it left out transactions as duplicates of this one",
+    );
+    expect(await db.$count(bankTransactions, eq(bankTransactions.companyId, books.companyId))).toBe(bankBefore);
+    await undoBatch(db, books.companyId, later, "test");
+    await undoBatch(db, books.companyId, a, "test");
+    expect(await db.$count(bankTransactions, eq(bankTransactions.companyId, books.companyId))).toBe(0);
+  });
+
+  it("a probable duplicate the owner posted anyway doesn't block undoing the batch it resembles", async () => {
+    const a = await books.stage(checking.id, [row("2026-03-02", "VENDOR A", -700n)]);
+    await postBatch(db, books.companyId, a, "test");
+    const later = await books.stage(checking.id, [row("2026-03-03", "VENDOR A STORE", -700n)]);
+    const [only] = (await review(later)).rows;
+    expect(only?.status).toBe("probableDuplicate");
+    await editRow(db, books.companyId, later, only?.id ?? "", { decision: "post" }, "test");
+    expect(await postBatch(db, books.companyId, later, "test")).toMatchObject({ posted: 1 });
+    await expect(undoBatch(db, books.companyId, a, "test")).resolves.toMatchObject({ removed: 1 });
+  });
+
+  it("undo is refused while a synced Mercury transaction was recognized as a duplicate of it", async () => {
+    const a = await books.stage(checking.id, rows());
+    await postBatch(db, books.companyId, a, "test");
+    const [bt] = await db.select().from(bankTransactions).where(eq(bankTransactions.importBatchId, a));
+    await db.insert(mercuryTransactions).values({
+      companyId: books.companyId,
+      mercuryId: "m-dup",
+      mercuryAccountId: "acct",
+      amountCents: -700n,
+      contentHash: "h",
+      state: "duplicate",
+      bankTransactionId: bt?.id ?? "",
+    });
+    await expect(undoBatch(db, books.companyId, a, "test")).rejects.toThrow(
+      "Undo the Mercury sync first: it left out transactions as duplicates of this one",
+    );
   });
 
   it("discarding a staged statement frees exactly one of its staged copies", async () => {
