@@ -58,6 +58,14 @@ export {
 } from "./import/mercury-export/changes.ts";
 export * from "./import/mercury-export/load.ts";
 export * from "./import/mercury-export/read.ts";
+export { type PdfItem, type PdfPage, readPdfText } from "./import/pdf/extract.ts";
+export { isImageOnly } from "./import/pdf/image-only.ts";
+export {
+  localPdfExtract,
+  localPdfExtractor,
+  type StatementExtractor,
+  statementExtractors,
+} from "./import/pdf/registry.ts";
 export * from "./import/post.ts";
 export * from "./import/review.ts";
 export {
