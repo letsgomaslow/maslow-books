@@ -47,6 +47,7 @@ export const transactionQuery = z.object({
   to: isoDate.optional(),
   ledgerId: z.string().min(1).optional(),
   sourceAccountId: z.string().min(1).optional(),
+  batchId: z.string().min(1).optional(),
   search: z.string().optional(),
   minCents: cents.optional(),
   maxCents: cents.optional(),
@@ -150,6 +151,8 @@ export const groupCategorizeBody = z.object({
   payeeKey: z.string().min(1),
   ledgerId: z.string().min(1),
   saveRule: z.boolean(),
+  /** `ai` when the user applied an AI suggestion as offered (recorded `categorization_method 'ai'`). */
+  source: z.enum(["user", "ai"]).optional(),
 });
 
 /** `PUT /taxes-filed-through`: the date is required; `null` clears it. */
@@ -254,3 +257,65 @@ export const aiKeyBody = z.object({ key: z.string().max(2000) });
 
 /** `GET /api/ai/usage`. */
 export const aiUsageQuery = z.object({ since: isoDate.optional() });
+
+// ---- Statement import (Plan 3 Task 22) ----
+
+/** `POST /imports?sourceAccountId&kind`: the account and what the user said the file is. */
+export const importUploadQuery = z.object({
+  sourceAccountId: z.string().min(1),
+  kind: z.enum(["bank", "card"]),
+});
+export const importHistoryQuery = z.object({
+  sourceAccountId: z.string().min(1).optional(),
+  status: z.enum(["staged", "posted", "discarded", "undone"]).optional(),
+});
+
+/** A 0-based CSV column (the parser reads at most 64). */
+const column = z.number().int().min(0).max(63);
+const amountMapping = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("signed"), column }),
+  z.object({ mode: z.literal("debitCredit"), debit: column, credit: column }),
+  z.object({
+    mode: z.literal("amountWithType"),
+    column,
+    typeColumn: column,
+    debitWords: z.array(z.string().max(40)).max(20),
+  }),
+]);
+export const csvMappingSchema = z.object({
+  headerRow: z.number().int().min(-1).max(100_000),
+  date: column,
+  description: z.array(column).min(1).max(8),
+  amount: amountMapping,
+  balance: column.nullable(),
+  reference: column.nullable(),
+  dateFormat: z.enum(["YYYY-MM-DD", "MM/DD/YYYY", "DD/MM/YYYY", "M/D/YY", "D/M/YY", "DD-Mon-YYYY", "Mon DD, YYYY"]),
+  signConvention: z.enum(["moneyInPositive", "moneyOutPositive"]),
+  decimal: z.enum([".", ","]),
+});
+export const mappingBody = z.object({ mapping: csvMappingSchema, saveProfile: z.boolean() });
+
+/** `PUT /imports/:batchId/balances`: only the fields that change; null clears one. */
+export const balancesBody = z.object({
+  periodStart: isoDate.nullable().optional(),
+  periodEnd: isoDate.nullable().optional(),
+  beginningCents: cents.nullable().optional(),
+  endingCents: cents.nullable().optional(),
+});
+const rowText = z.string().trim().min(1, "Enter a description").max(500);
+export const rowPatchBody = z.object({
+  date: isoDate.optional(),
+  description: rowText.optional(),
+  amountCents: cents.optional(),
+  excluded: z.boolean().optional(),
+  decision: z.enum(["post", "skip"]).optional(),
+  ledgerId: z.string().min(1).nullable().optional(),
+});
+export const rowAddBody = z.object({ date: isoDate, description: rowText, amountCents: cents });
+export const transferBody = z.object({ counterpartId: z.string().min(1).nullable() });
+export const heldCorrectionBody = z.object({
+  ledgerId: z.string().min(1),
+  note: z.string().trim().min(1, "Say why it is corrected").max(500),
+  date: isoDate.optional(),
+  ignoreDuplicate: z.boolean().optional(),
+});

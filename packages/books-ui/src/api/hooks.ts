@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { UploadFile } from "./client";
 import { ApiError, type BooksClient } from "./client";
 import { queryKeys, type Scope } from "./keys";
 import { useBooksApi, useCompany } from "./provider";
@@ -15,7 +16,14 @@ import type {
   BusinessProfilePatch,
   CompanyCreateInput,
   CorrectionInput,
+  CsvMapping,
   DateRange,
+  GroupCategorizeInput,
+  HeldCorrectionInput,
+  ImportBalancesPatch,
+  ImportRowInput,
+  ImportRowPatch,
+  ImportStatementKind,
   InvoiceFilter,
   IsoDate,
   JournalFilter,
@@ -553,3 +561,119 @@ export const useRemoveProviderKey = () =>
 /** "Check again": the server may contact the provider (the owner asked); the list then shows the result. */
 export const useCheckProvider = () =>
   useAiWrite((api, v: { providerId: AiProviderId }) => api.checkAiProvider(v.providerId));
+
+// ---------- Statement import ----------
+
+/** An account's imports, newest first; idle when `sourceAccountId` is null. */
+export function useImportHistory(sourceAccountId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.imports(c ?? "", { history: sourceAccountId }),
+    queryFn: c && sourceAccountId ? ({ signal }) => client.importHistory(c, { sourceAccountId }, signal) : skipToken,
+  });
+}
+
+/** A batch's review (read only: the server contacts no AI provider for it); idle when `batchId` is null. */
+export function useImportReview(batchId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.imports(c ?? "", { review: batchId }),
+    queryFn: c && batchId ? ({ signal }) => client.importReview(c, batchId, signal) : skipToken,
+  });
+}
+
+/** A staged CSV batch's headers and first rows for "Change columns"; idle when `batchId` is null. */
+export function useImportCsvPreview(batchId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.imports(c ?? "", { csvPreview: batchId }),
+    queryFn: c && batchId ? ({ signal }) => client.importCsvPreview(c, batchId, signal) : skipToken,
+  });
+}
+
+/** A staged batch changes only the import screens (and the account's last import). */
+const IMPORT_WRITE: Scope[] = ["imports", "sourceAccounts"];
+/** Posting, undoing or a correction changes the books: every figure may change. */
+const IMPORT_BOOKS_WRITE: Scope[] = [...LEDGER_WRITE, ...IMPORT_WRITE];
+
+export const useUploadStatement = () =>
+  useCompanyWrite(
+    (api, c, v: { sourceAccountId: string; kind: ImportStatementKind; file: UploadFile }) => api.uploadStatement(c, v),
+    IMPORT_WRITE,
+  );
+
+export const useApplyImportMapping = () =>
+  useCompanyWrite(
+    (api, c, v: { batchId: string; mapping: CsvMapping; saveProfile: boolean }) =>
+      api.applyImportMapping(c, v.batchId, { mapping: v.mapping, saveProfile: v.saveProfile }),
+    IMPORT_WRITE,
+  );
+
+export const useSetImportBalances = () =>
+  useCompanyWrite(
+    (api, c, v: { batchId: string; patch: ImportBalancesPatch }) => api.setImportBalances(c, v.batchId, v.patch),
+    IMPORT_WRITE,
+  );
+
+export const useAcknowledgeImportSkips = () =>
+  useCompanyWrite((api, c, v: { batchId: string }) => api.acknowledgeImportSkips(c, v.batchId), IMPORT_WRITE);
+
+export const useEditImportRow = () =>
+  useCompanyWrite(
+    (api, c, v: { batchId: string; rowId: string; patch: ImportRowPatch }) =>
+      api.editImportRow(c, v.batchId, v.rowId, v.patch),
+    IMPORT_WRITE,
+  );
+
+export const useAddImportRow = () =>
+  useCompanyWrite(
+    (api, c, v: { batchId: string; input: ImportRowInput }) => api.addImportRow(c, v.batchId, v.input),
+    IMPORT_WRITE,
+  );
+
+export const useSetImportTransfer = () =>
+  useCompanyWrite(
+    (api, c, v: { batchId: string; rowId: string; counterpartId: string | null }) =>
+      api.setImportTransfer(c, v.batchId, v.rowId, v.counterpartId),
+    IMPORT_WRITE,
+  );
+
+/** Categorizes a payee group (and may save a rule, which the Rules list shows). */
+export const useCategorizeImportGroup = () =>
+  useCompanyWrite(
+    (api, c, v: { batchId: string; input: GroupCategorizeInput }) => api.categorizeImportGroup(c, v.batchId, v.input),
+    [...IMPORT_WRITE, "mercury"],
+  );
+
+export const useDismissHeldRow = () =>
+  useCompanyWrite(
+    (api, c, v: { batchId: string; rowId: string }) => api.dismissHeldRow(c, v.batchId, v.rowId),
+    IMPORT_WRITE,
+  );
+
+export const usePostHeldCorrection = () =>
+  useCompanyWrite(
+    (api, c, v: { batchId: string; rowId: string; input: HeldCorrectionInput }) =>
+      api.postHeldCorrection(c, v.batchId, v.rowId, v.input),
+    IMPORT_BOOKS_WRITE,
+  );
+
+/** "Read with <provider>": the owner asked, so the server sends the file to the chosen provider. */
+export const useReadImportWithAi = () =>
+  useCompanyWrite((api, c, v: { batchId: string }) => api.readImportWithAi(c, v.batchId), IMPORT_WRITE);
+
+/** "Suggest categories": the owner asked; nothing is categorized until a group is applied. */
+export const useSuggestImportCategories = () =>
+  useCompanyWrite((api, c, v: { batchId: string }) => api.suggestImportCategories(c, v.batchId), []);
+
+export const usePostImport = () =>
+  useCompanyWrite((api, c, v: { batchId: string }) => api.postImport(c, v.batchId), IMPORT_BOOKS_WRITE);
+
+export const useDiscardImport = () =>
+  useCompanyWrite((api, c, v: { batchId: string }) => api.discardImport(c, v.batchId), IMPORT_WRITE);
+
+export const useUndoImport = () =>
+  useCompanyWrite((api, c, v: { batchId: string }) => api.undoImport(c, v.batchId), IMPORT_BOOKS_WRITE);

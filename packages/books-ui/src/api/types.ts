@@ -335,6 +335,8 @@ export interface TransactionFilter {
   to?: IsoDate;
   ledgerId?: string;
   sourceAccountId?: string;
+  /** Only the transactions one import posted. */
+  batchId?: string;
   search?: string;
   /** Compared against the absolute amount. */
   minCents?: CentsString;
@@ -908,3 +910,5 @@ export interface AiProviders {
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown };
 }
+
+export type * from "./importTypes";

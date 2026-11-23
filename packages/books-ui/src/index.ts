@@ -1,7 +1,7 @@
 // Public surface of @maslow/books-ui. Never import @maslow/books-core here: its runtime (PGlite) must not
 // reach the browser bundle (ruling R3).
 
-export { ApiError, type BooksClient, createBooksClient, toQuery } from "./api/client";
+export { ApiError, type BooksClient, createBooksClient, toQuery, type UploadFile, uploadType } from "./api/client";
 export * from "./api/hooks";
 export {
   BooksApiProvider,

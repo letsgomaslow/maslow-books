@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AiProvider,
+  type AiRegistry,
   type BooksDb,
   createAiRegistry,
   createAnthropicProvider,
@@ -13,6 +14,7 @@ import {
   createMemorySecretStore,
   createOpenAiProvider,
   defaultFilesDir,
+  type FileStore,
   fakeAnswersFromDir,
   MERCURY_API_BASE,
   mercuryClientFor,
@@ -28,6 +30,7 @@ import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
 import { entryRoutes } from "./routes/entries.ts";
+import { fileRoutes } from "./routes/files.ts";
 import { importRoutes } from "./routes/imports.ts";
 import { invoiceRoutes } from "./routes/invoices.ts";
 import { journalRoutes } from "./routes/journal.ts";
@@ -54,6 +57,8 @@ export interface AppOptions {
   mercury?: { envFilePath?: string; baseUrl?: string; fetch?: typeof fetch; sync?: MercurySyncRunner };
   /** The AI providers this server offers (`main.ts` builds them from env); default none. */
   ai?: { providers: AiProvider[] };
+  /** Where uploaded statements and receipts are kept; default `BOOKS_FILES_DIR`, else `<maslow-books>/.data/files`. */
+  filesDir?: string;
 }
 
 /**
@@ -87,7 +92,7 @@ export function mercurySyncDeps(db: BooksDb, opts: AppOptions): MercuryScheduler
     db,
     secrets,
     clientFactory: (companyId) => mercuryClientFor(secrets, companyId, { baseUrl, fetch: opts.mercury?.fetch }),
-    store: createFileStore(defaultFilesDir(), db),
+    store: createFileStore(opts.filesDir ?? defaultFilesDir(), db),
     now: () => new Date(),
   };
 }
@@ -104,7 +109,13 @@ function mercuryDeps(db: BooksDb, opts: AppOptions): MercuryDeps {
   };
 }
 
-function scopedRoutes(db: BooksDb, opts: AppOptions): express.Router {
+/** What the company routes share: the one file store and the one AI registry of this server. */
+interface Shared {
+  store: FileStore;
+  registry: AiRegistry;
+}
+
+function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Router {
   const router = express.Router({ mergeParams: true });
   router.use(companyScope(db));
   for (const routes of [
@@ -122,10 +133,11 @@ function scopedRoutes(db: BooksDb, opts: AppOptions): express.Router {
     businessProfileRoutes,
     sourceAccountRoutes,
     ruleRoutes,
-    importRoutes,
   ]) {
     router.use(routes(db));
   }
+  router.use(importRoutes(db, shared));
+  router.use(fileRoutes(shared.store));
   router.use(mercuryRoutes(db, mercuryDeps(db, opts)));
   return router;
 }
@@ -142,13 +154,17 @@ function serveClient(app: express.Express, dir: string): void {
 export function createApp(db: BooksDb, options: AppOptions = {}): express.Express {
   // One store for every route: a key or token saved here is the one the providers and the sync read.
   const opts = { ...options, secrets: options.secrets ?? createMemorySecretStore() };
+  const shared: Shared = {
+    store: createFileStore(opts.filesDir ?? defaultFilesDir(), db),
+    registry: createAiRegistry(opts.ai?.providers ?? []),
+  };
   const app = express();
   app.disable("x-powered-by");
   app.use(loopbackOnly);
   app.use(express.json({ limit: "1mb" }));
   app.use("/api/companies", companyRoutes(db));
-  app.use("/api/companies/:companyId", scopedRoutes(db, opts));
-  app.use("/api/ai", aiRoutes(db, { registry: createAiRegistry(opts.ai?.providers ?? []), secrets: opts.secrets }));
+  app.use("/api/companies/:companyId", scopedRoutes(db, opts, shared));
+  app.use("/api/ai", aiRoutes(db, { registry: shared.registry, secrets: opts.secrets }));
   app.use("/api", notFoundHandler);
   if (opts.staticDir && existsSync(opts.staticDir)) serveClient(app, opts.staticDir);
   app.use(errorHandler);

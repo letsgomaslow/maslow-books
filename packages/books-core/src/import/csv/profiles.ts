@@ -145,6 +145,32 @@ async function reread(db: BooksDb, store: FileStore, companyId: string, batchId:
   return bytes;
 }
 
+/**
+ * What "Change columns" starts from for a staged CSV batch: its file's headers and first 8 rows, with the mapping now
+ * in use (the one applied, else the account's saved profile, else the guess). Reads the stored file; writes nothing.
+ */
+export async function csvPreviewForBatch(
+  db: BooksDb,
+  store: FileStore,
+  companyId: string,
+  batchId: string,
+): Promise<CsvPreview> {
+  const bytes = await reread(db, store, companyId, batchId);
+  const batch = await loadStagedBatch(db, companyId, batchId);
+  const file = readCsv(bytes);
+  if ("error" in file) throw new ImportBatchError("MAPPING_READS_NOTHING", file.error);
+  const records = file.records.map((r) => r.cells);
+  const guess = guessMapping(records, batch.statementKind);
+  const signature = headerSignature(headersOf(records, guess.mapping.headerRow));
+  const stored = batch.csvMapping as { mapping?: CsvMapping; preview?: CsvPreview } | null;
+  const profile = await findProfile(db, companyId, {
+    sourceAccountId: batch.sourceAccountId,
+    headerSignature: signature,
+  });
+  const mapping = stored?.mapping ?? profile?.mapping ?? stored?.preview?.mapping ?? guess.mapping;
+  return csvPreview(records, { ...guess, mapping }, profile?.id ?? null);
+}
+
 async function updateBatch(tx: Tx, batchId: string, mapping: CsvMapping, read: RowsResult, profileId: string | null) {
   const b = read.balances;
   const [updated] = await tx

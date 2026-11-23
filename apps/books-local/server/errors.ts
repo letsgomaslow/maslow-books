@@ -1,5 +1,7 @@
 import {
+  type AiErrorCode,
   AiSettingsError,
+  AiTaskError,
   CloseBlockedError,
   CompanyNameError,
   EntryValidationError,
@@ -72,6 +74,22 @@ function mercuryApiMessage(e: MercuryApiError): string {
   return "Mercury couldn't answer right now. Try again later.";
 }
 
+/** The AI refused before sending anything (the owner can fix it in Settings): 409 with its own code. */
+const AI_REFUSALS = new Set<AiErrorCode>([
+  "DISABLED",
+  "NO_PROVIDER",
+  "UNSUPPORTED_INPUT",
+  "NOT_INSTALLED",
+  "NOT_SIGNED_IN",
+  "KEY_MISSING",
+]);
+
+/** An AI run's failure: a refusal is 409; anything the provider did (or failed to do) is 502 `AI_FAILED`. */
+function aiTaskBody(e: AiTaskError): ErrorBody {
+  if (AI_REFUSALS.has(e.code)) return { status: 409, error: { code: e.code, message: e.message } };
+  return { status: 502, error: { code: "AI_FAILED", message: e.message, details: { code: e.code } } };
+}
+
 export interface ErrorBody {
   status: number;
   error: { code: string; message: string; details?: unknown };
@@ -114,6 +132,7 @@ export function toErrorBody(e: unknown): ErrorBody {
   }
   if (e instanceof MercuryError) return { status: MERCURY_STATUS[e.code], error: { code: e.code, message: e.message } };
   if (e instanceof AiSettingsError) return { status: 409, error: { code: e.code, message: e.message } };
+  if (e instanceof AiTaskError) return aiTaskBody(e);
   if (e instanceof SecretStoreError) {
     return { status: e.code === "SECRET_STORE_FAILED" ? 503 : 422, error: { code: e.code, message: e.message } };
   }

@@ -32,6 +32,8 @@ async function startServer(dataDir: string, port: number): Promise<ChildProcess>
       NODE_ENV: "production",
       BOOKS_DATA_DIR: dataDir,
       BOOKS_PORT: String(port),
+      // Uploaded statements go beside the temp data dir, never into the real .data/files.
+      BOOKS_FILES_DIR: join(dataDir, "..", "files"),
       // Never the real Keychain, the real .env.local, or the real Mercury API.
       BOOKS_SECRET_STORE: "memory",
       BOOKS_MERCURY_ENV_FILE: join(dataDir, "..", "no-env-file.env"),

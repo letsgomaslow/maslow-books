@@ -1,5 +1,8 @@
+import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type BooksDb,
@@ -22,6 +25,8 @@ export interface Harness {
   base: string;
   workingId: string;
   mirrorId: string;
+  /** A temp dir of this harness's own for uploaded files (never `.data/files`); removed on close. */
+  filesDir: string;
   close(): Promise<void>;
 }
 
@@ -31,13 +36,17 @@ async function importInto(db: BooksDb, name: string, mode: ImportMode): Promise<
   return id;
 }
 
-/** An in-memory database seeded with both fixture imports (working and mirror), served on a random port. */
+/**
+ * An in-memory database seeded with both fixture imports (working and mirror), served on a random port, with
+ * uploaded files under a temp dir of its own.
+ */
 export async function startHarness(opts: AppOptions = {}): Promise<Harness> {
   const db = await openDatabase();
   const workingId = await importInto(db, "Working books", "working");
   const mirrorId = await importInto(db, "Mercury mirror", "mirror");
+  const filesDir = await mkdtemp(join(tmpdir(), "books-local-files-"));
   const server: Server = await new Promise((resolve) => {
-    const s = createApp(db, opts).listen(0, "127.0.0.1", () => resolve(s));
+    const s = createApp(db, { filesDir, ...opts }).listen(0, "127.0.0.1", () => resolve(s));
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
@@ -45,10 +54,12 @@ export async function startHarness(opts: AppOptions = {}): Promise<Harness> {
     base,
     workingId,
     mirrorId,
+    filesDir,
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await closeDatabase(db);
+      await rm(filesDir, { recursive: true, force: true });
     },
   };
 }

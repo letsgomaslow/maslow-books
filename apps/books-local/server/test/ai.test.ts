@@ -82,6 +82,14 @@ describe("AI routes", () => {
     expect(bad.body.error.code).toBe("VALIDATION_ERROR");
   });
 
+  it("GET /api/ai/settings answers the owner's choices without contacting any provider", async () => {
+    const status = vi.spyOn(fake, "status");
+    const r = await call(h, "GET", "/api/ai/settings");
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ enabled: ["fake"], defaultProvider: "fake" });
+    expect(status).not.toHaveBeenCalled();
+  });
+
   it("PUT …/key stores the key; GET shows only that there is one and its last 4", async () => {
     const output = captureConsole();
     const r = await call(h, "PUT", "/api/ai/providers/fake/key", { key: KEY });

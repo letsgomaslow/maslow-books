@@ -38,6 +38,8 @@ export const queryKeys = {
   businessProfile: scoped<never>("businessProfile"),
   sourceAccounts: scoped<never>("sourceAccounts"),
   mercury: scoped<string>("mercury"),
+  /** Import batches: an account's history, a batch's review and its CSV preview. */
+  imports: scoped<object>("imports"),
   /** App-wide, not per company: the AI providers and their usage. `ai()` is the prefix that invalidates both. */
   ai: (part?: "providers" | "usage", params?: object): readonly unknown[] =>
     part === undefined ? ["books", "ai"] : params === undefined ? ["books", "ai", part] : ["books", "ai", part, params],
@@ -58,4 +60,5 @@ export type Scope =
   | "tags"
   | "businessProfile"
   | "sourceAccounts"
-  | "mercury";
+  | "mercury"
+  | "imports";

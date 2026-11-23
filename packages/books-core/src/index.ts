@@ -53,6 +53,7 @@ export {
   applyMapping,
   csvExtractor,
   csvPreview,
+  csvPreviewForBatch,
   findProfile,
   headerSignature,
   type ImportProfile,
@@ -64,6 +65,7 @@ export * from "./import/edits.ts";
 export * from "./import/errors.ts";
 export * from "./import/gate.ts";
 export * from "./import/held.ts";
+export * from "./import/history.ts";
 export {
   type LineKey,
   type MercuryChange,

@@ -222,7 +222,13 @@ async function createBatch(
     action: "import.stage",
     entityType: "import_batch",
     entityId: batch.id,
-    after: { sourceAccountId: input.sourceAccountId, format: input.format, rows: input.rows.length, failure },
+    // Only why it couldn't be read: a needs-mapping preview holds the file's first rows, which never reach the audit.
+    after: {
+      sourceAccountId: input.sourceAccountId,
+      format: input.format,
+      rows: input.rows.length,
+      failure: failure ? { reason: failure.reason } : null,
+    },
   });
   return batch;
 }

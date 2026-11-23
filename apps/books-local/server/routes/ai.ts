@@ -81,6 +81,11 @@ export function aiRoutes(db: BooksDb, deps: AiDeps): Router {
     };
     sendJson(res, body);
   });
+  // The choices alone (no provider status): the import review reads it to offer "Suggest categories" without
+  // probing a provider that is on (ruling P17).
+  router.get("/settings", async (_req, res) => {
+    sendJson(res, await getAiSettings(db));
+  });
   router.put("/settings", async (req, res) => {
     sendJson(res, await updateAiSettings(db, parse(aiSettingsPatchSchema, req.body), ACTOR));
   });

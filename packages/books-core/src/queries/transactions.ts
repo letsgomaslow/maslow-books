@@ -13,6 +13,8 @@ export interface TransactionFilter {
   to?: string;
   ledgerId?: string;
   sourceAccountId?: string;
+  /** Only the transactions one import batch posted ("View the imported transactions"). */
+  batchId?: string;
   /** Case-insensitive over description and counterparty. */
   search?: string;
   /** Compared against the absolute amount. */
@@ -60,7 +62,7 @@ function baseCte(companyId: string): SQL {
   return sql`
   base as (
     select bt.id as bank_transaction_id, e.id as entry_id, e.entry_date, e.entry_at,
-      sa.id as source_account_id, sa.name as source_account_name,
+      sa.id as source_account_id, sa.name as source_account_name, bt.import_batch_id,
       case when sg.financial_account_type = 'creditCard' then 'card' else 'bank' end as source_kind,
       coalesce(e.description, bt.description, '') as description, bt.counterparty,
       own.amount_cents, own.id as own_line_id, e.review_status, ${lockedSql} as locked, ${badgeSql} as badge
@@ -82,6 +84,7 @@ function conditions(f: TransactionFilter): SQL {
   if (f.from) w.push(sql`entry_date >= ${f.from}::date`);
   if (f.to) w.push(sql`entry_date <= ${f.to}::date`);
   if (f.sourceAccountId) w.push(sql`source_account_id = ${f.sourceAccountId}`);
+  if (f.batchId) w.push(sql`import_batch_id = ${f.batchId}`);
   if (f.ledgerId) {
     w.push(sql`exists (select 1 from journal_lines cl where cl.journal_entry_id = entry_id
       and cl.id <> own_line_id and cl.ledger_id = ${f.ledgerId})`);

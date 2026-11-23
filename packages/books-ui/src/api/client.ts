@@ -6,16 +6,34 @@ import type {
   AiSettingsPatch,
   AiUsageSummary,
   ApiErrorBody,
+  BatchReview,
   BooksPullResult,
   BusinessProfile,
   BusinessProfilePatch,
+  CategorySuggestions,
   CloseChecklist,
   Company,
   CompanyCreateInput,
   CorrectionInput,
+  CsvMapping,
+  CsvPreview,
   Dashboard,
   DateRange,
   EntryDetail,
+  GroupCategorizeInput,
+  GroupCategorizeResult,
+  HeldCorrectionInput,
+  HeldCorrectionResult,
+  ImportBalancesPatch,
+  ImportBatchStatus,
+  ImportHistoryRow,
+  ImportPostResult,
+  ImportRowAdded,
+  ImportRowInput,
+  ImportRowPatch,
+  ImportStatementKind,
+  ImportUndoResult,
+  ImportUploadResult,
   InvoiceFilter,
   InvoiceRow,
   IsoDate,
@@ -28,6 +46,7 @@ import type {
   LineResult,
   ListResult,
   ManualEntryInput,
+  MappingApplied,
   MercuryAccount,
   MercuryChangeApplied,
   MercuryConnection,
@@ -112,17 +131,11 @@ export interface ClientOptions {
   fetch?: typeof fetch;
 }
 
-function requester(opts: ClientOptions) {
+/** Sends `init` to `path` under the base URL; the parsed body, or an `ApiError` for a non-2xx answer. */
+function sender(opts: ClientOptions) {
   const base = opts.baseUrl.replace(/\/+$/, "");
-  return async <T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
+  return async <T>(path: string, init: RequestInit): Promise<T> => {
     const doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
-    const init: RequestInit = { method, headers: { accept: "application/json" } };
-    // A superseded or unmounted query aborts its request instead of leaving it to run on the server.
-    if (signal) init.signal = signal;
-    if (body !== undefined) {
-      init.body = JSON.stringify(body);
-      init.headers = { ...init.headers, "content-type": "application/json" };
-    }
     const res = await doFetch(`${base}${path}`, init);
     const parsed = await readBody(res);
     if (!res.ok) {
@@ -135,6 +148,45 @@ function requester(opts: ClientOptions) {
   };
 }
 
+function requester(opts: ClientOptions) {
+  const send = sender(opts);
+  return async <T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
+    const init: RequestInit = { method, headers: { accept: "application/json" } };
+    // A superseded or unmounted query aborts its request instead of leaving it to run on the server.
+    if (signal) init.signal = signal;
+    if (body !== undefined) {
+      init.body = JSON.stringify(body);
+      init.headers = { ...init.headers, "content-type": "application/json" };
+    }
+    return send<T>(path, init);
+  };
+}
+
+/** A statement file to upload: its bytes and its name. */
+export interface UploadFile {
+  name: string;
+  /** A `File` (or any Blob). */
+  data: Blob;
+}
+
+/** The request type by the file's extension (browsers often give a `.csv` no type); the server sniffs the bytes. */
+export const uploadType = (name: string): string => (/\.pdf$/i.test(name) ? "application/pdf" : "text/csv");
+
+/** POSTs the file's raw bytes with its name in `X-File-Name` (URI-encoded). */
+function uploader(opts: ClientOptions) {
+  const send = sender(opts);
+  return <T>(path: string, file: UploadFile): Promise<T> =>
+    send<T>(path, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": uploadType(file.name),
+        "x-file-name": encodeURIComponent(file.name),
+      },
+      body: file.data,
+    });
+}
+
 /**
  * Typed calls for every route of the local API. Company-scoped calls take the company id first; reads take an
  * optional `AbortSignal` last (TanStack Query's, so a superseded query cancels its fetch).
@@ -145,6 +197,7 @@ export function createBooksClient(opts: ClientOptions) {
   const co = (companyId: string, path: string) => `/companies/${encodeURIComponent(companyId)}${path}`;
   const id = encodeURIComponent;
   return {
+    ...importCalls(call, uploader(opts), co),
     companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
     createCompany: (input: CompanyCreateInput) => call<Company>("POST", "/companies", input),
     renameCompany: (c: string, name: string) => call<Company>("PUT", co(c, "/name"), { name }),
@@ -242,6 +295,54 @@ export function createBooksClient(opts: ClientOptions) {
       call<AiProviderStatus>("POST", `/ai/providers/${id(providerId)}/check`),
     aiUsage: (params: { since?: IsoDate } = {}, signal?: AbortSignal) =>
       get<AiUsageSummary[]>(`/ai/usage${toQuery(params)}`, signal),
+  };
+}
+
+type Call = ReturnType<typeof requester>;
+type Upload = ReturnType<typeof uploader>;
+
+/** The statement import routes (`/companies/:id/imports…`). */
+function importCalls(call: Call, upload: Upload, co: (companyId: string, path: string) => string) {
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
+  const b = (c: string, batchId: string, path = "") => co(c, `/imports/${encodeURIComponent(batchId)}${path}`);
+  const row = (rowId: string) => encodeURIComponent(rowId);
+  return {
+    uploadStatement: (c: string, v: { sourceAccountId: string; kind: ImportStatementKind; file: UploadFile }) =>
+      upload<ImportUploadResult>(
+        co(c, `/imports${toQuery({ sourceAccountId: v.sourceAccountId, kind: v.kind })}`),
+        v.file,
+      ),
+    importHistory: (
+      c: string,
+      filter: { sourceAccountId?: string; status?: ImportBatchStatus },
+      signal?: AbortSignal,
+    ) => get<ImportHistoryRow[]>(co(c, `/imports${toQuery(filter)}`), signal),
+    importReview: (c: string, batchId: string, signal?: AbortSignal) => get<BatchReview>(b(c, batchId), signal),
+    importCsvPreview: (c: string, batchId: string, signal?: AbortSignal) =>
+      get<CsvPreview>(b(c, batchId, "/csv-preview"), signal),
+    applyImportMapping: (c: string, batchId: string, body: { mapping: CsvMapping; saveProfile: boolean }) =>
+      call<MappingApplied>("PUT", b(c, batchId, "/mapping"), body),
+    setImportBalances: (c: string, batchId: string, patch: ImportBalancesPatch) =>
+      call<undefined>("PUT", b(c, batchId, "/balances"), patch),
+    acknowledgeImportSkips: (c: string, batchId: string) => call<undefined>("POST", b(c, batchId, "/acknowledge")),
+    editImportRow: (c: string, batchId: string, rowId: string, patch: ImportRowPatch) =>
+      call<undefined>("PATCH", b(c, batchId, `/rows/${row(rowId)}`), patch),
+    addImportRow: (c: string, batchId: string, input: ImportRowInput) =>
+      call<ImportRowAdded>("POST", b(c, batchId, "/rows"), input),
+    setImportTransfer: (c: string, batchId: string, rowId: string, counterpartId: string | null) =>
+      call<undefined>("PUT", b(c, batchId, `/rows/${row(rowId)}/transfer`), { counterpartId }),
+    categorizeImportGroup: (c: string, batchId: string, input: GroupCategorizeInput) =>
+      call<GroupCategorizeResult>("POST", b(c, batchId, "/groups"), input),
+    dismissHeldRow: (c: string, batchId: string, rowId: string) =>
+      call<undefined>("POST", b(c, batchId, `/held/${row(rowId)}/dismiss`)),
+    postHeldCorrection: (c: string, batchId: string, rowId: string, input: HeldCorrectionInput) =>
+      call<HeldCorrectionResult>("POST", b(c, batchId, `/held/${row(rowId)}/correction`), input),
+    readImportWithAi: (c: string, batchId: string) => call<BatchReview>("POST", b(c, batchId, "/read-with-ai")),
+    suggestImportCategories: (c: string, batchId: string) =>
+      call<CategorySuggestions>("POST", b(c, batchId, "/suggest-categories")),
+    postImport: (c: string, batchId: string) => call<ImportPostResult>("POST", b(c, batchId, "/post")),
+    discardImport: (c: string, batchId: string) => call<undefined>("POST", b(c, batchId, "/discard")),
+    undoImport: (c: string, batchId: string) => call<ImportUndoResult>("POST", b(c, batchId, "/undo")),
   };
 }
 
