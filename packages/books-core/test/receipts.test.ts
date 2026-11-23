@@ -15,7 +15,7 @@ import {
   undoBatch,
 } from "../src/index.ts";
 import { receiptJsonSchema } from "../src/receipts/extract.ts";
-import { matchReceipt } from "../src/receipts/match.ts";
+import { isClearWinner, matchReceipt } from "../src/receipts/match.ts";
 import {
   applySuggestedCategory,
   attachReceipt,
@@ -168,6 +168,51 @@ describe("receipts", () => {
     expect(view.candidates.map((c) => c.entryId)).toEqual(ids);
     expect(view.candidates.map((c) => c.score)).toEqual([expect.closeTo(0.65, 5), expect.closeTo(0.52, 5)]);
     expect(await attachmentsOf(ids[0] ?? "")).toEqual([]);
+  });
+
+  it("two matching charges a day apart: the best (0.9) is not 0.15 ahead of the next (0.8), so it waits", async () => {
+    const ids = await postCharges([
+      ["2026-03-04", "CORNER BISTRO", -4218n],
+      ["2026-03-05", "CORNER BISTRO", -4218n],
+    ]);
+    const { bytes, file } = await receiptFile(BISTRO);
+    const view = await upload(await aiOn(fakeAiResponses([{ bytes, receipt: BISTRO }])), file);
+    expect(view.status).toBe("needsReview");
+    expect(view.matchedEntry).toBeNull();
+    expect(view.candidates.map((c) => [c.entryId, c.score])).toEqual([
+      [ids[0], expect.closeTo(0.9, 5)],
+      [ids[1], expect.closeTo(0.8, 5)],
+    ]);
+    expect(await db.select().from(entryAttachments)).toEqual([]);
+  });
+
+  it("a clear winner, 0.15 or more ahead of the next, is attached", async () => {
+    // Same day (1.0) against two days later (0.8): 0.2 ahead.
+    const [sameDay, later] = await postCharges([
+      ["2026-03-03", "CORNER BISTRO", -4218n],
+      ["2026-03-05", "CORNER BISTRO", -4218n],
+    ]);
+    const { bytes, file } = await receiptFile(BISTRO);
+    const view = await upload(await aiOn(fakeAiResponses([{ bytes, receipt: BISTRO }])), file);
+    expect(view).toMatchObject({ status: "matched", matchedEntry: { id: sameDay } });
+    expect(await attachmentsOf(sameDay ?? "")).toHaveLength(1);
+    expect(await attachmentsOf(later ?? "")).toEqual([]);
+  });
+
+  it("isClearWinner: at least 0.75, and at least 0.15 ahead (exactly 0.15 counts)", () => {
+    const m = (score: number) => ({
+      entryId: "e",
+      date: "2026-03-03",
+      description: "",
+      amountCents: -1n,
+      accountName: "",
+      score,
+    });
+    expect(isClearWinner([m(0.9), m(0.75)])).toBe(true);
+    expect(isClearWinner([m(0.9), m(0.8)])).toBe(false);
+    expect(isClearWinner([m(0.74)])).toBe(false);
+    expect(isClearWinner([m(0.75)])).toBe(true);
+    expect(isClearWinner([])).toBe(false);
   });
 
   it("only entries dated 0–5 days after the receipt are candidates (ruling P20)", async () => {
