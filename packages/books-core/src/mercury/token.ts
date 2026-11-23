@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { and, eq, isNotNull, max, sql } from "drizzle-orm";
-import { journalEntries, mercuryConnections } from "../db/schema.ts";
+import { journalEntries, mercuryBooksCategorizations, mercuryConnections } from "../db/schema.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { addDays } from "../reports/periods.ts";
 import { mercuryTokenAccount, type SecretStore } from "../secret-store/store.ts";
@@ -29,6 +29,8 @@ export interface MercuryConnection {
   statusMessage: string | null;
   /** Whether `maslow-books/.env.local` exists (checked by name only; it is never read here). */
   envFileExists: boolean;
+  /** Mercury Books categorizations are stored (the comparison stays reachable after the token is removed). */
+  hasComparison: boolean;
 }
 
 export const UNAUTHORIZED_MESSAGE =
@@ -188,6 +190,11 @@ export async function getMercuryConnection(
 ): Promise<MercuryConnection> {
   const [row] = await db.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, companyId));
   const status: MercuryConnectionStatus = row && isStatus(row.status) ? row.status : "notConnected";
+  const [compared] = await db
+    .select({ id: mercuryBooksCategorizations.mercuryTxnId })
+    .from(mercuryBooksCategorizations)
+    .where(eq(mercuryBooksCategorizations.companyId, companyId))
+    .limit(1);
   return {
     connected: Boolean(row?.tokenLast4),
     tokenLast4: row?.tokenLast4 ?? null,
@@ -196,6 +203,7 @@ export async function getMercuryConnection(
     status,
     statusMessage: STATUS_MESSAGES[status] ?? null,
     envFileExists: opts.envFilePath ? existsSync(opts.envFilePath) : false,
+    hasComparison: compared !== undefined,
   };
 }
 

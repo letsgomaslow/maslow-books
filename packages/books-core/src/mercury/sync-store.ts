@@ -27,6 +27,10 @@ export interface ReviewNote {
   reason?: string;
 }
 
+/** A duplicate (settled, or under review) of a transaction the sync didn't book itself: its date isn't compared. */
+const duplicateOf = (r: { state: MercuryTxnState; review: ReviewNote | null }): boolean =>
+  r.state === "duplicate" || r.review?.settled === "duplicate";
+
 async function knownTxns(tx: Tx, companyId: string, ids: string[]): Promise<Map<string, KnownTxn>> {
   if (ids.length === 0) return new Map();
   const res = await tx.execute<{
@@ -54,7 +58,7 @@ async function knownTxns(tx: Tx, companyId: string, ids: string[]): Promise<Map<
         state: r.state,
         contentHash: r.hash,
         importRowId: r.row,
-        booked: r.cents !== null && r.date !== null ? { amountCents: BigInt(r.cents), date: r.date } : null,
+        booked: r.cents === null ? null : { amountCents: BigInt(r.cents), date: duplicateOf(r) ? null : r.date },
         settled: r.review?.settled ?? null,
       },
     ]),

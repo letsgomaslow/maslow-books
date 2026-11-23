@@ -6,6 +6,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -659,6 +660,10 @@ export const mercurySyncState = pgTable("mercury_sync_state", {
     .references(() => companies.id),
   lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
   lastPostedDate: date("last_posted_date", { mode: "string" }),
+  /** Mercury Books answered 404 (it has ended): the shadow comparison is frozen as of this date. */
+  booksEndedOn: date("books_ended_on", { mode: "string" }),
+  /** The last Books pull: `ok`, or `forbidden` (a 403: paused and reported, never "ended"). */
+  booksPull: text("books_pull", { enum: ["ok", "forbidden"] }),
 });
 
 /**
@@ -680,4 +685,41 @@ export const mercuryStatements = pgTable(
     checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.companyId, t.mercuryAccountId, t.endDate] })],
+);
+
+/**
+ * How Mercury Books categorized a synced transaction (the shadow comparison's other side), keyed by its banking id.
+ * `lines` are Mercury's non-bank lines, debit-positive cents as strings; `ledgerId` is the working ledger with that
+ * Books id, or null when the working chart lacks it.
+ */
+export const mercuryBooksCategorizations = pgTable(
+  "mercury_books_categorizations",
+  {
+    companyId: companyId(),
+    mercuryTxnId: text("mercury_txn_id").notNull(),
+    booksEntryId: text("books_entry_id").notNull(),
+    lines: jsonb("lines")
+      .$type<{ ledgerExtId: string; ledgerId: string | null; ledgerName: string; amountCents: string }[]>()
+      .notNull(),
+    method: text("method"),
+    confidence: doublePrecision("confidence"),
+    reviewStatus: text("review_status"),
+    source: text("source", { enum: ["booksApi", "mirror"] }).notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.mercuryTxnId] })],
+);
+
+/** The owner's answer to a disagreement in the shadow comparison (the latest per entry). */
+export const shadowDecisions = pgTable(
+  "shadow_decisions",
+  {
+    companyId: companyId(),
+    /** No foreign key: undoing a sync batch may remove the entry (the decision then simply matches nothing). */
+    entryId: text("entry_id").notNull(),
+    decision: text("decision", { enum: ["useMercury", "keepOurs"] }).notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
+    actor: text("actor").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.entryId] })],
 );

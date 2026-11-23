@@ -59,6 +59,7 @@ const MERCURY_STATUS: Record<MercuryErrorCode, number> = {
   SYNC_RUNNING: 409,
   NO_MERCURY_CHANGE: 409,
   MERCURY_CHANGE_UNSUPPORTED: 409,
+  MERCURY_LEDGER_MISSING: 409,
 };
 
 /** What the owner reads when Mercury refused or failed; never Mercury's own text (it may echo what was sent). */

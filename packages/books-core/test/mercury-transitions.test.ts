@@ -121,3 +121,15 @@ describe("transition", () => {
     expect(transition(known("skipped", snap()), snap({ amount: -15 }))).toEqual({ kind: "refresh", state: "skipped" });
   });
 });
+
+describe("a duplicate of a transaction the export booked", () => {
+  // The export dates entries by Mercury Books' own datetime, which needn't match the banking postedAt.
+  const dup = (from: TxnSnapshot) => known("duplicate", from, { booked: { amountCents: from.booksCents, date: null } });
+  it("compares amount and status, not the date", () => {
+    expect(transition(dup(snap()), snap({ postedAt: "2026-03-05T15:00:00Z" }))).toEqual({
+      kind: "refresh",
+      state: "duplicate",
+    });
+    expect(transition(dup(snap()), snap({ amount: -15 }))).toMatchObject({ kind: "changed" });
+  });
+});

@@ -239,3 +239,12 @@ export const mercuryMappingBody = z.union([
   z.object({ create: z.object({ name: z.string(), kind: z.enum(SOURCE_ACCOUNT_KINDS) }).strict() }).strict(),
   z.object({ ignore: z.literal(true) }).strict(),
 ]);
+
+/** `GET /mercury/comparison`. */
+export const comparisonQuery = z.object({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  filter: z.enum(["all", "disagree", "agree", "mercuryOnly"]).optional(),
+});
+/** `POST /mercury/books-pull`: the window, by default the synced one (sync start − 14 days to today). */
+export const booksPullBody = z.object({ from: isoDate.optional(), to: isoDate.optional() }).default({});

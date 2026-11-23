@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Navigate, NavLink, useLocation } from "react-router";
-import { useTasks } from "../../api/hooks";
+import { useMercuryConnection, useTasks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import { Icon } from "../icons";
 import { ToastProvider } from "../Toast";
@@ -30,6 +30,7 @@ export function AppShell({ nav, children }: AppShellProps) {
   const { company, isLoading, error } = useCompany();
   const { pathname } = useLocation();
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
+  const shown = useVisibleNav(nav);
   const showPeriod = activeNavItem(nav, pathname)?.usesPeriod === true && company !== null;
   const noBusiness = !isLoading && !error && company === null;
   if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
@@ -47,7 +48,7 @@ export function AppShell({ nav, children }: AppShellProps) {
             <span className="mb-brand__name">Maslow Books</span>
           </div>
           <nav aria-label="Books" className="mb-nav">
-            <NavList items={nav} />
+            <NavList items={shown} />
           </nav>
         </aside>
         <div className="mb-main">
@@ -77,6 +78,15 @@ export function AppShell({ nav, children }: AppShellProps) {
       </div>
     </ToastProvider>
   );
+}
+
+/** The nav without conditional items whose condition doesn't hold (Mercury comparison: connected or compared). */
+function useVisibleNav(nav: NavItem[]): NavItem[] {
+  const { company } = useCompany();
+  const working = company?.kind === "working" && !company.isDemo;
+  const connection = useMercuryConnection(working).data;
+  const comparison = working && (connection?.connected === true || connection?.hasComparison === true);
+  return nav.filter((item) => item.when !== "mercuryComparison" || comparison);
 }
 
 function NavList({ items }: { items: NavItem[] }) {

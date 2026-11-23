@@ -189,6 +189,7 @@ describe("Home → Needs attention → Mercury sync", () => {
     status: "connected",
     statusMessage: null,
     envFileExists: false,
+    hasComparison: false,
   };
   const paused = {
     mercuryAccountId: "mx-credit",

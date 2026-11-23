@@ -8,6 +8,7 @@ import {
   HomeScreen,
   InvoicesScreen,
   JournalEntriesScreen,
+  MercuryComparisonScreen,
   OnboardingScreen,
   PlaceholderScreen,
   ReportScreen,
@@ -39,6 +40,7 @@ function Shell() {
 const shellRoutes: RouteObject[] = [
   { index: true, element: <HomeScreen /> },
   { path: "transactions", element: <TransactionsScreen /> },
+  { path: "transactions/mercury-comparison", element: <MercuryComparisonScreen /> },
   { path: "accounts", element: <AccountsScreen /> },
   { path: "cleanup-tasks", element: <TasksScreen /> },
   { path: "reports/balance-sheet", element: <ReportScreen kind="balance-sheet" /> },

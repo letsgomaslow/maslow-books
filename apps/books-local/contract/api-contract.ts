@@ -35,16 +35,19 @@ import type {
   listTasks,
   listTransactions,
   previewRule,
+  pullMercuryBooks,
   renameCompany,
   reorderRules,
   ruleFromCategorization,
   saveRule,
+  shadowComparison,
   syncMercury,
   trialBalance,
   updateBusinessProfile,
   updateSourceAccount,
 } from "@maslow/books-core";
 import type {
+  BooksPullResult,
   BusinessProfile,
   CloseChecklist,
   Company,
@@ -71,6 +74,8 @@ import type {
   RuleApplyResult,
   RulePreview,
   RuleSuggestion,
+  ShadowDecisionResult,
+  ShadowReport,
   SourceAccount,
   SourceAccountKind,
   TagGroupList,
@@ -81,7 +86,11 @@ import type {
   UsState,
 } from "@maslow/books-ui";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
-import type { MaskedProfileSuggestion, MercuryChangeAppliedBody } from "../server/routes/mercury.ts";
+import type {
+  MaskedProfileSuggestion,
+  MercuryChangeAppliedBody,
+  ShadowDecisionBody,
+} from "../server/routes/mercury.ts";
 
 /** What `JSON.stringify` with the server's replacer (`server/json.ts`) makes of a value's type. */
 type Jsonify<T> = T extends bigint
@@ -158,4 +167,8 @@ export type ApiContract = [
   Expect<Same<Served<typeof syncMercury>, MercurySyncResult>>,
   Expect<Same<Served<typeof getSyncStatus>, MercurySyncStatus>>,
   Expect<Same<Jsonify<MercuryChangeAppliedBody>, MercuryChangeApplied>>,
+  // Shadow comparison (Task 13): the report, the owner's decisions and a manual Books pull.
+  Expect<Same<Served<typeof shadowComparison>, ShadowReport>>,
+  Expect<Same<Jsonify<ShadowDecisionBody>, ShadowDecisionResult>>,
+  Expect<Same<Served<typeof pullMercuryBooks>, BooksPullResult>>,
 ];

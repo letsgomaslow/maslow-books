@@ -35,6 +35,7 @@ export const NOT_CONNECTED = {
   status: "notConnected",
   statusMessage: null,
   envFileExists: false,
+  hasComparison: false,
 } as const;
 
 export interface Call {

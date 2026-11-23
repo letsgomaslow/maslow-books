@@ -65,7 +65,9 @@ export async function applyMercuryChange(
     await loadMercuryCompany(tx, companyId);
     const { review, bankTransactionId, booksCents } = await loadChange(tx, companyId, mercuryId);
     const { entry, bank, other } = await entryLines(tx, companyId, bankTransactionId);
-    const date = review.postedDate ?? entry.entryDate;
+    // Only a reported date change moves the entry (a duplicate's date is never compared, so never moved).
+    const moved = review.changes?.some((c) => c.field === "date") ? review.postedDate : null;
+    const date = moved ?? entry.entryDate;
     const locked = await lockedThrough(tx, companyId);
     assertDateOpen(entry.entryDate, locked);
     assertDateOpen(date, locked);

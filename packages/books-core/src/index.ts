@@ -46,11 +46,27 @@ export * from "./import/undo.ts";
 export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/errors.ts";
 export * from "./ledger/index.ts";
 export * from "./mercury/accounts.ts";
+export {
+  backfillFromMirror,
+  MERCURY_BOOKS_END,
+  pullMercuryBooks,
+} from "./mercury/books-pull.ts";
 export * from "./mercury/card-sign.ts";
 export { applyMercuryChange } from "./mercury/changes.ts";
 export * from "./mercury/client.ts";
 export * from "./mercury/errors.ts";
 export * from "./mercury/org.ts";
+export {
+  BOOKS_FORBIDDEN_MESSAGE,
+  keepOurs,
+  type OursSource,
+  type ShadowDecision,
+  type ShadowFilter,
+  type ShadowReport,
+  type ShadowRow,
+  shadowComparison,
+  useMercuryCategorization,
+} from "./mercury/shadow.ts";
 export { snapshotOf, type TxnSnapshot } from "./mercury/snapshots.ts";
 export {
   isSyncRunning,

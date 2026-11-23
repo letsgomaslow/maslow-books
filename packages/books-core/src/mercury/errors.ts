@@ -14,7 +14,8 @@ export type MercuryErrorCode =
   | "INVALID_MAPPING"
   | "SYNC_RUNNING"
   | "NO_MERCURY_CHANGE"
-  | "MERCURY_CHANGE_UNSUPPORTED";
+  | "MERCURY_CHANGE_UNSUPPORTED"
+  | "MERCURY_LEDGER_MISSING";
 
 /** A Mercury connection refusal. Messages never contain the token. */
 export class MercuryError extends Error {

@@ -97,6 +97,8 @@ export interface MercuryConnection {
   statusMessage: string | null;
   /** `maslow-books/.env.local` exists, so its token can be imported. */
   envFileExists: boolean;
+  /** Mercury Books categorizations are stored: the Mercury comparison has something to show. */
+  hasComparison: boolean;
 }
 
 /** A business-details field name. */
@@ -139,6 +141,65 @@ export interface MercurySyncStatus {
 /** `POST /mercury/changes/:mercuryId/apply`. */
 export interface MercuryChangeApplied {
   applied: boolean;
+}
+
+// ---- Shadow comparison with Mercury Books ----
+
+export type ShadowSource = "rule" | "user" | "transfer" | "uncategorized" | "ai";
+export type ShadowFilter = "all" | "disagree" | "agree" | "mercuryOnly";
+export type ShadowDecision = "useMercury" | "keepOurs";
+
+/** One synced transaction: our non-bank lines beside Mercury Books' (amounts debit-positive). */
+export interface ShadowRow {
+  /** Null for a transaction Mercury Books has and the sync never booked. */
+  entryId: string | null;
+  date: IsoDate | null;
+  description: string;
+  amountCents: CentsString;
+  locked: boolean;
+  ours: {
+    ledgers: { ledgerId: string; name: string; amountCents: CentsString }[];
+    source: ShadowSource;
+    ruleName: string | null;
+  };
+  mercury: {
+    ledgers: { ledgerId: string | null; name: string; amountCents: CentsString }[];
+    method: string | null;
+    confidence: number | null;
+  };
+  agree: boolean;
+  decision: ShadowDecision | null;
+}
+
+/** `GET /mercury/comparison`. */
+export interface ShadowReport {
+  compared: number;
+  agree: number;
+  disagree: number;
+  agreementPct: number | null;
+  frozenOn: IsoDate | null;
+  pausedMessage: string | null;
+  byMethod: { mercuryMethod: string; oursSource: ShadowSource; n: number; agree: number }[];
+  rows: ShadowRow[];
+}
+
+/** `POST /mercury/comparison/:entryId/use-mercury` and `/keep-ours`. */
+export interface ShadowDecisionResult {
+  entryId: string;
+  decision: ShadowDecision;
+}
+
+/** `POST /mercury/books-pull`. */
+export interface BooksPullResult {
+  fetched: number;
+  stopped: "booksEnded" | "forbidden" | null;
+}
+
+/** `POST /rules`: a new categorization rule. */
+export interface RuleInput {
+  name: string;
+  match: RuleMatch;
+  ledgerId: string;
 }
 
 /** The business-details fields Mercury's API can fill in. */

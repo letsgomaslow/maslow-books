@@ -12,8 +12,11 @@ export interface KnownTxn {
   contentHash: string;
   /** The staged row carrying it (state `staged`). */
   importRowId: string | null;
-  /** The books' copy (posted, or the existing transaction it duplicates): amount and date as booked. */
-  booked: { amountCents: Cents; date: string } | null;
+  /**
+   * The books' copy (posted, or the existing transaction it duplicates): amount and date as booked. The date is null
+   * for a duplicate of an export row: Mercury Books dates its entries its own way, so only amount and status compare.
+   */
+  booked: { amountCents: Cents; date: string | null } | null;
   /** While `reviewNeeded`: the state it returns to once Mercury and the books agree again. */
   settled: MercuryTxnState | null;
 }
@@ -46,12 +49,12 @@ function beforeBooks(snap: TxnSnapshot, unstageRowId: string | null): Transition
 }
 
 /** How Mercury's transaction now differs from the books' copy: amount, date, and a status that is no longer sent. */
-export function changesOf(booked: { amountCents: Cents; date: string }, snap: TxnSnapshot): SyncChange[] {
+export function changesOf(booked: NonNullable<KnownTxn["booked"]>, snap: TxnSnapshot): SyncChange[] {
   const changes: SyncChange[] = [];
   if (snap.booksCents !== booked.amountCents) {
     changes.push({ field: "amount", from: money(booked.amountCents), to: money(snap.booksCents) });
   }
-  if (snap.postedDate && snap.postedDate !== booked.date) {
+  if (snap.postedDate && booked.date !== null && snap.postedDate !== booked.date) {
     changes.push({ field: "date", from: booked.date, to: snap.postedDate });
   }
   if (snap.status !== "sent") changes.push({ field: "status", from: "sent", to: snap.status });

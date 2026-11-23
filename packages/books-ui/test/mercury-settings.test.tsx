@@ -14,6 +14,7 @@ const DISCONNECTED: MercuryConnection = {
   status: "notConnected",
   statusMessage: null,
   envFileExists: false,
+  hasComparison: false,
 };
 const SAVED: MercuryConnection = { ...DISCONNECTED, connected: true, tokenLast4: "3456", status: "untested" };
 

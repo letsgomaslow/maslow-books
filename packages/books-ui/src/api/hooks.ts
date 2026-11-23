@@ -26,6 +26,9 @@ import type {
   ReportKind,
   Reports,
   ReviewStatus,
+  RuleInput,
+  ShadowDecision,
+  ShadowFilter,
   SourceAccountCreateInput,
   SourceAccountUpdateInput,
   SplitInput,
@@ -222,6 +225,27 @@ export function useMercurySyncStatus(enabled = true) {
   return useQuery({
     queryKey: queryKeys.mercury(c ?? "", "sync-status"),
     queryFn: c && enabled ? ({ signal }) => client.mercurySyncStatus(c, signal) : skipToken,
+  });
+}
+
+/** Our categories against Mercury Books' (no call to Mercury). */
+export function useMercuryComparison(params: { filter?: ShadowFilter }) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.mercury(c ?? "", `comparison:${params.filter ?? "all"}`),
+    queryFn: c ? ({ signal }) => client.mercuryComparison(c, params, signal) : skipToken,
+  });
+}
+
+/** The rule a categorized entry suggests (name, words to match, ledger); idle while `entryId` is null. */
+export function useRuleSuggestion(entryId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.entry(c ?? "", `rule-suggestion:${entryId ?? ""}`),
+    queryFn: c && entryId ? ({ signal }) => client.ruleSuggestion(c, entryId, signal) : skipToken,
+    gcTime: 0,
   });
 }
 
@@ -460,6 +484,16 @@ export const useApplyMercuryChange = () =>
     (api, c, v: { mercuryId: string }) => api.applyMercuryChange(c, v.mercuryId),
     [...LEDGER_WRITE, "mercury"],
   );
+
+/** "Use Mercury's" (recategorizes the entry) or "Keep ours" in the Mercury comparison. */
+export const useShadowDecision = () =>
+  useCompanyWrite(
+    (api, c, v: { entryId: string; decision: ShadowDecision }) => api.decideShadow(c, v.entryId, v.decision),
+    [...LEDGER_WRITE, "mercury"],
+  );
+
+/** Saves a new categorization rule (it applies to rows staged from now on). */
+export const useCreateRule = () => useCompanyWrite((api, c, v: RuleInput) => api.createRule(c, v), ["mercury"]);
 
 export const useDetectMercurySign = () =>
   useCompanyWrite(

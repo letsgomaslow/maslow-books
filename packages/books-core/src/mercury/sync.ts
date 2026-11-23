@@ -7,7 +7,9 @@ import { companies, mercuryConnections, mercurySyncRuns, mercurySyncState, mercu
 import type { FileStore } from "../files/store.ts";
 import { loadImportAccount } from "../import/batch-data.ts";
 import { writeAudit } from "../ledger/audit.ts";
+import { addDays } from "../reports/periods.ts";
 import { type MercuryAccountRow, refreshMercuryAccounts, selectMercuryAccountRows } from "./accounts.ts";
+import { MERCURY_BOOKS_END, pullMercuryBooks } from "./books-pull.ts";
 import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
 import { loadMercuryCompany, MercuryError } from "./errors.ts";
@@ -208,6 +210,7 @@ async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOpt
     const syncStart = await resolveSyncStart(db, companyId, actor);
     plan = await planAccounts(db, deps.client, companyId);
     const checks = await syncAccounts(db, deps, companyId, { plan, syncStart, today, actor });
+    await pullBooks(db, deps.client, companyId, { syncStart, today });
     const result = await summarize(db, companyId, plan);
     await finish(db, companyId, { runId, today, at, actor, result, checks });
     return result;
@@ -250,6 +253,26 @@ async function syncAccounts(db: BooksDb, deps: SyncDeps, companyId: string, c: R
   addSettled(c.plan, await reconcile(db, companyId));
   await deps.onStep?.("posted");
   return statementChecks(db, deps.client, companyId, c);
+}
+
+/**
+ * Task 13: while Mercury Books exists (through Dec 31, 2026, until it answers 404), each run also reads its
+ * categorization of the synced window for the shadow comparison. A Books failure never fails the banking sync.
+ */
+async function pullBooks(
+  db: BooksDb,
+  client: MercuryClient,
+  companyId: string,
+  w: { syncStart: string; today: string },
+) {
+  if (w.today > MERCURY_BOOKS_END) return;
+  const [state] = await db.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, companyId));
+  if (state?.booksEndedOn) return;
+  try {
+    await pullMercuryBooks(db, client, companyId, { from: addDays(w.syncStart, -14), to: w.today });
+  } catch (e) {
+    if (!(e instanceof MercuryApiError)) throw e;
+  }
 }
 
 /** Transactions the last run saw pending, by the account Mercury listed them under. */

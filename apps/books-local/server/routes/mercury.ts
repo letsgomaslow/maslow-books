@@ -1,4 +1,5 @@
 import {
+  addDays,
   applyMercuryChange,
   applyMercuryProfile,
   type BooksDb,
@@ -9,7 +10,9 @@ import {
   getMercuryConnection,
   getSyncStatus,
   importTokenFromEnvFile,
+  keepOurs,
   listMercuryAccounts,
+  localToday,
   type MercuryAccountView,
   type MercuryClient,
   MercuryError,
@@ -19,18 +22,29 @@ import {
   mercuryProfileSuggestion,
   mercuryTokenAccount,
   proposeMapping,
+  pullMercuryBooks,
   refreshMercuryAccounts,
   removeMercuryToken,
   type SecretStore,
+  type ShadowDecision,
   saveMercuryToken,
+  shadowComparison,
   testMercuryConnection,
+  useMercuryCategorization,
 } from "@maslow/books-core";
-import { type Response, Router } from "express";
+import { type Request, type Response, Router } from "express";
 import { createEinTokens, type EinTokens } from "../ein-tokens.ts";
 import { ApiError } from "../errors.ts";
 import { sendJson } from "../json.ts";
 import type { MercurySyncRunner } from "../mercury-scheduler.ts";
-import { mercuryApplyBody, mercuryMappingBody, mercuryTokenBody, parse } from "../schemas.ts";
+import {
+  booksPullBody,
+  comparisonQuery,
+  mercuryApplyBody,
+  mercuryMappingBody,
+  mercuryTokenBody,
+  parse,
+} from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 export interface MercuryDeps {
@@ -141,6 +155,35 @@ function accountRoutes(router: Router, db: BooksDb, deps: MercuryDeps, clientFor
   });
 }
 
+/** `POST /mercury/comparison/:entryId/use-mercury` and `/keep-ours`. */
+export interface ShadowDecisionBody {
+  entryId: string;
+  decision: ShadowDecision;
+}
+
+/** The shadow comparison with Mercury Books (Task 13): the report, the owner's answers, and a manual pull. */
+function comparisonRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
+  router.get("/mercury/comparison", async (req, res) => {
+    sendJson(res, await shadowComparison(db, companyOf(res).id, parse(comparisonQuery, req.query)));
+  });
+  const decided = (decision: ShadowDecision, act: typeof keepOurs) => async (req: Request, res: Response) => {
+    const entryId = String(req.params.entryId);
+    await act(db, companyOf(res).id, entryId, ACTOR);
+    const body: ShadowDecisionBody = { entryId, decision };
+    sendJson(res, body);
+  };
+  router.post("/mercury/comparison/:entryId/use-mercury", decided("useMercury", useMercuryCategorization));
+  router.post("/mercury/comparison/:entryId/keep-ours", decided("keepOurs", keepOurs));
+  router.post("/mercury/books-pull", async (req, res) => {
+    const { id } = companyOf(res);
+    const body = parse(booksPullBody, req.body ?? {});
+    const syncStart = (await getMercuryConnection(db, id)).syncStart;
+    const today = localToday();
+    const from = body.from ?? (syncStart ? addDays(syncStart, -14) : today);
+    sendJson(res, await pullMercuryBooks(db, await clientFor(id), id, { from, to: body.to ?? today }));
+  });
+}
+
 /** `POST /mercury/changes/:mercuryId/apply`. */
 export interface MercuryChangeAppliedBody {
   applied: boolean;
@@ -192,5 +235,6 @@ export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
   profileRoutes(router, db, clientFor);
   accountRoutes(router, db, deps, clientFor);
   syncRoutes(router, db, deps);
+  comparisonRoutes(router, db, clientFor);
   return router;
 }

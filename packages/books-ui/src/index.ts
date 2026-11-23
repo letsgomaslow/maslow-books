@@ -67,4 +67,5 @@ export { connectionText, MercurySection } from "./screens/settings/mercury/Mercu
 export { SettingsScreen } from "./screens/settings/SettingsScreen";
 export { CorrectionDialog, type CorrectionDialogProps } from "./screens/tasks/CorrectionDialog";
 export { TasksScreen } from "./screens/tasks/TasksScreen";
+export { MercuryComparisonScreen } from "./screens/transactions/MercuryComparisonScreen";
 export { TransactionsScreen } from "./screens/transactions/TransactionsScreen";

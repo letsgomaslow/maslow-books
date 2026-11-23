@@ -1,5 +1,6 @@
 import type {
   ApiErrorBody,
+  BooksPullResult,
   BusinessProfile,
   BusinessProfilePatch,
   CloseChecklist,
@@ -33,6 +34,13 @@ import type {
   ReportKind,
   Reports,
   ReviewStatus,
+  Rule,
+  RuleInput,
+  RuleSuggestion,
+  ShadowDecision,
+  ShadowDecisionResult,
+  ShadowFilter,
+  ShadowReport,
   SourceAccount,
   SourceAccountCreateInput,
   SourceAccountUpdateInput,
@@ -202,6 +210,17 @@ export function createBooksClient(opts: ClientOptions) {
     detectMercurySign: (c: string, mercuryAccountId: string) =>
       call<MercuryAccount>("POST", co(c, `/mercury/accounts/${id(mercuryAccountId)}/detect-sign`)),
     syncMercury: (c: string) => call<MercurySyncResult>("POST", co(c, "/mercury/sync")),
+    mercuryComparison: (c: string, params: { filter?: ShadowFilter }, signal?: AbortSignal) =>
+      get<ShadowReport>(co(c, `/mercury/comparison${toQuery(params)}`), signal),
+    decideShadow: (c: string, entryId: string, decision: ShadowDecision) =>
+      call<ShadowDecisionResult>(
+        "POST",
+        co(c, `/mercury/comparison/${id(entryId)}/${decision === "useMercury" ? "use-mercury" : "keep-ours"}`),
+      ),
+    pullMercuryBooks: (c: string) => call<BooksPullResult>("POST", co(c, "/mercury/books-pull"), {}),
+    ruleSuggestion: (c: string, entryId: string, signal?: AbortSignal) =>
+      get<RuleSuggestion>(co(c, `/entries/${id(entryId)}/rule-suggestion`), signal),
+    createRule: (c: string, input: RuleInput) => call<Rule>("POST", co(c, "/rules"), input),
     mercurySyncStatus: (c: string, signal?: AbortSignal) =>
       get<MercurySyncStatus>(co(c, "/mercury/sync/status"), signal),
     applyMercuryChange: (c: string, mercuryId: string) =>

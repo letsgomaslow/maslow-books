@@ -9,6 +9,8 @@ export interface NavItem {
   badge?: "openTasks";
   /** Show the period timeline in the header on this screen. */
   usesPeriod?: boolean;
+  /** Shown only while the business is connected to Mercury, or once a Mercury comparison exists. */
+  when?: "mercuryComparison";
   children?: NavItem[];
 }
 
@@ -16,6 +18,12 @@ export interface NavItem {
 export const BOOKS_NAV: NavItem[] = [
   { label: "Home", to: "/", icon: "home", usesPeriod: true },
   { label: "Transactions", to: "/transactions", icon: "transactions", usesPeriod: true },
+  {
+    label: "Mercury comparison",
+    to: "/transactions/mercury-comparison",
+    icon: "transactions",
+    when: "mercuryComparison",
+  },
   { label: "Accounts", to: "/accounts", icon: "bank" },
   { label: "Cleanup tasks", to: "/cleanup-tasks", icon: "tasks", badge: "openTasks" },
   { label: "Journal entries", to: "/journal-entries", icon: "journal", usesPeriod: true },

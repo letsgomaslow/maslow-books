@@ -71,64 +71,74 @@ export function createMercurySync(deps: MercurySchedulerDeps): MercurySyncRunner
   return { runNow, idle };
 }
 
-/** Starts the schedule: a run per connected working business right away, then the hourly check. */
-export function startMercuryScheduler(deps: MercurySchedulerDeps): MercuryScheduler {
-  const runner = createMercurySync(deps);
+/** Timers whose callbacks are tracked until done (`idle`) and never fire after `stop`. */
+function trackedTimers(deps: MercurySchedulerDeps) {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms).unref());
   const clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-  const random = deps.random ?? Math.random;
-  const log = deps.log ?? ((line: string) => console.warn(line));
   const timers = new Set<unknown>();
   const work = new Set<Promise<void>>();
-  let stopped = false;
-
+  const state = { stopped: false };
   const later = (fn: () => Promise<void>, ms: number) => {
     const handle = setTimer(() => {
       timers.delete(handle);
-      if (stopped) return;
+      if (state.stopped) return;
       const done = fn().finally(() => work.delete(done));
       work.add(done);
     }, ms);
     timers.add(handle);
   };
-  const hourly = () => HOUR_MS + Math.round((random() * 2 - 1) * JITTER_MS);
-  const runOne = async (companyId: string) => {
-    try {
-      const result = await runner.runNow(companyId);
-      if (!result.ok) log(`books: the Mercury sync of ${companyId} stopped (${result.errorCode})`);
-    } catch (e) {
-      // A Sync now already running is fine; anything else is reported by code only.
-      if (e instanceof MercuryError && e.code === "SYNC_RUNNING") return;
-      log(`books: the Mercury sync of ${companyId} failed (${e instanceof MercuryError ? e.code : "error"})`);
-    }
+  const stop = () => {
+    state.stopped = true;
+    for (const h of timers) clearTimer(h);
+    timers.clear();
   };
+  const idle = async () => {
+    while (work.size > 0) await Promise.allSettled([...work]);
+  };
+  return { later, stop, idle, state };
+}
+
+/** One scheduled run: a failure is logged by code only (never Mercury's text or the token). */
+async function runLogged(runner: MercurySyncRunner, companyId: string, log: (line: string) => void): Promise<void> {
+  try {
+    const result = await runner.runNow(companyId);
+    if (!result.ok) log(`books: the Mercury sync of ${companyId} stopped (${result.errorCode})`);
+  } catch (e) {
+    // A Sync now already running is fine.
+    if (e instanceof MercuryError && e.code === "SYNC_RUNNING") return;
+    log(`books: the Mercury sync of ${companyId} failed (${e instanceof MercuryError ? e.code : "error"})`);
+  }
+}
+
+/** Starts the schedule: a run per connected working business right away, then the hourly check. */
+export function startMercuryScheduler(deps: MercurySchedulerDeps): MercuryScheduler {
+  const runner = createMercurySync(deps);
+  const random = deps.random ?? Math.random;
+  const log = deps.log ?? ((line: string) => console.warn(line));
+  const t = trackedTimers(deps);
+  const hourly = () => HOUR_MS + Math.round((random() * 2 - 1) * JITTER_MS);
   const runDue = async (all: boolean) => {
     const now = deps.now().getTime();
     for (const c of await syncCandidates(deps.db)) {
-      if (stopped) return;
-      if (all || !c.lastOkAt || now - c.lastOkAt.getTime() >= DAY_MS) await runOne(c.companyId);
+      if (t.state.stopped) return;
+      if (all || !c.lastOkAt || now - c.lastOkAt.getTime() >= DAY_MS) await runLogged(runner, c.companyId, log);
     }
   };
   const tick = async () => {
     await runDue(false);
-    if (!stopped) later(tick, hourly());
+    if (!t.state.stopped) t.later(tick, hourly());
   };
-
   // The start-up run first; the hourly check is armed once it is done.
-  later(async () => {
+  t.later(async () => {
     await runDue(true);
-    if (!stopped) later(tick, hourly());
+    if (!t.state.stopped) t.later(tick, hourly());
   }, 0);
   return {
     runNow: runner.runNow,
     async idle() {
-      while (work.size > 0) await Promise.allSettled([...work]);
+      await t.idle();
       await runner.idle();
     },
-    stop() {
-      stopped = true;
-      for (const h of timers) clearTimer(h);
-      timers.clear();
-    },
+    stop: t.stop,
   };
 }

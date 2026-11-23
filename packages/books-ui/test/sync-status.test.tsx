@@ -13,6 +13,7 @@ const CONNECTED: MercuryConnection = {
   status: "connected",
   statusMessage: null,
   envFileExists: false,
+  hasComparison: false,
 };
 const HOUR = 3_600_000;
 /** 9:02 AM today, local time (so the text doesn't depend on the test machine's time zone). */
