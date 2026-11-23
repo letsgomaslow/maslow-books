@@ -407,6 +407,20 @@ describe("getting started", () => {
     expect(localStorage.getItem(`maslow-books.gettingStarted.dismissed.${NEW_ID}`)).toBe("1");
   });
 
+  test("books with posted bank entries and no import batches count as imported and reviewed", async () => {
+    const routes = {
+      ...homeRoutes(),
+      [`GET ${co}/transactions?limit=1`]: { rows: [], total: 1299 },
+      [`GET ${co}/transactions?review=unreviewed&limit=1`]: { rows: [], total: 0 },
+      [`GET ${co}/imports`]: [],
+    };
+    renderApp("/", routes);
+    const card = await screen.findByRole("region", { name: "Getting started" });
+    const item = (name: string) => within(card).getByText(name).closest("li");
+    await waitFor(() => expect(item("First statement imported")).toHaveTextContent("Done"));
+    expect(item("Transactions reviewed")).toHaveTextContent("Done");
+  });
+
   test("a dismissed checklist stays hidden for that business", async () => {
     localStorage.setItem(`maslow-books.gettingStarted.dismissed.${NEW_ID}`, "1");
     renderApp("/", homeRoutes());

@@ -83,7 +83,8 @@ function toResponse(value: unknown, call: Call): Response {
 }
 
 /**
- * A `fetch` that answers by `METHOD /path` (query string ignored) and records every call. A route's value is
+ * A `fetch` that answers by `METHOD /path?query` when that exact key is given, else by `METHOD /path` (query string
+ * ignored), and records every call. A route's value is
  * the JSON of a 200, a `MockReply`, or a function of the call returning either, or a Promise of either (e.g. to
  * answer differently each time, or later).
  */
@@ -94,7 +95,8 @@ export function mockFetch(routes: Record<string, unknown>) {
     const method = init?.method ?? "GET";
     const call = { method, path: url.pathname, body: bodyOf(init) };
     calls.push(call);
-    const key = `${method} ${url.pathname}`;
+    const exact = `${method} ${url.pathname}${url.search}`;
+    const key = url.search && exact in routes ? exact : `${method} ${url.pathname}`;
     if (!(key in routes)) {
       return new Response(JSON.stringify({ error: { code: "NOT_FOUND", message: key } }), { status: 404 });
     }

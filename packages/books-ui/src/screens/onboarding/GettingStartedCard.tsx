@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Link } from "react-router";
-import { useBusinessProfile, usePostedImports, useRules, useSourceAccounts, useTransactions } from "../../api/hooks";
+import { useBusinessProfile, useRules, useSourceAccounts, useTransactions } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import { Button } from "../../components/Button";
 
@@ -30,17 +30,21 @@ interface Item {
   action: string;
 }
 
-/** The checklist from the business's own data; null until it all loads (or when any of it fails: it's only a nudge). */
+/**
+ * The checklist from the books themselves (ruling G-3): any bank or card transaction counts as imported, whatever
+ * brought it in (a statement, the Mercury sync or the export loader). Null until it all loads (or when any of it
+ * fails: it's only a nudge).
+ */
 function useItems(): Item[] | null {
   const profile = useBusinessProfile();
   const accounts = useSourceAccounts();
+  const any = useTransactions({ limit: 1 });
   const unreviewed = useTransactions({ review: "unreviewed", limit: 1 });
   const rules = useRules();
-  const posted = usePostedImports();
-  if (!profile.data || !accounts.data || !unreviewed.data || !rules.data || !posted.data) return null;
+  if (!profile.data || !accounts.data || !any.data || !unreviewed.data || !rules.data) return null;
   const p = profile.data;
   const live = accounts.data.filter((a) => !a.archived);
-  const imported = posted.data.length > 0;
+  const imported = any.data.total > 0;
   return [
     {
       label: "Business details",
