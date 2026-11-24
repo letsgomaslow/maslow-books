@@ -1,14 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   type BusinessProfile,
   COMPANY_STORAGE_KEY,
   type EstimatedTaxDates,
   SettingsScreen,
   type SourceAccount,
+  type TaxMoney,
   type TaxMoneySettings,
 } from "../src/index";
+import { EstimatedTaxCard } from "../src/screens/home/EstimatedTaxCard";
 import { type Call, MIRROR, MockReply, NO_AI_ROUTES, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -41,6 +43,26 @@ const DATES_2026: EstimatedTaxDates = {
     { period: "Jun 1–Aug 31", due: "2026-09-15", status: "published" },
     { period: "Sep 1–Dec 31", due: "2027-01-15", status: "published" },
   ],
+};
+
+/** Home's card for the same business: the 2026 dates with no amounts entered. */
+const HOME_MONEY: TaxMoney = {
+  taxYear: 2026,
+  who: "owners",
+  source: DATES_2026.source,
+  note: "",
+  tracked: true,
+  personalNote: null,
+  account: null,
+  dates: DATES_2026.dates.map((d, i) => ({
+    ...d,
+    installment: (i + 1) as 1 | 2 | 3 | 4,
+    amountCents: null,
+    enteredOn: null,
+    next: i === 3,
+    progress: null,
+  })),
+  rate: null,
 };
 
 const SETTINGS: TaxMoneySettings = {
@@ -229,6 +251,51 @@ describe("Settings → Tax money", () => {
     const form = await openForm();
     for (const text of [s.textContent, form.textContent]) {
       expect(text).not.toMatch(/covered|your rate|you owe|should|reasonable/i);
+    }
+  });
+
+  test("/settings#tax-money scrolls the section into view once it has loaded and focuses its heading", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    try {
+      renderInShell("/settings#tax-money", routes(co), [
+        { path: "settings", element: <SettingsScreen today="2026-11-23" /> },
+      ]);
+      const s = await section();
+      await within(s).findByText("25% (you entered it Feb 12, 2026)");
+      await waitFor(() => expect(scroll.mock.contexts).toContain(s));
+      expect(within(s).getByRole("heading", { level: 2, name: "Tax money" })).toHaveFocus();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally {
+      scroll.mockRestore();
+    }
+  });
+
+  test("Home's No amount entered link lands on the section", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    try {
+      renderInShell("/", { ...routes(co), [`GET ${co}/tax/money`]: HOME_MONEY }, [
+        { index: true, element: <EstimatedTaxCard /> },
+        { path: "settings", element: <SettingsScreen today="2026-11-23" /> },
+      ]);
+      await userEvent.click((await screen.findAllByRole("link", { name: "No amount entered" }))[0] as HTMLElement);
+      const s = await section();
+      await waitFor(() => expect(scroll.mock.contexts).toContain(s));
+      expect(within(s).getByRole("heading", { level: 2, name: "Tax money" })).toHaveFocus();
+    } finally {
+      scroll.mockRestore();
+    }
+  });
+
+  test("Settings without the hash neither scrolls nor moves focus", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    try {
+      renderSettings(routes(co));
+      const s = await section();
+      await within(s).findByText("25% (you entered it Feb 12, 2026)");
+      expect(scroll.mock.contexts).not.toContain(s);
+      expect(within(s).getByRole("heading", { level: 2, name: "Tax money" })).not.toHaveFocus();
+    } finally {
+      scroll.mockRestore();
     }
   });
 

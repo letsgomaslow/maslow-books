@@ -19,6 +19,7 @@ import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { SidePanel } from "../../components/SidePanel";
 import { useToast } from "../../components/Toast";
+import { useHashTarget } from "../../components/useHashTarget";
 import { formatDate } from "../../format/date";
 import { formatCents, parseDecimalCents } from "../../format/money";
 import { SelectField, TextField } from "../chart/fields";
@@ -57,17 +58,19 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
   const dates = useEstimatedTax(shown);
   const accounts = useSourceAccounts();
   const [editing, setEditing] = useState(false);
-  if (profile.data?.taxClassification === "partnership_1065") {
+  const partnership = profile.data?.taxClassification === "partnership_1065";
+  // While another year loads, the query keeps the previous year's settings as a placeholder: never show or edit
+  // them under the new year's dates (a save would write to the old year).
+  const loaded =
+    settings.data?.taxYear === shown && dates.data?.taxYear === shown && settings.data && dates.data && accounts.data;
+  useHashTarget("tax-money", partnership || Boolean(loaded) || Boolean(settings.error));
+  if (partnership) {
     return (
       <Section title="Tax money" id="tax-money">
         <p className="mb-settings__text">{NOT_TRACKED_TEXT}</p>
       </Section>
     );
   }
-  // While another year loads, the query keeps the previous year's settings as a placeholder: never show or edit
-  // them under the new year's dates (a save would write to the old year).
-  const loaded =
-    settings.data?.taxYear === shown && dates.data?.taxYear === shown && settings.data && dates.data && accounts.data;
   let body: ReactNode = <p className="mb-report__loading">Loading tax money…</p>;
   if (settings.error) body = <ErrorAlert message={`Could not load tax money: ${settings.error.message}`} />;
   else if (loaded) body = <TaxMoneyFacts settings={settings.data} dates={dates.data.dates} accounts={accounts.data} />;
