@@ -3,7 +3,9 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Close the last gaps between Maslow Books and Mercury Books before Mercury Books starts charging on 2026-12-31:
-- reconciliation, invoice matching, tags, XLSX export and Mercury receipt links;
+- AI provider adapters that work in a real run (live checks of 2026-11-24 found them broken);
+- invoices synced from Mercury Invoicing, then matched to deposits;
+- reconciliation, tags, XLSX export and Mercury receipt links;
 - a worksheet for the 74 old card-payment tasks;
 - the D-U-N-S Number;
 - the two dated Plan 3 follow-ups;
@@ -13,7 +15,7 @@
 - Every feature sits on tables and services that already exist (`mercury_statements`, `import_batches`, `payment_applications`, `tags`/`line_tags`, `recategorizeEntry`, `postPriorPeriodCorrection`, the Mercury client).
 - New engine code lives in books-core under one folder per feature. Express routes stay thin.
 - books-ui gets one screen per feature and one XLSX writer, and never imports books-core.
-- Three pre-numbered migrations, run in order.
+- Four pre-numbered migrations, run in order.
 
 **Tech Stack:** Node ≥ 24.2, TypeScript strict, Drizzle over PGlite, Express, React + React Query, Vitest, Playwright, Biome. New
 dependency: `write-excel-file@4.1.1` (books-ui).
@@ -38,12 +40,12 @@ Hard project rules (verbatim, owner):
 - existing design tokens, no restyle.
 
 Carried from Plans 3a–4:
-- **Money:** bigint cents in TypeScript. JSON cents are integer strings in fields ending `Cents`. The only float is an XLSX cell (Task 14).
+- **Money:** bigint cents in TypeScript. JSON cents are integer strings in fields ending `Cents`. The only float is an XLSX cell (Task 16).
 - **Dates:** ISO strings with string date math; `localToday` (`packages/books-core/src/dates.ts`) is the one "today".
 - **Locking:** `CLOSED_PERIOD` and the `TAXES_FILED` floor are never bypassed.
 - **Contract:** every new JSON shape is added to the type-only contract test `apps/books-local/contract/api-contract.ts` (`Expect<Assignable<Served<typeof fn>, UiType>>`).
 - **Server:** loopback-only, with the existing Host/Origin guard. New error classes are mapped in `apps/books-local/server/errors.ts` with their codes, never their inputs.
-- **Migrations:** `0028_reconciliations` (Task 4), `0029_payment_application_matches` (Task 8), `0030_business_profile_duns` (Task 16).
+- **Migrations:** `0028_invoice_sync` (Task 5), `0029_reconciliations` (Task 6), `0030_payment_application_matches` (Task 10), `0031_business_profile_duns` (Task 18).
   - Generate each with drizzle-kit from `schema.ts` on top of the previous one. These three tasks run in order, never in parallel (snapshots collide).
   - `test/migrations.test.ts` gains an upgrade test per migration (it applies to a database at the previous migration with rows in it).
 - **Real-data input classes:** every task names the ones it meets. The owner's books have:
@@ -58,26 +60,27 @@ Carried from Plans 3a–4:
 - **Shared tree:** `packages/books-core/src/cli.ts` carries the owner's uncommitted mode change (100644 → 100755).
   - Keep it in the working tree and never stage it. Task 1 is the only task that edits `cli.ts`.
   - It stages the content only, with `git -c core.fileMode=false add packages/books-core/src/cli.ts`, and says so in the commit body.
+- **Real Mercury, copy first (owner consent 2026-11-24):** the first real run of the statement history (Task 7) and of the invoice sync (Task 5) is a controller step. It runs read-only against Mercury into a **copy** of `.data`, and the results are shown to the owner before anything touches the real `.data/`. No implementer runs either against real Mercury.
 - **Checks before each commit:** `npm test -w <touched workspace>`, `npm run typecheck`, `npm run lint`.
 
 ## Review Focus
 
 1. **Card statements that close mid-month** (Mercury card cycles, 4 years of them). A period is keyed by its statement end date, and the
    ledger is compared at that date, never at month end. A month can hold two periods.
-   *Pinned in:* Task 4 `a card statement ending on the 14th compares the ledger on the 14th`.
+   *Pinned in:* Task 6 `a card statement ending on the 14th compares the ledger on the 14th`.
 2. **A reconciled period that moves later.** An undone batch, a late sync row or a correction dated inside the period must show
    "Changed since reconciled" and count again on Home, not stay green.
-   *Pinned in:* Task 4 `a posting dated inside a reconciled period makes it stale`.
+   *Pinned in:* Task 6 `a posting dated inside a reconciled period makes it stale`.
 3. **Loading 4 years of Mercury statements must not flood Cleanup tasks.** History statements that disagree are a reconciliation
    finding, not ~18 × 48 cleanup tasks.
-   *Pinned in:* Task 5 `history statements before the sync start raise no mismatch task`.
+   *Pinned in:* Task 7 `history statements before the sync start raise no mismatch task`.
 4. **The 74 card-payment tasks span closed and open years.**
    - A 2022–2025 one goes through a correction, a 2026 one is recategorized in place, never both.
    - Recording the same task twice is refused.
-   - *Pinned in:* Task 10 `an open-period task is recategorized to 19300, not corrected` and `a resolved task can't be recorded again`.
-5. **Editing a matched deposit's category.** Recategorizing it would silently leave the invoice "paid" by a deposit booked
-   elsewhere, so it is refused until unmatched.
-   *Pinned in:* Task 8 `recategorizing a matched deposit is refused with MATCHED_TO_INVOICE`.
+   - *Pinned in:* Task 12 `an open-period task is recategorized to 19300, not corrected` and `a resolved task can't be recorded again`.
+5. **One invoice, two sources.** Every invoice in the Nov 21 export also exists in Mercury Invoicing. The sync must adopt it, not
+   add a second copy that could take a second payment.
+   *Pinned in:* Task 5 `an exported invoice with the same number is adopted, not duplicated`.
 
 ---
 
@@ -87,21 +90,23 @@ Carried from Plans 3a–4:
 |---|---|---|---|
 | 1 | `backfillFromMirror` in the Dec 28 refresh (**due before 2026-12-28**) | — | everything |
 | 2 | Mercury-comparison e2e on any date (**due before 2026-12-31**) | — | everything |
-| 3 | Carried parity fixes (close link, Try again, "no tax line") | — | everything |
-| 4 | Reconciliation engine + migration 0028 | — | 1–3, 5, 10–12, 15 |
-| 5 | Mercury statement history | — | 1–4, 10–12, 15 |
-| 6 | Register and diff finder | 4 | 5, 8–15 |
-| 7 | Reconciliation screen, Home count, close line | 4, 5, 6 | 8–15 |
-| 8 | Invoice matching engine + migration 0029 | 4 (migration order) | 5–7, 10–15 |
-| 9 | Invoices screen | 8 | 10–15 |
-| 10 | Card-payment worksheet engine | — | 1–9, 12–15 |
-| 11 | Card-payment worksheet screen | 10 | 12–15 |
-| 12 | Tags engine | — | 1–11, 15 |
-| 13 | Tags UI | 12 | 14, 15 |
-| 14 | XLSX export | 12 (Tags column) | 13, 15 |
-| 15 | Mercury receipt links | — | everything |
-| 16 | D-U-N-S Number + migration 0030 | 8 (migration order) | 9–15 |
-| 17 | §12.5 e2e: reconcile a month, match an invoice payment | 7, 9 | 16 |
+| 3 | AI provider adapters work for real | — | everything |
+| 4 | Carried parity fixes (close link, Try again, "no tax line") | — | everything |
+| 5 | Invoice sync from Mercury + migration 0028 | — | 1–4, 7, 12–14, 17 |
+| 6 | Reconciliation engine + migration 0029 | 5 (migration order) | 7, 12–14, 17 |
+| 7 | Mercury statement history | — | 1–6, 12–14, 17 |
+| 8 | Register and diff finder | 6 | 7, 10–17 |
+| 9 | Reconciliation screen, Home count, close line | 6, 7, 8 | 10–17 |
+| 10 | Invoice matching engine + migration 0030 | 5, 6 (migration order) | 7–9, 12–17 |
+| 11 | Invoices screen (sync button, suggestions, match) | 5, 10 | 12–17 |
+| 12 | Card-payment worksheet engine | — | 1–11, 14–17 |
+| 13 | Card-payment worksheet screen | 12 | 14–17 |
+| 14 | Tags engine | — | 1–13, 17 |
+| 15 | Tags UI | 14 | 16, 17 |
+| 16 | XLSX export | 14 (Tags column) | 15, 17 |
+| 17 | Mercury receipt links | — | everything |
+| 18 | D-U-N-S Number + migration 0031 | 10 (migration order) | 11–17 |
+| 19 | §12.5 e2e: reconcile a month, match an invoice payment | 9, 11 | 18 |
 
 "Parallel" means there is no interface dependency. Parallel tasks still append to the same shared files, so expect additive merge conflicts in:
 - `api-contract.ts`;
@@ -158,7 +163,60 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 - [ ] **Step 4:** `npm test -w packages/books-core -- mercury-shadow` passes. `npm run e2e -- mercury` passes; today's date exercises the live branch.
 - [ ] **Step 5:** Commit `test(e2e): the Mercury comparison workflow runs after Books ends instead of skipping`.
 
-### Task 3: Carried parity fixes
+### Task 3: AI provider adapters work for real
+
+**Evidence:** the owner-consented live checks of 2026-11-24, `docs/research/2026-11-ai-cfo-feasibility-and-pmf.md` §1.1 on branch
+`docs/ai-cfo-feasibility-pmf`:
+- **row 1:** every Claude Code run fails while the status says connected;
+- **row 5:** `STRIP_ENV` misses `ANTHROPIC_BASE_URL`;
+- **row 7:** Codex loads `~/.codex/config.toml`, giving 400 `model_not_found` and starting the owner's MCP servers;
+- **row 9:** Gemini `run()` maps a 400 `API_KEY_INVALID` to `PROVIDER_ERROR`.
+
+**Real data:** the owner's own `~/.codex/config.toml`, MCP servers and skills, and a shell that may export gateway variables.
+
+**Files:**
+- Modify `packages/books-core/src/ai/schema.ts`, `src/ai/cli/{claude-code.ts,codex.ts}`, `src/ai/api/gemini.ts`, `src/ai/{registry.ts,usage.ts,run.ts,types.ts}`.
+- Modify `apps/books-local/server/routes/ai.ts` (+ `server/test/ai.test.ts`), `contract/api-contract.ts`, books-ui `api/*`, `screens/settings/ai/*`.
+- Tests: `test/ai-claude-code.test.ts`, `test/ai-codex.test.ts`, `test/ai-gemini.test.ts`, `test/ai-framework.test.ts`, books-ui `test/ai-providers.test.tsx`.
+
+**Interfaces:**
+- `withoutDialect(schema: object): object` in `schema.ts` drops the top-level `$schema` key.
+  - Claude Code's `--json-schema` uses `withoutDialect(toStrictJsonSchema(...))`; `gemini.ts`'s `responseSchema` uses the same helper instead of its own copy.
+  - Codex and OpenAI are unchanged (Codex passed live with it).
+- `codexArgs` adds `--ignore-user-config` (documented in `codex exec --help` 0.145.0, live-checked 3 of 3) right after `exec`. The status probe is unchanged.
+- Claude Code's environment filter becomes `stripEnv(name: string): boolean`. It is true for the existing list plus every name matching:
+  - `/^ANTHROPIC_(.*_)?BASE_URL$/`;
+  - `/^ANTHROPIC_(.*_)?AUTH_TOKEN$/`;
+  - `/^ANTHROPIC_(.*_)?API_KEY$/`;
+  - `ANTHROPIC_CUSTOM_HEADERS`;
+  - `/^CLAUDE_CODE_USE_/`.
+  - This covers the documented `ANTHROPIC_BASE_URL` and the Bedrock, Bedrock Mantle, Vertex, Google Cloud, AWS and Foundry `*_BASE_URL` variables (code.claude.com/docs/en/env-vars).
+  - Proxy and CA variables (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`) are kept: they are the owner's network setup and don't change the destination.
+  - It applies to the run and to `claude auth status`.
+- Gemini `run()`: on an HTTP 400 whose error carries no reason, it calls the key check (`GET /v1beta/models`) once.
+  - `keyInvalid` → `AUTH_FAILED`; anything else → `PROVIDER_ERROR`.
+- "Connected" (design P5-16):
+  - `ProviderListing` gains `lastRun: { ok: boolean; errorCode: AiErrorCode | null; at: string } | null`, the latest `ai_runs` row.
+  - `testProviderRun(ctx: AiRunContext, providerId: ProviderId): Promise<AiRunResult<{ ok: true }>>` sends one tiny text-only request through the same schema and argv path as a real task, recorded in `ai_runs` as task `connectionTest`. `AiRequest.task` widens to `AiTask | "connectionTest"`; per-task overrides keep using `AI_TASKS` only.
+  - Route `POST /ai/providers/:id/test`.
+  - Settings shows "Connected · last run failed (<code>) on <date>" when `lastRun.ok` is false, and a "Test a run" button.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `the Claude Code --json-schema argument has no $schema key`.
+  - `the Gemini response schema still has no $schema key` (now through `withoutDialect`).
+  - `codex exec argv carries --ignore-user-config once, before the prompt`.
+  - `Claude Code runs and auth status without ANTHROPIC_BASE_URL, the Bedrock, Vertex and Foundry base URLs, ANTHROPIC_CUSTOM_HEADERS or CLAUDE_CODE_USE_*`, and with `HTTPS_PROXY` kept.
+  - `a Gemini run answered 400 with an array body maps to AUTH_FAILED when the key check says API_KEY_INVALID`, with exactly one extra request.
+  - `…and to PROVIDER_ERROR when the key check passes`.
+  - `listProviders shows the last run's failure`.
+  - `Test a run records a connectionTest run and returns its outcome` (fake provider).
+  - UI: `a provider whose last run failed says so beside Connected`; `Test a run shows the outcome`.
+- [ ] **Step 2:** `npm test -w packages/books-core -- ai` → FAIL.
+- [ ] **Step 3:** Implement. Tests use the existing fake runners and fetches only; no real CLI, API or Keychain.
+- [ ] **Step 4:** All workspaces' tests, typecheck, lint pass.
+- [ ] **Step 5:** Commit `fix(ai): Claude Code, Codex and Gemini adapters work in a real run; show the last run beside Connected`.
+
+### Task 4: Carried parity fixes
 
 **Real data:**
 - The close dialog's uncategorized count includes journal-only activity (manual entries, corrections) that the Transactions filter can't show.
@@ -185,7 +243,85 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 - [ ] **Step 4:** books-ui and books-core tests, typecheck and lint pass.
 - [ ] **Step 5:** Commit `fix: close dialog links to the General ledger; Tax mapping retries; "no tax line" wording`.
 
-### Task 4: Reconciliation engine
+### Task 5: Invoice sync from Mercury Invoicing
+
+**Why now:** the owner sent Mercury invoices after Nov 21 that will be paid in November or December (owner, 2026-11-24). Matching
+(Tasks 10–11) and the §12.6 month need them in the books.
+
+**Real data:**
+- Every invoice in the Nov 21 export also exists in Mercury Invoicing, so it must not be duplicated.
+- New invoices since Nov 21.
+- Cancelled invoices.
+- Invoices paid by card charge or marked paid by hand (no bank row).
+- A Read Only token that may not be allowed to read Invoicing (Mercury documents no scopes for `/ar/*`).
+
+**Files:**
+- Create `packages/books-core/src/mercury/invoices-sync.ts`, `packages/books-core/test/mercury-invoices-sync.test.ts`.
+- Modify `src/db/schema.ts`, `src/mercury/sync.ts` (call it after posting; non-fatal), `src/index.ts`, `test/migrations.test.ts`, `test/support/mock-server.ts` (AR routes).
+- Modify `apps/books-local/server/routes/invoices.ts` (+ `server/test/invoices-tags.test.ts`), `contract/api-contract.ts`.
+- Migration `drizzle/0028_invoice_sync.sql`.
+
+**Interfaces:**
+- Mercury endpoints (design §7; docs.mercury.com/reference/listinvoices, /getinvoice, /listinvoicepayments, /listcustomers):
+  - `GET /ar/customers` and `GET /ar/invoices` (cursor: `limit` ≤ 1000, `start_after` = `page.nextPage`);
+  - `GET /ar/invoices/{id}` (`lineItems`);
+  - `GET /ar/invoices/{id}/payments`.
+- Migration 0028:
+  - `invoices` gains `ext_ar_id text` (unique per company), `ar_status text`, `ar_payments jsonb`, `ar_updated_at timestamptz`;
+  - `customers` gains `ext_ar_id text` (unique per company);
+  - both tables are already on the demo-reset list.
+- ```ts
+  type InvoiceSyncResult =
+    | { status: "ok"; customers: { created: number; updated: number };
+        invoices: { created: number; updated: number; adopted: number; unchanged: number; skipped: { invoiceNumber: string; reason: "currency" }[] } }
+    | { status: "unavailable"; reason: "forbidden" | "notFound"; message: string };
+  syncMercuryInvoices(db: BooksDb, client: MercuryClient, companyId: string, actor: string): Promise<InvoiceSyncResult>
+  ```
+- Mapping into the existing invoice model:
+  - `invoiceNumber` → `reference_number`; `invoiceDate` → `effective_date`; `due_date`;
+  - `amount` → `gross_cents`; Mercury's `status` → `ar_status`.
+  - Lines come from `lineItems`, with `name` as description and cents = `quantity × unitPrice`, rounded half away from zero in bigint/decimal-string math. Their ledger is the revenue ledger most used by the company's exported invoice lines, else the first revenue ledger by sort code.
+  - `amount − Σ lines` (sales tax), when not 0, becomes one "Sales tax" line with ledger null (Task 10 asks for it: `LINE_NEEDS_LEDGER`).
+  - Payments are stored in `ar_payments` as `{ id, amountCents, appliedDate, type, transactionId }[]`, where `transactionId` is `transaction.id` for type `transaction`, else null.
+- Books' own figures:
+  - `remaining_cents = gross − Σ the books' own payment applications` (Mercury's payments never reduce it: a deposit is booked only when the owner matches it);
+  - `status`: `cancelled` for Mercury `Cancelled`; `paid` when remaining is 0; else `unpaid`.
+- **Idempotent:**
+  - upsert by `ext_ar_id`;
+  - detail and payments are fetched only for invoices that are new, whose `updatedAt` changed, or that Mercury doesn't show as `Paid`/`Cancelled`;
+  - an unchanged run writes nothing.
+- **Adopting exported invoices:** an exported invoice (`ext_books_id` set, `ext_ar_id` null) with the same `reference_number` and gross amount is **adopted**. It gets `ext_ar_id`, `ar_status` and `ar_payments`; its lines and applications are kept. A customer is adopted by `ext_books_id = id`, else by equal name and email.
+- Non-USD invoices are skipped (`currency`).
+- **Fail safe:**
+  - a 401 or 403 on `/ar/*` → `unavailable/forbidden`, message `Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.`;
+  - a 404 → `unavailable/notFound`, message `Mercury Invoicing isn't available for this business.`;
+  - nothing is written, and the outcome is audited.
+- Every created or changed invoice and customer gets an audit row `invoice.sync` / `customer.sync` with before and after fields.
+- `loadMercuryCompany` refuses the mirror and the demo.
+- The daily sync calls it after posting. A failure there is recorded in the run's counts and never fails the transaction sync.
+- Route `POST /invoices/sync` → `InvoiceSyncResult`. The UI button is in Task 11.
+
+- [ ] **Step 1: Write the failing tests** (mock Mercury only):
+  - `a first sync creates customers and invoices with lines, the tax line and Mercury's payments`.
+  - `a second sync changes nothing and writes no audit row`.
+  - `a changed updatedAt updates the invoice, audited with before and after`.
+  - `an exported invoice with the same number is adopted, not duplicated`, keeping its lines and payment application.
+  - `paging follows page.nextPage`.
+  - `a cancelled invoice is not open for matching`.
+  - `a non-USD invoice is skipped`.
+  - `a Mercury payment never lowers remaining_cents`.
+  - `403 on /ar/invoices returns unavailable/forbidden, writes nothing, and the message holds no token`.
+  - `404 returns unavailable/notFound`.
+  - `the mirror and the demo are refused`.
+  - `a failing invoice sync doesn't fail the daily transaction sync`.
+  - `0028 applies over 0027 with exported invoices`.
+  - Server: `POST invoices/sync returns the result shape`.
+- [ ] **Step 2:** Run → FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** All books-core and books-local tests, typecheck, lint pass.
+- [ ] **Step 5:** Commit `feat(mercury): sync invoices, customers and payments from Mercury Invoicing, read-only`.
+
+### Task 6: Reconciliation engine
 
 **Real data:**
 - 18 source accounts × 4 years.
@@ -196,7 +332,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 **Files:**
 - Create `packages/books-core/src/reconcile/{statements.ts,periods.ts,reconcile.ts,errors.ts}`, `packages/books-core/test/reconcile.test.ts`.
 - Modify `src/db/schema.ts`, `src/demo/reset.ts` (add `reconciliations` before `source_accounts`), `src/index.ts`, `test/demo.test.ts` (the coverage test already enforces the list; add a seeded-row reset test), `test/migrations.test.ts`.
-- Migration `drizzle/0028_reconciliations.sql`.
+- Migration `drizzle/0029_reconciliations.sql`.
 
 **Interfaces:**
 - Table `reconciliations`:
@@ -278,13 +414,13 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - `countUnreconciled counts only periods after the close date for non-archived accounts`.
   - `each write is audited with cents as strings`.
   - In `demo.test.ts`: `a demo reset deletes reconciliations`.
-  - In `migrations.test.ts`: `0028 applies over 0027 with rows`.
+  - In `migrations.test.ts`: `0029 applies over 0028 with rows`.
 - [ ] **Step 2:** `npm test -w packages/books-core -- reconcile demo migrations` → FAIL.
 - [ ] **Step 3:** Schema, migration, reset list, then the module.
 - [ ] **Step 4:** All books-core tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat(core): reconciliation periods, statement balances and reconciled marks`.
 
-### Task 5: Mercury statement history
+### Task 7: Mercury statement history
 
 **Real data:**
 - 18 Mercury accounts, back to Nov 2022.
@@ -337,7 +473,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 - [ ] **Step 4:** All books-core and books-local tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat(mercury): load statement history for reconciliation without raising cleanup tasks`.
 
-### Task 6: Register and diff finder
+### Task 8: Register and diff finder
 
 **Real data:**
 - A month of a busy checking account (hundreds of rows).
@@ -348,7 +484,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 **Files:** Create `packages/books-core/src/reconcile/{register.ts,differences.ts}`, `packages/books-core/test/reconcile-differences.test.ts`. Modify `src/index.ts`.
 
 **Interfaces:**
-- Consumes `reconciliationPeriods` (Task 4) and `similarity` (`src/import/dedupe.ts`).
+- Consumes `reconciliationPeriods` (Task 6) and `similarity` (`src/import/dedupe.ts`).
 - ```ts
   interface RegisterLine { date: string; entryId: string; bankTransactionId: string | null; description: string; amountCents: Cents; runningCents: Cents }
   interface Register { startDate: string; endDate: string; openingCents: Cents; closingCents: Cents; lines: RegisterLine[]; truncated: boolean }
@@ -387,7 +523,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 - [ ] **Step 4:** Tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat(core): reconciliation register and diff finder`.
 
-### Task 7: Reconciliation screen, Home count, close-checklist line
+### Task 9: Reconciliation screen, Home count, close-checklist line
 
 **Real data:**
 - An account picker over 18 accounts (archived ones last).
@@ -426,7 +562,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - a typed-balance form when the statement source isn't Mercury or a file;
   - the register;
   - "Find the difference" (DifferencesPanel; each suspect opens the entry side panel);
-  - when the company has a Mercury connection, "Load statements from Mercury" (Task 5 route) with the result summary.
+  - when the company has a Mercury connection, "Load statements from Mercury" (Task 7 route) with the result summary.
   - Copy for `stale`: "Changed since reconciled".
 - Home "Needs attention" gains `<n> unreconciled months` linking to `/reconciliation`. CloseDialog links the item to `/reconciliation`.
 
@@ -452,10 +588,10 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 - [ ] **Step 4:** All workspaces' tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat: Reconciliation screen with diff finder, Home count and a non-blocking close line`.
 
-### Task 8: Invoice matching engine
+### Task 10: Invoice matching engine
 
 **Real data:**
-- Invoices only from the Nov 21 export (design Q1).
+- Exported invoices (Nov 21) and invoices synced from Mercury Invoicing (Task 5), with Mercury's own payment links.
 - 32 Mercury `paymentApplication` entries, most in closed years.
 - Open-period deposits on Uncategorized Cash Inflow.
 - Customer names vs bank counterparty text.
@@ -463,7 +599,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 **Files:**
 - Create `packages/books-core/src/invoices/{suggest.ts,match.ts,detail.ts,errors.ts}`, `packages/books-core/test/invoice-match.test.ts`.
 - Modify `src/db/schema.ts`, `src/ledger/edit.ts` (the `MATCHED_TO_INVOICE` guard in `bankAndOtherLines`), `src/index.ts`, `test/migrations.test.ts`.
-- Migration `drizzle/0029_payment_application_matches.sql`.
+- Migration `drizzle/0030_payment_application_matches.sql`.
 
 **Interfaces:**
 - `payment_applications` gains:
@@ -479,7 +615,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
     payments: { applicationId: string; method: "import" | "user"; date: string; entryId: string; amountCents: Cents; locked: boolean }[] }
   invoiceDetail(db: DbOrTx, companyId: string, invoiceId: string): Promise<InvoiceDetail>
   interface DepositCandidate { bankTransactionId: string; entryId: string; date: string; accountName: string; description: string;
-    counterparty: string | null; amountCents: Cents; score: number; reasons: ("amountEqualsRemaining" | "amountWithinRemaining" | "nameMatches" | "nearDueDate")[] }
+    counterparty: string | null; amountCents: Cents; score: number; reasons: ("mercuryMatched" | "amountEqualsRemaining" | "amountWithinRemaining" | "nameMatches" | "nearDueDate")[] }
   suggestDeposits(db: DbOrTx, companyId: string, invoiceId: string): Promise<DepositCandidate[]>               // top 5, score ≥ 0.3
   unmatchedDeposits(db: DbOrTx, companyId: string, opts: { from?: string; to?: string }): Promise<(DepositCandidate & { bestInvoice: { invoiceId: string; number: string | null; score: number } | null })[]>
   matchInvoicePayment(db: BooksDb, companyId: string, input: { invoiceId: string; bankTransactionId: string; ledgerForUnmapped?: string }, actor: string): Promise<{ applicationId: string }>
@@ -494,6 +630,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - dated ≥ invoice issue date − 7 days;
   - amount ≤ remaining.
 - **Score:**
+  - +1.0 (`mercuryMatched`) when a synced Mercury payment of this invoice names this bank row (`transaction.id` = `ext_bank_id`); still a suggestion, never applied on its own;
   - +0.6 when the amount equals remaining, else +0.3;
   - +0.3 when the customer name `similarity` with the counterparty or description is ≥ 0.5;
   - +0.1 when within 14 days of the due date.
@@ -513,6 +650,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 
 - [ ] **Step 1: Write the failing tests** (a working mini import plus an open invoice and a 2026 deposit, inserted with a test helper `addOpenInvoice(db, companyId, { grossCents, lines })`):
   - `a deposit equal to the remaining amount is suggested first with amountEqualsRemaining`.
+  - `a deposit Mercury linked to a synced invoice ranks first with mercuryMatched and is not applied until matched`.
   - `a closed-period deposit is never suggested`.
   - `a deposit already applied is not suggested`.
   - `matching books the deposit to the invoice line's ledger with the Matched badge`: `listTransactions` badge `matched`; the invoice is `paid` with remaining `0n`.
@@ -526,13 +664,13 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - `recategorizing a matched deposit is refused with MATCHED_TO_INVOICE`.
   - `the mirror refuses match and unmatch`.
   - `match and unmatch are audited`.
-  - `0029 applies over 0028 with the mini import's applications`.
+  - `0030 applies over 0029 with the mini import's applications`.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** All books-core tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat(core): match deposits to invoice payments and unmatch them, audited`.
 
-### Task 9: Invoices screen: suggestions, match and unmatch
+### Task 11: Invoices screen: suggestions, match and unmatch
 
 **Real data:** paid exported invoices (read-only rows with an imported payment); an empty "Unmatched deposits" list on books with no
 open invoices.
@@ -553,6 +691,8 @@ open invoices.
   - `InvoiceMatchError` maps to 409, `MATCHED_TO_INVOICE` to 409.
 - `GET /entries/:entryId` gains `invoicePayments: { invoiceId: string; number: string | null }[]`.
 - UI:
+  - "Sync invoices from Mercury" on the Invoices screen (Task 5 route), shown when the company has a Mercury connection; the result line, or the plain `unavailable` message;
+  - synced invoices show "From Mercury Invoicing" and Mercury's own payment list ("Mercury: paid by transfer on <date>");
   - the invoice row opens InvoicePanel (Details · Payments · Suggested deposits);
   - "Match" opens MatchDialog, which shows the split and a revenue-ledger picker only when a line has no ledger;
   - "Unmatch" shows a confirm;
@@ -562,6 +702,7 @@ open invoices.
 - [ ] **Step 1: Write the failing tests:**
   - Server: `GET suggestions`, `POST payments then GET detail shows the payment`, `DELETE payment restores remaining`, `a closed deposit is 409 CLOSED_PERIOD`, `the mirror is 409`.
   - UI:
+    - `Sync invoices shows the counts, and the unavailable message when Mercury refuses`;
     - `Suggested deposits lists the candidate with its reasons as text`;
     - `Match shows the split, posts and the invoice reads Paid`;
     - `Unmatch asks first and restores Outstanding`;
@@ -573,7 +714,7 @@ open invoices.
 - [ ] **Step 4:** Tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat: match an invoice payment from the Invoices screen`.
 
-### Task 10: Card-payment worksheet engine
+### Task 12: Card-payment worksheet engine
 
 **Real data:**
 - The 74 open `cardPaymentToCardPayable` tasks: mostly 2022–2025 (closed, so they get corrections), possibly some 2026 (open, so they are recategorized in place).
@@ -632,7 +773,7 @@ open invoices.
 - [ ] **Step 4:** All books-core tests (including `corrections` and `cleanup`), typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat(core): card-payment worksheet records which card each old payment paid`.
 
-### Task 11: Card-payment worksheet screen
+### Task 13: Card-payment worksheet screen
 
 **Real data:**
 - 74 rows grouped by payee (e.g. one card issuer's autopay repeated monthly).
@@ -667,7 +808,7 @@ open invoices.
 - [ ] **Step 4:** Tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat(ui): card-payment worksheet with CSV export`.
 
-### Task 12: Tags engine
+### Task 14: Tags engine
 
 **Real data:**
 - Mercury tags and tag groups from the export (on 2022–2026 lines).
@@ -692,17 +833,23 @@ open invoices.
 - `TransactionFilter` gains `tagIds?: string[]`: rows with any of them on a non-bank line.
 - `setEntryTags`:
   - applies to every non-bank line of each entry;
-  - all or nothing; `NotFoundError` for an unknown entry; `CLOSED_PERIOD` if any entry is locked (design Q3 default); `READ_ONLY_COMPANY` on the mirror;
+  - all or nothing; `NotFoundError` for an unknown entry; `READ_ONLY_COMPANY` on the mirror;
+  - **allowed on entries on or before the close date** (owner, 2026-11-24: tags are labels). It writes `line_tags` only, never `journal_lines` or `journal_entries` (no lock trigger covers `line_tags`), so amounts, categories and dates stay locked by the existing guards. It must not call `guardEditable`, `replaceLines` or `recategorizeEntry`;
   - a disabled tag can't be added; entries with no change are not counted or audited;
   - audit `entry.tags` per changed entry `{ before: tagIds[], after: tagIds[] }`.
 - Names: trimmed, 1–60 characters; unique per group, case-insensitive, checked by the engine only (no index). Every write is audited (`tag.*`, `tag_group.*`).
+
+- **Real data:** Mercury tags imported on 2022–2025 (closed) lines can be removed and set again.
 
 - [ ] **Step 1: Write the failing tests** (tags added with a `withFixtureCopy` editor `addExportTags(dir, …)`, never by editing the shared mini fixture):
   - `imported tags show on their transaction row`.
   - `the tag filter returns only rows with any chosen tag`.
   - `setEntryTags adds to every category line and is audited`.
   - `removing a tag the entry doesn't carry changes nothing`.
-  - `tagging a 2025 entry is refused with CLOSED_PERIOD`.
+  - `tagging a 2025 (closed) entry is allowed and audited`, and `booksSnapshot` of its entry and lines is unchanged.
+  - `an imported tag on a closed 2025 line can be removed and set again`.
+  - `recategorizing the same closed entry is still refused with CLOSED_PERIOD after a tag change`.
+  - `a split carrying tagIds through recategorizeEntry on a closed entry is still refused` (the tag path is the only open door).
   - `a disabled tag can't be added`.
   - `a duplicate name in the same group is refused, in another group allowed`.
   - `a used tag can't be deleted; disabling it works`.
@@ -714,7 +861,7 @@ open invoices.
 - [ ] **Step 4:** Tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat(core): manage tags and tag groups; tag transactions; filter by tag`.
 
-### Task 13: Tags UI
+### Task 15: Tags UI
 
 **Files:**
 - Modify `apps/books-local/server/routes/tags.ts` (+ `server/test/invoices-tags.test.ts`), `server/routes/transactions.ts`, `server/schemas.ts`, `server/errors.ts`, `contract/api-contract.ts`.
@@ -729,16 +876,19 @@ open invoices.
   - `GET /transactions?tags=<id,id>`.
 - UI:
   - Transactions gets a "Tags" column (names joined, with a "+n" overflow), a "Tags" filter (multi-select, URL param `tags`), and the bulk actions "Add tag" / "Remove tag" on selected rows;
-  - the entry panel gets a TagPicker (hidden for locked entries, with the note "Closed period: tags can't change");
+  - the entry panel gets a TagPicker on every entry, closed ones included (with the note "Closed period: only tags can change"); the category and amount controls stay locked as today;
   - Settings → "Tags" section: groups with their tags, "Add group", "Add tag", rename inline, an "Enabled" checkbox, and Delete shown only when unused.
 
 - [ ] **Step 1: Write the failing tests:**
-  - Server: CRUD round trip; `POST entries/tags on a locked entry is 409 CLOSED_PERIOD`; `GET transactions?tags= filters`.
+  - Server:
+    - CRUD round trip; `GET transactions?tags= filters`;
+    - `POST entries/tags on a closed entry succeeds`, and the same entry's `PUT /entries/:id/categorization` right after is still 409 `CLOSED_PERIOD`;
+    - `POST entries/tags with a ledgerId, splits or amountCents key is 400` (strict body: `{ entryIds, add?, remove? }` only).
   - UI:
     - `the Tags column shows each row's tags`;
     - `filtering by a tag updates the URL and the rows`;
     - `bulk Add tag tags the selected rows`;
-    - `the panel hides the picker on a locked entry`;
+    - `the panel offers tags on a locked entry and keeps its category locked`;
     - `Settings adds a group and a tag, renames, disables`;
     - `Delete is offered only for an unused tag`;
     - `the mirror shows tags read-only`.
@@ -747,7 +897,7 @@ open invoices.
 - [ ] **Step 4:** Tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat(ui): Tags column, tag filter and bulk tagging; tags in Settings`.
 
-### Task 14: XLSX export for reports and Transactions
+### Task 16: XLSX export for reports and Transactions
 
 **Real data:**
 - ~1.3k working bank rows across 4 years (the Transactions export pages 500 at a time).
@@ -793,7 +943,7 @@ open invoices.
 - [ ] **Step 4:** Tests, typecheck, lint pass. Manually open one exported P&L in Numbers or Excel: amounts are numbers and right-aligned.
 - [ ] **Step 5:** Commit `feat(ui): XLSX export for reports, the General ledger and Transactions` (with `package.json` and `package-lock.json`).
 
-### Task 15: Receipt links from Mercury
+### Task 17: Receipt links from Mercury
 
 **Real data:**
 - Mercury-export and synced bank rows with `ext_bank_id`.
@@ -830,7 +980,7 @@ open invoices.
 - [ ] **Step 4:** Tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat: receipt links from Mercury on the transaction panel`.
 
-### Task 16: D-U-N-S Number in Business details
+### Task 18: D-U-N-S Number in Business details
 
 **Real data:**
 - Maslow AI, Inc.'s D-U-N-S Number (D&B: "a unique nine-digit identifier", design §7). It may start with 0 and may be typed with dashes or spaces.
@@ -838,7 +988,7 @@ open invoices.
 
 **Files:**
 - Modify `packages/books-core/src/db/schema.ts`, `src/profile/{fields.ts,business-profile.ts}`, `src/tax/package.ts`, `test/business-profile.test.ts`, `test/cpa-package.test.ts`, `test/migrations.test.ts`.
-- Migration `drizzle/0030_business_profile_duns.sql` (`duns text` with `CHECK (duns ~ '^[0-9]{9}$')`).
+- Migration `drizzle/0031_business_profile_duns.sql` (`duns text` with `CHECK (duns ~ '^[0-9]{9}$')`).
 - Modify `apps/books-local/server/schemas.ts`, `contract/api-contract.ts`, books-ui `api/types.ts`, `screens/settings/{BusinessProfileForm.tsx,BusinessSection.tsx,businessProfile.ts}`, `test/business-profile.test.tsx`.
 
 **Interfaces:**
@@ -854,14 +1004,14 @@ open invoices.
   - `8 digits or letters are refused, and the error doesn't contain the input`.
   - `an empty value clears it`.
   - `business-details.txt lists the D-U-N-S Number`.
-  - `0030 applies over 0029 with a profile row`.
+  - `0031 applies over 0030 with a profile row`.
   - UI: `the form accepts dashes and shows the saved number`; `a bad number shows the field error`.
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** All workspaces' tests, typecheck, lint pass.
 - [ ] **Step 5:** Commit `feat: D-U-N-S Number in business details and the CPA package`.
 
-### Task 17: §12.5 workflows: reconcile a month, match an invoice payment
+### Task 19: §12.5 workflows: reconcile a month, match an invoice payment
 
 **Files:** Modify `apps/books-local/e2e/seed.ts` (adds INV-0002 to the working books: "Example Customer LLC", issued 2026-04-01, due
 2026-04-30, gross and remaining 1,250.00, one line on the fixture's Sales Revenue ledger, status `unpaid`; a test seed's direct insert,
@@ -881,7 +1031,7 @@ The two tests:
   3. Transactions April shows the deposit with the Matched badge and Sales Revenue.
   4. Unmatch → Outstanding 1,250.00, and the deposit is back on Uncategorized Cash Inflow.
 
-- [ ] **Step 1:** Write both tests; run `npm run e2e -- workflows` → they FAIL only where the features are missing (none, if Tasks 7 and 9 have landed).
+- [ ] **Step 1:** Write both tests; run `npm run e2e -- workflows` → they FAIL only where the features are missing (none, if Tasks 9 and 11 have landed).
 - [ ] **Step 2:** Fix test-side issues only (selectors, waits). A product bug goes back to its task's owner.
 - [ ] **Step 3:** The full `npm run e2e` passes (24 workflows).
 - [ ] **Step 4:** Commit `test(e2e): reconcile a month and match an invoice payment (§12.5)`.
@@ -899,7 +1049,7 @@ Plan 5 outcome records only pass/fail and counts.
 4. **Reconcile:**
    - Load statements from Mercury.
    - Reconcile November for every active account against Mercury's November statements: difference 0.00, "Reconciled".
-5. **Invoices:** match any November invoice payment. If none exist (design Q1), record "no invoice payments in November".
+5. **Invoices:** run "Sync invoices from Mercury" (its first real run already shown to the owner on a copy), then match every November invoice payment. If the sync reported `unavailable`, record that and match against exported invoices only.
 6. **Reports side by side:**
    - Export P&L, Balance sheet and Cash flow for November (XLSX) from both apps.
    - Compare each line.
@@ -916,16 +1066,17 @@ Plan 5 outcome records only pass/fail and counts.
 - `npm test`, `npm run typecheck`, `npm run lint` and `npm run e2e` pass (24 e2e workflows).
 - **Dates:** Task 1 is merged into `main` before 2026-12-28; Task 2 before 2026-12-31.
 - **Copy of the real data dir** (the controller; never `.data/` itself):
-  - Migrations 0028–0030 apply as additive changes.
+  - Migrations 0028–0031 apply as additive changes.
   - Every Plan 4 real-copy report figure is unchanged.
   - Reconciliation lists all 18 accounts.
   - The card-payment worksheet lists the open `cardPaymentToCardPayable` tasks (expected 74) and posts nothing until a card is chosen.
   - **Gate before the owner records any card:** for each card source account, count the open tasks that have a counterpart on it. Report the counts to the owner. If most tasks have no counterpart on any card in the books, stop and re-decide the target with the owner (design §6) before anything is posted.
   - Imported tags show in the Tags column.
   - An XLSX P&L opens with numeric amounts.
-- **Go-live (controller, owner consent required; not an implementer task):**
-  1. a real-Mercury dry run on a copy of `.data`: refresh accounts, sync, Load statements from Mercury;
-  2. the owner approves;
-  3. turn on the daily sync on the real books (`BOOKS_MERCURY_SCHEDULER=on`, then flip the default).
+- **Go-live (controller; owner consent given 2026-11-24 for read-only calls, copy first; not an implementer task):**
+  1. on a **copy** of `.data`, against real Mercury (read-only): refresh accounts, sync, Load statements from Mercury (Task 7), Sync invoices from Mercury (Task 5);
+  2. show the owner the results (statement counts and skipped accounts, invoice counts or `unavailable`, new transactions) before anything touches the real `.data/`;
+  3. on the owner's approval, run the same on the real books and turn on the daily sync (`BOOKS_MERCURY_SCHEDULER=on`, then flip the default).
+- **AI live checks rerun (controller, after Task 3 is merged):** rows 1 (Claude Code run), 7 (Codex PNG run), 8 (Anthropic API with a real key) and 10 (Gemini with a real key) of `docs/research/2026-11-ai-cfo-feasibility-and-pmf.md` §1.1 (branch `docs/ai-cfo-feasibility-pmf`). Rows 8 and 10 wait for the owner to add the Anthropic and Gemini keys in Settings.
 - The §12.6 checklist is run with the owner and recorded, before 2026-12-31.
 - The Dec 28 refresh runs per the README runbook, including step 5a (`books backfill`).
