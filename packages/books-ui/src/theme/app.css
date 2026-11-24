@@ -511,7 +511,7 @@ fieldset {
   background: var(--action-button);
 }
 
-.mb-button--primary:hover:not(:disabled) {
+.mb-button--primary:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--action-button-hover);
 }
 
@@ -521,7 +521,7 @@ fieldset {
   border-color: var(--app-control-border);
 }
 
-.mb-button--secondary:hover:not(:disabled) {
+.mb-button--secondary:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--app-hover);
 }
 
@@ -530,13 +530,21 @@ fieldset {
   background: transparent;
 }
 
-.mb-button--ghost:hover:not(:disabled) {
+.mb-button--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--maslow-light-grey);
 }
 
-.mb-button:disabled {
+.mb-button:disabled,
+.mb-button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+/* A failed load's message with its Try again button (components/LoadFailure). */
+.mb-load-failure {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
 }
 
 .mb-button__icon {

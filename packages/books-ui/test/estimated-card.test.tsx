@@ -203,6 +203,38 @@ describe("Estimated tax card", () => {
     expect(calls.filter((x) => x.path === `${co}/tax/money`)).toHaveLength(2);
   });
 
+  test("while Try again runs, the card, its line and the focused button stay; a second click does nothing", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    let answer: (money: TaxMoney) => void = () => {};
+    const { calls } = renderInShell(
+      "/",
+      {
+        ...defaultRoutes(),
+        [`GET ${co}/tax/money`]: () =>
+          fail
+            ? apiError(500, "INTERNAL_ERROR", "Internal server error")
+            : new Promise<TaxMoney>((resolve) => {
+                answer = resolve;
+              }),
+      },
+      [{ index: true, element: <EstimatedTaxCard /> }],
+    );
+    const c = await card();
+    const button = await within(c).findByRole("button", { name: "Try again" });
+    fail = false;
+    await user.click(button);
+    expect(await within(c).findByRole("button", { name: "Trying again…" })).toBe(button);
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(within(c).getByText("Couldn't load tax dates.")).toBeInTheDocument();
+    await user.click(button);
+    expect(calls.filter((x) => x.path === `${co}/tax/money`)).toHaveLength(2);
+    answer(PROGRESS);
+    expect(await screen.findByText("Next: Jan 15, 2027")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load tax dates.")).not.toBeInTheDocument();
+  });
+
   test("while loading, nothing shows", async () => {
     renderInShell("/", { ...defaultRoutes(), [`GET ${co}/tax/money`]: () => new Promise(() => {}) }, [
       { index: true, element: <EstimatedTaxCard /> },

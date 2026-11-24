@@ -11,7 +11,7 @@ import {
   type TaxMoneySettings,
 } from "../src/index";
 import { EstimatedTaxCard } from "../src/screens/home/EstimatedTaxCard";
-import { type Call, MIRROR, MockReply, NO_AI_ROUTES, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
+import { apiError, type Call, MIRROR, MockReply, NO_AI_ROUTES, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const mi = `/api/companies/${MIRROR.id}`;
@@ -297,6 +297,26 @@ describe("Settings → Tax money", () => {
     } finally {
       scroll.mockRestore();
     }
+  });
+
+  test.each([
+    ["due dates", `GET ${co}/tax/estimated`, DATES_2026],
+    ["accounts", `GET ${co}/source-accounts`, ACCOUNTS],
+  ])("a failed load of the %s says why, with Try again, instead of Loading… for good", async (_, route, body) => {
+    const user = userEvent.setup();
+    let fail = true;
+    renderSettings(
+      routes(co, { [route]: () => (fail ? apiError(500, "INTERNAL_ERROR", "Database unavailable") : body) }),
+    );
+    const s = await section();
+    expect(await within(s).findByRole("alert")).toHaveTextContent("Could not load tax money: Database unavailable");
+    expect(within(s).queryByText("Loading tax money…")).not.toBeInTheDocument();
+    expect(within(s).getByRole("button", { name: "Edit tax money" })).toBeDisabled();
+    fail = false;
+    await user.click(within(s).getByRole("button", { name: "Try again" }));
+    expect(await within(s).findByText("25% (you entered it Feb 12, 2026)")).toBeInTheDocument();
+    expect(within(s).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(s).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   test("the mirror is read-only", async () => {

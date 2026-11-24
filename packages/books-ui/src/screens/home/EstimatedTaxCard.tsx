@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useTaxMoney } from "../../api/hooks";
 import type { CentsString, TaxMoney, TaxMoneyDate, TaxMoneyRate } from "../../api/types";
-import { Button } from "../../components/Button";
+import { RetryButton, useLoadFailure } from "../../components/LoadFailure";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { Card } from "./HomeCard";
@@ -37,18 +37,19 @@ export const accountLabel = (name: string, last4: string | null): string => (las
  */
 export function EstimatedTaxCard() {
   const money = useTaxMoney();
-  if (money.data) return <TaxMoneyCard money={money.data} />;
-  if (!money.error) return null;
-  return (
-    <Card title="Estimated tax dates" wide>
-      <p className="mb-home__note">Couldn't load tax dates.</p>
-      <div>
-        <Button size="sm" disabled={money.isFetching} onClick={() => void money.refetch()}>
-          {money.isFetching ? "Trying again…" : "Try again"}
-        </Button>
-      </div>
-    </Card>
-  );
+  // Kept through "Try again" (query-core clears the error while it refetches), so the card and focus stay put.
+  const failure = useLoadFailure([money]);
+  if (failure) {
+    return (
+      <Card title="Estimated tax dates" wide>
+        <p className="mb-home__note">Couldn't load tax dates.</p>
+        <div>
+          <RetryButton failure={failure} />
+        </div>
+      </Card>
+    );
+  }
+  return money.data ? <TaxMoneyCard money={money.data} /> : null;
 }
 
 function TaxMoneyCard({ money }: { money: TaxMoney }) {

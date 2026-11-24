@@ -17,6 +17,7 @@ import type {
 } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
 import { SidePanel } from "../../components/SidePanel";
 import { useToast } from "../../components/Toast";
 import { useHashTarget } from "../../components/useHashTarget";
@@ -63,7 +64,8 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
   // them under the new year's dates (a save would write to the old year).
   const loaded =
     settings.data?.taxYear === shown && dates.data?.taxYear === shown && settings.data && dates.data && accounts.data;
-  useHashTarget("tax-money", partnership || Boolean(loaded) || Boolean(settings.error));
+  const failure = useLoadFailure([settings, dates, accounts]);
+  useHashTarget("tax-money", partnership || Boolean(loaded) || failure !== null);
   if (partnership) {
     return (
       <Section title="Tax money" id="tax-money">
@@ -71,16 +73,14 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
       </Section>
     );
   }
+  // A failed load says why, with Try again, rather than "Loading…" for good.
   let body: ReactNode = <p className="mb-report__loading">Loading tax money…</p>;
-  if (settings.error) body = <ErrorAlert message={`Could not load tax money: ${settings.error.message}`} />;
+  if (failure) body = <LoadFailureAlert what="Could not load tax money" failure={failure} />;
   else if (loaded) body = <TaxMoneyFacts settings={settings.data} dates={dates.data.dates} accounts={accounts.data} />;
-  const years = yearsAround(today);
   return (
     <Section title="Tax money" id="tax-money">
       <p className="mb-settings__text">{INTRO}</p>
-      {shown === undefined ? null : (
-        <TaxYearPicker years={years.includes(shown) ? years : [shown, ...years]} value={shown} onChange={setYear} />
-      )}
+      {shown === undefined ? null : <YearPicker shown={shown} today={today} onChange={setYear} />}
       {body}
       {readOnly ? <p className="mb-settings__text">The Mercury mirror is read-only.</p> : null}
       <div className="mb-settings__actions">
@@ -100,6 +100,12 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
       </SidePanel>
     </Section>
   );
+}
+
+/** The year picker: last year through next year, plus the shown year when it's outside them. */
+function YearPicker({ shown, today, onChange }: { shown: number; today: IsoDate; onChange: (y: number) => void }) {
+  const years = yearsAround(today);
+  return <TaxYearPicker years={years.includes(shown) ? years : [shown, ...years]} value={shown} onChange={onChange} />;
 }
 
 interface FactsProps {

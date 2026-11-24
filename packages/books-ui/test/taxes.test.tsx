@@ -10,7 +10,7 @@ import {
   type TaxSummary,
   TaxSummaryScreen,
 } from "../src/index";
-import { type Call, defaultRoutes, renderInShell, requestedUrls, stubLayout, WORKING } from "./helpers";
+import { apiError, type Call, defaultRoutes, renderInShell, requestedUrls, stubLayout, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const DISCLAIMER = "Suggested mapping, not tax advice. Review it with your tax professional.";
@@ -465,6 +465,22 @@ describe("Tax mapping", () => {
       taxYear: 2026,
       lineKey: "sc.otherExpenses",
     });
+  });
+
+  test("a failed load of the form's lines says why, with Try again; then every line can be chosen", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    renderAt("/taxes/mapping", {
+      [`GET ${co}/tax/catalog`]: () => (fail ? apiError(500, "INTERNAL_ERROR", "Database unavailable") : CATALOG),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the form's lines: Database unavailable");
+    const select = await screen.findByRole("combobox", { name: "Tax line for 55500 Meals" });
+    expect(within(select).getAllByRole("option")).toHaveLength(1);
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(within(select).getByRole("option", { name: /27b/ })).toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   test("Cancel drops the change without a request", async () => {

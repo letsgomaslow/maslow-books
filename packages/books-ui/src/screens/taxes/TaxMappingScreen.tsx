@@ -4,6 +4,7 @@ import { useCompany } from "../../api/provider";
 import type { IsoDate, TaxForm, TaxLine, TaxMapping, TaxMappingRow, TaxMappingSource } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents } from "../../format/money";
 import { lineText, NoTaxClassification, SECTION_TITLES, useTaxForm } from "./common";
@@ -26,6 +27,8 @@ export function TaxMappingScreen({ today }: { today?: IsoDate }) {
   const params = form ? { form, year } : null;
   const mapping = useTaxMapping(params);
   const catalog = useTaxCatalog(params);
+  // Without the lines no ledger can be remapped: say why, with Try again.
+  const linesFailure = useLoadFailure([catalog]);
   const data = mapping.isPlaceholderData ? undefined : mapping.data;
   const formName = catalog.data?.catalog.formName;
   return (
@@ -38,6 +41,7 @@ export function TaxMappingScreen({ today }: { today?: IsoDate }) {
       {pending ? <p className="mb-report__loading">Loading…</p> : null}
       {!pending && !error && !form ? <NoTaxClassification /> : null}
       {mapping.error ? <ErrorAlert message={`Could not load the tax mapping: ${mapping.error.message}`} /> : null}
+      <LoadFailureAlert what="Could not load the form's lines" failure={linesFailure} />
       {form && !mapping.error && !data ? <p className="mb-report__loading">Loading tax mapping…</p> : null}
       {data && form ? <MappingBody mapping={data} lines={catalog.data?.catalog.lines ?? null} form={form} /> : null}
     </div>
