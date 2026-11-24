@@ -204,6 +204,13 @@
       "when": 1795554901400,
       "tag": "0028_invoice_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795558295624,
+      "tag": "0029_reconciliations",
+      "breakpoints": true
     }
   ]
 }

@@ -98,6 +98,41 @@ async function seedExportedInvoice(db: ReturnType<typeof drizzle>): Promise<void
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("reconciliations: 0029 applies over 0028 with rows; one row per account and end date", async () => {
+    const { db, close } = await upgradeFrom(29, seedExportedInvoice);
+    try {
+      expect((await db.execute(sql`select count(*)::int as n from reconciliations`)).rows).toEqual([{ n: 0 }]);
+      expect((await db.execute(sql`select count(*)::int as n from invoices`)).rows).toEqual([{ n: 1 }]);
+      // Allowed on or before the close date: a reconciliation is metadata, not an entry.
+      await db.execute(sql`insert into reconciliations (company_id, source_account_id, end_date, typed_ending_cents)
+        values ('w', 'sa-1', '2025-06-30', 123456)`);
+      const row = await db.execute(sql`select typed_ending_cents::text as typed, reconciled_at, reconciled_by,
+        reconciled_ledger_cents, reconciled_statement_cents, reconciled_source, updated_at is not null as stamped
+        from reconciliations`);
+      expect(row.rows).toEqual([
+        {
+          typed: "123456",
+          reconciled_at: null,
+          reconciled_by: null,
+          reconciled_ledger_cents: null,
+          reconciled_statement_cents: null,
+          reconciled_source: null,
+          stamped: true,
+        },
+      ]);
+      await expect(
+        db.execute(sql`insert into reconciliations (company_id, source_account_id, end_date)
+          values ('w', 'sa-1', '2025-06-30')`),
+      ).rejects.toThrow();
+      await expect(
+        db.execute(sql`insert into reconciliations (company_id, source_account_id, end_date)
+          values ('w', 'no-such-account', '2025-07-31')`),
+      ).rejects.toThrow();
+    } finally {
+      await close();
+    }
+  });
+
   it("invoice_sync: 0028 applies over 0027 with exported invoices; one Mercury id per company", async () => {
     const { db, close } = await upgradeFrom(28, seedExportedInvoice);
     try {

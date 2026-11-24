@@ -11,6 +11,7 @@ import {
   journalEntries,
   journalLines,
   ledgers,
+  reconciliations,
   taxMoneySettings,
 } from "../src/db/schema.ts";
 import {
@@ -18,6 +19,7 @@ import {
   createCompany,
   createDemoBusiness,
   createFileStore,
+  createSourceAccount,
   DEMO_COMPANY_TABLES,
   DemoError,
   dashboardMetrics,
@@ -28,7 +30,9 @@ import {
   listReceipts,
   listRules,
   listSourceAccounts,
+  markReconciled,
   resetDemo,
+  setTypedStatementBalance,
   trialBalance,
   updateTaxMoneySettings,
 } from "../src/index.ts";
@@ -229,6 +233,26 @@ describe("demo reset coverage", () => {
     try {
       const listed = [...DEMO_COMPANY_TABLES].sort();
       expect(listed).toEqual(await companyTables(db));
+    } finally {
+      await closeDatabase(db);
+    }
+  });
+});
+
+describe("demo reset with reconciliations", () => {
+  it("a demo reset deletes reconciliations", async () => {
+    const db = await newTestDb();
+    try {
+      const demo = { name: "Demo", booksStartDate: "2026-01-01", chart: "starter", isDemo: true } as const;
+      const { id } = await createCompany(db, demo);
+      const account = await createSourceAccount(db, id, { name: "Checking", kind: "checking" }, "demo-test");
+      const at = { sourceAccountId: account.id, endDate: "2026-06-30" };
+      await setTypedStatementBalance(db, id, { ...at, endingCents: 0n }, "demo-test");
+      await markReconciled(db, id, at, "demo-test");
+      expect(await db.$count(reconciliations, eq(reconciliations.companyId, id))).toBe(1);
+      await resetDemo(db, id);
+      expect(await db.$count(reconciliations, eq(reconciliations.companyId, id))).toBe(0);
+      expect(await db.$count(companies, eq(companies.id, id))).toBe(0);
     } finally {
       await closeDatabase(db);
     }

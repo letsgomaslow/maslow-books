@@ -989,3 +989,27 @@ export const estimatedTaxAmounts = pgTable(
     check("estimated_tax_amounts_positive", sql`${t.amountCents} > 0`),
   ],
 );
+
+/**
+ * One reconciliation period of a source account, keyed by its statement end date: a balance the owner typed (when
+ * neither Mercury nor a statement file gives one) and/or the reconciled mark. The mark keeps the ledger and statement
+ * balances it was made with (natural terms), so a later change shows the period as changed since reconciled.
+ */
+export const reconciliations = pgTable(
+  "reconciliations",
+  {
+    companyId: companyId(),
+    sourceAccountId: text("source_account_id")
+      .notNull()
+      .references(() => sourceAccounts.id),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    typedEndingCents: cents("typed_ending_cents"),
+    reconciledAt: timestamp("reconciled_at", { withTimezone: true }),
+    reconciledBy: text("reconciled_by"),
+    reconciledLedgerCents: cents("reconciled_ledger_cents"),
+    reconciledStatementCents: cents("reconciled_statement_cents"),
+    reconciledSource: text("reconciled_source", { enum: ["mercury", "file", "typed"] }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.sourceAccountId, t.endDate] })],
+);

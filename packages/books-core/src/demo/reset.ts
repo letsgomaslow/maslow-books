@@ -53,6 +53,7 @@ export const DEMO_COMPANY_TABLES = [
   "bank_transactions",
   "estimated_tax_amounts",
   "tax_money_settings",
+  "reconciliations",
   "source_accounts",
   "ledger_tax_lines",
   "ledgers",

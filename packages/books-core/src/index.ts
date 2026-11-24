@@ -169,6 +169,10 @@ export {
   type ReceiptUpload,
   type ReceiptView,
 } from "./receipts/views.ts";
+export * from "./reconcile/errors.ts";
+export { type PeriodStatus, type ReconciliationPeriod, reconciliationPeriods } from "./reconcile/periods.ts";
+export * from "./reconcile/reconcile.ts";
+export type { StatementBalance, StatementSource } from "./reconcile/statements.ts";
 export * from "./reports/index.ts";
 export * from "./rules/apply.ts";
 export * from "./rules/rules.ts";
