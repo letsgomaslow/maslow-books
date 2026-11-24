@@ -464,8 +464,37 @@ describe("unreconciled counts", () => {
         ledgerId: f.card.ledgerId,
         archived: false,
         hasMercuryStatements: true,
-        unreconciledOpen: 1,
+        // P5-6: the card's $0 statement on an idle, empty account is ready but not counted.
+        unreconciledOpen: 0,
       },
     ]);
+    expect(period(await periods(f, f.card.id, 2026, "2026-03-10"), "2026-02-14").status).toBe("ready");
+  });
+
+  it("an idle card with a $0 statement is not counted as unreconciled", async () => {
+    const f = await setup();
+    await mercury(f, f.card.ledgerId, "2026-02-14", 0n);
+    expect(period(await periods(f, f.card.id), "2026-02-14")).toMatchObject({ status: "ready", ledgerCents: 0n });
+    expect(await countUnreconciled(f.books.db, f.companyId, { after: "2025-12-31", through: "2026-02-28" })).toBe(0);
+  });
+
+  it("an undone reconciled batch with a zero ledger and no activity still counts (stale)", async () => {
+    const f = await setup();
+    const batchId = await postedBatch(f, [row("2026-06-03", "DEPOSIT", 20_000n), row("2026-06-20", "FEE", -5_000n)]);
+    await markReconciled(f.books.db, f.companyId, { sourceAccountId: f.checking.id, endDate: "2026-06-20" }, "t");
+    await undoBatch(f.books.db, f.companyId, batchId, "t");
+    expect(period(await periods(f, f.checking.id), "2026-06-20")).toMatchObject({ status: "stale", ledgerCents: 0n });
+    expect(await countUnreconciled(f.books.db, f.companyId, { after: "2026-05-31", through: "2026-06-30" })).toBe(1);
+  });
+
+  it("a different period with a zero ledger still counts", async () => {
+    const f = await setup();
+    const at = { sourceAccountId: f.checking.id, endDate: "2026-01-31" };
+    await setTypedStatementBalance(f.books.db, f.companyId, { ...at, endingCents: 5_000n }, "t");
+    expect(period(await periods(f, f.checking.id), "2026-01-31")).toMatchObject({
+      status: "different",
+      ledgerCents: 0n,
+    });
+    expect(await countUnreconciled(f.books.db, f.companyId, { after: "2025-12-31", through: "2026-01-31" })).toBe(1);
   });
 });

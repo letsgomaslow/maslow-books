@@ -36,6 +36,9 @@ export interface ReconciliationPeriod {
   locked: boolean;
 }
 
+/** A period with whether any ledger line is dated inside it (the engine's count needs it; the screen's list doesn't). */
+export type PeriodWithActivity = ReconciliationPeriod & { activity: boolean };
+
 /** A `reconciliations` row: the typed balance and the mark, as stored. */
 export interface ReconciliationRow {
   endDate: string;
@@ -177,7 +180,7 @@ export async function periodsBetween(
   companyId: string,
   account: ReconcileAccount,
   months: { fromMonth: string; toMonth: string; closeDate: string | null },
-): Promise<ReconciliationPeriod[]> {
+): Promise<PeriodWithActivity[]> {
   const range = { from: `${addMonths(`${months.fromMonth}-01`, -1).slice(0, 7)}-01`, to: monthEnd(months.toMonth) };
   const sources = await sourceStatements(db, companyId, account, range);
   const rows = await reconciliationRows(db, companyId, account.id, range);
@@ -195,6 +198,7 @@ export async function periodsBetween(
       status: statusOf(row, statement, ledgerCents, activity),
       reconciledAt: row?.reconciledAt?.toISOString() ?? null,
       locked: months.closeDate !== null && span.endDate <= months.closeDate,
+      activity,
     };
   });
 }
@@ -228,5 +232,6 @@ export async function reconciliationPeriods(
   const todayMonth = today.slice(0, 7);
   const months = clipToBooks(facts, `${y}-01`, `${y}-12` < todayMonth ? `${y}-12` : todayMonth);
   if (!months) return [];
-  return periodsBetween(db, companyId, account, { ...months, closeDate: facts.closeDate });
+  const periods = await periodsBetween(db, companyId, account, { ...months, closeDate: facts.closeDate });
+  return periods.map(({ activity: _activity, ...period }) => period);
 }
