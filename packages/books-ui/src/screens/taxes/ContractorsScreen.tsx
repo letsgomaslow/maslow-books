@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useContractors, usePayees } from "../../api/hooks";
-import type { ContractorRow, ContractorSummary, ExclusionReason, IsoDate, MissingItem } from "../../api/types";
+import type { ContractorRow, ContractorSummary, ExclusionReason, IsoDate, MissingItem, Payee } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { useFocusHeadingOnClose } from "../../components/focus";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
@@ -23,6 +24,7 @@ const REASON_LABELS: Record<ExclusionReason, string> = {
   paymentApp: "Payment app",
   transfer: "Transfer",
   refund: "Refund netted",
+  reversed: "Reversed",
 };
 
 /** A row's status as text, in the ruled order (F20): exempt, below threshold, missing items, needs a 1099. */
@@ -53,6 +55,8 @@ export function ContractorsScreen({ today }: { today?: IsoDate }) {
   const summary = useContractors(year);
   const payees = usePayees();
   const [editing, setEditing] = useState<string | null>(null);
+  // A payee re-marked from "Not 1099 contractors" moves to the table, so its trigger is gone: focus the heading.
+  useFocusHeadingOnClose(editing);
   const [finding, setFinding] = useState(false);
   const data = summary.isPlaceholderData ? undefined : summary.data;
   const payee = payees.data?.find((p) => p.id === editing);
@@ -73,6 +77,7 @@ export function ContractorsScreen({ today }: { today?: IsoDate }) {
       <ErrorAlert message={payees.error ? `Could not load the payees: ${payees.error.message}` : null} />
       {!data && !summary.error ? <p className="mb-report__loading">Loading contractors…</p> : null}
       {data ? <SummaryBody summary={data} onEdit={setEditing} /> : null}
+      <NotContractors payees={payees.data ?? []} onEdit={setEditing} />
       {payee ? <PayeePanel payee={payee} onClose={() => setEditing(null)} /> : null}
       {finding ? <PayeeCandidates year={year} onClose={() => setFinding(false)} /> : null}
     </div>
@@ -140,5 +145,29 @@ function ContractorTable({ rows, onEdit }: { rows: ContractorRow[]; onEdit: (pay
         ))}
       </tbody>
     </table>
+  );
+}
+
+/**
+ * Payees the owner marked as not 1099 contractors: their payee keys stay theirs (so they don't come back as
+ * candidates), and here they can be opened and marked again. Collapsed by default.
+ */
+function NotContractors({ payees, onEdit }: { payees: Payee[]; onEdit: (payeeId: string) => void }) {
+  const others = payees.filter((p) => !p.is1099 && !p.archived);
+  if (others.length === 0) return null;
+  return (
+    <details className="mb-tax__others">
+      <summary>{`Not 1099 contractors (${others.length})`}</summary>
+      <ul className="mb-payee-keys" aria-label="Not 1099 contractors">
+        {others.map((p) => (
+          <li key={p.id}>
+            <button type="button" className="mb-tax__name" onClick={() => onEdit(p.id)}>
+              {p.name}
+            </button>
+            <span className="mb-tax__line-note">{p.aliasKeys.join(", ")}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

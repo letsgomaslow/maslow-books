@@ -3376,6 +3376,17 @@ a.mb-button {
   list-style: none;
 }
 
+.mb-tax__others {
+  margin-top: 16px;
+  font-size: 13px;
+}
+
+.mb-tax__others summary {
+  margin-bottom: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .mb-payee-keys li {
   display: flex;
   align-items: center;

@@ -229,6 +229,50 @@ describe("1099 contractors screen", () => {
     expect(screen.getByRole("button", { name: "Find contractors" })).toHaveFocus();
   });
 
+  test("a payee unchecked as a contractor is listed under Not 1099 contractors, and re-checking brings it back", async () => {
+    const user = userEvent.setup();
+    const bob: Payee = { ...ADA, id: "p-bob", name: "Bob Hauling", is1099: false, aliasKeys: ["BOB HAULING"] };
+    let marked = false;
+    const bobRow = row({
+      payeeId: "p-bob",
+      name: "Bob Hauling",
+      reportableCents: "300000",
+      exclusions: [],
+      excludedCents: "0",
+    });
+    const { calls } = renderAt(undefined, {
+      [`GET ${co}/payees`]: () => [ADA, { ...bob, is1099: marked }],
+      [`GET ${co}/contractors`]: () => ({ ...SUMMARY, rows: marked ? [...SUMMARY.rows, bobRow] : SUMMARY.rows }),
+      [`PUT ${co}/payees/p-bob`]: (c: Call) => {
+        marked = (c.body as { is1099: boolean }).is1099;
+        return { ...bob, ...(c.body as object) };
+      },
+    });
+    await screen.findByRole("button", { name: "Ada Contracting" });
+    expect(screen.queryByRole("row", { name: /^Bob Hauling/ })).not.toBeInTheDocument();
+    const others = await screen.findByText("Not 1099 contractors (1)");
+    await user.click(others);
+    await user.click(screen.getByRole("button", { name: "Bob Hauling" }));
+    const panel = await screen.findByRole("dialog", { name: "Bob Hauling" });
+    const box = within(panel).getByRole("checkbox", { name: "1099 contractor" });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    await user.click(within(panel).getByRole("button", { name: "Save payee" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ is1099: true, aliasKeys: ["BOB HAULING"] });
+    expect(await screen.findByRole("row", { name: /^Bob Hauling/ })).toBeInTheDocument();
+    expect(cells("Bob Hauling")[4]).toBe("3,000.00");
+    expect(screen.queryByText(/Not 1099 contractors/)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "1099 contractors" })).toHaveFocus();
+  });
+
+  test("a reversed payment reads as Reversed", async () => {
+    const reversed = row({ exclusions: [{ reason: "reversed", amountCents: "240000" }], excludedCents: "240000" });
+    renderAt(undefined, { [`GET ${co}/contractors`]: { ...SUMMARY, rows: [reversed] } });
+    await screen.findByRole("button", { name: "Ada Contracting" });
+    expect(cells("Ada Contracting")[5]).toBe("2,400.00Reversed 2,400.00");
+  });
+
   test("the Taxes nav links to 1099 contractors", async () => {
     renderAt();
     const nav = await screen.findByRole("navigation");
