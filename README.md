@@ -184,8 +184,11 @@ organizes the books for the tax professional; it doesn't prepare returns or calc
   corporation the year's officer salary and distributions as facts and questions with no advice, and what each file
   is), `business-details.txt`, the year's profit & loss, balance sheet and trial balance,
   `tax/tax-summary-<form>-<year>.csv`, the general ledger, the 1099 contractors, the prior-period corrections and,
-  unless you untick it, the receipts with an index. **Tax IDs are always masked** in it, the EIN and every TIN
-  alike; there is no option to include them, and your tax professional will ask you for the full numbers directly.
+  unless you untick it, the receipts with an index. **Tax IDs are always masked in the files Maslow Books writes**,
+  the EIN and every TIN alike; there is no option to include them, and your tax professional will ask you for the
+  full numbers directly. Receipt files are copied as you uploaded them and are not masked: a W-9 or a payment
+  confirmation may show a full TIN or EIN, so check the receipts before you share the package, or download it
+  without receipts.
   It downloads whether or not the year is ready ("Download anyway (not ready)").
 - **Tax money on Home.** The **Estimated tax dates** card shows the year's due dates (Form 1040-ES dates for the
   owners of a sole proprietorship, partnership or S corporation; the corporation's own installments for a C

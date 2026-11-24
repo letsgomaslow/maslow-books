@@ -22,6 +22,7 @@ import { newTestDb } from "./helpers.ts";
 
 const TODAY = "2027-01-15";
 const YEAR = 2026;
+const RECEIPTS_NOT_MASKED = "Receipt files are copied as uploaded and are not masked";
 
 let db: BooksDb;
 let dir: string;
@@ -132,9 +133,12 @@ describe("the CPA package", () => {
       expect(file?.startsWith(`${date}_`)).toBe(true);
       expect(file).toContain(`_${amount}.`);
     }
+    // Masking covers the files Maslow Books writes; a receipt is the owner's upload, copied as it is.
+    expect(files.get("README.txt")).toContain(RECEIPTS_NOT_MASKED);
     const without = await unzipped(false);
     expect([...without.keys()].some((p) => p.startsWith("receipts/"))).toBe(false);
     expect(without.get("README.txt")).not.toContain("receipts/");
+    expect(without.get("README.txt")).not.toContain(RECEIPTS_NOT_MASKED);
   }, 120_000);
 
   it("package bytes are stable for the same data and day", async () => {

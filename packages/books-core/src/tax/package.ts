@@ -295,6 +295,11 @@ function receiptLines(r: ReadmeInput["receipts"]): string[] {
   return lines;
 }
 
+/** Masking covers what Maslow Books writes; a receipt is the owner's own upload, copied byte for byte. */
+const RECEIPTS_NOT_MASKED =
+  "Receipt files are copied as uploaded and are not masked: a W-9 or a payment confirmation may show a full TIN or " +
+  "EIN. Check the receipts before you share this package, or download it without receipts.";
+
 /** `README.txt`: who, which form and year, the disclaimer, the checklist and what each file is. */
 function readme(r: ReadmeInput): string {
   const fileLines = [
@@ -308,7 +313,8 @@ function readme(r: ReadmeInput): string {
     [`Generated: ${formatLongDate(r.today)}`],
     [TAX_DISCLAIMER, "Amounts are cash basis, in US dollars."],
     [
-      "Tax ID numbers are masked: the EIN and contractor TINs show only their last 4 digits.",
+      "Tax ID numbers are masked in the files Maslow Books writes: the EIN and contractor TINs show only their last 4 digits.",
+      ...(r.receipts === null ? [] : [RECEIPTS_NOT_MASKED]),
       "Your tax professional will ask you for the full numbers directly.",
     ],
     checklistLines(r.checklist),
