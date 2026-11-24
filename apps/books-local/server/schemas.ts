@@ -1,4 +1,4 @@
-import { assertIsoDate, SOURCE_ACCOUNT_KINDS, TAX_FORMS } from "@maslow/books-core";
+import { assertIsoDate, ENTITY_TYPES, SOURCE_ACCOUNT_KINDS, TAX_FORMS, TIN_TYPES } from "@maslow/books-core";
 import { z } from "zod";
 
 const INT64_MAX = 2n ** 63n - 1n;
@@ -366,3 +366,30 @@ export const taxMappingBody = z
     path: ["clearYear"],
     message: "clearYear goes only with an every-year choice (taxYear null)",
   });
+
+/** `GET /contractors` and `GET /payees/candidates`: the tax year. */
+export const yearQuery = z.object({ year: taxYear });
+
+const payeeText = z.string().max(400).nullable().optional();
+
+/**
+ * `POST /payees` and `PUT /payees/:id`: only types here; formats are the engine's (`PayeeFieldError`, a 400 naming the
+ * field; `INVALID_TIN` never echoes the TIN). Optional fields left out keep their value (on create: defaults);
+ * `tin` undefined keeps it, null clears it. `aliasKeys` replaces the payee's keys. Unknown keys are stripped.
+ */
+export const payeeBody = z.object({
+  name: z.string().max(400),
+  is1099: z.boolean(),
+  entityType: z.enum(ENTITY_TYPES).nullable().optional(),
+  legalServices: z.boolean().optional(),
+  tinType: z.enum(TIN_TYPES).nullable().optional(),
+  tin: payeeText,
+  w9ReceivedOn: payeeText,
+  addressStreet: payeeText,
+  addressCity: payeeText,
+  addressState: payeeText,
+  addressZip: payeeText,
+  email: payeeText,
+  archived: z.boolean().optional(),
+  aliasKeys: z.array(z.string().max(400)).max(100),
+});

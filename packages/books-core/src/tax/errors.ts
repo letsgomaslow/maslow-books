@@ -12,3 +12,32 @@ export class TaxError extends Error {
     this.code = code;
   }
 }
+
+/** The payee fields `savePayee` checks. */
+export type PayeeField =
+  | "name"
+  | "entityType"
+  | "tinType"
+  | "tin"
+  | "w9ReceivedOn"
+  | "addressStreet"
+  | "addressCity"
+  | "addressState"
+  | "addressZip"
+  | "email"
+  | "aliasKeys";
+
+/** `INVALID_TIN` (never echoes the TIN), `ALIAS_TAKEN` (another payee has that key) or `INVALID_FIELD`. */
+export type PayeeFieldCode = "INVALID_TIN" | "ALIAS_TAKEN" | "INVALID_FIELD";
+
+/** A payee field the owner must fix; the server answers 400 naming the field, like `ProfileFieldError`. */
+export class PayeeFieldError extends Error {
+  readonly field: PayeeField;
+  readonly code: PayeeFieldCode;
+  constructor(field: PayeeField, code: PayeeFieldCode, message: string) {
+    super(message);
+    this.name = "PayeeFieldError";
+    this.field = field;
+    this.code = code;
+  }
+}

@@ -22,6 +22,7 @@ import {
 import type { TaxCategory } from "../chart/tax-categories.ts";
 import type { LegalStructure, TaxClassification, UsState } from "../profile/fields.ts";
 import type { TaxForm } from "../tax/catalog/types.ts";
+import type { EntityType, TinType } from "../tax/tin.ts";
 
 export const companies = pgTable("companies", {
   id: text("id").primaryKey(),
@@ -872,6 +873,57 @@ export const ledgerTaxLines = pgTable(
       name: "ledger_tax_lines_ledger_same_company_fk",
       columns: [t.companyId, t.ledgerId],
       foreignColumns: [ledgers.companyId, ledgers.id],
+    }),
+  ],
+);
+
+/**
+ * Someone the business pays, for 1099-NEC tracking (`tax/payees.ts` owns writes). The TIN is stored in full only
+ * here (`NNN-NN-NNNN` or `NN-NNNNNNN`); it leaves the server only through the explicit reveal route, and audit rows
+ * hold it masked. Not journal data: editable in closed years, audited (`payee.save`).
+ */
+export const payees = pgTable(
+  "payees",
+  {
+    id: id(),
+    companyId: companyId(),
+    name: text("name").notNull(),
+    is1099: boolean("is_1099").notNull().default(false),
+    entityType: text("entity_type").$type<EntityType>(),
+    legalServices: boolean("legal_services").notNull().default(false),
+    tinType: text("tin_type").$type<TinType>(),
+    tin: text("tin"),
+    w9ReceivedOn: date("w9_received_on", { mode: "string" }),
+    addressStreet: text("address_street"),
+    addressCity: text("address_city"),
+    addressState: text("address_state").$type<UsState>(),
+    addressZip: text("address_zip"),
+    email: text("email"),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    /** Target of payee_aliases' (company_id, payee_id) key. */
+    unique("payees_company_id_id_uq").on(t.companyId, t.id),
+    check("payees_tin_has_type", sql`${t.tin} is null or ${t.tinType} is not null`),
+  ],
+);
+
+/** A payee key (`payeeKey` of a bank row's counterparty or description) that belongs to a payee; one per company. */
+export const payeeAliases = pgTable(
+  "payee_aliases",
+  {
+    companyId: companyId(),
+    payeeId: text("payee_id").notNull(),
+    aliasKey: text("alias_key").notNull(),
+  },
+  (t) => [
+    unique("payee_aliases_company_key_uq").on(t.companyId, t.aliasKey),
+    index("payee_aliases_payee_idx").on(t.payeeId),
+    foreignKey({
+      name: "payee_aliases_payee_same_company_fk",
+      columns: [t.companyId, t.payeeId],
+      foreignColumns: [payees.companyId, payees.id],
     }),
   ],
 );

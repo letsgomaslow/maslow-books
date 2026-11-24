@@ -54,6 +54,8 @@ export const DEMO_COMPANY_TABLES = [
   "source_accounts",
   "ledger_tax_lines",
   "ledgers",
+  "payee_aliases",
+  "payees",
   "business_profiles",
   "files",
   "audit_log",

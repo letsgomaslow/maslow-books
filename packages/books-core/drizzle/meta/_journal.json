@@ -183,6 +183,13 @@
       "when": 1795478897588,
       "tag": "0025_ledger_tax_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795484847163,
+      "tag": "0026_payees",
+      "breakpoints": true
     }
   ]
 }

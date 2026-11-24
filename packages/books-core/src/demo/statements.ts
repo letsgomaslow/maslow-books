@@ -27,6 +27,7 @@ export interface DemoContext {
  * visitor to review). Matched on the start of a row's text, ignoring case; a refund books where the spend did.
  */
 const CATEGORY_BY_PAYEE: [string, string][] = [
+  ["ada contracting", "53180"],
   ["copperline telecom", "53930"],
   ["maplewood print shop", "53810"],
   ["riverbend coworking", "53910"],

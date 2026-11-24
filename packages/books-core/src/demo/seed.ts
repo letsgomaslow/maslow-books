@@ -18,6 +18,7 @@ import {
   endingOf,
   generateActivity,
   type SynthLedger,
+  type SynthRow,
   type SynthStatement,
 } from "../synth/ledger.ts";
 import { addReceipts, demoReceipts } from "./receipts.ts";
@@ -110,17 +111,35 @@ async function addRules(ctx: DemoContext): Promise<void> {
   }
 }
 
-/** Checking with the retainers added to every month; each statement starts where the one before ended. */
-function withRetainers(activity: SynthLedger): SynthLedger {
+/**
+ * A fictional contractor the studio pays by ACH every month, each payment over the 2026 1099-NEC threshold on its
+ * own (ruling F12: the tax year a demo opens on may hold one demo month), plus one card charge in the first month so
+ * the 1099 screen shows a card payment excluded. Not a synthetic merchant: no other fixture sees it.
+ */
+const CONTRACTOR = {
+  ach: { day: 9, description: "Ada Contracting ACH Payment", amountCents: -240_000n },
+  card: { day: 12, description: "Ada Contracting", amountCents: -61_250n },
+};
+
+type FixedRows = (kind: SynthLedger["accounts"][number]["kind"], s: SynthStatement, month: number) => SynthRow[];
+
+/** The demo's fixed rows for an account's statement: the retainers and Ada's ACH in checking, Ada's one card charge. */
+const fixedRows: FixedRows = (kind, s, month) => {
+  const at = (r: { day: number; description: string; amountCents: bigint }): SynthRow => ({
+    date: addDays(s.periodStart, r.day),
+    description: r.description,
+    amountCents: r.amountCents,
+  });
+  if (kind === "checking") return [...RETAINERS, CONTRACTOR.ach].map(at);
+  return month === 0 ? [at(CONTRACTOR.card)] : [];
+};
+
+/** Every account with its fixed rows added to every month; each statement starts where the one before ended. */
+function withFixedRows(activity: SynthLedger, rowsFor: FixedRows): SynthLedger {
   const accounts = activity.accounts.map((a) => {
-    if (a.kind !== "checking") return a;
     let beginningCents: bigint | null = null;
-    const statements = a.statements.map((s) => {
-      const extra = RETAINERS.map((r) => ({ ...r, date: addDays(s.periodStart, r.day) }));
-      const rows = byDate([
-        ...s.rows,
-        ...extra.map(({ date, description, amountCents }) => ({ date, description, amountCents })),
-      ]);
+    const statements = a.statements.map((s, month) => {
+      const rows = byDate([...s.rows, ...rowsFor(a.kind, s, month)]);
       const begin: bigint = beginningCents ?? s.beginningCents;
       const next = { ...s, rows, beginningCents: begin, endingCents: endingOf(s.kind, begin, rows) };
       beginningCents = next.endingCents;
@@ -196,7 +215,7 @@ export async function createDemoBusiness(
   await updateBusinessProfile(db, companyId, PROFILE, actor);
   const accounts = await addAccounts(ctx, booksStart);
   await addRules(ctx);
-  const activity = withRetainers(
+  const activity = withFixedRows(
     generateActivity({
       seed: opts.seed ?? DEFAULT_SEED,
       start: booksStart,
@@ -206,6 +225,7 @@ export async function createDemoBusiness(
         { key: "card", kind: "creditCard", openingCents: OPENING.card },
       ],
     }),
+    fixedRows,
   );
   await importActivity(ctx, accounts, activity);
   await reviewEarlierMonths(ctx, addMonths(thisMonth, -1));

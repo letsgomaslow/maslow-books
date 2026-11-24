@@ -27,7 +27,8 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 }
 
-const isWeekend = (date: string): boolean => {
+/** Saturday or Sunday (string date read as a UTC midnight). */
+export const isWeekend = (date: string): boolean => {
   const day = new Date(Date.parse(`${date}T00:00:00Z`)).getUTCDay();
   return day === 0 || day === 6;
 };

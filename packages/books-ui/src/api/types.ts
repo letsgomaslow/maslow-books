@@ -1165,3 +1165,95 @@ export interface TaxSummary {
   unmapped: { ledgerId: string; code: string; name: string; amountCents: CentsString }[];
   uncategorizedCents: CentsString;
 }
+
+// ---------- Payees and 1099 contractors (Plan 4 Task 4) ----------
+
+export type TinType = "ssn" | "ein";
+
+/** How a payee is organized, as the W-9 asks. */
+export type EntityType =
+  | "individual"
+  | "soleProprietor"
+  | "partnership"
+  | "llc"
+  | "corporation"
+  | "sCorporation"
+  | "other";
+
+/** `GET /payees`, `POST /payees`, `PUT /payees/:id`: a payee, its TIN only ever masked. */
+export interface Payee {
+  id: string;
+  name: string;
+  is1099: boolean;
+  entityType: EntityType | null;
+  legalServices: boolean;
+  tinType: TinType | null;
+  /** `•••-••-1234` / `••-•••1234`; the full TIN comes only from `POST /payees/:id/reveal-tin`. */
+  tinMasked: string | null;
+  w9ReceivedOn: IsoDate | null;
+  addressStreet: string | null;
+  addressCity: string | null;
+  addressState: UsState | null;
+  addressZip: string | null;
+  email: string | null;
+  archived: boolean;
+  aliasKeys: string[];
+}
+
+/**
+ * The body of `POST /payees` and `PUT /payees/:id`. Optional fields left out keep their value (on create: defaults);
+ * `tin` left out keeps the stored one, null clears it. `aliasKeys` replaces the payee's keys.
+ */
+export interface PayeeInput {
+  name: string;
+  is1099: boolean;
+  entityType?: EntityType | null;
+  legalServices?: boolean;
+  tinType?: TinType | null;
+  tin?: string | null;
+  w9ReceivedOn?: IsoDate | null;
+  addressStreet?: string | null;
+  addressCity?: string | null;
+  addressState?: string | null;
+  addressZip?: string | null;
+  email?: string | null;
+  archived?: boolean;
+  aliasKeys: string[];
+}
+
+/** `GET /payees/candidates?year`: a payee key not yet on any payee, with the year's expense payments to it. */
+export interface PayeeCandidate {
+  aliasKey: string;
+  sampleDescription: string;
+  payments: number;
+  totalCents: CentsString;
+}
+
+export type ExclusionReason = "cardPayment" | "paymentApp" | "transfer" | "refund";
+export type MissingItem = "tin" | "w9" | "address" | "entityType";
+
+export interface ContractorRow {
+  payeeId: string;
+  name: string;
+  entityType: EntityType | null;
+  tinMasked: string | null;
+  w9ReceivedOn: IsoDate | null;
+  reportableCents: CentsString;
+  excludedCents: CentsString;
+  exclusions: { reason: ExclusionReason; amountCents: CentsString }[];
+  needs1099: boolean;
+  missing: MissingItem[];
+  exemptReason: "corporation" | null;
+}
+
+/** `GET /contractors?year`: who needs a Form 1099-NEC, with the year's threshold, due date and IRS sources. */
+export interface ContractorSummary {
+  taxYear: number;
+  thresholdCents: CentsString;
+  thresholdSource: string;
+  thresholdNote: string | null;
+  dueDate: IsoDate;
+  dueSource: string;
+  dueNote: string | null;
+  rows: ContractorRow[];
+}

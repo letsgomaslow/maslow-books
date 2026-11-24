@@ -82,6 +82,40 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("payees: empty tables on books at 0025; one alias per key, same-company payee, a TIN needs its type", async () => {
+    const { db, close } = await upgradeFrom(26, async (old) => {
+      await seedWithBankFeed(old);
+      await old.execute(sql`insert into ledger_tax_lines (company_id, ledger_id, form, tax_year, line_key)
+        values ('w', 'l-cash', 'schedule_c', null, 'balanceSheet')`);
+    });
+    try {
+      expect((await db.execute(sql`select count(*)::int as n from payees`)).rows).toEqual([{ n: 0 }]);
+      expect((await db.execute(sql`select count(*)::int as n from payee_aliases`)).rows).toEqual([{ n: 0 }]);
+      expect((await db.execute(sql`select count(*)::int as n from ledger_tax_lines`)).rows).toEqual([{ n: 1 }]);
+      await db.execute(sql`insert into payees (id, company_id, name) values ('p1', 'w', 'Ada')`);
+      await db.execute(
+        sql`insert into payee_aliases (company_id, payee_id, alias_key) values ('w', 'p1', 'ADA CONTRACTING')`,
+      );
+      // One payee per key in a company.
+      await db.execute(sql`insert into payees (id, company_id, name) values ('p2', 'w', 'Other')`);
+      await expect(
+        db.execute(
+          sql`insert into payee_aliases (company_id, payee_id, alias_key) values ('w', 'p2', 'ADA CONTRACTING')`,
+        ),
+      ).rejects.toThrow();
+      // The payee must belong to the same company.
+      await db.execute(sql`insert into companies (id, name, books_start_date) values ('o', 'Other', '2025-01-01')`);
+      await expect(
+        db.execute(sql`insert into payee_aliases (company_id, payee_id, alias_key) values ('o', 'p1', 'ADA')`),
+      ).rejects.toThrow();
+      await expect(
+        db.execute(sql`insert into payees (id, company_id, name, tin) values ('p3', 'w', 'No type', '000-00-0000')`),
+      ).rejects.toThrow();
+    } finally {
+      await close();
+    }
+  });
+
   it("ledger_tax_lines: an empty table on books at 0024; one choice per ledger, form and year (every year = null)", async () => {
     const { db, close } = await upgradeFrom(25, seedWithBankFeed);
     try {

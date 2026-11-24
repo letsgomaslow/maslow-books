@@ -171,6 +171,7 @@ export * from "./secret-store/run-command.ts";
 export * from "./secret-store/store.ts";
 export * from "./settings/app-settings.ts";
 export * from "./tax/catalog/index.ts";
+export * from "./tax/contractors.ts";
 export { centsToDecimal, csvField, taxSummaryCsv } from "./tax/csv.ts";
 export * from "./tax/errors.ts";
 export {
@@ -185,4 +186,13 @@ export {
   type TaxMapping,
   type TaxMappingRow,
 } from "./tax/mapping.ts";
+export {
+  listPayees,
+  type PayeeInput,
+  type PayeeView,
+  revealTin,
+  savePayee,
+} from "./tax/payees.ts";
 export * from "./tax/summary.ts";
+export * from "./tax/thresholds.ts";
+export * from "./tax/tin.ts";

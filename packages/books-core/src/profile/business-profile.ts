@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { businessProfiles } from "../db/schema.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
+import { rethrowWithoutParams } from "../ledger/scrub.ts";
 import {
   type BusinessProfile,
   type BusinessProfileInput,
@@ -50,9 +51,7 @@ async function saveRow(tx: DbOrTx, companyId: string, next: BusinessProfile): Pr
       .values({ companyId, ...next })
       .onConflictDoUpdate({ target: businessProfiles.companyId, set: { ...next, updatedAt: sql`now()` } });
   } catch (e) {
-    const cause = e instanceof Error ? e.cause : undefined;
-    const code = typeof cause === "object" && cause !== null && "code" in cause ? String(cause.code) : "unknown";
-    throw new Error(`Could not save the business profile (database error ${code})`);
+    rethrowWithoutParams(e, "the business profile");
   }
 }
 
