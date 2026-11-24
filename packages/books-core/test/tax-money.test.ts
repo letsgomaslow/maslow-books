@@ -287,6 +287,25 @@ describe("tax money on Home", () => {
     });
   });
 
+  it("a rate window that starts after today has no rate line (c_corp, Dec 16–31)", async () => {
+    await classify("c_corp_1120");
+    await save({ taxYear: 2027, rateBasisPoints: 2500 });
+    await post("2026-12-01", checking.ledgerId, ledger("41200"), 100_000n);
+    // Dec 20, 2026: Home shows 2027, whose first window starts Jan 1, 2027 — after today.
+    expect(homeTaxYear("2026-12-20", "c_corp_1120")).toBe(2027);
+    const before = await money("2026-12-20", 2027);
+    expect(before.rate).toBeNull();
+    expect(before.dates[0]).toMatchObject({ due: "2027-04-15", next: true });
+    // From Jan 1, 2027 (the window's first day) the line is back.
+    await post("2027-01-01", checking.ledgerId, ledger("41200"), 40_000n);
+    expect((await money("2027-01-01", 2027)).rate).toMatchObject({
+      from: "2027-01-01",
+      to: "2027-01-01",
+      incomeCents: 40_000n,
+      shareCents: 10_000n,
+    });
+  });
+
   it("partnerships aren't tracked", async () => {
     await save({ taxYear: 2026, taxAccountId: savings.id, rateBasisPoints: 2500 });
     await save({ taxYear: 2026, amounts: [{ installment: 4, amountCents: 420_000n }] });

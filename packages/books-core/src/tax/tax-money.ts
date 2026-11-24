@@ -348,6 +348,8 @@ async function rateLine(
   if (!settings?.rate || i < 0) return null;
   const previous = dates[i - 1];
   const from = previous ? nextDate(previous.due) : `${opts.taxYear}-01-01`;
+  // A corporation after Dec 15 already shows next year, whose window hasn't started: no line about future income.
+  if (from > opts.today) return null;
   const incomeCents = await incomeBetween(db, companyId, from, opts.today);
   const bp = BigInt(settings.rate.basisPoints);
   const shareCents = incomeCents > 0n ? (incomeCents * bp) / 10_000n : 0n;
