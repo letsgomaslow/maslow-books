@@ -17,10 +17,11 @@
 //   https://www.irs.gov/faqs/small-business-self-employed-other-business/form-1099-misc-independent-contractors:
 //   "Report payments totaling $600 ($2,000 for payments made after December 31, 2025) or more during the calendar year
 //   … (Form 1099-NEC)." This is the source for "by payment date": the instructions say "tax years beginning after 2025".
-// - General Instructions for Certain Information Returns (2025), https://www.irs.gov/instructions/i1099gi (Page Last
-//   Reviewed or Updated: 30-Apr-2026): "File and furnish a copy of Form 1099-NEC on paper or electronically by
-//   February 2, 2026" (Jan 31, 2026 was a Saturday), and "If the regular due date falls on a Saturday, Sunday, or legal
-//   holiday …", the next business day. The 2026 edition was not published when this was written.
+// - 2026 Publication 1099, General Instructions for Certain Information Returns, https://www.irs.gov/pub/irs-pdf/p1099.pdf
+//   (PDF created 2026-03-19). Its due-date table lists 1099-NEC "$2,000**** or more", due "January 31" to the IRS and
+//   "January 31" to the recipient; and "If the regular due date falls on a Saturday, Sunday, or legal holiday in the
+//   District of Columbia or where the return is to be filed, file by the next business day" (and "furnish by the next
+//   business day" for statements). DC legal holidays never fall on Jan 31 to Feb 2, so only weekends are checked here.
 import { addBusinessDays, formatLongDate, isWeekend } from "../dates.ts";
 import type { Cents } from "../money.ts";
 
@@ -28,7 +29,7 @@ const I1099MEC_2026 = "https://www.irs.gov/pub/irs-pdf/i1099mec.pdf";
 const I1099MEC_2025 = "https://www.irs.gov/pub/irs-prior/i1099mec--2025.pdf";
 const NEC_FAQ =
   "https://www.irs.gov/faqs/small-business-self-employed-other-business/form-1099-misc-independent-contractors";
-const I1099GI = "https://www.irs.gov/instructions/i1099gi";
+const P1099 = "https://www.irs.gov/pub/irs-pdf/p1099.pdf";
 
 export interface NecThreshold {
   /** Payments in the year at or above this need a Form 1099-NEC. */
@@ -69,7 +70,7 @@ export function necDueDate(taxYear: number): NecDueDate {
   const note = isWeekend(date)
     ? `${formatLongDate(date)} is a ${weekdayName(date)}: the IRS accepts it on the next business day, ${formatLongDate(addBusinessDays(date, 1))}.`
     : null;
-  return { date, source: note === null ? I1099MEC_2026 : I1099GI, note };
+  return { date, source: P1099, note };
 }
 
 const weekdayName = (date: string): string =>

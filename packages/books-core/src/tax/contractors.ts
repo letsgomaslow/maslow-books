@@ -61,7 +61,11 @@ interface PayeeLine {
   accountClass: ReturnType<typeof classOf>;
 }
 
-/** Bank-feed entries dated in `taxYear`: their text (counterparty, else description) and category lines. */
+/**
+ * Bank-feed entries dated in `taxYear`: their text (counterparty, else description) and category lines. Driven from
+ * the year's entries (indexed by company and date), not from every bank transaction: the bank-line and Mercury links
+ * have no index of their own. One row per entry and bank transaction (a Mercury export may link both lines).
+ */
 async function payeeLines(db: DbOrTx, companyId: string, taxYear: number): Promise<PayeeLine[]> {
   const res = await db.execute<{
     text: string;
@@ -73,24 +77,28 @@ async function payeeLines(db: DbOrTx, companyId: string, taxYear: number): Promi
     account_kind: SourceAccountKind | null;
     account_type: string | null;
   }>(sql`
+    with bank as (
+      select distinct on (e.id, bl.bank_transaction_id) e.id as entry_id, e.entry_date,
+        bl.bank_transaction_id as bt_id
+      from journal_entries e
+      join journal_lines bl on bl.journal_entry_id = e.id and bl.bank_transaction_id is not null
+      where e.company_id = ${companyId}
+        and e.entry_date between ${`${taxYear}-01-01`}::date and ${`${taxYear}-12-31`}::date
+      order by e.id, bl.bank_transaction_id)
     select coalesce(bt.counterparty, bt.description, '') as text, bt.amount_cents::text as bank,
-      coalesce(c.expense, 0)::text as expense, c.to_transfer, bt.method_kind, mt.kind as mercury_kind,
+      coalesce(c.expense, 0)::text as expense, c.to_transfer, bt.method_kind, m.kind as mercury_kind,
       sa.kind as account_kind, sal.financial_account_type as account_type
-    from bank_transactions bt
+    from bank b
+    join bank_transactions bt on bt.id = b.bt_id and bt.company_id = ${companyId}
     join source_accounts sa on sa.id = bt.source_account_id
     left join ledgers sal on sal.id = sa.ledger_id
-    cross join lateral (select bl.journal_entry_id from journal_lines bl where bl.bank_transaction_id = bt.id limit 1) b
-    join journal_entries e on e.id = b.journal_entry_id
-    left join lateral (select m.kind from mercury_transactions m
-      where m.company_id = bt.company_id and m.bank_transaction_id = bt.id limit 1) mt on true
+    left join mercury_transactions m on m.company_id = bt.company_id and m.bank_transaction_id = bt.id
     cross join lateral (
       select sum(cl.amount_cents) filter (where lg.type = 'expense') as expense,
         coalesce(bool_or(${CLEARING_LEDGER_SQL} or ${CARD_PAYABLE_LEDGER_SQL}), false) as to_transfer
       from journal_lines cl join ledgers lg on lg.id = cl.ledger_id
-      where cl.journal_entry_id = e.id and cl.ledger_id is distinct from sa.ledger_id) c
-    where bt.company_id = ${companyId} and e.company_id = ${companyId}
-      and e.entry_date between ${`${taxYear}-01-01`}::date and ${`${taxYear}-12-31`}::date
-    order by e.entry_date, bt.id`);
+      where cl.journal_entry_id = b.entry_id and cl.ledger_id is distinct from sa.ledger_id) c
+    order by b.entry_date, bt.id`);
   return res.rows.map((r) => ({
     text: r.text,
     bankCents: BigInt(r.bank),

@@ -30,7 +30,7 @@ const SUMMARY: ContractorSummary = {
   thresholdSource: FAQ,
   thresholdNote: null,
   dueDate: "2027-01-31",
-  dueSource: "https://www.irs.gov/instructions/i1099gi",
+  dueSource: "https://www.irs.gov/pub/irs-pdf/p1099.pdf",
   dueNote: "Jan 31, 2027 is a Sunday: the IRS accepts it on the next business day, Feb 1, 2027.",
   rows: [
     row({}),
