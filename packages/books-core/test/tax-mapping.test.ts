@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, ledgers, ledgerTaxLines } from "../src/db/schema.ts";
 import {
   closeBooks,
@@ -60,6 +60,10 @@ async function post(date: string, debit: string, credit: string, cents: bigint):
 }
 
 const PL_CODES = STARTER_CHART.filter((l) => l.type === "revenue" || l.type === "expense").map((l) => l.sortCode);
+
+afterEach(async () => {
+  await closeDatabase(db);
+});
 
 beforeEach(async () => {
   db = await newTestDb();
