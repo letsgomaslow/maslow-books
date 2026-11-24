@@ -1,21 +1,39 @@
 import {
   type BooksDb,
   catalogFor,
+  estimatedTaxDates,
+  getBusinessProfile,
+  getTaxMoneySettings,
+  homeTaxYear,
   listTaxMapping,
+  localToday,
   setLedgerTaxLine,
+  type TaxClassification,
+  taxMoney,
   taxSummary,
   taxSummaryCsv,
+  updateTaxMoneySettings,
   yearEndChecklist,
 } from "@maslow/books-core";
 import { Router } from "express";
 import { sendJson } from "../json.ts";
-import { parse, taxMappingBody, taxQuery, taxSummaryQuery, yearQuery } from "../schemas.ts";
+import {
+  parse,
+  taxMappingBody,
+  taxMoneyQuery,
+  taxMoneySettingsBody,
+  taxQuery,
+  taxSummaryQuery,
+  yearQuery,
+} from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 /**
  * Tax lines: a form's line catalog for a tax year (or the latest earlier one), the ledger → line mapping with each
  * ledger's activity, the owner's choice of a line (refused on the mirror; allowed in closed years, audited), and the
  * books by form line (JSON, or CSV to download), and the year-end checklist (reads only, so the mirror has one too).
+ * Estimated tax: the due dates and Home's tax money, for the year asked or the one Home shows today; the owner's
+ * tax-money settings (refused on the mirror; allowed in closed years, audited).
  */
 export function taxRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
@@ -48,5 +66,35 @@ export function taxRoutes(db: BooksDb): Router {
     const { year } = parse(yearQuery, req.query);
     sendJson(res, await yearEndChecklist(db, companyOf(res).id, { taxYear: year }));
   });
+  taxMoneyRoutes(db, router);
   return router;
+}
+
+/** The business's classification (none yet reads as `unknown`) and the tax year asked for, or Home's for today. */
+async function yearFor(db: BooksDb, companyId: string, year: number | undefined) {
+  const classification: TaxClassification = (await getBusinessProfile(db, companyId)).taxClassification ?? "unknown";
+  const today = localToday();
+  return { classification, today, taxYear: year ?? homeTaxYear(today, classification) };
+}
+
+function taxMoneyRoutes(db: BooksDb, router: Router): void {
+  router.get("/tax/estimated", async (req, res) => {
+    const { year } = parse(taxMoneyQuery, req.query);
+    const { classification, taxYear } = await yearFor(db, companyOf(res).id, year);
+    sendJson(res, { taxYear, ...estimatedTaxDates(classification, taxYear) });
+  });
+  router.get("/tax/money", async (req, res) => {
+    const { year } = parse(taxMoneyQuery, req.query);
+    const { today, taxYear } = await yearFor(db, companyOf(res).id, year);
+    sendJson(res, await taxMoney(db, companyOf(res).id, { taxYear, today }));
+  });
+  router.get("/tax/money/settings", async (req, res) => {
+    const { year } = parse(taxMoneyQuery, req.query);
+    const { taxYear } = await yearFor(db, companyOf(res).id, year);
+    sendJson(res, await getTaxMoneySettings(db, companyOf(res).id, taxYear));
+  });
+  router.put("/tax/money/settings", async (req, res) => {
+    const body = parse(taxMoneySettingsBody, req.body);
+    sendJson(res, await updateTaxMoneySettings(db, companyOf(res).id, body, ACTOR));
+  });
 }

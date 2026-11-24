@@ -1,4 +1,3 @@
-import { type ReactNode, useId } from "react";
 import { Link } from "react-router";
 import { useDashboard, useMercuryConnection, useMercurySyncStatus } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -11,6 +10,8 @@ import { formatCents, toBigCents } from "../../format/money";
 import { GettingStartedCard } from "../onboarding/GettingStartedCard";
 import { attentionText } from "../settings/mercury/syncText";
 import { LineChart } from "./charts";
+import { EstimatedTaxCard } from "./EstimatedTaxCard";
+import { Card } from "./HomeCard";
 
 /** Categories listed per card (the API sends up to 15). */
 const TOP_CATEGORIES = 5;
@@ -59,23 +60,12 @@ export function HomeScreen({ today }: { today?: string }) {
           <CashCard data={data} />
           <ExpensesCard data={data} period={period} />
           <RevenueCard data={data} period={period} />
+          <EstimatedTaxCard />
         </div>
       ) : dashboard.isPending ? (
         <p className="mb-report__loading">Loading…</p>
       ) : null}
     </div>
-  );
-}
-
-function Card({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className={`mb-home-card${wide ? " mb-home-card--wide" : ""}`} aria-labelledby={id}>
-      <h2 id={id} className="mb-home-card__title">
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }
 

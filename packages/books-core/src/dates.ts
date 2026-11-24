@@ -51,6 +51,7 @@ export function businessDaysBetween(a: string, b: string): number {
   return n;
 }
 
-function nextDate(date: string): string {
+/** The calendar day after `date` (`YYYY-MM-DD`). */
+export function nextDate(date: string): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 }

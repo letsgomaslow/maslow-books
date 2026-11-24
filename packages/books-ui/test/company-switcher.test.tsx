@@ -20,6 +20,7 @@ import {
 } from "../src/index";
 import {
   type Call,
+  ESTIMATED_2026,
   MIRROR,
   mockFetch,
   NO_AI_ROUTES,
@@ -82,7 +83,25 @@ function emptyAnswer(path: string): unknown {
   if (scope === "/reports/cash-flow") return { columns, startingBalances: [], endingBalances: [], ledgers: [] };
   if (scope === "/reports/trial-balance") return { rows: [], totalDebits: "0", totalCredits: "0" };
   if (scope === "/dashboard") return emptyDashboard();
+  if (scope === "/source-accounts") return [];
+  if (scope === "/tax/estimated") return ESTIMATED_2026;
+  if (scope === "/tax/money") return emptyTaxMoney();
+  if (scope === "/tax/money/settings") return { taxYear: 2026, taxAccountId: null, rate: null, amounts: [] };
   return undefined;
+}
+
+/** Home's tax money for a business with nothing entered: the dates, no amounts, no account. */
+function emptyTaxMoney() {
+  const { taxYear, who, source, note, dates } = ESTIMATED_2026;
+  const rows = dates.map((d, i) => ({
+    ...d,
+    installment: i + 1,
+    amountCents: null,
+    enteredOn: null,
+    next: i === 3,
+    progress: null,
+  }));
+  return { taxYear, who, source, note, tracked: true, personalNote: null, account: null, dates: rows, rate: null };
 }
 
 function emptyDashboard() {

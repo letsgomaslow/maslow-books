@@ -2,7 +2,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { type BusinessProfile, type CloseChecklist, COMPANY_STORAGE_KEY, SettingsScreen } from "../src/index";
-import { apiError, type Call, MIRROR, NO_AI_ROUTES, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
+import {
+  apiError,
+  type Call,
+  MIRROR,
+  NO_AI_ROUTES,
+  NOT_CONNECTED,
+  noTaxMoneyRoutes,
+  renderInShell,
+  WORKING,
+} from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const TODAY = "2026-11-22";
@@ -69,6 +78,8 @@ function settingsRoutes(extra: Record<string, unknown> = {}): Record<string, unk
     [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
     [`GET /api/companies/${MIRROR.id}/business-profile`]: NO_PROFILE,
     ...NO_AI_ROUTES,
+    ...noTaxMoneyRoutes(WORKING.id),
+    ...noTaxMoneyRoutes(MIRROR.id),
     ...extra,
   };
 }

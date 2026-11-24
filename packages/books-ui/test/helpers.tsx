@@ -47,6 +47,32 @@ export const NO_AI_ROUTES: Record<string, unknown> = {
   "GET /api/ai/usage": [],
 };
 
+/** The owners' 2026 Form 1040-ES dates, as `GET /tax/estimated` answers. */
+export const ESTIMATED_2026 = {
+  taxYear: 2026,
+  who: "owners",
+  source: "https://www.irs.gov/pub/irs-pdf/f1040es.pdf",
+  note: "",
+  dates: [
+    { period: "Jan 1–Mar 31", due: "2026-04-15", status: "published" },
+    { period: "Apr 1–May 31", due: "2026-06-15", status: "published" },
+    { period: "Jun 1–Aug 31", due: "2026-09-15", status: "published" },
+    { period: "Sep 1–Dec 31", due: "2027-01-15", status: "published" },
+  ],
+} as const;
+
+/** Settings → Tax money's reads with nothing entered, for screens that show Settings. */
+export const noTaxMoneyRoutes = (companyId: string): Record<string, unknown> => ({
+  [`GET /api/companies/${companyId}/tax/money/settings`]: {
+    taxYear: 2026,
+    taxAccountId: null,
+    rate: null,
+    amounts: [],
+  },
+  [`GET /api/companies/${companyId}/tax/estimated`]: ESTIMATED_2026,
+  [`GET /api/companies/${companyId}/source-accounts`]: [],
+});
+
 export interface Call {
   method: string;
   path: string;

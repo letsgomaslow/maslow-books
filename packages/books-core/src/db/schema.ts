@@ -927,3 +927,38 @@ export const payeeAliases = pgTable(
     }),
   ],
 );
+
+/**
+ * The owner's tax-money settings, one row per company (`tax/tax-money.ts` owns writes): the account they keep tax
+ * money in and the set-aside rate their tax professional gave them, with the day it was entered. Not journal data:
+ * editable in closed years, audited (`tax_money.update`).
+ */
+export const taxMoneySettings = pgTable("tax_money_settings", {
+  companyId: text("company_id")
+    .primaryKey()
+    .references(() => companies.id),
+  taxAccountId: text("tax_account_id").references(() => sourceAccounts.id),
+  rateBasisPoints: integer("rate_basis_points"),
+  rateEnteredOn: date("rate_entered_on", { mode: "string" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * The tax professional's amount for one estimated-tax installment of a tax year, as the owner entered it. Keyed by
+ * installment (1–4), not by date: computed due dates can move.
+ */
+export const estimatedTaxAmounts = pgTable(
+  "estimated_tax_amounts",
+  {
+    companyId: companyId(),
+    taxYear: integer("tax_year").notNull(),
+    installment: integer("installment").notNull(),
+    amountCents: cents("amount_cents").notNull(),
+    enteredOn: date("entered_on", { mode: "string" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.companyId, t.taxYear, t.installment] }),
+    check("estimated_tax_amounts_installment", sql`${t.installment} between 1 and 4`),
+    check("estimated_tax_amounts_positive", sql`${t.amountCents} > 0`),
+  ],
+);

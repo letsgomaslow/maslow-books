@@ -24,6 +24,7 @@ import type {
   DateRange,
   DemoOpenInput,
   EntryDetail,
+  EstimatedTaxDates,
   GroupCategorizeInput,
   GroupCategorizeResult,
   HeldCorrectionInput,
@@ -95,6 +96,9 @@ import type {
   TaxLineChange,
   TaxLineChoice,
   TaxMapping,
+  TaxMoney,
+  TaxMoneySettings,
+  TaxMoneySettingsBody,
   TaxQuery,
   TaxSummary,
   TaxSummaryQuery,
@@ -466,7 +470,23 @@ function taxCalls(call: Call, co: (companyId: string, path: string) => string, b
     taxSummaryCsvUrl: (c: string, params: TaxSummaryQuery) => `${base}${co(c, `/tax/summary.csv${toQuery(params)}`)}`,
     yearEnd: (c: string, year: number, signal?: AbortSignal) =>
       get<YearEndChecklist>(co(c, `/tax/year-end${toQuery({ year })}`), signal),
+    ...taxMoneyCalls(call, co),
     ...payeeCalls(call, co),
+  };
+}
+
+/** Estimated tax: due dates, Home's tax money and the owner's settings; no `year` means the one Home shows today. */
+function taxMoneyCalls(call: Call, co: (companyId: string, path: string) => string) {
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
+  return {
+    estimatedTax: (c: string, year: number | undefined, signal?: AbortSignal) =>
+      get<EstimatedTaxDates>(co(c, `/tax/estimated${toQuery({ year })}`), signal),
+    taxMoney: (c: string, year: number | undefined, signal?: AbortSignal) =>
+      get<TaxMoney>(co(c, `/tax/money${toQuery({ year })}`), signal),
+    taxMoneySettings: (c: string, year: number | undefined, signal?: AbortSignal) =>
+      get<TaxMoneySettings>(co(c, `/tax/money/settings${toQuery({ year })}`), signal),
+    updateTaxMoneySettings: (c: string, body: TaxMoneySettingsBody) =>
+      call<TaxMoneySettings>("PUT", co(c, "/tax/money/settings"), body),
   };
 }
 

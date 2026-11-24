@@ -1,0 +1,206 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import {
+  type BusinessProfile,
+  COMPANY_STORAGE_KEY,
+  type EstimatedTaxDates,
+  SettingsScreen,
+  type SourceAccount,
+  type TaxMoneySettings,
+} from "../src/index";
+import { type Call, MIRROR, MockReply, NO_AI_ROUTES, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+const mi = `/api/companies/${MIRROR.id}`;
+
+const PROFILE: BusinessProfile = {
+  legalName: null,
+  tradeName: null,
+  legalStructure: null,
+  taxClassification: "s_corp_1120s",
+  ein: null,
+  formationState: null,
+  dateFormed: null,
+  registeredStates: [],
+  naicsCode: null,
+  addressStreet: null,
+  addressCity: null,
+  addressState: null,
+  addressZip: null,
+};
+
+const DATES_2026: EstimatedTaxDates = {
+  taxYear: 2026,
+  who: "owners",
+  source: "https://www.irs.gov/pub/irs-pdf/f1040es.pdf",
+  note: "",
+  dates: [
+    { period: "Jan 1–Mar 31", due: "2026-04-15", status: "published" },
+    { period: "Apr 1–May 31", due: "2026-06-15", status: "published" },
+    { period: "Jun 1–Aug 31", due: "2026-09-15", status: "published" },
+    { period: "Sep 1–Dec 31", due: "2027-01-15", status: "published" },
+  ],
+};
+
+const SETTINGS: TaxMoneySettings = {
+  taxYear: 2026,
+  taxAccountId: null,
+  rate: { basisPoints: 2500, enteredOn: "2026-02-12" },
+  amounts: [{ installment: 3, amountCents: "300000", enteredOn: "2026-02-12" }],
+};
+
+function account(id: string, name: string, over: Partial<SourceAccount> = {}): SourceAccount {
+  return {
+    id,
+    name,
+    kind: "savings",
+    accountClass: "bank",
+    origin: "manual",
+    institution: null,
+    last4: null,
+    ledgerId: `l-${id}`,
+    ledgerCode: "1101",
+    balanceCents: "0",
+    lastImport: null,
+    archived: false,
+    ...over,
+  };
+}
+
+const ACCOUNTS = [
+  account("sa-savings", "Mercury Savings", { last4: "4410" }),
+  account("sa-card", "Mercury Card", { kind: "creditCard", accountClass: "card" }),
+  account("sa-old", "Old Savings", { archived: true }),
+];
+
+function routes(base: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    "GET /api/companies": [WORKING, MIRROR],
+    [`GET ${base}/tasks`]: [],
+    [`GET ${base}/receipts`]: [],
+    [`GET ${base}/tags`]: { groups: [] },
+    [`GET ${base}/business-profile`]: PROFILE,
+    [`GET ${base}/mercury/connection`]: NOT_CONNECTED,
+    [`GET ${base}/tax/money/settings`]: SETTINGS,
+    [`GET ${base}/tax/estimated`]: DATES_2026,
+    [`GET ${base}/source-accounts`]: ACCOUNTS,
+    [`PUT ${base}/tax/money/settings`]: (c: Call) => ({ ...SETTINGS, ...(c.body as object) }),
+    ...NO_AI_ROUTES,
+    ...extra,
+  };
+}
+
+const renderSettings = (r: Record<string, unknown>) =>
+  renderInShell("/settings", r, [{ path: "settings", element: <SettingsScreen today="2026-11-23" /> }]);
+
+async function section(): Promise<HTMLElement> {
+  return (await screen.findByRole("region", { name: "Tax money" })) as HTMLElement;
+}
+
+async function openForm(): Promise<HTMLElement> {
+  const s = await section();
+  await userEvent.click(await within(s).findByRole("button", { name: "Edit tax money" }));
+  return screen.findByRole("dialog", { name: "Tax money" });
+}
+
+const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT" && c.path === `${co}/tax/money/settings`);
+
+describe("Settings → Tax money", () => {
+  test("read-only facts: the account, the rate and each date's amount with the day it was entered", async () => {
+    renderSettings(routes(co));
+    const s = await section();
+    expect(await within(s).findByText("25% (you entered it Feb 12, 2026)")).toBeInTheDocument();
+    expect(within(s).getByText("Jan 15, 2027 (Sep 1–Dec 31)")).toBeInTheDocument();
+    expect(within(s).getByText("$3,000.00 (you entered it Feb 12, 2026)")).toBeInTheDocument();
+    expect(within(s).getAllByText("No amount entered")).toHaveLength(3);
+    expect(within(s).getByText("None")).toBeInTheDocument();
+    expect(within(s).getByRole("combobox", { name: "Tax year" })).toHaveValue("2026");
+    expect(s.closest("section")).toHaveAttribute("id", "tax-money");
+  });
+
+  test("the settings form sends rateBasisPoints 2750 for 27.5 and amountCents 420000 for 4,200", async () => {
+    const { calls } = renderSettings(routes(co));
+    const form = await openForm();
+    const select = within(form).getByLabelText("Tax account");
+    // Live bank accounts only, plus None.
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["None", "Mercury Savings ••4410"]);
+    await userEvent.selectOptions(select, "sa-savings");
+    const rate = within(form).getByLabelText("Set-aside rate from your tax professional (%)");
+    await userEvent.clear(rate);
+    await userEvent.type(rate, "27.5");
+    await userEvent.type(within(form).getByLabelText("Jan 15, 2027 (Sep 1–Dec 31)"), "4,200");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0]?.body).toEqual({
+      taxYear: 2026,
+      taxAccountId: "sa-savings",
+      rateBasisPoints: 2750,
+      amounts: [{ installment: 4, amountCents: "420000" }],
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tax money" })).not.toBeInTheDocument());
+  });
+
+  test("a blank rate or amount clears it (null); unchanged fields are not sent", async () => {
+    const { calls } = renderSettings(routes(co));
+    const form = await openForm();
+    await userEvent.clear(within(form).getByLabelText("Set-aside rate from your tax professional (%)"));
+    await userEvent.clear(within(form).getByLabelText("Sep 15, 2026 (Jun 1–Aug 31)"));
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0]?.body).toEqual({
+      taxYear: 2026,
+      rateBasisPoints: null,
+      amounts: [{ installment: 3, amountCents: null }],
+    });
+  });
+
+  test("bad input shows an inline error tied to its field and blocks Save; a server refusal lands on its field", async () => {
+    const message = "Choose a bank account, not a card or loan";
+    const r = routes(co, {
+      [`PUT ${co}/tax/money/settings`]: new MockReply(400, {
+        error: { code: "VALIDATION_ERROR", message, details: { issues: [{ path: "taxAccountId", message }] } },
+      }),
+    });
+    renderSettings(r);
+    const form = await openForm();
+    const rate = within(form).getByLabelText("Set-aside rate from your tax professional (%)");
+    await userEvent.clear(rate);
+    await userEvent.type(rate, "120");
+    expect(rate).toHaveAccessibleDescription("Enter a rate from 0.01% to 100%");
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.clear(rate);
+    await userEvent.type(rate, "30");
+    await userEvent.selectOptions(within(form).getByLabelText("Tax account"), "sa-savings");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText("Choose a bank account, not a card or loan")).toBeInTheDocument();
+    expect(within(form).getByLabelText("Tax account")).toHaveAccessibleDescription(
+      "Choose a bank account, not a card or loan",
+    );
+  });
+
+  test("the mirror is read-only", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderSettings(routes(mi));
+    const s = await section();
+    expect(await within(s).findByText("The Mercury mirror is read-only.")).toBeInTheDocument();
+    expect(within(s).getByRole("button", { name: "Edit tax money" })).toBeDisabled();
+  });
+
+  test("partnerships: not tracked, no form", async () => {
+    renderSettings(
+      routes(co, { [`GET ${co}/business-profile`]: { ...PROFILE, taxClassification: "partnership_1065" } }),
+    );
+    const s = await section();
+    expect(
+      await within(s).findByText(
+        "With more than one owner, each owner keeps their own tax money, so Maslow Books doesn't track it here.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(s).queryByRole("button", { name: "Edit tax money" })).not.toBeInTheDocument();
+  });
+});

@@ -183,6 +183,7 @@ export {
   trialBalanceCsv,
 } from "./tax/csv.ts";
 export * from "./tax/errors.ts";
+export * from "./tax/estimated.ts";
 export {
   type EffectiveLine,
   effectiveLine,
@@ -205,6 +206,7 @@ export {
   savePayee,
 } from "./tax/payees.ts";
 export * from "./tax/summary.ts";
+export * from "./tax/tax-money.ts";
 export * from "./tax/thresholds.ts";
 export * from "./tax/tin.ts";
 export * from "./tax/year-end.ts";

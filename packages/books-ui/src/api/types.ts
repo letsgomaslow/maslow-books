@@ -1322,3 +1322,77 @@ export interface CpaPackageQuery {
   year: number;
   includeReceipts: boolean;
 }
+
+export type Installment = 1 | 2 | 3 | 4;
+
+/** One estimated-tax due date: the income period it covers (or the corporation's installment). */
+export interface EstimatedTaxDate {
+  period: string;
+  due: IsoDate;
+  status: "published" | "computed";
+}
+
+/** `GET /tax/estimated?year`: the year's due dates for the business's classification, with their IRS source. */
+export interface EstimatedTaxDates {
+  taxYear: number;
+  who: "owners" | "corporation";
+  dates: EstimatedTaxDate[];
+  source: string;
+  note: string;
+}
+
+/** The owner's tax account on Home: its balance is "set aside so far". */
+export interface TaxMoneyAccount {
+  sourceAccountId: string;
+  name: string;
+  last4: string | null;
+  balanceCents: CentsString;
+  dataThrough: IsoDate | null;
+  archived: boolean;
+}
+
+export interface TaxMoneyDate extends EstimatedTaxDate {
+  installment: Installment;
+  amountCents: CentsString | null;
+  enteredOn: IsoDate | null;
+  next: boolean;
+  progress: { setAsideCents: CentsString; toGoCents: CentsString; overCents: CentsString } | null;
+}
+
+export interface TaxMoneyRate {
+  basisPoints: number;
+  enteredOn: IsoDate;
+  from: IsoDate;
+  to: IsoDate;
+  incomeCents: CentsString;
+  shareCents: CentsString;
+}
+
+/** `GET /tax/money?year`: Home's estimated-tax card. Amounts come from the owner; the arithmetic is plain. */
+export interface TaxMoney {
+  taxYear: number;
+  who: "owners" | "corporation";
+  source: string;
+  note: string;
+  tracked: boolean;
+  personalNote: string | null;
+  account: TaxMoneyAccount | null;
+  dates: TaxMoneyDate[];
+  rate: TaxMoneyRate | null;
+}
+
+/** `GET /tax/money/settings?year` (and the `PUT`'s answer): what the owner entered. */
+export interface TaxMoneySettings {
+  taxYear: number;
+  taxAccountId: string | null;
+  rate: { basisPoints: number; enteredOn: IsoDate } | null;
+  amounts: { installment: Installment; amountCents: CentsString; enteredOn: IsoDate }[];
+}
+
+/** `PUT /tax/money/settings`: only the fields sent change; `null` clears one. */
+export interface TaxMoneySettingsBody {
+  taxYear: number;
+  taxAccountId?: string | null;
+  rateBasisPoints?: number | null;
+  amounts?: { installment: Installment; amountCents: CentsString | null }[];
+}

@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
-import { auditLog, companies, journalEntries, journalLines, ledgers } from "../src/db/schema.ts";
+import {
+  auditLog,
+  companies,
+  estimatedTaxAmounts,
+  journalEntries,
+  journalLines,
+  ledgers,
+  taxMoneySettings,
+} from "../src/db/schema.ts";
 import {
   closeBooks,
   createCompany,
@@ -22,6 +30,7 @@ import {
   listSourceAccounts,
   resetDemo,
   trialBalance,
+  updateTaxMoneySettings,
 } from "../src/index.ts";
 import { addDays } from "../src/reports/periods.ts";
 import { addMonths } from "../src/synth/ledger.ts";
@@ -182,6 +191,16 @@ describe("demo business", () => {
 
   it("reset deletes only the demo's rows, even with a closed period in the demo", async () => {
     await closeBooks(f.db, demoId, "2026-08-31", "demo-test");
+    // F13: seeded tax-money rows (the settings row points at a demo account) must go before source_accounts.
+    const bank = (await listSourceAccounts(f.db, demoId)).find((a) => a.accountClass === "bank" && !a.archived);
+    await updateTaxMoneySettings(
+      f.db,
+      demoId,
+      { taxYear: 2026, taxAccountId: bank?.id ?? null, amounts: [{ installment: 4, amountCents: 420_000n }] },
+      "demo-test",
+    );
+    expect(await f.db.$count(taxMoneySettings, eq(taxMoneySettings.companyId, demoId))).toBe(1);
+    expect(await f.db.$count(estimatedTaxAmounts, eq(estimatedTaxAmounts.companyId, demoId))).toBe(1);
     const tables = await companyTables(f.db);
     await resetDemo(f.db, demoId);
     for (const table of tables) {

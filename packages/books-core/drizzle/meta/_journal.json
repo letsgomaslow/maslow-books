@@ -190,6 +190,13 @@
       "when": 1795484847163,
       "tag": "0026_payees",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795523242135,
+      "tag": "0027_tax_money",
+      "breakpoints": true
     }
   ]
 }

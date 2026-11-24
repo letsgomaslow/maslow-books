@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
 import { AppShell, BOOKS_NAV, BooksApiProvider, type Dashboard, HomeScreen } from "../src/index";
-import { defaultRoutes, LocationProbe, mockFetch, WORKING } from "./helpers";
+import { defaultRoutes, ESTIMATED_2026, LocationProbe, mockFetch, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -138,6 +138,25 @@ describe("Home dashboard", () => {
       within(revenue).getByRole("img", { name: "Weekly revenue, 5 weeks, from 0.00 to 1,234.50; latest 0.00" }),
     ).toBeInTheDocument();
     expect(within(revenue).getByRole("link", { name: /^Sales Revenue/ })).toBeInTheDocument();
+  });
+
+  test("the Estimated tax dates card comes after Revenue, with the footer that Maslow Books doesn't calculate tax", async () => {
+    const dates = ESTIMATED_2026.dates.map((d, i) => ({
+      ...d,
+      installment: (i + 1) as 1 | 2 | 3 | 4,
+      amountCents: null,
+      enteredOn: null,
+      next: i === 3,
+      progress: null,
+    }));
+    const { taxYear, who, source, note } = ESTIMATED_2026;
+    const money = { taxYear, who, source, note, tracked: true, personalNote: null, account: null, dates, rate: null };
+    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", { [`GET ${co}/tax/money`]: money });
+    const tax = await card("Estimated tax dates");
+    const regions = within(screen.getByRole("main")).getAllByRole("region");
+    expect(regions.at(-1)).toBe(tax);
+    expect(within(tax).getByText("Next: Jan 15, 2027")).toBeInTheDocument();
+    expect(tax.textContent).toContain("Maslow Books doesn't calculate tax");
   });
 
   test("coverage reads Not burning when coverageMonths is null", async () => {

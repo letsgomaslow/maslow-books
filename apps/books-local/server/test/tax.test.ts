@@ -1,4 +1,4 @@
-import { TAX_DISCLAIMER, taxSummary, taxSummaryCsv } from "@maslow/books-core";
+import { listSourceAccounts, TAX_DISCLAIMER, taxSummary, taxSummaryCsv } from "@maslow/books-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
@@ -195,5 +195,83 @@ describe("tax summary routes", () => {
     }
     const bad = await call<ErrorBody>(h, "GET", w("/tax/year-end?year=26"));
     expect([bad.status, bad.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+  });
+});
+
+describe("estimated tax and tax money routes", () => {
+  interface Money {
+    taxYear: number;
+    tracked: boolean;
+    account: { sourceAccountId: string; balanceCents: string } | null;
+    dates: { installment: number; due: string; amountCents: string | null; next: boolean }[];
+  }
+
+  it("GET /tax/estimated gives the year's due dates for the classification (none yet: unknown)", async () => {
+    const r = await call<{ taxYear: number; who: string; dates: { due: string; status: string }[]; note: string }>(
+      h,
+      "GET",
+      w("/tax/estimated?year=2026"),
+    );
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ taxYear: 2026, who: "owners" });
+    expect(r.body.dates.map((d) => d.due)).toEqual(["2026-04-15", "2026-06-15", "2026-09-15", "2027-01-15"]);
+    const bad = await call<ErrorBody>(h, "GET", w("/tax/estimated?year=26"));
+    expect([bad.status, bad.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+  });
+
+  it("PUT /tax/money/settings saves; GET /tax/money sends cents as integer strings; the mirror can read", async () => {
+    const bank = (await listSourceAccounts(h.db, h.workingId)).find((a) => a.accountClass === "bank" && !a.archived);
+    const body = {
+      taxYear: 2026,
+      taxAccountId: bank?.id,
+      rateBasisPoints: 2500,
+      amounts: [{ installment: 4, amountCents: "420000" }],
+    };
+    const put = await call<{ taxAccountId: string; amounts: { amountCents: string }[] }>(
+      h,
+      "PUT",
+      w("/tax/money/settings"),
+      body,
+    );
+    expect(put.status).toBe(200);
+    expect(put.body.amounts[0]?.amountCents).toBe("420000");
+    const settings = await call<{ taxYear: number; rate: { basisPoints: number } }>(
+      h,
+      "GET",
+      w("/tax/money/settings?year=2026"),
+    );
+    expect(settings.body).toMatchObject({ taxYear: 2026, rate: { basisPoints: 2500 } });
+    const r = await call<Money>(h, "GET", w("/tax/money?year=2026"));
+    expect(r.status).toBe(200);
+    expect(r.body.account?.sourceAccountId).toBe(bank?.id);
+    expect(r.body.account?.balanceCents).toMatch(/^-?\d+$/);
+    expect(r.body.dates[3]?.amountCents).toBe("420000");
+    // No year: the one Home shows today.
+    const today = await call<Money>(h, "GET", w("/tax/money"));
+    expect(today.status).toBe(200);
+    expect(typeof today.body.taxYear).toBe("number");
+    const mirror = await call<Money>(h, "GET", m("/tax/money?year=2026"));
+    expect([mirror.status, mirror.body.account]).toEqual([200, null]);
+  });
+
+  it("PUT /tax/money/settings: the mirror is 409; a bad field is a 400 naming it", async () => {
+    const mirror = await call<ErrorBody>(h, "PUT", m("/tax/money/settings"), { taxYear: 2026, rateBasisPoints: 2500 });
+    expect([mirror.status, mirror.body.error.code]).toEqual([409, "READ_ONLY_COMPANY"]);
+    const rate = await call<ErrorBody>(h, "PUT", w("/tax/money/settings"), { taxYear: 2026, rateBasisPoints: 25.5 });
+    expect([rate.status, rate.body.error.code, rate.body.error.details]).toEqual([
+      400,
+      "VALIDATION_ERROR",
+      { issues: [{ path: "rateBasisPoints", message: expect.any(String) }] },
+    ]);
+    const account = await call<ErrorBody>(h, "PUT", w("/tax/money/settings"), { taxYear: 2026, taxAccountId: "nope" });
+    expect([account.status, account.body.error.details]).toEqual([
+      400,
+      { issues: [{ path: "taxAccountId", message: expect.any(String) }] },
+    ]);
+    const installment = await call<ErrorBody>(h, "PUT", w("/tax/money/settings"), {
+      taxYear: 2026,
+      amounts: [{ installment: 5, amountCents: "100" }],
+    });
+    expect([installment.status, installment.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
   });
 });

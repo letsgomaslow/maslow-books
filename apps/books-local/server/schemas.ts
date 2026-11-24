@@ -367,6 +367,23 @@ export const taxMappingBody = z
     message: "clearYear goes only with an every-year choice (taxYear null)",
   });
 
+/** `GET /tax/estimated`, `/tax/money` and `/tax/money/settings`: the tax year (default: the one Home shows today). */
+export const taxMoneyQuery = z.object({ year: taxYear.optional() });
+
+/**
+ * `PUT /tax/money/settings`: only the fields sent change; `null` clears one (an amount of `null` clears that
+ * installment). Ranges and the account's kind are the engine's (`TaxMoneyFieldError`, a 400 naming the field).
+ */
+export const taxMoneySettingsBody = z.object({
+  taxYear: z.number().int().min(1000).max(9999),
+  taxAccountId: z.string().min(1).nullable().optional(),
+  rateBasisPoints: z.number().nullable().optional(),
+  amounts: z
+    .array(z.object({ installment: z.literal([1, 2, 3, 4]), amountCents: cents.nullable() }))
+    .max(4)
+    .optional(),
+});
+
 /** `GET /contractors` and `GET /payees/candidates`: the tax year. */
 export const yearQuery = z.object({ year: taxYear });
 

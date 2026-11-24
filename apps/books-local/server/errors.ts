@@ -25,6 +25,7 @@ import {
   SourceAccountFieldError,
   TaxError,
   type TaxErrorCode,
+  TaxMoneyFieldError,
   UNAUTHORIZED_MESSAGE,
   UNREACHABLE_MESSAGE,
 } from "@maslow/books-core";
@@ -146,7 +147,8 @@ export function toErrorBody(e: unknown): ErrorBody {
     e instanceof ProfileFieldError ||
     e instanceof SourceAccountFieldError ||
     e instanceof CategoryFieldError ||
-    e instanceof PayeeFieldError
+    e instanceof PayeeFieldError ||
+    e instanceof TaxMoneyFieldError
   ) {
     // Same shape as a zod failure, so the client reads field errors one way.
     const issues = [{ path: e.field, message: e.message }];

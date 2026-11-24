@@ -41,3 +41,17 @@ export class PayeeFieldError extends Error {
     this.code = code;
   }
 }
+
+/** The tax-money setting `updateTaxMoneySettings` refused. */
+export type TaxMoneyField = "taxAccountId" | "rateBasisPoints" | "amounts";
+
+/** A tax-money setting the owner must fix; the server answers 400 naming the field, like `ProfileFieldError`. */
+export class TaxMoneyFieldError extends Error {
+  readonly code = "INVALID_FIELD";
+  readonly field: TaxMoneyField;
+  constructor(field: TaxMoneyField, message: string) {
+    super(message);
+    this.name = "TaxMoneyFieldError";
+    this.field = field;
+  }
+}

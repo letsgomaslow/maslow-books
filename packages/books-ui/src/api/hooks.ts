@@ -51,6 +51,7 @@ import type {
   SplitInput,
   TaskStatus,
   TaxLineChange,
+  TaxMoneySettingsBody,
   TaxQuery,
   TaxSummaryQuery,
   TransactionFilter,
@@ -906,6 +907,43 @@ export function useYearEnd(year: number) {
  * `clearYear`, so that year's own choice (which would win) is cleared in the same server transaction.
  */
 export const useSetTaxLine = () => useCompanyWrite((api, c, v: TaxLineChange) => api.setTaxLine(c, v), ["tax"]);
+
+// ---------- Estimated tax and tax money ----------
+
+/** The year's estimated-tax due dates; `year` undefined is the one Home shows today. */
+export function useEstimatedTax(year: number | undefined) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "estimated", year }),
+    queryFn: c ? ({ signal }) => client.estimatedTax(c, year, signal) : skipToken,
+  });
+}
+
+/** Home's tax money: the due dates with the owner's amounts and the arithmetic against the tax account. */
+export function useTaxMoney(year?: number) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "money", year }),
+    queryFn: c ? ({ signal }) => client.taxMoney(c, year, signal) : skipToken,
+  });
+}
+
+/** What the owner entered for tax money: the account, the rate and the year's amounts. */
+export function useTaxMoneySettings(year: number | undefined) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "moneySettings", year }),
+    queryFn: c ? ({ signal }) => client.taxMoneySettings(c, year, signal) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/** Saves only the fields sent; Home's card follows. */
+export const useUpdateTaxMoneySettings = () =>
+  useCompanyWrite((api, c, v: TaxMoneySettingsBody) => api.updateTaxMoneySettings(c, v), ["tax"]);
 
 // ---------- Payees and 1099 contractors ----------
 
