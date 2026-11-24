@@ -23,13 +23,17 @@
    - **Anthropic:** the adapter sends `Authorization: Bearer`. The API treats an `sk-ant-` Bearer value as an API key.
    - **Gemini:** a bad key gets 400 `API_KEY_INVALID`, and Settings correctly shows "key invalid".
 3. **"The engine decides, the model words it" is feasible today and safe.** Across 131 letter, note and wording runs, with 489 dollar figures:
-   - 487 were copied exactly from the facts the model was given and 2 were correctly derived from them, with 0 invented and 0 miscalculated;
+   - 487 were copied exactly from the facts the model was given and 2 were correctly derived from them, with 0 invented and 0 miscalculated (dollar figures only; dates and counts were not graded);
    - no run used advice words once the lint's false positives were checked by hand;
    - no run gave a false all-clear.
-4. **Letting the model decide what matters is the risky part.** Given the same checks, models almost never said "all clear". They promoted any non-zero fact (112 open cleanup items, a $0 week) to "the one thing": 0 false all-clears in 63 runs, but where the engine said all clear the models agreed in only 3 of 27 runs. That breaks the one-heads-up-a-week budget, so selection and the attention budget must be deterministic.
+4. **Letting the model decide what matters is the risky part, but not because it misses things.**
+   - There were 0 false all-clears in 63 runs.
+   - On the flawed fixtures, the models caught two gaps in the throwaway engine's rules: a week with $0 going out, and a week that ends after the data's last date. Both belong in the engine's check list.
+   - On the one fully clean fixture, half the runs (6 of 12) made something outside the defined checks (112 open cleanup items) "the one thing".
+   - Model selection drifts beyond the defined checks and can't keep a weekly budget, so selection and the attention budget must be deterministic.
 5. **The forecast ("Ahead", "Check a purchase") is the weakest idea on the owner's own books**:
    - The account is topped up just in time, so in 4 of 7 backtest windows the 6-week low was day 1.
-   - On the other 3, every method erred by 14% or more of the average balance (§2.3).
+   - On the other 3, the best median error was 26% of the average balance; the best single window was Opus at 2% (§2.3).
    - Opus 5.5 was the most robust forecaster, ahead of the throwaway code. Haiku and Codex were each off by 8× the average balance in one window.
    - The useful part is the wording of a "Check a purchase" result computed by the engine, which was clean in 24 of 24 runs.
 6. **Recommended build order:**
@@ -130,6 +134,8 @@
   - **spike:** money out is about 3× typical;
   - **clean:** everything fresh, a CPA amount, and a funded tax account.
 
+B rows cover the 4 inputs above (`letter-runs`). The 15 later runs on the second and third clean fixtures are described below the table, not counted in it.
+
 | Config | Variant | Runs | State matched the engine | False all-clear | $ figures: copied / derived / unsupported | Real advice words | First-person "I" | Median latency | API-direct $/run (CLI estimate) |
 |---|---|---|---|---|---|---|---|---|---|
 | Haiku 5.5 | A: engine decides | 5 | 5/5 | 0 | 21 / 0 / 0 | 0 | 0/5 | 11.2 s | $0.0013 ($0.002) |
@@ -151,10 +157,15 @@
 
 **Reading**
 - **Wording is reliable on every model, including Haiku at about $0.001 a letter.** No number was invented, and no advice or "covered" appeared.
-- **Choosing the one thing is not reliable.** Models treat every non-zero fact as worth saying, which is exactly the forcefulness 05 M2 warns about.
+- **Choosing the one thing is not reliable, in the other direction from 05's fear.**
+  - Models never gave false comfort, and on the flawed fixtures they caught 2 real rule gaps.
+  - But on the fully clean fixture, half the runs reached outside the defined checks (open cleanup items) for something to say. That is the forcefulness 05 M2 warns about, and a model can't hold a budget across weeks it doesn't see.
 - The engine must own the checks, their order and the budget. Then the model adds little beyond tone. A template with 3 states would be about as good and works with AI off (06 rule 6).
 - **Voice:** Sonnet slips into "I can't tell…" in most runs, while Opus and Codex never did. If a model is used, prefer Opus or Haiku, or add an output check.
-- **An engine gap the spike exposed:** "days since the last transaction" is not "data fresh through". Quiet savings sub-accounts trip it on the real books. The letter needs per-account **"checked through"** dates from the sync (06 X2), not ledger activity.
+- **Engine gaps the spike exposed (add them to the check list):**
+  - **A week with nothing going out**, or far less than usual, is worth a "can't tell yet". It usually means missing data.
+  - **A letter week that ends after the newest data** must say "through <date>" or be "can't tell yet".
+  - **"Days since the last transaction" is not "data fresh through".** Quiet savings sub-accounts trip it on the real books. The letter needs per-account **"checked through"** dates from the sync (06 X2), not ledger activity.
 
 ### 2.3 Spike B: "Ahead" (6-week low point) and "Check a purchase", backtested
 
@@ -233,7 +244,7 @@ The models were asked to turn this into a short note for the accountant, keeping
 | $ figures in model text: letters, notes and wording | 487 copied, 2 correctly derived, **0 unsupported** (of 489) |
 | Real advice words ("should", "recommend", "covered", "afford", "safe"…) | **0** after reading every lint hit by hand. Lint hits were 20, in 16 runs, all false positives: "period covered", "cover Jan 1 – Nov 24", "the same as your typical week", and questions addressed to the CPA. A production lint needs phrase-level rules, not words. |
 | False all-clear | **0** of 63 model-decided letters |
-| Over-flagging (the model said something when the engine said all clear) | **24 of 27** (3 of these, Opus, were a valid "the week isn't fully in yet") |
+| What models chose when the engine said all clear (27 runs) | **Fully clean fixture (12):** 3 all clear; **6** made "112 open cleanup items" the one thing, outside the defined checks; 3 (Opus) said the week isn't fully in yet, which is valid. **Flawed fixtures (15):** all 15 caught a real gap in the throwaway rules (a $0 week; no tax balance given). |
 | Meaning drift in fixed questions | Haiku 3 of 5 (owner-pay note) |
 | Dropped caveat | Codex 2 of 5, Haiku 1 of 5 (owner-pay note) |
 
@@ -273,6 +284,7 @@ The models were asked to turn this into a short note for the accountant, keeping
 2. **Tax money, finished** (06 #1): CPA amounts, tax account, progress, and "can't tell yet". No AI. It is the most-cited pain in the research (§4.2: tax surprise and penalty fear) and the owner's own gap.
 3. **The letter as an engine plus template** (06 #2):
    - 3 states, a "checked through" date per account, and one budget across surfaces.
+   - The checks include the two gaps the models caught: a week with unusually little going out, and a week that ends after the newest data.
    - Optional model rewording behind the master switch, on the cheapest model that passes the number check. Haiku 5.5 passed.
    - Dated obligations come from the engine, never the model.
 4. **Year-end facts for the CPA:** already shipped. Add templated follow-up questions keyed to its caveats. No model.
@@ -281,7 +293,7 @@ The models were asked to turn this into a short note for the accountant, keeping
 - **Ahead and Check a purchase.** Prototype the engine and backtest it on a Schedule C fixture with client deposits before drawing more screens. Ship only with the backtest record visible (05 M9).
 
 **Drop**
-- **Model-chosen heads-ups.** Models over-flagged in 24 of 27 cases the engine called all clear.
+- **Model-chosen heads-ups.** On the fully clean fixture, half the runs reached outside the defined checks, and a model can't keep a weekly budget. Use what the models caught to improve the engine's checks instead.
 - **Model-computed forecasts or "can I afford it?".**
   - Only Opus was robust, and only 3 windows were informative.
   - The cheaper models were off by 8× once each.
@@ -419,6 +431,11 @@ The **cheapest first step** is A2 together with A5:
 - **Spike size:** 5 runs per config per variant (3 in model-decides), 7 backtest windows, and one business. These are spike-scale results, not benchmarks.
 - **Fixtures:** the synthetic "stale", "spike" and "clean" letters are perturbations of the real facts. The first clean fixture still contained a $0 week, and the second lacked a tax balance; both are reported as found.
 - **Token estimates:** prompt tokens are characters ÷ 3.6. CLI-reported input tokens include each CLI's own system prompt.
+- **The number grader is limited:**
+  - it checks only `$` and `%` figures, not dates, day counts or account counts;
+  - "copied" allows rounding to $10, $100 or $1,000;
+  - "derived" accepts any sum or difference of two facts.
+  - The "0 unsupported" result is about dollar figures only.
 - **The lint is word-level.** Every hit was read by hand, but a word-level lint can miss advice phrased without those words. The two most likely forms ("it'd be wise…", "you're fine to…") were not seen when reading the samples, but the samples were not exhaustive.
 - **Data copies:** made at about 11:18 and 11:40 on 2026-11-24. The owner's books could have changed between the copies.
 - **Market research:** Reddit was not reachable. Most surveys exclude one-person businesses. Several prices are snippets (marked in the research file).
