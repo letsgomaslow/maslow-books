@@ -292,9 +292,26 @@ export const customers = pgTable(
     name: text("name").notNull(),
     email: text("email"),
     extBooksId: text("ext_books_id"),
+    /** Mercury Invoicing's customer id (the invoice sync); null for a customer it hasn't seen. */
+    extArId: text("ext_ar_id"),
   },
-  (t) => [uniqueIndex("customers_company_ext_books_id_uq").on(t.companyId, t.extBooksId)],
+  (t) => [
+    uniqueIndex("customers_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
+    uniqueIndex("customers_company_ext_ar_id_uq").on(t.companyId, t.extArId),
+  ],
 );
+
+/** A payment Mercury Invoicing lists for an invoice (kept beside it; it never lowers `remaining_cents`). */
+export interface ArPayment {
+  id: string;
+  /** Integer cents as a string (JSON). */
+  amountCents: string;
+  appliedDate: string;
+  /** `transaction`, `cardCharge` or `manual`. */
+  type: string;
+  /** The Mercury transaction id for a `transaction` payment, else null. */
+  transactionId: string | null;
+}
 
 export const invoices = pgTable(
   "invoices",
@@ -309,8 +326,18 @@ export const invoices = pgTable(
     grossCents: cents("gross_cents").notNull().default(sql`0`),
     remainingCents: cents("remaining_cents").notNull().default(sql`0`),
     extBooksId: text("ext_books_id"),
+    /** Mercury Invoicing's invoice id (the invoice sync); null for an invoice it hasn't seen. */
+    extArId: text("ext_ar_id"),
+    /** Mercury's own status (`Unpaid`, `Paid`, `Cancelled`, `Processing`), as last synced. */
+    arStatus: text("ar_status"),
+    arPayments: jsonb("ar_payments").$type<ArPayment[]>(),
+    /** Mercury's `updatedAt` as last synced: an unchanged one isn't re-read once Paid or Cancelled. */
+    arUpdatedAt: timestamp("ar_updated_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("invoices_company_ext_books_id_uq").on(t.companyId, t.extBooksId)],
+  (t) => [
+    uniqueIndex("invoices_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
+    uniqueIndex("invoices_company_ext_ar_id_uq").on(t.companyId, t.extArId),
+  ],
 );
 
 export const invoiceLines = pgTable("invoice_lines", {

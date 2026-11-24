@@ -69,7 +69,7 @@ export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<Merc
       ),
     );
   const lastOkAt = state?.lastOkAt ?? null;
-  // A failed run's row may hold `{ accounts, diagnostic }` instead of the account list.
+  // Runs before Plan 5 stored the bare account list; later ones store `{ accounts, invoices?, diagnostic? }`.
   const stored = run?.counts as SyncAccountResult[] | { accounts?: SyncAccountResult[] } | null;
   const last = (Array.isArray(stored) ? stored : stored?.accounts) ?? [];
   return {

@@ -143,6 +143,25 @@ export interface MercurySyncResult {
   message: string | null;
 }
 
+/**
+ * `POST /invoices/sync` (Plan 5 Task 5): the invoice sync from Mercury Invoicing. `unavailable` carries a fixed
+ * message safe to show; `notConnected` means no Mercury token is saved.
+ */
+export type InvoiceSyncResult =
+  | {
+      status: "ok";
+      customers: { created: number; updated: number };
+      invoices: {
+        created: number;
+        updated: number;
+        adopted: number;
+        unchanged: number;
+        skipped: { invoiceNumber: string; reason: "currency" }[];
+      };
+    }
+  | { status: "unavailable"; reason: "forbidden" | "notFound"; message: string }
+  | { status: "notConnected" };
+
 /** `GET /mercury/sync/status`. Timestamps are ISO strings; `lastRun.ok` is null while a run is in progress. */
 export interface MercurySyncStatus {
   lastRun: { startedAt: string; finishedAt: string | null; ok: boolean | null; message: string | null } | null;

@@ -1,4 +1,12 @@
+import { createMemorySecretStore, schema } from "@maslow/books-core";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type MercuryWorld, serveWorld } from "../../../../packages/books-core/test/support/mercury-world.ts";
+import {
+  answer,
+  type MercuryMock,
+  startMercuryMock,
+} from "../../../../packages/books-core/test/support/mock-server.ts";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 let h: Harness;
@@ -70,5 +78,88 @@ describe("GET /tags", () => {
   it("unknown company is 404", async () => {
     expect((await call(h, "GET", "/api/companies/nope/tags")).status).toBe(404);
     expect((await call(h, "GET", "/api/companies/nope/invoices")).status).toBe(404);
+  });
+});
+
+describe("POST /invoices/sync", () => {
+  const TOKEN = "secret-token:TEST-abcdef123456";
+  let hs: Harness;
+  let mock: MercuryMock;
+  const world: MercuryWorld = { txns: [], statements: {}, ignoreAccountFilter: false, ignoreDates: false };
+  const ws = (path: string) => `/api/companies/${hs.workingId}${path}`;
+  beforeAll(async () => {
+    mock = await startMercuryMock();
+    serveWorld(mock, world);
+    hs = await startHarness({ secrets: createMemorySecretStore(), mercury: { baseUrl: mock.baseUrl } });
+  });
+  afterAll(async () => {
+    await hs.close();
+    await mock.close();
+  });
+
+  it("is notConnected without a token, and calls nothing", async () => {
+    const r = await call(hs, "POST", ws("/invoices/sync"));
+    expect(r).toEqual({ status: 200, body: { status: "notConnected" } });
+    expect(mock.requests).toHaveLength(0);
+  });
+
+  it("returns the result shape", async () => {
+    await call(hs, "PUT", ws("/mercury/token"), { token: TOKEN });
+    world.ar = {
+      customers: [{ id: "c-1", name: "Bright Co", email: "ap@bright.example" }],
+      invoices: [
+        {
+          id: "i-1",
+          invoiceNumber: "INV-0100",
+          invoiceDate: "2026-11-22",
+          dueDate: "2026-12-22",
+          amount: 250,
+          currencyCode: "USD",
+          status: "Unpaid",
+          customerId: "c-1",
+          createdAt: "2026-11-22T10:00:00Z",
+          updatedAt: "2026-11-22T10:00:00Z",
+          lineItems: [{ name: "Work", unitPrice: 250, quantity: 1 }],
+          payments: [],
+        },
+      ],
+    };
+    const r = await call(hs, "POST", ws("/invoices/sync"));
+    expect(r).toEqual({
+      status: 200,
+      body: {
+        status: "ok",
+        customers: { created: 1, updated: 0 },
+        invoices: { created: 1, updated: 0, adopted: 0, unchanged: 0, skipped: [] },
+      },
+    });
+    const list = await call<InvoiceJson[]>(hs, "GET", ws("/invoices?status=open"));
+    expect(list.body).toEqual([expect.objectContaining({ number: "INV-0100", amountCents: "25000" })]);
+  });
+
+  it("a refusal is unavailable with the fixed message, audited, and never holds the token", async () => {
+    mock.on("GET", "/ar/customers", answer(403, { errors: { message: `bad ${TOKEN}` } }));
+    const r = await call(hs, "POST", ws("/invoices/sync"));
+    expect(r).toEqual({
+      status: 200,
+      body: {
+        status: "unavailable",
+        reason: "forbidden",
+        message: "Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.",
+      },
+    });
+    expect(JSON.stringify(r.body)).not.toContain("abcdef");
+    const { auditLog } = schema;
+    const rows = await hs.db
+      .select({ after: auditLog.after })
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, hs.workingId), eq(auditLog.action, "invoice.sync_unavailable")));
+    expect(rows).toEqual([{ after: { reason: "forbidden" } }]);
+  });
+
+  it("the mirror is refused", async () => {
+    const r = await call<ErrorBody>(hs, "POST", `/api/companies/${hs.mirrorId}/invoices/sync`);
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("READ_ONLY_COMPANY");
   });
 });

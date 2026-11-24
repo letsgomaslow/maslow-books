@@ -112,6 +112,13 @@ export * from "./mercury/card-sign.ts";
 export { applyMercuryChange } from "./mercury/changes.ts";
 export * from "./mercury/client.ts";
 export * from "./mercury/errors.ts";
+export {
+  INVOICES_FORBIDDEN_MESSAGE,
+  INVOICES_NOT_FOUND_MESSAGE,
+  type InvoiceSyncCounts,
+  type InvoiceSyncResult,
+  syncMercuryInvoices,
+} from "./mercury/invoices-sync.ts";
 export * from "./mercury/org.ts";
 export {
   BOOKS_FORBIDDEN_MESSAGE,

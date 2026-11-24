@@ -81,7 +81,67 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
   await db.execute(sql`update companies set close_date = '2025-12-31' where id = 'w'`);
 }
 
+/** Plan 2 books plus an exported customer, its invoice with a line and the payment application on `j2`. */
+async function seedExportedInvoice(db: ReturnType<typeof drizzle>): Promise<void> {
+  await seedWithBankFeed(db);
+  await db.execute(sql`insert into ledgers (id, company_id, sort_code, name, type, normal_side)
+    values ('l-sales', 'w', '41000', 'Sales Revenue', 'revenue', 'credit')`);
+  await db.execute(sql`insert into customers (id, company_id, name, email, ext_books_id)
+    values ('c1', 'w', 'Example Customer LLC', 'billing@example.com', 'books-c1')`);
+  await db.execute(sql`insert into invoices (id, company_id, reference_number, customer_id, effective_date, due_date,
+      status, gross_cents, remaining_cents, ext_books_id)
+    values ('i1', 'w', 'INV-0001', 'c1', '2025-06-01', '2025-06-30', 'paid', 5000, 0, 'books-i1')`);
+  await db.execute(sql`insert into invoice_lines (id, company_id, invoice_id, ledger_id, description, amount_cents)
+    values ('il1', 'w', 'i1', 'l-sales', 'Design services', 5000)`);
+  await db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents, status)
+    values ('pa1', 'w', 'i1', 'j2', 5000, 'applied')`);
+}
+
 describe("migrations upgrade a database that already holds books", () => {
+  it("invoice_sync: 0028 applies over 0027 with exported invoices; one Mercury id per company", async () => {
+    const { db, close } = await upgradeFrom(28, seedExportedInvoice);
+    try {
+      const inv = await db.execute(sql`select reference_number, status, gross_cents::text as gross,
+        remaining_cents::text as remaining, ext_books_id, ext_ar_id, ar_status, ar_payments, ar_updated_at from invoices`);
+      expect(inv.rows).toEqual([
+        {
+          reference_number: "INV-0001",
+          status: "paid",
+          gross: "5000",
+          remaining: "0",
+          ext_books_id: "books-i1",
+          ext_ar_id: null,
+          ar_status: null,
+          ar_payments: null,
+          ar_updated_at: null,
+        },
+      ]);
+      const cust = await db.execute(sql`select name, ext_books_id, ext_ar_id from customers`);
+      expect(cust.rows).toEqual([{ name: "Example Customer LLC", ext_books_id: "books-c1", ext_ar_id: null }]);
+      const kids = await db.execute<{ n: number }>(
+        sql`select (select count(*) from invoice_lines)::int + (select count(*) from payment_applications)::int as n`,
+      );
+      expect(kids.rows[0]?.n).toBe(2);
+      // Many unsynced rows (null) may coexist; a Mercury id is unique within a company, not across companies.
+      await db.execute(sql`insert into customers (id, company_id, name) values ('c2', 'w', 'Typed in')`);
+      await db.execute(sql`update invoices set ext_ar_id = 'ar-1', ar_payments = '[]'::jsonb where id = 'i1'`);
+      await db.execute(sql`update customers set ext_ar_id = 'ar-c1' where id = 'c1'`);
+      await expect(
+        db.execute(sql`insert into invoices (id, company_id, ext_ar_id) values ('i2', 'w', 'ar-1')`),
+      ).rejects.toThrow();
+      await expect(
+        db.execute(sql`insert into customers (id, company_id, name, ext_ar_id) values ('c3', 'w', 'Dup', 'ar-c1')`),
+      ).rejects.toThrow();
+      await db.execute(sql`insert into companies (id, name, books_start_date) values ('o', 'Other', '2025-01-01')`);
+      await db.execute(sql`insert into invoices (id, company_id, ext_ar_id) values ('i3', 'o', 'ar-1')`);
+      await db.execute(
+        sql`insert into customers (id, company_id, name, ext_ar_id) values ('c4', 'o', 'Same', 'ar-c1')`,
+      );
+    } finally {
+      await close();
+    }
+  });
+
   it("payees: empty tables on books at 0025; one alias per key, same-company payee, a TIN needs its type", async () => {
     const { db, close } = await upgradeFrom(26, async (old) => {
       await seedWithBankFeed(old);

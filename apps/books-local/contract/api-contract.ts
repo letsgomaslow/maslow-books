@@ -148,6 +148,7 @@ import type {
   ImportUndoResult,
   ImportUploadResult,
   InvoiceRow,
+  InvoiceSyncResult,
   JournalRow,
   LedgerNode,
   LegalStructure,
@@ -205,6 +206,7 @@ import type { z } from "zod";
 import type { AiProvidersBody, AiTestRunBody } from "../server/routes/ai.ts";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
 import type {
+  InvoiceSyncBody,
   MaskedProfileSuggestion,
   MercuryChangeAppliedBody,
   ShadowDecisionBody,
@@ -314,6 +316,8 @@ export type ApiContract = [
   Expect<Same<Served<typeof syncMercury>, MercurySyncResult>>,
   Expect<Same<Served<typeof getSyncStatus>, MercurySyncStatus>>,
   Expect<Same<Jsonify<MercuryChangeAppliedBody>, MercuryChangeApplied>>,
+  // Invoice sync from Mercury Invoicing (Plan 5 Task 5): POST /invoices/sync.
+  Expect<Same<Jsonify<InvoiceSyncBody>, InvoiceSyncResult>>,
   // Shadow comparison (Task 13): the report, the owner's decisions and a manual Books pull.
   Expect<Same<Served<typeof shadowComparison>, ShadowReport>>,
   Expect<Same<Jsonify<ShadowDecisionBody>, ShadowDecisionResult>>,

@@ -9,9 +9,11 @@ import {
   getBusinessProfile,
   getMercuryConnection,
   getSyncStatus,
+  type InvoiceSyncResult,
   importTokenFromEnvFile,
   keepOurs,
   listMercuryAccounts,
+  loadMercuryCompany,
   localToday,
   type MercuryAccountView,
   type MercuryClient,
@@ -29,6 +31,7 @@ import {
   type ShadowDecision,
   saveMercuryToken,
   shadowComparison,
+  syncMercuryInvoices,
   testMercuryConnection,
   useMercuryCategorization,
 } from "@maslow/books-core";
@@ -204,6 +207,28 @@ function syncRoutes(router: Router, db: BooksDb, deps: MercuryDeps) {
   });
 }
 
+/** `POST /invoices/sync`: what the invoice sync did, or `notConnected` when no token is saved (ruling G4). */
+export type InvoiceSyncBody = InvoiceSyncResult | { status: "notConnected" };
+
+/**
+ * The Invoices "Sync invoices" button (Task 5; the button itself is Task 11). Mounted here because this router holds
+ * the Mercury client. The mirror and a demo are refused before the token is looked up.
+ */
+function invoiceSyncRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
+  router.post("/invoices/sync", async (_req, res) => {
+    const { id } = companyOf(res);
+    await loadMercuryCompany(db, id);
+    const client = await clientFor(id).catch((e: unknown) => {
+      if (e instanceof MercuryError && e.code === "NOT_CONNECTED") return null;
+      throw e;
+    });
+    const body: InvoiceSyncBody = client
+      ? await syncMercuryInvoices(db, client, id, ACTOR)
+      : { status: "notConnected" };
+    sendJson(res, body);
+  });
+}
+
 /** The Mercury connection: the token (stored only in the secret store), its test, and what Mercury offers. */
 export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
   const router = Router({ mergeParams: true });
@@ -236,5 +261,6 @@ export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
   accountRoutes(router, db, deps, clientFor);
   syncRoutes(router, db, deps);
   comparisonRoutes(router, db, clientFor);
+  invoiceSyncRoutes(router, db, clientFor);
   return router;
 }

@@ -13,6 +13,7 @@ import { MERCURY_BOOKS_END, pullMercuryBooks, recordBooksPullError } from "./boo
 import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
 import { diagnosticOf, loadMercuryCompany, MercuryError } from "./errors.ts";
+import { type InvoiceSyncResult, runInvoiceSync } from "./invoices-sync.ts";
 import { signGate } from "./sign-gate.ts";
 import {
   type CheckedAccount,
@@ -218,8 +219,9 @@ async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOpt
     plan = await planAccounts(db, deps.client, companyId);
     const checks = await syncAccounts(db, deps, companyId, { plan, syncStart, today, actor });
     await pullBooks(db, deps.client, companyId, { syncStart, today });
+    const invoices = await syncInvoices(db, deps.client, companyId, actor);
     const result = await summarize(db, companyId, plan);
-    await finish(db, companyId, { runId, today, at, actor, result, checks });
+    await finish(db, companyId, { runId, today, at, actor, result, checks, invoices });
     return result;
   } catch (e) {
     const failure = failureOf(e, deps.client);
@@ -287,6 +289,22 @@ async function pullBooks(
   } catch (e) {
     // Whatever went wrong (Mercury, or a reply the pull couldn't read or store), the banking run still finishes `ok`.
     await recordBooksPullError(db, companyId, diagnosticOf(e, scrubOf(client)));
+  }
+}
+
+/** The invoice sync's outcome for the run's counts; `error` keeps a diagnostic (token-shaped text redacted). */
+export type InvoiceRunOutcome = InvoiceSyncResult | { status: "error"; diagnostic: string };
+
+/**
+ * Task 5: after posting, the run also syncs Mercury Invoicing. Its outcome is recorded only in the run's counts
+ * (ruling G3: an `unavailable` one is never audited here), and no failure of it ever fails the banking sync.
+ */
+async function syncInvoices(db: BooksDb, client: MercuryClient, companyId: string, actor: string) {
+  try {
+    return await runInvoiceSync(db, client, companyId, actor);
+  } catch (e) {
+    const outcome: InvoiceRunOutcome = { status: "error", diagnostic: diagnosticOf(e, scrubOf(client)) };
+    return outcome;
   }
 }
 
@@ -368,12 +386,19 @@ interface Finish {
   result: SyncResult;
   checks: StatementCheck[];
   connection?: string | null;
+  /** Set when the run got as far as the invoice sync. */
+  invoices?: InvoiceRunOutcome;
 }
 
 /** Records the run (one row and one audit row), the statement checks, the sync state, and re-runs detection. */
 async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> {
-  // The run keeps each account's counts (the status screen shows the last run); the audit row keeps them without names.
-  const counts = f.diagnostic ? { accounts: f.result.accounts, diagnostic: f.diagnostic } : f.result.accounts;
+  // The run keeps each account's counts (the status screen shows the last run) and the invoice sync's outcome; the
+  // audit row keeps the accounts without names.
+  const counts = {
+    accounts: f.result.accounts,
+    ...(f.invoices ? { invoices: f.invoices } : {}),
+    ...(f.diagnostic ? { diagnostic: f.diagnostic } : {}),
+  };
   await db.transaction(async (tx) => {
     const { ok, errorCode, message } = f.result;
     await tx
