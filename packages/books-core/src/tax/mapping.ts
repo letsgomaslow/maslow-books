@@ -51,13 +51,20 @@ const LEDGER_COLUMNS = {
 };
 
 const STARTER_BY_CODE = new Map(STARTER_CHART.map((l) => [l.sortCode, l]));
-const UNCATEGORIZED_PURPOSES = new Set(["uncatInflow", "uncatOutflow"]);
 
-/** An uncategorized in/out ledger, by its system purpose (or, with no category, the starter chart's for its code). */
+/**
+ * Which uncategorized ledger this is (`uncatInflow` / `uncatOutflow`), by its system purpose (or, with no category,
+ * the starter chart's for its code, as for Mercury's 59900); null for any other ledger.
+ */
+export function uncategorizedPurpose(l: LedgerRow): "uncatInflow" | "uncatOutflow" | null {
+  const purpose =
+    l.requiredPurpose ?? (l.taxCategory === null ? STARTER_BY_CODE.get(l.sortCode)?.requiredPurpose : undefined);
+  return purpose === "uncatInflow" || purpose === "uncatOutflow" ? purpose : null;
+}
+
+/** An uncategorized in/out ledger (see `uncategorizedPurpose`). */
 export function isUncategorized(l: LedgerRow): boolean {
-  if (l.requiredPurpose !== null) return UNCATEGORIZED_PURPOSES.has(l.requiredPurpose);
-  const starter = l.taxCategory === null ? STARTER_BY_CODE.get(l.sortCode)?.requiredPurpose : undefined;
-  return starter !== undefined && UNCATEGORIZED_PURPOSES.has(starter);
+  return uncategorizedPurpose(l) !== null;
 }
 
 /**

@@ -164,5 +164,17 @@ describe("the CPA package", () => {
       "No tax summary: Choose the business's tax classification in Settings first",
     );
     expect(files.get("business-details.txt")).toContain("EIN (masked): Not on file");
+    expect(files.get("README.txt")).not.toContain("Year-end facts");
+  }, 120_000);
+
+  it("package README carries the facts (an S corporation); the file list is unchanged", async () => {
+    const files = await unzipped();
+    const readme = files.get("README.txt") ?? "";
+    expect(readme).toContain("Year-end facts\nYear-end questions for your tax professional\n");
+    expect(readme).toContain("From your books, Jan 1 – Dec 31, 2026.");
+    expect(readme).toMatch(/\nSalary and distributions in 2026: \$[\d,]+\.\d\d \/ \$[\d,]+\.\d\d\.\n/);
+    expect(readme).toContain("- Is there anything you need from me about salary and distributions for 2026?");
+    expect(readme).toContain("- What retirement contributions make sense for 2026?");
+    expect([...files.keys()].filter((p) => !p.startsWith("receipts/"))).toHaveLength(9);
   }, 120_000);
 });

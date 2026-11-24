@@ -5,7 +5,9 @@ import { ledgers } from "../src/db/schema.ts";
 import {
   type BusinessProfileInput,
   createCompany,
+  createLedger,
   createSourceAccount,
+  ownerPayFacts,
   postEntry,
   savePayee,
   setCloseDate,
@@ -229,5 +231,142 @@ describe("year-end checklist", () => {
     expect(c.items).toHaveLength(7);
     const after = await db.execute<{ n: string }>(sql`select count(*) as n from audit_log`);
     expect(after.rows[0]?.n).toBe(before.rows[0]?.n);
+  });
+});
+
+describe("year-end owner-pay facts (Coach item 6)", () => {
+  const TODAY = "2026-11-23";
+  const SALARY_LINE = "Salary and distributions so far: $54,000.00 / $30,000.00.";
+  const facts = async (taxYear = 2026, today = TODAY) => {
+    const f = await ownerPayFacts(db, companyId, { taxYear, today });
+    if (!f) throw new Error("no facts");
+    return f;
+  };
+
+  /** The addendum's fixture: salary 54,000.00, distributions 20,000.00 and draws 10,000.00, contributions 5,000.00. */
+  async function ownerPay(): Promise<void> {
+    await post("2026-03-31", "53100", "10000", 5_400_000n);
+    await post("2026-06-30", "37000", "10000", 2_000_000n);
+    await post("2026-09-30", "32300", "10000", 1_000_000n);
+    await post("2026-02-15", "10000", "32200", 500_000n);
+  }
+
+  /** A ledger of the owner's own (no tax category, no parent), known to `post` by its code. */
+  async function addLedger(code: string, name: string, type: "expense" | "equity", side: "debit" | "credit") {
+    const created = await createLedger(db, companyId, { sortCode: code, name, type, normalSide: side }, "test");
+    byCode.set(code, created.id);
+    return created;
+  }
+
+  beforeEach(async () => {
+    await updateBusinessProfile(db, companyId, COMPLETE, "test");
+  });
+
+  it("owner pay facts come from the books", async () => {
+    await ownerPay();
+    const f = await facts();
+    expect(f).toMatchObject({
+      taxYear: 2026,
+      from: "2026-01-01",
+      through: "2026-11-23",
+      officerSalaryCents: 5_400_000n,
+      // Contributions (32200, credit-side owner equity) are never netted in.
+      distributionsCents: 3_000_000n,
+      uncategorizedOutCents: 0n,
+      uncounted: [],
+      title: "Year-end questions for your tax professional",
+    });
+    expect(f.ledgers.map((l) => [l.name, l.kind, l.amountCents])).toEqual([
+      ["Owner, Partner, or Member Draws", "distribution", 1_000_000n],
+      ["Dividends and Distributions Paid", "distribution", 2_000_000n],
+      ["Officers' Salaries", "salary", 5_400_000n],
+    ]);
+    expect(f.lines).toEqual(["From your books, Jan 1 – Nov 23, 2026.", SALARY_LINE]);
+    expect(f.questions).toEqual([
+      "Is there anything you need from me about salary and distributions for 2026?",
+      "What retirement contributions make sense for 2026?",
+    ]);
+    // An entry after today isn't in the facts yet.
+    await post("2026-12-15", "53100", "10000", 100_000n);
+    expect((await facts()).officerSalaryCents).toBe(5_400_000n);
+  });
+
+  it("ledgers with no tax category resolve through the F1 fallback and are counted (Mercury's books)", async () => {
+    await ownerPay();
+    // As the Mercury mirror imports them: no tax category on any ledger.
+    await db.update(ledgers).set({ taxCategory: null }).where(eq(ledgers.companyId, companyId));
+    // A debit-side equity ledger Mercury's chart has and the starter chart doesn't: owner equity by type (F1), K16d (F4).
+    await addLedger("37100", "Shareholder Distributions", "equity", "debit");
+    await post("2026-10-31", "37100", "10000", 250_000n);
+    const f = await facts();
+    expect([f.officerSalaryCents, f.distributionsCents]).toEqual([5_400_000n, 3_250_000n]);
+    expect(f.ledgers.map((l) => l.name)).toContain("Shareholder Distributions");
+  });
+
+  it("a past year runs to Dec 31", async () => {
+    await post("2025-05-01", "53100", "10000", 100_000n);
+    const f = await facts(2025);
+    expect(f.through).toBe("2025-12-31");
+    expect(f.lines).toEqual([
+      "From your books, Jan 1 – Dec 31, 2025.",
+      "Salary and distributions in 2025: $1,000.00 / $0.00.",
+    ]);
+  });
+
+  it("uncategorized money out is named with its if", async () => {
+    await ownerPay();
+    expect((await facts()).lines).toHaveLength(2);
+    await post("2026-07-07", "59900", "10000", 50_000n);
+    const f = await facts();
+    expect(f.uncategorizedOutCents).toBe(50_000n);
+    expect(f.lines[2]).toBe(
+      "$500.00 of money out this year isn't categorized yet. If any of it is owner pay, these totals will change.",
+    );
+  });
+
+  it("ledgers without a tax category are named, not counted", async () => {
+    await ownerPay();
+    const { id } = await addLedger("58800", "Owner Pay", "expense", "debit");
+    await post("2026-08-01", "58800", "10000", 100_000n);
+    const f = await facts();
+    expect(f.officerSalaryCents).toBe(5_400_000n);
+    expect(f.uncounted).toEqual([{ ledgerId: id, name: "Owner Pay" }]);
+    expect(f.lines[2]).toBe("1 account with activity in 2026 has no tax category, so it isn't counted: Owner Pay.");
+    await addLedger("58900", "Owner Perks", "expense", "debit");
+    await post("2026-08-02", "58900", "10000", 100n);
+    expect((await facts()).lines[2]).toBe(
+      "2 accounts with activity in 2026 have no tax category, so they aren't counted: Owner Pay, Owner Perks.",
+    );
+  });
+
+  it("facts only for S corporations", async () => {
+    await ownerPay();
+    for (const taxClassification of ["schedule_c", "c_corp_1120"] as const) {
+      await updateBusinessProfile(db, companyId, { taxClassification }, "test");
+      expect(await ownerPayFacts(db, companyId, { taxYear: 2026, today: TODAY })).toBeNull();
+      expect((await yearEndChecklist(db, companyId, { taxYear: 2026, today: TODAY })).ownerPay).toBeNull();
+    }
+  });
+
+  it("no advice words in the facts", async () => {
+    await ownerPay();
+    await post("2026-07-07", "59900", "10000", 50_000n);
+    await addLedger("58800", "Owner Pay", "expense", "debit");
+    await post("2026-08-01", "58800", "10000", 100_000n);
+    for (const f of [await facts(), await facts(2026, "2027-02-01")]) {
+      expect(f.lines).toHaveLength(4);
+      for (const text of [f.title, ...f.lines, ...f.questions]) {
+        expect(text).not.toMatch(/reasonable|should|too (low|high)|%|ratio/i);
+      }
+    }
+  });
+
+  it("facts never change ready", async () => {
+    const before = await yearEndChecklist(db, companyId, { taxYear: 2026, today: TODAY });
+    await ownerPay();
+    const after = await yearEndChecklist(db, companyId, { taxYear: 2026, today: TODAY });
+    expect(after.ready).toBe(before.ready);
+    expect(after.items).toEqual(before.items);
+    expect(after.ownerPay?.lines[1]).toBe(SALARY_LINE);
   });
 });

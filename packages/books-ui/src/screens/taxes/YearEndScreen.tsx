@@ -1,6 +1,7 @@
+import { useId } from "react";
 import { Link } from "react-router";
 import { useYearEnd } from "../../api/hooks";
-import type { IsoDate, YearEndChecklist, YearEndItem } from "../../api/types";
+import type { IsoDate, OwnerPayFacts, YearEndChecklist, YearEndItem } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents } from "../../format/money";
@@ -52,10 +53,55 @@ function YearEndChecklistView({ checklist }: { checklist: YearEndChecklist }) {
   );
 }
 
+/** S corporations: officer salary and distributions from the books, as facts and questions (never a check). */
+function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
+  const kind = { salary: "Salary", distribution: "Distributions" } as const;
+  const titleId = useId();
+  return (
+    <section className="mb-tax__section" aria-labelledby={titleId}>
+      <h2 id={titleId} className="mb-section-title">
+        {facts.title}
+      </h2>
+      {facts.lines.map((line) => (
+        <p key={line} className="mb-year-end__fact">
+          {line}
+        </p>
+      ))}
+      {facts.ledgers.length > 0 ? (
+        <table className="mb-report-table mb-tax__table" aria-label="Salary and distributions by account">
+          <thead>
+            <tr>
+              <th scope="col" className="mb-report-cell mb-report-cell--head">
+                Ledger
+              </th>
+              <th scope="col" className="mb-report-cell mb-report-cell--head">
+                Amount
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {facts.ledgers.map((l) => (
+              <tr key={l.ledgerId} className="mb-report-table__row">
+                <td className="mb-report-cell">{`${l.name} (${kind[l.kind]})`}</td>
+                <td className="mb-report-cell">{`$${formatCents(l.amountCents)}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      <ul aria-label="Questions for your tax professional" className="mb-year-end__questions">
+        {facts.questions.map((q) => (
+          <li key={q}>{q}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * What's left before a tax year's books are tax-ready: each check with its status as text, what it found, and a link
- * to where it is fixed. The CPA package downloads from here whether or not the year is ready (labelled so when it
- * isn't). The year comes from the picker (`?year=`).
+ * to where it is fixed; for an S corporation, the owner-pay facts below it. The CPA package downloads from here
+ * whether or not the year is ready (labelled so when it isn't). The year comes from the picker (`?year=`).
  */
 export function YearEndScreen({ today }: { today?: IsoDate }) {
   const { year, setYear, years } = useTaxYear(today);
@@ -73,6 +119,7 @@ export function YearEndScreen({ today }: { today?: IsoDate }) {
       <ErrorAlert message={checklist.error ? `Could not load the checklist: ${checklist.error.message}` : null} />
       {!data && !checklist.error ? <p className="mb-report__loading">Loading the checklist…</p> : null}
       {data ? <YearEndChecklistView checklist={data} /> : null}
+      {data?.ownerPay ? <OwnerPay facts={data.ownerPay} /> : null}
     </div>
   );
 }

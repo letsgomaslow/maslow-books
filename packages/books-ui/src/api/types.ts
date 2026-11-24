@@ -1276,6 +1276,23 @@ export interface YearEndChecklist {
   taxYear: number;
   ready: boolean;
   items: YearEndItem[];
+  /** S corporations only: officer salary and distributions so far, as facts for the tax professional. */
+  ownerPay: OwnerPayFacts | null;
+}
+
+/** Officer salary and distributions from the books, with the questions to ask the tax professional (no advice). */
+export interface OwnerPayFacts {
+  taxYear: number;
+  from: IsoDate;
+  through: IsoDate;
+  officerSalaryCents: CentsString;
+  distributionsCents: CentsString;
+  ledgers: { ledgerId: string; name: string; kind: "salary" | "distribution"; amountCents: CentsString }[];
+  uncategorizedOutCents: CentsString;
+  uncounted: { ledgerId: string; name: string }[];
+  title: string;
+  lines: string[];
+  questions: string[];
 }
 
 /**

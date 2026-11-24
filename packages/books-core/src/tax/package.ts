@@ -6,7 +6,7 @@ import { companies } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
 import { writeAudit } from "../ledger/audit.ts";
 import { loadCompany } from "../ledger/company-state.ts";
-import type { Cents } from "../money.ts";
+import { type Cents, formatCents } from "../money.ts";
 import { getBusinessProfile } from "../profile/business-profile.ts";
 import { type BusinessProfile, maskEin } from "../profile/fields.ts";
 import { balanceSheet, incomeStatement, trialBalance } from "../reports/index.ts";
@@ -18,7 +18,7 @@ import { TaxError } from "./errors.ts";
 import { contractorsCsv, generalLedgerCsv, type PackagedReceipt, receiptsIndexCsv } from "./package-csv.ts";
 import { listPayees } from "./payees.ts";
 import { type TaxSummary, taxSummary } from "./summary.ts";
-import { type YearEndChecklist, yearEndChecklist } from "./year-end.ts";
+import { type OwnerPayFacts, type YearEndChecklist, yearEndChecklist } from "./year-end.ts";
 
 export interface CpaPackageOptions {
   taxYear: number;
@@ -244,6 +244,19 @@ function checklistLines(c: YearEndChecklist): string[] {
   ];
 }
 
+/** The owner-pay facts as the Year end screen shows them: the title, the lines, each account, the questions. */
+function ownerPayLines(f: OwnerPayFacts): string[] {
+  const kind = { salary: "salary", distribution: "distributions" } as const;
+  return [
+    "Year-end facts",
+    f.title,
+    ...f.lines,
+    ...f.ledgers.map((l) => `  ${l.name} (${kind[l.kind]}): $${formatCents(l.amountCents)}`),
+    "Questions:",
+    ...f.questions.map((q) => `- ${q}`),
+  ];
+}
+
 /** `README.txt`: who, which form and year, the disclaimer, the checklist and what each file is. */
 function readme(r: ReadmeInput): string {
   const fileLines = [
@@ -265,6 +278,7 @@ function readme(r: ReadmeInput): string {
       "Your tax professional will ask you for the full numbers directly.",
     ],
     checklistLines(r.checklist),
+    ...(r.checklist.ownerPay === null ? [] : [ownerPayLines(r.checklist.ownerPay)]),
     ["Files", ...fileLines],
   ];
   return `${sections.map((s) => s.join("\n")).join("\n\n")}\n`;
@@ -294,7 +308,7 @@ export async function buildCpaPackage(
   const today = opts.today ?? localToday();
   const business = await loadBusiness(db, companyId);
   const summary = await summaryOrReason(db, companyId, taxYear);
-  const checklist = await yearEndChecklist(db, companyId, { taxYear });
+  const checklist = await yearEndChecklist(db, companyId, { taxYear, today });
   const receipts = includeReceipts ? await receiptFiles(db, files, companyId, taxYear) : [];
   const contents = [
     ...(await bookFiles(db, companyId, taxYear, summary)),

@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { type YearEndChecklist, YearEndScreen } from "../src/index";
 import { defaultRoutes, renderInShell, WORKING } from "./helpers";
-import { NOT_READY } from "./year-end-fixtures";
+import { NOT_READY, OWNER_PAY } from "./year-end-fixtures";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -51,5 +51,35 @@ describe("Year end screen", () => {
     renderYearEnd({ ...NOT_READY, taxYear: 2025 }, "/taxes/year-end?year=2025");
     expect(await screen.findByRole("heading", { level: 1, name: "Year end 2025" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Tax year" })).toHaveValue("2025");
+  });
+});
+
+describe("Year end: owner-pay facts (S corporations)", () => {
+  test("the title is an h2, with the lines, each account and the questions verbatim", async () => {
+    renderYearEnd({ ...NOT_READY, ownerPay: OWNER_PAY });
+    const h2 = await screen.findByRole("heading", { level: 2, name: "Year-end questions for your tax professional" });
+    const section = h2.closest("section");
+    if (!section) throw new Error("no section");
+    for (const line of OWNER_PAY.lines) expect(within(section).getByText(line)).toBeInTheDocument();
+    const table = within(section).getByRole("table", { name: "Salary and distributions by account" });
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["Ledger", "Amount"]);
+    expect(within(table).getByRole("row", { name: /Officers' Salaries \(Salary\) \$54,000\.00/ })).toBeInTheDocument();
+    const questions = within(section).getByRole("list", { name: "Questions for your tax professional" });
+    expect(
+      within(questions)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(OWNER_PAY.questions);
+    expect(section.textContent).not.toMatch(/reasonable|should|too (low|high)|%|ratio/i);
+  });
+
+  test("no section when there are no facts (not an S corporation)", async () => {
+    renderYearEnd(NOT_READY);
+    await screen.findByText("3 of 7 checks still to do for 2026.");
+    expect(screen.queryByRole("heading", { level: 2, name: /Year-end questions/ })).not.toBeInTheDocument();
   });
 });

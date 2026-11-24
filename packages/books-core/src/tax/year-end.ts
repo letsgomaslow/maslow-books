@@ -1,15 +1,16 @@
 import { CLEARING_LEDGER_SQL } from "../cleanup/detectors.ts";
 import { countUnreviewed, ledgerBalances } from "../close/checklist.ts";
-import { formatLongDate } from "../dates.ts";
+import { formatLongDate, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { loadCompany } from "../ledger/company-state.ts";
 import { type Cents, formatCents } from "../money.ts";
 import { getBusinessProfile } from "../profile/business-profile.ts";
 import type { BusinessProfile } from "../profile/fields.ts";
-import { loadLedgers } from "../reports/activity.ts";
+import { ledgerActivity, loadLedgers } from "../reports/activity.ts";
+import { catalogFor } from "./catalog/index.ts";
 import { contractorSummary, listPayeeCandidates } from "./contractors.ts";
 import { TaxError } from "./errors.ts";
-import { isUncategorized, yearActivity } from "./mapping.ts";
+import { isUncategorized, type LedgerRow, resolveAll, uncategorizedPurpose, yearActivity } from "./mapping.ts";
 import { taxSummary } from "./summary.ts";
 
 export type YearEndKey = "reviewed" | "uncategorized" | "clearing" | "contractors" | "business" | "closed" | "mapped";
@@ -30,6 +31,29 @@ export interface YearEndChecklist {
   /** Every item is ok. */
   ready: boolean;
   items: YearEndItem[];
+  /** S corporations only: officer salary and distributions so far, for the tax professional (never a check). */
+  ownerPay: OwnerPayFacts | null;
+}
+
+/**
+ * Officer salary and distributions from the owner's own books, as facts plus questions for the tax professional
+ * (Coach item 6): no judgement, no ratio. `lines` say plainly when the totals may be incomplete.
+ */
+export interface OwnerPayFacts {
+  taxYear: number;
+  from: string;
+  /** The earlier of today and Dec 31. */
+  through: string;
+  officerSalaryCents: Cents;
+  distributionsCents: Cents;
+  ledgers: { ledgerId: string; name: string; kind: "salary" | "distribution"; amountCents: Cents }[];
+  /** Money out on the uncategorized outflow ledger in the window: some of it may be owner pay. */
+  uncategorizedOutCents: Cents;
+  /** Expense or equity accounts with activity whose tax line nothing suggests: not counted, named. */
+  uncounted: { ledgerId: string; name: string }[];
+  title: string;
+  lines: string[];
+  questions: string[];
 }
 
 /** `1 transaction` / `2 transactions`. */
@@ -193,15 +217,127 @@ async function mappedItem(db: BooksDb, companyId: string, y: number): Promise<Ye
   }
 }
 
+// ---------- Owner-pay facts (Coach item 6) ----------
+
+const OWNER_PAY_TITLE = "Year-end questions for your tax professional";
+
+interface OwnerPayTally {
+  ledgers: OwnerPayFacts["ledgers"];
+  uncategorizedOutCents: Cents;
+  uncounted: OwnerPayFacts["uncounted"];
+}
+
+/**
+ * Each ledger with activity in the window, by where it lands on the 1120-S (Task 1's mapping with the F1 fallback,
+ * so Mercury's ledgers with no tax category count too): officer compensation is salary; the distributions line (K16d:
+ * debit-side owner equity, ruling F4, so contributions never net in) is distributions. Debit-positive: money paid.
+ */
+function tallyOwnerPay(
+  rows: LedgerRow[],
+  lines: Awaited<ReturnType<typeof resolveAll>>["lines"],
+  activity: Map<string, Cents[]>,
+  keys: { salary: string; distribution: string },
+): OwnerPayTally {
+  const t: OwnerPayTally = { ledgers: [], uncategorizedOutCents: 0n, uncounted: [] };
+  for (const row of [...rows].sort((a, b) => (a.sortCode < b.sortCode ? -1 : 1))) {
+    const amountCents = activity.get(row.id)?.[0] ?? 0n;
+    const effective = lines.get(row.id);
+    if (amountCents === 0n || !effective) continue;
+    const entry = { ledgerId: row.id, name: row.name, amountCents };
+    if (effective.line.key === keys.salary) t.ledgers.push({ ...entry, kind: "salary" });
+    else if (effective.line.key === keys.distribution) t.ledgers.push({ ...entry, kind: "distribution" });
+    else if (uncategorizedPurpose(row) === "uncatOutflow") t.uncategorizedOutCents += amountCents;
+    else if ((row.type === "expense" || row.type === "equity") && effective.source === "default") {
+      t.uncounted.push({ ledgerId: row.id, name: row.name });
+    }
+  }
+  return t;
+}
+
+/** `Jan 1`: a date without its year. */
+const monthDay = (iso: string): string => formatLongDate(iso).replace(/, \d+$/, "");
+
+/** The facts as sentences: the window, the totals, and what may be missing from them. Never advice. */
+function ownerPayLines(f: Omit<OwnerPayFacts, "title" | "lines" | "questions">): string[] {
+  const y = f.taxYear;
+  const wholeYear = f.through === `${y}-12-31`;
+  const lines = [
+    `From your books, ${monthDay(f.from)} – ${formatLongDate(f.through)}.`,
+    `Salary and distributions ${wholeYear ? `in ${y}` : "so far"}: ${dollars(f.officerSalaryCents)} / ${dollars(f.distributionsCents)}.`,
+  ];
+  if (f.uncategorizedOutCents > 0n) {
+    lines.push(
+      `${dollars(f.uncategorizedOutCents)} of money out ${wholeYear ? `in ${y}` : "this year"} isn't categorized yet. If any of it is owner pay, these totals will change.`,
+    );
+  }
+  const n = f.uncounted.length;
+  if (n > 0) {
+    const names = f.uncounted.map((u) => u.name).join(", ");
+    lines.push(
+      n === 1
+        ? `1 account with activity in ${y} has no tax category, so it isn't counted: ${names}.`
+        : `${n} accounts with activity in ${y} have no tax category, so they aren't counted: ${names}.`,
+    );
+  }
+  return lines;
+}
+
+/**
+ * Officer salary and distributions from Jan 1 of `taxYear` through the earlier of `today` and Dec 31, with the
+ * questions to ask the tax professional; null unless the business files Form 1120-S (or no 1120-S catalog covers the
+ * year). Reads only: works on the mirror and in closed years.
+ */
+export async function ownerPayFacts(
+  db: BooksDb,
+  companyId: string,
+  opts: { taxYear: number; today: string },
+): Promise<OwnerPayFacts | null> {
+  const y = opts.taxYear;
+  if ((await getBusinessProfile(db, companyId)).taxClassification !== "s_corp_1120s") return null;
+  let catalog: ReturnType<typeof catalogFor>["catalog"];
+  try {
+    catalog = catalogFor("s_corp_1120s", y).catalog;
+  } catch (e) {
+    if (e instanceof TaxError && e.code === "TAX_YEAR_UNSUPPORTED") return null;
+    throw e;
+  }
+  const from = `${y}-01-01`;
+  const through = opts.today < `${y}-12-31` ? opts.today : `${y}-12-31`;
+  const { rows, lines } = await resolveAll(db, companyId, "s_corp_1120s", y);
+  const activity = await ledgerActivity(db, companyId, [{ startDate: from, endDate: through }], "activity");
+  const keys = {
+    salary: catalog.suggest.officerCompensation.lineKey,
+    distribution: catalog.suggest.ownerEquity.lineKey,
+  };
+  const tally = tallyOwnerPay(rows, lines, activity, keys);
+  const sum = (kind: "salary" | "distribution") =>
+    tally.ledgers.filter((l) => l.kind === kind).reduce((total, l) => total + l.amountCents, 0n);
+  const facts = {
+    taxYear: y,
+    from,
+    through,
+    officerSalaryCents: sum("salary"),
+    distributionsCents: sum("distribution"),
+    ...tally,
+  };
+  const questions = [
+    `Is there anything you need from me about salary and distributions for ${y}?`,
+    `What retirement contributions make sense for ${y}?`,
+  ];
+  return { ...facts, title: OWNER_PAY_TITLE, lines: ownerPayLines(facts), questions };
+}
+
 /**
  * What's left before the year's books are ready for the tax return, in order: transactions reviewed, nothing
  * uncategorized, transfers cleared, 1099 contractors complete, business details complete, the books closed through
  * Dec 31, and every P&L account with activity on a tax line. Reads only (works on the mirror); `ready` when all pass.
+ * For an S corporation it also carries the owner-pay facts as of `today` (default `localToday()`); they never change
+ * `ready`.
  */
 export async function yearEndChecklist(
   db: BooksDb,
   companyId: string,
-  opts: { taxYear: number },
+  opts: { taxYear: number; today?: string },
 ): Promise<YearEndChecklist> {
   const y = opts.taxYear;
   if (!Number.isSafeInteger(y)) throw new TaxError("TAX_YEAR_UNSUPPORTED", `Tax year ${y} is not a year`);
@@ -216,5 +352,6 @@ export async function yearEndChecklist(
     closedItem(company.closeDate, y),
     await mappedItem(db, companyId, y),
   ];
-  return { taxYear: y, ready: items.every((i) => i.ok), items };
+  const ownerPay = await ownerPayFacts(db, companyId, { taxYear: y, today: opts.today ?? localToday() });
+  return { taxYear: y, ready: items.every((i) => i.ok), items, ownerPay };
 }
