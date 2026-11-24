@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
@@ -100,6 +101,13 @@ function renderAt(path = "/taxes/contractors?year=2026", extra: Record<string, u
   );
 }
 
+/** Every mutation the cache still holds: its variables and state. */
+const mutationStates = (qc: QueryClient) =>
+  qc
+    .getMutationCache()
+    .getAll()
+    .map((m) => m.state);
+
 const cells = (name: string) =>
   within(screen.getByRole("row", { name: new RegExp(`^${name}`) }))
     .getAllByRole("cell")
@@ -147,7 +155,14 @@ describe("1099 contractors screen", () => {
     await user.click(trigger);
     const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
     const tin = within(panel).getByLabelText("TIN");
-    expect(tin).toHaveAttribute("type", "password");
+    // Masked on screen, but not a password field: browsers must not offer to save a TIN to their password store.
+    expect(tin).toHaveAttribute("type", "text");
+    expect(tin).toHaveClass("mb-input--secret");
+    expect(tin).toHaveAttribute("autocomplete", "off");
+    expect(tin).toHaveAttribute("spellcheck", "false");
+    expect(tin).toHaveAttribute("data-1p-ignore");
+    expect(tin).toHaveAttribute("data-lpignore", "true");
+    expect(panel.querySelector('input[type="password"]')).toBeNull();
     expect(tin).toHaveValue("");
     expect(within(panel).getByText("Leave blank to keep ••-•••1234")).toBeInTheDocument();
     expect(screen.queryByText(TIN)).not.toBeInTheDocument();
@@ -189,7 +204,7 @@ describe("1099 contractors screen", () => {
         details: { issues: [{ path: "tin", message: "An EIN must be 9 digits, written NN-NNNNNNN" }] },
       },
     };
-    const { calls } = renderAt(undefined, { [`PUT ${co}/payees/p-ada`]: new MockReply(400, refusal) });
+    const { calls, queryClient } = renderAt(undefined, { [`PUT ${co}/payees/p-ada`]: new MockReply(400, refusal) });
     await user.click(await screen.findByRole("button", { name: "Ada Contracting" }));
     const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
     await user.type(within(panel).getByLabelText("TIN"), "12-345");
@@ -198,6 +213,39 @@ describe("1099 contractors screen", () => {
     await waitFor(() => expect(tin).toHaveAttribute("aria-invalid", "true"));
     expect(within(panel).getByText("An EIN must be 9 digits, written NN-NNNNNNN")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ tin: "12-345" });
+    // The refused TIN isn't kept in the mutation cache either (the field still holds it, for correcting).
+    expect(JSON.stringify(mutationStates(queryClient))).not.toContain("12-345");
+  });
+
+  test("a typed TIN leaves the mutation cache once the save settles", async () => {
+    const user = userEvent.setup();
+    const { calls, queryClient } = renderAt();
+    await user.click(await screen.findByRole("button", { name: "Ada Contracting" }));
+    const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
+    await user.type(within(panel).getByLabelText("TIN"), "12-3456789");
+    await user.click(within(panel).getByRole("button", { name: "Save payee" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ tin: "12-3456789" });
+    await waitFor(() => expect(JSON.stringify(mutationStates(queryClient))).not.toContain("3456789"));
+    expect(mutationStates(queryClient).some((m) => m.variables !== undefined)).toBe(false);
+  });
+
+  test("Enter in Add a payee key adds the key and doesn't save; Save then sends it", async () => {
+    const user = userEvent.setup();
+    const { calls } = renderAt();
+    await user.click(await screen.findByRole("button", { name: "Ada Contracting" }));
+    const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
+    const field = within(panel).getByLabelText("Add a payee key");
+    await user.type(field, "ada llc{Enter}");
+    expect(within(within(panel).getByRole("list", { name: "Payee keys" })).getByText("ADA LLC")).toBeInTheDocument();
+    expect(field).toHaveValue("");
+    expect(field).toHaveFocus();
+    expect(within(panel).getByRole("button", { name: "Save payee" })).toBeEnabled();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    await user.click(within(panel).getByRole("button", { name: "Save payee" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+    expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ aliasKeys: ["ADA CONTRACTING", "ADA LLC"] });
   });
 
   test("Find contractors lists payee keys; Mark as contractor creates a payee with that key", async () => {

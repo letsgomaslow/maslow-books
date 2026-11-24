@@ -3403,6 +3403,11 @@ a.mb-button {
   text-decoration: underline;
 }
 
+/* A secret typed into a text field, masked like a password, so browsers don't offer to save it as one. */
+.mb-input--secret {
+  -webkit-text-security: disc;
+}
+
 .mb-tin {
   display: flex;
   align-items: center;

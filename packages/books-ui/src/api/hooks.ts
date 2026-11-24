@@ -978,12 +978,17 @@ export function useContractors(year: number) {
   });
 }
 
-/** Create (no `id`) or update a payee; the contractor list and candidates follow. */
+/**
+ * Create (no `id`) or update a payee; the contractor list and candidates follow. Its variables may hold a typed TIN:
+ * `gcTime: 0` drops the finished mutation from the cache at once, and the caller calls `reset()` when it settles, so
+ * the TIN outlives neither the request nor the panel.
+ */
 export const useSavePayee = () =>
   useCompanyWrite(
     (api, c, v: { id?: string; input: PayeeInput }) =>
       v.id === undefined ? api.createPayee(c, v.input) : api.updatePayee(c, v.id, v.input),
     ["tax"],
+    { gcTime: 0 },
   );
 
 /**

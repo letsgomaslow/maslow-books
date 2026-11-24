@@ -52,6 +52,8 @@ function useSave(payee: Payee, onDone: () => void) {
           if (fields) setErrors(fields);
           else setError(e.message);
         },
+        // The variables hold a typed TIN: drop them, saved or not (the error states keep what the panel shows).
+        onSettled: () => save.reset(),
       },
     );
   };
@@ -60,7 +62,7 @@ function useSave(payee: Payee, onDone: () => void) {
 }
 
 /**
- * A payee's 1099 details in a side panel: the W-9 fields, a TIN typed into a password field (blank keeps the one on
+ * A payee's 1099 details in a side panel: the W-9 fields, a TIN typed into a masked field (blank keeps the one on
  * file; "Show TIN" reveals it here only), and the payee keys whose payments count. Focus is trapped, Esc closes and
  * focus returns to the row's name. Unmounted on close, so a revealed TIN goes with it.
  */
@@ -190,9 +192,14 @@ function TinFields({
         </label>
         <input
           id={id}
-          className="mb-input"
-          type="password"
+          className="mb-input mb-input--secret"
+          type="text"
           autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          data-1p-ignore
+          data-lpignore="true"
           value={draft.tin}
           disabled={disabled}
           aria-invalid={errors.tin ? true : undefined}
@@ -258,13 +265,6 @@ function AliasList({
   disabled: boolean;
   onChange: (keys: string[]) => void;
 }) {
-  const id = useId();
-  const [adding, setAdding] = useState("");
-  const add = () => {
-    const key = adding.trim().toUpperCase();
-    if (key !== "" && !keys.includes(key)) onChange([...keys, key]);
-    setAdding("");
-  };
   return (
     <Group legend="Payee keys">
       <ul className="mb-payee-keys" aria-label="Payee keys">
@@ -283,21 +283,46 @@ function AliasList({
           </li>
         ))}
       </ul>
-      <div className="mb-field">
-        <label htmlFor={id} className="mb-field__label">
-          Add a payee key
-        </label>
-        <input
-          id={id}
-          className="mb-input"
-          value={adding}
-          disabled={disabled}
-          onChange={(e) => setAdding(e.target.value)}
-        />
-        <Button size="sm" disabled={disabled || adding.trim() === ""} onClick={add}>
-          Add key
-        </Button>
-      </div>
+      <AddKey
+        disabled={disabled}
+        onAdd={(key) => {
+          if (!keys.includes(key)) onChange([...keys, key]);
+        }}
+      />
     </Group>
+  );
+}
+
+/** "Add a payee key": the Add key button, or Enter, adds it (upper-cased); Enter never submits the payee form. */
+function AddKey({ disabled, onAdd }: { disabled: boolean; onAdd: (key: string) => void }) {
+  const id = useId();
+  const [adding, setAdding] = useState("");
+  const add = () => {
+    const key = adding.trim().toUpperCase();
+    if (key !== "") onAdd(key);
+    setAdding("");
+  };
+  return (
+    <div className="mb-field">
+      <label htmlFor={id} className="mb-field__label">
+        Add a payee key
+      </label>
+      <input
+        id={id}
+        className="mb-input"
+        value={adding}
+        disabled={disabled}
+        onChange={(e) => setAdding(e.target.value)}
+        onKeyDown={(e) => {
+          // Submitting the whole form here would save the payee and drop the typed key.
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          add();
+        }}
+      />
+      <Button size="sm" disabled={disabled || adding.trim() === ""} onClick={add}>
+        Add key
+      </Button>
+    </div>
   );
 }
