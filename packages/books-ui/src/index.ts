@@ -87,5 +87,6 @@ export { PayeePanel } from "./screens/taxes/PayeePanel";
 export { TaxMappingScreen } from "./screens/taxes/TaxMappingScreen";
 export { TaxSummaryScreen } from "./screens/taxes/TaxSummaryScreen";
 export { defaultTaxYear, TaxYearPicker, type TaxYearPickerProps, taxYears } from "./screens/taxes/TaxYearPicker";
+export { YearEndScreen } from "./screens/taxes/YearEndScreen";
 export { MercuryComparisonScreen } from "./screens/transactions/MercuryComparisonScreen";
 export { TransactionsScreen } from "./screens/transactions/TransactionsScreen";

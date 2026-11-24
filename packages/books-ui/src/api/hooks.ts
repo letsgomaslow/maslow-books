@@ -325,7 +325,8 @@ const LEDGER_WRITE: Scope[] = [
   "checklist",
   "tax",
 ];
-const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "checklist"];
+// Review status is a year-end check (`tax` scope).
+const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "checklist", "tax"];
 const TASK_WRITE: Scope[] = ["tasks", "dashboard", "checklist"];
 
 /** Marks the company's queries in `scopes` (or all of it, plus the company list) stale, in one pass. */
@@ -885,6 +886,17 @@ export function useTaxSummaryCsvUrl(): (params: TaxSummaryQuery) => string | nul
   const client = useBooksApi();
   const c = useCompanyId();
   return (params) => (c ? client.taxSummaryCsvUrl(c, params) : null);
+}
+
+/** The year-end checklist for a tax year: what's left before the books are tax-ready. */
+export function useYearEnd(year: number) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "yearEnd", year }),
+    queryFn: c ? ({ signal }) => client.yearEnd(c, year, signal) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
 }
 
 /**

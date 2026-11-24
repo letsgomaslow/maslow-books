@@ -1257,3 +1257,23 @@ export interface ContractorSummary {
   dueNote: string | null;
   rows: ContractorRow[];
 }
+
+export type YearEndKey = "reviewed" | "uncategorized" | "clearing" | "contractors" | "business" | "closed" | "mapped";
+
+/** One check before a year's books are ready for the tax return; `link` is the app route that fixes it. */
+export interface YearEndItem {
+  key: YearEndKey;
+  label: string;
+  ok: boolean;
+  count: number | null;
+  amountCents: CentsString | null;
+  detail: string;
+  link: string;
+}
+
+/** `GET /tax/year-end?year`: what's left before the year's books are tax-ready, in order. */
+export interface YearEndChecklist {
+  taxYear: number;
+  ready: boolean;
+  items: YearEndItem[];
+}

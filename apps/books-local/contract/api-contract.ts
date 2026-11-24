@@ -97,6 +97,7 @@ import type {
   updateReceipt,
   updateSourceAccount,
   uploadReceipt,
+  yearEndChecklist,
 } from "@maslow/books-core";
 import type {
   AiProviderId,
@@ -184,6 +185,7 @@ import type {
   TinType,
   TransactionRow,
   UsState,
+  YearEndChecklist,
 } from "@maslow/books-ui";
 import type { z } from "zod";
 import type { AiProvidersBody } from "../server/routes/ai.ts";
@@ -380,4 +382,6 @@ export type ApiContract = [
   Expect<Same<Omit<CorePayeeInput, "id">, PayeeInput>>,
   Expect<Same<CoreEntityType, EntityType>>,
   Expect<Same<CoreTinType, TinType>>,
+  // Year end (Plan 4 Task 6): what's left before the year's books are tax-ready.
+  Expect<Same<Served<typeof yearEndChecklist>, YearEndChecklist>>,
 ];

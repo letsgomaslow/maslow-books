@@ -479,11 +479,12 @@ describe("Tax mapping", () => {
 });
 
 describe("Taxes nav", () => {
-  test("has Tax summary and Tax mapping (1099 contractors is its own task's), so no link goes nowhere", async () => {
+  test("has Tax summary, Tax mapping, 1099 contractors and Year end, each with its screen", async () => {
     renderAt("/taxes/summary");
     const nav = await screen.findByRole("navigation");
     expect(within(nav).getByRole("link", { name: "Tax summary" })).toHaveAttribute("href", "/taxes/summary");
     expect(within(nav).getByRole("link", { name: "Tax mapping" })).toHaveAttribute("href", "/taxes/mapping");
-    expect(within(nav).queryByRole("link", { name: /Year end/ })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "1099 contractors" })).toHaveAttribute("href", "/taxes/contractors");
+    expect(within(nav).getByRole("link", { name: "Year end" })).toHaveAttribute("href", "/taxes/year-end");
   });
 });

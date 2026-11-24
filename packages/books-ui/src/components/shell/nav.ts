@@ -47,11 +47,12 @@ export const BOOKS_NAV: NavItem[] = [
     label: "Taxes",
     to: "/taxes",
     icon: "calendar",
-    // Each Plan 4 screen adds its own item (ruling F15): Year end comes later.
+    // Each Plan 4 screen adds its own item (ruling F15).
     children: [
       { label: "Tax summary", to: "/taxes/summary" },
       { label: "Tax mapping", to: "/taxes/mapping" },
       { label: "1099 contractors", to: "/taxes/contractors" },
+      { label: "Year end", to: "/taxes/year-end" },
     ],
   },
   { label: "Chart of accounts", to: "/chart-of-accounts", icon: "chart" },

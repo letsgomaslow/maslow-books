@@ -196,3 +196,4 @@ export {
 export * from "./tax/summary.ts";
 export * from "./tax/thresholds.ts";
 export * from "./tax/tin.ts";
+export * from "./tax/year-end.ts";

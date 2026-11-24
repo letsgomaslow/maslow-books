@@ -97,6 +97,7 @@ import type {
   TaxSummaryQuery,
   TransactionFilter,
   TransactionRow,
+  YearEndChecklist,
 } from "./types";
 
 /** A failed API call: the server's `{ error: { code, message, details } }`, or `HTTP_<status>` when there is none. */
@@ -433,6 +434,8 @@ function taxCalls(call: Call, co: (companyId: string, path: string) => string, b
       get<TaxSummary>(co(c, `/tax/summary${toQuery(params)}`), signal),
     /** Where the summary's CSV downloads from (a plain link: the server names the file). */
     taxSummaryCsvUrl: (c: string, params: TaxSummaryQuery) => `${base}${co(c, `/tax/summary.csv${toQuery(params)}`)}`,
+    yearEnd: (c: string, year: number, signal?: AbortSignal) =>
+      get<YearEndChecklist>(co(c, `/tax/year-end${toQuery({ year })}`), signal),
     ...payeeCalls(call, co),
   };
 }

@@ -25,6 +25,7 @@ import {
   TransactionsScreen,
   TrialBalanceScreen,
   WelcomeScreen,
+  YearEndScreen,
 } from "@maslow/books-ui";
 import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
 
@@ -63,6 +64,7 @@ const shellRoutes: RouteObject[] = [
   { path: "taxes/summary", element: <TaxSummaryScreen /> },
   { path: "taxes/mapping", element: <TaxMappingScreen /> },
   { path: "taxes/contractors", element: <ContractorsScreen /> },
+  { path: "taxes/year-end", element: <YearEndScreen /> },
   { path: "journal-entries", element: <JournalEntriesScreen /> },
   { path: "invoices", element: <InvoicesScreen /> },
   { path: "chart-of-accounts", element: <ChartOfAccountsScreen /> },

@@ -164,4 +164,36 @@ describe("tax summary routes", () => {
       "Based on the 2025 form; confirm against the final",
     ]);
   });
+
+  it("GET /tax/year-end returns the seven checks with cents as strings, on the working books and the mirror", async () => {
+    interface Item {
+      key: string;
+      ok: boolean;
+      count: number | null;
+      amountCents: string | null;
+      link: string;
+    }
+    for (const base of [w, m]) {
+      const r = await call<{ taxYear: number; ready: boolean; items: Item[] }>(
+        h,
+        "GET",
+        base("/tax/year-end?year=2025"),
+      );
+      expect(r.status).toBe(200);
+      expect(r.body.taxYear).toBe(2025);
+      expect(r.body.items.map((i) => i.key)).toEqual([
+        "reviewed",
+        "uncategorized",
+        "clearing",
+        "contractors",
+        "business",
+        "closed",
+        "mapped",
+      ]);
+      const amounts = r.body.items.map((i) => i.amountCents).filter((a) => a !== null);
+      expect(amounts.every((a) => typeof a === "string" && /^-?\d+$/.test(a))).toBe(true);
+    }
+    const bad = await call<ErrorBody>(h, "GET", w("/tax/year-end?year=26"));
+    expect([bad.status, bad.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+  });
 });

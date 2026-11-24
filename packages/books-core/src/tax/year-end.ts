@@ -1,0 +1,220 @@
+import { CLEARING_LEDGER_SQL } from "../cleanup/detectors.ts";
+import { countUnreviewed, ledgerBalances } from "../close/checklist.ts";
+import { formatLongDate } from "../dates.ts";
+import type { BooksDb } from "../db/client.ts";
+import { loadCompany } from "../ledger/company-state.ts";
+import { type Cents, formatCents } from "../money.ts";
+import { getBusinessProfile } from "../profile/business-profile.ts";
+import type { BusinessProfile } from "../profile/fields.ts";
+import { loadLedgers } from "../reports/activity.ts";
+import { contractorSummary, listPayeeCandidates } from "./contractors.ts";
+import { TaxError } from "./errors.ts";
+import { isUncategorized, yearActivity } from "./mapping.ts";
+import { taxSummary } from "./summary.ts";
+
+export type YearEndKey = "reviewed" | "uncategorized" | "clearing" | "contractors" | "business" | "closed" | "mapped";
+
+/** One check before the year's books are ready for the tax return; `link` is the app route that fixes it. */
+export interface YearEndItem {
+  key: YearEndKey;
+  label: string;
+  ok: boolean;
+  count: number | null;
+  amountCents: Cents | null;
+  detail: string;
+  link: string;
+}
+
+export interface YearEndChecklist {
+  taxYear: number;
+  /** Every item is ok. */
+  ready: boolean;
+  items: YearEndItem[];
+}
+
+/** `1 transaction` / `2 transactions`. */
+const plural = (n: number, word: string, many = `${word}s`): string => `${n} ${n === 1 ? word : many}`;
+
+const dollars = (cents: Cents): string => `$${formatCents(cents)}`;
+const abs = (c: Cents): Cents => (c < 0n ? -c : c);
+
+/** The year's first and last day, as strings. */
+const yearBounds = (y: number) => ({ from: `${y}-01-01`, to: `${y}-12-31` });
+
+/** 1. Unreviewed bank-feed entries dated in the year (the close checklist's count). */
+async function reviewedItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
+  const { from, to } = yearBounds(y);
+  const count = await countUnreviewed(db, companyId, `${y - 1}-12-31`, to);
+  return {
+    key: "reviewed",
+    label: "All transactions reviewed",
+    ok: count === 0,
+    count,
+    amountCents: null,
+    detail:
+      count === 0
+        ? `Every bank transaction dated in ${y} is reviewed`
+        : `${plural(count, "transaction")} dated in ${y} still to review`,
+    link: `/transactions?review=unreviewed&from=${from}&to=${to}`,
+  };
+}
+
+/**
+ * 2. The uncategorized ledgers' activity in the year (net, as the tax summary and the P&L count it): the number of
+ * them with activity, and the sum of |activity|.
+ */
+async function uncategorizedItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
+  const { from, to } = yearBounds(y);
+  const [all, activity] = await Promise.all([loadLedgers(db, companyId), yearActivity(db, companyId, y)]);
+  const amounts = all.filter(isUncategorized).map((l) => abs(activity.get(l.id) ?? 0n));
+  const count = amounts.filter((a) => a !== 0n).length;
+  const amountCents = amounts.reduce((sum, a) => sum + a, 0n);
+  return {
+    key: "uncategorized",
+    label: "No uncategorized balance",
+    ok: count === 0,
+    count,
+    amountCents,
+    detail:
+      count === 0
+        ? `Nothing uncategorized in ${y}`
+        : `${dollars(amountCents)} on ${plural(count, "uncategorized account")} in ${y}`,
+    link: `/transactions?method=uncategorized&from=${from}&to=${to}`,
+  };
+}
+
+/** 3. Transfer-clearing ledgers' balance at Dec 31 (the close checklist's ledgers). */
+async function clearingItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
+  const { to } = yearBounds(y);
+  const { count, amount } = await ledgerBalances(db, companyId, to, CLEARING_LEDGER_SQL);
+  return {
+    key: "clearing",
+    label: "Transfers clear to zero",
+    ok: count === 0,
+    count,
+    amountCents: amount,
+    detail:
+      count === 0
+        ? `Transfer clearing accounts are at zero on ${formatLongDate(to)}`
+        : `${dollars(amount)} left in ${plural(count, "clearing account")} on ${formatLongDate(to)}`,
+    link: "/cleanup-tasks",
+  };
+}
+
+/**
+ * 4. 1099 contractors that need a form but miss details (`count`, the blockers); payee keys paid at least the
+ * threshold that nobody has looked at yet are named in the detail but never block.
+ */
+async function contractorsItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
+  const summary = await contractorSummary(db, companyId, { taxYear: y });
+  const blocking = summary.rows.filter((r) => r.needs1099 && r.missing.length > 0);
+  const candidates = await listPayeeCandidates(db, companyId, { taxYear: y });
+  const unlooked = candidates.filter((c) => c.totalCents >= summary.thresholdCents).length;
+  const parts = [
+    blocking.length === 0
+      ? "Every contractor who needs a 1099 has its details"
+      : `${plural(blocking.length, "contractor")} who need${blocking.length === 1 ? "s" : ""} a 1099 ${blocking.length === 1 ? "is" : "are"} missing details: ${blocking.map((r) => r.name).join(", ")}`,
+    ...(unlooked === 0
+      ? []
+      : [`${plural(unlooked, "payee")} paid ${dollars(summary.thresholdCents)} or more not checked yet`]),
+  ];
+  return {
+    key: "contractors",
+    label: "1099 contractors complete",
+    ok: blocking.length === 0,
+    count: blocking.length,
+    amountCents: null,
+    detail: parts.join(". "),
+    link: `/taxes/contractors?year=${y}`,
+  };
+}
+
+/** What the business profile still lacks for a return: never a value, only the field names. */
+export function missingBusinessDetails(p: BusinessProfile): string[] {
+  const missing: string[] = [];
+  if (p.legalName === null) missing.push("legal name");
+  if (p.taxClassification === null || p.taxClassification === "unknown") missing.push("tax classification");
+  if (p.ein === null && p.taxClassification !== "schedule_c") missing.push("EIN");
+  if ([p.addressStreet, p.addressCity, p.addressState, p.addressZip].some((v) => v === null)) missing.push("address");
+  return missing;
+}
+
+/** 5. Legal name, tax classification, EIN (unless Schedule C) and the full address. */
+function businessItem(profile: BusinessProfile): YearEndItem {
+  const missing = missingBusinessDetails(profile);
+  return {
+    key: "business",
+    label: "Business details complete",
+    ok: missing.length === 0,
+    count: null,
+    amountCents: null,
+    detail:
+      missing.length === 0
+        ? "Legal name, tax classification, EIN and address are on file"
+        : `Missing: ${missing.join(", ")}`,
+    link: "/settings",
+  };
+}
+
+/** 6. The books are closed through Dec 31 of the year. */
+function closedItem(closeDate: string | null, y: number): YearEndItem {
+  const { to } = yearBounds(y);
+  return {
+    key: "closed",
+    label: "Books closed through Dec 31",
+    ok: closeDate !== null && closeDate >= to,
+    count: null,
+    amountCents: null,
+    detail: closeDate === null ? "The books aren't closed yet" : `Closed through ${formatLongDate(closeDate)}`,
+    link: "/settings",
+  };
+}
+
+/**
+ * 7. Every P&L ledger with activity in the year has a tax line (ruling F1: the summary's `unmapped`). With no tax
+ * classification, or a year no catalog covers, the item fails with the reason instead of failing the checklist.
+ */
+async function mappedItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
+  const base = { key: "mapped", label: "Every account with activity has a tax line", amountCents: null } as const;
+  try {
+    const { unmapped } = await taxSummary(db, companyId, { taxYear: y });
+    const names = unmapped.map((u) => `${u.code} ${u.name}`).join(", ");
+    const n = unmapped.length;
+    const detail =
+      n === 0
+        ? `Every account with activity in ${y} has a tax line`
+        : `${plural(n, "account")} with activity in ${y} ${n === 1 ? "has" : "have"} no tax line: ${names}`;
+    return { ...base, ok: n === 0, count: n, detail, link: `/taxes/mapping?year=${y}` };
+  } catch (e) {
+    if (!(e instanceof TaxError) || e.code === "UNKNOWN_TAX_LINE") throw e;
+    const noForm = e.code === "NO_TAX_CLASSIFICATION";
+    const detail = noForm ? "Choose the tax classification in Settings → Business details first" : e.message;
+    return { ...base, ok: false, count: null, detail, link: noForm ? "/settings" : `/taxes/mapping?year=${y}` };
+  }
+}
+
+/**
+ * What's left before the year's books are ready for the tax return, in order: transactions reviewed, nothing
+ * uncategorized, transfers cleared, 1099 contractors complete, business details complete, the books closed through
+ * Dec 31, and every P&L account with activity on a tax line. Reads only (works on the mirror); `ready` when all pass.
+ */
+export async function yearEndChecklist(
+  db: BooksDb,
+  companyId: string,
+  opts: { taxYear: number },
+): Promise<YearEndChecklist> {
+  const y = opts.taxYear;
+  if (!Number.isSafeInteger(y)) throw new TaxError("TAX_YEAR_UNSUPPORTED", `Tax year ${y} is not a year`);
+  const company = await loadCompany(db, companyId);
+  const profile = await getBusinessProfile(db, companyId);
+  const items = [
+    await reviewedItem(db, companyId, y),
+    await uncategorizedItem(db, companyId, y),
+    await clearingItem(db, companyId, y),
+    await contractorsItem(db, companyId, y),
+    businessItem(profile),
+    closedItem(company.closeDate, y),
+    await mappedItem(db, companyId, y),
+  ];
+  return { taxYear: y, ready: items.every((i) => i.ok), items };
+}

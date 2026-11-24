@@ -3394,3 +3394,54 @@ a.mb-button {
   gap: 8px;
   font-size: 13px;
 }
+
+/* Year end: each check's status as a word (the glyph is decoration), its label as a link, what it found. */
+.mb-year-end__summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.mb-year-end__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-hairline);
+}
+
+.mb-year-end__item {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.mb-year-end__item + .mb-year-end__item {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.mb-year-end__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mb-year-end__status {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mb-year-end__status--ok {
+  color: var(--tone-positive);
+}
+
+.mb-year-end__status--todo {
+  color: var(--tone-negative);
+}
+
+.mb-year-end__amount {
+  font-variant-numeric: tabular-nums;
+}
