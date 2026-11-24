@@ -328,9 +328,11 @@ describe("task lifecycle and month close", () => {
     await withUncategorizedCarryOver(cid);
     const before = item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "uncategorized");
     expect(before).toMatchObject({ count: 1, amountCents: 750n, carryOverCents: 500n, ok: false });
+    // One ledger with activity: its id, so a link can open the General ledger on it.
+    expect(before.ledgerId).toBe(await ledgerId(cid, "Uncategorized Cash Outflow"));
     await recat(cid, "E8", "Meals", 750n);
     const after = item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "uncategorized");
-    expect(after).toMatchObject({ count: 0, amountCents: 0n, carryOverCents: 500n, ok: true });
+    expect(after).toMatchObject({ count: 0, amountCents: 0n, carryOverCents: 500n, ledgerId: null, ok: true });
     expect(item((await closeChecklist(db, cid, "2026-01-31", TODAY)).items, "uncategorized")).toMatchObject({
       ok: true,
       carryOverCents: 500n,

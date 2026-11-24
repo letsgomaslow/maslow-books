@@ -29,6 +29,7 @@ export function TaxMappingScreen({ today }: { today?: IsoDate }) {
   const catalog = useTaxCatalog(params);
   // Without the lines no ledger can be remapped: say why, with Try again.
   const linesFailure = useLoadFailure([catalog]);
+  const mappingFailure = useLoadFailure([mapping]);
   const data = mapping.isPlaceholderData ? undefined : mapping.data;
   const formName = catalog.data?.catalog.formName;
   return (
@@ -40,9 +41,9 @@ export function TaxMappingScreen({ today }: { today?: IsoDate }) {
       {error ? <ErrorAlert message={`Could not load the business details: ${error.message}`} /> : null}
       {pending ? <p className="mb-report__loading">Loading…</p> : null}
       {!pending && !error && !form ? <NoTaxClassification /> : null}
-      {mapping.error ? <ErrorAlert message={`Could not load the tax mapping: ${mapping.error.message}`} /> : null}
+      <LoadFailureAlert what="Could not load the tax mapping" failure={mappingFailure} />
       <LoadFailureAlert what="Could not load the form's lines" failure={linesFailure} />
-      {form && !mapping.error && !data ? <p className="mb-report__loading">Loading tax mapping…</p> : null}
+      {form && !mappingFailure && !data ? <p className="mb-report__loading">Loading tax mapping…</p> : null}
       {data && form ? <MappingBody mapping={data} lines={catalog.data?.catalog.lines ?? null} form={form} /> : null}
     </div>
   );

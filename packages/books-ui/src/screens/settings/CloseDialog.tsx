@@ -28,7 +28,9 @@ function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string
   if (item.key === "unreviewed")
     return { to: `/transactions?review=unreviewed&${range}`, label: "Review transactions" };
   if (item.key === "uncategorized") {
-    return { to: `/transactions?method=uncategorized&${range}`, label: "View uncategorized" };
+    // The General ledger shows journal-only lines too (the Transactions filter shows bank rows only).
+    const only = item.ledgerId ? `&ledger=${item.ledgerId}` : "";
+    return { to: `/reports/general-ledger?${range}${only}`, label: "View in General ledger" };
   }
   return { to: "/cleanup-tasks", label: "View cleanup tasks" };
 }

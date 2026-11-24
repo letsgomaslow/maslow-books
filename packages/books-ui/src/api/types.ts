@@ -758,6 +758,8 @@ export interface ChecklistItem {
   amountCents: CentsString | null;
   /** Balance items: what closed periods left on these ledgers; shown, never blocking. Null for the counts. */
   carryOverCents: CentsString | null;
+  /** Balance items: the one ledger with activity in the window (null when none or several, and for the counts). */
+  ledgerId: string | null;
   ok: boolean;
 }
 

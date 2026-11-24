@@ -340,11 +340,11 @@ describe("year-end owner-pay facts (Coach item 6)", () => {
     const f = await facts();
     expect(f.officerSalaryCents).toBe(5_400_000n);
     expect(f.uncounted).toEqual([{ ledgerId: id, name: "Owner Pay" }]);
-    expect(f.lines[2]).toBe("1 account with activity in 2026 has no tax category, so it isn't counted: Owner Pay.");
+    expect(f.lines[2]).toBe("1 account with activity in 2026 has no tax line, so it isn't counted: Owner Pay.");
     await addLedger("58900", "Owner Perks", "expense", "debit");
     await post("2026-08-02", "58900", "10000", 100n);
     expect((await facts()).lines[2]).toBe(
-      "2 accounts with activity in 2026 have no tax category, so they aren't counted: Owner Pay, Owner Perks.",
+      "2 accounts with activity in 2026 have no tax line, so they aren't counted: Owner Pay, Owner Perks.",
     );
   });
 
