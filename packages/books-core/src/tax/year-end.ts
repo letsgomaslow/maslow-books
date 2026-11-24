@@ -85,14 +85,20 @@ async function reviewedItem(db: BooksDb, companyId: string, y: number): Promise<
 
 /**
  * 2. The uncategorized ledgers' activity in the year (net, as the tax summary and the P&L count it): the number of
- * them with activity, and the sum of |activity|.
+ * them with activity, and the sum of |activity|. The link is the year's General ledger, on that ledger when only one
+ * has activity.
  */
 async function uncategorizedItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
   const { from, to } = yearBounds(y);
   const [all, activity] = await Promise.all([loadLedgers(db, companyId), yearActivity(db, companyId, y)]);
-  const amounts = all.filter(isUncategorized).map((l) => abs(activity.get(l.id) ?? 0n));
-  const count = amounts.filter((a) => a !== 0n).length;
-  const amountCents = amounts.reduce((sum, a) => sum + a, 0n);
+  const active = all
+    .filter(isUncategorized)
+    .map((l) => ({ id: l.id, amount: abs(activity.get(l.id) ?? 0n) }))
+    .filter((l) => l.amount !== 0n);
+  const count = active.length;
+  const amountCents = active.reduce((sum, l) => sum + l.amount, 0n);
+  // The General ledger shows every line, journal-only ones too (the Transactions filter shows bank rows only).
+  const only = count === 1 ? `&ledger=${active[0]?.id}` : "";
   return {
     key: "uncategorized",
     label: "No uncategorized balance",
@@ -103,7 +109,7 @@ async function uncategorizedItem(db: BooksDb, companyId: string, y: number): Pro
       count === 0
         ? `Nothing uncategorized in ${y}`
         : `${dollars(amountCents)} on ${plural(count, "uncategorized account")} in ${y}`,
-    link: `/transactions?method=uncategorized&from=${from}&to=${to}`,
+    link: `/reports/general-ledger?from=${from}&to=${to}${only}`,
   };
 }
 

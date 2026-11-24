@@ -29,7 +29,7 @@ export const NOT_READY: YearEndChecklist = {
       count: 1,
       amountCents: "4000",
       detail: "$40.00 on 1 uncategorized account in 2026",
-      link: "/transactions?method=uncategorized&from=2026-01-01&to=2026-12-31",
+      link: "/reports/general-ledger?from=2026-01-01&to=2026-12-31&ledger=l-uncat-out",
     }),
     item({ key: "clearing", label: "Transfers clear to zero", count: 0, amountCents: "0", link: "/cleanup-tasks" }),
     item({ key: "contractors", label: "1099 contractors complete", count: 0, link: "/taxes/contractors?year=2026" }),

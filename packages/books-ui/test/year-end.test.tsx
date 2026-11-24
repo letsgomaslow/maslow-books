@@ -32,6 +32,11 @@ describe("Year end screen", () => {
       "/transactions?review=unreviewed&from=2026-01-01&to=2026-12-31",
     );
     expect(within(rowOf("No uncategorized balance")).getByText("$40.00")).toBeInTheDocument();
+    // Uncategorized activity can be journal-only, so the link is the year's General ledger on that ledger.
+    expect(screen.getByRole("link", { name: "No uncategorized balance" })).toHaveAttribute(
+      "href",
+      "/reports/general-ledger?from=2026-01-01&to=2026-12-31&ledger=l-uncat-out",
+    );
     expect(within(rowOf("Transfers clear to zero")).getByText("Done")).toBeInTheDocument();
     expect(within(rowOf("Books closed through Dec 31")).getByText("To do")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Every account with activity has a tax line" })).toHaveAttribute(

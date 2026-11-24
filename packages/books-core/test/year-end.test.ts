@@ -115,7 +115,8 @@ describe("year-end checklist", () => {
     expect(c.taxYear).toBe(2026);
     expect(c.items.map((i) => [i.key, i.label, i.link])).toEqual([
       ["reviewed", "All transactions reviewed", "/transactions?review=unreviewed&from=2026-01-01&to=2026-12-31"],
-      ["uncategorized", "No uncategorized balance", "/transactions?method=uncategorized&from=2026-01-01&to=2026-12-31"],
+      // The year's General ledger: it shows journal-only lines too (the Transactions filter shows bank rows only).
+      ["uncategorized", "No uncategorized balance", "/reports/general-ledger?from=2026-01-01&to=2026-12-31"],
       ["clearing", "Transfers clear to zero", "/cleanup-tasks"],
       ["contractors", "1099 contractors complete", "/taxes/contractors?year=2026"],
       ["business", "Business details complete", "/settings"],
@@ -176,6 +177,14 @@ describe("year-end checklist", () => {
       count: 1,
       amountCents: 4_000n,
       detail: "$40.00 on 1 uncategorized account in 2026",
+      // Journal-only activity (no bank row): the link opens that one ledger's lines for the year.
+      link: `/reports/general-ledger?from=2026-01-01&to=2026-12-31&ledger=${ledger("59900")}`,
+    });
+    // With two uncategorized ledgers active, the link is the year's whole General ledger.
+    await post("2026-08-01", "10000", "43600", 2_500n);
+    expect(item(await check(), "uncategorized")).toMatchObject({
+      count: 2,
+      link: "/reports/general-ledger?from=2026-01-01&to=2026-12-31",
     });
     expect(item(c, "mapped")).toMatchObject({
       ok: false,
