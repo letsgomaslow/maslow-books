@@ -76,6 +76,7 @@ import type {
   listTasks,
   listTaxMapping,
   listTransactions,
+  loadMercuryStatementHistory,
   postBatch,
   postHeldRowAsCorrection,
   previewRule,
@@ -184,6 +185,7 @@ import type {
   SourceAccountCreateInput,
   SourceAccountKind,
   SourceAccountUpdateInput,
+  StatementHistoryResult,
   TagGroupList,
   Task,
   TaskRefreshResult,
@@ -318,6 +320,8 @@ export type ApiContract = [
   Expect<Same<Jsonify<MercuryChangeAppliedBody>, MercuryChangeApplied>>,
   // Invoice sync from Mercury Invoicing (Plan 5 Task 5): POST /invoices/sync.
   Expect<Same<Jsonify<InvoiceSyncBody>, InvoiceSyncResult>>,
+  // Mercury statement history for reconciliation (Plan 5 Task 7): POST /mercury/statements/load.
+  Expect<Same<Served<typeof loadMercuryStatementHistory>, StatementHistoryResult>>,
   // Shadow comparison (Task 13): the report, the owner's decisions and a manual Books pull.
   Expect<Same<Served<typeof shadowComparison>, ShadowReport>>,
   Expect<Same<Jsonify<ShadowDecisionBody>, ShadowDecisionResult>>,

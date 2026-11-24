@@ -133,6 +133,7 @@ export {
   useMercuryCategorization,
 } from "./mercury/shadow.ts";
 export { snapshotOf, type TxnSnapshot } from "./mercury/snapshots.ts";
+export * from "./mercury/statement-history.ts";
 export {
   isSyncRunning,
   SYNC_RUNNING_MESSAGE,

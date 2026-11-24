@@ -333,13 +333,19 @@ function addSettled(plan: Plan, settled: Settled): void {
   }
 }
 
+/**
+ * The closed statements of the ready accounts since the later of the sync start and today − 89 days (ruling G11: one
+ * or two requests per depository account). Older ones were checked by earlier runs or come from the history load.
+ */
 async function statementChecks(db: BooksDb, client: MercuryClient, companyId: string, c: RunContext) {
   const out: StatementCheck[] = [];
+  // ISO dates compare as strings (Math.max would turn them into NaN).
+  const since = [c.syncStart, addDays(c.today, -89)].sort().at(-1) ?? c.today;
   for (const a of c.plan.ready) {
     const { ledgerId } = await loadImportAccount(db, companyId, a.sourceAccountId);
     const account: CheckedAccount = { row: a.row, sign: a.sign, ledgerId };
     try {
-      out.push(...(await readStatementChecks(client, account, { syncStart: c.syncStart, today: c.today })));
+      out.push(...(await readStatementChecks(client, account, { since, today: c.today })));
     } catch (e) {
       // An account Mercury has no statements for (or won't list) is simply not checked.
       if (!(e instanceof MercuryApiError) || (e.code !== "NOT_FOUND" && e.code !== "BAD_REQUEST")) throw e;

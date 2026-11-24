@@ -204,7 +204,9 @@ function mercuryChangedAfterPost(ctx: Ctx): Promise<Pass> {
 
 /**
  * A synced account whose ledger, at a closed Mercury statement's end, disagrees with the statement's ending balance
- * (both in the ledger's natural terms). One task per account ledger: the latest statement that disagrees.
+ * (both in the ledger's natural terms). One task per account ledger: the latest statement that disagrees. Only the
+ * months the sync owns count (ending on or after the connection's sync start; none without one): a history statement
+ * that disagrees is a reconciliation finding, not a cleanup task (P5-2, Review Focus 3).
  */
 function mercuryStatementMismatch(ctx: Ctx): Promise<Pass> {
   return insertTasks(
@@ -223,6 +225,7 @@ function mercuryStatementMismatch(ctx: Ctx): Promise<Pass> {
       from journal_lines l join journal_entries e on e.id = l.journal_entry_id
       where l.ledger_id = ms.ledger_id and e.company_id = ${ctx.companyId} and e.entry_date <= ms.end_date) bal
     where ms.company_id = ${ctx.companyId} and ms.end_date <= ${ctx.asOf}::date and bal.total <> ms.expected_cents
+      and ms.end_date >= (select mc.sync_start from mercury_connections mc where mc.company_id = ${ctx.companyId})
     order by ms.ledger_id, ms.end_date desc`,
   );
 }

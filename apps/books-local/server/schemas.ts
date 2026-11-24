@@ -256,6 +256,9 @@ export const comparisonQuery = z.object({
 /** `POST /mercury/books-pull`: the window, by default the synced one (sync start − 14 days to today). */
 export const booksPullBody = z.object({ from: isoDate.optional(), to: isoDate.optional() }).default({});
 
+/** `POST /mercury/statements/load`: the first day whose statements load, by default the books start date. */
+export const statementsLoadBody = z.object({ since: isoDate.optional() }).default({});
+
 /** The pasted AI provider key; checked (and never echoed) by books-core. */
 export const aiKeyBody = z.object({ key: z.string().max(2000) });
 

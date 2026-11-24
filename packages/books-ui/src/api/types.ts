@@ -162,6 +162,20 @@ export type InvoiceSyncResult =
   | { status: "unavailable"; reason: "forbidden" | "notFound"; message: string }
   | { status: "notConnected" };
 
+/**
+ * `POST /mercury/statements/load` (Plan 5 Task 7): Mercury's statement history, loaded for reconciliation. `stored`
+ * counts the account's closed statements now held; `skipped` says why an account wasn't read.
+ */
+export interface StatementHistoryResult {
+  statements: number;
+  accounts: {
+    sourceAccountId: string | null;
+    name: string;
+    stored: number;
+    skipped: null | "notMapped" | "signUnconfirmed" | "notListed";
+  }[];
+}
+
 /** `GET /mercury/sync/status`. Timestamps are ISO strings; `lastRun.ok` is null while a run is in progress. */
 export interface MercurySyncStatus {
   lastRun: { startedAt: string; finishedAt: string | null; ok: boolean | null; message: string | null } | null;

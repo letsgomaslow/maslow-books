@@ -14,6 +14,7 @@ import {
   keepOurs,
   listMercuryAccounts,
   loadMercuryCompany,
+  loadMercuryStatementHistory,
   localToday,
   type MercuryAccountView,
   type MercuryClient,
@@ -47,6 +48,7 @@ import {
   mercuryMappingBody,
   mercuryTokenBody,
   parse,
+  statementsLoadBody,
 } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
@@ -187,6 +189,22 @@ function comparisonRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
   });
 }
 
+/**
+ * `POST /mercury/statements/load` (Plan 5 Task 7): Mercury's closed statements back to `since` (default the books
+ * start), stored for reconciliation. The mirror and a demo are refused before the token is looked up; a Mercury
+ * failure maps as the sync's do (502 `MERCURY_*`, a fixed message).
+ */
+function statementRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
+  router.post("/mercury/statements/load", async (req, res) => {
+    const company = companyOf(res);
+    const body = parse(statementsLoadBody, req.body ?? {});
+    await loadMercuryCompany(db, company.id);
+    const client = await clientFor(company.id);
+    const opts = { since: body.since ?? company.booksStartDate, today: localToday() };
+    sendJson(res, await loadMercuryStatementHistory(db, client, company.id, opts, ACTOR));
+  });
+}
+
 /** `POST /mercury/changes/:mercuryId/apply`. */
 export interface MercuryChangeAppliedBody {
   applied: boolean;
@@ -261,6 +279,7 @@ export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
   accountRoutes(router, db, deps, clientFor);
   syncRoutes(router, db, deps);
   comparisonRoutes(router, db, clientFor);
+  statementRoutes(router, db, clientFor);
   invoiceSyncRoutes(router, db, clientFor);
   return router;
 }

@@ -151,6 +151,21 @@ describe("syncMercury", () => {
     expect(queries[0]?.query.get("postedEnd")).toBe(TODAY);
   });
 
+  it("asks for statements from the 1st of the month of the later of sync start and today − 89 days (G11)", async () => {
+    const windows = () =>
+      mock.requests
+        .filter((q) => q.path === `/account/${CHECKING}/statements`)
+        .map((q) => [q.query.get("start"), q.query.get("end")]);
+    await run();
+    expect(windows()).toEqual([["2026-03-01", TODAY]]);
+    mock.requests.length = 0;
+    await run({ today: "2026-09-10" });
+    expect(windows()).toEqual([
+      ["2026-06-01", "2026-08-31"],
+      ["2026-09-01", "2026-09-10"],
+    ]);
+  });
+
   it("re-running the same sync changes nothing", async () => {
     s.world.txns.push(...threeChecking());
     await run();
