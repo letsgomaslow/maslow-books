@@ -122,7 +122,18 @@ const SUMMARY: TaxSummary = {
   uncategorizedCents: "5000",
 };
 
-/** Form 1120-S 2026 falls back to the 2025 form; the meals' other half sits on K16c and doesn't drill. */
+const summaryLedger = (ledgerId: string, code: string, name: string, amountCents: string) => ({
+  ledgerId,
+  code,
+  name,
+  amountCents,
+  remainderOf: null,
+});
+
+/**
+ * Form 1120-S 2026 falls back to the 2025 form. Line 20 is two keys (other deductions and its meals sub-line, ruling
+ * F6); the meals' other half sits on K16c and doesn't drill.
+ */
 const SUMMARY_1120S: TaxSummary = {
   ...SUMMARY,
   form: "s_corp_1120s",
@@ -132,6 +143,36 @@ const SUMMARY_1120S: TaxSummary = {
   caveat: CAVEAT,
   sections: [
     {
+      section: "deductions",
+      lines: [
+        {
+          key: "s.otherDeductions",
+          line: "20",
+          label: "Other deductions",
+          amountCents: "280000",
+          deductibleCents: "280000",
+          deductiblePct: null,
+          rule: null,
+          note: null,
+          ledgers: [
+            summaryLedger("L-contract", "53180", "Contractors and Consultants", "250000"),
+            summaryLedger("L-software", "54020", "Software and Subscriptions", "30000"),
+          ],
+        },
+        {
+          key: "s.otherDeductionsMeals",
+          line: "20",
+          label: "Other deductions — meals",
+          amountCents: "40000",
+          deductibleCents: "20000",
+          deductiblePct: 50,
+          rule: MEALS_RULE,
+          note: null,
+          ledgers: [summaryLedger("L-meals", "55500", "Meals", "40000")],
+        },
+      ],
+    },
+    {
       section: "scheduleK",
       lines: [
         {
@@ -139,7 +180,7 @@ const SUMMARY_1120S: TaxSummary = {
           line: "K16c",
           label: "Nondeductible expenses",
           amountCents: "20000",
-          deductibleCents: null,
+          deductibleCents: "20000",
           deductiblePct: null,
           rule: null,
           note: null,
@@ -267,9 +308,37 @@ describe("Tax summary", () => {
     const note = await screen.findByRole("note");
     await waitFor(() => expect(note).toHaveTextContent(CAVEAT));
     expect(note).toHaveTextContent(DISCLAIMER);
-    // The remainder row names its ledger but is not a drill.
-    expect(screen.getByText("55500 Meals — non-deductible part")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /55500 Meals/ })).not.toBeInTheDocument();
+    // The remainder row names its ledger but is not a drill; the Deductible column is for deductions only.
+    const k = screen.getByRole("table", { name: "Schedule K" });
+    expect(within(k).getByText("55500 Meals — non-deductible part")).toBeInTheDocument();
+    expect(within(k).queryByRole("button")).not.toBeInTheDocument();
+    const k16c = within(k).getByRole("rowheader", { name: "Nondeductible expenses" }).closest("tr");
+    expect(k16c?.querySelectorAll("td")[2]).toHaveTextContent(/^$/);
+  });
+
+  test("groups line 20's sub-lines under one total: book 3,200.00, deductible 3,000.00 (ruling F6)", async () => {
+    renderAt("/taxes/summary", {
+      [`GET ${co}/business-profile`]: profile("s_corp_1120s"),
+      [`GET ${co}/tax/summary`]: SUMMARY_1120S,
+    });
+    const deductions = await screen.findByRole("table", { name: "Deductions" });
+    const total = within(deductions).getByRole("rowheader", { name: "Line 20 total" }).closest("tr");
+    if (!total) throw new Error("No line 20 total");
+    expect([...total.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["20", "3,200.00", "3,000.00", ""]);
+    // Its sub-lines follow, then each sub-line's ledgers.
+    const labels = within(deductions)
+      .getAllByRole("rowheader")
+      .map((h) => h.textContent);
+    expect(labels).toEqual([
+      "Line 20 total",
+      "Other deductions",
+      "53180 Contractors and Consultants",
+      "54020 Software and Subscriptions",
+      "Other deductions — meals",
+      "55500 Meals",
+    ]);
+    const meals = within(deductions).getByRole("rowheader", { name: "Other deductions — meals" }).closest("tr");
+    expect(meals).toHaveTextContent("200.00 (50%)");
   });
 
   test("a meals row shows full and deductible amounts, the rule and a link to the IRS source", async () => {

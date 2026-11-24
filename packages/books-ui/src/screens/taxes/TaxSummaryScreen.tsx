@@ -80,6 +80,7 @@ function SummaryBody({ summary, onDrill }: { summary: TaxSummary; onDrill: OnDri
           <SectionTable
             key={s.section}
             title={SECTION_TITLES[s.section]}
+            deductions={s.section === "deductions"}
             lines={lines}
             column={column}
             onDrill={onDrill}
@@ -96,12 +97,39 @@ const HEADERS = ["Line", "Label", "Amount", "Deductible", "Rule"] as const;
 
 interface SectionProps {
   title: string;
+  /** The Deductible column is filled for deductions only (elsewhere the form amount is the amount). */
+  deductions: boolean;
   lines: TaxSummaryLine[];
   column: ModelColumn;
   onDrill: OnDrill;
 }
 
-function SectionTable({ title, lines, column, onDrill }: SectionProps) {
+/** Consecutive lines printed with the same number (line 20 and its meals sub-line), grouped (ruling F6). */
+function byPrintedLine(lines: TaxSummaryLine[]): TaxSummaryLine[][] {
+  const groups: TaxSummaryLine[][] = [];
+  for (const l of lines) {
+    const last = groups.at(-1);
+    if (last && l.line !== null && last[0]?.line === l.line) last.push(l);
+    else groups.push([l]);
+  }
+  return groups;
+}
+
+function SectionTable({ title, deductions, lines, column, onDrill }: SectionProps) {
+  const block = (l: TaxSummaryLine, depth: number) => (
+    <Fragment key={l.key}>
+      <LineRow line={l} depth={depth} deductions={deductions} />
+      {l.ledgers.map((g) => (
+        <LedgerRow
+          key={`${g.ledgerId}-${g.remainderOf ?? ""}`}
+          ledger={g}
+          depth={depth + 1}
+          column={column}
+          onDrill={onDrill}
+        />
+      ))}
+    </Fragment>
+  );
   return (
     <section className="mb-tax__section" aria-label={title}>
       <h2 className="mb-section-title">{title}</h2>
@@ -116,37 +144,63 @@ function SectionTable({ title, lines, column, onDrill }: SectionProps) {
           </tr>
         </thead>
         <tbody>
-          {lines.map((l) => (
-            <Fragment key={l.key}>
-              <LineRow line={l} />
-              {l.ledgers.map((g) => (
-                <LedgerRow key={`${g.ledgerId}-${g.remainderOf ?? ""}`} ledger={g} column={column} onDrill={onDrill} />
-              ))}
-            </Fragment>
-          ))}
+          {byPrintedLine(lines).map((group) =>
+            group.length === 1 && group[0] ? (
+              block(group[0], 0)
+            ) : (
+              <Fragment key={group.map((l) => l.key).join("+")}>
+                <GroupRow lines={group} deductions={deductions} />
+                {group.map((l) => block(l, 1))}
+              </Fragment>
+            ),
+          )}
         </tbody>
       </table>
     </section>
   );
 }
 
-/** `200.00 (50%)` for a line with a percentage; the amount for any other deduction line; blank elsewhere. */
+/** Indents a label cell by its depth under the printed line (as the report tables do). */
+const indent = (depth: number) => ({ paddingInlineStart: 12 + depth * 16 });
+
+const sumOf = (values: (CentsString | null)[]): CentsString =>
+  values.reduce<bigint>((sum, v) => sum + toBigCents(v ?? "0"), 0n).toString();
+
+/** The printed line's total over its sub-lines: the figures that go on the form for that line number. */
+function GroupRow({ lines, deductions }: { lines: TaxSummaryLine[]; deductions: boolean }) {
+  const printed = lines[0]?.line ?? "";
+  return (
+    <tr className="mb-report-table__row mb-report-table__row--computed">
+      <td className="mb-report-cell mb-report-cell--code">{printed}</td>
+      <th scope="row" className="mb-report-cell mb-tax__label" style={indent(0)}>
+        {`Line ${printed} total`}
+      </th>
+      <td className="mb-report-cell mb-num">{formatCents(sumOf(lines.map((l) => l.amountCents)))}</td>
+      <td className="mb-report-cell mb-num">
+        {deductions ? formatCents(sumOf(lines.map((l) => l.deductibleCents))) : ""}
+      </td>
+      <td className="mb-report-cell" />
+    </tr>
+  );
+}
+
+/** `200.00 (50%)` for a line with a percentage, else its form amount. */
 function deductibleText(l: TaxSummaryLine): string {
   if (l.deductibleCents === null) return "";
   const amount = formatCents(l.deductibleCents);
   return l.deductiblePct === null ? amount : `${amount} (${l.deductiblePct}%)`;
 }
 
-function LineRow({ line }: { line: TaxSummaryLine }) {
+function LineRow({ line, depth, deductions }: { line: TaxSummaryLine; depth: number; deductions: boolean }) {
   return (
     <tr className="mb-report-table__row mb-report-table__row--summary" data-line={line.key}>
-      <td className="mb-report-cell mb-report-cell--code">{line.line ?? "—"}</td>
-      <th scope="row" className="mb-report-cell mb-tax__label">
+      <td className="mb-report-cell mb-report-cell--code">{depth === 0 ? (line.line ?? "—") : ""}</td>
+      <th scope="row" className="mb-report-cell mb-tax__label" style={indent(depth)}>
         {line.label}
         {line.note ? <span className="mb-tax__line-note">{line.note}</span> : null}
       </th>
       <td className="mb-report-cell mb-num">{formatCents(line.amountCents)}</td>
-      <td className="mb-report-cell mb-num">{deductibleText(line)}</td>
+      <td className="mb-report-cell mb-num">{deductions ? deductibleText(line) : ""}</td>
       <td className="mb-report-cell mb-tax__rule">
         {line.rule ? (
           <>
@@ -163,12 +217,13 @@ function LineRow({ line }: { line: TaxSummaryLine }) {
 
 interface LedgerRowProps {
   ledger: TaxSummaryLedger;
+  depth: number;
   column: ModelColumn;
   onDrill: OnDrill;
 }
 
 /** A ledger under its line; its amount opens the year's lines. A remainder row (half of meals) isn't a drill. */
-function LedgerRow({ ledger, column, onDrill }: LedgerRowProps) {
+function LedgerRow({ ledger, depth, column, onDrill }: LedgerRowProps) {
   const name = `${ledger.code} ${ledger.name}`;
   const row: ModelRow = {
     key: ledger.ledgerId,
@@ -182,10 +237,8 @@ function LedgerRow({ ledger, column, onDrill }: LedgerRowProps) {
   return (
     <tr className="mb-report-table__row">
       <td className="mb-report-cell mb-report-cell--code" />
-      <th scope="row" className="mb-report-cell mb-tax__label">
-        <span className="mb-report-table__leaf">
-          {ledger.remainderOf === null ? name : `${name} — non-deductible part`}
-        </span>
+      <th scope="row" className="mb-report-cell mb-tax__label" style={indent(depth)}>
+        {ledger.remainderOf === null ? name : `${name} — non-deductible part`}
       </th>
       <td className="mb-report-cell mb-num">
         {ledger.remainderOf === null ? (
