@@ -47,7 +47,7 @@ import type {
   SourceAccountUpdateInput,
   SplitInput,
   TaskStatus,
-  TaxLineChoice,
+  TaxLineChange,
   TaxQuery,
   TaxSummaryQuery,
   TransactionFilter,
@@ -887,15 +887,7 @@ export function useTaxSummaryCsvUrl(): (params: TaxSummaryQuery) => string | nul
 }
 
 /**
- * The owner's line for a ledger. For one year the choice is saved for that year. For every year it is saved for every
- * year and that year's own choice (if any) is cleared, since a year's own choice wins over the every-year one.
+ * The owner's line for a ledger, for one year or every year. An every-year change sends the shown year as
+ * `clearYear`, so that year's own choice (which would win) is cleared in the same server transaction.
  */
-export const useSetTaxLine = () =>
-  useCompanyWrite(
-    async (api, c, v: { choice: TaxLineChoice; shownYear: number }) => {
-      const saved = await api.setTaxLine(c, v.choice);
-      if (v.choice.taxYear === null) await api.setTaxLine(c, { ...v.choice, taxYear: v.shownYear, lineKey: null });
-      return saved;
-    },
-    ["tax"],
-  );
+export const useSetTaxLine = () => useCompanyWrite((api, c, v: TaxLineChange) => api.setTaxLine(c, v), ["tax"]);

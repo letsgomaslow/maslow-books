@@ -172,10 +172,9 @@ function SaveChoice({ name, year, choice, onDone }: SaveProps) {
   const save = useSetTaxLine();
   const group = useId();
   const submit = () =>
-    save.mutate(
-      { choice: { ...choice, taxYear: scope === "year" ? year : null }, shownYear: year },
-      { onSuccess: onDone },
-    );
+    save.mutate(scope === "year" ? { ...choice, taxYear: year } : { ...choice, taxYear: null, clearYear: year }, {
+      onSuccess: onDone,
+    });
   return (
     <div className="mb-tax__change">
       <fieldset className="mb-tax__scope">

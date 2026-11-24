@@ -85,6 +85,7 @@ import type {
   TaskRefreshResult,
   TaskStatus,
   TaxCatalogChoice,
+  TaxLineChange,
   TaxLineChoice,
   TaxMapping,
   TaxQuery,
@@ -423,7 +424,7 @@ function taxCalls(call: Call, co: (companyId: string, path: string) => string, b
       get<TaxCatalogChoice>(co(c, `/tax/catalog${toQuery(params)}`), signal),
     taxMapping: (c: string, params: TaxQuery, signal?: AbortSignal) =>
       get<TaxMapping>(co(c, `/tax/mapping${toQuery(params)}`), signal),
-    setTaxLine: (c: string, choice: TaxLineChoice) => call<TaxLineChoice>("PUT", co(c, "/tax/mapping"), choice),
+    setTaxLine: (c: string, change: TaxLineChange) => call<TaxLineChoice>("PUT", co(c, "/tax/mapping"), change),
     taxSummary: (c: string, params: TaxSummaryQuery, signal?: AbortSignal) =>
       get<TaxSummary>(co(c, `/tax/summary${toQuery(params)}`), signal),
     /** Where the summary's CSV downloads from (a plain link: the server names the file). */

@@ -106,6 +106,22 @@ interface Summary {
   totals: Record<string, string>;
 }
 
+describe("PUT /tax/mapping for every year", () => {
+  it("sets every year and clears the year's own choice in one request; clearYear needs taxYear null", async () => {
+    const software = row(await mapping(w, 2026), "54020");
+    const base = { ledgerId: software.ledgerId, form: "s_corp_1120s", lineKey: "s.repairs" };
+    expect((await call(h, "PUT", w("/tax/mapping"), { ...base, taxYear: 2026 })).status).toBe(200);
+    const every = { ...base, taxYear: null, lineKey: "s.advertising", clearYear: 2026 };
+    const put = await call(h, "PUT", w("/tax/mapping"), every);
+    expect(put).toEqual({ status: 200, body: { ...base, taxYear: null, lineKey: "s.advertising" } });
+    expect(row(await mapping(w, 2026), "54020")).toMatchObject({ source: "user", line: { key: "s.advertising" } });
+    const bad = await call<ErrorBody>(h, "PUT", w("/tax/mapping"), { ...every, taxYear: 2026 });
+    expect([bad.status, bad.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+    // Back to the suggestion, for the tests that follow.
+    expect((await call(h, "PUT", w("/tax/mapping"), { ...base, taxYear: null, lineKey: null })).status).toBe(200);
+  });
+});
+
 describe("tax summary routes", () => {
   it("GET /tax/summary is 409 NO_TAX_CLASSIFICATION until the profile names a return, then uses it", async () => {
     const none = await call<ErrorBody>(h, "GET", w("/tax/summary?year=2025"));

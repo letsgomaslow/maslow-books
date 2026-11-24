@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, ledgers, ledgerTaxLines } from "../src/db/schema.ts";
@@ -221,6 +221,74 @@ describe("user mappings", () => {
     await closeBooks(db, companyId, "2025-12-31", "test", { today: "2026-01-15" });
     await setLedgerTaxLine(db, companyId, { ...input, ledgerId: ledger("55500") }, "test");
     expect(await audits()).toHaveLength(1);
+  });
+});
+
+describe("every year, clearing a year's own choice (one owner decision)", () => {
+  const audits = () =>
+    db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, companyId), eq(auditLog.action, "tax.map")))
+      .orderBy(auditLog.id);
+  const stored = async (id: string) =>
+    (
+      await db
+        .select({ taxYear: ledgerTaxLines.taxYear, lineKey: ledgerTaxLines.lineKey })
+        .from(ledgerTaxLines)
+        .where(eq(ledgerTaxLines.ledgerId, id))
+    ).sort((a, b) => (a.taxYear ?? 0) - (b.taxYear ?? 0));
+  const yearOnly = (id: string) =>
+    setLedgerTaxLine(db, companyId, { ledgerId: id, form: "s_corp_1120s", taxYear: 2026, lineKey: "s.repairs" }, "t");
+  const everyYear = (id: string) =>
+    ({ ledgerId: id, form: "s_corp_1120s", taxYear: null, lineKey: "s.advertising", clearYear: 2026 }) as const;
+
+  it("sets the every-year line and clears that year's own, in one audit row", async () => {
+    const id = ledger("54020");
+    await yearOnly(id);
+    const saved = await setLedgerTaxLine(db, companyId, everyYear(id), "test");
+    expect(saved).toEqual({ ledgerId: id, form: "s_corp_1120s", taxYear: null, lineKey: "s.advertising" });
+    expect(await stored(id)).toEqual([{ taxYear: null, lineKey: "s.advertising" }]);
+    const r = await effectiveLine(db, companyId, id, "s_corp_1120s", 2026);
+    expect([r.line.key, r.source]).toEqual(["s.advertising", "user"]);
+    const rows = await audits();
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({
+      actor: "test",
+      entityId: id,
+      before: { form: "s_corp_1120s", taxYear: null, lineKey: null, clearYear: 2026, yearLineKey: "s.repairs" },
+      after: { form: "s_corp_1120s", taxYear: null, lineKey: "s.advertising", clearYear: 2026, yearLineKey: null },
+    });
+    // The same decision again changes nothing and writes nothing.
+    await setLedgerTaxLine(db, companyId, everyYear(id), "test");
+    expect(await audits()).toHaveLength(2);
+  });
+
+  it("a failure part-way through leaves both choices as they were", async () => {
+    const id = ledger("54020");
+    await yearOnly(id);
+    // The audit row is the transaction's last write: make it fail after the upsert and the delete have run.
+    await db.execute(sql`
+      create function refuse_tax_map() returns trigger language plpgsql as $$
+      begin raise exception 'refused for the test'; end $$`);
+    await db.execute(sql`
+      create trigger refuse_tax_map before insert on audit_log for each row
+        when (new.action = 'tax.map') execute function refuse_tax_map()`);
+    // The audit insert fails (drizzle wraps the trigger's error as the cause).
+    await expect(setLedgerTaxLine(db, companyId, everyYear(id), "test")).rejects.toMatchObject({
+      message: expect.stringMatching(/insert into "audit_log"/),
+      cause: { message: "refused for the test" },
+    });
+    expect(await stored(id)).toEqual([{ taxYear: 2026, lineKey: "s.repairs" }]);
+    expect(await audits()).toHaveLength(1);
+  });
+
+  it("clearYear goes only with an every-year choice", async () => {
+    const id = ledger("54020");
+    await expect(setLedgerTaxLine(db, companyId, { ...everyYear(id), taxYear: 2026 }, "test")).rejects.toThrow(
+      /clearYear/,
+    );
+    expect(await stored(id)).toEqual([]);
   });
 });
 

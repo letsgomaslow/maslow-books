@@ -180,6 +180,7 @@ export {
   listTaxMapping,
   type MappingSource,
   setLedgerTaxLine,
+  type TaxLineChange,
   type TaxLineChoice,
   type TaxMapping,
   type TaxMappingRow,

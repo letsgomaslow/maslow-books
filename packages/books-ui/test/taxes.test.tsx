@@ -439,7 +439,7 @@ describe("Tax mapping", () => {
     expect(select).toHaveValue("sc.meals");
   });
 
-  test("Every year sends taxYear null (and clears the year's own choice); This year only sends the year", async () => {
+  test("Every year is one request: taxYear null, clearing the shown year's own choice; This year only sends the year", async () => {
     const user = userEvent.setup();
     const { calls } = renderAt("/taxes/mapping");
     const select = await screen.findByRole("combobox", { name: "Tax line for 55500 Meals" });
@@ -447,17 +447,16 @@ describe("Tax mapping", () => {
     await user.selectOptions(select, "sc.otherExpenses");
     await user.click(screen.getByRole("radio", { name: "Every year" }));
     await user.click(screen.getByRole("button", { name: "Save line for 55500 Meals" }));
-    await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(2));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1));
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
-      { ledgerId: "L-meals", form: "schedule_c", taxYear: null, lineKey: "sc.otherExpenses" },
-      { ledgerId: "L-meals", form: "schedule_c", taxYear: 2026, lineKey: null },
+      { ledgerId: "L-meals", form: "schedule_c", taxYear: null, lineKey: "sc.otherExpenses", clearYear: 2026 },
     ]);
     await waitFor(() => expect(select).toHaveFocus());
 
     await user.selectOptions(select, "sc.otherExpenses");
     expect(screen.getByRole("radio", { name: "This year only (2026)" })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Save line for 55500 Meals" }));
-    await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(3));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(2));
     expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({
       ledgerId: "L-meals",
       form: "schedule_c",

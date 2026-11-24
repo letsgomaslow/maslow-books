@@ -1109,6 +1109,11 @@ export interface TaxLineChoice {
   lineKey: string | null;
 }
 
+/** `PUT /tax/mapping` body: an every-year choice may also clear one year's own choice (`clearYear`), atomically. */
+export interface TaxLineChange extends TaxLineChoice {
+  clearYear?: number;
+}
+
 /** One ledger's part of a tax-summary line; `remainderOf` names the line whose non-deductible part this is. */
 export interface TaxSummaryLedger {
   ledgerId: string;

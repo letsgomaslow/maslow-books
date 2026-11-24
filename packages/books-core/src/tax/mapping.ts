@@ -210,49 +210,75 @@ async function writeChoice(tx: DbOrTx, companyId: string, choice: TaxLineChoice)
 }
 
 /**
- * Choose a ledger's line on a form, for one year or every year, or clear the choice (`lineKey` null: back to the
- * suggestion). `UNKNOWN_TAX_LINE` when the key isn't in that year's catalog (for every year: the latest);
- * `READ_ONLY_COMPANY` on the mirror; NOT_FOUND for another company's ledger. Closed years stay editable (not journal
- * data). One transaction, audited as `tax.map`; a choice that changes nothing writes nothing.
+ * A choice as sent. With an every-year choice (`taxYear` null), `clearYear` also clears that year's own choice in the
+ * same transaction: a year's own choice wins over the every-year one, so without it the change wouldn't show there.
  */
-export async function setLedgerTaxLine(
-  db: DbOrTx,
-  companyId: string,
-  input: TaxLineChoice,
-  actor: string,
-): Promise<TaxLineChoice> {
+export interface TaxLineChange extends TaxLineChoice {
+  clearYear?: number;
+}
+
+/** The key is in the catalog the choice is checked against; `clearYear` only goes with an every-year choice. */
+function checkChange(input: TaxLineChange): void {
   const catalog = catalogForChoice(input);
   if (input.lineKey !== null && !lineOf(catalog, input.lineKey)) {
     throw new TaxError("UNKNOWN_TAX_LINE", `${input.lineKey} is not a line of ${catalog.formName} ${catalog.taxYear}`);
   }
-  const choice: TaxLineChoice = {
-    ledgerId: input.ledgerId,
-    form: input.form,
-    taxYear: input.taxYear,
-    lineKey: input.lineKey,
-  };
+  if (input.clearYear !== undefined && (input.taxYear !== null || !Number.isSafeInteger(input.clearYear))) {
+    throw new Error("clearYear goes only with an every-year choice (taxYear null) and must be a year");
+  }
+}
+
+/** The stored key for the choice's ledger, form and year (null when there is none). */
+async function storedKey(tx: DbOrTx, companyId: string, choice: TaxLineChoice): Promise<string | null> {
+  const [row] = await tx
+    .select({ lineKey: ledgerTaxLines.lineKey })
+    .from(ledgerTaxLines)
+    .where(choiceWhere(companyId, choice));
+  return row?.lineKey ?? null;
+}
+
+async function mustOwnLedger(tx: DbOrTx, companyId: string, ledgerId: string): Promise<void> {
+  const [owned] = await tx
+    .select({ id: ledgers.id })
+    .from(ledgers)
+    .where(and(eq(ledgers.companyId, companyId), eq(ledgers.id, ledgerId)));
+  if (!owned) throw new NotFoundError(`Ledger ${ledgerId} not found`);
+}
+
+/**
+ * Choose a ledger's line on a form, for one year or every year, or clear the choice (`lineKey` null: back to the
+ * suggestion); an every-year choice may also clear one year's own choice (`clearYear`). `UNKNOWN_TAX_LINE` when the
+ * key isn't in that year's catalog (for every year: the latest); `READ_ONLY_COMPANY` on the mirror; NOT_FOUND for
+ * another company's ledger. Closed years stay editable (not journal data). One transaction and one `tax.map` audit
+ * row (with `clearYear` and the year's `yearLineKey` when a year was cleared); a change that changes nothing writes
+ * nothing.
+ */
+export async function setLedgerTaxLine(
+  db: DbOrTx,
+  companyId: string,
+  input: TaxLineChange,
+  actor: string,
+): Promise<TaxLineChoice> {
+  checkChange(input);
+  const { ledgerId, form, taxYear, lineKey } = input;
+  const choice: TaxLineChoice = { ledgerId, form, taxYear, lineKey };
+  const clear = input.clearYear === undefined ? null : { ...choice, taxYear: input.clearYear, lineKey: null };
   return db.transaction(async (tx) => {
     await loadWritableCompany(tx, companyId);
-    const [owned] = await tx
-      .select({ id: ledgers.id })
-      .from(ledgers)
-      .where(and(eq(ledgers.companyId, companyId), eq(ledgers.id, choice.ledgerId)));
-    if (!owned) throw new NotFoundError(`Ledger ${choice.ledgerId} not found`);
-    const [stored] = await tx
-      .select({ lineKey: ledgerTaxLines.lineKey })
-      .from(ledgerTaxLines)
-      .where(choiceWhere(companyId, choice));
-    const before = stored?.lineKey ?? null;
-    if (before === choice.lineKey) return choice;
+    await mustOwnLedger(tx, companyId, ledgerId);
+    const before = await storedKey(tx, companyId, choice);
+    const yearBefore = clear ? await storedKey(tx, companyId, clear) : null;
+    if (before === lineKey && yearBefore === null) return choice;
     await writeChoice(tx, companyId, choice);
-    const { form, taxYear } = choice;
+    if (clear && yearBefore !== null) await writeChoice(tx, companyId, clear);
+    const cleared = (yearLineKey: string | null) => (clear ? { clearYear: clear.taxYear, yearLineKey } : {});
     await writeAudit(tx, companyId, {
       actor,
       action: "tax.map",
       entityType: "ledger",
-      entityId: choice.ledgerId,
-      before: { form, taxYear, lineKey: before },
-      after: { form, taxYear, lineKey: choice.lineKey },
+      entityId: ledgerId,
+      before: { form, taxYear, lineKey: before, ...cleared(yearBefore) },
+      after: { form, taxYear, lineKey, ...cleared(null) },
     });
     return choice;
   });
