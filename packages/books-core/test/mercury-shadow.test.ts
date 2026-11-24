@@ -165,7 +165,7 @@ describe("pullMercuryBooks", () => {
     mock.on("GET", "/books/journal-entries", answer(404));
     const r = await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to: today });
     expect(r).toEqual({ fetched: 0, stopped: "notFound" });
-    const report = await shadowComparison(s.db, s.companyId, {});
+    const report = await shadowComparison(s.db, s.companyId, { today });
     expect(report.frozenOn).toBeNull();
     expect(report.pausedMessage).toBe(
       "Mercury Books didn't answer (404) on Mar 10, 2026. The comparison is paused; each daily sync tries again.",
@@ -181,7 +181,7 @@ describe("pullMercuryBooks", () => {
     mock.on("GET", "/books/journal-entries", answer(404));
     const r = await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-12-01", to: "2026-12-31" });
     expect(r).toEqual({ fetched: 0, stopped: "booksEnded" });
-    const report = await shadowComparison(s.db, s.companyId, {});
+    const report = await shadowComparison(s.db, s.companyId, { today });
     expect(report).toMatchObject({ frozenOn: "2026-12-31", pausedMessage: null, compared: 3 });
   });
 
@@ -192,7 +192,7 @@ describe("pullMercuryBooks", () => {
     expect((await pull("2026-03-10")).stopped).toBe("notFound");
     expect((await pull("2026-03-11")).stopped).toBe("notFound");
     expect((await pull("2026-03-12")).stopped).toBe("booksEnded");
-    expect((await shadowComparison(s.db, s.companyId, {})).frozenOn).toBe("2026-03-12");
+    expect((await shadowComparison(s.db, s.companyId, { today })).frozenOn).toBe("2026-03-12");
   });
 
   it("a later successful pull lifts a freeze (a 404 from a wrong path or scope isn't the end)", async () => {
@@ -205,7 +205,7 @@ describe("pullMercuryBooks", () => {
       fetched: 3,
       stopped: null,
     });
-    const report = await shadowComparison(s.db, s.companyId, {});
+    const report = await shadowComparison(s.db, s.companyId, { today });
     expect(report).toMatchObject({ frozenOn: null, pausedMessage: null });
   });
 
@@ -227,7 +227,7 @@ describe("pullMercuryBooks", () => {
       .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "mercury.books_error")));
     expect(audit?.after).toEqual({ booksPull: "error" });
     expect(state?.lastOkAt).not.toBeNull();
-    expect((await shadowComparison(s.db, s.companyId, {})).pausedMessage).toBe(
+    expect((await shadowComparison(s.db, s.companyId, { today })).pausedMessage).toBe(
       "Mercury Books sent a reply the comparison couldn't read. It is paused; each daily sync tries again.",
     );
   });
@@ -236,7 +236,7 @@ describe("pullMercuryBooks", () => {
     mock.on("GET", "/books/journal-entries", answer(403));
     const r = await pullMercuryBooks(s.db, s.client(), s.companyId, { from: "2026-02-16", to: today });
     expect(r).toEqual({ fetched: 0, stopped: "forbidden" });
-    const report = await shadowComparison(s.db, s.companyId, {});
+    const report = await shadowComparison(s.db, s.companyId, { today });
     expect(report.frozenOn).toBeNull();
     expect(report.pausedMessage).toBe("Mercury Books refused access (403). The comparison is paused.");
   });
@@ -244,7 +244,7 @@ describe("pullMercuryBooks", () => {
 
 describe("shadowComparison", () => {
   it("agreement rate: the same non-bank lines agree; our uncategorized never does", async () => {
-    const r = await shadowComparison(s.db, s.companyId, {});
+    const r = await shadowComparison(s.db, s.companyId, { today });
     expect(r).toMatchObject({ compared: 3, agree: 2, disagree: 1, agreementPct: 66.7, frozenOn: null });
     const m1 = r.rows.find((row) => row.description === "Blue Bottle Coffee");
     expect(m1).toMatchObject({
@@ -262,17 +262,29 @@ describe("shadowComparison", () => {
     ]);
   });
 
+  it("the comparison is live on 2026-12-15", async () => {
+    const r = await shadowComparison(s.db, s.companyId, { today: "2026-12-15" });
+    expect(r.frozenOn).toBeNull();
+  });
+
+  it("the comparison freezes after the end date", async () => {
+    const r = await shadowComparison(s.db, s.companyId, { today: "2027-01-02" });
+    expect(r.frozenOn).toBe("2026-12-31");
+    expect(r.pausedMessage).toBeNull();
+    expect(r.compared).toBeGreaterThan(0);
+  });
+
   it("filters: disagree, agree", async () => {
-    expect((await shadowComparison(s.db, s.companyId, { filter: "disagree" })).rows.map((r) => r.description)).toEqual([
-      "Figma",
-    ]);
-    expect((await shadowComparison(s.db, s.companyId, { filter: "agree" })).rows).toHaveLength(2);
+    expect(
+      (await shadowComparison(s.db, s.companyId, { filter: "disagree", today })).rows.map((r) => r.description),
+    ).toEqual(["Figma"]);
+    expect((await shadowComparison(s.db, s.companyId, { filter: "agree", today })).rows).toHaveLength(2);
   });
 
   it("use Mercury's recategorizes and records the decision", async () => {
     const entryId = await entryOf("m-2");
     await useMercuryCategorization(s.db, s.companyId, entryId, "owner");
-    const r = await shadowComparison(s.db, s.companyId, {});
+    const r = await shadowComparison(s.db, s.companyId, { today });
     const row = r.rows.find((x) => x.entryId === entryId);
     expect(row).toMatchObject({ agree: true, decision: "useMercury" });
     expect(r.agreementPct).toBe(100);
@@ -284,7 +296,7 @@ describe("shadowComparison", () => {
     await expect(useMercuryCategorization(s.db, s.companyId, await entryOf("m-2"), "owner")).rejects.toMatchObject({
       code: "CLOSED_PERIOD",
     });
-    const row = (await shadowComparison(s.db, s.companyId, {})).rows.find((x) => x.description === "Figma");
+    const row = (await shadowComparison(s.db, s.companyId, { today })).rows.find((x) => x.description === "Figma");
     expect(row).toMatchObject({ locked: true, decision: null });
   });
 
@@ -301,7 +313,7 @@ describe("shadowComparison", () => {
   it("keep ours records the decision; the row stays a disagreement", async () => {
     const entryId = await entryOf("m-2");
     await keepOurs(s.db, s.companyId, entryId, "owner");
-    const row = (await shadowComparison(s.db, s.companyId, {})).rows.find((x) => x.entryId === entryId);
+    const row = (await shadowComparison(s.db, s.companyId, { today })).rows.find((x) => x.entryId === entryId);
     expect(row).toMatchObject({ agree: false, decision: "keepOurs" });
   });
 

@@ -1,4 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
+// Deep imports, never the books-core barrel: it would load PGlite in the Playwright runner (ruling G16).
+import { localToday } from "../../../packages/books-core/src/dates.ts";
+import { MERCURY_BOOKS_END } from "../../../packages/books-core/src/mercury/books-pull.ts";
 import type { MercuryMock } from "../../../packages/books-core/test/support/mock-server.ts";
 import { expect, test } from "./fixtures.ts";
 import {
@@ -131,15 +134,20 @@ test("8. Fill from Mercury: the legal name from Mercury, the EIN shown masked", 
   await expect(business).not.toContainText("12-3456789");
 });
 
-/** Mercury Books ends on Dec 31, 2026 (the comparison is frozen after it): this test runs only until then. */
-const BOOKS_END = "2026-12-31";
-const today = (): string => new Date().toLocaleDateString("en-CA");
+/**
+ * After Mercury Books ends (Dec 31, 2026) the daily sync no longer pulls its categorizations: "Pull again" reads
+ * them once more, and the comparison says it is final.
+ */
+async function pullAfterBooksEnded(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Pull again" }).click();
+  const final = page.getByRole("note").filter({ hasText: "Mercury Books ended" });
+  await expect(final).toHaveText("Mercury Books ended on Dec 31, 2026; this comparison is final.");
+}
 
 test("8. Mercury comparison: the agreement headline, and Use Mercury's recategorizes one row", async ({
   page,
   mercuryMock,
 }) => {
-  test.skip(today() > BOOKS_END, "Mercury Books ended on Dec 31, 2026; the comparison no longer pulls");
   test.setTimeout(120_000);
   const world = checkingWorld();
   // Mercury Books put all three on Software and Subscriptions; the sync leaves them uncategorized.
@@ -150,6 +158,7 @@ test("8. Mercury comparison: the agreement headline, and Use Mercury's recategor
   await syncNow(section, "3 new transactions");
 
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Mercury comparison" }).click();
+  if (localToday() > MERCURY_BOOKS_END) await pullAfterBooksEnded(page);
   await expect(page.getByText("We agree with Mercury Books on 0% of 3 transactions")).toBeVisible();
   const rows = page.getByRole("table", { name: "Transactions compared" }).getByRole("row");
   await page.getByRole("button", { name: "Use Mercury's for Northwind Cloud" }).click();
