@@ -22,6 +22,7 @@ import {
   RuleError,
   SecretStoreError,
   SourceAccountFieldError,
+  TaxError,
   UNAUTHORIZED_MESSAGE,
   UNREACHABLE_MESSAGE,
 } from "@maslow/books-core";
@@ -144,6 +145,7 @@ export function toErrorBody(e: unknown): ErrorBody {
   }
   if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
   if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
+  if (e instanceof TaxError) return { status: 422, error: { code: e.code, message: e.message } };
   if (e instanceof ReceiptError) return { status: RECEIPT_STATUS[e.code], error: { code: e.code, message: e.message } };
   if (e instanceof MercuryApiError) {
     return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };

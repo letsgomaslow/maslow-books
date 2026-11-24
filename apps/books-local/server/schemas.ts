@@ -1,4 +1,4 @@
-import { assertIsoDate, SOURCE_ACCOUNT_KINDS } from "@maslow/books-core";
+import { assertIsoDate, SOURCE_ACCOUNT_KINDS, TAX_FORMS } from "@maslow/books-core";
 import { z } from "zod";
 
 const INT64_MAX = 2n ** 63n - 1n;
@@ -337,3 +337,20 @@ export const receiptFieldsBody = z.object({
   taxCents: cents.nullable().optional(),
 });
 export const receiptAttachBody = z.object({ entryId: z.string().min(1) });
+
+/** A tax year in a query string (`2026`). */
+const taxYear = z
+  .string()
+  .regex(/^\d{4}$/, "expected a year as YYYY")
+  .transform(Number);
+
+/** `GET /tax/catalog` and `GET /tax/mapping`: which form, for which tax year. */
+export const taxQuery = z.object({ form: z.enum(TAX_FORMS), year: taxYear });
+
+/** `PUT /tax/mapping`: a ledger's line for one tax year, or every year (`taxYear` null); `lineKey` null clears it. */
+export const taxMappingBody = z.object({
+  ledgerId: z.string().min(1),
+  form: z.enum(TAX_FORMS),
+  taxYear: z.number().int().min(1000).max(9999).nullable(),
+  lineKey: z.string().min(1).nullable(),
+});

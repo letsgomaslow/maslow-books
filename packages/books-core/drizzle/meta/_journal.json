@@ -176,6 +176,13 @@
       "when": 1795456284818,
       "tag": "0024_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795478897588,
+      "tag": "0025_ledger_tax_lines",
+      "breakpoints": true
     }
   ]
 }

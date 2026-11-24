@@ -61,6 +61,7 @@ export async function removeDroppedLedgers(tx: Tx, companyId: string, exportLedg
         and not exists (select 1 from autocat_results x where x.ledger_id = l.id)
         and not exists (select 1 from invoice_lines x where x.ledger_id = l.id)
         and not exists (select 1 from tasks x where x.ledger_id = l.id)
+        and not exists (select 1 from ledger_tax_lines x where x.ledger_id = l.id)
         and not exists (select 1 from ledgers x where x.parent_id = l.id)
       returning l.id`);
     if (result.rows.length === 0) return removed;

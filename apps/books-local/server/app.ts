@@ -44,6 +44,7 @@ import { ruleRoutes } from "./routes/rules.ts";
 import { sourceAccountRoutes } from "./routes/source-accounts.ts";
 import { tagRoutes } from "./routes/tags.ts";
 import { taskRoutes } from "./routes/tasks.ts";
+import { taxRoutes } from "./routes/tax.ts";
 import { transactionRoutes } from "./routes/transactions.ts";
 import { companyScope } from "./scope.ts";
 
@@ -138,6 +139,7 @@ function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Ro
     businessProfileRoutes,
     sourceAccountRoutes,
     ruleRoutes,
+    taxRoutes,
   ]) {
     router.use(routes(db));
   }

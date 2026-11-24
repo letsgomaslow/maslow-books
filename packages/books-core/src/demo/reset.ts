@@ -52,6 +52,7 @@ export const DEMO_COMPANY_TABLES = [
   "journal_entries",
   "bank_transactions",
   "source_accounts",
+  "ledger_tax_lines",
   "ledgers",
   "business_profiles",
   "files",

@@ -997,3 +997,100 @@ export interface ApiErrorBody {
 }
 
 export type * from "./importTypes";
+
+/** A return a business files: a `TaxClassification` other than `unknown`. */
+export type TaxForm = Exclude<TaxClassification, "unknown">;
+
+/** A ledger's form-neutral tax hint (books-core `TAX_CATEGORIES`). */
+// biome-ignore format: a grid of names reads better than one per line
+export type TaxCategory =
+  | "grossReceipts" | "returnsAllowances" | "otherIncome" | "interestIncome" | "costOfGoods" | "advertising"
+  | "carTruck" | "commissions" | "contractLabor" | "depreciation" | "employeeBenefits" | "insurance"
+  | "interestMortgage" | "interestOther" | "legalProfessional" | "officeExpense" | "retirementPlans"
+  | "rentEquipment" | "rentProperty" | "repairs" | "supplies" | "taxesLicenses" | "travel" | "meals" | "utilities"
+  | "wages" | "officerCompensation" | "guaranteedPayments" | "badDebts" | "charitable" | "otherExpenses"
+  | "nonDeductible" | "incomeTaxes" | "ownerEquity" | "balanceSheet";
+
+export type TaxLineSection = "income" | "cogs" | "deductions" | "scheduleK" | "scheduleM1" | "notOnForm";
+
+/** An IRS rule, quoted from `source` (a URL) under the heading `section`. */
+export interface TaxRule {
+  text: string;
+  source: string;
+  section: string;
+}
+
+/** One line of a form for one tax year. `key` is stable across years; `line` is the printed number. */
+export interface TaxLine {
+  key: string;
+  /** `24b`, `K16d`, `M-1 5c`; null when not on the form. */
+  line: string | null;
+  label: string;
+  section: TaxLineSection;
+  /** 50 for meals; null when the whole amount is deductible. */
+  deductiblePct: number | null;
+  /** Where the non-deductible remainder goes (another line's key). */
+  remainderLineKey: string | null;
+  source: string | null;
+  rule: TaxRule | null;
+  note: string | null;
+}
+
+export interface TaxSuggestion {
+  lineKey: string;
+  note: string | null;
+  rule: TaxRule | null;
+}
+
+export interface FormCatalog {
+  form: TaxForm;
+  taxYear: number;
+  formName: string;
+  source: string;
+  instructions: string;
+  lines: TaxLine[];
+  suggest: Record<TaxCategory, TaxSuggestion>;
+}
+
+/** `GET /tax/catalog?form&year`: the year's catalog, or the latest earlier one (`exact` false: "Based on the <year> form"). */
+export interface TaxCatalogChoice {
+  catalog: FormCatalog;
+  basedOnYear: number;
+  exact: boolean;
+}
+
+/** `user`: the owner chose it; `suggested`: from the tax category; `default`: nothing suggests a line. */
+export type TaxMappingSource = "user" | "suggested" | "default";
+
+export interface TaxMappingRow {
+  ledgerId: string;
+  code: string;
+  name: string;
+  type: LedgerType;
+  taxCategory: TaxCategory | null;
+  line: TaxLine;
+  source: TaxMappingSource;
+  note: string | null;
+  rule: TaxRule | null;
+  /** The tax year's activity on the ledger's normal side. */
+  activityCents: CentsString;
+}
+
+/** `GET /tax/mapping?form&year`. */
+export interface TaxMapping {
+  form: TaxForm;
+  taxYear: number;
+  basedOnYear: number;
+  exact: boolean;
+  /** Shown verbatim wherever tax lines appear. */
+  disclaimer: string;
+  ledgers: TaxMappingRow[];
+}
+
+/** `PUT /tax/mapping` (body and reply): one year, or every year (`taxYear` null); `lineKey` null clears it. */
+export interface TaxLineChoice {
+  ledgerId: string;
+  form: TaxForm;
+  taxYear: number | null;
+  lineKey: string | null;
+}

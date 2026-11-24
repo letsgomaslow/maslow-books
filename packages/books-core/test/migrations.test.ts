@@ -82,6 +82,31 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("ledger_tax_lines: an empty table on books at 0024; one choice per ledger, form and year (every year = null)", async () => {
+    const { db, close } = await upgradeFrom(25, seedWithBankFeed);
+    try {
+      const n = await db.execute<{ n: number }>(sql`select count(*)::int as n from ledger_tax_lines`);
+      expect(n.rows[0]?.n).toBe(0);
+      const lines = await db.execute<{ n: number }>(sql`select count(*)::int as n from journal_lines`);
+      expect(lines.rows[0]?.n).toBe(2);
+      await db.execute(sql`insert into ledger_tax_lines (company_id, ledger_id, form, tax_year, line_key)
+        values ('w', 'l-cash', 'schedule_c', null, 'balanceSheet'), ('w', 'l-cash', 'schedule_c', 2026, 'review')`);
+      // NULLS NOT DISTINCT: a second every-year row for the same ledger and form is a duplicate.
+      await expect(
+        db.execute(sql`insert into ledger_tax_lines (company_id, ledger_id, form, tax_year, line_key)
+          values ('w', 'l-cash', 'schedule_c', null, 'review')`),
+      ).rejects.toThrow();
+      // The ledger must belong to the same company.
+      await db.execute(sql`insert into companies (id, name, books_start_date) values ('o', 'Other', '2025-01-01')`);
+      await expect(
+        db.execute(sql`insert into ledger_tax_lines (company_id, ledger_id, form, tax_year, line_key)
+          values ('o', 'l-cash', 'schedule_c', 2025, 'review')`),
+      ).rejects.toThrow();
+    } finally {
+      await close();
+    }
+  });
+
   it("import_batches_acknowledge: existing batches have nothing to acknowledge", async () => {
     const { db, close } = await upgradeFrom(21, async (old) => {
       await seedWithBankFeed(old);

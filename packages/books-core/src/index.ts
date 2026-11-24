@@ -170,3 +170,6 @@ export * from "./secret-store/memory.ts";
 export * from "./secret-store/run-command.ts";
 export * from "./secret-store/store.ts";
 export * from "./settings/app-settings.ts";
+export * from "./tax/catalog/index.ts";
+export * from "./tax/errors.ts";
+export * from "./tax/mapping.ts";

@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { TaxCategory } from "../chart/tax-categories.ts";
 import type { LegalStructure, TaxClassification, UsState } from "../profile/fields.ts";
+import type { TaxForm } from "../tax/catalog/types.ts";
 
 export const companies = pgTable("companies", {
   id: text("id").primaryKey(),
@@ -845,4 +846,32 @@ export const entryAttachments = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.entryId, t.fileId] }), index("entry_attachments_receipt_idx").on(t.receiptId)],
+);
+
+/**
+ * A ledger's tax line on one form, chosen by the owner: for one tax year, or for every year (`tax_year` null). With
+ * no row the line is suggested from the ledger's tax category (`tax/mapping.ts`). Not journal data: editable in
+ * closed years, audited (`tax.map`).
+ */
+export const ledgerTaxLines = pgTable(
+  "ledger_tax_lines",
+  {
+    companyId: companyId(),
+    ledgerId: text("ledger_id").notNull(),
+    form: text("form").$type<TaxForm>().notNull(),
+    taxYear: integer("tax_year"),
+    lineKey: text("line_key").notNull(),
+    source: text("source", { enum: ["suggested", "user"] })
+      .notNull()
+      .default("user"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("ledger_tax_lines_uq").on(t.companyId, t.ledgerId, t.form, t.taxYear).nullsNotDistinct(),
+    foreignKey({
+      name: "ledger_tax_lines_ledger_same_company_fk",
+      columns: [t.companyId, t.ledgerId],
+      foreignColumns: [ledgers.companyId, ledgers.id],
+    }),
+  ],
 );
