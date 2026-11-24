@@ -21,6 +21,7 @@
     "@electric-sql/pglite": "^0.5.17",
     "@google/genai": "3.0.0",
     "drizzle-orm": "^0.45.4",
+    "fflate": "0.8.3",
     "openai": "^7.62.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",

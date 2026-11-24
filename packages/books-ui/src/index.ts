@@ -1,7 +1,15 @@
 // Public surface of @maslow/books-ui. Never import @maslow/books-core here: its runtime (PGlite) must not
 // reach the browser bundle (ruling R3).
 
-export { ApiError, type BooksClient, createBooksClient, toQuery, type UploadFile, uploadType } from "./api/client";
+export {
+  ApiError,
+  type BooksClient,
+  createBooksClient,
+  type DownloadedFile,
+  toQuery,
+  type UploadFile,
+  uploadType,
+} from "./api/client";
 export * from "./api/hooks";
 export {
   BooksApiProvider,
@@ -68,6 +76,7 @@ export { ReceiptsScreen } from "./screens/receipts/ReceiptsScreen";
 export { NO_RECEIPT_PROVIDER_NOTE, ReceiptUpload, receiptProviderOn } from "./screens/receipts/ReceiptUpload";
 export { matchLabel, receiptStatusText } from "./screens/receipts/text";
 export { GeneralLedgerScreen } from "./screens/reports/GeneralLedgerScreen";
+export { PriorPeriodCorrectionsScreen } from "./screens/reports/PriorPeriodCorrectionsScreen";
 export { ReportScreen, type ReportScreenProps, type StatementKind } from "./screens/reports/ReportScreen";
 export { TrialBalanceScreen } from "./screens/reports/TrialBalanceScreen";
 export { RuleForm, type RuleFormProps } from "./screens/rules/RuleForm";
@@ -79,11 +88,18 @@ export { connectionText, MercurySection } from "./screens/settings/mercury/Mercu
 export { SettingsScreen } from "./screens/settings/SettingsScreen";
 export { CorrectionDialog, type CorrectionDialogProps } from "./screens/tasks/CorrectionDialog";
 export { TasksScreen } from "./screens/tasks/TasksScreen";
-export { ContractorsScreen, contractorStatus, dueSentence } from "./screens/taxes/ContractorsScreen";
+export { ContractorsScreen, dueSentence } from "./screens/taxes/ContractorsScreen";
 export { Disclaimer } from "./screens/taxes/Disclaimer";
 export { MaskedTin, type MaskedTinProps } from "./screens/taxes/MaskedTin";
+export {
+  MASKED_TAX_IDS_NOTE,
+  PackageButton,
+  PackageDialog,
+  type PackageDialogProps,
+} from "./screens/taxes/PackageDialog";
 export { PayeeCandidates } from "./screens/taxes/PayeeCandidates";
 export { PayeePanel } from "./screens/taxes/PayeePanel";
+export { contractorStatus } from "./screens/taxes/payeeDraft";
 export { TaxMappingScreen } from "./screens/taxes/TaxMappingScreen";
 export { TaxSummaryScreen } from "./screens/taxes/TaxSummaryScreen";
 export { defaultTaxYear, TaxYearPicker, type TaxYearPickerProps, taxYears } from "./screens/taxes/TaxYearPicker";

@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { UploadFile } from "./client";
+import type { DownloadedFile, UploadFile } from "./client";
 import { ApiError, type BooksClient } from "./client";
 import { queryKeys, type Scope } from "./keys";
 import { useBooksApi, useCompany } from "./provider";
@@ -16,6 +16,8 @@ import type {
   BusinessProfilePatch,
   CompanyCreateInput,
   CorrectionInput,
+  CorrectionsQuery,
+  CpaPackageQuery,
   CsvMapping,
   DateRange,
   DemoOpenInput,
@@ -950,6 +952,34 @@ export const useSavePayee = () =>
  * One payee's full TIN, asked for by the owner (the server audits it). Not a query: nothing caches it, so it lives
  * only in the caller's state.
  */
+/** The prior-period corrections dated in the window (both ends optional). */
+export function usePriorPeriodCorrections(range: CorrectionsQuery) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "corrections", ...range }),
+    queryFn: c ? ({ signal }) => client.priorPeriodCorrections(c, range, signal) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/** Where the selected company's corrections CSV downloads from; null with no company. */
+export function usePriorPeriodCorrectionsCsvUrl(): (range: CorrectionsQuery) => string | null {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return (range) => (c ? client.priorPeriodCorrectionsCsvUrl(c, range) : null);
+}
+
+/** Fetches the selected company's CPA package (a zip); not cached, and it changes nothing the screens show. */
+export function useCpaPackage(): (q: CpaPackageQuery) => Promise<DownloadedFile> {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return (q) => {
+    if (!c) return Promise.reject(new ApiError(0, "NO_COMPANY", "No company is selected"));
+    return client.cpaPackage(c, q);
+  };
+}
+
 export function useRevealTin(): (payeeId: string) => Promise<{ tin: string }> {
   const client = useBooksApi();
   const c = useCompanyId();

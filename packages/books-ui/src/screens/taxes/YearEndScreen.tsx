@@ -4,6 +4,7 @@ import type { IsoDate, YearEndChecklist, YearEndItem } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents } from "../../format/money";
+import { PackageButton } from "./PackageDialog";
 import { TaxYearPicker, useTaxYear } from "./TaxYearPicker";
 
 /** "Done" / "To do", with the glyph for sighted readers only: the status is the word. */
@@ -53,7 +54,8 @@ function YearEndChecklistView({ checklist }: { checklist: YearEndChecklist }) {
 
 /**
  * What's left before a tax year's books are tax-ready: each check with its status as text, what it found, and a link
- * to where it is fixed. The year comes from the picker (`?year=`).
+ * to where it is fixed. The CPA package downloads from here whether or not the year is ready (labelled so when it
+ * isn't). The year comes from the picker (`?year=`).
  */
 export function YearEndScreen({ today }: { today?: IsoDate }) {
   const { year, setYear, years } = useTaxYear(today);
@@ -61,7 +63,10 @@ export function YearEndScreen({ today }: { today?: IsoDate }) {
   const data = checklist.isPlaceholderData ? undefined : checklist.data;
   return (
     <div className="mb-report mb-tax">
-      <PageHeader title={`Year end ${year}`} />
+      <PageHeader
+        title={`Year end ${year}`}
+        actions={data ? <PackageButton taxYear={data.taxYear} ready={data.ready} /> : null}
+      />
       <div className="mb-report__controls">
         <TaxYearPicker years={years} value={year} onChange={setYear} />
       </div>

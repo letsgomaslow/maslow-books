@@ -65,6 +65,7 @@ import type {
   listMercuryAccounts,
   listPayeeCandidates,
   listPayees,
+  listPriorPeriodCorrections,
   listReceipts,
   listRules,
   listSourceAccounts,
@@ -116,6 +117,8 @@ import type {
   Company,
   CompanyCreateInput,
   ContractorSummary,
+  CorrectionsQuery,
+  CpaPackageQuery,
   CsvMapping,
   CsvPreview,
   Dashboard,
@@ -156,6 +159,7 @@ import type {
   Payee,
   PayeeCandidate,
   PayeeInput,
+  PriorPeriodCorrection,
   Receipt,
   ReceiptFieldsInput,
   ReceiptUploadResult,
@@ -200,6 +204,8 @@ import type {
   booksStartDateBody,
   companyCreateBody,
   companyRenameBody,
+  correctionsQuery,
+  cpaPackageQuery,
   demoBody,
   mappingBody,
   mercuryApplyBody,
@@ -384,4 +390,9 @@ export type ApiContract = [
   Expect<Same<CoreTinType, TinType>>,
   // Year end (Plan 4 Task 6): what's left before the year's books are tax-ready.
   Expect<Same<Served<typeof yearEndChecklist>, YearEndChecklist>>,
+  // Prior-period corrections and the CPA package (Plan 4 Task 7): the report and its window; the package's query has
+  // exactly the year and the receipts flag (no tax-ID option, owner decision O2).
+  Expect<Same<Served<typeof listPriorPeriodCorrections>, PriorPeriodCorrection[]>>,
+  Expect<Same<z.input<typeof correctionsQuery>, CorrectionsQuery>>,
+  Expect<Same<keyof z.input<typeof cpaPackageQuery>, keyof CpaPackageQuery>>,
 ];

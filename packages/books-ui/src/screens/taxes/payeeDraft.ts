@@ -1,5 +1,5 @@
 import { ApiError } from "../../api/client";
-import type { EntityType, Payee, PayeeInput } from "../../api/types";
+import type { ContractorRow, EntityType, MissingItem, Payee, PayeeInput } from "../../api/types";
 
 /** The W-9's names for each entity type. */
 export const ENTITY_TYPE_LABELS: Record<EntityType, string> = {
@@ -13,6 +13,21 @@ export const ENTITY_TYPE_LABELS: Record<EntityType, string> = {
 };
 
 const ENTITY_TYPES = Object.keys(ENTITY_TYPE_LABELS) as EntityType[];
+
+const MISSING_LABELS: Record<MissingItem, string> = {
+  tin: "TIN",
+  w9: "W-9",
+  address: "address",
+  entityType: "entity type",
+};
+
+/** A row's status as text, in the ruled order (F20): exempt, below threshold, missing items, needs a 1099. */
+export function contractorStatus(row: ContractorRow): string {
+  if (row.exemptReason === "corporation") return "Exempt: corporation";
+  if (!row.needs1099) return "Below threshold";
+  if (row.missing.length > 0) return `Missing: ${row.missing.map((m) => MISSING_LABELS[m]).join(", ")}`;
+  return "Needs a 1099";
+}
 
 /** `ADA CONTRACTING` → `Ada Contracting`: a payee key as a name. */
 export const titleCase = (s: string): string => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());

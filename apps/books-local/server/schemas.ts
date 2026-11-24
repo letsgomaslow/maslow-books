@@ -393,3 +393,15 @@ export const payeeBody = z.object({
   archived: z.boolean().optional(),
   aliasKeys: z.array(z.string().max(400)).max(100),
 });
+
+/** `GET /cpa-package`: the tax year, and whether to add the receipts (default yes; only `true` / `false`). */
+export const cpaPackageQuery = z.object({
+  year: taxYear,
+  includeReceipts: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+});
+
+/** `GET /reports/prior-period-corrections` (and `.csv`): corrections dated in the window, both ends optional. */
+export const correctionsQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() });

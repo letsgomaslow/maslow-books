@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useContractors, usePayees } from "../../api/hooks";
-import type { ContractorRow, ContractorSummary, ExclusionReason, IsoDate, MissingItem, Payee } from "../../api/types";
+import type { ContractorRow, ContractorSummary, ExclusionReason, IsoDate, Payee } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
@@ -9,15 +9,8 @@ import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { PayeeCandidates } from "./PayeeCandidates";
 import { PayeePanel } from "./PayeePanel";
-import { ENTITY_TYPE_LABELS } from "./payeeDraft";
+import { contractorStatus, ENTITY_TYPE_LABELS } from "./payeeDraft";
 import { TaxYearPicker, useTaxYear } from "./TaxYearPicker";
-
-const MISSING_LABELS: Record<MissingItem, string> = {
-  tin: "TIN",
-  w9: "W-9",
-  address: "address",
-  entityType: "entity type",
-};
 
 const REASON_LABELS: Record<ExclusionReason, string> = {
   cardPayment: "Card payment",
@@ -26,14 +19,6 @@ const REASON_LABELS: Record<ExclusionReason, string> = {
   refund: "Refund netted",
   reversed: "Reversed",
 };
-
-/** A row's status as text, in the ruled order (F20): exempt, below threshold, missing items, needs a 1099. */
-export function contractorStatus(row: ContractorRow): string {
-  if (row.exemptReason === "corporation") return "Exempt: corporation";
-  if (!row.needs1099) return "Below threshold";
-  if (row.missing.length > 0) return `Missing: ${row.missing.map((m) => MISSING_LABELS[m]).join(", ")}`;
-  return "Needs a 1099";
-}
 
 /** `200000` → `$2,000`, or with cents when there are any. */
 function dollars(cents: string): string {

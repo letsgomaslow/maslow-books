@@ -17,6 +17,8 @@ import type {
   CompanyCreateInput,
   ContractorSummary,
   CorrectionInput,
+  CorrectionsQuery,
+  CpaPackageQuery,
   CsvPreview,
   Dashboard,
   DateRange,
@@ -63,6 +65,7 @@ import type {
   Payee,
   PayeeCandidate,
   PayeeInput,
+  PriorPeriodCorrection,
   Receipt,
   ReceiptFieldsInput,
   ReceiptStatus,
@@ -220,6 +223,32 @@ function uploader(opts: ClientOptions) {
     });
 }
 
+/** A file the server sends to save: its bytes and the name it gives it (`Content-Disposition`), if any. */
+export interface DownloadedFile {
+  fileName: string | null;
+  blob: Blob;
+}
+
+/** `filename="x.zip"` from a `Content-Disposition` header. */
+const fileNameOf = (header: string | null): string | null => /filename="([^"]+)"/.exec(header ?? "")?.[1] ?? null;
+
+/** GETs a file (not JSON): its bytes and name, or an `ApiError` from the server's error body. */
+function downloader(opts: ClientOptions) {
+  const base = opts.baseUrl.replace(/\/+$/, "");
+  return async (path: string): Promise<DownloadedFile> => {
+    const doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
+    const res = await doFetch(`${base}${path}`, { method: "GET" });
+    if (!res.ok) {
+      const parsed = await readBody(res);
+      if (isErrorBody(parsed)) {
+        throw new ApiError(res.status, parsed.error.code, parsed.error.message, parsed.error.details);
+      }
+      throw new ApiError(res.status, `HTTP_${res.status}`, `Request failed (${res.status} ${res.statusText})`.trim());
+    }
+    return { fileName: fileNameOf(res.headers.get("content-disposition")), blob: await res.blob() };
+  };
+}
+
 /**
  * Typed calls for every route of the local API. Company-scoped calls take the company id first; reads take an
  * optional `AbortSignal` last (TanStack Query's, so a superseded query cancels its fetch).
@@ -234,6 +263,7 @@ export function createBooksClient(opts: ClientOptions) {
     ...importCalls(call, uploader(opts), co),
     ...receiptCalls(call, uploader(opts), co),
     ...taxCalls(call, co, base),
+    ...packageCalls(call, downloader(opts), co, base),
     /** Where a stored file (a statement or receipt) is served, for links, images and `<object>`. */
     fileUrl: (c: string, fileId: string) => `${base}${co(c, `/files/${id(fileId)}`)}`,
     companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
@@ -437,6 +467,29 @@ function taxCalls(call: Call, co: (companyId: string, path: string) => string, b
     yearEnd: (c: string, year: number, signal?: AbortSignal) =>
       get<YearEndChecklist>(co(c, `/tax/year-end${toQuery({ year })}`), signal),
     ...payeeCalls(call, co),
+  };
+}
+
+/** The prior-period corrections report and the CPA package (a zip download). */
+function packageCalls(
+  call: Call,
+  download: (path: string) => Promise<DownloadedFile>,
+  co: (companyId: string, path: string) => string,
+  base: string,
+) {
+  return {
+    priorPeriodCorrections: (c: string, range: CorrectionsQuery, signal?: AbortSignal) =>
+      call<PriorPeriodCorrection[]>(
+        "GET",
+        co(c, `/reports/prior-period-corrections${toQuery(range)}`),
+        undefined,
+        signal,
+      ),
+    /** Where the corrections' CSV downloads from (a plain link: the server names the file). */
+    priorPeriodCorrectionsCsvUrl: (c: string, range: CorrectionsQuery) =>
+      `${base}${co(c, `/reports/prior-period-corrections.csv${toQuery(range)}`)}`,
+    cpaPackage: (c: string, q: CpaPackageQuery) =>
+      download(co(c, `/cpa-package?year=${q.year}&includeReceipts=${q.includeReceipts}`)),
   };
 }
 

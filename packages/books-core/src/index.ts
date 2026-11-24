@@ -172,7 +172,16 @@ export * from "./secret-store/store.ts";
 export * from "./settings/app-settings.ts";
 export * from "./tax/catalog/index.ts";
 export * from "./tax/contractors.ts";
-export { centsToDecimal, csvField, taxSummaryCsv } from "./tax/csv.ts";
+export * from "./tax/corrections-report.ts";
+export {
+  balanceSheetCsv,
+  centsToDecimal,
+  columnLabel,
+  csvField,
+  profitAndLossCsv,
+  taxSummaryCsv,
+  trialBalanceCsv,
+} from "./tax/csv.ts";
 export * from "./tax/errors.ts";
 export {
   type EffectiveLine,
@@ -186,6 +195,8 @@ export {
   type TaxMapping,
   type TaxMappingRow,
 } from "./tax/mapping.ts";
+export { buildCpaPackage, type CpaPackageOptions } from "./tax/package.ts";
+export { contractorStatusText, ENTITY_TYPE_TEXT } from "./tax/package-csv.ts";
 export {
   listPayees,
   type PayeeInput,

@@ -6,18 +6,11 @@ import {
   revealTin,
   savePayee,
 } from "@maslow/books-core";
-import { type Request, Router } from "express";
-import { ApiError } from "../errors.ts";
+import { Router } from "express";
+import { refuseTaxIds } from "../errors.ts";
 import { sendJson } from "../json.ts";
 import { parse, payeeBody, yearQuery } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
-
-/** Tax ids leave the server only through the reveal route: a list asked to include them is refused, never obeyed. */
-function refuseTaxIds(req: Request): void {
-  if ("includeTaxIds" in req.query) {
-    throw new ApiError(400, "TAX_IDS_NOT_ALLOWED", "Tax IDs are never included; reveal one payee's TIN instead");
-  }
-}
 
 /**
  * Payees and 1099-NEC tracking: the payees (TINs masked), saving one (refused on the mirror; allowed in closed years,

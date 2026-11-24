@@ -29,6 +29,7 @@ import { aiRoutes } from "./routes/ai.ts";
 import { businessProfileRoutes } from "./routes/business-profile.ts";
 import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
+import { cpaPackageRoutes } from "./routes/cpa-package.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
 import { entryRoutes } from "./routes/entries.ts";
 import { fileRoutes } from "./routes/files.ts";
@@ -148,6 +149,7 @@ function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Ro
   router.use(importRoutes(db, shared));
   router.use(receiptRoutes(db, shared));
   router.use(fileRoutes(shared.store));
+  router.use(cpaPackageRoutes(db, shared.store));
   router.use(mercuryRoutes(db, mercuryDeps(db, opts)));
   return router;
 }

@@ -3445,3 +3445,10 @@ a.mb-button {
 .mb-year-end__amount {
   font-variant-numeric: tabular-nums;
 }
+
+/* The CPA package's download status, beside its button (announced as it changes). */
+.mb-tax__status {
+  align-self: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}

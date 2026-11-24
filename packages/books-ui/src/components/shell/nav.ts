@@ -41,6 +41,7 @@ export const BOOKS_NAV: NavItem[] = [
       { label: "General ledger", to: "/reports/general-ledger", usesPeriod: true },
       // A single as-of date of its own, not a range.
       { label: "Trial balance", to: "/reports/trial-balance" },
+      { label: "Prior-period corrections", to: "/reports/prior-period-corrections" },
     ],
   },
   {

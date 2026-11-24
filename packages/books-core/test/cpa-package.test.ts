@@ -1,0 +1,168 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { and, eq } from "drizzle-orm";
+import { unzipSync } from "fflate";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
+import { auditLog } from "../src/db/schema.ts";
+import {
+  buildCpaPackage,
+  centsToDecimal,
+  createCompany,
+  createDemoBusiness,
+  createFileStore,
+  type FileStore,
+  incomeStatement,
+  savePayee,
+  TAX_DISCLAIMER,
+  updateBusinessProfile,
+} from "../src/index.ts";
+import { newTestDb } from "./helpers.ts";
+
+const TODAY = "2027-01-15";
+const YEAR = 2026;
+
+let db: BooksDb;
+let dir: string;
+let store: FileStore;
+let demo: string;
+
+/** Every file of the package, as text (receipts too: a scan for tax IDs must see every byte). */
+async function unzipped(includeReceipts = true, companyId = demo): Promise<Map<string, string>> {
+  const { bytes } = await buildCpaPackage(db, store, companyId, { taxYear: YEAR, includeReceipts, today: TODAY }, "t");
+  const files = unzipSync(bytes);
+  const decode = (path: string, data: Uint8Array) =>
+    new TextDecoder(/\.(txt|csv)$/.test(path) ? "utf-8" : "latin1").decode(data);
+  return new Map(Object.entries(files).map(([path, data]) => [path, decode(path, data)]));
+}
+
+/** One CSV line's fields (RFC 4180 quoting). */
+function fields(line: string): string[] {
+  return [...line.matchAll(/(?:^|,)("(?:[^"]|"")*"|[^,]*)/g)].map((m) => {
+    const raw = m[1] ?? "";
+    return raw.startsWith('"') ? raw.slice(1, -1).replaceAll('""', '"') : raw;
+  });
+}
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "books-cpa-package-"));
+  db = await newTestDb();
+  store = createFileStore(dir, db);
+  ({ companyId: demo } = await createDemoBusiness(db, store, { today: TODAY }, "demo-test"));
+}, 300_000);
+
+afterAll(async () => {
+  await closeDatabase(db);
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("the CPA package", () => {
+  it("package contains the promised files", async () => {
+    const { fileName } = await buildCpaPackage(
+      db,
+      store,
+      demo,
+      { taxYear: YEAR, includeReceipts: true, today: TODAY },
+      "t",
+    );
+    expect(fileName).toBe("riverbend-studio-2026-cpa-package.zip");
+    const files = await unzipped();
+    const paths = [...files.keys()];
+    expect(paths.filter((p) => !/^receipts\/.+\.(png|pdf)$/.test(p))).toEqual([
+      "README.txt",
+      "business-details.txt",
+      "reports/profit-and-loss-2026.csv",
+      "reports/balance-sheet-2026-12-31.csv",
+      "reports/trial-balance-2026-12-31.csv",
+      "tax/tax-summary-s_corp_1120s-2026.csv",
+      "ledger/general-ledger-2026.csv",
+      "1099/contractors-2026.csv",
+      "corrections/prior-period-corrections.csv",
+      "receipts/index.csv",
+    ]);
+    const receipts = paths.filter((p) => /^receipts\/.+\.(png|pdf)$/.test(p));
+    expect(receipts).toHaveLength(4);
+    for (const r of receipts) expect(r).toMatch(/^receipts\/2026-\d\d-\d\d_[a-z0-9-]+_\d+\.\d\d\.(png|pdf)$/);
+
+    const readme = files.get("README.txt") ?? "";
+    expect(readme).toContain(TAX_DISCLAIMER);
+    expect(readme).toContain("Form: Form 1120-S");
+    expect(readme).toContain("Based on the 2025 form; confirm against the final");
+    expect(readme).toContain("Generated: Jan 15, 2027");
+    expect(readme).toContain("Amounts are cash basis, in US dollars.");
+    expect(readme).toContain("Tax ID numbers are masked");
+    expect(readme).toMatch(/Year-end checklist: (ready|not ready)/);
+    expect(readme).toMatch(/(✓ Done|✗ To do) {2}All transactions reviewed: /);
+    expect(readme).toContain("1099/contractors-2026.csv: ");
+
+    // The tax summary CSV opens with the disclaimer and the fallback caveat (T1-m1).
+    const tax = (files.get("tax/tax-summary-s_corp_1120s-2026.csv") ?? "").split("\r\n");
+    expect(tax.slice(0, 2)).toEqual([`"${TAX_DISCLAIMER}"`, "Based on the 2025 form; confirm against the final"]);
+
+    // The P&L's net income is the report's.
+    const pl = await incomeStatement(db, demo, { startDate: "2026-01-01", endDate: "2026-12-31", period: "total" });
+    const net = pl.rows.find((r) => r.name === "Net Profit")?.totalAmounts[0] ?? 0n;
+    const plLines = (files.get("reports/profit-and-loss-2026.csv") ?? "").split("\r\n");
+    expect(plLines[0]).toBe(
+      "Account,Jan 2026,Feb 2026,Mar 2026,Apr 2026,May 2026,Jun 2026,Jul 2026,Aug 2026,Sep 2026,Oct 2026,Nov 2026,Dec 2026,Total",
+    );
+    const netRow = plLines.find((l) => l.startsWith("Net Profit,"))?.split(",") ?? [];
+    expect(netRow.at(-1)).toBe(centsToDecimal(net));
+  }, 120_000);
+
+  it("receipts are included on request, named by date, merchant and amount; excluded when off", async () => {
+    const files = await unzipped(true);
+    const index = (files.get("receipts/index.csv") ?? "").split("\r\n").filter((l) => l !== "");
+    expect(index[0]).toBe("File,Entry date,Description,Amount,Account");
+    expect(index).toHaveLength(5);
+    for (const line of index.slice(1)) {
+      const [file, date, , amount] = fields(line);
+      expect(file?.startsWith(`${date}_`)).toBe(true);
+      expect(file).toContain(`_${amount}.`);
+    }
+    const without = await unzipped(false);
+    expect([...without.keys()].some((p) => p.startsWith("receipts/"))).toBe(false);
+    expect(without.get("README.txt")).not.toContain("receipts/");
+  }, 120_000);
+
+  it("package bytes are stable for the same data and day", async () => {
+    const opts = { taxYear: YEAR, includeReceipts: true, today: TODAY };
+    const a = await buildCpaPackage(db, store, demo, opts, "t");
+    const b = await buildCpaPackage(db, store, demo, opts, "t");
+    expect(Buffer.from(a.bytes).equals(Buffer.from(b.bytes))).toBe(true);
+    const later = await buildCpaPackage(db, store, demo, { ...opts, today: "2027-01-16" }, "t");
+    expect(Buffer.from(later.bytes).equals(Buffer.from(a.bytes))).toBe(false);
+  }, 120_000);
+
+  it("tax ids are always masked: in every file, and the audit row holds no value", async () => {
+    await updateBusinessProfile(db, demo, { ein: "00-0000123" }, "t");
+    const payee = { name: "Ada Contracting", is1099: true, aliasKeys: ["ADA CONTRACTING"] };
+    await savePayee(db, demo, { ...payee, tinType: "ssn", tin: "000-00-1234", entityType: "individual" }, "t");
+    const files = await unzipped();
+    for (const [path, content] of files) {
+      expect(content, path).not.toContain("000-00-1234");
+      expect(content, path).not.toContain("00-0000123");
+      expect(content, path).not.toContain("000001234");
+    }
+    expect(files.get("business-details.txt")).toContain("EIN (masked): ••-•••0123");
+    expect(files.get("1099/contractors-2026.csv")).toContain("•••-••-1234");
+    const audits = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, demo), eq(auditLog.action, "cpa_package.download")));
+    expect(audits.length).toBeGreaterThan(0);
+    expect(audits.at(-1)?.after).toEqual({ taxYear: 2026, includeReceipts: true, fileCount: files.size });
+    expect(JSON.stringify(audits.map((a) => [a.before, a.after]))).not.toMatch(/0000123|00-1234/);
+  }, 120_000);
+
+  it("a business with no tax classification still gets its package, and the README says why there's no tax summary", async () => {
+    const { id } = await createCompany(db, { name: "Plain Co", booksStartDate: "2026-01-01", chart: "starter" }, "t");
+    const files = await unzipped(false, id);
+    expect([...files.keys()].some((p) => p.startsWith("tax/"))).toBe(false);
+    expect(files.get("README.txt")).toContain(
+      "No tax summary: Choose the business's tax classification in Settings first",
+    );
+    expect(files.get("business-details.txt")).toContain("EIN (masked): Not on file");
+  }, 120_000);
+});

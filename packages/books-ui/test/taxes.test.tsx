@@ -384,6 +384,8 @@ describe("Tax summary", () => {
       "href",
       `${co}/tax/summary.csv?year=2026&form=schedule_c`,
     );
+    // The CPA package downloads from here too (Task 7); Year end says whether the year is ready.
+    expect(screen.getByRole("button", { name: "Download CPA package" })).toBeInTheDocument();
   });
 
   test("without a tax classification, says so and links to Settings", async () => {

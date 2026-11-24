@@ -28,7 +28,7 @@ import {
   UNAUTHORIZED_MESSAGE,
   UNREACHABLE_MESSAGE,
 } from "@maslow/books-core";
-import type { ErrorRequestHandler, RequestHandler, Response } from "express";
+import type { ErrorRequestHandler, Request, RequestHandler, Response } from "express";
 import { ZodError } from "zod";
 import { sendJson } from "./json.ts";
 
@@ -43,6 +43,16 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.details = details;
+  }
+}
+
+/**
+ * Tax ids leave the server only through the reveal route (owner decision O2): a list or download asked to include
+ * them is refused, never obeyed.
+ */
+export function refuseTaxIds(req: Request): void {
+  if ("includeTaxIds" in req.query) {
+    throw new ApiError(400, "TAX_IDS_NOT_ALLOWED", "Tax IDs are never included; reveal one payee's TIN instead");
   }
 }
 

@@ -1,7 +1,15 @@
-import { type BooksDb, balanceSheet, cashFlowAnalysis, incomeStatement, trialBalance } from "@maslow/books-core";
+import {
+  type BooksDb,
+  balanceSheet,
+  cashFlowAnalysis,
+  incomeStatement,
+  listPriorPeriodCorrections,
+  priorPeriodCorrectionsCsv,
+  trialBalance,
+} from "@maslow/books-core";
 import { Router } from "express";
 import { sendJson } from "../json.ts";
-import { parse, reportQuery, trialBalanceQuery } from "../schemas.ts";
+import { correctionsQuery, parse, reportQuery, trialBalanceQuery } from "../schemas.ts";
 import { companyOf } from "../scope.ts";
 
 export function reportRoutes(db: BooksDb): Router {
@@ -19,6 +27,18 @@ export function reportRoutes(db: BooksDb): Router {
   }
   router.get("/reports/trial-balance", async (req, res) => {
     sendJson(res, await trialBalance(db, companyOf(res).id, parse(trialBalanceQuery, req.query)));
+  });
+  router.get("/reports/prior-period-corrections", async (req, res) => {
+    sendJson(res, await listPriorPeriodCorrections(db, companyOf(res).id, parse(correctionsQuery, req.query)));
+  });
+  router.get("/reports/prior-period-corrections.csv", async (req, res) => {
+    const list = await listPriorPeriodCorrections(db, companyOf(res).id, parse(correctionsQuery, req.query));
+    res.set({
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="prior-period-corrections.csv"',
+      "Cache-Control": "private, no-store",
+    });
+    res.status(200).send(priorPeriodCorrectionsCsv(list));
   });
   return router;
 }

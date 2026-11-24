@@ -11,6 +11,7 @@ import type { ModelColumn, ModelRow } from "../reports/model";
 import { useDrill } from "../reports/useDrill";
 import { NoTaxClassification, SECTION_TITLES, useTaxForm } from "./common";
 import { Disclaimer } from "./Disclaimer";
+import { PackageButton } from "./PackageDialog";
 import { TaxYearPicker, useTaxYear } from "./TaxYearPicker";
 
 type OnDrill = (row: ModelRow, column: ModelColumn, value: CentsString, trigger: HTMLElement) => void;
@@ -37,9 +38,12 @@ export function TaxSummaryScreen({ today }: { today?: IsoDate }) {
         meta={data ? `${data.formName}, ${data.taxYear}` : undefined}
         actions={
           href && data ? (
-            <a className="mb-button mb-button--secondary mb-button--sm" href={href} download>
-              Export CSV
-            </a>
+            <>
+              <a className="mb-button mb-button--secondary mb-button--sm" href={href} download>
+                Export CSV
+              </a>
+              <PackageButton taxYear={data.taxYear} ready={null} />
+            </>
           ) : null
         }
       />

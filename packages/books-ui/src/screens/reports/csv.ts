@@ -39,9 +39,14 @@ export function csvFileName(kind: ReportKind, from: IsoDate, to?: IsoDate): stri
   return to === undefined ? `${kind}_${from}.csv` : `${kind}_${from}_${to}.csv`;
 }
 
-/** Saves `text` as a file through a temporary `<a download>` (nothing leaves the machine). */
+/** Saves `text` as a CSV file (see `downloadBlob`). */
 export function downloadCsv(fileName: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  downloadBlob(fileName, new Blob([text], { type: "text/csv;charset=utf-8" }));
+}
+
+/** Saves `blob` as a file through a temporary `<a download>` (nothing leaves the machine). */
+export function downloadBlob(fileName: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;

@@ -1277,3 +1277,31 @@ export interface YearEndChecklist {
   ready: boolean;
   items: YearEndItem[];
 }
+
+/**
+ * `GET /reports/prior-period-corrections?from&to`: an entry posted in an open period to fix a closed one, with the
+ * entry it corrects, or (a held statement row) that row's date and description.
+ */
+export interface PriorPeriodCorrection {
+  entryId: string;
+  date: IsoDate;
+  originalEntryId: string | null;
+  originalDate: IsoDate | null;
+  originalDescription: string | null;
+  note: string;
+  /** Debit-positive. */
+  lines: { ledgerName: string; amountCents: CentsString }[];
+  heldImportRow: boolean;
+}
+
+/** The corrections' window: both ends optional. */
+export interface CorrectionsQuery {
+  from?: IsoDate;
+  to?: IsoDate;
+}
+
+/** `GET /cpa-package?year&includeReceipts`: there is no tax-ID option (they are always masked). */
+export interface CpaPackageQuery {
+  year: number;
+  includeReceipts: boolean;
+}

@@ -76,6 +76,8 @@ export const apiError = (status: number, code: string, message: string): MockRep
 
 function toResponse(value: unknown, call: Call): Response {
   const answer = typeof value === "function" ? (value as (c: Call) => unknown)(call) : value;
+  // A file download (not JSON): the route gives the whole Response.
+  if (answer instanceof Response) return answer;
   const status = answer instanceof MockReply ? answer.status : 200;
   const body = answer instanceof MockReply ? answer.body : answer;
   if (status === 204 || body === undefined) return new Response(null, { status: status === 200 ? 204 : status });
@@ -85,8 +87,8 @@ function toResponse(value: unknown, call: Call): Response {
 /**
  * A `fetch` that answers by `METHOD /path?query` when that exact key is given, else by `METHOD /path` (query string
  * ignored), and records every call. A route's value is
- * the JSON of a 200, a `MockReply`, or a function of the call returning either, or a Promise of either (e.g. to
- * answer differently each time, or later).
+ * the JSON of a 200, a `MockReply`, a `Response` (a file download), or a function of the call returning one of those,
+ * or a Promise of one (e.g. to answer differently each time, or later).
  */
 export function mockFetch(routes: Record<string, unknown>) {
   const calls: Call[] = [];
