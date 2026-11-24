@@ -127,6 +127,24 @@ describe("payee routes", () => {
     }
   });
 
+  it("PUT is1099 false takes a payee off /contractors but keeps it in /payees; true brings it back", async () => {
+    const made = await call<Payee>(h, "POST", w("/payees"), {
+      name: "Bob Hauling",
+      is1099: true,
+      aliasKeys: ["BOB HAULING"],
+    });
+    const names = async () =>
+      (await call<{ rows: { name: string }[] }>(h, "GET", w("/contractors?year=2026"))).body.rows.map((r) => r.name);
+    expect(await names()).toContain("Bob Hauling");
+    const body = { name: "Bob Hauling", is1099: false, aliasKeys: ["BOB HAULING"] };
+    expect((await call(h, "PUT", w(`/payees/${made.body.id}`), body)).status).toBe(200);
+    expect(await names()).not.toContain("Bob Hauling");
+    const listed = (await call<(Payee & { is1099: boolean })[]>(h, "GET", w("/payees"))).body;
+    expect(listed.find((p) => p.id === made.body.id)).toMatchObject({ is1099: false, aliasKeys: ["BOB HAULING"] });
+    expect((await call(h, "PUT", w(`/payees/${made.body.id}`), { ...body, is1099: true })).status).toBe(200);
+    expect(await names()).toContain("Bob Hauling");
+  });
+
   it("the mirror is read-only", async () => {
     const r = await call<ErrorBody>(h, "POST", m("/payees"), { name: "X", is1099: true, aliasKeys: [] });
     expect([r.status, r.body.error.code]).toEqual([409, "READ_ONLY_COMPANY"]);

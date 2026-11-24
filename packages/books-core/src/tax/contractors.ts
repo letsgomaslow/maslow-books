@@ -11,9 +11,12 @@ import { aliasesByPayee } from "./payees.ts";
 import { necDueDate, necThresholdCents } from "./thresholds.ts";
 import { type EntityType, maskTin } from "./tin.ts";
 
-/** Why a payment to a contractor is not on its 1099-NEC (or, for `refund`, money back netted against it). */
-export type ExclusionReason = "cardPayment" | "paymentApp" | "transfer" | "refund";
-const REASONS: readonly ExclusionReason[] = ["cardPayment", "paymentApp", "transfer", "refund"];
+/**
+ * Why a payment to a contractor is not on its 1099-NEC: paid by card, by payment app, a transfer; or netted against
+ * it: `refund` (money back from the payee) or `reversed` (a payment undone by a reversing entry on the same bank row).
+ */
+export type ExclusionReason = "cardPayment" | "paymentApp" | "transfer" | "refund" | "reversed";
+const REASONS: readonly ExclusionReason[] = ["cardPayment", "paymentApp", "transfer", "refund", "reversed"];
 
 /** What a payee still needs before its 1099-NEC can be filed. */
 export type MissingItem = "tin" | "w9" | "address" | "entityType";
@@ -24,7 +27,7 @@ export interface ContractorRow {
   entityType: EntityType | null;
   tinMasked: string | null;
   w9ReceivedOn: string | null;
-  /** Expense payments by bank transfer, ACH or check in the year, less money back from the payee. */
+  /** Expense payments by bank transfer, ACH or check in the year, less money back and reversed payments. */
   reportableCents: Cents;
   /** The sum of `exclusions`. */
   excludedCents: Cents;
@@ -64,7 +67,9 @@ interface PayeeLine {
 /**
  * Bank-feed entries dated in `taxYear`: their text (counterparty, else description) and category lines. Driven from
  * the year's entries (indexed by company and date), not from every bank transaction: the bank-line and Mercury links
- * have no index of their own. One row per entry and bank transaction (a Mercury export may link both lines).
+ * have no index of their own. One row per entry and bank transaction (a Mercury export may link both lines). A
+ * payment Mercury says was cancelled, failed or reversed (`applyMercuryChange` marks it `cancelled` and posts an
+ * unlinked reversal) never paid anyone: it is left out of the year it was made, whatever year the reversal is dated.
  */
 async function payeeLines(db: DbOrTx, companyId: string, taxYear: number): Promise<PayeeLine[]> {
   const res = await db.execute<{
@@ -98,6 +103,7 @@ async function payeeLines(db: DbOrTx, companyId: string, taxYear: number): Promi
         coalesce(bool_or(${CLEARING_LEDGER_SQL} or ${CARD_PAYABLE_LEDGER_SQL}), false) as to_transfer
       from journal_lines cl join ledgers lg on lg.id = cl.ledger_id
       where cl.journal_entry_id = b.entry_id and cl.ledger_id is distinct from sa.ledger_id) c
+    where m.state is distinct from 'cancelled'
     order by b.entry_date, bt.id`);
   return res.rows.map((r) => ({
     text: r.text,
@@ -151,20 +157,35 @@ export async function listPayeeCandidates(
   for (const l of await payeeLines(db, companyId, opts.taxYear)) {
     const channel = channelOf(l);
     const key = payeeKey(l.text);
-    if (l.bankCents >= 0n || l.expenseCents <= 0n || channel === null || channel === "transfer") continue;
+    // Money out only; a reversing entry on the same bank row (negative expense) nets its payment away.
+    if (l.bankCents >= 0n || l.expenseCents === 0n || channel === null || channel === "transfer") continue;
     if (key === "" || aliased.has(key)) continue;
     const g = groups.get(key) ?? { aliasKey: key, sampleDescription: l.text, payments: 0, totalCents: 0n };
-    groups.set(key, { ...g, payments: g.payments + 1, totalCents: g.totalCents + l.expenseCents });
+    const payments = g.payments + (l.expenseCents > 0n ? 1 : -1);
+    groups.set(key, { ...g, payments, totalCents: g.totalCents + l.expenseCents });
   }
-  return [...groups.values()].sort((a, b) =>
-    a.totalCents === b.totalCents ? a.aliasKey.localeCompare(b.aliasKey) : a.totalCents > b.totalCents ? -1 : 1,
-  );
+  return [...groups.values()]
+    .filter((g) => g.totalCents > 0n)
+    .sort((a, b) =>
+      a.totalCents === b.totalCents ? a.aliasKey.localeCompare(b.aliasKey) : a.totalCents > b.totalCents ? -1 : 1,
+    );
 }
 
-type Tally = Record<Channel | "refund", Cents>;
-const emptyTally = (): Tally => ({ reportable: 0n, cardPayment: 0n, paymentApp: 0n, transfer: 0n, refund: 0n });
+type Tally = Record<Channel | "refund" | "reversed", Cents>;
+const emptyTally = (): Tally => ({
+  reportable: 0n,
+  cardPayment: 0n,
+  paymentApp: 0n,
+  transfer: 0n,
+  refund: 0n,
+  reversed: 0n,
+});
 
-/** Adds a line: a transfer out by its bank amount; an expense by its category; money back nets its own channel. */
+/**
+ * Adds a line: a transfer out by its bank amount; an expense by its category. A negative expense nets its own
+ * channel; on the reportable channel it is listed: `refund` when money came in, `reversed` when the bank row is a
+ * payment out (a reversing entry linked to the same bank transaction).
+ */
 function addLine(t: Tally, l: PayeeLine): void {
   const channel = channelOf(l);
   if (channel === null) return;
@@ -172,8 +193,9 @@ function addLine(t: Tally, l: PayeeLine): void {
     if (l.bankCents < 0n) t.transfer += -l.bankCents;
     return;
   }
-  if (l.expenseCents < 0n && channel === "reportable") t.refund += -l.expenseCents;
-  else t[channel] += l.expenseCents;
+  if (l.expenseCents >= 0n || channel !== "reportable") t[channel] += l.expenseCents;
+  else if (l.bankCents > 0n) t.refund += -l.expenseCents;
+  else t.reversed += -l.expenseCents;
 }
 
 /** Each payee's tally of the year's lines whose key is one of its aliases. */
@@ -206,7 +228,7 @@ function missingOf(p: PayeeRow): MissingItem[] {
 
 function rowOf(p: PayeeRow, t: Tally, thresholdCents: Cents): ContractorRow {
   const exclusions = REASONS.map((reason) => ({ reason, amountCents: t[reason] })).filter((e) => e.amountCents !== 0n);
-  const reportableCents = t.reportable - t.refund;
+  const reportableCents = t.reportable - t.refund - t.reversed;
   // Payments to a corporation aren't reported, except for legal services (attorneys' fees).
   const corporation = p.entityType === "corporation" || p.entityType === "sCorporation";
   const exemptReason = corporation && !p.legalServices ? "corporation" : null;

@@ -13,6 +13,7 @@ import {
   createFileStore,
   createSourceAccount,
   listPayeeCandidates,
+  listPayees,
   necDueDate,
   necThresholdCents,
   type PayeeInput,
@@ -42,7 +43,12 @@ interface PayOptions {
 }
 
 /** A posted bank-feed entry for `text`: `cents` negative is money out of the account, positive is money in. */
-async function bank(date: string, text: string, cents: bigint, opts: PayOptions = {}): Promise<void> {
+async function bank(
+  date: string,
+  text: string,
+  cents: bigint,
+  opts: PayOptions = {},
+): Promise<{ btId: string; entryId: string }> {
   const account = opts.account ?? checking;
   const btId = crypto.randomUUID();
   await db.execute(sql`insert into bank_transactions (id, company_id, source_account_id, amount_cents, description, method_kind)
@@ -51,7 +57,7 @@ async function bank(date: string, text: string, cents: bigint, opts: PayOptions 
     await db.execute(sql`insert into mercury_transactions (company_id, mercury_id, mercury_account_id, kind, amount_cents, content_hash, state, bank_transaction_id)
       values (${companyId}, ${btId}, 'acct', ${opts.mercuryKind}, ${cents}, 'h', 'posted', ${btId})`);
   }
-  await postEntry(
+  const { id: entryId } = await postEntry(
     db,
     companyId,
     {
@@ -61,6 +67,30 @@ async function bank(date: string, text: string, cents: bigint, opts: PayOptions 
       lines: [
         { ledgerId: account.ledgerId, amountCents: cents, bankTransactionId: btId },
         { ledgerId: ledger(opts.code ?? "53180"), amountCents: -cents },
+      ],
+    },
+    "test",
+  );
+  return { btId, entryId };
+}
+
+/**
+ * A reversing entry of a checking payment to 53180 (every line negated), correcting `entryId`: with `btId` its bank
+ * line links the same bank transaction (as a Mercury export may), without it there is no bank link (as
+ * `applyMercuryChange` posts one).
+ */
+async function reversal(date: string, cents: bigint, entryId: string, btId?: string): Promise<void> {
+  await postEntry(
+    db,
+    companyId,
+    {
+      date,
+      description: "Reversal: Ada Contracting",
+      creationSource: "correction",
+      correctsEntryId: entryId,
+      lines: [
+        { ledgerId: checking.ledgerId, amountCents: -cents, ...(btId ? { bankTransactionId: btId } : {}) },
+        { ledgerId: ledger("53180"), amountCents: cents },
       ],
     },
     "test",
@@ -171,6 +201,54 @@ describe("contractorSummary", () => {
       ],
       excludedCents: 100_000n,
     });
+  });
+
+  it("a payment Mercury cancelled counts nowhere, even when its reversal lands in the next year", async () => {
+    await savePayee(db, companyId, ADA, "u");
+    await bank("2026-03-01", "Ada Contracting", -250_000n, { mercuryKind: "externalTransfer" });
+    const cancelled = await bank("2026-12-30", "Ada Contracting", -240_000n, { mercuryKind: "externalTransfer" });
+    // What applyMercuryChange does for "failed" / "cancelled": the row is marked cancelled, and an unlinked reversal
+    // is posted, here on the first open day of 2027 (2026 closed).
+    await db.execute(
+      sql`update mercury_transactions set state = 'cancelled' where bank_transaction_id = ${cancelled.btId}`,
+    );
+    await reversal("2027-01-01", -240_000n, cancelled.entryId);
+    expect(await rowFor(2026)).toMatchObject({ reportableCents: 250_000n, exclusions: [], excludedCents: 0n });
+    expect(await rowFor(2027)).toMatchObject({ reportableCents: 0n, exclusions: [] });
+    await db.execute(sql`delete from payee_aliases where company_id = ${companyId}`);
+    const candidate = (await listPayeeCandidates(db, companyId, { taxYear: 2026 }))[0];
+    expect(candidate).toMatchObject({ aliasKey: "ADA CONTRACTING", payments: 1, totalCents: 250_000n });
+  });
+
+  it("a bank row linked by its payment and by a reversal nets to nothing, shown as Reversed, not a refund", async () => {
+    await savePayee(db, companyId, ADA, "u");
+    await bank("2026-03-01", "Ada Contracting", -250_000n);
+    const undone = await bank("2026-04-01", "Ada Contracting", -240_000n);
+    await reversal("2026-04-03", -240_000n, undone.entryId, undone.btId);
+    expect(await rowFor(2026)).toMatchObject({
+      reportableCents: 250_000n,
+      exclusions: [{ reason: "reversed", amountCents: 240_000n }],
+      excludedCents: 240_000n,
+      needs1099: true,
+    });
+    await db.execute(sql`delete from payee_aliases where company_id = ${companyId}`);
+    expect((await listPayeeCandidates(db, companyId, { taxYear: 2026 }))[0]).toMatchObject({
+      aliasKey: "ADA CONTRACTING",
+      payments: 1,
+      totalCents: 250_000n,
+    });
+  });
+
+  it("a payee unchecked as a contractor leaves the list, keeps its keys, and comes back with its totals", async () => {
+    const p = await savePayee(db, companyId, ADA, "u");
+    await bank("2026-03-01", "Ada Contracting", -250_000n);
+    await savePayee(db, companyId, { ...ADA, id: p.id, is1099: false }, "u");
+    expect((await contractorSummary(db, companyId, { taxYear: 2026 })).rows).toEqual([]);
+    expect(await listPayees(db, companyId)).toMatchObject([{ id: p.id, is1099: false, aliasKeys: ADA.aliasKeys }]);
+    // Its keys stay claimed: a payee marked "not a contractor" doesn't come back as a candidate.
+    expect(await listPayeeCandidates(db, companyId, { taxYear: 2026 })).toEqual([]);
+    await savePayee(db, companyId, { ...ADA, id: p.id, is1099: true }, "u");
+    expect(await rowFor(2026)).toMatchObject({ payeeId: p.id, reportableCents: 250_000n, needs1099: true });
   });
 
   it("corporations are exempt unless legal services", async () => {

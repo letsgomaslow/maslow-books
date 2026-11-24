@@ -1229,7 +1229,7 @@ export interface PayeeCandidate {
   totalCents: CentsString;
 }
 
-export type ExclusionReason = "cardPayment" | "paymentApp" | "transfer" | "refund";
+export type ExclusionReason = "cardPayment" | "paymentApp" | "transfer" | "refund" | "reversed";
 export type MissingItem = "tin" | "w9" | "address" | "entityType";
 
 export interface ContractorRow {
