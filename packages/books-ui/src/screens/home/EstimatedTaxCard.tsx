@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useTaxMoney } from "../../api/hooks";
 import type { CentsString, TaxMoney, TaxMoneyDate, TaxMoneyRate } from "../../api/types";
+import { Button } from "../../components/Button";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { Card } from "./HomeCard";
@@ -31,13 +32,23 @@ export const accountLabel = (name: string, last4: string | null): string => (las
 
 /**
  * Home's "Estimated tax dates": the year's due dates with the tax professional's amounts and, on the next date,
- * plain arithmetic against the owner's tax account. Shows nothing while loading or if the load fails, so Home
- * stays usable.
+ * plain arithmetic against the owner's tax account. Nothing shows while loading; a failed load keeps the card with a
+ * plain line and "Try again", so a due date never disappears silently.
  */
 export function EstimatedTaxCard() {
   const money = useTaxMoney();
-  if (!money.data) return null;
-  return <TaxMoneyCard money={money.data} />;
+  if (money.data) return <TaxMoneyCard money={money.data} />;
+  if (!money.error) return null;
+  return (
+    <Card title="Estimated tax dates" wide>
+      <p className="mb-home__note">Couldn't load tax dates.</p>
+      <div>
+        <Button size="sm" disabled={money.isFetching} onClick={() => void money.refetch()}>
+          {money.isFetching ? "Trying again…" : "Try again"}
+        </Button>
+      </div>
+    </Card>
+  );
 }
 
 function TaxMoneyCard({ money }: { money: TaxMoney }) {

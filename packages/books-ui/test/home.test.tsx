@@ -62,7 +62,13 @@ function renderHome(
   today = "2026-11-22",
   extra: Record<string, unknown> = {},
 ) {
-  const mocked = mockFetch({ ...defaultRoutes(), [`GET ${co}/dashboard`]: dashboard, ...extra });
+  const mocked = mockFetch({
+    ...defaultRoutes(),
+    [`GET ${co}/dashboard`]: dashboard,
+    // The tax card stays loading (so it shows nothing) unless a test answers it.
+    [`GET ${co}/tax/money`]: () => new Promise(() => {}),
+    ...extra,
+  });
   const urls: URL[] = [];
   const fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     urls.push(new URL(String(input), "http://localhost"));

@@ -1,8 +1,9 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import type { TaxMoney, TaxMoneyDate } from "../src/index";
 import { EstimatedTaxCard } from "../src/screens/home/EstimatedTaxCard";
-import { defaultRoutes, renderInShell, WORKING } from "./helpers";
+import { apiError, defaultRoutes, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -181,10 +182,32 @@ describe("Estimated tax card", () => {
     }
   });
 
-  test("a failed load shows nothing (Home stays usable)", async () => {
-    const { calls } = renderInShell("/", defaultRoutes(), [{ index: true, element: <EstimatedTaxCard /> }]);
-    await waitFor(() => expect(calls.some((c) => c.path === `${co}/tax/money`)).toBe(true));
-    expect(screen.queryByRole("heading", { name: "Estimated tax dates" })).not.toBeInTheDocument();
+  test("a failed load keeps the card with a plain line and a retry that refetches", async () => {
+    let fail = true;
+    const { calls } = renderInShell(
+      "/",
+      {
+        ...defaultRoutes(),
+        [`GET ${co}/tax/money`]: () => (fail ? apiError(500, "INTERNAL_ERROR", "Internal server error") : PROGRESS),
+      },
+      [{ index: true, element: <EstimatedTaxCard /> }],
+    );
+    const c = await card();
+    expect(await within(c).findByText("Couldn't load tax dates.")).toBeInTheDocument();
+    // A plain line, not an alert: Home stays calm.
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fail = false;
+    await userEvent.click(within(c).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Next: Jan 15, 2027")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load tax dates.")).not.toBeInTheDocument();
+    expect(calls.filter((x) => x.path === `${co}/tax/money`)).toHaveLength(2);
+  });
+
+  test("while loading, nothing shows", async () => {
+    renderInShell("/", { ...defaultRoutes(), [`GET ${co}/tax/money`]: () => new Promise(() => {}) }, [
+      { index: true, element: <EstimatedTaxCard /> },
+    ]);
+    await screen.findByRole("main");
+    expect(screen.queryByRole("heading", { name: "Estimated tax dates" })).not.toBeInTheDocument();
   });
 });
