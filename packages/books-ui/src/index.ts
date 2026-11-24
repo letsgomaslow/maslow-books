@@ -79,7 +79,11 @@ export { connectionText, MercurySection } from "./screens/settings/mercury/Mercu
 export { SettingsScreen } from "./screens/settings/SettingsScreen";
 export { CorrectionDialog, type CorrectionDialogProps } from "./screens/tasks/CorrectionDialog";
 export { TasksScreen } from "./screens/tasks/TasksScreen";
+export { ContractorsScreen, contractorStatus, dueSentence } from "./screens/taxes/ContractorsScreen";
 export { Disclaimer } from "./screens/taxes/Disclaimer";
+export { MaskedTin, type MaskedTinProps } from "./screens/taxes/MaskedTin";
+export { PayeeCandidates } from "./screens/taxes/PayeeCandidates";
+export { PayeePanel } from "./screens/taxes/PayeePanel";
 export { TaxMappingScreen } from "./screens/taxes/TaxMappingScreen";
 export { TaxSummaryScreen } from "./screens/taxes/TaxSummaryScreen";
 export { defaultTaxYear, TaxYearPicker, type TaxYearPickerProps, taxYears } from "./screens/taxes/TaxYearPicker";

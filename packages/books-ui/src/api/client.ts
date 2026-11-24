@@ -15,6 +15,7 @@ import type {
   CloseChecklist,
   Company,
   CompanyCreateInput,
+  ContractorSummary,
   CorrectionInput,
   CsvPreview,
   Dashboard,
@@ -59,6 +60,9 @@ import type {
   MercuryProfileSuggestion,
   MercurySyncResult,
   MercurySyncStatus,
+  Payee,
+  PayeeCandidate,
+  PayeeInput,
   Receipt,
   ReceiptFieldsInput,
   ReceiptStatus,
@@ -429,6 +433,23 @@ function taxCalls(call: Call, co: (companyId: string, path: string) => string, b
       get<TaxSummary>(co(c, `/tax/summary${toQuery(params)}`), signal),
     /** Where the summary's CSV downloads from (a plain link: the server names the file). */
     taxSummaryCsvUrl: (c: string, params: TaxSummaryQuery) => `${base}${co(c, `/tax/summary.csv${toQuery(params)}`)}`,
+    ...payeeCalls(call, co),
+  };
+}
+
+/** Payees and 1099 contractors: TINs masked everywhere but `revealTin`, which the server audits. */
+function payeeCalls(call: Call, co: (companyId: string, path: string) => string) {
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
+  const p = (c: string, payeeId: string, rest = "") => co(c, `/payees/${encodeURIComponent(payeeId)}${rest}`);
+  return {
+    payees: (c: string, signal?: AbortSignal) => get<Payee[]>(co(c, "/payees"), signal),
+    payeeCandidates: (c: string, year: number, signal?: AbortSignal) =>
+      get<PayeeCandidate[]>(co(c, `/payees/candidates${toQuery({ year })}`), signal),
+    createPayee: (c: string, input: PayeeInput) => call<Payee>("POST", co(c, "/payees"), input),
+    updatePayee: (c: string, payeeId: string, input: PayeeInput) => call<Payee>("PUT", p(c, payeeId), input),
+    revealTin: (c: string, payeeId: string) => call<{ tin: string }>("POST", p(c, payeeId, "/reveal-tin")),
+    contractors: (c: string, year: number, signal?: AbortSignal) =>
+      get<ContractorSummary>(co(c, `/contractors${toQuery({ year })}`), signal),
   };
 }
 

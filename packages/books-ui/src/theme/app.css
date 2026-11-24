@@ -3344,3 +3344,42 @@ a.mb-button {
   gap: 4px;
   font-size: 13px;
 }
+
+/* 1099 contractors: the payee name opens its details; the TIN and payee keys in the payee panel. */
+.mb-tax__name {
+  padding: 0;
+  font: inherit;
+  color: var(--action-link);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.mb-tax__name:hover {
+  text-decoration: underline;
+}
+
+.mb-tin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-payee-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-payee-keys li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}

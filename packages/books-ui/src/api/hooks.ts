@@ -34,6 +34,7 @@ import type {
   ManualEntryInput,
   MercuryMappingChoice,
   MercuryProfileApplyInput,
+  PayeeInput,
   ReceiptFieldsInput,
   ReceiptStatus,
   ReportKind,
@@ -891,3 +892,57 @@ export function useTaxSummaryCsvUrl(): (params: TaxSummaryQuery) => string | nul
  * `clearYear`, so that year's own choice (which would win) is cleared in the same server transaction.
  */
 export const useSetTaxLine = () => useCompanyWrite((api, c, v: TaxLineChange) => api.setTaxLine(c, v), ["tax"]);
+
+// ---------- Payees and 1099 contractors ----------
+
+/** The company's payees, TINs masked. */
+export function usePayees() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "payees" }),
+    queryFn: c ? ({ signal }) => client.payees(c, signal) : skipToken,
+  });
+}
+
+/** Payee keys of the year not yet on a payee, largest total first; idle when `year` is null. */
+export function usePayeeCandidates(year: number | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "payeeCandidates", year }),
+    queryFn: c && year !== null ? ({ signal }) => client.payeeCandidates(c, year, signal) : skipToken,
+  });
+}
+
+/** Who needs a Form 1099-NEC for the year. */
+export function useContractors(year: number) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "contractors", year }),
+    queryFn: c ? ({ signal }) => client.contractors(c, year, signal) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/** Create (no `id`) or update a payee; the contractor list and candidates follow. */
+export const useSavePayee = () =>
+  useCompanyWrite(
+    (api, c, v: { id?: string; input: PayeeInput }) =>
+      v.id === undefined ? api.createPayee(c, v.input) : api.updatePayee(c, v.id, v.input),
+    ["tax"],
+  );
+
+/**
+ * One payee's full TIN, asked for by the owner (the server audits it). Not a query: nothing caches it, so it lives
+ * only in the caller's state.
+ */
+export function useRevealTin(): (payeeId: string) => Promise<{ tin: string }> {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return (payeeId) => {
+    if (!c) return Promise.reject(new ApiError(0, "NO_COMPANY", "No company is selected"));
+    return client.revealTin(c, payeeId);
+  };
+}

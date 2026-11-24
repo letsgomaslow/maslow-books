@@ -1,0 +1,237 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import { type ContractorSummary, ContractorsScreen, type Payee, type PayeeCandidate } from "../src/index";
+import { type Call, defaultRoutes, MockReply, renderInShell, WORKING } from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+const FAQ =
+  "https://www.irs.gov/faqs/small-business-self-employed-other-business/form-1099-misc-independent-contractors";
+const TIN = "00-0001234";
+
+const row = (over: Partial<ContractorSummary["rows"][number]>): ContractorSummary["rows"][number] => ({
+  payeeId: "p-ada",
+  name: "Ada Contracting",
+  entityType: "individual",
+  tinMasked: "••-•••1234",
+  w9ReceivedOn: "2026-02-01",
+  reportableCents: "960000",
+  excludedCents: "61250",
+  exclusions: [{ reason: "cardPayment", amountCents: "61250" }],
+  needs1099: true,
+  missing: [],
+  exemptReason: null,
+  ...over,
+});
+
+const SUMMARY: ContractorSummary = {
+  taxYear: 2026,
+  thresholdCents: "200000",
+  thresholdSource: FAQ,
+  thresholdNote: null,
+  dueDate: "2027-01-31",
+  dueSource: "https://www.irs.gov/instructions/i1099gi",
+  dueNote: "Jan 31, 2027 is a Sunday: the IRS accepts it on the next business day, Feb 1, 2027.",
+  rows: [
+    row({}),
+    // Precedence (ruling F20): exempt, then below threshold, then missing, then needs a 1099.
+    row({ payeeId: "p-bea", name: "Bea Design", missing: ["tin", "w9"], tinMasked: null, w9ReceivedOn: null }),
+    row({
+      payeeId: "p-cal",
+      name: "Cal Writes",
+      reportableCents: "150000",
+      excludedCents: "0",
+      exclusions: [],
+      needs1099: false,
+      missing: ["tin"],
+    }),
+    row({
+      payeeId: "p-dee",
+      name: "Dee Corp",
+      entityType: "corporation",
+      needs1099: false,
+      exemptReason: "corporation",
+      missing: ["tin", "w9", "address", "entityType"],
+      exclusions: [
+        { reason: "paymentApp", amountCents: "30000" },
+        { reason: "refund", amountCents: "1000" },
+      ],
+      excludedCents: "31000",
+    }),
+  ],
+};
+
+const ADA: Payee = {
+  id: "p-ada",
+  name: "Ada Contracting",
+  is1099: true,
+  entityType: "individual",
+  legalServices: false,
+  tinType: "ein",
+  tinMasked: "••-•••1234",
+  w9ReceivedOn: "2026-02-01",
+  addressStreet: "1 Test Way",
+  addressCity: "Sampletown",
+  addressState: "OR",
+  addressZip: "97000",
+  email: null,
+  archived: false,
+  aliasKeys: ["ADA CONTRACTING"],
+};
+
+const CANDIDATES: PayeeCandidate[] = [
+  { aliasKey: "NORTHWIND CLOUD", sampleDescription: "Northwind Cloud 0423", payments: 4, totalCents: "120000" },
+];
+
+function renderAt(path = "/taxes/contractors?year=2026", extra: Record<string, unknown> = {}) {
+  return renderInShell(
+    path,
+    {
+      ...defaultRoutes(),
+      [`GET ${co}/contractors`]: SUMMARY,
+      [`GET ${co}/payees`]: [ADA],
+      [`GET ${co}/payees/candidates`]: CANDIDATES,
+      [`POST ${co}/payees/p-ada/reveal-tin`]: { tin: TIN },
+      [`PUT ${co}/payees/p-ada`]: (c: Call) => ({ ...ADA, ...(c.body as object) }),
+      [`POST ${co}/payees`]: (c: Call) => ({ ...ADA, id: "p-new", ...(c.body as object) }),
+      ...extra,
+    },
+    [{ path: "taxes/contractors", element: <ContractorsScreen today="2026-11-23" /> }],
+  );
+}
+
+const cells = (name: string) =>
+  within(screen.getByRole("row", { name: new RegExp(`^${name}`) }))
+    .getAllByRole("cell")
+    .map((c) => c.textContent);
+
+describe("1099 contractors screen", () => {
+  test("the header sentence comes from the due date and threshold, with the IRS source", async () => {
+    renderAt();
+    expect(await screen.findByRole("heading", { level: 1, name: "1099 contractors" })).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "File Form 1099-NEC and send copies by Jan 31, 2027 for payments of $2,000 or more in 2026",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /IRS source/ })).toHaveAttribute("href", FAQ);
+    expect(screen.getByText(SUMMARY.dueNote ?? "")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Tax year" })).toHaveValue("2026");
+  });
+
+  test("statuses and exclusions are text, in the ruled order", async () => {
+    renderAt();
+    await screen.findByRole("button", { name: "Ada Contracting" });
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(headers).toEqual(["Name", "Entity type", "TIN", "W-9", "Reportable", "Excluded", "Status"]);
+    expect(cells("Ada Contracting")).toEqual([
+      "Ada Contracting",
+      "Individual",
+      "••-•••1234",
+      "Feb 1, 2026",
+      "9,600.00",
+      "612.50Card payment 612.50",
+      "Needs a 1099",
+    ]);
+    expect(cells("Bea Design").at(-1)).toBe("Missing: TIN, W-9");
+    expect(cells("Bea Design")[2]).toBe("Not on file");
+    expect(cells("Cal Writes").at(-1)).toBe("Below threshold");
+    expect(cells("Dee Corp").at(-1)).toBe("Exempt: corporation");
+    expect(cells("Dee Corp")[5]).toBe("310.00Payment app 300.00; Refund netted 10.00");
+  });
+
+  test("Show TIN calls reveal, and the full TIN leaves the DOM when the panel closes", async () => {
+    const user = userEvent.setup();
+    const { calls } = renderAt();
+    const trigger = await screen.findByRole("button", { name: "Ada Contracting" });
+    await user.click(trigger);
+    const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
+    const tin = within(panel).getByLabelText("TIN");
+    expect(tin).toHaveAttribute("type", "password");
+    expect(tin).toHaveValue("");
+    expect(within(panel).getByText("Leave blank to keep ••-•••1234")).toBeInTheDocument();
+    expect(screen.queryByText(TIN)).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Show TIN" }));
+    expect(await within(panel).findByText(TIN)).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === `${co}/payees/p-ada/reveal-tin`)).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByText(TIN)).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(TIN);
+    expect(trigger).toHaveFocus();
+  });
+
+  test("saving with a blank TIN leaves tin out of the body", async () => {
+    const user = userEvent.setup();
+    const { calls } = renderAt();
+    await user.click(await screen.findByRole("button", { name: "Ada Contracting" }));
+    const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
+    await user.selectOptions(within(panel).getByLabelText("Entity type"), "soleProprietor");
+    await user.click(within(panel).getByRole("button", { name: "Save payee" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const body = calls.find((c) => c.method === "PUT")?.body as Record<string, unknown>;
+    expect(body).not.toHaveProperty("tin");
+    expect(body).toMatchObject({
+      name: "Ada Contracting",
+      is1099: true,
+      entityType: "soleProprietor",
+      tinType: "ein",
+      aliasKeys: ["ADA CONTRACTING"],
+    });
+  });
+
+  test("a typed TIN is sent; an INVALID_TIN refusal shows beside the TIN field", async () => {
+    const user = userEvent.setup();
+    const refusal = {
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "An EIN must be 9 digits, written NN-NNNNNNN",
+        details: { issues: [{ path: "tin", message: "An EIN must be 9 digits, written NN-NNNNNNN" }] },
+      },
+    };
+    const { calls } = renderAt(undefined, { [`PUT ${co}/payees/p-ada`]: new MockReply(400, refusal) });
+    await user.click(await screen.findByRole("button", { name: "Ada Contracting" }));
+    const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
+    await user.type(within(panel).getByLabelText("TIN"), "12-345");
+    await user.click(within(panel).getByRole("button", { name: "Save payee" }));
+    const tin = within(panel).getByLabelText("TIN");
+    await waitFor(() => expect(tin).toHaveAttribute("aria-invalid", "true"));
+    expect(within(panel).getByText("An EIN must be 9 digits, written NN-NNNNNNN")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ tin: "12-345" });
+  });
+
+  test("Find contractors lists payee keys; Mark as contractor creates a payee with that key", async () => {
+    const user = userEvent.setup();
+    let marked = false;
+    const { calls } = renderAt(undefined, {
+      [`GET ${co}/payees/candidates`]: () => (marked ? [] : CANDIDATES),
+      [`POST ${co}/payees`]: (c: Call) => {
+        marked = true;
+        return { ...ADA, id: "p-new", ...(c.body as object) };
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Find contractors" }));
+    const panel = await screen.findByRole("dialog", { name: "Find contractors" });
+    expect(await within(panel).findByText("Northwind Cloud 0423")).toBeInTheDocument();
+    expect(within(panel).getByText("1,200.00")).toBeInTheDocument();
+    expect(calls.some((c) => c.path === `${co}/payees/candidates`)).toBe(true);
+    await user.click(within(panel).getByRole("button", { name: "Mark Northwind Cloud as contractor" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === `${co}/payees`)).toBe(true));
+    expect(calls.find((c) => c.method === "POST" && c.path === `${co}/payees`)?.body).toEqual({
+      name: "Northwind Cloud",
+      is1099: true,
+      aliasKeys: ["NORTHWIND CLOUD"],
+    });
+    // The marked row leaves the list; focus stays in the panel, so Esc still closes it and returns focus.
+    await waitFor(() => expect(within(panel).queryByText("Northwind Cloud 0423")).not.toBeInTheDocument());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Find contractors" })).toHaveFocus();
+  });
+
+  test("the Taxes nav links to 1099 contractors", async () => {
+    renderAt();
+    const nav = await screen.findByRole("navigation");
+    expect(within(nav).getByRole("link", { name: "1099 contractors" })).toHaveAttribute("href", "/taxes/contractors");
+  });
+});
