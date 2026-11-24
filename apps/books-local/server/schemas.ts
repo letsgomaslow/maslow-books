@@ -347,6 +347,9 @@ const taxYear = z
 /** `GET /tax/catalog` and `GET /tax/mapping`: which form, for which tax year. */
 export const taxQuery = z.object({ form: z.enum(TAX_FORMS), year: taxYear });
 
+/** `GET /tax/summary` and `/tax/summary.csv`: the tax year, and the form (default: the business profile's). */
+export const taxSummaryQuery = z.object({ year: taxYear, form: z.enum(TAX_FORMS).optional() });
+
 /** `PUT /tax/mapping`: a ledger's line for one tax year, or every year (`taxYear` null); `lineKey` null clears it. */
 export const taxMappingBody = z.object({
   ledgerId: z.string().min(1),

@@ -1,3 +1,4 @@
+import { TAX_DISCLAIMER, taxSummary, taxSummaryCsv } from "@maslow/books-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
@@ -86,5 +87,65 @@ describe("tax routes", () => {
     const cleared = await call(h, "PUT", w("/tax/mapping"), { ...body, lineKey: null });
     expect(cleared.status).toBe(200);
     expect(row(await mapping(w), "54020").source).toBe("suggested");
+  });
+});
+
+interface SummaryLine {
+  key: string;
+  line: string | null;
+  amountCents: string;
+  deductibleCents: string | null;
+  ledgers: { code: string; amountCents: string; remainderOf: string | null }[];
+}
+interface Summary {
+  form: string;
+  exact: boolean;
+  caveat: string | null;
+  disclaimer: string;
+  sections: { section: string; lines: SummaryLine[] }[];
+  totals: Record<string, string>;
+}
+
+describe("tax summary routes", () => {
+  it("GET /tax/summary is 409 NO_TAX_CLASSIFICATION until the profile names a return, then uses it", async () => {
+    const none = await call<ErrorBody>(h, "GET", w("/tax/summary?year=2025"));
+    expect([none.status, none.body.error.code]).toEqual([409, "NO_TAX_CLASSIFICATION"]);
+    const saved = await call(h, "PUT", w("/business-profile"), { taxClassification: "s_corp_1120s" });
+    expect(saved.status).toBe(200);
+    const r = await call<Summary>(h, "GET", w("/tax/summary?year=2025"));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ form: "s_corp_1120s", exact: true, caveat: null, disclaimer: TAX_DISCLAIMER });
+    const lines = r.body.sections.flatMap((s) => s.lines);
+    const meals = lines.find((l) => l.key === "s.otherDeductionsMeals");
+    expect(typeof meals?.amountCents).toBe("string");
+    expect(typeof r.body.totals.otherNetCents).toBe("string");
+  });
+
+  it("GET /tax/summary?form&year falls back with the caveat; a bad year is 400 and an early one 422", async () => {
+    const r = await call<Summary>(h, "GET", w("/tax/summary?form=partnership_1065&year=2026"));
+    expect([r.status, r.body.form, r.body.exact, r.body.caveat]).toEqual([
+      200,
+      "partnership_1065",
+      false,
+      "Based on the 2025 form; confirm against the final",
+    ]);
+    const bad = await call<ErrorBody>(h, "GET", w("/tax/summary?year=26"));
+    expect([bad.status, bad.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+    const early = await call<ErrorBody>(h, "GET", w("/tax/summary?form=schedule_c&year=2019"));
+    expect([early.status, early.body.error.code]).toEqual([422, "TAX_YEAR_UNSUPPORTED"]);
+  });
+
+  it("GET /tax/summary.csv downloads the CSV, named for the form and year", async () => {
+    const res = await fetch(`${h.base}${w("/tax/summary.csv?form=s_corp_1120s&year=2026")}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="tax-summary-s_corp_1120s-2026.csv"');
+    const text = await res.text();
+    const expected = taxSummaryCsv(await taxSummary(h.db, h.workingId, { taxYear: 2026, form: "s_corp_1120s" }));
+    expect(text).toBe(expected);
+    expect(text.split("\r\n").slice(0, 2)).toEqual([
+      `"${TAX_DISCLAIMER}"`,
+      "Based on the 2025 form; confirm against the final",
+    ]);
   });
 });

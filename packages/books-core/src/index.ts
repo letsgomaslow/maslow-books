@@ -171,5 +171,17 @@ export * from "./secret-store/run-command.ts";
 export * from "./secret-store/store.ts";
 export * from "./settings/app-settings.ts";
 export * from "./tax/catalog/index.ts";
+export { centsToDecimal, csvField, taxSummaryCsv } from "./tax/csv.ts";
 export * from "./tax/errors.ts";
-export * from "./tax/mapping.ts";
+export {
+  type EffectiveLine,
+  effectiveLine,
+  effectiveLines,
+  listTaxMapping,
+  type MappingSource,
+  setLedgerTaxLine,
+  type TaxLineChoice,
+  type TaxMapping,
+  type TaxMappingRow,
+} from "./tax/mapping.ts";
+export * from "./tax/summary.ts";

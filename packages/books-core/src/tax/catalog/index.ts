@@ -52,6 +52,11 @@ export function catalogFor(form: TaxForm, taxYear: number): CatalogChoice {
   return { catalog, basedOnYear: catalog.taxYear, exact: catalog.taxYear === taxYear };
 }
 
+/** "Based on the 2025 form; confirm against the final" for a fallback year (`exact` false); null for the year's own. */
+export function fallbackCaveat(basedOnYear: number, exact: boolean): string | null {
+  return exact ? null : `Based on the ${basedOnYear} form; confirm against the final`;
+}
+
 /** The form's latest catalog: what an "every year" mapping is checked against. */
 export function latestCatalog(form: TaxForm): FormCatalog {
   return catalogFor(form, Number.MAX_SAFE_INTEGER).catalog;

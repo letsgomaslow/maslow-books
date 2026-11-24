@@ -1,12 +1,20 @@
-import { type BooksDb, catalogFor, listTaxMapping, setLedgerTaxLine } from "@maslow/books-core";
+import {
+  type BooksDb,
+  catalogFor,
+  listTaxMapping,
+  setLedgerTaxLine,
+  taxSummary,
+  taxSummaryCsv,
+} from "@maslow/books-core";
 import { Router } from "express";
 import { sendJson } from "../json.ts";
-import { parse, taxMappingBody, taxQuery } from "../schemas.ts";
+import { parse, taxMappingBody, taxQuery, taxSummaryQuery } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 /**
  * Tax lines: a form's line catalog for a tax year (or the latest earlier one), the ledger → line mapping with each
- * ledger's activity, and the owner's choice of a line (refused on the mirror; allowed in closed years, audited).
+ * ledger's activity, the owner's choice of a line (refused on the mirror; allowed in closed years, audited), and the
+ * books by form line (JSON, or CSV to download).
  */
 export function taxRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
@@ -20,6 +28,20 @@ export function taxRoutes(db: BooksDb): Router {
   });
   router.put("/tax/mapping", async (req, res) => {
     sendJson(res, await setLedgerTaxLine(db, companyOf(res).id, parse(taxMappingBody, req.body), ACTOR));
+  });
+  router.get("/tax/summary", async (req, res) => {
+    const { form, year } = parse(taxSummaryQuery, req.query);
+    sendJson(res, await taxSummary(db, companyOf(res).id, { taxYear: year, form }));
+  });
+  router.get("/tax/summary.csv", async (req, res) => {
+    const { form, year } = parse(taxSummaryQuery, req.query);
+    const summary = await taxSummary(db, companyOf(res).id, { taxYear: year, form });
+    res.set({
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="tax-summary-${summary.form}-${summary.taxYear}.csv"`,
+      "Cache-Control": "private, no-store",
+    });
+    res.status(200).send(taxSummaryCsv(summary));
   });
   return router;
 }

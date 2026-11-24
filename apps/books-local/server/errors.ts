@@ -23,6 +23,7 @@ import {
   SecretStoreError,
   SourceAccountFieldError,
   TaxError,
+  type TaxErrorCode,
   UNAUTHORIZED_MESSAGE,
   UNREACHABLE_MESSAGE,
 } from "@maslow/books-core";
@@ -105,6 +106,13 @@ const RECEIPT_STATUS: Record<ReceiptErrorCode, number> = {
   UNSUPPORTED_FILE: 415,
 };
 
+/** No catalog or no such line is a bad request (422); no tax classification is the profile's state (409). */
+const TAX_STATUS: Record<TaxErrorCode, number> = {
+  TAX_YEAR_UNSUPPORTED: 422,
+  UNKNOWN_TAX_LINE: 422,
+  NO_TAX_CLASSIFICATION: 409,
+};
+
 export interface ErrorBody {
   status: number;
   error: { code: string; message: string; details?: unknown };
@@ -145,7 +153,7 @@ export function toErrorBody(e: unknown): ErrorBody {
   }
   if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
   if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
-  if (e instanceof TaxError) return { status: 422, error: { code: e.code, message: e.message } };
+  if (e instanceof TaxError) return { status: TAX_STATUS[e.code], error: { code: e.code, message: e.message } };
   if (e instanceof ReceiptError) return { status: RECEIPT_STATUS[e.code], error: { code: e.code, message: e.message } };
   if (e instanceof MercuryApiError) {
     return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };

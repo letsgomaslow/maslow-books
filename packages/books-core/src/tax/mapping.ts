@@ -11,6 +11,7 @@ import { ledgerActivity } from "../reports/activity.ts";
 import {
   catalogFor,
   type FormCatalog,
+  fallbackCaveat,
   latestCatalog,
   lineOf,
   OWNER_EQUITY_KEY,
@@ -33,7 +34,7 @@ export interface EffectiveLine {
   rule: TaxRule | null;
 }
 
-type LedgerRow = Pick<
+export type LedgerRow = Pick<
   typeof ledgers.$inferSelect,
   "id" | "sortCode" | "name" | "type" | "normalSide" | "parentId" | "requiredPurpose" | "taxCategory"
 >;
@@ -53,7 +54,7 @@ const STARTER_BY_CODE = new Map(STARTER_CHART.map((l) => [l.sortCode, l]));
 const UNCATEGORIZED_PURPOSES = new Set(["uncatInflow", "uncatOutflow"]);
 
 /** An uncategorized in/out ledger, by its system purpose (or, with no category, the starter chart's for its code). */
-function isUncategorized(l: LedgerRow): boolean {
+export function isUncategorized(l: LedgerRow): boolean {
   if (l.requiredPurpose !== null) return UNCATEGORIZED_PURPOSES.has(l.requiredPurpose);
   const starter = l.taxCategory === null ? STARTER_BY_CODE.get(l.sortCode)?.requiredPurpose : undefined;
   return starter !== undefined && UNCATEGORIZED_PURPOSES.has(starter);
@@ -107,13 +108,13 @@ function userLine(catalog: FormCatalog, forYear?: string, everyYear?: string): E
   return null;
 }
 
-interface Resolved {
+export interface Resolved {
   rows: LedgerRow[];
   lines: Map<string, EffectiveLine>;
 }
 
 /** Every ledger of the company and its effective line on `form` for `taxYear`, in two queries. */
-async function resolveAll(db: DbOrTx, companyId: string, form: TaxForm, taxYear: number): Promise<Resolved> {
+export async function resolveAll(db: DbOrTx, companyId: string, form: TaxForm, taxYear: number): Promise<Resolved> {
   const { catalog } = catalogFor(form, taxYear);
   await loadCompany(db, companyId);
   const rows = await db.select(LEDGER_COLUMNS).from(ledgers).where(eq(ledgers.companyId, companyId));
@@ -278,11 +279,13 @@ export interface TaxMapping {
   basedOnYear: number;
   exact: boolean;
   disclaimer: string;
+  /** "Based on the <year> form; confirm against the final" when the year's own catalog isn't shipped; else null. */
+  caveat: string | null;
   ledgers: TaxMappingRow[];
 }
 
-/** Natural-side activity per ledger for the calendar year. */
-async function yearActivity(db: BooksDb, companyId: string, taxYear: number): Promise<Map<string, Cents>> {
+/** Debit-positive activity per ledger for the calendar year (the caller turns it to the ledger's natural side). */
+export async function yearActivity(db: BooksDb, companyId: string, taxYear: number): Promise<Map<string, Cents>> {
   const column = { startDate: `${taxYear}-01-01`, endDate: `${taxYear}-12-31` };
   const activity = await ledgerActivity(db, companyId, [column], "activity");
   return new Map([...activity].map(([id, [cents]]) => [id, cents ?? 0n]));
@@ -310,5 +313,6 @@ export async function listTaxMapping(
     const activityCents = r.normalSide === "credit" ? -debit : debit;
     list.push({ ledgerId, code, name, type, taxCategory, ...effective, activityCents });
   }
-  return { ...opts, basedOnYear, exact, disclaimer: TAX_DISCLAIMER, ledgers: list };
+  const caveat = fallbackCaveat(basedOnYear, exact);
+  return { ...opts, basedOnYear, exact, disclaimer: TAX_DISCLAIMER, caveat, ledgers: list };
 }

@@ -1084,7 +1084,21 @@ export interface TaxMapping {
   exact: boolean;
   /** Shown verbatim wherever tax lines appear. */
   disclaimer: string;
+  /** "Based on the <year> form; confirm against the final" when `exact` is false; else null. */
+  caveat: string | null;
   ledgers: TaxMappingRow[];
+}
+
+/** `GET /tax/catalog` and `GET /tax/mapping`: which form, for which tax year. */
+export interface TaxQuery {
+  form: TaxForm;
+  year: number;
+}
+
+/** `GET /tax/summary` and `/tax/summary.csv`: the year, and the form (default: the business profile's). */
+export interface TaxSummaryQuery {
+  year: number;
+  form?: TaxForm;
 }
 
 /** `PUT /tax/mapping` (body and reply): one year, or every year (`taxYear` null); `lineKey` null clears it. */
@@ -1093,4 +1107,56 @@ export interface TaxLineChoice {
   form: TaxForm;
   taxYear: number | null;
   lineKey: string | null;
+}
+
+/** One ledger's part of a tax-summary line; `remainderOf` names the line whose non-deductible part this is. */
+export interface TaxSummaryLedger {
+  ledgerId: string;
+  code: string;
+  name: string;
+  amountCents: CentsString;
+  remainderOf: string | null;
+}
+
+export interface TaxSummaryLine {
+  key: string;
+  line: string | null;
+  label: string;
+  /** The book amount (its ledgers, remainder rows included). */
+  amountCents: CentsString;
+  /** What a deduction line puts on the form (limited by `deductiblePct`); null on other lines. */
+  deductibleCents: CentsString | null;
+  deductiblePct: number | null;
+  rule: TaxRule | null;
+  note: string | null;
+  ledgers: TaxSummaryLedger[];
+}
+
+export interface TaxSummarySection {
+  section: TaxLineSection;
+  lines: TaxSummaryLine[];
+}
+
+/** `incomeCents − deductionsCents − otherNetCents` is the P&L's net income for the year. */
+export interface TaxSummaryTotals {
+  incomeCents: CentsString;
+  deductionsCents: CentsString;
+  deductibleDeductionsCents: CentsString;
+  otherNetCents: CentsString;
+}
+
+/** `GET /tax/summary?year&form`: the books by form line for a calendar year (409 `NO_TAX_CLASSIFICATION`). */
+export interface TaxSummary {
+  form: TaxForm;
+  formName: string;
+  taxYear: number;
+  basedOnYear: number;
+  exact: boolean;
+  disclaimer: string;
+  caveat: string | null;
+  period: { from: IsoDate; to: IsoDate };
+  sections: TaxSummarySection[];
+  totals: TaxSummaryTotals;
+  unmapped: { ledgerId: string; code: string; name: string; amountCents: CentsString }[];
+  uncategorizedCents: CentsString;
 }

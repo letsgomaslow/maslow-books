@@ -80,6 +80,7 @@ import type {
   shadowComparison,
   stageStatement,
   syncMercury,
+  taxSummary,
   trialBalance,
   undoBatch,
   updateAiSettings,
@@ -164,6 +165,7 @@ import type {
   TaxForm,
   TaxLineChoice,
   TaxMapping,
+  TaxSummary,
   TransactionRow,
   UsState,
 } from "@maslow/books-ui";
@@ -191,6 +193,7 @@ import type {
   sourceAccountCreateBody,
   sourceAccountUpdateBody,
   taxMappingBody,
+  taxSummaryQuery,
   transferBody,
 } from "../server/schemas.ts";
 
@@ -346,4 +349,7 @@ export type ApiContract = [
   Expect<Same<Jsonify<CoreTaxLineChoice>, TaxLineChoice>>,
   Expect<Same<CoreTaxForm, TaxForm>>,
   Expect<Same<CoreTaxCategory, TaxCategory>>,
+  // Tax summary (Plan 4 Task 2): the books by form line, with the summary query's form.
+  Expect<Same<Served<typeof taxSummary>, TaxSummary>>,
+  Expect<Same<NonNullable<z.input<typeof taxSummaryQuery>["form"]>, TaxForm>>,
 ];
