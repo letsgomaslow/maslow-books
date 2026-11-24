@@ -52,7 +52,7 @@ describe("CPA package dialog", () => {
     expect(button).toHaveClass("mb-button--primary");
   });
 
-  test("shows the masked tax-ID line and offers no tax-ID option; Download asks for the year and receipts", async () => {
+  test("says what is masked (not receipts) and offers no tax-ID option; Download asks for the year and receipts", async () => {
     const user = userEvent.setup();
     const { fetch } = renderAt(NOT_READY);
     const trigger = await screen.findByRole("button", { name: "Download anyway (not ready)" });
@@ -60,7 +60,9 @@ describe("CPA package dialog", () => {
     const dialog = screen.getByRole("dialog", { name: "CPA package for 2026" });
     expect(within(dialog).getByText(MASKED_TAX_IDS_NOTE)).toBeInTheDocument();
     expect(MASKED_TAX_IDS_NOTE).toBe(
-      "Tax ID numbers are shown masked (last 4 digits). Your tax professional will ask you for the full numbers directly.",
+      "The files Maslow Books writes show tax ID numbers masked (last 4 digits). Receipts are copied as uploaded and " +
+        "are not masked: a W-9 or payment confirmation may show a full number, so review them before sharing, or leave " +
+        "them out. Your tax professional will ask you for the full numbers directly.",
     );
     const receipts = within(dialog).getByRole("checkbox", { name: "Include receipts" });
     expect(receipts).toBeChecked();

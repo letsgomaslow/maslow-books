@@ -5,9 +5,14 @@ import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { downloadBlob } from "../reports/csv";
 
-/** The dialog's fixed line: there is no option to include tax IDs (owner decision O2). */
+/**
+ * The dialog's fixed line: there is no option to include tax IDs (owner decision O2). Masking covers the files Maslow
+ * Books writes; receipts are the owner's uploads, copied as they are.
+ */
 export const MASKED_TAX_IDS_NOTE =
-  "Tax ID numbers are shown masked (last 4 digits). Your tax professional will ask you for the full numbers directly.";
+  "The files Maslow Books writes show tax ID numbers masked (last 4 digits). Receipts are copied as uploaded and " +
+  "are not masked: a W-9 or payment confirmation may show a full number, so review them before sharing, or leave " +
+  "them out. Your tax professional will ask you for the full numbers directly.";
 
 export interface PackageDialogProps {
   taxYear: number;
