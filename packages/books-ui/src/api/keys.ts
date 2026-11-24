@@ -45,6 +45,8 @@ export const queryKeys = {
   receipts: scoped<object>("receipts"),
   /** Categorization rules: the list and a draft's preview. */
   rules: scoped<object>("rules"),
+  /** Tax lines: a form's catalog, the ledger mapping and the summary, by form and year. */
+  tax: scoped<object>("tax"),
   /** App-wide, not per company: the AI providers and their usage. `ai()` is the prefix that invalidates both. */
   ai: (part?: "providers" | "usage" | "settings", params?: object): readonly unknown[] =>
     part === undefined ? ["books", "ai"] : params === undefined ? ["books", "ai", part] : ["books", "ai", part, params],
@@ -69,4 +71,5 @@ export type Scope =
   | "mercury"
   | "imports"
   | "receipts"
-  | "rules";
+  | "rules"
+  | "tax";

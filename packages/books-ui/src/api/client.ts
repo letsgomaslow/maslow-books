@@ -84,6 +84,12 @@ import type {
   Task,
   TaskRefreshResult,
   TaskStatus,
+  TaxCatalogChoice,
+  TaxLineChoice,
+  TaxMapping,
+  TaxQuery,
+  TaxSummary,
+  TaxSummaryQuery,
   TransactionFilter,
   TransactionRow,
 } from "./types";
@@ -221,6 +227,7 @@ export function createBooksClient(opts: ClientOptions) {
   return {
     ...importCalls(call, uploader(opts), co),
     ...receiptCalls(call, uploader(opts), co),
+    ...taxCalls(call, co, base),
     /** Where a stored file (a statement or receipt) is served, for links, images and `<object>`. */
     fileUrl: (c: string, fileId: string) => `${base}${co(c, `/files/${id(fileId)}`)}`,
     companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
@@ -405,6 +412,22 @@ function receiptCalls(call: Call, upload: Upload, co: (companyId: string, path: 
     detachReceipt: (c: string, receiptId: string) => call<Receipt>("POST", r(c, receiptId, "/detach")),
     applyReceiptCategory: (c: string, receiptId: string) => call<Receipt>("POST", r(c, receiptId, "/apply-category")),
     dismissReceipt: (c: string, receiptId: string) => call<Receipt>("POST", r(c, receiptId, "/dismiss")),
+  };
+}
+
+/** The tax routes (`/companies/:id/tax/…`): a form's lines, the ledger mapping and the summary by form line. */
+function taxCalls(call: Call, co: (companyId: string, path: string) => string, base: string) {
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
+  return {
+    taxCatalog: (c: string, params: TaxQuery, signal?: AbortSignal) =>
+      get<TaxCatalogChoice>(co(c, `/tax/catalog${toQuery(params)}`), signal),
+    taxMapping: (c: string, params: TaxQuery, signal?: AbortSignal) =>
+      get<TaxMapping>(co(c, `/tax/mapping${toQuery(params)}`), signal),
+    setTaxLine: (c: string, choice: TaxLineChoice) => call<TaxLineChoice>("PUT", co(c, "/tax/mapping"), choice),
+    taxSummary: (c: string, params: TaxSummaryQuery, signal?: AbortSignal) =>
+      get<TaxSummary>(co(c, `/tax/summary${toQuery(params)}`), signal),
+    /** Where the summary's CSV downloads from (a plain link: the server names the file). */
+    taxSummaryCsvUrl: (c: string, params: TaxSummaryQuery) => `${base}${co(c, `/tax/summary.csv${toQuery(params)}`)}`,
   };
 }
 

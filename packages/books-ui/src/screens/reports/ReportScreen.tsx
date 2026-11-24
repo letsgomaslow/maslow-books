@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLedgers, useReport } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { CentsString, LedgerNode, ReportParams, ReportPeriod } from "../../api/types";
@@ -8,7 +8,7 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { csvFileName, downloadCsv, reportCsv } from "./csv";
-import { DrillDrawer, type DrillTarget } from "./DrillDrawer";
+import { DrillDrawer } from "./DrillDrawer";
 import {
   balanceSheetModel,
   cashFlowModel,
@@ -19,6 +19,7 @@ import {
 } from "./model";
 import { parentKeys, ReportTable } from "./ReportTable";
 import { useFrequency, useReportRange } from "./range";
+import { useDrill } from "./useDrill";
 
 export type StatementKind = "balance-sheet" | "profit-and-loss" | "cash-flow";
 
@@ -148,24 +149,6 @@ function FrequencyPicker({ value, onChange }: { value: ReportPeriod; onChange: (
       ))}
     </fieldset>
   );
-}
-
-/** The open drill target; closing puts focus back on the cell that opened it. */
-function useDrill() {
-  const [target, setTarget] = useState<DrillTarget | null>(null);
-  const trigger = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (target || !trigger.current) return;
-    if (trigger.current.isConnected) trigger.current.focus();
-    trigger.current = null;
-  }, [target]);
-  const open = useCallback((row: ModelRow, column: ModelColumn, value: CentsString, el: HTMLElement) => {
-    if (!row.drill) return;
-    trigger.current = el;
-    setTarget({ row, column, value, mode: row.drill });
-  }, []);
-  const close = useCallback(() => setTarget(null), []);
-  return { target, open, close };
 }
 
 /** Ids of the ledgers whose balance-sheet figure is computed net income, with that purpose. */

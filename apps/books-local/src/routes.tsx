@@ -19,6 +19,8 @@ import {
   RulesScreen,
   SettingsScreen,
   TasksScreen,
+  TaxMappingScreen,
+  TaxSummaryScreen,
   TransactionsScreen,
   TrialBalanceScreen,
   WelcomeScreen,
@@ -57,6 +59,8 @@ const shellRoutes: RouteObject[] = [
   { path: "reports/cash-flow", element: <ReportScreen kind="cash-flow" /> },
   { path: "reports/general-ledger", element: <GeneralLedgerScreen /> },
   { path: "reports/trial-balance", element: <TrialBalanceScreen /> },
+  { path: "taxes/summary", element: <TaxSummaryScreen /> },
+  { path: "taxes/mapping", element: <TaxMappingScreen /> },
   { path: "journal-entries", element: <JournalEntriesScreen /> },
   { path: "invoices", element: <InvoicesScreen /> },
   { path: "chart-of-accounts", element: <ChartOfAccountsScreen /> },
@@ -66,6 +70,7 @@ const shellRoutes: RouteObject[] = [
   { path: "onboarding", element: <OnboardingFlow /> },
   { path: "onboarding/:step", element: <OnboardingFlow /> },
   { path: "reports", element: <Navigate to="/reports/balance-sheet" replace /> },
+  { path: "taxes", element: <Navigate to="/taxes/summary" replace /> },
   { path: "*", element: <PlaceholderScreen title="Page not found" /> },
 ];
 

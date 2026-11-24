@@ -3243,3 +3243,104 @@ object.mb-receipt__preview {
   border-left: 3px solid var(--tone-info);
   background: var(--app-hover);
 }
+
+/* ---------- Taxes (tax summary, tax mapping) ---------- */
+
+/* A link styled as a button (the CSV download is a plain link) keeps the button's look. */
+a.mb-button {
+  text-decoration: none;
+}
+
+.mb-tax {
+  overflow: auto;
+}
+
+/* The disclaimer, and the caveat for a year whose form isn't final: text, set off by an info edge. */
+.mb-tax-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--text-heading);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 3px 0 0 var(--tone-info);
+}
+
+.mb-tax-note p {
+  margin: 0;
+}
+
+.mb-tax-note__caveat {
+  font-weight: 600;
+}
+
+.mb-tax__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mb-tax__table {
+  border: 1px solid var(--border-hairline);
+}
+
+.mb-tax__label {
+  min-width: 240px;
+  white-space: normal;
+}
+
+.mb-tax__line-note {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mb-tax__rule {
+  max-width: 420px;
+  white-space: normal;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mb-tax__totals {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 4px 24px;
+  margin: 0;
+}
+
+.mb-tax__totals div {
+  display: contents;
+}
+
+.mb-tax__totals dt {
+  color: var(--text-secondary);
+}
+
+.mb-tax__totals dd {
+  margin: 0;
+}
+
+.mb-tax__change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mb-tax__scope {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mb-tax__scope-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}

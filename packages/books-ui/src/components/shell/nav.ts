@@ -43,6 +43,16 @@ export const BOOKS_NAV: NavItem[] = [
       { label: "Trial balance", to: "/reports/trial-balance" },
     ],
   },
+  {
+    label: "Taxes",
+    to: "/taxes",
+    icon: "calendar",
+    // Each Plan 4 screen adds its own item (ruling F15): 1099 contractors and Year end come later.
+    children: [
+      { label: "Tax summary", to: "/taxes/summary" },
+      { label: "Tax mapping", to: "/taxes/mapping" },
+    ],
+  },
   { label: "Chart of accounts", to: "/chart-of-accounts", icon: "chart" },
   { label: "Rules", to: "/rules", icon: "rules" },
   { label: "Settings", to: "/settings", icon: "settings" },

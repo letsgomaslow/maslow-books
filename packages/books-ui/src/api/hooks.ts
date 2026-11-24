@@ -47,6 +47,9 @@ import type {
   SourceAccountUpdateInput,
   SplitInput,
   TaskStatus,
+  TaxLineChoice,
+  TaxQuery,
+  TaxSummaryQuery,
   TransactionFilter,
 } from "./types";
 
@@ -319,6 +322,7 @@ const LEDGER_WRITE: Scope[] = [
   "dashboard",
   "tasks",
   "checklist",
+  "tax",
 ];
 const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "checklist"];
 const TASK_WRITE: Scope[] = ["tasks", "dashboard", "checklist"];
@@ -419,9 +423,9 @@ export const useReopenBooks = () =>
 export const useSetTaxesFiledThrough = () =>
   useCompanyWrite((api, c, v: { date: IsoDate | null }) => api.setTaxesFiledThrough(c, v.date), "company");
 
-/** Sends only the changed fields; the profile touches no figures, so only its own query is refreshed. */
+/** Sends only the changed fields; the profile touches no figures, but its tax classification picks the tax form. */
 export const useUpdateBusinessProfile = () =>
-  useCompanyWrite((api, c, v: BusinessProfilePatch) => api.updateBusinessProfile(c, v), ["businessProfile"]);
+  useCompanyWrite((api, c, v: BusinessProfilePatch) => api.updateBusinessProfile(c, v), ["businessProfile", "tax"]);
 
 export const useCreateLedger = () =>
   useCompanyWrite((api, c, v: LedgerCreateInput) => api.createLedger(c, v), LEDGER_WRITE);
@@ -840,3 +844,58 @@ export const useReorderRules = () =>
 /** "Save and apply": categorizes the matching transactions, so every figure may change. */
 export const useApplyRule = () =>
   useCompanyWrite((api, c, v: { id: string }) => api.applyRule(c, v.id), [...LEDGER_WRITE, ...RULE_WRITE]);
+
+// ---------- Tax lines ----------
+
+/** A form's line catalog for a year (or the latest earlier one); idle when `params` is null. */
+export function useTaxCatalog(params: TaxQuery | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "catalog", ...params }),
+    queryFn: c && params ? ({ signal }) => client.taxCatalog(c, params, signal) : skipToken,
+  });
+}
+
+/** Every P&L ledger (and active balance-sheet ones) with its line on the form; idle when `params` is null. */
+export function useTaxMapping(params: TaxQuery | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "mapping", ...params }),
+    queryFn: c && params ? ({ signal }) => client.taxMapping(c, params, signal) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/** The books by form line for a year; idle when `params` is null. */
+export function useTaxSummary(params: TaxSummaryQuery | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.tax(c ?? "", { part: "summary", ...params }),
+    queryFn: c && params ? ({ signal }) => client.taxSummary(c, params, signal) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/** Where the selected company's tax summary CSV downloads from; null with no company. */
+export function useTaxSummaryCsvUrl(): (params: TaxSummaryQuery) => string | null {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return (params) => (c ? client.taxSummaryCsvUrl(c, params) : null);
+}
+
+/**
+ * The owner's line for a ledger. For one year the choice is saved for that year. For every year it is saved for every
+ * year and that year's own choice (if any) is cleared, since a year's own choice wins over the every-year one.
+ */
+export const useSetTaxLine = () =>
+  useCompanyWrite(
+    async (api, c, v: { choice: TaxLineChoice; shownYear: number }) => {
+      const saved = await api.setTaxLine(c, v.choice);
+      if (v.choice.taxYear === null) await api.setTaxLine(c, { ...v.choice, taxYear: v.shownYear, lineKey: null });
+      return saved;
+    },
+    ["tax"],
+  );

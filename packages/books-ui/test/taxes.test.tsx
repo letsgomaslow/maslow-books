@@ -1,0 +1,421 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  defaultTaxYear,
+  type TaxCatalogChoice,
+  type TaxLine,
+  type TaxMapping,
+  TaxMappingScreen,
+  type TaxSummary,
+  TaxSummaryScreen,
+} from "../src/index";
+import { type Call, defaultRoutes, renderInShell, requestedUrls, stubLayout, WORKING } from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+const DISCLAIMER = "Suggested mapping, not tax advice. Review it with your tax professional.";
+const CAVEAT = "Based on the 2025 form; confirm against the final";
+const MEALS_SOURCE = "https://www.irs.gov/pub/irs-pdf/i1040sc.pdf";
+
+const MEALS_RULE = {
+  text: "In most cases, you can deduct only 50% of your business meal expenses.",
+  source: MEALS_SOURCE,
+  section: "Line 24b — Amount of deduction",
+};
+
+/** The brief's Schedule C 2026 fixture: sales, meals, contractors, software and an uncategorized outflow. */
+const SUMMARY: TaxSummary = {
+  form: "schedule_c",
+  formName: "Schedule C (Form 1040)",
+  taxYear: 2026,
+  basedOnYear: 2026,
+  exact: true,
+  disclaimer: DISCLAIMER,
+  caveat: null,
+  period: { from: "2026-01-01", to: "2026-12-31" },
+  sections: [
+    {
+      section: "income",
+      lines: [
+        {
+          key: "sc.grossReceipts",
+          line: "1",
+          label: "Gross receipts or sales",
+          amountCents: "1000000",
+          deductibleCents: null,
+          deductiblePct: null,
+          rule: null,
+          note: null,
+          ledgers: [
+            { ledgerId: "L-sales", code: "41000", name: "Sales Revenue", amountCents: "1000000", remainderOf: null },
+          ],
+        },
+      ],
+    },
+    {
+      section: "deductions",
+      lines: [
+        {
+          key: "sc.contractLabor",
+          line: "11",
+          label: "Contract labor",
+          amountCents: "250000",
+          deductibleCents: "250000",
+          deductiblePct: null,
+          rule: null,
+          note: null,
+          ledgers: [
+            {
+              ledgerId: "L-contract",
+              code: "53180",
+              name: "Contractors and Consultants",
+              amountCents: "250000",
+              remainderOf: null,
+            },
+          ],
+        },
+        {
+          key: "sc.meals",
+          line: "24b",
+          label: "Deductible meals",
+          amountCents: "40000",
+          deductibleCents: "20000",
+          deductiblePct: 50,
+          rule: MEALS_RULE,
+          note: null,
+          ledgers: [{ ledgerId: "L-meals", code: "55500", name: "Meals", amountCents: "40000", remainderOf: null }],
+        },
+      ],
+    },
+    {
+      section: "notOnForm",
+      lines: [
+        {
+          key: "review",
+          line: null,
+          label: "Not mapped — review",
+          amountCents: "5000",
+          deductibleCents: null,
+          deductiblePct: null,
+          rule: null,
+          note: null,
+          ledgers: [
+            {
+              ledgerId: "L-uncat",
+              code: "59900",
+              name: "Uncategorized Cash Outflow",
+              amountCents: "5000",
+              remainderOf: null,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  totals: {
+    incomeCents: "1000000",
+    deductionsCents: "290000",
+    deductibleDeductionsCents: "270000",
+    otherNetCents: "5000",
+  },
+  unmapped: [{ ledgerId: "L-uncat", code: "59900", name: "Uncategorized Cash Outflow", amountCents: "5000" }],
+  uncategorizedCents: "5000",
+};
+
+/** Form 1120-S 2026 falls back to the 2025 form; the meals' other half sits on K16c and doesn't drill. */
+const SUMMARY_1120S: TaxSummary = {
+  ...SUMMARY,
+  form: "s_corp_1120s",
+  formName: "Form 1120-S",
+  basedOnYear: 2025,
+  exact: false,
+  caveat: CAVEAT,
+  sections: [
+    {
+      section: "scheduleK",
+      lines: [
+        {
+          key: "s.nondeductibleExpenses",
+          line: "K16c",
+          label: "Nondeductible expenses",
+          amountCents: "20000",
+          deductibleCents: null,
+          deductiblePct: null,
+          rule: null,
+          note: null,
+          ledgers: [
+            {
+              ledgerId: "L-meals",
+              code: "55500",
+              name: "Meals",
+              amountCents: "20000",
+              remainderOf: "s.otherDeductionsMeals",
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  unmapped: [],
+};
+
+const line = (key: string, printed: string | null, label: string, section: TaxLine["section"]): TaxLine => ({
+  key,
+  line: printed,
+  label,
+  section,
+  deductiblePct: null,
+  remainderLineKey: null,
+  source: null,
+  rule: null,
+  note: null,
+});
+
+const MEALS_LINE = {
+  ...line("sc.meals", "24b", "Deductible meals", "deductions"),
+  deductiblePct: 50,
+  rule: MEALS_RULE,
+};
+
+const CATALOG: TaxCatalogChoice = {
+  basedOnYear: 2026,
+  exact: true,
+  catalog: {
+    form: "schedule_c",
+    taxYear: 2026,
+    formName: "Schedule C (Form 1040)",
+    source: "https://www.irs.gov/pub/irs-pdf/f1040sc.pdf",
+    instructions: MEALS_SOURCE,
+    lines: [
+      line("sc.grossReceipts", "1", "Gross receipts or sales", "income"),
+      MEALS_LINE,
+      line("sc.otherExpenses", "27b", "Other expenses (from line 48)", "deductions"),
+      line("review", null, "Not mapped — review", "notOnForm"),
+    ],
+    suggest: {} as TaxCatalogChoice["catalog"]["suggest"],
+  },
+};
+
+const MAPPING: TaxMapping = {
+  form: "schedule_c",
+  taxYear: 2026,
+  basedOnYear: 2026,
+  exact: true,
+  disclaimer: DISCLAIMER,
+  caveat: null,
+  ledgers: [
+    {
+      ledgerId: "L-meals",
+      code: "55500",
+      name: "Meals",
+      type: "expense",
+      taxCategory: "meals",
+      line: MEALS_LINE,
+      source: "suggested",
+      note: null,
+      rule: MEALS_RULE,
+      activityCents: "40000",
+    },
+  ],
+};
+
+const profile = (taxClassification: string | null) => ({ taxClassification });
+
+function routes(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...defaultRoutes(),
+    [`GET ${co}/business-profile`]: profile("schedule_c"),
+    [`GET ${co}/tax/summary`]: SUMMARY,
+    [`GET ${co}/tax/mapping`]: MAPPING,
+    [`GET ${co}/tax/catalog`]: CATALOG,
+    [`GET ${co}/ledgers`]: [],
+    [`GET ${co}/line-entries`]: { rows: [], total: 0, openingBalanceCents: "0" },
+    [`PUT ${co}/tax/mapping`]: (c: Call) => c.body,
+    ...over,
+  };
+}
+
+const SCREENS = (today: string) => [
+  { path: "taxes/summary", element: <TaxSummaryScreen today={today} /> },
+  { path: "taxes/mapping", element: <TaxMappingScreen today={today} /> },
+];
+
+const renderAt = (path: string, over: Record<string, unknown> = {}, today = "2027-03-01") =>
+  renderInShell(path, routes(over), SCREENS(today));
+
+let restoreLayout: () => void;
+beforeAll(() => {
+  // The drill drawer's grid is virtualized: jsdom has no layout.
+  restoreLayout = stubLayout({ clientHeight: 600, clientWidth: 1000, scrollHeight: 400 });
+});
+afterAll(() => restoreLayout());
+
+describe("Tax summary", () => {
+  test("shows the form and year, the disclaimer verbatim, and no caveat for the year's own form", async () => {
+    renderAt("/taxes/summary");
+    expect(await screen.findByRole("heading", { level: 1, name: "Tax summary" })).toBeInTheDocument();
+    expect(await screen.findByText("Schedule C (Form 1040), 2026")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent(DISCLAIMER);
+    expect(screen.queryByText(/Based on the/)).not.toBeInTheDocument();
+  });
+
+  test("says Based on the 2025 form when the year falls back", async () => {
+    renderAt("/taxes/summary", {
+      [`GET ${co}/business-profile`]: profile("s_corp_1120s"),
+      [`GET ${co}/tax/summary`]: SUMMARY_1120S,
+    });
+    const note = await screen.findByRole("note");
+    await waitFor(() => expect(note).toHaveTextContent(CAVEAT));
+    expect(note).toHaveTextContent(DISCLAIMER);
+    // The remainder row names its ledger but is not a drill.
+    expect(screen.getByText("55500 Meals — non-deductible part")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /55500 Meals/ })).not.toBeInTheDocument();
+  });
+
+  test("a meals row shows full and deductible amounts, the rule and a link to the IRS source", async () => {
+    renderAt("/taxes/summary");
+    const deductions = await screen.findByRole("table", { name: "Deductions" });
+    const meals = within(deductions).getByRole("rowheader", { name: "Deductible meals" }).closest("tr");
+    if (!meals) throw new Error("No meals row");
+    expect(meals).toHaveTextContent("400.00");
+    expect(meals).toHaveTextContent("200.00 (50%)");
+    expect(meals).toHaveTextContent(MEALS_RULE.text);
+    expect(within(meals).getByRole("link", { name: /IRS source/ })).toHaveAttribute("href", MEALS_SOURCE);
+  });
+
+  test("clicking a ledger's amount opens its lines for the year; Esc returns focus", async () => {
+    const user = userEvent.setup();
+    const { fetch } = renderAt("/taxes/summary");
+    const amount = await screen.findByRole("button", { name: "55500 Meals, 2026: 400.00" });
+    await user.click(amount);
+    expect(await screen.findByRole("dialog", { name: "55500 Meals" })).toBeInTheDocument();
+    await waitFor(() => {
+      const drills = requestedUrls(fetch)
+        .map((u) => new URL(u, "http://localhost"))
+        .filter((u) => u.pathname === `${co}/line-entries`);
+      expect(drills.map((u) => Object.fromEntries(u.searchParams))).toEqual([
+        expect.objectContaining({ ledgerId: "L-meals", from: "2026-01-01", to: "2026-12-31" }),
+      ]);
+    });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(amount).toHaveFocus());
+  });
+
+  test("lists unmapped ledgers with a link to Tax mapping, and offers the CSV", async () => {
+    renderAt("/taxes/summary");
+    const unmapped = await screen.findByRole("table", { name: "Unmapped" });
+    expect(unmapped).toHaveTextContent("Uncategorized Cash Outflow");
+    expect(within(unmapped).getByRole("link", { name: /Map 59900/ })).toHaveAttribute(
+      "href",
+      "/taxes/mapping?year=2026",
+    );
+    // The review line is listed only under Unmapped.
+    expect(screen.queryByRole("table", { name: "Not on the form" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Export CSV" })).toHaveAttribute(
+      "href",
+      `${co}/tax/summary.csv?year=2026&form=schedule_c`,
+    );
+  });
+
+  test("without a tax classification, says so and links to Settings", async () => {
+    const { fetch } = renderAt("/taxes/summary", { [`GET ${co}/business-profile`]: profile("unknown") });
+    expect(await screen.findByText("No tax classification")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Settings → Business details/ })).toHaveAttribute("href", "/settings");
+    expect(requestedUrls(fetch).some((u) => u.includes("/tax/summary"))).toBe(false);
+  });
+});
+
+describe("Tax year picker", () => {
+  test("defaults to last year until April 15, then this year", () => {
+    expect(defaultTaxYear("2027-03-01", 2025)).toBe(2026);
+    expect(defaultTaxYear("2027-04-15", 2025)).toBe(2026);
+    expect(defaultTaxYear("2027-04-16", 2025)).toBe(2027);
+    // Never before the books start.
+    expect(defaultTaxYear("2025-02-01", 2025)).toBe(2025);
+  });
+
+  test("opens on the previous year on 2027-03-01 and on the current year on 2027-04-16", async () => {
+    const early = renderAt("/taxes/summary", {}, "2027-03-01");
+    expect(await screen.findByRole("combobox", { name: "Tax year" })).toHaveValue("2026");
+    const options = () => within(screen.getByRole("combobox", { name: "Tax year" })).getAllByRole("option");
+    await waitFor(() => expect(options().map((o) => o.textContent)).toEqual(["2027", "2026", "2025"]));
+    await waitFor(() => expect(requestedUrls(early.fetch)).toContain(`${co}/tax/summary?year=2026&form=schedule_c`));
+    early.router.dispose();
+    document.body.innerHTML = "";
+    const late = renderAt("/taxes/summary", {}, "2027-04-16");
+    expect(await screen.findByRole("combobox", { name: "Tax year" })).toHaveValue("2027");
+    await waitFor(() => expect(requestedUrls(late.fetch)).toContain(`${co}/tax/summary?year=2027&form=schedule_c`));
+  });
+});
+
+describe("Tax mapping", () => {
+  test("shows the disclaimer verbatim, and the caveat for a fallback year", async () => {
+    renderAt("/taxes/mapping", {
+      [`GET ${co}/tax/mapping`]: { ...MAPPING, exact: false, basedOnYear: 2025, caveat: CAVEAT },
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Tax mapping" })).toBeInTheDocument();
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(DISCLAIMER);
+    expect(note).toHaveTextContent(CAVEAT);
+  });
+
+  test("lists each ledger with its activity, its line (grouped by section) and where the line came from", async () => {
+    renderAt("/taxes/mapping");
+    const select = await screen.findByRole("combobox", { name: "Tax line for 55500 Meals" });
+    const row = select.closest("tr");
+    if (!row) throw new Error("No row");
+    expect(row).toHaveTextContent("400.00");
+    expect(row).toHaveTextContent("Suggested");
+    await waitFor(() => expect(within(select).getByRole("group", { name: "Deductions" })).toBeInTheDocument());
+    expect(select).toHaveValue("sc.meals");
+  });
+
+  test("Every year sends taxYear null (and clears the year's own choice); This year only sends the year", async () => {
+    const user = userEvent.setup();
+    const { calls } = renderAt("/taxes/mapping");
+    const select = await screen.findByRole("combobox", { name: "Tax line for 55500 Meals" });
+    await waitFor(() => expect(within(select).getByRole("option", { name: /27b/ })).toBeInTheDocument());
+    await user.selectOptions(select, "sc.otherExpenses");
+    await user.click(screen.getByRole("radio", { name: "Every year" }));
+    await user.click(screen.getByRole("button", { name: "Save line for 55500 Meals" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
+      { ledgerId: "L-meals", form: "schedule_c", taxYear: null, lineKey: "sc.otherExpenses" },
+      { ledgerId: "L-meals", form: "schedule_c", taxYear: 2026, lineKey: null },
+    ]);
+    await waitFor(() => expect(select).toHaveFocus());
+
+    await user.selectOptions(select, "sc.otherExpenses");
+    expect(screen.getByRole("radio", { name: "This year only (2026)" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save line for 55500 Meals" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(3));
+    expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({
+      ledgerId: "L-meals",
+      form: "schedule_c",
+      taxYear: 2026,
+      lineKey: "sc.otherExpenses",
+    });
+  });
+
+  test("Cancel drops the change without a request", async () => {
+    const user = userEvent.setup();
+    const { calls } = renderAt("/taxes/mapping");
+    const select = await screen.findByRole("combobox", { name: "Tax line for 55500 Meals" });
+    await waitFor(() => expect(within(select).getByRole("option", { name: /27b/ })).toBeInTheDocument());
+    await user.selectOptions(select, "sc.otherExpenses");
+    await user.click(screen.getByRole("button", { name: "Cancel change for 55500 Meals" }));
+    expect(select).toHaveValue("sc.meals");
+    expect(select).toHaveFocus();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+});
+
+describe("Taxes nav", () => {
+  test("has Tax summary and Tax mapping only, so no link goes nowhere", async () => {
+    renderAt("/taxes/summary");
+    const nav = await screen.findByRole("navigation");
+    expect(within(nav).getByRole("link", { name: "Tax summary" })).toHaveAttribute("href", "/taxes/summary");
+    expect(within(nav).getByRole("link", { name: "Tax mapping" })).toHaveAttribute("href", "/taxes/mapping");
+    expect(within(nav).queryByRole("link", { name: /1099|Year end/ })).not.toBeInTheDocument();
+  });
+});

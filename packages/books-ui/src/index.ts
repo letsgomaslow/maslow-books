@@ -79,5 +79,9 @@ export { connectionText, MercurySection } from "./screens/settings/mercury/Mercu
 export { SettingsScreen } from "./screens/settings/SettingsScreen";
 export { CorrectionDialog, type CorrectionDialogProps } from "./screens/tasks/CorrectionDialog";
 export { TasksScreen } from "./screens/tasks/TasksScreen";
+export { Disclaimer } from "./screens/taxes/Disclaimer";
+export { TaxMappingScreen } from "./screens/taxes/TaxMappingScreen";
+export { TaxSummaryScreen } from "./screens/taxes/TaxSummaryScreen";
+export { defaultTaxYear, TaxYearPicker, type TaxYearPickerProps, taxYears } from "./screens/taxes/TaxYearPicker";
 export { MercuryComparisonScreen } from "./screens/transactions/MercuryComparisonScreen";
 export { TransactionsScreen } from "./screens/transactions/TransactionsScreen";
