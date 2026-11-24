@@ -64,7 +64,10 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
       </Section>
     );
   }
-  const loaded = settings.data && dates.data && accounts.data;
+  // While another year loads, the query keeps the previous year's settings as a placeholder: never show or edit
+  // them under the new year's dates (a save would write to the old year).
+  const loaded =
+    settings.data?.taxYear === shown && dates.data?.taxYear === shown && settings.data && dates.data && accounts.data;
   let body: ReactNode = <p className="mb-report__loading">Loading tax money…</p>;
   if (settings.error) body = <ErrorAlert message={`Could not load tax money: ${settings.error.message}`} />;
   else if (loaded) body = <TaxMoneyFacts settings={settings.data} dates={dates.data.dates} accounts={accounts.data} />;

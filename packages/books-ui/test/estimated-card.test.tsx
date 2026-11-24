@@ -175,7 +175,7 @@ describe("Estimated tax card", () => {
     for (const money of [PROGRESS, OVER, NO_AMOUNT, ARCHIVED, UNTRACKED]) {
       renderCard(money);
       const text = (await card()).textContent ?? "";
-      expect(text).not.toMatch(/covered|your rate|you owe|should/i);
+      expect(text).not.toMatch(/covered|your rate|you owe|should|reasonable/i);
       expect(text).toContain("doesn't calculate tax");
       cleanup();
     }

@@ -183,6 +183,55 @@ describe("Settings → Tax money", () => {
     );
   });
 
+  test("a new year's amounts are saved to that year, never the one shown before", async () => {
+    const DATES_2027: EstimatedTaxDates = {
+      ...DATES_2026,
+      taxYear: 2027,
+      dates: [
+        { period: "Jan 1–Mar 31", due: "2027-04-15", status: "computed" },
+        { period: "Apr 1–May 31", due: "2027-06-15", status: "computed" },
+        { period: "Jun 1–Aug 31", due: "2027-09-15", status: "computed" },
+        { period: "Sep 1–Dec 31", due: "2028-01-18", status: "computed" },
+      ],
+    };
+    let answer2027: (v: unknown) => void = () => {};
+    const { calls } = renderSettings(
+      routes(co, {
+        [`GET ${co}/tax/estimated?year=2027`]: DATES_2027,
+        // The 2027 settings answer late: the 2026 ones stay as the query's placeholder meanwhile.
+        [`GET ${co}/tax/money/settings?year=2027`]: () =>
+          new Promise((resolve) => {
+            answer2027 = resolve;
+          }),
+      }),
+    );
+    const s = await section();
+    await within(s).findByText("25% (you entered it Feb 12, 2026)");
+    await userEvent.selectOptions(within(s).getByRole("combobox", { name: "Tax year" }), "2027");
+    // Both 2027 reads are out (after the first, year-less ones); the dates answer at once, the settings later.
+    const count = (path: string) => calls.filter((c) => c.path === `${co}${path}`).length;
+    await waitFor(() => expect(count("/tax/money/settings")).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(count("/tax/estimated")).toBeGreaterThanOrEqual(3));
+    expect(within(s).getByRole("button", { name: "Edit tax money" })).toBeDisabled();
+    expect(within(s).queryByText("$3,000.00 (you entered it Feb 12, 2026)")).not.toBeInTheDocument();
+    answer2027({ taxYear: 2027, taxAccountId: null, rate: null, amounts: [] });
+    const form = await openForm();
+    await userEvent.type(within(form).getByLabelText("Jan 18, 2028 (Sep 1–Dec 31)"), "100");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0]?.body).toEqual({ taxYear: 2027, amounts: [{ installment: 4, amountCents: "10000" }] });
+  });
+
+  test("no advice words in Settings → Tax money", async () => {
+    renderSettings(routes(co));
+    const s = await section();
+    await within(s).findByText("25% (you entered it Feb 12, 2026)");
+    const form = await openForm();
+    for (const text of [s.textContent, form.textContent]) {
+      expect(text).not.toMatch(/covered|your rate|you owe|should|reasonable/i);
+    }
+  });
+
   test("the mirror is read-only", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderSettings(routes(mi));
