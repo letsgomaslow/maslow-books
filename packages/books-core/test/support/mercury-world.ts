@@ -64,8 +64,9 @@ export interface MockArCustomer {
 export interface MockArInvoice {
   id: string;
   invoiceNumber: string;
-  invoiceDate: string;
-  dueDate: string;
+  /** Documented as required; null only to test a malformed invoice. */
+  invoiceDate: string | null;
+  dueDate: string | null;
   amount: number;
   currencyCode: string;
   status: string;
@@ -73,7 +74,8 @@ export interface MockArInvoice {
   createdAt: string;
   updatedAt: string;
   canceledAt?: string | null;
-  lineItems: { name: string; unitPrice: number; quantity: number; salesTaxRate?: number | null }[];
+  /** Left out only to test a malformed invoice. */
+  lineItems?: { name: string; unitPrice: number; quantity: number; salesTaxRate?: number | null }[];
   payments: MockArPayment[];
 }
 

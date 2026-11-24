@@ -156,7 +156,7 @@ export type InvoiceSyncResult =
         updated: number;
         adopted: number;
         unchanged: number;
-        skipped: { invoiceNumber: string; reason: "currency" }[];
+        skipped: { invoiceNumber: string; reason: "currency" | "numberConflict" | "notFound" | "malformed" }[];
       };
     }
   | { status: "unavailable"; reason: "forbidden" | "notFound"; message: string }

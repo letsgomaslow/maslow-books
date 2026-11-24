@@ -318,11 +318,31 @@ describe("syncMercuryInvoices", () => {
       expect(cust?.extBooksId).toBe(EXPORTED_CUSTOMER_BOOKS_ID);
     });
 
-    it("an exported number with a different amount is not adopted (it is a new invoice)", async () => {
-      s.world.ar = { customers: [customer(EXPORTED_CUSTOMER_BOOKS_ID)], invoices: [{ ...exported(), amount: 600 }] };
+    it("an exported number with a different amount is skipped as a conflict, nothing written", async () => {
+      s.world.ar = { customers: [], invoices: [{ ...exported(), amount: 600 }, invoice("i-new")] };
+      const before = await tableCounts();
       const r = ok(await sync());
-      expect(r.invoices).toMatchObject({ created: 1, adopted: 0 });
-      expect(await synced("ar-0001")).toMatchObject({ extBooksId: null, grossCents: 60000n });
+      expect(r.invoices).toEqual({
+        created: 1,
+        updated: 0,
+        adopted: 0,
+        unchanged: 0,
+        skipped: [{ invoiceNumber: "INV-0001", reason: "numberConflict" }],
+      });
+      expect(await s.db.$count(invoices, eq(invoices.extArId, "ar-0001"))).toBe(0);
+      const after = await tableCounts();
+      // Only the other invoice (one row, one line, one audit row) was written.
+      expect(after).toEqual({
+        ...before,
+        invoices: before.invoices + 1,
+        lines: before.lines + 1,
+        audit: before.audit + 1,
+      });
+      const [original] = await s.db
+        .select()
+        .from(invoices)
+        .where(and(eq(invoices.companyId, s.companyId), eq(invoices.extBooksId, EXPORTED_INVOICE_BOOKS_ID)));
+      expect(original).toMatchObject({ extArId: null, arStatus: null, grossCents: 50000n, remainingCents: 0n });
     });
   });
 
@@ -407,6 +427,78 @@ describe("syncMercuryInvoices", () => {
     mock.on("GET", "/ar/customers", answer(401));
     expect(await sync()).toMatchObject({ status: "unavailable", reason: "forbidden" });
     expect(await tableCounts()).toEqual({ ...before, audit: before.audit + 2 });
+  });
+
+  describe("a 404 or a refusal on one invoice's reads", () => {
+    it("a 404 on one invoice's detail or payments skips only that invoice and leaves its row untouched", async () => {
+      s.world.ar = { customers: [customer("c-1")], invoices: [invoice("i-1"), invoice("i-2")] };
+      await sync();
+      const kept = await synced("i-1");
+      s.world.ar.invoices = [
+        { ...invoice("i-1"), amount: 2000, updatedAt: "2026-11-25T00:00:00Z" },
+        invoice("i-2"),
+        invoice("i-3"),
+      ];
+      mock.on("GET", "/ar/invoices/i-1/payments", answer(404));
+      mock.on("GET", "/ar/invoices/i-3", answer(404));
+      const before = await tableCounts();
+      const r = ok(await sync());
+      expect(r.invoices).toEqual({
+        created: 0,
+        updated: 0,
+        adopted: 0,
+        unchanged: 1,
+        skipped: [
+          { invoiceNumber: "INV-i-1", reason: "notFound" },
+          { invoiceNumber: "INV-i-3", reason: "notFound" },
+        ],
+      });
+      expect(await synced("i-1")).toEqual(kept);
+      expect(await tableCounts()).toEqual(before);
+    });
+
+    it("a 404 on the invoice list stays a whole-run unavailable/notFound", async () => {
+      s.world.ar = { customers: [customer("c-1")], invoices: [] };
+      mock.on("GET", "/ar/invoices", answer(404));
+      const before = await tableCounts();
+      expect(await sync()).toMatchObject({ status: "unavailable", reason: "notFound" });
+      // The customer list was read first, but nothing is written (only the outcome's audit row).
+      expect(await tableCounts()).toEqual({ ...before, audit: before.audit + 1 });
+    });
+
+    it("a 401 on one invoice's detail stays a whole-run unavailable/forbidden", async () => {
+      s.world.ar = { customers: [customer("c-1")], invoices: [invoice("i-1"), invoice("i-2")] };
+      mock.on("GET", "/ar/invoices/i-2", answer(401));
+      const before = await tableCounts();
+      expect(await sync()).toMatchObject({ status: "unavailable", reason: "forbidden" });
+      expect(await tableCounts()).toEqual({ ...before, audit: before.audit + 1 });
+    });
+  });
+
+  it("an invoice with no invoice date, no due date or no line items is skipped as malformed; the run goes on", async () => {
+    const { lineItems: _dropped, ...noLines } = invoice("i-nolines");
+    s.world.ar = {
+      customers: [customer("c-1")],
+      invoices: [
+        invoice("i-nodate", { invoiceDate: null }),
+        invoice("i-nodue", { dueDate: null }),
+        noLines,
+        invoice("i-ok"),
+      ],
+    };
+    const r = ok(await sync());
+    expect(r.invoices).toMatchObject({
+      created: 1,
+      skipped: [
+        { invoiceNumber: "INV-i-nodate", reason: "malformed" },
+        { invoiceNumber: "INV-i-nodue", reason: "malformed" },
+        { invoiceNumber: "INV-i-nolines", reason: "malformed" },
+      ],
+    });
+    expect(await s.db.$count(invoices, eq(invoices.companyId, s.companyId))).toBe(2);
+    expect((await synced("i-ok")).effectiveDate).toBe("2026-11-22");
+    // A dateless invoice is never detail-read.
+    expect(mock.requests.map((q) => q.path)).not.toContain("/ar/invoices/i-nodate");
   });
 
   it("404 returns unavailable/notFound", async () => {

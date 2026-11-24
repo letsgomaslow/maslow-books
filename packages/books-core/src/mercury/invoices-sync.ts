@@ -7,8 +7,9 @@
 // - GET /ar/invoices    https://docs.mercury.com/reference/listinvoices    (no lines or payments in the list)
 // - GET /ar/invoices/{id}           https://docs.mercury.com/reference/getinvoice           (`lineItems`)
 // - GET /ar/invoices/{id}/payments  https://docs.mercury.com/reference/listinvoicepayments  (no paging)
-// Mercury documents no token scopes for `/ar/*`: a refusal (401/403) or a business without Invoicing (404) returns
-// `unavailable` and writes nothing, because every read happens before the one write transaction.
+// Mercury documents no token scopes for `/ar/*`: a refusal (401/403 on any read) or a business without Invoicing
+// (404 on a list) returns `unavailable` and writes nothing, because every read happens before the one write
+// transaction. A 404 on one listed invoice's detail or payments only skips that invoice (`notFound`).
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { type ArPayment, customers, invoiceLines, invoices, ledgers, paymentApplications } from "../db/schema.ts";
@@ -25,9 +26,18 @@ export interface InvoiceSyncCounts {
     /** Invoices from the Nov 21 export that now carry their Mercury id (never copied). */
     adopted: number;
     unchanged: number;
-    skipped: { invoiceNumber: string; reason: "currency" }[];
+    skipped: { invoiceNumber: string; reason: InvoiceSkipReason }[];
   };
 }
+
+/**
+ * Why an invoice was left out (nothing is written for it, and an existing row stays as it was):
+ * - `currency`: not USD;
+ * - `numberConflict`: an exported invoice has its number but a different amount (never a second copy);
+ * - `notFound`: Mercury listed it but answered 404 for its detail or payments;
+ * - `malformed`: no invoice or due date, or no line items.
+ */
+export type InvoiceSkipReason = "currency" | "numberConflict" | "notFound" | "malformed";
 
 export type InvoiceSyncResult =
   | ({ status: "ok" } & InvoiceSyncCounts)
@@ -43,11 +53,12 @@ interface ArCustomer {
   email: string | null;
 }
 
-interface ArInvoice {
+/** An invoice as listed; the dates are documented as required, but a missing one skips the invoice (`malformed`). */
+interface ListedInvoice {
   id: string;
   invoiceNumber: string;
-  invoiceDate: string;
-  dueDate: string;
+  invoiceDate: string | null;
+  dueDate: string | null;
   amount: number;
   currencyCode: string;
   status: string;
@@ -55,8 +66,10 @@ interface ArInvoice {
   updatedAt: string;
 }
 
+type ArInvoice = ListedInvoice & { invoiceDate: string; dueDate: string };
+
 interface ArDetail {
-  lineItems: { name: string; unitPrice: number; quantity: number }[];
+  lineItems?: { name: string; unitPrice: number; quantity: number }[] | null;
 }
 
 interface ArPaymentIn {
@@ -67,10 +80,15 @@ interface ArPaymentIn {
   transaction?: { id: string } | null;
 }
 
+interface InvoiceRead {
+  lines: NonNullable<ArDetail["lineItems"]>;
+  payments: ArPayment[];
+}
+
 interface Fetched {
   customers: ArCustomer[];
   /** The USD invoices; those whose detail was read carry it. */
-  invoices: { inv: ArInvoice; read: { lines: ArDetail["lineItems"]; payments: ArPayment[] } | null }[];
+  invoices: { inv: ArInvoice; read: InvoiceRead | null }[];
   skipped: InvoiceSyncCounts["invoices"]["skipped"];
 }
 
@@ -135,26 +153,42 @@ const SETTLED = new Set(["Paid", "Cancelled"]);
 /** Every customer and invoice; detail and payments only for invoices that are new, changed, or not yet settled. */
 async function fetchInvoicing(db: BooksDb, client: MercuryClient, companyId: string): Promise<Fetched> {
   const customerList = await client.getAllCursor<ArCustomer>("/ar/customers", {}, "customers");
-  const listed = await client.getAllCursor<ArInvoice>("/ar/invoices", {}, "invoices");
+  const listed = await client.getAllCursor<ListedInvoice>("/ar/invoices", {}, "invoices");
   const known = await syncedState(db, companyId);
   const out: Fetched = { customers: customerList, invoices: [], skipped: [] };
+  const skip = (inv: ListedInvoice, reason: InvoiceSkipReason) =>
+    out.skipped.push({ invoiceNumber: inv.invoiceNumber, reason });
   for (const inv of listed) {
-    if (inv.currencyCode !== "USD") {
-      out.skipped.push({ invoiceNumber: inv.invoiceNumber, reason: "currency" });
-      continue;
+    if (inv.currencyCode !== "USD") skip(inv, "currency");
+    else if (!isDated(inv)) skip(inv, "malformed");
+    else {
+      const was = known.get(inv.id);
+      const fresh = !was || was.arStatus !== inv.status || was.arUpdatedAt?.getTime() !== Date.parse(inv.updatedAt);
+      const read = fresh || !SETTLED.has(inv.status) ? await readInvoice(client, inv.id) : null;
+      if (read === "notFound" || read === "malformed") skip(inv, read);
+      else out.invoices.push({ inv, read });
     }
-    const was = known.get(inv.id);
-    const fresh = !was || was.arStatus !== inv.status || was.arUpdatedAt?.getTime() !== Date.parse(inv.updatedAt);
-    out.invoices.push({ inv, read: fresh || !SETTLED.has(inv.status) ? await readInvoice(client, inv.id) : null });
   }
   return out;
 }
 
-async function readInvoice(client: MercuryClient, id: string) {
+const isDated = (inv: ListedInvoice): inv is ArInvoice => Boolean(inv.invoiceDate && inv.dueDate);
+
+/**
+ * The invoice's lines and payments. A 404 on either read skips this invoice only (Mercury listed it, so Invoicing
+ * is available); any other failure, a 401 or 403 included, still ends the whole run.
+ */
+async function readInvoice(client: MercuryClient, id: string): Promise<InvoiceRead | "notFound" | "malformed"> {
   const path = `/ar/invoices/${encodeURIComponent(id)}`;
-  const detail = await client.get<ArDetail>(path);
-  const { payments } = await client.get<{ payments: ArPaymentIn[] }>(`${path}/payments`);
-  return { lines: detail.lineItems ?? [], payments: (payments ?? []).map(paymentOf) };
+  try {
+    const detail = await client.get<ArDetail>(path);
+    const { payments } = await client.get<{ payments: ArPaymentIn[] }>(`${path}/payments`);
+    if (!Array.isArray(detail.lineItems)) return "malformed";
+    return { lines: detail.lineItems, payments: (payments ?? []).map(paymentOf) };
+  } catch (e) {
+    if (e instanceof MercuryApiError && e.code === "NOT_FOUND") return "notFound";
+    throw e;
+  }
 }
 
 const paymentOf = (p: ArPaymentIn): ArPayment => ({
@@ -299,7 +333,7 @@ async function defaultRevenueLedger(tx: DbOrTx, companyId: string): Promise<stri
 }
 
 type InvoiceRow = typeof invoices.$inferSelect;
-type Read = NonNullable<Fetched["invoices"][number]["read"]>;
+type Read = InvoiceRead;
 type Fields = Omit<InvoiceRow, "id" | "companyId" | "extBooksId">;
 
 /** What Mercury says of the invoice, in the books' columns (remaining and status are the books' own, set later). */
@@ -356,6 +390,10 @@ const allOf = (f: Fields): Fields => ({
   ...arOf(f),
 });
 
+/** An exported invoice not yet adopted carries this number (with another amount, or it would have been adopted). */
+const hasNumberConflict = (rows: InvoiceRow[], inv: ArInvoice) =>
+  rows.some((r) => r.extArId === null && r.extBooksId !== null && r.referenceNumber === inv.invoiceNumber);
+
 async function upsertInvoice(ctx: Ctx, rows: InvoiceRow[], inv: ArInvoice, read: Read): Promise<void> {
   const fields = mercuryFields(ctx, inv, read);
   const mine = rows.find((r) => r.extArId === inv.id);
@@ -367,6 +405,11 @@ async function upsertInvoice(ctx: Ctx, rows: InvoiceRow[], inv: ArInvoice, read:
       r.grossCents === fields.grossCents,
   );
   const target = mine ?? exported;
+  // Review Focus 5: an exported number with another amount is never copied (it could take a second payment).
+  if (!target && hasNumberConflict(rows, inv)) {
+    ctx.counts.invoices.skipped.push({ invoiceNumber: inv.invoiceNumber, reason: "numberConflict" });
+    return;
+  }
   if (!target) return createInvoice(ctx, rows, fields, read);
   // An exported invoice (adopted now or before) keeps its own lines, remaining and status (ruling G2).
   if (target.extBooksId !== null) {

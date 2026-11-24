@@ -115,6 +115,7 @@ export * from "./mercury/errors.ts";
 export {
   INVOICES_FORBIDDEN_MESSAGE,
   INVOICES_NOT_FOUND_MESSAGE,
+  type InvoiceSkipReason,
   type InvoiceSyncCounts,
   type InvoiceSyncResult,
   syncMercuryInvoices,
