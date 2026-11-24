@@ -4,6 +4,7 @@ import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { ledgers } from "../src/db/schema.ts";
 import {
   createCompany,
+  createLedger,
   incomeStatement,
   postEntry,
   TAX_DISCLAIMER,
@@ -228,6 +229,63 @@ describe("taxSummary: totals reconcile to the P&L (ruling F7)", () => {
     const s = await taxSummary(db, companyId, { taxYear: 2026, form: "s_corp_1120s" });
     expect(byKey(s, "s.otherDeductionsMeals").deductibleCents).toBe(20_000n);
     expect(byKey(s, "s.nondeductibleExpenses").amountCents).toBe(20_001n);
+  });
+});
+
+describe("taxSummary: a ledger against its line's side lowers that line (review I2)", () => {
+  /** A child ledger with no tax category: ruling F1 gives it the parent's line. */
+  async function child(
+    code: string,
+    name: string,
+    type: "revenue" | "expense",
+    normalSide: "debit" | "credit",
+    parent: string,
+  ) {
+    const { id } = await createLedger(
+      db,
+      companyId,
+      { sortCode: code, name, type, normalSide, parentKey: parent },
+      "test",
+    );
+    byCode.set(code, id);
+  }
+  const lines = (s: TaxSummary, section: string) => s.sections.find((x) => x.section === section)?.lines ?? [];
+
+  it("a debit refunds child under 41300 lowers 1a by its amount; totals and net income are unchanged", async () => {
+    const before = await taxSummary(db, companyId, { taxYear: 2026, form: "s_corp_1120s" });
+    await child("41310", "Product Revenue: Refunds", "revenue", "debit", "41300");
+    await post("2026-03-03", "41310", "10000", 12_300n);
+    const s = await taxSummary(db, companyId, { taxYear: 2026, form: "s_corp_1120s" });
+    const gross = byKey(s, "s.grossReceipts");
+    expect([gross.amountCents, gross.deductibleCents]).toEqual([987_700n, 987_700n]);
+    // The rows keep their own natural side, as the P&L shows them.
+    expect(ledgerCodes(gross)).toEqual([
+      ["41000", 1_000_000n, null],
+      ["41310", 12_300n, null],
+    ]);
+    expect(s.totals.incomeCents).toBe(before.totals.incomeCents - 12_300n);
+    expect(s.totals.incomeCents - s.totals.deductionsCents - s.totals.otherNetCents).toBe(await netIncome2026());
+  });
+
+  it("41250 Services Revenue: Refunds (debit) shows positive on 1b / line 2 and reduces income", async () => {
+    await post("2026-03-03", "41250", "10000", 12_300n);
+    const s = await taxSummary(db, companyId, { taxYear: 2026, form: "s_corp_1120s" });
+    expect(byKey(s, "s.returnsAllowances")).toMatchObject({ line: "1b", amountCents: 12_300n });
+    expect(s.totals.incomeCents).toBe(987_700n);
+    const c = await taxSummary(db, companyId, { taxYear: 2026, form: "schedule_c" });
+    expect(byKey(c, "sc.returnsAllowances")).toMatchObject({ line: "2", amountCents: 12_300n });
+    expect(c.totals.incomeCents).toBe(987_700n);
+  });
+
+  it("a credit expense child lowers its deduction line; deduction lines add up to the totals", async () => {
+    await child("54025", "Software refunds", "expense", "credit", "54020");
+    await post("2026-04-04", "10000", "54025", 5_000n);
+    const s = await taxSummary(db, companyId, { taxYear: 2026, form: "s_corp_1120s" });
+    expect(byKey(s, "s.otherDeductions")).toMatchObject({ amountCents: 275_000n, deductibleCents: 275_000n });
+    const deductions = lines(s, "deductions");
+    expect(sum(deductions.map((l) => l.amountCents))).toBe(s.totals.deductionsCents);
+    expect(sum(deductions.map((l) => l.deductibleCents ?? 0n))).toBe(s.totals.deductibleDeductionsCents);
+    expect(s.totals.incomeCents - s.totals.deductionsCents - s.totals.otherNetCents).toBe(await netIncome2026());
   });
 });
 

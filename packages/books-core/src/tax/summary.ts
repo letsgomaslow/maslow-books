@@ -1,3 +1,4 @@
+import type { TaxCategory } from "../chart/tax-categories.ts";
 import type { BooksDb } from "../db/client.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
@@ -128,13 +129,23 @@ function postedLedgers(rows: LedgerRow[], lines: Map<string, { line: TaxLine }>,
   return out;
 }
 
-const ledgerOf = (p: Posted, amountCents: Cents, remainderOf: string | null): TaxSummaryLedger => ({
-  ledgerId: p.row.id,
-  code: p.row.sortCode,
-  name: p.row.name,
-  amountCents,
-  remainderOf,
-});
+/**
+ * One ledger's part of a line: the row as shown (on the ledger's own natural side, as the P&L shows it), and its
+ * debit-positive contribution to the line's book and form amounts (review I2: a contra ledger lowers its line).
+ */
+interface LineEntry {
+  view: TaxSummaryLedger;
+  debit: Cents;
+  formDebit: Cents;
+}
+
+/** A natural-side amount of `p`'s ledger, debit-positive. */
+const toDebit = (p: Posted, natural: Cents): Cents => (p.row.normalSide === "credit" ? -natural : natural);
+
+function entryOf(p: Posted, natural: Cents, formNatural: Cents, remainderOf: string | null): LineEntry {
+  const view = { ledgerId: p.row.id, code: p.row.sortCode, name: p.row.name, amountCents: natural, remainderOf };
+  return { view, debit: toDebit(p, natural), formDebit: toDebit(p, formNatural) };
+}
 
 function mustLine(catalog: FormCatalog, key: string): TaxLine {
   const found = lineOf(catalog, key);
@@ -142,55 +153,58 @@ function mustLine(catalog: FormCatalog, key: string): TaxLine {
   return found;
 }
 
-/** Each line's ledger rows, by line key: the ledgers on it, then the remainders other lines send it (ruling F6). */
-function ledgersByLine(catalog: FormCatalog, posted: Posted[]): Map<string, TaxSummaryLedger[]> {
-  const byLine = new Map<string, TaxSummaryLedger[]>();
-  const add = (key: string, row: TaxSummaryLedger) => byLine.set(key, [...(byLine.get(key) ?? []), row]);
-  for (const p of posted) add(p.line.key, ledgerOf(p, p.amount, null));
+/**
+ * Each line's entries, by line key: the ledgers on it (a line with a percentage puts that part of each on the form),
+ * then the remainders other lines send it (ruling F6). A remainder line has no percentage, so all of it goes on.
+ */
+function entriesByLine(catalog: FormCatalog, posted: Posted[]): Map<string, LineEntry[]> {
+  const byLine = new Map<string, LineEntry[]>();
+  const add = (key: string, entry: LineEntry) => byLine.set(key, [...(byLine.get(key) ?? []), entry]);
+  for (const p of posted) add(p.line.key, entryOf(p, p.amount, deductiblePart(p.amount, p.line.deductiblePct), null));
   for (const p of posted) {
     const { key, deductiblePct, remainderLineKey } = p.line;
     const remainder = p.amount - deductiblePart(p.amount, deductiblePct);
     if (remainderLineKey === null || remainder === 0n) continue;
-    add(mustLine(catalog, remainderLineKey).key, ledgerOf(p, remainder, key));
+    add(mustLine(catalog, remainderLineKey).key, entryOf(p, remainder, remainder, key));
   }
   return byLine;
 }
 
-/**
- * What goes on the form (ruling F6): a line with a percentage takes that part of each of its own ledgers (such a line
- * never receives remainders); any other line on the form takes its whole amount; a line not on the form, nothing.
- */
-function formAmount(line: TaxLine, ledgers: TaxSummaryLedger[], amount: Cents): Cents | null {
-  if (line.section === "notOnForm") return null;
-  if (line.deductiblePct === null) return amount;
-  return ledgers
-    .filter((l) => l.remainderOf === null)
-    .reduce((sum, l) => sum + deductiblePart(l.amountCents, line.deductiblePct), 0n);
-}
+/** Income categories: the lines they suggest read credit-positive; every other line (returns too) debit-positive. */
+const CREDIT_CATEGORIES = ["grossReceipts", "otherIncome", "interestIncome"] as const satisfies readonly TaxCategory[];
 
-function summaryLine(line: TaxLine, ledgers: TaxSummaryLedger[]): TaxSummaryLine {
-  const amount = ledgers.reduce((sum, l) => sum + l.amountCents, 0n);
+const creditLines = (catalog: FormCatalog): Set<string> =>
+  new Set(CREDIT_CATEGORIES.map((c) => catalog.suggest[c].lineKey));
+
+/**
+ * A line's book amount and what goes on the form (ruling F6), on the line's own side: a ledger against that side (a
+ * refund on gross receipts) lowers it. A line not on the form has no form amount.
+ */
+function summaryLine(line: TaxLine, entries: LineEntry[], credit: boolean): TaxSummaryLine {
+  const sign = credit ? -1n : 1n;
+  const total = (pick: (e: LineEntry) => Cents) => sign * entries.reduce((sum, e) => sum + pick(e), 0n);
   return {
     key: line.key,
     line: line.line,
     label: line.label,
-    amountCents: amount,
-    deductibleCents: formAmount(line, ledgers, amount),
+    amountCents: total((e) => e.debit),
+    deductibleCents: line.section === "notOnForm" ? null : total((e) => e.formDebit),
     deductiblePct: line.deductiblePct,
     rule: line.rule,
     note: line.note,
-    ledgers,
+    ledgers: entries.map((e) => e.view),
   };
 }
 
 /** The lines with activity, by section in form order, each in catalog order. */
 function sectionsOf(catalog: FormCatalog, posted: Posted[]): TaxSummarySection[] {
-  const byLine = ledgersByLine(catalog, posted);
+  const byLine = entriesByLine(catalog, posted);
+  const credit = creditLines(catalog);
   return SECTION_ORDER.map((section) => ({
     section,
     lines: catalog.lines
       .filter((l) => l.section === section && byLine.has(l.key))
-      .map((l) => summaryLine(l, byLine.get(l.key) ?? [])),
+      .map((l) => summaryLine(l, byLine.get(l.key) ?? [], credit.has(l.key))),
   })).filter((s) => s.lines.length > 0);
 }
 
