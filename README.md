@@ -143,6 +143,59 @@ categories with Mercury Books' until Dec 31, 2026.
 The daily sync is **off by default** until the owner approves it after a dry run on a copy of the data: start the
 app with `BOOKS_MERCURY_SCHEDULER=on` to sync at start and daily while it runs. "Sync now" works either way.
 
+## Tax-ready books
+
+**Taxes** (Tax summary, Tax mapping, 1099 contractors, Year end) follows the return named in Settings → Business
+details (Schedule C, Form 1065, 1120-S or 1120). Tax summary, Tax mapping, the tax summary CSV and the CPA package's
+README carry the disclaimer "Suggested mapping, not tax advice. Review it with your tax professional." Maslow Books
+organizes the books for the tax professional; it doesn't prepare returns or calculate tax.
+
+- **Form lines are data with a source.** Each line, rule, threshold and due date carries its tax year and the IRS
+  page it was read from (shown as "IRS source" links). When a year's form isn't published yet, the app uses the
+  latest earlier one and says so: 2026 Forms 1065, 1120-S and 1120 show "Based on the 2025 form; confirm against
+  the final" (Schedule C has its 2026 lines). When the IRS publishes the final 2026 forms and instructions, re-verify
+  the lines and add those catalogs.
+- **Mappings are suggested, then yours.** Each ledger's line is suggested from its tax category (a ledger without
+  one, such as the Mercury mirror's, uses the starter chart's category for the same code, then its parent's, then
+  its type: balance-sheet accounts aren't on the form; on Forms 1120-S and 1065 owner draws and distributions go to
+  the distributions line). Uncategorized ledgers, and any ledger nothing suggests a line for, show as "Not mapped —
+  review". **Tax mapping** changes a ledger's line for one year or every year; your choice wins over the
+  suggestion, every change is audited, and mappings stay editable in closed years (they aren't journal entries).
+  Meals show at their full amount and the deductible 50%, with the non-deductible half where the form reports it
+  (Schedule K line 16c on Form 1120-S, 18c on Form 1065, Schedule M-1 on Form 1120). Clicking a ledger's amount
+  opens its lines.
+- **1099 contractors.** **Find contractors** lists the year's payees from expense payments, largest first; mark the
+  ones who are contractors and add their W-9 details. A contractor needs a Form 1099-NEC when payments made in the
+  year reach the threshold for that payment year: $600 through 2025, $2,000 from 2026 (the IRS may adjust it for
+  inflation from 2027). Card and payment-app payments are left out and shown with the reason (they're reported on
+  Form 1099-K), as are transfers and reversed payments; refunds are netted. Corporations get none unless the
+  payments are for legal services. Forms are due Jan 31 of the next year (the next business day when that is a
+  weekend). Status reads, in order: exempt, below threshold, "Missing: …", "Needs a 1099". Sources: Instructions
+  for Forms 1099-MISC and 1099-NEC (https://www.irs.gov/pub/irs-pdf/i1099mec.pdf, Rev. December 2026; Rev. April
+  2025 for 2025), the IRS Form 1099-NEC FAQ, and Publication 1099 (https://www.irs.gov/pub/irs-pdf/p1099.pdf). A
+  TIN is stored in its own column, shown masked (`•••-••-1234`, an EIN `••-•••1234`), and revealed only by **Show
+  TIN** in the payee panel (audited).
+- **Year end** checks a tax year: everything reviewed, no uncategorized balance (the link opens the General ledger
+  for that account), transfer clearing at zero, contractors complete, business details complete, the books closed
+  through Dec 31, and every account with activity on a tax line. Each check says what it found and links to where
+  it's fixed. For an S corporation it also lists the year's officer salary and distributions from the books, as
+  facts and questions for the tax professional (no advice).
+- **CPA package** (Year end or Tax summary): one zip with `README.txt` (the disclaimer, the checklist, for an S
+  corporation the year's officer salary and distributions as facts and questions with no advice, and what each file
+  is), `business-details.txt`, the year's profit & loss, balance sheet and trial balance,
+  `tax/tax-summary-<form>-<year>.csv`, the general ledger, the 1099 contractors, the prior-period corrections and,
+  unless you untick it, the receipts with an index. **Tax IDs are always masked** in it, the EIN and every TIN
+  alike; there is no option to include them, and your tax professional will ask you for the full numbers directly.
+  It downloads whether or not the year is ready ("Download anyway (not ready)").
+- **Tax money on Home.** The **Estimated tax dates** card shows the year's due dates (Form 1040-ES dates for the
+  owners of a sole proprietorship, partnership or S corporation; the corporation's own installments for a C
+  corporation). In Settings → **Tax money** you enter the amount for each date and a set-aside rate, both from you
+  or your tax professional, and the account you keep tax money in; Home then compares the next amount with that
+  account. Maslow Books doesn't calculate tax and never moves money. Partnerships see the dates only: each owner
+  keeps their own tax money.
+- **Prior-period corrections** (Reports): every entry posted in an open period to fix a closed one, with the entry
+  it corrects and its note, exported to CSV and included in the CPA package.
+
 ## CLI
 
 ```sh

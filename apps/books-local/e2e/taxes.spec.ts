@@ -1,0 +1,311 @@
+import { readFile } from "node:fs/promises";
+import type { Download, Locator, Page } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
+import { expect, test } from "./fixtures.ts";
+
+// A tax-ready year on the Demo business (an S corporation filing Form 1120-S, like the owner): Tax summary, Tax mapping,
+// 1099 contractors, Year end with the CPA package, and the estimated tax dates on Home with Settings → Tax money.
+// The demo's months come from today (the four full months before this one), so the year is the tax screens' default
+// (ruling F12) and every amount is read off the page, never typed here.
+
+const BANNER = "Demo business — sample data, not real books";
+const DISCLAIMER = "Suggested mapping, not tax advice. Review it with your tax professional.";
+/** Fictional tax IDs (constraints: `000-00-0000` / `00-0000000` patterns), with last 4 digits seen nowhere else. */
+const TIN = "000-00-4321";
+const TIN_MASKED = "•••-••-4321";
+const EIN = "00-0001234";
+const EIN_MASKED = "••-•••1234";
+const TAX_AMOUNT = "1,234.00";
+
+const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
+const h1 = (page: Page, name: string): Locator => page.getByRole("heading", { level: 1, name });
+
+/** `12,921.21` / `-40.00` / `2,173.99 (50%)` → cents, by string math. */
+function centsOf(text: string): bigint {
+  const m = /(-?)([\d,]+)\.(\d{2})/.exec(text);
+  if (!m) throw new Error(`no amount in "${text}"`);
+  const cents = BigInt(`${(m[2] ?? "").replaceAll(",", "")}${m[3] ?? ""}`);
+  return m[1] === "-" ? -cents : cents;
+}
+
+const amountIn = async (cell: Locator): Promise<bigint> => centsOf((await cell.textContent()) ?? "");
+
+/** `1292121n` → `12,921.21`, as the screens write money. */
+function moneyText(cents: bigint): string {
+  const abs = cents < 0n ? -cents : cents;
+  const whole = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${cents < 0n ? "-" : ""}${whole}.${(abs % 100n).toString().padStart(2, "0")}`;
+}
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A tax summary line's row (`data-line` is the catalog key) and its Amount cell (the cell after the line number). */
+const lineRow = (page: Page, key: string): Locator => page.locator(`tr[data-line="${key}"]`);
+const amountCell = (row: Locator): Locator => row.getByRole("cell").nth(1);
+/** The row whose header is `name` (the inner locator starts at the page: `has` is matched inside each row). */
+const rowNamed = (page: Page, name: string, scope: Page | Locator = page): Locator =>
+  scope.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
+
+/** Welcome → Explore the demo business; resolves on its Home. */
+async function openDemo(page: Page): Promise<void> {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the demo business" }).click();
+  // Built offline on first use through the real import pipeline: allow it the time.
+  await expect(page.getByText(BANNER)).toBeVisible({ timeout: 90_000 });
+  await expect(h1(page, "Home")).toBeVisible();
+}
+
+/** What step 2 compares against: the software ledger's amount, line 9 and the line 20 total before the move. */
+interface Before {
+  softwareCents: bigint;
+  line9Cents: bigint;
+  line20Cents: bigint;
+}
+
+/** Tax summary: form, caveat, disclaimer, meals at full and deductible amounts, K16c's half, and a line 20 drill. */
+async function checkTaxSummary(page: Page): Promise<{ year: number; before: Before }> {
+  await nav(page).getByRole("link", { name: "Tax summary" }).click();
+  await expect(h1(page, "Tax summary")).toBeVisible();
+  const year = Number(await page.getByLabel("Tax year").inputValue());
+  await expect(page.getByText(`Form 1120-S, ${year}`)).toBeVisible();
+  const note = page.getByRole("note").filter({ hasText: DISCLAIMER });
+  await expect(note).toBeVisible();
+  await expect(note).toContainText("Based on the 2025 form; confirm against the final");
+
+  const meals = lineRow(page, "s.otherDeductionsMeals");
+  await expect(meals.getByRole("rowheader")).toContainText("Other deductions — meals");
+  await expect(meals.getByRole("cell").nth(2)).toContainText("(50%)");
+  const irs = meals.getByRole("link", { name: /^IRS source: Line 20\. Other Deductions/ });
+  await expect(irs).toHaveAttribute("href", "https://www.irs.gov/pub/irs-pdf/i1120s.pdf");
+  const fullCents = await amountIn(amountCell(meals));
+  const deductibleCents = await amountIn(meals.getByRole("cell").nth(2));
+  expect(fullCents).toBeGreaterThan(0n);
+  expect(deductibleCents * 2n - fullCents).toBeGreaterThanOrEqual(-1n);
+  expect(deductibleCents * 2n - fullCents).toBeLessThanOrEqual(1n);
+  const k16c = rowNamed(page, "55500 Meals — non-deductible part", page.getByRole("region", { name: "Schedule K" }));
+  await expect(k16c.getByRole("cell").nth(1)).toHaveText(moneyText(fullCents - deductibleCents));
+
+  // A line 20 ledger's amount opens the year's lines in the drill drawer.
+  const drill = page.getByRole("button", { name: `55500 Meals, ${year}: ${moneyText(fullCents)}` });
+  await drill.click();
+  const drawer = page.getByRole("dialog", { name: "55500 Meals" });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("grid").getByRole("row").nth(1)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+
+  const software = page.getByRole("button", { name: new RegExp(`^54020 Software and Subscriptions, ${year}: `) });
+  const before = {
+    softwareCents: await amountIn(software),
+    line9Cents: await amountIn(amountCell(lineRow(page, "s.repairs"))),
+    line20Cents: await amountIn(amountCell(rowNamed(page, "Line 20 total"))),
+  };
+  expect(before.softwareCents).toBeGreaterThan(0n);
+  return { year, before };
+}
+
+/** Tax mapping: Software and Subscriptions → line 9 for this year only; line 9 grows and line 20 shrinks by its amount. */
+async function moveSoftwareToLine9(page: Page, year: number, before: Before): Promise<void> {
+  await nav(page).getByRole("link", { name: "Tax mapping" }).click();
+  await expect(h1(page, "Tax mapping")).toBeVisible();
+  const name = "54020 Software and Subscriptions";
+  await page.getByLabel(`Tax line for ${name}`).selectOption({ label: "9 Repairs and maintenance" });
+  await expect(page.getByRole("radio", { name: `This year only (${year})` })).toBeChecked();
+  await page.getByRole("button", { name: `Save line for ${name}` }).click();
+  const row = page.getByRole("row").filter({ hasText: "54020" });
+  await expect(row).toContainText("You chose");
+
+  await nav(page).getByRole("link", { name: "Tax summary" }).click();
+  await expect(h1(page, "Tax summary")).toBeVisible();
+  const line9 = lineRow(page, "s.repairs");
+  await expect(amountCell(line9)).toHaveText(moneyText(before.line9Cents + before.softwareCents));
+  await expect(amountCell(rowNamed(page, "Line 20 total"))).toHaveText(
+    moneyText(before.line20Cents - before.softwareCents),
+  );
+}
+
+/** The contractors table's row for Ada Contracting. */
+const adaRow = (page: Page): Locator =>
+  page
+    .getByRole("table", { name: "1099 contractors" })
+    .getByRole("row")
+    .filter({ has: page.getByRole("button", { name: "Ada Contracting", exact: true }) });
+
+/** Opens Ada's 1099 details; resolves on the panel. */
+async function openAda(page: Page): Promise<Locator> {
+  await adaRow(page).getByRole("button", { name: "Ada Contracting", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Ada Contracting" });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Save payee; resolves once the panel has closed. */
+async function savePayee(page: Page, panel: Locator): Promise<void> {
+  await panel.getByRole("button", { name: "Save payee" }).click();
+  await expect(page.getByText("Ada Contracting saved")).toBeVisible();
+  await expect(panel).toHaveCount(0);
+}
+
+/** 1099 contractors: mark Ada, then TIN and W-9, then address and entity type → "Needs a 1099"; the TIN stays masked. */
+async function completeAda(page: Page, year: number): Promise<void> {
+  await nav(page).getByRole("link", { name: "1099 contractors" }).click();
+  await expect(h1(page, "1099 contractors")).toBeVisible();
+  await page.getByRole("button", { name: "Find contractors" }).click();
+  const finder = page.getByRole("dialog", { name: "Find contractors" });
+  await finder.getByRole("button", { name: "Mark Ada Contracting as contractor" }).click();
+  await expect(page.getByText("Ada Contracting marked as a contractor")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(finder).toHaveCount(0);
+  // Status order F20: what's missing, in the engine's order; the one card charge is excluded with its reason.
+  await expect(adaRow(page)).toContainText("Missing: TIN, W-9, address, entity type");
+  await expect(adaRow(page)).toContainText("Card payment 612.50");
+
+  let panel = await openAda(page);
+  await panel.getByLabel("TIN type").selectOption({ label: "SSN" });
+  await panel.getByLabel("TIN", { exact: true }).fill(TIN);
+  await panel.getByLabel("W-9 received").fill(`${year}-01-15`);
+  await savePayee(page, panel);
+  await expect(adaRow(page)).toContainText("Missing: address, entity type");
+  await expect(adaRow(page)).toContainText(TIN_MASKED);
+  await expect(adaRow(page)).not.toContainText(TIN);
+
+  panel = await openAda(page);
+  await expect(panel.getByText(TIN_MASKED, { exact: true })).toBeVisible();
+  await expect(panel.getByText(TIN)).toHaveCount(0);
+  await panel.getByRole("button", { name: "Show TIN" }).click();
+  await expect(panel.getByText(TIN, { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Hide TIN" }).click();
+  await expect(panel.getByText(TIN)).toHaveCount(0);
+  await panel.getByLabel("Entity type").selectOption({ label: "Individual" });
+  await panel.getByLabel("Street").fill("1 Example Lane");
+  await panel.getByLabel("City").fill("Sampletown");
+  await panel.getByLabel("State").selectOption("OR");
+  await panel.getByLabel("ZIP").fill("97000");
+  await savePayee(page, panel);
+  await expect(adaRow(page)).toContainText("Needs a 1099");
+}
+
+/** A year-end check by its label: its status word (with the glyph sighted readers see). */
+const yearEndItem = (page: Page, label: string): Locator =>
+  page.getByRole("listitem").filter({ has: page.getByRole("link", { name: label, exact: true }) });
+
+/** Year end: the demo's open checks are ✗ (an unreviewed last month, an uncategorized payee, open books). */
+async function checkYearEnd(page: Page, year: number): Promise<void> {
+  await nav(page).getByRole("link", { name: "Year end" }).click();
+  await expect(h1(page, `Year end ${year}`)).toBeVisible();
+  const todo = [
+    "All transactions reviewed",
+    "No uncategorized balance",
+    "Books closed through Dec 31",
+    "Every account with activity has a tax line",
+  ];
+  const done = ["Transfers clear to zero", "1099 contractors complete", "Business details complete"];
+  for (const label of todo) await expect(yearEndItem(page, label)).toContainText("✗ To do");
+  for (const label of done) await expect(yearEndItem(page, label)).toContainText("✓ Done");
+  await expect(page.getByText(`${todo.length} of ${todo.length + done.length} checks still to do`)).toBeVisible();
+  await expect(page.getByRole("link", { name: "No uncategorized balance", exact: true })).toHaveAttribute(
+    "href",
+    new RegExp(`^/reports/general-ledger\\?from=${year}-01-01&to=${year}-12-31&ledger=[0-9a-f-]{36}$`),
+  );
+}
+
+/** Download anyway (not ready) → Download with the defaults; resolves with the zip's files by path. */
+async function downloadPackage(page: Page, year: number): Promise<Record<string, Uint8Array>> {
+  await page.getByRole("button", { name: "Download anyway (not ready)" }).click();
+  const dialog = page.getByRole("dialog", { name: `CPA package for ${year}` });
+  await expect(dialog.getByRole("checkbox", { name: "Include receipts" })).toBeChecked();
+  const downloading: Promise<Download> = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download", exact: true }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(new RegExp(`-${year}-cpa-package\\.zip$`));
+  await expect(page.getByRole("status", { name: "CPA package download" })).toContainText("Downloaded");
+  const path = await download.path();
+  return unzipSync(new Uint8Array(await readFile(path)));
+}
+
+/** The package: README and tax summary present; the TIN and EIN only masked, in every file (decision O2). */
+async function checkPackage(page: Page, year: number): Promise<void> {
+  const files = await downloadPackage(page, year);
+  const text = (path: string): string => {
+    const bytes = files[path];
+    if (!bytes) throw new Error(`${path} is not in the package (it has ${Object.keys(files).join(", ")})`);
+    return strFromU8(bytes);
+  };
+  expect(text("README.txt")).toContain("Tax ID numbers are masked");
+  const summary = text(`tax/tax-summary-s_corp_1120s-${year}.csv`);
+  expect(summary).toContain(DISCLAIMER);
+  // Step 2's choice reaches the package: the software ledger is on line 9.
+  expect(summary).toMatch(new RegExp(`^s_corp_1120s,${year},9,Repairs and maintenance,.*54020 Software`, "m"));
+  expect(text(`1099/contractors-${year}.csv`)).toContain(TIN_MASKED);
+  expect(text("business-details.txt")).toContain(EIN_MASKED);
+  const leaks = ["000-00-4321", "000004321", EIN, "000001234"];
+  for (const [path, bytes] of Object.entries(files)) {
+    // Latin-1 keeps every byte (receipt images included) as one character, so a match is the digits themselves.
+    const all = strFromU8(bytes, true);
+    for (const leak of leaks) expect(all.includes(leak), `${path} contains ${leak}`).toBe(false);
+  }
+}
+
+/** The demo's own EIN is all zeros: a distinct fictional one makes "only masked" checkable in the package. */
+async function setFictionalEin(page: Page): Promise<void> {
+  const list = await page.request.get("/api/companies");
+  const demo = ((await list.json()) as { id: string; isDemo: boolean }[]).find((c) => c.isDemo);
+  if (!demo) throw new Error("no demo business");
+  const res = await page.request.put(`/api/companies/${demo.id}/business-profile`, { data: { ein: EIN } });
+  expect(res.ok()).toBe(true);
+}
+
+/** Reports → Prior-period corrections renders (the demo has none). */
+async function checkCorrections(page: Page): Promise<void> {
+  await nav(page).getByRole("link", { name: "Prior-period corrections" }).click();
+  await expect(h1(page, "Prior-period corrections")).toBeVisible();
+  await expect(page.getByText("No prior-period corrections")).toBeVisible();
+}
+
+/** Home's card, its link into Settings → Tax money, and an amount entered there showing on Home. */
+async function checkTaxMoney(page: Page): Promise<void> {
+  await nav(page).getByRole("link", { name: "Home" }).click();
+  const card = page.getByRole("region", { name: "Estimated tax dates" });
+  await expect(card).toContainText("Maslow Books doesn't calculate tax");
+  const next = ((await card.getByText(/^Next: /).textContent()) ?? "").replace(/^Next: /, "");
+  expect(next).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+  await card.getByRole("link", { name: "No amount entered" }).first().click();
+  await expect(page).toHaveURL(/\/settings#tax-money$/);
+  const heading = page.getByRole("heading", { level: 2, name: "Tax money" });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+
+  await page.getByRole("button", { name: "Edit tax money" }).click();
+  const panel = page.getByRole("dialog", { name: "Tax money" });
+  await panel.getByLabel("Tax account").selectOption({ label: "Everyday Checking ••1111" });
+  await panel.getByLabel(new RegExp(`^${escapeRe(next)} \\(`)).fill(TAX_AMOUNT);
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Tax money saved")).toBeVisible();
+  await expect(panel).toHaveCount(0);
+
+  await nav(page).getByRole("link", { name: "Home" }).click();
+  const nextRow = card.getByRole("listitem").filter({ hasText: `Next: ${next}` });
+  await expect(nextRow).toContainText(`$${TAX_AMOUNT} from your tax professional`);
+  await expect(card).toContainText(`put aside in Everyday Checking ••1111, toward $${TAX_AMOUNT}.`);
+}
+
+test.describe("a tax-ready year on the demo business", () => {
+  test.use({ seedWith: "empty" });
+
+  test("11. taxes: summary, mapping, 1099 contractors, year end with the CPA package, and tax money on Home", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await openDemo(page);
+    const { year, before } = await test.step("Tax summary", () => checkTaxSummary(page));
+    await test.step("Tax mapping", () => moveSoftwareToLine9(page, year, before));
+    await test.step("1099 contractors", () => completeAda(page, year));
+    await test.step("Year end", () => checkYearEnd(page, year));
+    await test.step("CPA package", async () => {
+      await setFictionalEin(page);
+      await checkPackage(page, year);
+    });
+    await test.step("Prior-period corrections", () => checkCorrections(page));
+    await test.step("Estimated tax dates and tax money", () => checkTaxMoney(page));
+  });
+});
