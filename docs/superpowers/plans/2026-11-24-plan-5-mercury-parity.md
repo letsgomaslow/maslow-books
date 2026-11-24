@@ -56,7 +56,8 @@ Carried from Plans 3a–4:
   - Stage only `maslow-books/` paths, by explicit path.
   - Never stage `design-lab/`, `.claude/` or `../client/`.
 - **Shared tree:** `packages/books-core/src/cli.ts` carries the owner's uncommitted mode change (100644 → 100755).
-  - Keep it. Task 1 is the only task that edits `cli.ts`; its commit includes the mode change and says so in the body.
+  - Keep it in the working tree and never stage it. Task 1 is the only task that edits `cli.ts`.
+  - It stages the content only, with `git -c core.fileMode=false add packages/books-core/src/cli.ts`, and says so in the commit body.
 - **Checks before each commit:** `npm test -w <touched workspace>`, `npm run typecheck`, `npm run lint`.
 
 ## Review Focus
@@ -134,7 +135,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - README: insert step **5a** after "import --mode mirror": `npm run books -w packages/books-core -- backfill`, with "keep the output for the owner".
   - Renumber nothing else.
 - [ ] **Step 4:** `npm test -w packages/books-core`, typecheck, lint pass.
-- [ ] **Step 5:** Commit `feat(core): books backfill fills the Mercury comparison from the refreshed mirror`. The body says the commit includes the owner's 100755 mode change on `cli.ts`.
+- [ ] **Step 5:** Stage `cli.ts` with `git -c core.fileMode=false add` (content only; the owner's mode change stays unstaged). Check that `git diff --cached --summary` shows no mode change. Commit `feat(core): books backfill fills the Mercury comparison from the refreshed mirror`, with a body that says the owner's mode change was left unstaged.
 
 ### Task 2: The Mercury-comparison e2e runs on every date (before 2026-12-31)
 
@@ -239,7 +240,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   ```
 - Statement sources, in precedence:
   1. `mercury_statements` rows on the account's `ledger_id` (`expected_cents` → natural);
-  2. `import_batches` with `status 'posted'`, this account, `period_end` and `ending_cents` not null (already natural);
+  2. `import_batches` with `status 'posted'`, `format <> 'mercuryApi'` (a sync batch is never a statement), this account, `period_end` and `ending_cents` not null (already natural);
   3. `typed_ending_cents`.
 - Periods for a year run through the month containing `today` (default `localToday()`). Each month gets one period per statement end date in it, else one period ending on its last day.
 - Status, in order:
@@ -264,6 +265,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - `a card statement ending on the 14th compares the ledger on the 14th`: a charge on the 15th is outside it, so `ledgerCents` excludes it; `month` is that month.
   - `two statements ending in one month are two periods`.
   - `a posted file batch supplies the statement when Mercury has none`: `source 'file'`.
+  - `a posted Mercury sync batch is never a statement`.
   - `Mercury wins over a file batch ending the same day`.
   - `a typed balance is refused where a statement exists` → `STATEMENT_FROM_SOURCE`.
   - `a typed balance can be cleared` (`endingCents: null` → `noStatement`).
@@ -396,7 +398,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 **Files:**
 - Create `apps/books-local/server/routes/reconciliation.ts` (+ `server/test/reconciliation.test.ts`), `packages/books-ui/src/screens/reconciliation/{ReconciliationScreen.tsx,PeriodSummary.tsx,RegisterTable.tsx,DifferencesPanel.tsx,StatementBalanceForm.tsx}`, `packages/books-ui/test/reconciliation.test.tsx`.
 - Modify:
-  - `server/app.ts`, `server/errors.ts`, `server/schemas.ts`, `contract/api-contract.ts`;
+  - `server/app.ts`, `server/errors.ts`, `server/schemas.ts`, `contract/api-contract.ts`, `apps/books-local/e2e/workflows.spec.ts` (checklist item count);
   - books-ui `api/{types,client,hooks,keys}.ts`, `components/shell/nav.ts`, `apps/books-local/src/routes.tsx`;
   - `packages/books-core/src/dashboard/metrics.ts`, `src/close/checklist.ts` (+ their tests);
   - `screens/home/HomeScreen.tsx`, `screens/settings/CloseDialog.tsx`.
@@ -415,7 +417,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
 - `ChecklistItem`:
   - `key` gains `"unreconciled"`;
   - a new field `blocks: boolean`, true for the four existing items and false for `unreconciled`;
-  - `canClose = items.every((i) => i.ok || !i.blocks)`;
+  - `canClose = items.every((i) => i.ok || !i.blocks)`; `closeBooks` already refuses on `!canClose`, and `CloseBlockedError` names only items with `!ok && blocks`;
   - the label is "Accounts reconciled", and the count covers periods ending in the closing window.
 - Screen `/reconciliation` (nav item "Reconciliation", icon `bank`, after "Accounts"):
   - account picker; year pills; month pills with a status dot and text;
@@ -433,7 +435,9 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - Core:
     - `dashboard attention counts unreconciled periods after the close date`;
     - `an unreconciled period in the window shows on the checklist but does not block`, i.e. `canClose` true with only `unreconciled` failing;
-    - `existing blocking items still block`.
+    - `existing blocking items still block`;
+    - `closing succeeds when only "Accounts reconciled" fails`, and the refusal message never names it.
+  - e2e: `workflows.spec.ts` asserts the checklist has 4 items (line 156); it becomes 5.
   - UI:
     - `month pills show each period's status as text`;
     - `Mark reconciled is enabled only at a zero difference`;
@@ -500,7 +504,11 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - insert the application on the **bank line** with the prior lines, method and status;
   - `remaining_cents -= amount`; status `paid` at 0;
   - audit `invoice.match`.
-- **Unmatch:** restore `prior_lines` and `prior_method` (an imported application without prior lines → the Uncategorized Cash Inflow ledger via `uncategorizedLedger`); `remaining += amount`; a status this match set to `paid` returns to `prior_status`; delete the application; audit `invoice.unmatch`.
+- **Unmatch**, in one transaction and in this order:
+  1. delete the application (so the `MATCHED_TO_INVOICE` guard no longer applies);
+  2. restore `prior_lines` and `prior_method` through `recategorizeEntry` (an imported application without prior lines → the Uncategorized Cash Inflow ledger via `uncategorizedLedger`);
+  3. `remaining += amount`; a status this match set to `paid` returns to `prior_status`;
+  4. audit `invoice.unmatch`.
 - **Guards:** `CLOSED_PERIOD` for a locked deposit (match and unmatch); `READ_ONLY_COMPANY` on the mirror. `recategorizeEntry` refuses an entry whose bank line has any application: `EntryValidationError("MATCHED_TO_INVOICE")`.
 
 - [ ] **Step 1: Write the failing tests** (a working mini import plus an open invoice and a 2026 deposit, inserted with a test helper `addOpenInvoice(db, companyId, { grossCents, lines })`):
@@ -512,6 +520,7 @@ get Mercury's categorizations from the refreshed mirror wherever a daily pull mi
   - `an invoice with a credit line can only be matched in full`.
   - `matching more than the remaining amount is refused`.
   - `unmatching restores the previous category, method and status`.
+  - `unmatch succeeds through the MATCHED_TO_INVOICE guard` (and a failure in the restore leaves the application in place).
   - `unmatching an imported 2026 application books the deposit to Uncategorized Cash Inflow`.
   - `matching or unmatching a closed-period deposit is refused`.
   - `recategorizing a matched deposit is refused with MATCHED_TO_INVOICE`.
@@ -582,6 +591,8 @@ open invoices.
     mercuryCategory: string | null; cardLast4: string | null; liabilityLedgerName: string; locked: boolean;
     payeeGroup: string;                       // payeeKey(counterparty ?? description)
     paidCard: { sourceAccountId: string; name: string } | null;
+    /** Card rows with the opposite, equal amount within 5 business days: the card's own "payment received" row. */
+    counterparts: { sourceAccountId: string; bankTransactionId: string; date: string }[];
   }
   listCardPayments(db: DbOrTx, companyId: string, opts: { status: "open" | "all" }): Promise<CardPaymentRow[]>   // date asc
   cardPaymentsCsv(rows: CardPaymentRow[]): string
@@ -593,8 +604,9 @@ open invoices.
   - columns `Date, Amount, Description, From account, Counterparty, Mercury kind, Mercury category, Card last 4, Booked to, Status, Paid card`;
   - CRLF; RFC 4180 quoting;
   - a text cell starting with `= + - @` gets a leading `'` (formula-safe).
-- `recordCardPaid` runs all or nothing in one transaction:
-  - the target is the card-payments clearing ledger (`findClearingLedger(tx, companyId, "cardPayment")`, i.e. 19300);
+- `recordCardPaid` runs all or nothing in one transaction. The target is chosen per task (design P5-13):
+  - **19300** (`findClearingLedger(tx, companyId, "cardPayment")`) when the chosen card has a counterpart row for this payment, or has no rows in the books at all (its statements will bring the payment row);
+  - **the chosen card's own ledger** when the card has rows in the books but no counterpart for this payment (its charges are in the books; its payment never arrived as a row);
   - per task, the entry's card-liability lines (`CARD_PAYABLE_LEDGER_SQL`) are the ones moved;
   - a **closed** entry gets `postPriorPeriodCorrection` with lines `+A` on 19300 and `−A` on each liability ledger, note `Paid <card name>`, date `correctionDate ?? the day after the close date`;
   - an **open** entry gets `recategorizeEntry` with those lines swapped to 19300 (other lines kept), `reason: "cardPaymentWorksheet"`, then the task becomes `resolved` with `userSet`;
@@ -604,8 +616,11 @@ open invoices.
 - [ ] **Step 1: Write the failing tests** (the mini import has E4 = Checking → Credit Cards Payable, 2025-08-01; add a 2026 one with `addExportEntry` on a fixture copy):
   - `listCardPayments lists E4 with its Mercury fields and locked true`.
   - `the CSV has the header and neutralizes a leading =`.
-  - `a closed task gets a 2026-01-01 correction to 19300 and is resolved with its card`.
-  - `an open-period task is recategorized to 19300, not corrected` (no entry with `corrects_entry_id`).
+  - `listCardPayments finds a card's opposite equal row within 5 business days as a counterpart`.
+  - `a closed task whose card has a counterpart gets a 2026-01-01 correction to 19300 and is resolved with its card`.
+  - `a closed task on a card with rows but no counterpart is corrected to the card's own ledger` (E4 and the fixture's Card).
+  - `a card with no rows in the books takes 19300`.
+  - `an open-period task is recategorized to 19300, not corrected` (no entry with `corrects_entry_id`; the card has a counterpart).
   - `a resolved task can't be recorded again` → `TASK_NOT_OPEN`.
   - `a checking account is not a card` → `NOT_A_CARD`.
   - `one bad task id records nothing` (all or nothing).
@@ -635,7 +650,8 @@ open invoices.
 - Screen `/cleanup-tasks/card-payments`:
   - a table grouped by `payeeGroup`, with a group header "Mark all <n> as paid to…";
   - a row action "Paid card…", a picker listing the card accounts, plus "Add a card…" (the existing `AccountForm` in a dialog with kind fixed to Credit card) and "Something else…" (opens the existing CorrectionDialog for closed rows, or the entry panel for open rows);
-  - a confirm that states what will post ("Posts a correction dated Jan 1, 2026: Credit Card Payments in Transit 300.00 / Credit Cards Payable 300.00");
+  - a column "Card's own payment row" (Found <date> / Not found) from `counterparts`;
+  - a confirm that states what will post, with the ledger the rule chose ("Posts a correction dated Jan 1, 2026: <ledger> 300.00 / Credit Cards Payable 300.00");
   - "Export CSV".
 
 - [ ] **Step 1: Write the failing tests:**
@@ -797,7 +813,7 @@ open invoices.
   ```
 - It reads the entry's bank lines' `ext_bank_id`s (none → `notMercury`; no client → `notConnected`). It calls `GET /transaction/{id}` per id (docs.mercury.com/reference/gettransactionbyid) and maps `attachments[]` `{ fileName, url, attachmentType }`. A 404 gives no items.
 - Nothing is stored or audited (a read).
-- **`url` is a secret under the logging rule:** never logged, never in an error message, never persisted.
+- **`url` is a time-limited file link, not an API token or key.** It goes only to the owner's local browser, in a `no-store` response. It is never logged, stored, audited or put in an error message.
 - Route `GET /entries/:entryId/mercury-attachments`, with `Cache-Control: no-store`.
 - UI: in the entry panel, a "Receipts in Mercury" disclosure. It is fetched only when opened (`staleTime` 10 minutes, never persisted) and lists links `Open <fileName>` (new tab, `rel="noopener noreferrer"`, "opens in a new tab" in the accessible name). The states read "Connect Mercury in Settings to see its receipts" and "No receipts in Mercury".
 
@@ -904,6 +920,7 @@ Plan 5 outcome records only pass/fail and counts.
   - Every Plan 4 real-copy report figure is unchanged.
   - Reconciliation lists all 18 accounts.
   - The card-payment worksheet lists the open `cardPaymentToCardPayable` tasks (expected 74) and posts nothing until a card is chosen.
+  - **Gate before the owner records any card:** for each card source account, count the open tasks that have a counterpart on it. Report the counts to the owner. If most tasks have no counterpart on any card in the books, stop and re-decide the target with the owner (design §6) before anything is posted.
   - Imported tags show in the Tags column.
   - An XLSX P&L opens with numeric amounts.
 - **Go-live (controller, owner consent required; not an implementer task):**

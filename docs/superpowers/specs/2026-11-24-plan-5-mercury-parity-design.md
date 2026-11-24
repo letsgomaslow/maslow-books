@@ -108,11 +108,21 @@ revenue" (docs/mercury-books/04 §3.6). So matching **recategorizes the deposit'
 the mini fixture's application points at E2's Checking line), and lowers `invoices.remaining_cents`. Unmatching restores the lines it
 replaced. The alternative, an A/R leg (accrual), was rejected: the books are cash basis (base §3).
 
-**E. Where a "paid card X" goes.** Onboarding spec C1 and decision 12 already decide this. Both sides of a card payment go to
-**19300 Credit Card Payments in Transit**, never twice against the liability. The worksheet therefore posts every recorded payment to
-19300, and it stores the chosen card on the task. Alternatives rejected:
-- Posting to the card's own liability ledger doubles the payment once that card's statements are imported.
-- Leaving 21000 as is hides which card was paid.
+**E. Where a "paid card X" goes.** Onboarding spec C1 and decision 12 say both sides of a card payment go to **19300 Credit Card
+Payments in Transit**, never twice against the liability. That holds only when the card's own "payment received" row exists. The mini
+fixture shows it may not: E4 pays the books' own Card, which has no such row. So the worksheet chooses per payment:
+- **19300** when the chosen card has a counterpart row (opposite, equal amount, within 5 business days), or when the card has no
+  rows in the books yet (its statements will bring the payment row). The two sides then net in clearing.
+- **The card's own ledger** when the card's charges are in the books but this payment has no counterpart row. Posting it to 19300
+  would park it in a clearing account that never clears and leave the card liability overstated.
+
+Rejected alternatives:
+- 19300 always: wrong whenever the counterpart is missing.
+- The card's own ledger always: doubles the payment when the counterpart exists.
+- Leaving 21000 as is: hides which card was paid.
+
+The chosen card is stored on the task. Whether real Mercury card accounts carry payment rows is **unverified**. The controller counts
+counterparts on a copy of the real books before the owner records anything (plan "Done when").
 
 **F. Running the comparison e2e after Dec 31.** The server's "today" can't be injected into a spawned production server without a
 test-only seam in every `localToday()` call. Instead, `shadowComparison` takes an optional `today` (core tests pin both sides of the
@@ -135,9 +145,9 @@ again", which works whatever the date, then asserts the frozen note.
 | P5-8 | XLSX: `write-excel-file@4.1.1`, exact pin, in books-ui. Money is the float boundary above. Dates are ISO text. The Transactions export pages through the API 500 rows at a time (the working books have ~1.3k bank rows) | Planner |
 | P5-9 | Invoice matching per approach D: one deposit pays one invoice, for at most its remaining amount. A partial payment is spread over the invoice lines pro rata (largest remainder, in bigint cents). An invoice with a zero or negative line can only be matched in full. A line with no ledger goes to the revenue ledger the owner picks in the dialog | Planner |
 | P5-10 | A deposit with an invoice application can't be recategorized (`MATCHED_TO_INVOICE`): unmatch first. Closed-period deposits can't be matched or unmatched (`CLOSED_PERIOD`). An imported (Mercury) application in an open period can be unmatched; its deposit returns to Uncategorized Cash Inflow | Planner |
-| P5-11 | Mercury receipt links are fetched **on request** (`GET /transaction/{id}`, its `attachments[].url`) and never stored. The URL is treated like a secret under the logging rule: never in logs, audit rows or error messages, and kept only in browser memory | Planner |
+| P5-11 | Mercury receipt links are fetched **on request** (`GET /transaction/{id}`, its `attachments[].url`) and never stored. The URL is a time-limited file link, not an API token or key. It goes only to the owner's local browser, in a `no-store` response, and is never logged, stored, audited or put in an error message | Planner |
 | P5-12 | D-U-N-S Number: optional. Input may contain dashes and spaces, which are removed; the result must be exactly 9 digits and is stored as text (leading zeros kept). No check digit (D&B documents none). It is not a tax ID: shown in full in Settings and in `business-details.txt`, and recorded in the profile audit row like the other non-tax fields. "Never logged" means server logs and error messages: a field error never echoes the value | Owner (fields) / Planner (audit reading) |
-| P5-13 | Card-payment worksheet per approach E. The chosen card is a **card source account** (an existing one, or one added with "Add a card", which uses the existing `createSourceAccount`). The task is routed by date: closed → `postPriorPeriodCorrection`; open → `recategorizeEntry`. "Something else" opens the existing correction dialog or entry panel | Planner |
+| P5-13 | Card-payment worksheet per approach E: 19300 when the card has a counterpart row or no rows yet, else the card's own ledger. The chosen card is a **card source account** (an existing one, or one added with "Add a card", which uses the existing `createSourceAccount`). The task is routed by date: closed → `postPriorPeriodCorrection`; open → `recategorizeEntry`. "Something else" opens the existing correction dialog or entry panel | Planner |
 | P5-14 | `backfillFromMirror` runs from a new CLI command `books backfill`, run in the runbook right after the mirror import | Planner |
 | P5-15 | Migrations are pre-numbered in task order: `0028_reconciliations`, `0029_payment_application_matches`, `0030_business_profile_duns`. The tasks that add them run one after another | Planner |
 
@@ -154,13 +164,18 @@ In words: money left the business's checking account to pay a credit card, and M
 the card liability instead of to 19300 Credit Card Payments in Transit. The mini fixture's E4 ("Mercury Credit payment",
 Checking → Credit Cards Payable, 2025-08-01) is one.
 
-Why it matters:
-- **If the paid card is one of the books' accounts**, its own "payment received" row is booked as well, so the payment is counted twice.
-- **If the paid card isn't in the books**, the liability carries payments with no charges behind them.
+Why it matters depends on the card, which is why the owner has to say which card each payment paid:
+- **The card is in the books and has its own "payment received" row:** the payment is counted twice, once by each row. The fix
+  moves this side to 19300, where the two rows net.
+- **The card is in the books with no such row:** the payment reduced the generic 21000 instead of that card's liability, so the
+  card's liability is overstated. The fix moves it to the card's own ledger.
+- **The card isn't in the books:** 21000 carries payments with no charges behind them. The fix moves it to 19300, and the open
+  "Clearing balance not zero" task shows the card's charges are missing until its statements are imported.
 
-Either way, the amounts sit only on the balance sheet. Fixing a task moves 21000 to 19300 and changes **no P&L line and no tax line**, so the filed
-2024 and 2025 returns are not affected by the fix itself. A card whose charges never reached the books is a separate finding for
-the CPA; the worksheet makes it visible.
+Which of these is true on the real books is **unverified**; the controller checks it on a copy first (approach E). In every case
+the amounts sit only on the balance sheet. A fix changes **no P&L line and no tax line**, so the filed 2024 and 2025 returns are
+not affected by the fix itself. A card whose charges never reached the books is a separate finding for the CPA; the worksheet makes
+it visible.
 
 What the owner does: for each row, pick the card it paid. Rows are grouped by payee, so one pick can cover a group. The worksheet
 shows each row's:
@@ -170,11 +185,11 @@ shows each row's:
 - Mercury counterparty, kind (`method_kind`), category and card last 4.
 
 It exports a CSV. "Paid card X" posts through the existing Plan 2 flow:
-- **2022–2025 (closed):** a prior-period correction dated 2026-01-01 (Dr 19300 / Cr the card-liability ledger). It is flagged for the accountant
-  and resolves the task.
-- **2026 (open):** the entry's card-liability line is recategorized to 19300 in place.
+- **2022–2025 (closed):** a prior-period correction dated 2026-01-01 (Dr the chosen target / Cr the card-liability ledger). It is
+  flagged for the accountant and resolves the task.
+- **2026 (open):** the entry's card-liability line is recategorized to the target in place.
 
-Afterwards, 19300 nets to zero once the card's own payment rows are in the books. If they never arrive, the open "Clearing balance not zero" task says so.
+The worksheet shows, per row, whether the card's own payment row was found, and the confirm names the ledger it will post to.
 
 ## 7. Facts verified on the web (2026-11-24)
 
