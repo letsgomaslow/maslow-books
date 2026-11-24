@@ -224,7 +224,7 @@ describe("user mappings", () => {
   });
 });
 
-describe("every year, clearing a year's own choice (one owner decision)", () => {
+describe("every year replaces the years' own choices it applies to (one owner decision)", () => {
   const audits = () =>
     db
       .select()
@@ -238,35 +238,86 @@ describe("every year, clearing a year's own choice (one owner decision)", () => 
         .from(ledgerTaxLines)
         .where(eq(ledgerTaxLines.ledgerId, id))
     ).sort((a, b) => (a.taxYear ?? 0) - (b.taxYear ?? 0));
-  const yearOnly = (id: string) =>
-    setLedgerTaxLine(db, companyId, { ledgerId: id, form: "s_corp_1120s", taxYear: 2026, lineKey: "s.repairs" }, "t");
-  const everyYear = (id: string) =>
-    ({ ledgerId: id, form: "s_corp_1120s", taxYear: null, lineKey: "s.advertising", clearYear: 2026 }) as const;
+  const choose = (id: string, form: "s_corp_1120s" | "schedule_c", taxYear: number | null, lineKey: string | null) =>
+    setLedgerTaxLine(db, companyId, { ledgerId: id, form, taxYear, lineKey }, "test");
+  const line = async (id: string, form: "s_corp_1120s" | "schedule_c", year: number) => {
+    const r = await effectiveLine(db, companyId, id, form, year);
+    return `${r.line.key} ${r.source}`;
+  };
 
-  it("sets the every-year line and clears that year's own, in one audit row", async () => {
+  it("clears every year's own choice, in one transaction and one audit row", async () => {
     const id = ledger("54020");
-    await yearOnly(id);
-    const saved = await setLedgerTaxLine(db, companyId, everyYear(id), "test");
+    await choose(id, "s_corp_1120s", 2025, "s.repairs");
+    await choose(id, "s_corp_1120s", 2026, "s.repairs");
+    const saved = await choose(id, "s_corp_1120s", null, "s.advertising");
     expect(saved).toEqual({ ledgerId: id, form: "s_corp_1120s", taxYear: null, lineKey: "s.advertising" });
     expect(await stored(id)).toEqual([{ taxYear: null, lineKey: "s.advertising" }]);
-    const r = await effectiveLine(db, companyId, id, "s_corp_1120s", 2026);
-    expect([r.line.key, r.source]).toEqual(["s.advertising", "user"]);
+    expect([await line(id, "s_corp_1120s", 2025), await line(id, "s_corp_1120s", 2026)]).toEqual([
+      "s.advertising user",
+      "s.advertising user",
+    ]);
     const rows = await audits();
-    expect(rows).toHaveLength(2);
-    expect(rows[1]).toMatchObject({
+    expect(rows).toHaveLength(3);
+    expect(rows[2]).toMatchObject({
       actor: "test",
       entityId: id,
-      before: { form: "s_corp_1120s", taxYear: null, lineKey: null, clearYear: 2026, yearLineKey: "s.repairs" },
-      after: { form: "s_corp_1120s", taxYear: null, lineKey: "s.advertising", clearYear: 2026, yearLineKey: null },
+      before: {
+        form: "s_corp_1120s",
+        taxYear: null,
+        lineKey: null,
+        clearedYears: [
+          { taxYear: 2025, lineKey: "s.repairs" },
+          { taxYear: 2026, lineKey: "s.repairs" },
+        ],
+      },
+      after: {
+        form: "s_corp_1120s",
+        taxYear: null,
+        lineKey: "s.advertising",
+        clearedYears: [
+          { taxYear: 2025, lineKey: null },
+          { taxYear: 2026, lineKey: null },
+        ],
+      },
     });
     // The same decision again changes nothing and writes nothing.
-    await setLedgerTaxLine(db, companyId, everyYear(id), "test");
-    expect(await audits()).toHaveLength(2);
+    await choose(id, "s_corp_1120s", null, "s.advertising");
+    expect(await audits()).toHaveLength(3);
   });
 
-  it("a failure part-way through leaves both choices as they were", async () => {
+  it("a year whose form lacks the every-year line keeps its own choice there", async () => {
+    const id = ledger("53810");
+    await choose(id, "schedule_c", 2025, "sc.interestMortgage");
+    await choose(id, "schedule_c", 2026, "sc.interestMortgage");
+    // 2025's Schedule C has no vehicle-loan interest line: the every-year choice can't apply there.
+    await choose(id, "schedule_c", null, "sc.interestVehicleLoan");
+    expect(await stored(id)).toEqual([
+      { taxYear: null, lineKey: "sc.interestVehicleLoan" },
+      { taxYear: 2025, lineKey: "sc.interestMortgage" },
+    ]);
+    expect([await line(id, "schedule_c", 2025), await line(id, "schedule_c", 2026)]).toEqual([
+      "sc.interestMortgage user",
+      "sc.interestVehicleLoan user",
+    ]);
+    expect((await audits()).at(-1)?.before).toMatchObject({
+      clearedYears: [{ taxYear: 2026, lineKey: "sc.interestMortgage" }],
+    });
+  });
+
+  it("clearing the every-year choice (back to the suggestion) leaves the years' own choices", async () => {
     const id = ledger("54020");
-    await yearOnly(id);
+    await choose(id, "s_corp_1120s", null, "s.advertising");
+    await choose(id, "s_corp_1120s", 2026, "s.repairs");
+    await choose(id, "s_corp_1120s", null, null);
+    expect(await stored(id)).toEqual([{ taxYear: 2026, lineKey: "s.repairs" }]);
+    const last = (await audits()).at(-1);
+    expect(last?.before).toEqual({ form: "s_corp_1120s", taxYear: null, lineKey: "s.advertising" });
+    expect(last?.after).toEqual({ form: "s_corp_1120s", taxYear: null, lineKey: null });
+  });
+
+  it("a failure part-way through leaves every choice as it was", async () => {
+    const id = ledger("54020");
+    await choose(id, "s_corp_1120s", 2026, "s.repairs");
     // The audit row is the transaction's last write: make it fail after the upsert and the delete have run.
     await db.execute(sql`
       create function refuse_tax_map() returns trigger language plpgsql as $$
@@ -275,20 +326,12 @@ describe("every year, clearing a year's own choice (one owner decision)", () => 
       create trigger refuse_tax_map before insert on audit_log for each row
         when (new.action = 'tax.map') execute function refuse_tax_map()`);
     // The audit insert fails (drizzle wraps the trigger's error as the cause).
-    await expect(setLedgerTaxLine(db, companyId, everyYear(id), "test")).rejects.toMatchObject({
+    await expect(choose(id, "s_corp_1120s", null, "s.advertising")).rejects.toMatchObject({
       message: expect.stringMatching(/insert into "audit_log"/),
       cause: { message: "refused for the test" },
     });
     expect(await stored(id)).toEqual([{ taxYear: 2026, lineKey: "s.repairs" }]);
     expect(await audits()).toHaveLength(1);
-  });
-
-  it("clearYear goes only with an every-year choice", async () => {
-    const id = ledger("54020");
-    await expect(setLedgerTaxLine(db, companyId, { ...everyYear(id), taxYear: 2026 }, "test")).rejects.toThrow(
-      /clearYear/,
-    );
-    expect(await stored(id)).toEqual([]);
   });
 });
 

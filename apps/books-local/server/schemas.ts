@@ -352,20 +352,14 @@ export const taxSummaryQuery = z.object({ year: taxYear, form: z.enum(TAX_FORMS)
 
 /**
  * `PUT /tax/mapping`: a ledger's line for one tax year, or every year (`taxYear` null); `lineKey` null clears it. An
- * every-year choice may also clear one year's own choice (`clearYear`), in the same transaction.
+ * every-year line also clears the years' own choices it applies to, in the same transaction.
  */
-export const taxMappingBody = z
-  .object({
-    ledgerId: z.string().min(1),
-    form: z.enum(TAX_FORMS),
-    taxYear: z.number().int().min(1000).max(9999).nullable(),
-    lineKey: z.string().min(1).nullable(),
-    clearYear: z.number().int().min(1000).max(9999).optional(),
-  })
-  .refine((b) => b.clearYear === undefined || b.taxYear === null, {
-    path: ["clearYear"],
-    message: "clearYear goes only with an every-year choice (taxYear null)",
-  });
+export const taxMappingBody = z.object({
+  ledgerId: z.string().min(1),
+  form: z.enum(TAX_FORMS),
+  taxYear: z.number().int().min(1000).max(9999).nullable(),
+  lineKey: z.string().min(1).nullable(),
+});
 
 /** `GET /tax/estimated`, `/tax/money` and `/tax/money/settings`: the tax year (default: the one Home shows today). */
 export const taxMoneyQuery = z.object({ year: taxYear.optional() });

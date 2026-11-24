@@ -107,16 +107,17 @@ interface Summary {
 }
 
 describe("PUT /tax/mapping for every year", () => {
-  it("sets every year and clears the year's own choice in one request; clearYear needs taxYear null", async () => {
+  it("sets every year in one request, replacing each year's own choice", async () => {
     const software = row(await mapping(w, 2026), "54020");
     const base = { ledgerId: software.ledgerId, form: "s_corp_1120s", lineKey: "s.repairs" };
+    expect((await call(h, "PUT", w("/tax/mapping"), { ...base, taxYear: 2025 })).status).toBe(200);
     expect((await call(h, "PUT", w("/tax/mapping"), { ...base, taxYear: 2026 })).status).toBe(200);
-    const every = { ...base, taxYear: null, lineKey: "s.advertising", clearYear: 2026 };
+    const every = { ...base, taxYear: null, lineKey: "s.advertising" };
     const put = await call(h, "PUT", w("/tax/mapping"), every);
-    expect(put).toEqual({ status: 200, body: { ...base, taxYear: null, lineKey: "s.advertising" } });
-    expect(row(await mapping(w, 2026), "54020")).toMatchObject({ source: "user", line: { key: "s.advertising" } });
-    const bad = await call<ErrorBody>(h, "PUT", w("/tax/mapping"), { ...every, taxYear: 2026 });
-    expect([bad.status, bad.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+    expect(put).toEqual({ status: 200, body: every });
+    for (const year of [2025, 2026]) {
+      expect(row(await mapping(w, year), "54020")).toMatchObject({ source: "user", line: { key: "s.advertising" } });
+    }
     // Back to the suggestion, for the tests that follow.
     expect((await call(h, "PUT", w("/tax/mapping"), { ...base, taxYear: null, lineKey: null })).status).toBe(200);
   });

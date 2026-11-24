@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { STARTER_CHART } from "../chart/starter.ts";
 import type { TaxCategory } from "../chart/tax-categories.ts";
 import type { BooksDb } from "../db/client.ts";
@@ -216,22 +216,11 @@ async function writeChoice(tx: DbOrTx, companyId: string, choice: TaxLineChoice)
     });
 }
 
-/**
- * A choice as sent. With an every-year choice (`taxYear` null), `clearYear` also clears that year's own choice in the
- * same transaction: a year's own choice wins over the every-year one, so without it the change wouldn't show there.
- */
-export interface TaxLineChange extends TaxLineChoice {
-  clearYear?: number;
-}
-
-/** The key is in the catalog the choice is checked against; `clearYear` only goes with an every-year choice. */
-function checkChange(input: TaxLineChange): void {
+/** The key is in the catalog the choice is checked against. */
+function checkChoice(input: TaxLineChoice): void {
   const catalog = catalogForChoice(input);
   if (input.lineKey !== null && !lineOf(catalog, input.lineKey)) {
     throw new TaxError("UNKNOWN_TAX_LINE", `${input.lineKey} is not a line of ${catalog.formName} ${catalog.taxYear}`);
-  }
-  if (input.clearYear !== undefined && (input.taxYear !== null || !Number.isSafeInteger(input.clearYear))) {
-    throw new Error("clearYear goes only with an every-year choice (taxYear null) and must be a year");
   }
 }
 
@@ -252,40 +241,77 @@ async function mustOwnLedger(tx: DbOrTx, companyId: string, ledgerId: string): P
   if (!owned) throw new NotFoundError(`Ledger ${ledgerId} not found`);
 }
 
+interface YearChoice {
+  taxYear: number;
+  lineKey: string;
+}
+
+/**
+ * The ledger's own-year choices on the form that an every-year line replaces: a year's own choice would win over it,
+ * so "every year" clears it, but only in years whose catalog has that line (elsewhere the every-year line can't
+ * apply, and clearing would silently drop the owner's choice for the suggestion). None for a one-year choice or for
+ * clearing the every-year one.
+ */
+async function replacedYearChoices(tx: DbOrTx, companyId: string, choice: TaxLineChoice): Promise<YearChoice[]> {
+  const { ledgerId, form, taxYear, lineKey } = choice;
+  if (taxYear !== null || lineKey === null) return [];
+  const rows = await tx
+    .select({ taxYear: ledgerTaxLines.taxYear, lineKey: ledgerTaxLines.lineKey })
+    .from(ledgerTaxLines)
+    .where(
+      and(
+        eq(ledgerTaxLines.companyId, companyId),
+        eq(ledgerTaxLines.ledgerId, ledgerId),
+        eq(ledgerTaxLines.form, form),
+        isNotNull(ledgerTaxLines.taxYear),
+      ),
+    )
+    .orderBy(asc(ledgerTaxLines.taxYear));
+  return rows.flatMap((r) =>
+    r.taxYear !== null && lineOf(catalogFor(form, r.taxYear).catalog, lineKey)
+      ? [{ taxYear: r.taxYear, lineKey: r.lineKey }]
+      : [],
+  );
+}
+
+/** The audit's part for the cleared years: their keys before, and null after (nothing when none was cleared). */
+function clearedPart(cleared: YearChoice[], side: "before" | "after") {
+  if (cleared.length === 0) return {};
+  return { clearedYears: cleared.map((c) => ({ taxYear: c.taxYear, lineKey: side === "before" ? c.lineKey : null })) };
+}
+
 /**
  * Choose a ledger's line on a form, for one year or every year, or clear the choice (`lineKey` null: back to the
- * suggestion); an every-year choice may also clear one year's own choice (`clearYear`). `UNKNOWN_TAX_LINE` when the
- * key isn't in that year's catalog (for every year: the latest); `READ_ONLY_COMPANY` on the mirror; NOT_FOUND for
- * another company's ledger. Closed years stay editable (not journal data). One transaction and one `tax.map` audit
- * row (with `clearYear` and the year's `yearLineKey` when a year was cleared); a change that changes nothing writes
- * nothing.
+ * suggestion). An every-year line also clears the ledger's own choice for each year whose catalog has that line (see
+ * `replacedYearChoices`), so "every year" holds in every year it can. `UNKNOWN_TAX_LINE` when the key isn't in that
+ * year's catalog (for every year: the latest); `READ_ONLY_COMPANY` on the mirror; NOT_FOUND for another company's
+ * ledger. Closed years stay editable (not journal data). One transaction and one `tax.map` audit row (with
+ * `clearedYears` when years were cleared); a change that changes nothing writes nothing.
  */
 export async function setLedgerTaxLine(
   db: DbOrTx,
   companyId: string,
-  input: TaxLineChange,
+  input: TaxLineChoice,
   actor: string,
 ): Promise<TaxLineChoice> {
-  checkChange(input);
+  checkChoice(input);
   const { ledgerId, form, taxYear, lineKey } = input;
   const choice: TaxLineChoice = { ledgerId, form, taxYear, lineKey };
-  const clear = input.clearYear === undefined ? null : { ...choice, taxYear: input.clearYear, lineKey: null };
   return db.transaction(async (tx) => {
     await loadWritableCompany(tx, companyId);
     await mustOwnLedger(tx, companyId, ledgerId);
     const before = await storedKey(tx, companyId, choice);
-    const yearBefore = clear ? await storedKey(tx, companyId, clear) : null;
-    if (before === lineKey && yearBefore === null) return choice;
+    const cleared = await replacedYearChoices(tx, companyId, choice);
+    if (before === lineKey && cleared.length === 0) return choice;
     await writeChoice(tx, companyId, choice);
-    if (clear && yearBefore !== null) await writeChoice(tx, companyId, clear);
-    const cleared = (yearLineKey: string | null) => (clear ? { clearYear: clear.taxYear, yearLineKey } : {});
+    for (const c of cleared) await writeChoice(tx, companyId, { ...choice, taxYear: c.taxYear, lineKey: null });
     await writeAudit(tx, companyId, {
       actor,
       action: "tax.map",
       entityType: "ledger",
       entityId: ledgerId,
-      before: { form, taxYear, lineKey: before, ...cleared(yearBefore) },
-      after: { form, taxYear, lineKey, ...cleared(null) },
+      before: { form, taxYear, lineKey: before, ...clearedPart(cleared, "before") },
+      after: { form, taxYear, lineKey, ...clearedPart(cleared, "after") },
     });
     return choice;
   });

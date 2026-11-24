@@ -50,7 +50,7 @@ import type {
   SourceAccountUpdateInput,
   SplitInput,
   TaskStatus,
-  TaxLineChange,
+  TaxLineChoice,
   TaxMoneySettingsBody,
   TaxQuery,
   TaxSummaryQuery,
@@ -903,10 +903,10 @@ export function useYearEnd(year: number) {
 }
 
 /**
- * The owner's line for a ledger, for one year or every year. An every-year change sends the shown year as
- * `clearYear`, so that year's own choice (which would win) is cleared in the same server transaction.
+ * The owner's line for a ledger, for one year or every year. The server clears each year's own choice an every-year
+ * line applies to (in the same transaction), so "Every year" holds in every year whose form has that line.
  */
-export const useSetTaxLine = () => useCompanyWrite((api, c, v: TaxLineChange) => api.setTaxLine(c, v), ["tax"]);
+export const useSetTaxLine = () => useCompanyWrite((api, c, v: TaxLineChoice) => api.setTaxLine(c, v), ["tax"]);
 
 // ---------- Estimated tax and tax money ----------
 
