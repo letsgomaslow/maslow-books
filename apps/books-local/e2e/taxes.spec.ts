@@ -5,8 +5,11 @@ import { expect, test } from "./fixtures.ts";
 
 // A tax-ready year on the Demo business (an S corporation filing Form 1120-S, like the owner): Tax summary, Tax mapping,
 // 1099 contractors, Year end with the CPA package, and the estimated tax dates on Home with Settings → Tax money.
-// The demo's months come from today (the four full months before this one), so the year is the tax screens' default
-// (ruling F12) and every amount is read off the page, never typed here.
+// The demo's four months move with the calendar (the four full months before the month it is built in), so they can
+// span two years, and the tax screens' default year may hold only part of them. Each step therefore picks the year
+// its data is in, from the demo's own books start: Tax summary, Tax mapping, Year end and the CPA package use the year
+// of the last month (left unreviewed, with a payee still uncategorized, and every month has meals); 1099 contractors
+// uses the year of the first month (Ada's one card charge). Every amount is read off the page, never typed here.
 
 const BANNER = "Demo business — sample data, not real books";
 const DISCLAIMER = "Suggested mapping, not tax advice. Review it with your tax professional.";
@@ -46,6 +49,32 @@ const amountCell = (row: Locator): Locator => row.getByRole("cell").nth(1);
 const rowNamed = (page: Page, name: string, scope: Page | Locator = page): Locator =>
   scope.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
 
+/** The seed's window: its books start on the first of its first month and cover four months (demo/seed.ts MONTHS). */
+const DEMO_MONTHS = 4;
+
+/** The demo business, and the years of its first and last months, read from its books start date. */
+interface DemoYears {
+  companyId: string;
+  firstYear: number;
+  lastYear: number;
+}
+
+async function demoYears(page: Page): Promise<DemoYears> {
+  const res = await page.request.get("/api/companies");
+  const demo = ((await res.json()) as { id: string; isDemo: boolean; booksStartDate: string }[]).find((c) => c.isDemo);
+  if (!demo) throw new Error("no demo business");
+  const firstYear = Number(demo.booksStartDate.slice(0, 4));
+  const firstMonth = Number(demo.booksStartDate.slice(5, 7));
+  const lastYear = firstYear + Math.floor((firstMonth - 1 + DEMO_MONTHS - 1) / 12);
+  return { companyId: demo.id, firstYear, lastYear };
+}
+
+/** Chooses `year` in a tax screen's year picker (a nav link opens the screen on its default year). */
+async function pickYear(page: Page, year: number): Promise<void> {
+  await page.getByLabel("Tax year").selectOption(String(year));
+  await expect(page.getByLabel("Tax year")).toHaveValue(String(year));
+}
+
 /** Welcome → Explore the demo business; resolves on its Home. */
 async function openDemo(page: Page): Promise<void> {
   await page.goto("/");
@@ -62,11 +91,20 @@ interface Before {
   line20Cents: bigint;
 }
 
+/**
+ * A line's amount once the summary has loaded: 0 when the line has no activity, so no row (a year holding only the
+ * demo's last month has no repairs: Old Mill Hardware is left for review there).
+ */
+async function lineAmount(page: Page, key: string): Promise<bigint> {
+  const row = lineRow(page, key);
+  return (await row.count()) === 0 ? 0n : amountIn(amountCell(row));
+}
+
 /** Tax summary: form, caveat, disclaimer, meals at full and deductible amounts, K16c's half, and a line 20 drill. */
-async function checkTaxSummary(page: Page): Promise<{ year: number; before: Before }> {
+async function checkTaxSummary(page: Page, year: number): Promise<Before> {
   await nav(page).getByRole("link", { name: "Tax summary" }).click();
   await expect(h1(page, "Tax summary")).toBeVisible();
-  const year = Number(await page.getByLabel("Tax year").inputValue());
+  await pickYear(page, year);
   await expect(page.getByText(`Form 1120-S, ${year}`)).toBeVisible();
   const note = page.getByRole("note").filter({ hasText: DISCLAIMER });
   await expect(note).toBeVisible();
@@ -97,17 +135,18 @@ async function checkTaxSummary(page: Page): Promise<{ year: number; before: Befo
   const software = page.getByRole("button", { name: new RegExp(`^54020 Software and Subscriptions, ${year}: `) });
   const before = {
     softwareCents: await amountIn(software),
-    line9Cents: await amountIn(amountCell(lineRow(page, "s.repairs"))),
+    line9Cents: await lineAmount(page, "s.repairs"),
     line20Cents: await amountIn(amountCell(rowNamed(page, "Line 20 total"))),
   };
   expect(before.softwareCents).toBeGreaterThan(0n);
-  return { year, before };
+  return before;
 }
 
 /** Tax mapping: Software and Subscriptions → line 9 for this year only; line 9 grows and line 20 shrinks by its amount. */
 async function moveSoftwareToLine9(page: Page, year: number, before: Before): Promise<void> {
   await nav(page).getByRole("link", { name: "Tax mapping" }).click();
   await expect(h1(page, "Tax mapping")).toBeVisible();
+  await pickYear(page, year);
   const name = "54020 Software and Subscriptions";
   await page.getByLabel(`Tax line for ${name}`).selectOption({ label: "9 Repairs and maintenance" });
   await expect(page.getByRole("radio", { name: `This year only (${year})` })).toBeChecked();
@@ -117,6 +156,8 @@ async function moveSoftwareToLine9(page: Page, year: number, before: Before): Pr
 
   await nav(page).getByRole("link", { name: "Tax summary" }).click();
   await expect(h1(page, "Tax summary")).toBeVisible();
+  await pickYear(page, year);
+  await expect(page.getByText(`Form 1120-S, ${year}`)).toBeVisible();
   const line9 = lineRow(page, "s.repairs");
   await expect(amountCell(line9)).toHaveText(moneyText(before.line9Cents + before.softwareCents));
   await expect(amountCell(rowNamed(page, "Line 20 total"))).toHaveText(
@@ -146,10 +187,14 @@ async function savePayee(page: Page, panel: Locator): Promise<void> {
   await expect(panel).toHaveCount(0);
 }
 
-/** 1099 contractors: mark Ada, then TIN and W-9, then address and entity type → "Needs a 1099"; the TIN stays masked. */
+/**
+ * 1099 contractors, in the year of the demo's first month (Ada's card charge; every month pays her over the 1099
+ * threshold by ACH): mark Ada, then TIN and W-9, then address and entity type → "Needs a 1099"; the TIN stays masked.
+ */
 async function completeAda(page: Page, year: number): Promise<void> {
   await nav(page).getByRole("link", { name: "1099 contractors" }).click();
   await expect(h1(page, "1099 contractors")).toBeVisible();
+  await pickYear(page, year);
   await page.getByRole("button", { name: "Find contractors" }).click();
   const finder = page.getByRole("dialog", { name: "Find contractors" });
   await finder.getByRole("button", { name: "Mark Ada Contracting as contractor" }).click();
@@ -158,7 +203,7 @@ async function completeAda(page: Page, year: number): Promise<void> {
   await expect(finder).toHaveCount(0);
   // Status order F20: what's missing, in the engine's order; the one card charge is excluded with its reason.
   await expect(adaRow(page)).toContainText("Missing: TIN, W-9, address, entity type");
-  await expect(adaRow(page)).toContainText("Card payment 612.50");
+  await expect(adaRow(page)).toContainText(/Card payment [\d,]+\.\d{2}/);
 
   let panel = await openAda(page);
   await panel.getByLabel("TIN type").selectOption({ label: "SSN" });
@@ -189,9 +234,15 @@ async function completeAda(page: Page, year: number): Promise<void> {
 const yearEndItem = (page: Page, label: string): Locator =>
   page.getByRole("listitem").filter({ has: page.getByRole("link", { name: label, exact: true }) });
 
-/** Year end: the demo's open checks are ✗ (an unreviewed last month, an uncategorized payee, open books). */
+/**
+ * Year end, in the year of the demo's last month. What that month leaves open is ✗: it is unreviewed, Café Rouge (in
+ * every month) is left uncategorized on Uncategorized Cash Outflow, which has no tax line, and the demo never closes
+ * its books. The rest is ✓: card payments are matched, Ada was completed in step 3 (her ACH in every month is over
+ * the threshold) and the demo's profile is whole.
+ */
 async function checkYearEnd(page: Page, year: number): Promise<void> {
   await nav(page).getByRole("link", { name: "Year end" }).click();
+  await pickYear(page, year);
   await expect(h1(page, `Year end ${year}`)).toBeVisible();
   const todo = [
     "All transactions reviewed",
@@ -247,11 +298,8 @@ async function checkPackage(page: Page, year: number): Promise<void> {
 }
 
 /** The demo's own EIN is all zeros: a distinct fictional one makes "only masked" checkable in the package. */
-async function setFictionalEin(page: Page): Promise<void> {
-  const list = await page.request.get("/api/companies");
-  const demo = ((await list.json()) as { id: string; isDemo: boolean }[]).find((c) => c.isDemo);
-  if (!demo) throw new Error("no demo business");
-  const res = await page.request.put(`/api/companies/${demo.id}/business-profile`, { data: { ein: EIN } });
+async function setFictionalEin(page: Page, companyId: string): Promise<void> {
+  const res = await page.request.put(`/api/companies/${companyId}/business-profile`, { data: { ein: EIN } });
   expect(res.ok()).toBe(true);
 }
 
@@ -297,13 +345,14 @@ test.describe("a tax-ready year on the demo business", () => {
   }) => {
     test.setTimeout(240_000);
     await openDemo(page);
-    const { year, before } = await test.step("Tax summary", () => checkTaxSummary(page));
-    await test.step("Tax mapping", () => moveSoftwareToLine9(page, year, before));
-    await test.step("1099 contractors", () => completeAda(page, year));
-    await test.step("Year end", () => checkYearEnd(page, year));
+    const { companyId, firstYear, lastYear } = await demoYears(page);
+    const before = await test.step("Tax summary", () => checkTaxSummary(page, lastYear));
+    await test.step("Tax mapping", () => moveSoftwareToLine9(page, lastYear, before));
+    await test.step("1099 contractors", () => completeAda(page, firstYear));
+    await test.step("Year end", () => checkYearEnd(page, lastYear));
     await test.step("CPA package", async () => {
-      await setFictionalEin(page);
-      await checkPackage(page, year);
+      await setFictionalEin(page, companyId);
+      await checkPackage(page, lastYear);
     });
     await test.step("Prior-period corrections", () => checkCorrections(page));
     await test.step("Estimated tax dates and tax money", () => checkTaxMoney(page));
