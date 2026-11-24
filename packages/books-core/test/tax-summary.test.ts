@@ -125,7 +125,8 @@ describe("taxSummary: Form 1120-S 2026 (based on the 2025 form)", () => {
     expect(meals).toMatchObject({ amountCents: 40_000n, deductibleCents: 20_000n, deductiblePct: 50 });
     expect(meals.rule?.source).toBe("https://www.irs.gov/pub/irs-pdf/i1120s.pdf");
     const k16c = byKey(s, "s.nondeductibleExpenses");
-    expect(k16c).toMatchObject({ line: "K16c", amountCents: 20_000n, deductibleCents: null });
+    // F6: every line on the form carries its form amount; K16c reports the whole remainder.
+    expect(k16c).toMatchObject({ line: "K16c", amountCents: 20_000n, deductibleCents: 20_000n });
     expect(ledgerCodes(k16c)).toEqual([["55500", 20_000n, "s.otherDeductionsMeals"]]);
     expect(k16c.rule?.text).toMatch(/nondeductible expenses/);
   });
@@ -173,6 +174,9 @@ describe("taxSummary: Schedule C 2026", () => {
     // Schedule C has no remainder line: the other half of the meals goes nowhere.
     expect(s.sections.flatMap((x) => x.lines.flatMap((l) => l.ledgers)).some((g) => g.remainderOf)).toBe(false);
     expect(ledgerCodes(byKey(s, "review"))).toEqual([["59900", 5_000n, null]]);
+    // F6: an income line's form amount is its amount; a line not on the form has none.
+    expect(printed(s, "1")[0]?.deductibleCents).toBe(1_000_000n);
+    expect(byKey(s, "review").deductibleCents).toBeNull();
     expect(s.unmapped).toEqual([
       { ledgerId: ledger("59900"), code: "59900", name: expect.any(String), amountCents: 5_000n },
     ]);

@@ -1124,7 +1124,7 @@ export interface TaxSummaryLine {
   label: string;
   /** The book amount (its ledgers, remainder rows included). */
   amountCents: CentsString;
-  /** What a deduction line puts on the form (limited by `deductiblePct`); null on other lines. */
+  /** What goes on the form: the amount, limited by `deductiblePct`; null for a line not on the form. */
   deductibleCents: CentsString | null;
   deductiblePct: number | null;
   rule: TaxRule | null;

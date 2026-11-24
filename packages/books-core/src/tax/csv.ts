@@ -1,4 +1,5 @@
 import { type Cents, formatCents } from "../money.ts";
+import type { LineSection } from "./catalog/index.ts";
 import type { TaxSummary, TaxSummaryLedger, TaxSummaryLine } from "./summary.ts";
 
 // The quoting, decimals and CRLF lines are books-ui's `screens/reports/csv.ts`, repeated here because books-core
@@ -31,14 +32,18 @@ const HEADER = [
 const ledgerText = (l: TaxSummaryLedger): string =>
   `${l.code} ${l.name}${l.remainderOf === null ? "" : " (non-deductible part)"}: ${centsToDecimal(l.amountCents)}`;
 
-function lineFields(s: TaxSummary, l: TaxSummaryLine): string[] {
+/** The deductible column is for deductions; elsewhere the form amount is the amount, so the cell is blank. */
+const deductibleField = (l: TaxSummaryLine, section: LineSection): string =>
+  section === "deductions" && l.deductibleCents !== null ? centsToDecimal(l.deductibleCents) : "";
+
+function lineFields(s: TaxSummary, section: LineSection, l: TaxSummaryLine): string[] {
   return [
     s.form,
     String(s.taxYear),
     l.line ?? "",
     l.label,
     centsToDecimal(l.amountCents),
-    l.deductibleCents === null ? "" : centsToDecimal(l.deductibleCents),
+    deductibleField(l, section),
     l.deductiblePct === null ? "" : String(l.deductiblePct),
     l.rule?.text ?? "",
     l.rule?.source ?? "",
@@ -74,7 +79,7 @@ function totalRows(s: TaxSummary): string[][] {
  * catalog isn't shipped, the header, a row per line (sections in form order), then the totals. CRLF lines.
  */
 export function taxSummaryCsv(s: TaxSummary): string {
-  const lines = s.sections.flatMap((section) => section.lines.map((l) => lineFields(s, l)));
+  const lines = s.sections.flatMap((section) => section.lines.map((l) => lineFields(s, section.section, l)));
   return [[s.disclaimer], ...(s.caveat === null ? [] : [[s.caveat]]), HEADER, ...lines, ...totalRows(s)]
     .map(csvLine)
     .join("");

@@ -35,7 +35,7 @@ export interface TaxSummaryLine {
   label: string;
   /** The book amount: the sum of its ledgers' amounts (remainder rows included). */
   amountCents: Cents;
-  /** What goes on the form for a deduction line (the amount, limited by `deductiblePct`); null on other lines. */
+  /** What goes on the form (ruling F6): the amount, limited by `deductiblePct`; null for a line not on the form. */
   deductibleCents: Cents | null;
   deductiblePct: number | null;
   rule: TaxRule | null;
@@ -156,18 +156,26 @@ function ledgersByLine(catalog: FormCatalog, posted: Posted[]): Map<string, TaxS
   return byLine;
 }
 
+/**
+ * What goes on the form (ruling F6): a line with a percentage takes that part of each of its own ledgers (such a line
+ * never receives remainders); any other line on the form takes its whole amount; a line not on the form, nothing.
+ */
+function formAmount(line: TaxLine, ledgers: TaxSummaryLedger[], amount: Cents): Cents | null {
+  if (line.section === "notOnForm") return null;
+  if (line.deductiblePct === null) return amount;
+  return ledgers
+    .filter((l) => l.remainderOf === null)
+    .reduce((sum, l) => sum + deductiblePart(l.amountCents, line.deductiblePct), 0n);
+}
+
 function summaryLine(line: TaxLine, ledgers: TaxSummaryLedger[]): TaxSummaryLine {
-  const direct = ledgers.filter((l) => l.remainderOf === null);
-  const deductible =
-    line.section === "deductions"
-      ? direct.reduce((sum, l) => sum + deductiblePart(l.amountCents, line.deductiblePct), 0n)
-      : null;
+  const amount = ledgers.reduce((sum, l) => sum + l.amountCents, 0n);
   return {
     key: line.key,
     line: line.line,
     label: line.label,
-    amountCents: ledgers.reduce((sum, l) => sum + l.amountCents, 0n),
-    deductibleCents: deductible,
+    amountCents: amount,
+    deductibleCents: formAmount(line, ledgers, amount),
     deductiblePct: line.deductiblePct,
     rule: line.rule,
     note: line.note,
