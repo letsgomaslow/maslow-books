@@ -613,6 +613,12 @@ export const useRemoveProviderKey = () =>
 export const useCheckProvider = () =>
   useAiWrite((api, v: { providerId: AiProviderId }) => api.checkAiProvider(v.providerId));
 
+/** "Test a run": one tiny request on the owner's demand; the list then shows it as the provider's last run. */
+export const useTestProviderRun = () =>
+  useAiWrite((api, v: { providerId: AiProviderId; companyId: string }) =>
+    api.testAiProvider(v.providerId, v.companyId),
+  );
+
 // ---------- Statement import ----------
 
 /** An account's imports, newest first; idle when `sourceAccountId` is null. */

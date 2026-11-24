@@ -259,6 +259,9 @@ export const booksPullBody = z.object({ from: isoDate.optional(), to: isoDate.op
 /** The pasted AI provider key; checked (and never echoed) by books-core. */
 export const aiKeyBody = z.object({ key: z.string().max(2000) });
 
+/** `POST /api/ai/providers/:id/test`: the business the test run is recorded against (the UI's current one). */
+export const aiTestRunBody = z.object({ companyId: z.string().min(1) });
+
 /** `GET /api/ai/usage`. */
 export const aiUsageQuery = z.object({ since: isoDate.optional() });
 

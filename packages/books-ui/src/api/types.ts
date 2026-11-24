@@ -962,6 +962,23 @@ export interface AiUsageSummary {
   estimatedCostRuns: number;
 }
 
+/** Why an AI run failed or was refused (books-core `AiErrorCode`); shown to the owner as plain words, never the code. */
+// biome-ignore format: a grid of codes reads better than one per line
+export type AiErrorCode =
+  | "DISABLED" | "NO_PROVIDER" | "UNSUPPORTED_INPUT" | "NOT_INSTALLED" | "NOT_SIGNED_IN" | "KEY_MISSING"
+  | "AUTH_FAILED" | "RATE_LIMITED" | "TIMEOUT" | "REFUSED" | "NO_STRUCTURED_OUTPUT" | "INVALID_OUTPUT"
+  | "PROVIDER_ERROR";
+
+/** A provider's latest run (any business, any task); `at` is an ISO timestamp. */
+export interface AiLastRun {
+  ok: boolean;
+  errorCode: AiErrorCode | null;
+  at: string;
+}
+
+/** `POST /ai/providers/:id/test`: "Test a run"'s outcome; `message` is fixed text, never the provider's own. */
+export type AiTestRun = { ok: true } | { ok: false; code: AiErrorCode; message: string };
+
 /** One provider in `GET /ai/providers`. The key itself never reaches the browser, only its last 4. */
 export interface AiProviderListing {
   descriptor: AiProviderDescriptor;
@@ -972,6 +989,8 @@ export interface AiProviderListing {
   hasKey: boolean;
   keyLast4: string | null;
   usage: AiUsageSummary;
+  /** Null before the first run. "Connected" is only a sign-in or key check; a failed last run is shown beside it. */
+  lastRun: AiLastRun | null;
 }
 
 /** The owner's AI choices (`PUT /ai/settings` takes any of the fields and answers with all of them). */

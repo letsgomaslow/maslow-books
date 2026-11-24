@@ -15,6 +15,7 @@ import type {
   attachReceipt,
   balanceSheet,
   booksStartDateStatus,
+  AiErrorCode as CoreAiErrorCode,
   AiTask as CoreAiTask,
   BalancesPatch as CoreBalancesPatch,
   CsvMapping as CoreCsvMapping,
@@ -105,12 +106,14 @@ import type {
   yearEndChecklist,
 } from "@maslow/books-core";
 import type {
+  AiErrorCode,
   AiProviderId,
   AiProviderStatus,
   AiProviders,
   AiSettings,
   AiSettingsPatch,
   AiTask,
+  AiTestRun,
   AiUsageSummary,
   BatchReview,
   BooksPullResult,
@@ -199,7 +202,7 @@ import type {
   YearEndChecklist,
 } from "@maslow/books-ui";
 import type { z } from "zod";
-import type { AiProvidersBody } from "../server/routes/ai.ts";
+import type { AiProvidersBody, AiTestRunBody } from "../server/routes/ai.ts";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
 import type {
   MaskedProfileSuggestion,
@@ -208,6 +211,7 @@ import type {
 } from "../server/routes/mercury.ts";
 import type {
   aiKeyBody,
+  aiTestRunBody,
   booksStartDateBody,
   companyCreateBody,
   companyRenameBody,
@@ -322,6 +326,9 @@ export type ApiContract = [
   Expect<Same<Served<typeof aiUsageSummary>, AiUsageSummary[]>>,
   Expect<Same<CoreProviderId, AiProviderId>>,
   Expect<Same<CoreAiTask, AiTask>>,
+  // Plan 5 Task 3: the last run beside "Connected" (inside AiProvidersBody), its error code, and "Test a run".
+  Expect<Same<CoreAiErrorCode, AiErrorCode>>,
+  Expect<Same<Jsonify<AiTestRunBody>, AiTestRun>>,
   // Statement import (Tasks 22–23): upload, history, the review (with its AI offer and attempt note) and its writes.
   Expect<Same<Served<typeof stageStatement>, ImportUploadResult>>,
   Expect<Same<Served<typeof listImportBatches>, ImportHistoryRow[]>>,
@@ -373,6 +380,7 @@ export type ApiContract = [
   Expect<Same<z.input<typeof mercuryApplyBody>, MercuryProfileApplyInput>>,
   Expect<Same<z.input<typeof aiSettingsPatchSchema>, AiSettingsPatch>>,
   Expect<Same<z.input<typeof aiKeyBody>, { key: string }>>,
+  Expect<Same<z.input<typeof aiTestRunBody>, { companyId: string }>>,
   Expect<Same<z.input<typeof mercuryTokenBody>, { token: string }>>,
   // Tax lines (Plan 4 Task 1): the catalog, the mapping list and the owner's choice of a line (body and reply).
   Expect<Same<Jsonify<ReturnType<typeof catalogFor>>, TaxCatalogChoice>>,

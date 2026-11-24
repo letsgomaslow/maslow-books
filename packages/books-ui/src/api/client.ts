@@ -4,6 +4,7 @@ import type {
   AiProviders,
   AiSettings,
   AiSettingsPatch,
+  AiTestRun,
   AiUsageSummary,
   ApiErrorBody,
   BatchReview,
@@ -379,6 +380,9 @@ export function createBooksClient(opts: ClientOptions) {
     removeAiProviderKey: (providerId: AiProviderId) => call<undefined>("DELETE", `/ai/providers/${id(providerId)}/key`),
     checkAiProvider: (providerId: AiProviderId) =>
       call<AiProviderStatus>("POST", `/ai/providers/${id(providerId)}/check`),
+    /** "Test a run": one tiny request through the real path, recorded against business `companyId`. */
+    testAiProvider: (providerId: AiProviderId, companyId: string) =>
+      call<AiTestRun>("POST", `/ai/providers/${id(providerId)}/test`, { companyId }),
     aiUsage: (params: { since?: IsoDate } = {}, signal?: AbortSignal) =>
       get<AiUsageSummary[]>(`/ai/usage${toQuery(params)}`, signal),
   };

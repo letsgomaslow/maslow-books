@@ -24,6 +24,25 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** Every variable that would send Claude Code (and the owner's files) somewhere other than the subscription. */
+const REDIRECTING_ENV = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_BEDROCK_BASE_URL",
+  "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
+  "ANTHROPIC_VERTEX_BASE_URL",
+  "ANTHROPIC_FOUNDRY_BASE_URL",
+  "ANTHROPIC_FOUNDRY_API_KEY",
+  "ANTHROPIC_CUSTOM_HEADERS",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_MANTLE",
+];
+/** The owner's network setup: it doesn't change where the request goes, so it stays. */
+const KEPT_ENV = ["HTTPS_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS"];
+
 const req = (over: { model?: string } = {}) => ({
   task: "receipt" as const,
   file: { path: pdf, mediaType: "application/pdf" },
@@ -83,6 +102,33 @@ describe("Claude Code provider", () => {
     expect(call.options.env?.PATH).toBe(process.env.PATH);
     expect(call.options.timeoutMs).toBe(120_000);
     expect(call.options.stdin).toBeUndefined();
+  });
+
+  it("the Claude Code --json-schema argument has no $schema key", async () => {
+    const { calls } = await runWith("claude-code/ok.json");
+    const args = calls[0]?.args ?? [];
+    const schemaArg = args[args.indexOf("--json-schema") + 1] ?? "{}";
+    const parsed = JSON.parse(schemaArg) as Record<string, unknown>;
+    expect(Object.keys(parsed)).not.toContain("$schema");
+    expect(parsed).toMatchObject({ type: "object", additionalProperties: false, required: ["merchant", "total"] });
+  });
+
+  it("Claude Code runs and auth status without ANTHROPIC_BASE_URL, the Bedrock, Vertex and Foundry base URLs, ANTHROPIC_CUSTOM_HEADERS or CLAUDE_CODE_USE_*", async () => {
+    for (const name of REDIRECTING_ENV) vi.stubEnv(name, "https://gateway.example.test/");
+    for (const name of KEPT_ENV) vi.stubEnv(name, "kept-value");
+    const run = await runWith("claude-code/ok.json");
+    const authJson = await fixture("claude-code/auth-claude-ai.json");
+    const runner = fakeRunner((_cmd, args) => ({
+      stdout: args[0] === "--version" ? "2.1.330 (Claude Code)\n" : authJson,
+    }));
+    await createClaudeCodeProvider({ run: runner.run }).status({ probe: true });
+    const auth = runner.calls.find((c) => c.args.join(" ") === "auth status");
+    for (const env of [run.calls[0]?.options.env, auth?.options.env]) {
+      expect(env).toBeDefined();
+      for (const name of REDIRECTING_ENV) expect(env?.[name], name).toBeUndefined();
+      for (const name of KEPT_ENV) expect(env?.[name], name).toBe("kept-value");
+      expect(env?.PATH).toBe(process.env.PATH);
+    }
   });
 
   it("the model flag is added when a model is set", async () => {

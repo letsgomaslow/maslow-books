@@ -91,6 +91,13 @@ describe("Gemini API provider", () => {
     });
   });
 
+  it("the Gemini response schema still has no $schema key", async () => {
+    const { requests } = await runWith({ fixture: "gemini/receipt-ok.json" });
+    const schema = bodyOf(requests[0]).response_format.schema as Record<string, unknown>;
+    expect(Object.keys(schema)).not.toContain("$schema");
+    expect(schema).toMatchObject({ type: "object", additionalProperties: false });
+  });
+
   it("gemini parses a receipt with usage; no cost", async () => {
     const { result } = await runWith({ fixture: "gemini/receipt-ok.json" });
     expect(result).toEqual({
@@ -251,6 +258,34 @@ describe("Gemini key errors (final review B M3, G2-m3, G2-m4)", () => {
     expect(result).toMatchObject({ ok: false, code });
     expect(JSON.stringify(result)).not.toMatch(/SECRET|API_KEY_INVALID/);
     expect(await statusOf({ status, fixture })).toBe(state);
+  });
+
+  /** A run answered 400 with a JSON array body (the SDK keeps neither its reason nor its text), then the key check. */
+  const arrayBodyRun = async (keyCheck: Replay) => {
+    const replay = replayFetch((url) =>
+      url.includes("/interactions") ? { status: 400, fixture: "gemini/error-400-key-array.json" } : keyCheck,
+    );
+    const result = await createGeminiProvider({ secrets, fetch: replay.fetch }).run(req());
+    return { result, urls: replay.requests.map((r) => `${r.method} ${new URL(r.url).pathname}`) };
+  };
+
+  it("a Gemini run answered 400 with an array body maps to AUTH_FAILED when the key check says API_KEY_INVALID", async () => {
+    const { result, urls } = await arrayBodyRun({ status: 400, fixture: "gemini/error-400-key.json" });
+    expect(result).toMatchObject({ ok: false, code: "AUTH_FAILED", model: "gemini-4-hydrogen" });
+    expect(urls).toEqual(["POST /v1beta/interactions", "GET /v1beta/models"]);
+    expect(JSON.stringify(result)).not.toMatch(/SECRET|API_KEY_INVALID|not valid/);
+  });
+
+  it("…and to PROVIDER_ERROR when the key check passes", async () => {
+    const { result, urls } = await arrayBodyRun({ fixture: "gemini/models.json" });
+    expect(result).toMatchObject({ ok: false, code: "PROVIDER_ERROR" });
+    expect(urls).toEqual(["POST /v1beta/interactions", "GET /v1beta/models"]);
+  });
+
+  it("a 400 that names the bad key is AUTH_FAILED without a key check", async () => {
+    const { result, requests } = await runWith({ status: 400, fixture: "gemini/error-400-key.json" });
+    expect(result).toMatchObject({ ok: false, code: "AUTH_FAILED" });
+    expect(requests).toHaveLength(1);
   });
 
   it("a timeout is TIMEOUT", async () => {

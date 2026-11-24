@@ -210,3 +210,86 @@ describe("AI routes", () => {
     ]);
   });
 });
+
+describe("Test a run (P5-16)", () => {
+  let t: Harness;
+  /** Stands in for Claude Code: answers the test run, and `wrong` makes it answer in the wrong shape. */
+  let wrong = false;
+  const claude = createFakeAiProvider({
+    id: "claude-code",
+    answers: (req) => (req.task === "connectionTest" ? { ok: wrong ? "yes" : true } : undefined),
+  });
+  const codex = createFakeAiProvider({ id: "codex", answers: () => ({ ok: true }) });
+  type TestListing = { providers: { descriptor: { id: string }; lastRun: unknown }[] };
+  const lastRunOf = async (id: string) =>
+    (await call<TestListing>(t, "GET", "/api/ai/providers")).body.providers.find((p) => p.descriptor.id === id)
+      ?.lastRun;
+
+  beforeAll(async () => {
+    t = await startHarness({ secrets: createMemorySecretStore(), ai: { providers: [claude, codex] } });
+    await call(t, "PUT", "/api/ai/settings", { enabled: ["claude-code"] });
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+
+  it("POST …/test records a connectionTest run against the business and answers its outcome", async () => {
+    expect(await lastRunOf("claude-code")).toBeNull();
+    const r = await call(t, "POST", "/api/ai/providers/claude-code/test", { companyId: t.workingId });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ ok: true });
+    const rows = await t.db.execute<Record<string, unknown>>(sql`select * from ai_runs`);
+    expect(rows.rows).toEqual([
+      expect.objectContaining({
+        company_id: t.workingId,
+        provider_id: "claude-code",
+        task: "connectionTest",
+        ok: true,
+      }),
+    ]);
+    expect(await lastRunOf("claude-code")).toEqual({ ok: true, errorCode: null, at: expect.any(String) });
+    const usage = await call<{ providerId: string; runs: number }[]>(t, "GET", "/api/ai/usage");
+    expect(usage.body).toEqual([expect.objectContaining({ providerId: "claude-code", runs: 1 })]);
+  });
+
+  it("a failed test run answers its code and plain message, and shows as the last run", async () => {
+    wrong = true;
+    try {
+      const r = await call(t, "POST", "/api/ai/providers/claude-code/test", { companyId: t.workingId });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({
+        ok: false,
+        code: "INVALID_OUTPUT",
+        message: "The AI provider's answer didn't match the expected format. (test provider)",
+      });
+      expect(await lastRunOf("claude-code")).toEqual({
+        ok: false,
+        errorCode: "INVALID_OUTPUT",
+        at: expect.any(String),
+      });
+    } finally {
+      wrong = false;
+    }
+  });
+
+  it("a provider that is off is refused, sends nothing and records nothing", async () => {
+    const run = vi.spyOn(codex, "run");
+    const r = await call(t, "POST", "/api/ai/providers/codex/test", { companyId: t.workingId });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: false, code: "DISABLED" });
+    expect(run).not.toHaveBeenCalled();
+    expect(await lastRunOf("codex")).toBeNull();
+  });
+
+  it("the mirror is READ_ONLY_COMPANY; an unknown business or provider is 404; no business is 400", async () => {
+    const mirror = await call<ErrorBody>(t, "POST", "/api/ai/providers/claude-code/test", { companyId: t.mirrorId });
+    expect(mirror.status).toBe(409);
+    expect(mirror.body.error.code).toBe("READ_ONLY_COMPANY");
+    const unknown = await call<ErrorBody>(t, "POST", "/api/ai/providers/claude-code/test", { companyId: "nope" });
+    expect(unknown.status).toBe(404);
+    const provider = await call<ErrorBody>(t, "POST", "/api/ai/providers/gpt-nine/test", { companyId: t.workingId });
+    expect(provider.status).toBe(404);
+    const missing = await call<ErrorBody>(t, "POST", "/api/ai/providers/claude-code/test", {});
+    expect(missing.status).toBe(400);
+  });
+});

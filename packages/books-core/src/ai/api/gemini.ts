@@ -20,7 +20,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { aiKeyAccount, type SecretStore } from "../../secret-store/store.ts";
-import { toStrictJsonSchema } from "../schema.ts";
+import { toStrictJsonSchema, withoutDialect } from "../schema.ts";
 import {
   type AiErrorCode,
   type AiProvider,
@@ -63,9 +63,8 @@ async function fileBlock(file: { path: string; mediaType: string }): Promise<Blo
 }
 
 /** The schema as Google takes it: strict JSON Schema, without the `$schema` dialect line the docs' examples omit. */
-function responseSchema(schema: z.ZodType): Record<string, unknown> {
-  const { $schema: _dialect, ...rest } = toStrictJsonSchema(schema) as Record<string, unknown>;
-  return rest;
+function responseSchema(schema: z.ZodType): object {
+  return withoutDialect(toStrictJsonSchema(schema));
 }
 
 /** The parts of an Interaction this provider reads; read leniently, so a renamed field gives null, not a crash. */
@@ -195,6 +194,16 @@ async function checkKey(ai: GoogleGenAI): Promise<ProviderStatus> {
   }
 }
 
+/**
+ * A failed run's code. A 400 that names no reason is settled by one key check (live check 2026-11-24: a bad key's
+ * 400 in a run has a JSON array body, and the SDK's error keeps neither its reason nor its text): a rejected key is
+ * `AUTH_FAILED`, anything else `PROVIDER_ERROR`.
+ */
+async function runErrorCode(e: unknown, keyCheck: () => Promise<ProviderStatus>): Promise<AiErrorCode> {
+  if (httpStatus(e) !== 400 || namesBadKey(e)) return errorCode(e);
+  return (await keyCheck()).state === "keyInvalid" ? "AUTH_FAILED" : "PROVIDER_ERROR";
+}
+
 /** The Gemini API. Under tests it refuses to exist unless a fake `fetch` is injected. */
 export function createGeminiProvider(opts: { secrets: SecretStore; fetch?: typeof fetch }): AiProvider {
   const fetch = apiFetch(opts.fetch, "gemini");
@@ -214,7 +223,8 @@ export function createGeminiProvider(opts: { secrets: SecretStore; fetch?: typeo
       try {
         return await runOnce(client(apiKey, fetch, req.timeoutMs ?? RUN_TIMEOUT_MS, 3), req, model);
       } catch (e) {
-        return aiFailure(errorCode(e), { phrase: LABEL, model });
+        const code = await runErrorCode(e, () => checkKey(client(apiKey, fetch, STATUS_TIMEOUT_MS, 1)));
+        return aiFailure(code, { phrase: LABEL, model });
       }
     },
   };

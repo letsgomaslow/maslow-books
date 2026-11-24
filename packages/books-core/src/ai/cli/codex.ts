@@ -96,13 +96,18 @@ function parseEvents<T>(stdout: string, exitCode: number | null, req: AiRequest<
 }
 
 /**
- * Exactly these flags; `-m` only when a model is set, `--image` only for an image. The prompt comes before `--image`
- * (ruling E-3, overriding the brief's prompt-last order): `-i, --image <FILE>...` takes every value up to the next
- * flag, so a prompt right after it would be read as a second image. `exec --help` doesn't document `--`.
+ * Exactly these flags; `-m` only when a model is set, `--image` only for an image.
+ * - `--ignore-user-config` (in `codex exec --help` 0.145.0) keeps the owner's `~/.codex/config.toml` out: its model
+ *   and MCP servers made every ChatGPT-plan run fail with 400 `model_not_found` (live check 2026-11-24); with the
+ *   flag, 3 of 3 runs were right. The owner's skills still load (noted in the live check).
+ * - The prompt comes before `--image` (ruling E-3, overriding the brief's prompt-last order): `-i, --image <FILE>...`
+ *   takes every value up to the next flag, so a prompt right after it would be read as a second image. `exec --help`
+ *   doesn't document `--`.
  */
 function codexArgs(req: AiRequest<unknown>, workDir: string, base: string | null): string[] {
   return [
-    ...["exec", "--json", "--output-schema", SCHEMA_FILE, "--sandbox", "read-only", "--ephemeral"],
+    ...["exec", "--ignore-user-config", "--json", "--output-schema", SCHEMA_FILE, "--sandbox", "read-only"],
+    "--ephemeral",
     ...["--skip-git-repo-check", "-C", workDir],
     ...(req.model ? ["-m", req.model] : []),
     req.prompt,

@@ -1,5 +1,12 @@
 import { type ReactNode, useState } from "react";
-import { useAiProviders, useCheckProvider, useRemoveProviderKey, useUpdateAiSettings } from "../../../api/hooks";
+import {
+  useAiProviders,
+  useCheckProvider,
+  useRemoveProviderKey,
+  useTestProviderRun,
+  useUpdateAiSettings,
+} from "../../../api/hooks";
+import { useCompany } from "../../../api/provider";
 import type { AiProviderId, AiProviderListing, AiSettings, AiSettingsPatch, IsoDate } from "../../../api/types";
 import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
@@ -53,24 +60,19 @@ function ProviderGroup({ title, note, providers, row }: GroupProps) {
 }
 
 /**
- * Settings → AI providers (app-wide): the subscription CLIs on this Mac and the API-key providers, each with its
- * status as text and an on/off switch; which provider does which task; and the last 30 days' usage. Listing checks
- * nothing with a vendor; "Check again" is the owner's explicit request (ruling P17).
+ * The writes a provider row drives (settings, "Check again", "Test a run", key removal) and each row built from them.
+ * "Test a run" is recorded against the selected business, so it is offered only for a working one, never the mirror.
  */
-export function AiProvidersSection({ today }: { today: IsoDate }) {
-  const providers = useAiProviders();
+function useProviderRows(onAddKey: (p: AiProviderListing) => void) {
   const update = useUpdateAiSettings();
   const check = useCheckProvider();
   const removeKey = useRemoveProviderKey();
-  const toast = useToast();
-  const [keyFor, setKeyFor] = useState<AiProviderListing | null>(null);
-  const data = providers.data;
-  const failure = providers.error ?? update.error ?? check.error ?? removeKey.error;
+  const test = useTestProviderRun();
+  const { company, readOnly } = useCompany();
   const busy = update.isPending || removeKey.isPending;
-  const row = (p: AiProviderListing) => {
+  const testingId = test.variables?.providerId;
+  const rowFor = (p: AiProviderListing, settings: AiSettings) => {
     const id = p.descriptor.id;
-    const settings = data?.settings;
-    if (!settings) return null;
     return (
       <ProviderRow
         key={id}
@@ -78,14 +80,36 @@ export function AiProvidersSection({ today }: { today: IsoDate }) {
         model={settings.models[id]}
         busy={busy}
         checking={check.isPending && check.variables?.providerId === id}
+        canTest={p.enabled && company !== null && !readOnly}
+        testing={test.isPending && testingId === id}
+        testOutcome={testingId === id ? (test.data ?? null) : null}
         onToggle={(on) => update.mutate(togglePatch(settings, id, on))}
         onCheck={() => check.mutate({ providerId: id })}
+        onTest={() => company && test.mutate({ providerId: id, companyId: company.id })}
         onModel={(model) => update.mutate(modelPatch(settings, id, model))}
-        onAddKey={() => setKeyFor(p)}
+        onAddKey={() => onAddKey(p)}
         onRemoveKey={() => removeKey.mutate({ providerId: id })}
       />
     );
   };
+  const failure = update.error ?? check.error ?? removeKey.error ?? test.error;
+  return { update, busy, failure, rowFor };
+}
+
+/**
+ * Settings → AI providers (app-wide): the subscription CLIs on this Mac and the API-key providers, each with its
+ * status as text (and a failed last run beside it) and an on/off switch; which provider does which task; and the last
+ * 30 days' usage. Listing checks nothing with a vendor; "Check again" and "Test a run" are the owner's explicit
+ * requests (ruling P17, P5-16).
+ */
+export function AiProvidersSection({ today }: { today: IsoDate }) {
+  const providers = useAiProviders();
+  const toast = useToast();
+  const [keyFor, setKeyFor] = useState<AiProviderListing | null>(null);
+  const { update, busy, failure: writeFailure, rowFor } = useProviderRows(setKeyFor);
+  const data = providers.data;
+  const failure = providers.error ?? writeFailure;
+  const row = (p: AiProviderListing) => (data ? rowFor(p, data.settings) : null);
   return (
     <Section title="AI providers">
       <p className="mb-settings__text">{AI_INTRO}</p>

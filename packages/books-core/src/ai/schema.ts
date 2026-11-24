@@ -37,3 +37,12 @@ export function toStrictJsonSchema(schema: z.ZodType): object {
   checkStrict(json, "");
   return json;
 }
+
+/**
+ * The schema without its top-level `$schema` dialect line. Claude Code's `--json-schema` validator rejects the
+ * draft 2020-12 URL zod writes there (live check 2026-11-24: "no schema with key or ref"), and Google's examples omit it.
+ */
+export function withoutDialect(schema: object): object {
+  const { $schema: _dialect, ...rest } = schema as Record<string, unknown>;
+  return rest;
+}
