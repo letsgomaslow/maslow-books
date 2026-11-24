@@ -204,20 +204,44 @@ function receiptPath(r: AttachedRow, amount: Cents, taken: Set<string>): string 
   return path;
 }
 
-/** The year's receipt files and `receipts/index.csv`. */
-async function receiptFiles(db: BooksDb, files: FileStore, companyId: string, y: number): Promise<PackageFile[]> {
+/** A stored file that is gone from disk (moved or deleted outside the app): `readFile`'s ENOENT. */
+const isMissingFile = (e: unknown): boolean => e instanceof Error && "code" in e && e.code === "ENOENT";
+
+/** The stored file's bytes, or null when its file is missing from the store; any other failure is thrown. */
+async function readStored(files: FileStore, companyId: string, fileId: string): Promise<Uint8Array | null> {
+  try {
+    return (await files.read(companyId, fileId)).bytes;
+  } catch (e) {
+    if (isMissingFile(e)) return null;
+    throw e;
+  }
+}
+
+/** The receipts part of the package: the files, `receipts/index.csv`, and how many were packed or missing. */
+interface ReceiptFiles {
+  files: PackageFile[];
+  found: number;
+  missing: number;
+}
+
+/**
+ * The year's receipt files and `receipts/index.csv`. A receipt whose stored file is missing doesn't fail the package:
+ * it is left out, and its index row has no file and the note "file not found".
+ */
+async function receiptFiles(db: BooksDb, files: FileStore, companyId: string, y: number): Promise<ReceiptFiles> {
   const taken = new Set<string>();
   const out: PackageFile[] = [];
   const index: PackagedReceipt[] = [];
   for (const r of await attachedFiles(db, companyId, y)) {
     const amountCents = BigInt(r.amount ?? "0");
-    const path = receiptPath(r, amountCents, taken);
-    const { bytes } = await files.read(companyId, r.file_id);
-    out.push({ path, about: "", bytes });
+    const bytes = await readStored(files, companyId, r.file_id);
+    const path = bytes === null ? null : receiptPath(r, amountCents, taken);
+    if (path !== null && bytes !== null) out.push({ path, about: "", bytes });
     index.push({ path, entryDate: r.date, description: r.description ?? "", amountCents, account: r.accounts ?? "" });
   }
   const about = `Receipts attached to entries dated in ${y}: each file and its entry`;
-  return [{ path: "receipts/index.csv", about, bytes: text(receiptsIndexCsv(index)) }, ...out];
+  const indexFile = { path: "receipts/index.csv", about, bytes: text(receiptsIndexCsv(index)) };
+  return { files: [indexFile, ...out], found: out.length, missing: index.length - out.length };
 }
 
 interface ReadmeInput {
@@ -227,7 +251,8 @@ interface ReadmeInput {
   summary: TaxSummary | string;
   checklist: YearEndChecklist;
   files: PackageFile[];
-  receiptCount: number | null;
+  /** Null when receipts weren't asked for. */
+  receipts: { found: number; missing: number } | null;
 }
 
 /** The form line of the README: the form's name, or why there is no tax summary. */
@@ -257,17 +282,26 @@ function ownerPayLines(f: OwnerPayFacts): string[] {
   ];
 }
 
+/** The README's receipts lines: how many files, and how many couldn't be found (marked in the index). */
+function receiptLines(r: ReadmeInput["receipts"]): string[] {
+  if (r === null) return [];
+  const files = (n: number) => `${n} receipt ${n === 1 ? "file" : "files"}`;
+  const lines = [`receipts/: ${files(r.found)}, listed in receipts/index.csv`];
+  if (r.missing > 0) {
+    lines.push(
+      `receipts/: ${files(r.missing)} could not be found in the file store, so ${r.missing === 1 ? "it is" : "they are"} not in this package; receipts/index.csv marks ${r.missing === 1 ? "it" : "them"} "file not found"`,
+    );
+  }
+  return lines;
+}
+
 /** `README.txt`: who, which form and year, the disclaimer, the checklist and what each file is. */
 function readme(r: ReadmeInput): string {
   const fileLines = [
     "README.txt: this file",
     "business-details.txt: the business profile (EIN masked)",
     ...r.files.filter((f) => f.about !== "").map((f) => `${f.path}: ${f.about}`),
-    ...(r.receiptCount === null
-      ? []
-      : [
-          `receipts/: ${r.receiptCount} receipt ${r.receiptCount === 1 ? "file" : "files"}, listed in receipts/index.csv`,
-        ]),
+    ...receiptLines(r.receipts),
   ];
   const sections = [
     [`${r.business.name}: CPA package`, ...formLines(r.summary), `Tax year: ${r.taxYear}`],
@@ -309,18 +343,18 @@ export async function buildCpaPackage(
   const business = await loadBusiness(db, companyId);
   const summary = await summaryOrReason(db, companyId, taxYear);
   const checklist = await yearEndChecklist(db, companyId, { taxYear, today });
-  const receipts = includeReceipts ? await receiptFiles(db, files, companyId, taxYear) : [];
+  const receipts = includeReceipts ? await receiptFiles(db, files, companyId, taxYear) : null;
   const contents = [
     ...(await bookFiles(db, companyId, taxYear, summary)),
     ...(await detailFiles(db, companyId, taxYear)),
-    ...receipts,
+    ...(receipts?.files ?? []),
   ];
-  const receiptCount = includeReceipts ? receipts.length - 1 : null;
+  const receiptCounts = receipts === null ? null : { found: receipts.found, missing: receipts.missing };
   const head: PackageFile[] = [
     {
       path: "README.txt",
       about: "",
-      bytes: text(readme({ business, taxYear, today, summary, checklist, files: contents, receiptCount })),
+      bytes: text(readme({ business, taxYear, today, summary, checklist, files: contents, receipts: receiptCounts })),
     },
     { path: "business-details.txt", about: "", bytes: text(businessDetails(business)) },
   ];

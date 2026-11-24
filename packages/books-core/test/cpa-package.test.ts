@@ -1,11 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
-import { auditLog } from "../src/db/schema.ts";
+import { auditLog, entryAttachments } from "../src/db/schema.ts";
 import {
   buildCpaPackage,
   centsToDecimal,
@@ -37,12 +37,23 @@ async function unzipped(includeReceipts = true, companyId = demo): Promise<Map<s
   return new Map(Object.entries(files).map(([path, data]) => [path, decode(path, data)]));
 }
 
-/** One CSV line's fields (RFC 4180 quoting). */
+/** One CSV line's fields (RFC 4180 quoting; empty fields kept). */
 function fields(line: string): string[] {
-  return [...line.matchAll(/(?:^|,)("(?:[^"]|"")*"|[^,]*)/g)].map((m) => {
-    const raw = m[1] ?? "";
-    return raw.startsWith('"') ? raw.slice(1, -1).replaceAll('""', '"') : raw;
-  });
+  const out: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quoted && c === '"' && line[i + 1] === '"') {
+      field += '"';
+      i++;
+    } else if (c === '"') quoted = !quoted;
+    else if (c === "," && !quoted) {
+      out.push(field);
+      field = "";
+    } else field += c;
+  }
+  return [...out, field];
 }
 
 beforeAll(async () => {
@@ -114,7 +125,7 @@ describe("the CPA package", () => {
   it("receipts are included on request, named by date, merchant and amount; excluded when off", async () => {
     const files = await unzipped(true);
     const index = (files.get("receipts/index.csv") ?? "").split("\r\n").filter((l) => l !== "");
-    expect(index[0]).toBe("File,Entry date,Description,Amount,Account");
+    expect(index[0]).toBe("File,Entry date,Description,Amount,Account,Note");
     expect(index).toHaveLength(5);
     for (const line of index.slice(1)) {
       const [file, date, , amount] = fields(line);
@@ -176,5 +187,41 @@ describe("the CPA package", () => {
     expect(readme).toContain("- Is there anything you need from me about salary and distributions for 2026?");
     expect(readme).toContain("- What retirement contributions make sense for 2026?");
     expect([...files.keys()].filter((p) => !p.startsWith("receipts/"))).toHaveLength(9);
+  }, 120_000);
+
+  it("a receipt whose stored file is missing is skipped and marked; the package still builds", async () => {
+    const [first] = await db
+      .select({ fileId: entryAttachments.fileId })
+      .from(entryAttachments)
+      .where(eq(entryAttachments.companyId, demo))
+      .orderBy(entryAttachments.createdAt);
+    if (!first) throw new Error("no attached receipt");
+    const stored = await store.pathFor(demo, first.fileId);
+    const original = await readFile(stored);
+    await rm(stored);
+    try {
+      const files = await unzipped(true);
+      expect([...files.keys()].filter((p) => /^receipts\/.+\.(png|pdf)$/.test(p))).toHaveLength(3);
+      const index = (files.get("receipts/index.csv") ?? "").split("\r\n").filter((l) => l !== "");
+      expect(index).toHaveLength(5);
+      const missing = index
+        .slice(1)
+        .map(fields)
+        .filter((f) => f[5] === "file not found");
+      expect(missing).toHaveLength(1);
+      expect(missing[0]?.[0]).toBe("");
+      const readme = files.get("README.txt") ?? "";
+      expect(readme).toContain("receipts/: 3 receipt files, listed in receipts/index.csv");
+      expect(readme).toContain(
+        'receipts/: 1 receipt file could not be found in the file store, so it is not in this package; receipts/index.csv marks it "file not found"',
+      );
+      // Any other read failure still fails the package (here the path is a directory: EISDIR).
+      await mkdir(stored);
+      await expect(unzipped(true)).rejects.toMatchObject({ code: "EISDIR" });
+      await rm(stored, { recursive: true });
+    } finally {
+      await writeFile(stored, original);
+    }
+    expect([...(await unzipped(true)).keys()].filter((p) => /\.(png|pdf)$/.test(p))).toHaveLength(4);
   }, 120_000);
 });

@@ -121,23 +121,27 @@ export async function generalLedgerCsv(db: BooksDb, companyId: string, from: str
 
 /** A receipt file in the package and the entry it is attached to. */
 export interface PackagedReceipt {
-  /** The path inside the zip, `receipts/<date>_<merchant>_<amount>.<ext>`. */
-  path: string;
+  /** The path inside the zip, `receipts/<date>_<merchant>_<amount>.<ext>`; null when the stored file is missing. */
+  path: string | null;
   entryDate: string;
   description: string;
   amountCents: Cents;
   account: string;
 }
 
-/** `receipts/index.csv`: each receipt file and its entry's date, description, amount and account. */
+/**
+ * `receipts/index.csv`: each receipt file and its entry's date, description, amount and account. A receipt whose
+ * stored file is missing has no file and the note "file not found".
+ */
 export function receiptsIndexCsv(list: PackagedReceipt[]): string {
-  const header = ["File", "Entry date", "Description", "Amount", "Account"];
+  const header = ["File", "Entry date", "Description", "Amount", "Account", "Note"];
   const rows = list.map((r) => [
-    r.path.replace(/^receipts\//, ""),
+    r.path === null ? "" : r.path.replace(/^receipts\//, ""),
     r.entryDate,
     r.description,
     centsToDecimal(r.amountCents),
     r.account,
+    r.path === null ? "file not found" : "",
   ]);
   return [header, ...rows].map(csvLine).join("");
 }
