@@ -149,7 +149,8 @@ async function assertTypedDate(tx: Tx, companyId: string, endDate: string): Prom
 /**
  * Types (or, with `endingCents: null`, clears) the statement balance at `endDate`, in natural terms. Its end date is
  * then a period of its own. Refused with `STATEMENT_FROM_SOURCE` where Mercury or a statement file ends that day.
- * Clearing keeps a reconciled mark (the period then shows as changed since reconciled). Audited `reconcile.statement`.
+ * Clearing removes the period (ruling G23), with a mark made on the typed balance, which is audited as an unmark too.
+ * Audited `reconcile.statement`.
  */
 export async function setTypedStatementBalance(
   db: BooksDb,
@@ -168,7 +169,9 @@ export async function setTypedStatementBalance(
     }
     const before = row?.typedEndingCents ?? null;
     if (before === input.endingCents) return;
-    if (input.endingCents === null && !row?.reconciledAt) await tx.delete(reconciliations).where(key(companyId, input));
+    // A mark made on a Mercury or file statement stays when a typed balance it never used is cleared.
+    const dropsRow = input.endingCents === null && (!row?.reconciledAt || row.reconciledSource === "typed");
+    if (dropsRow) await tx.delete(reconciliations).where(key(companyId, input));
     else await upsertRow(tx, companyId, input, { typedEndingCents: input.endingCents });
     await writeAudit(tx, companyId, {
       actor,
@@ -177,6 +180,16 @@ export async function setTypedStatementBalance(
       before: { typedEndingCents: text(before) },
       after: { typedEndingCents: text(input.endingCents) },
     });
+    const mark = markOf(row);
+    if (dropsRow && mark) {
+      await writeAudit(tx, companyId, {
+        actor,
+        action: "reconcile.unmark",
+        ...audited(input),
+        before: mark,
+        after: null,
+      });
+    }
   });
 }
 

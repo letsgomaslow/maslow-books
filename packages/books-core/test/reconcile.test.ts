@@ -364,19 +364,43 @@ describe("marking reconciled", () => {
   it("a new typed balance after reconciling makes the period stale", async () => {
     const f = await setup();
     await deposit(f, "2026-08-05", 10_000n);
-    const at = { sourceAccountId: f.checking.id, endDate: "2026-08-31" };
+    const at = { sourceAccountId: f.checking.id, endDate: "2026-08-20" };
     await setTypedStatementBalance(f.books.db, f.companyId, { ...at, endingCents: 10_000n }, "t");
     await markReconciled(f.books.db, f.companyId, at, "t");
     await setTypedStatementBalance(f.books.db, f.companyId, { ...at, endingCents: 12_000n }, "t");
-    expect(period(await periods(f, f.checking.id), "2026-08-31")).toMatchObject({
+    expect(period(await periods(f, f.checking.id), "2026-08-20")).toMatchObject({
       status: "stale",
       differenceCents: -2_000n,
     });
-    // Clearing a reconciled period's typed balance keeps its mark visible: still stale, never silently dropped.
+    // G23: clearing removes the period, mark and all; the mark's removal is audited as an unmark.
     await setTypedStatementBalance(f.books.db, f.companyId, { ...at, endingCents: null }, "t");
-    expect(period(await periods(f, f.checking.id), "2026-08-31")).toMatchObject({ status: "stale", statement: null });
-    await unmarkReconciled(f.books.db, f.companyId, at, "t");
-    expect(period(await periods(f, f.checking.id), "2026-08-31")).toMatchObject({ status: "noStatement" });
+    const august = (await periods(f, f.checking.id)).filter((p) => p.month === "2026-08");
+    expect(august).toMatchObject([{ endDate: "2026-08-31", status: "noStatement", reconciledAt: null }]);
+    const audits = await f.books.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, f.companyId), eq(auditLog.entityType, "reconciliation")))
+      .orderBy(auditLog.id);
+    const mark = { ledgerCents: "10000", statementCents: "10000", source: "typed" };
+    expect(audits.slice(-2).map((r) => [r.action, r.before, r.after])).toEqual([
+      ["reconcile.statement", { typedEndingCents: "12000" }, { typedEndingCents: null }],
+      ["reconcile.unmark", mark, null],
+    ]);
+  });
+
+  it("clearing a typed balance keeps a mark made on a later Mercury statement for that day", async () => {
+    const f = await setup();
+    await deposit(f, "2026-08-05", 10_000n);
+    const at = { sourceAccountId: f.checking.id, endDate: "2026-08-31" };
+    await setTypedStatementBalance(f.books.db, f.companyId, { ...at, endingCents: 9_000n }, "t");
+    await mercury(f, f.checking.ledgerId, "2026-08-31", 10_000n);
+    await markReconciled(f.books.db, f.companyId, at, "t");
+    await setTypedStatementBalance(f.books.db, f.companyId, { ...at, endingCents: null }, "t");
+    expect(period(await periods(f, f.checking.id), "2026-08-31")).toMatchObject({
+      statement: { source: "mercury" },
+      status: "reconciled",
+    });
+    expect(await f.books.auditCount("reconcile.unmark")).toBe(0);
   });
 
   it("each write is audited with cents as strings", async () => {
