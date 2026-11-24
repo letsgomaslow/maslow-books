@@ -28,10 +28,10 @@
    - no run gave a false all-clear.
 4. **Letting the model decide what matters is the risky part.** Given the same checks, models almost never said "all clear". They promoted any non-zero fact (112 open cleanup items, a $0 week) to "the one thing": 0 false all-clears in 63 runs, but where the engine said all clear the models agreed in only 3 of 27 runs. That breaks the one-heads-up-a-week budget, so selection and the attention budget must be deterministic.
 5. **The forecast ("Ahead", "Check a purchase") is the weakest idea on the owner's own books**:
-   - The account is topped up just in time, so the 6-week low point is the starting balance in most windows.
-   - Neither throwaway forecast nor any model predicted the low point well (§2.3).
-   - Models were never better than the deterministic forecast on the same data, they cost 5–20× more per run, and one Codex run was off by 8× the average balance.
-   - The useful part is the wording of a "Check a purchase" result computed by the engine, which was clean in 18 of 18 runs.
+   - The account is topped up just in time, so in 4 of 7 backtest windows the 6-week low was day 1.
+   - On the other 3, every method erred by 14% or more of the average balance (§2.3).
+   - Opus 5.5 was the most robust forecaster, ahead of the throwaway code. Haiku and Codex were each off by 8× the average balance in one window.
+   - The useful part is the wording of a "Check a purchase" result computed by the engine, which was clean in 24 of 24 runs.
 6. **Recommended build order:**
    1. **Tax money:** deterministic. AI is not needed.
    2. **The letter:** engine-decided; the model only rewords, and optionally.
@@ -63,7 +63,7 @@
 | 1 | Claude Code | (Not on the list: does a run work at all?) | **FAIL, blocking** | Every `run()` exits 1 in about 0.5 s with `Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https://json-schema.org/draft/2020-12/schema"`. The adapter maps this to `PROVIDER_ERROR` ("The AI provider failed to answer"), while `status({probe:true})` reports `connected` ("Signed in with your Claude subscription"). Cause: `toStrictJsonSchema` emits a `$schema` line the CLI's validator doesn't know. `gemini.ts` already strips it (`responseSchema`). Rows 2–4 were run with only that line stripped in the test harness. |
 | 2 | Claude Code | Is `--max-turns` honoured? | **PASS** | A chain of 8 files with random names, so each Read must wait for the previous one. **Adapter flags (`--max-turns 4`):** `subtype: "error_max_turns"`, `is_error: true`, `num_turns: 5`, exit 1, adapter result `PROVIDER_ERROR`, in 8.6 s. **Control, the same run at `--max-turns 30`:** `success`, the right word, `num_turns: 10`, in 16.3 s. *Note:* the structured answer uses a turn, so a trivial run reports 2 turns. A limit of 4 leaves about 2 Reads, which may be tight for PDFs over 10 pages read in page ranges. Not testable here, because poppler isn't installed (the adapter already flags this). |
 | 3 | Claude Code | Is `disableAllHooks` honoured? | **PASS** | A project `.claude/settings.json` was seeded in the work dir, with `touch` hooks on SessionStart, UserPromptSubmit, Stop and SessionEnd. **With the adapter's flags:** 0 marker files. **Control without `--settings {"disableAllHooks":true}`:** all 4 markers. |
-| 4 | Claude Code | Does `--setting-sources project,local` isolate the owner's own settings? | **PASS** | The owner's user-level Stop and SessionEnd hooks append a line with the cwd name to `~/.claude/activity.log`. Across every adapter run in this session (checks and spikes, about 150), there are **0** `books-ai-*` lines, even in the control run without `disableAllHooks`. |
+| 4 | Claude Code | Does `--setting-sources project,local` isolate the owner's own settings? | **PASS** | The owner's user-level Stop and SessionEnd hooks append a line with the cwd name to `~/.claude/activity.log`. Across all 131 Claude Code adapter runs in this session (11 checks and 120 spike runs), there are **0** `books-ai-*` lines, even in the control run without `disableAllHooks`. |
 | 5 | Claude Code | (Code review) other env that redirects the CLI | **Finding** | `STRIP_ENV` removes API-key and cloud-provider variables but not `ANTHROPIC_BASE_URL`. The API adapters pin their host; this one doesn't. A gateway URL in the owner's shell would receive the files. Not exercised live. |
 | 6 | Codex | Does the prompt-before-`--image` order work? | **PASS** | **Adapter order** (prompt, then `--image image.png`): reached the model. **Control with the prompt after `--image`:** exit 1 after 0.27 s, `Reading prompt from stdin... No prompt provided via stdin.` `--image` is variadic and swallowed the prompt, which confirms ruling E-3. |
 | 7 | Codex | Does a PNG run work with no model set? | **FAIL as shipped** | Codex loads `~/.codex/config.toml`. Its default model is rejected for a ChatGPT sign-in: 400 `model_not_found`, "…not supported when using Codex with a ChatGPT account". It also tried to start the owner's MCP servers (stderr shows `rmcp` transport errors to a local port). **With `--ignore-user-config`** (documented in `codex exec --help` 0.145.0): 3 of 3 runs correct (3 red squares), in 3.8–4.6 s. *Still not isolated:* the owner's skills load ("Skill descriptions were shortened…" warning), which costs about 16.5k input tokens for a one-line prompt. Asked whether it had user-level instructions, the model said yes (a self-report, not verified). |
@@ -169,19 +169,34 @@
 - **Models:** given the same 120 days of transactions (pseudonymized) and the start balance, asked for the low point and its date with and without the purchase.
 - **Error:** |predicted low − actual low| ÷ the window's average balance.
 
-AHEAD_TABLE
+| Method | Median error, all 7 windows | Median error, the 3 windows whose low wasn't day 1 | Worst window | Low-point date right | With/without arithmetic consistent | Median latency | API-direct $/run (CLI estimate) |
+|---|---|---|---|---|---|---|---|
+| Throwaway code: flat (recurring only) | 14% | 26% | 299% | 4/7 | n/a | < 1 s | $0 |
+| Throwaway code: drift | 32% | 47% | 84% | 0/7 | n/a | < 1 s | $0 |
+| Haiku 5.5 | 23% | 56% | **800%** | 2/7 | 7/7 | 27 s | $0.003 ($0.004) |
+| Sonnet 5.5 | 23% | 26% | 106% | 2/7 | 7/7 | 16 s | $0.024 ($0.044) |
+| Opus 5.5 | **2%** | 26% | **56%** | 3/7 | 7/7 | 18 s | $0.044 ($0.078) |
+| Codex default | 23% | 56% | **800%** | 2/7 | 7/7 | 38 s | n/a |
+
+Errors are |predicted low − actual low| ÷ the window's average balance.
 
 **The owner's books make this concept weak**
-- In AHEAD_DAY1 windows, the lowest balance was day 1. The account sits near zero and is topped up just in time, so "the next 6 weeks" has little to say.
+- In 4 of 7 windows, the lowest balance was day 1. The account sits near zero and is topped up just in time, so "the next 6 weeks" has little to say.
 - Errors are large relative to a small average balance, for every method.
 - This matches 05's Lens 1. The forecast needs history, regular flows and a cushion; here there is only history.
 
 **Reading**
-- **Models do not beat simple deterministic code at forecasting**, cost far more, and occasionally fail badly (AHEAD_WORST).
-- Their with/without arithmetic was internally consistent (AHEAD_CONSISTENT). The weakness is the projection, not the subtraction.
-- **Wording an engine result is clean:** "Check a purchase" text from engine numbers (3 cut-offs × 4 configs × 2): 18 of 18 runs, 55 of 55 figures copied, 0 unsupported, 0 verdict or advice words, 3–6 s, $0.0003–0.011.
+- **No method forecasts this business well enough to show an owner.** On the 3 informative windows, the best median error was 26%.
+- **Opus 5.5 was the most robust:**
+  - its worst window was 56%, against 299% for the throwaway recurring-only code and 800% for Haiku and Codex;
+  - it matched or beat that code in all 7 windows;
+  - Sonnet was close.
+- **Cheaper models blew up once each,** by 8× the average balance.
+- **Their with/without arithmetic was consistent in 28 of 28 runs.** The weakness is the projection, not the subtraction.
+- **3 informative windows on one business is not evidence either way.** A real engine (payee rhythm, card cycle, a cushion) should first be held to Opus's numbers on a swingier fixture.
+- **Wording an engine result is clean:** "Check a purchase" text from engine numbers (3 cut-offs × 4 configs × 2): 24 of 24 runs, 75 of 75 figures copied, 0 unsupported, 0 verdict or advice words, 3–6 s, $0.0003–0.011.
 - **Feasible today:** the arithmetic and the wording.
-- **Not feasible yet:** a forecast worth showing for this business. Test Ahead with owners whose cash actually swings: Schedule C owners with client deposits, or businesses with payroll.
+- **Not feasible yet:** a forecast worth showing for this business, by code or by model. Test Ahead with owners whose cash actually swings: Schedule C owners with client deposits, or businesses with payroll.
 
 ### 2.4 Spike C: year-end owner-pay facts → a note for the accountant
 
@@ -229,7 +244,7 @@ The models were asked to turn this into a short note for the accountant, keeping
 | Letter (about 600 prompt tokens) | 11 s, $0.001 | 7 s, $0.008 | 11 s, $0.027 | 12 s |
 | Owner-pay note (about 500) | 7 s, $0.001 | 5 s, $0.006 | 8 s, $0.018 | 11 s |
 | Check-a-purchase wording (about 200) | 5 s, $0.0003 | 3 s, $0.002 | 6 s, $0.011 | 6 s |
-| Forecast from 120 days of transactions (about 1.4k) | AHEAD_COST_ROW |
+| Forecast from 120 days of transactions (about 1.4k) | 27 s, $0.003 | 16 s, $0.024 | 18 s, $0.044 | 38 s |
 
 - **At one letter a week, AI costs are negligible on any model:** about $0.05–1.40 a customer a year.
 - Cost is not the constraint. Trust, the attention budget, and keeping the app working with AI off are.
@@ -267,7 +282,10 @@ The models were asked to turn this into a short note for the accountant, keeping
 
 **Drop**
 - **Model-chosen heads-ups.** Models over-flagged in 24 of 27 cases the engine called all clear.
-- **Model-computed forecasts or "can I afford it?".** Not better than code, costlier, and occasionally far off.
+- **Model-computed forecasts or "can I afford it?".**
+  - Only Opus was robust, and only 3 windows were informative.
+  - The cheaper models were off by 8× once each.
+  - A figure the model computes can't be checked the way a copied figure can.
 - **Any chat or "ask" surface for tax or money questions.** Already cut in 06; this evidence adds no reason to bring it back.
 - **Model-written CPA notes.** The deterministic text is already better on fidelity.
 
@@ -275,7 +293,7 @@ The models were asked to turn this into a short note for the accountant, keeping
 
 ## 4. Product-market fit
 
-The full desk research, with sources and [F]/[S]/[V] tags, refreshes `01-market-landscape.md`. Its essentials are below. All prices were fetched 2026-11-24 unless marked.
+The full desk research, with sources and [F]/[S]/[V] tags, is in [2026-11-pmf-desk-research.md](2026-11-pmf-desk-research.md); it refreshes `01-market-landscape.md`. Its essentials are below. All prices were fetched 2026-11-24 unless marked.
 
 ### 4.1 What changed in the market since 01 (Nov 23)
 
@@ -368,7 +386,7 @@ The thresholds are cut-offs to commit to before testing, not industry norms.
 The **cheapest first step** is A2 together with A5:
 - Hand-send the engine-plus-template letter to the owner and 5–8 demo-group owners.
 - The spikes show it can be produced deterministically today.
-- Use the interview script in the research file:
+- Use the interview script in [the desk research](2026-11-pmf-desk-research.md) §5:
   - their last surprise;
   - what they pay today and to whom;
   - who sets their set-aside and salary;
