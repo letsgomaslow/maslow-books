@@ -287,6 +287,18 @@ describe("tax money on Home", () => {
     });
   });
 
+  it("uncategorized inflow is skipped on imported books too (43600 with no purpose or tax category)", async () => {
+    // As Mercury's chart can arrive: the starter chart's code says what it is.
+    await db
+      .update(ledgers)
+      .set({ requiredPurpose: null, taxCategory: null, isRequired: false })
+      .where(eq(ledgers.id, ledger("43600")));
+    await save({ taxYear: 2026, rateBasisPoints: 2500 });
+    await post("2026-10-01", checking.ledgerId, ledger("41200"), 1_100_000n);
+    await post("2026-10-02", checking.ledgerId, ledger("43600"), 50_000n);
+    expect((await money("2026-11-23")).rate).toMatchObject({ incomeCents: 1_100_000n, shareCents: 275_000n });
+  });
+
   it("a rate window that starts after today has no rate line (c_corp, Dec 16–31)", async () => {
     await classify("c_corp_1120");
     await save({ taxYear: 2027, rateBasisPoints: 2500 });

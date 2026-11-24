@@ -11,6 +11,7 @@ import type { TaxClassification } from "../profile/fields.ts";
 import { ledgerActivity, loadLedgers } from "../reports/activity.ts";
 import { TaxMoneyFieldError } from "./errors.ts";
 import { type EstimatedTaxDates, estimatedTaxDates } from "./estimated.ts";
+import { uncategorizedPurpose } from "./mapping.ts";
 
 export type Installment = 1 | 2 | 3 | 4;
 
@@ -299,7 +300,7 @@ async function incomeBetween(db: BooksDb, companyId: string, from: string, to: s
   const activity = await ledgerActivity(db, companyId, [{ startDate: from, endDate: to }], "activity");
   let income = 0n;
   for (const l of await loadLedgers(db, companyId)) {
-    if (l.type !== "revenue" || l.requiredPurpose === "uncatInflow") continue;
+    if (l.type !== "revenue" || uncategorizedPurpose(l) === "uncatInflow") continue;
     income -= activity.get(l.id)?.[0] ?? 0n;
   }
   return income;
