@@ -1,5 +1,3 @@
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { auditLog, bankTransactions, mercuryBooksCategorizations, mercurySyncState } from "../src/db/schema.ts";
@@ -10,7 +8,6 @@ import {
   importMercuryExport,
   keepOurs,
   pullMercuryBooks,
-  readMercuryExport,
   recategorizeEntry,
   saveRule,
   setCloseDate,
@@ -20,6 +17,7 @@ import {
 } from "../src/index.ts";
 import { withFixtureCopy } from "./helpers.ts";
 import { CHECKING, type SyncScene, sent, syncScene } from "./support/mercury-sync-fixture.ts";
+import { addSyncedEntry } from "./support/mirror-backfill.ts";
 import { answer, type MercuryMock, type MockRequest, startMercuryMock } from "./support/mock-server.ts";
 
 let mock: MercuryMock;
@@ -319,46 +317,6 @@ describe("shadowComparison", () => {
 });
 
 describe("backfillFromMirror", () => {
-  /** A copy of the mini export that also holds Mercury Books' entry for synced transaction m-2 (Software). */
-  async function addSyncedEntry(dir: string) {
-    const data = await readMercuryExport(dir);
-    const ledger = (code: string) => data.ledgers.find((l) => l.sortCode === code)?.id ?? "";
-    const checking = data.sourceAccounts.find((a) => a.name === "Mercury Checking")?.id ?? "";
-    const entry = {
-      id: "books-m-2",
-      description: "Figma",
-      datetime: "2026-03-04T12:00:00Z",
-      creationSource: "transaction",
-      reviewStatus: "unreviewed",
-      autocatResult: { method: "llmClassifier", confidence: 0.82 },
-      lineEntries: [
-        {
-          id: "m2-bank",
-          amount: 40.5,
-          debitCredit: "credit",
-          ledgerId: ledger("1101"),
-          transactionId: "tx-m-2",
-          transaction: { id: "tx-m-2", externalMetadataId: "m-2" },
-        },
-        { id: "m2-cat", amount: 40.5, debitCredit: "debit", ledgerId: ledger("54020"), transactionId: null },
-      ],
-    };
-    const tx = {
-      id: "tx-m-2",
-      sourceAccountId: checking,
-      amount: -40.5,
-      datetime: "2026-03-04T12:00:00Z",
-      description: "Figma",
-      postedStatus: "posted",
-    };
-    const append = async (file: string, record: unknown) => {
-      const existing = (await readFile(file, "utf8")).trimEnd();
-      await writeFile(file, `${existing}\n${JSON.stringify(record)}\n`);
-    };
-    await append(join(dir, "journal-entries", "2026-03.jsonl"), entry);
-    await append(join(dir, "transactions", checking, "2026.jsonl"), tx);
-  }
-
   it("fills a missed day from a mirror import holding the same banking ids", async () => {
     await s.db.delete(mercuryBooksCategorizations).where(eq(mercuryBooksCategorizations.mercuryTxnId, "m-2"));
     await withFixtureCopy(addSyncedEntry, async (dir) => {

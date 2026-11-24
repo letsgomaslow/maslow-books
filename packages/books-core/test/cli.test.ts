@@ -7,9 +7,10 @@ import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { main } from "../src/cli.ts";
-import { auditLog, companies, journalEntries } from "../src/db/schema.ts";
+import { auditLog, companies, journalEntries, mercuryBooksCategorizations } from "../src/db/schema.ts";
 import { closeDatabase, createCompany, listCompanies, openDatabase, renameCompany, schema } from "../src/index.ts";
 import { MINI_EXPORT, recategorizeExportEntry } from "./helpers.ts";
+import { seedSyncedWithMirror } from "./support/mirror-backfill.ts";
 
 const run = promisify(execFile);
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
@@ -138,6 +139,41 @@ describe("books CLI", () => {
     expect(r.stdout).toContain("0 mismatches");
     expect(r.code).toBe(0);
   }, 60_000);
+
+  it("books backfill fills the comparison from the mirror", async () => {
+    const dir = join(await tmp(), "books.db");
+    await seedSyncedWithMirror(dir);
+    const r = await books("backfill", "--data-dir", dir);
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain("Filled 1 Mercury categorizations from the mirror");
+    expect(r.code).toBe(0);
+    const db = await openDatabase({ dataDir: dir });
+    try {
+      const rows = await db.select().from(mercuryBooksCategorizations);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ source: "mirror", mercuryTxnId: "m-2", booksEntryId: "books-m-2" });
+    } finally {
+      await closeDatabase(db);
+    }
+  }, 120_000);
+
+  it("books backfill twice fills nothing the second time", async () => {
+    const dir = join(await tmp(), "books.db");
+    await seedSyncedWithMirror(dir);
+    expect((await books("backfill", "--data-dir", dir)).stdout).toContain("Filled 1 ");
+    const again = await books("backfill", "--data-dir", dir);
+    expect(again.stdout).toContain("Filled 0 Mercury categorizations from the mirror");
+    expect(again.code).toBe(0);
+  }, 120_000);
+
+  it("books backfill without a mirror exits 1", async () => {
+    const dir = join(await tmp(), "books.db");
+    expect((await books("import", "--mode", "working", "--export", FIXTURE, "--data-dir", dir)).code).toBe(0);
+    const r = await books("backfill", "--data-dir", dir);
+    expect(r.code).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr.trim()).toBe("books: no Mercury mirror in this data folder");
+  }, 120_000);
 
   it("sets books_start_date to the earliest entry even when the export files are out of order", async () => {
     const root = await tmp();
