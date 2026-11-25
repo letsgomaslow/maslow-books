@@ -9,7 +9,10 @@ import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
 
-/** A transaction the receipt may belong to. `amountCents` is the bank line as stored (negative: money out). */
+/**
+ * A transaction the receipt may belong to. `amountCents` is the books' amount (`bookedCentsSql`, negative: money
+ * out), never the stored `amount_cents` (an exported card row keeps the opposite sign there).
+ */
 export interface ReceiptMatch {
   entryId: string;
   date: string;

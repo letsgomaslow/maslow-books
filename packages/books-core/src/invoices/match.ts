@@ -33,7 +33,10 @@ export interface MatchInput {
   ledgerForUnmapped?: string;
 }
 
-/** The deposit behind `bankTransactionId`: NOT_FOUND, CLOSED_PERIOD, NOT_A_DEPOSIT, then ALREADY_MATCHED. */
+/**
+ * The deposit behind `bankTransactionId`: NOT_FOUND, CLOSED_PERIOD, NOT_A_DEPOSIT, DEPOSIT_REVERSED (the money came
+ * back, so it pays nothing), then ALREADY_MATCHED.
+ */
 async function loadDeposit(tx: Tx, companyId: string, bankTransactionId: string, closeDate: string | null) {
   const [bank] = await tx
     .select({ date: journalEntries.entryDate })
@@ -49,6 +52,12 @@ async function loadDeposit(tx: Tx, companyId: string, bankTransactionId: string,
       "Only money in on a bank account, booked to Uncategorized Cash Inflow or revenue, can pay an invoice",
     );
   }
+  if (deposit.reversed) {
+    throw new InvoiceMatchError(
+      "DEPOSIT_REVERSED",
+      "Mercury reversed this deposit, so the money came back and it can't pay an invoice",
+    );
+  }
   if (deposit.applied) throw new InvoiceMatchError("ALREADY_MATCHED", "This deposit already pays an invoice");
   return deposit;
 }
@@ -57,7 +66,7 @@ type StoredInvoice = typeof invoices.$inferSelect;
 
 /**
  * The invoice and the deposit a match would join, refused as the match refuses them (the match and its preview share
- * this): READ_ONLY_COMPANY, NOT_FOUND, INVOICE_NOT_OPEN, CLOSED_PERIOD, NOT_A_DEPOSIT, ALREADY_MATCHED, then
+ * this): READ_ONLY_COMPANY, NOT_FOUND, INVOICE_NOT_OPEN, CLOSED_PERIOD, NOT_A_DEPOSIT, DEPOSIT_REVERSED, ALREADY_MATCHED, then
  * AMOUNT_EXCEEDS_REMAINING.
  */
 export async function loadMatchable(

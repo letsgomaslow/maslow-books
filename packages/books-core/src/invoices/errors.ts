@@ -3,6 +3,8 @@ export type InvoiceMatchCode =
   | "INVOICE_NOT_OPEN"
   /** Not money in on a non-card account with one bank line, booked only to Uncategorized Cash Inflow or revenue. */
   | "NOT_A_DEPOSIT"
+  /** Mercury reversed, cancelled or failed the deposit after posting: another entry corrects it. */
+  | "DEPOSIT_REVERSED"
   /** The deposit already pays an invoice. */
   | "ALREADY_MATCHED"
   | "AMOUNT_EXCEEDS_REMAINING"

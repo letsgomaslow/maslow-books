@@ -1132,6 +1132,20 @@ export interface InvoiceMatchInput {
   ledgerForUnmapped?: string;
 }
 
+/**
+ * Why a match or its preview was refused (books-core `InvoiceMatchCode`). The owner reads the server's plain message
+ * (a reversed deposit: "Mercury reversed this deposit, so the money came back and it can't pay an invoice").
+ */
+export type InvoiceMatchCode =
+  | "INVOICE_NOT_OPEN"
+  | "NOT_A_DEPOSIT"
+  | "DEPOSIT_REVERSED"
+  | "ALREADY_MATCHED"
+  | "AMOUNT_EXCEEDS_REMAINING"
+  | "PARTIAL_NEEDS_POSITIVE_LINES"
+  | "LINE_NEEDS_LEDGER"
+  | "SHARED_DEPOSIT";
+
 // ---- Tags ----
 
 /**

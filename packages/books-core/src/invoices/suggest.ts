@@ -51,6 +51,8 @@ export interface DepositRow {
   locked: boolean;
   /** An invoice payment is already applied to its bank line. */
   applied: boolean;
+  /** Another entry corrects this one: Mercury reversed, cancelled or failed it after posting (`reverse`). */
+  reversed: boolean;
 }
 
 interface DepositRaw extends Record<string, unknown> {
@@ -65,7 +67,11 @@ interface DepositRaw extends Record<string, unknown> {
   ext_bank_id: string | null;
   locked: boolean;
   applied: boolean;
+  reversed: boolean;
 }
+
+/** The deposit's entry `e` is corrected by another entry: a Mercury reversal (or any correction) points back at it. */
+const REVERSED_SQL = sql`exists (select 1 from journal_entries r where r.corrects_entry_id = e.id)`;
 
 /**
  * The deposit shape, over bank line `bl`, entry `e`, source account `sa` and its ledger `sg`: a positive bank line on a
@@ -85,7 +91,8 @@ export async function depositRows(db: DbOrTx, companyId: string, where: SQL[] = 
     select bt.id as bank_transaction_id, e.id as entry_id, bl.id as line_id, e.entry_date::text as date,
       sa.name as account_name, coalesce(e.description, bt.description, '') as description, bt.counterparty,
       bl.amount_cents::text as cents, bt.ext_bank_id, ${lockedSql} as locked,
-      exists (select 1 from payment_applications pa where pa.journal_line_id = bl.id) as applied
+      exists (select 1 from payment_applications pa where pa.journal_line_id = bl.id) as applied,
+      ${REVERSED_SQL} as reversed
     from journal_lines bl
     join bank_transactions bt on bt.id = bl.bank_transaction_id
     join journal_entries e on e.id = bl.journal_entry_id
@@ -109,13 +116,15 @@ export async function depositRows(db: DbOrTx, companyId: string, where: SQL[] = 
     extBankId: r.ext_bank_id,
     locked: r.locked,
     applied: r.applied,
+    reversed: r.reversed,
   }));
 }
 
-/** Open-period deposits with nothing applied to them: the only ones a match may use. */
+/** Open-period deposits with nothing applied to them and no reversal: the only ones a match may use. */
 const MATCHABLE = [
   sql`not ${lockedSql}`,
   sql`not exists (select 1 from payment_applications pa where pa.journal_line_id = bl.id)`,
+  sql`not ${REVERSED_SQL}`,
 ];
 
 /** An open invoice as scoring needs it. */

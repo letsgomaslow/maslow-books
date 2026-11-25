@@ -208,6 +208,26 @@ async function rejectCode(p: Promise<unknown>): Promise<string> {
   throw new Error("expected a refusal");
 }
 
+/** What Mercury's reversal leaves (`applyMercuryChange` → `reverse`): an entry negating every line, no bank link. */
+async function reverseDeposit(s: Scene, d: { entryId: string }, date: string): Promise<void> {
+  const lines = await s.db
+    .select({ ledgerId: journalLines.ledgerId, amountCents: journalLines.amountCents })
+    .from(journalLines)
+    .where(eq(journalLines.journalEntryId, d.entryId));
+  await postEntry(
+    s.db,
+    s.companyId,
+    {
+      date,
+      description: "Reversal: Deposit (Mercury says reversed)",
+      creationSource: "correction",
+      correctsEntryId: d.entryId,
+      lines: lines.map((l) => ({ ledgerId: l.ledgerId, amountCents: -l.amountCents })),
+    },
+    "test",
+  );
+}
+
 const ONE_LINE = (s: Scene, cents: bigint) => ({
   grossCents: cents,
   lines: [{ description: "Design", ledgerId: s.sales, amountCents: cents }],
@@ -327,6 +347,19 @@ describe("suggestions", () => {
     expect(await listInvoices(s.db, s.companyId, { open: true })).toEqual([]);
     const input = { invoiceId, bankTransactionId: d.bankTransactionId };
     expect(await rejectCode(matchInvoicePayment(s.db, s.companyId, input, "test"))).toBe("INVOICE_NOT_OPEN");
+  });
+
+  it("a deposit Mercury reversed is neither suggested nor listed as unmatched", async () => {
+    const s = await scene();
+    const invoiceId = await addOpenInvoice(s.db, s.companyId, ONE_LINE(s, 50000n));
+    // The bounced ACH and its re-sent payment tie on score; the older, bounced one must not be offered.
+    const bounced = await addDeposit(s, { date: "2026-02-10", cents: 50000n, counterparty: "Bright Co" });
+    const resent = await addDeposit(s, { date: "2026-02-17", cents: 50000n, counterparty: "Bright Co" });
+    await reverseDeposit(s, bounced, "2026-02-12");
+    const suggested = await suggestDeposits(s.db, s.companyId, invoiceId);
+    expect(suggested.map((c) => c.bankTransactionId)).toEqual([resent.bankTransactionId]);
+    const unmatched = await unmatchedDeposits(s.db, s.companyId, {});
+    expect(unmatched.map((d) => d.bankTransactionId)).toEqual([resent.bankTransactionId]);
   });
 
   it("unmatchedDeposits lists open-period unmatched deposits, each with its best open invoice", async () => {
@@ -524,6 +557,19 @@ describe("match", () => {
       preview.lines.map((l) => ({ ledgerId: l.ledgerId ?? other, amountCents: -l.amountCents })),
     );
     expect(await rejectCode(previewInvoiceMatch(s.db, s.companyId, input))).toBe("ALREADY_MATCHED");
+  });
+
+  it("a deposit Mercury reversed is refused with DEPOSIT_REVERSED by the match and its preview, writing nothing", async () => {
+    const s = await scene();
+    const invoiceId = await addOpenInvoice(s.db, s.companyId, ONE_LINE(s, 50000n));
+    const d = await addDeposit(s, { date: "2026-02-10", cents: 50000n });
+    await reverseDeposit(s, d, "2026-02-12");
+    const input = { invoiceId, bankTransactionId: d.bankTransactionId };
+    expect(await rejectCode(previewInvoiceMatch(s.db, s.companyId, input))).toBe("DEPOSIT_REVERSED");
+    expect(await rejectCode(matchInvoicePayment(s.db, s.companyId, input, "test"))).toBe("DEPOSIT_REVERSED");
+    expect(await applicationsOf(s.db, invoiceId)).toEqual([]);
+    expect((await invoiceRow(s.db, invoiceId)).remainingCents).toBe(50000n);
+    expect(await categoryLines(s.db, d.entryId)).toEqual([{ ledgerId: s.uncat, amountCents: -50000n }]);
   });
 
   it("refuses a non-deposit, a deposit already matched, and an unknown invoice or deposit", async () => {

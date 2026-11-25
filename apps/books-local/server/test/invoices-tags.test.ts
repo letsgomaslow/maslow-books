@@ -426,6 +426,32 @@ describe("invoice matching routes", () => {
     expect((await call<ErrorBody>(hm, "POST", wm(`/invoices/${id}/payments`), {})).status).toBe(400);
   });
 
+  it("a deposit Mercury reversed is 409 DEPOSIT_REVERSED in plain words, for the match and its preview", async () => {
+    const id = await addInvoice("INV-0110", 30000n);
+    const { bankTransactionId, entryId } = await addDeposit("2026-02-26", 30000n);
+    const lines = [
+      { ledgerId: checking.ledgerId, amountCents: -30000n },
+      { ledgerId: sales, amountCents: 30000n },
+    ];
+    const reversal = { date: "2026-02-27", description: "Reversal", creationSource: "correction", lines };
+    await postEntry(hm.db, hm.workingId, { ...reversal, correctsEntryId: entryId }, "test");
+    const preview = await call<ErrorBody>(
+      hm,
+      "GET",
+      wm(`/invoices/${id}/match-preview?bankTransactionId=${bankTransactionId}`),
+    );
+    const r = await call<ErrorBody>(hm, "POST", wm(`/invoices/${id}/payments`), { bankTransactionId });
+    for (const res of [preview, r]) {
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe("DEPOSIT_REVERSED");
+      expect(res.body.error.message).toBe(
+        "Mercury reversed this deposit, so the money came back and it can't pay an invoice",
+      );
+      expect(res.body.error.message).not.toContain(bankTransactionId);
+      expect(res.body.error.message).not.toContain(id);
+    }
+  });
+
   it("a deposit Mercury applied to two invoices is unmatchable (sharedDeposit); DELETE is 409 SHARED_DEPOSIT", async () => {
     const a = await addInvoice("INV-0108", 50000n);
     const b = await addInvoice("INV-0109", 50000n);

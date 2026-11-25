@@ -112,6 +112,15 @@ describe("business profile", () => {
     expect((await updateBusinessProfile(db, cid, { duns: " 12 345 6789 " }, "me")).duns).toBe("123456789");
   });
 
+  it("a D-U-N-S pasted with Unicode dashes (en, em, minus, non-breaking hyphen) is stored as 9 digits", async () => {
+    const cid = await fresh();
+    expect((await updateBusinessProfile(db, cid, { duns: "04\u2013123\u20134567" }, "me")).duns).toBe("041234567");
+    for (const dash of ["\u2010", "\u2011", "\u2012", "\u2014", "\u2015", "\u2212"]) {
+      const saved = await updateBusinessProfile(db, cid, { duns: `12${dash}345${dash}6789` }, "me");
+      expect(saved.duns).toBe("123456789");
+    }
+  });
+
   it("a leading zero is kept", async () => {
     const cid = await fresh();
     await updateBusinessProfile(db, cid, { duns: "000000001" }, "me");
