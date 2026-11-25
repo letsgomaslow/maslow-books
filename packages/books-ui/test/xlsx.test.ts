@@ -1,9 +1,10 @@
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, test, vi } from "vitest";
 import type { ListResult, TransactionFilter, TransactionRow } from "../src/api/types";
+import { failureText } from "../src/export/ExportXlsxButton";
 import { type Cell, reportSheet, type Sheet, transactionsSheet } from "../src/export/sheet";
 import { fetchAllTransactions } from "../src/export/transactions";
-import { sheetToXlsx } from "../src/export/xlsx";
+import { AmountTooLargeError, sheetToXlsx } from "../src/export/xlsx";
 import type { ModelRow, ReportModel } from "../src/screens/reports/model";
 
 // ---- Reading a workbook back: unzip the Blob, parse the parts ----
@@ -125,9 +126,16 @@ describe("XLSX cells", () => {
   });
 
   test("a cents value above 2^53 is refused", async () => {
+    await expect(sheetToXlsx([oneRow([money("9007199254740993")])])).rejects.toThrow(AmountTooLargeError);
     await expect(sheetToXlsx([oneRow([money("9007199254740993")])])).rejects.toThrow(RangeError);
     await expect(sheetToXlsx([oneRow([money("-9007199254740992")])])).rejects.toThrow(RangeError);
     await expect(sheetToXlsx([oneRow([money("9007199254740991")])])).resolves.toBeInstanceOf(Blob);
+  });
+
+  test("only a too-large amount reads as one; any other failure keeps its own words", () => {
+    expect(failureText(new AmountTooLargeError())).toBe("Could not export: an amount is too large for a spreadsheet.");
+    expect(failureText(new RangeError("Invalid array length"))).toBe("Could not export: Invalid array length");
+    expect(failureText(new Error("The server stopped"))).toBe("Could not export: The server stopped");
   });
 
   test("a date cell is text holding the ISO date", async () => {
@@ -160,6 +168,19 @@ describe("Sheets", () => {
       [text("    Checking"), money("100"), money("200")],
       [text("Liability"), money("0"), money("-5")],
       [text("Check"), money("0"), money("0")],
+    ]);
+  });
+
+  test("a footer with children prints them under it, indented like any row", () => {
+    const model: ReportModel = {
+      columns: [{ key: "2026-01", label: "Jan 2026", startDate: "2026-01-01", endDate: "2026-01-31" }],
+      rows: [modelRow("Asset", ["100"])],
+      footer: modelRow("Check", ["0"], [modelRow("Detail", ["0"])]),
+    };
+    expect(reportSheet(model, "Balance sheet").rows.map((r) => r[0])).toEqual([
+      text("Asset"),
+      text("Check"),
+      text("  Detail"),
     ]);
   });
 

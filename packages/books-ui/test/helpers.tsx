@@ -170,12 +170,14 @@ export function stubLayout(size: { clientHeight: number; clientWidth: number; sc
 export function captureDownloads(): { names: string[]; blobs: Blob[] } {
   const saved = { names: [] as string[], blobs: [] as Blob[] };
   const urls = new Map<string, Blob>();
-  URL.createObjectURL = vi.fn((blob: Blob) => {
+  // Spies (not assignments), so `vi.restoreAllMocks()` puts the real ones back.
+  vi.spyOn(URL, "createObjectURL").mockImplementation((obj: Blob | MediaSource) => {
+    if (!(obj instanceof Blob)) throw new Error("only Blobs are saved");
     const url = `blob:test-${urls.size}`;
-    urls.set(url, blob);
+    urls.set(url, obj);
     return url;
   });
-  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
     const blob = urls.get(this.href);
     if (!blob) throw new Error(`no Blob behind ${this.href}`);

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { type ReactNode, useCallback, useId } from "react";
 import { useSearchParams } from "react-router";
 import { useLedgers, useLineEntries } from "../../api/hooks";
 import type { IsoDate, LedgerNode, LineRow } from "../../api/types";
@@ -96,16 +96,13 @@ export function GeneralLedgerScreen({ today }: { today?: string }) {
       : "No lines in this period";
   return (
     <div className="mb-report">
-      <PageHeader
-        title="General ledger"
-        meta={`${formatDate(range.from, "long")} – ${formatDate(range.to, "long")}`}
-        actions={<ExportLines rows={data?.rows ?? []} from={range.from} to={range.to} />}
-      />
+      <PageHeader title="General ledger" meta={`${formatDate(range.from, "long")} – ${formatDate(range.to, "long")}`} />
       <LedgerFilter
         ledgers={ledgers}
         ledgerId={filter.ledgerId}
         opening={data?.openingBalanceCents ?? null}
         onChange={(ledger) => filter.update({ ledger })}
+        exportAction={<ExportLines rows={data?.rows ?? []} range={range} page={filter.page} total={data?.total ?? 0} />}
       />
       <div className="mb-report__grid">
         <DataGrid
@@ -124,13 +121,36 @@ export function GeneralLedgerScreen({ today }: { today?: string }) {
   );
 }
 
-/** Export XLSX of the rows on screen (this page), named by the period. */
-function ExportLines({ rows, from, to }: { rows: LineRow[]; from: IsoDate; to: IsoDate }) {
-  const build =
-    rows.length > 0
-      ? () => ({ fileName: exportFileName("general-ledger", from, to, "xlsx"), sheets: [generalLedgerSheet(rows)] })
-      : null;
-  return <ExportXlsxButton label="General ledger export" build={build} />;
+interface ExportLinesProps {
+  /** The rows on screen: this page's. */
+  rows: LineRow[];
+  range: { from: IsoDate; to: IsoDate };
+  /** 0-based page. */
+  page: number;
+  total: number;
+}
+
+/**
+ * Export XLSX of the rows on screen. With more than one page it never truncates silently: a note beside the
+ * button says which rows it saves, and the file name carries them (`general-ledger_<from>_<to>_rows-101-200.xlsx`).
+ */
+function ExportLines({ rows, range, page, total }: ExportLinesProps) {
+  const noteId = useId();
+  const first = page * GL_PAGE_SIZE + 1;
+  const last = page * GL_PAGE_SIZE + rows.length;
+  const paged = total > GL_PAGE_SIZE && rows.length > 0;
+  const fileName = paged
+    ? `general-ledger_${range.from}_${range.to}_rows-${first}-${last}.xlsx`
+    : exportFileName("general-ledger", range.from, range.to, "xlsx");
+  const build = rows.length > 0 ? () => ({ fileName, sheets: [generalLedgerSheet(rows)] }) : null;
+  return (
+    <div className="mb-report__export">
+      {paged ? (
+        <span id={noteId} className="mb-report__note">{`Exports this page (${first}–${last} of ${total})`}</span>
+      ) : null}
+      <ExportXlsxButton label="General ledger export" build={build} describedBy={paged ? noteId : undefined} />
+    </div>
+  );
 }
 
 interface LedgerFilterProps {
@@ -139,9 +159,11 @@ interface LedgerFilterProps {
   /** The chosen ledger's balance before the period (null with no ledger chosen). */
   opening: string | null;
   onChange: (ledgerId: string | null) => void;
+  /** Export XLSX, at the row's end. */
+  exportAction: ReactNode;
 }
 
-function LedgerFilter({ ledgers, ledgerId, opening, onChange }: LedgerFilterProps) {
+function LedgerFilter({ ledgers, ledgerId, opening, onChange, exportAction }: LedgerFilterProps) {
   return (
     <div className="mb-report__controls">
       <div className="mb-gl__ledger">
@@ -166,6 +188,7 @@ function LedgerFilter({ ledgers, ledgerId, opening, onChange }: LedgerFilterProp
           </div>
         </dl>
       ) : null}
+      {exportAction}
     </div>
   );
 }

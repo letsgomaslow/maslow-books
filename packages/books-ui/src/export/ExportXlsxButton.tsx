@@ -2,7 +2,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { downloadBlob } from "../screens/reports/csv";
 import type { Sheet } from "./sheet";
-import { sheetToXlsx } from "./xlsx";
+import { AmountTooLargeError, sheetToXlsx } from "./xlsx";
 
 export interface XlsxExport {
   fileName: string;
@@ -14,11 +14,13 @@ export interface ExportXlsxButtonProps {
   label: string;
   /** What to save (it may fetch first); null while there is nothing to export (the button is disabled). */
   build: (() => XlsxExport | Promise<XlsxExport>) | null;
+  /** Id of a note that says what the export holds (e.g. which page of lines). */
+  describedBy?: string;
 }
 
-/** Plain words for a failed export; an amount's value is never echoed. */
-function failureText(error: unknown): string {
-  if (error instanceof RangeError) return "Could not export: an amount is too large for a spreadsheet.";
+/** Plain words for a failed export: only a too-large amount gets its own (and its value is never echoed). */
+export function failureText(error: unknown): string {
+  if (error instanceof AmountTooLargeError) return "Could not export: an amount is too large for a spreadsheet.";
   return `Could not export: ${error instanceof Error ? error.message : "something went wrong."}`;
 }
 
@@ -26,7 +28,7 @@ function failureText(error: unknown): string {
  * "Export XLSX": builds the workbook and saves it. While it works the button is disabled and the status
  * says "Exporting…"; a failure shows as an alert beside it. Focus returns to the button if disabling dropped it.
  */
-export function ExportXlsxButton({ label, build }: ExportXlsxButtonProps) {
+export function ExportXlsxButton({ label, build, describedBy }: ExportXlsxButtonProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -45,7 +47,13 @@ export function ExportXlsxButton({ label, build }: ExportXlsxButtonProps) {
   useRefocusAfter(busy, button);
   return (
     <>
-      <Button ref={button} size="sm" disabled={!build || busy} onClick={() => build && void run(build)}>
+      <Button
+        ref={button}
+        size="sm"
+        disabled={!build || busy}
+        aria-describedby={describedBy}
+        onClick={() => build && void run(build)}
+      >
         Export XLSX
       </Button>
       {/* Always in the tree (a live region must exist before it speaks); out of the layout while idle. */}

@@ -77,7 +77,6 @@ function Statement({ kind, today }: ReportScreenProps) {
       <PageHeader
         title={title}
         meta={`${formatDate(range.from, "long")} – ${formatDate(range.asOf ?? range.to, "long")}`}
-        actions={<ExportActions kind={kind} title={title} model={model} />}
       />
       <div className="mb-report__controls">
         <FrequencyPicker value={frequency} onChange={setFrequency} />
@@ -85,6 +84,7 @@ function Statement({ kind, today }: ReportScreenProps) {
           onExpand={() => setCollapsed(new Set())}
           onCollapse={() => setCollapsed(new Set(parentKeys(model?.rows ?? [])))}
         />
+        <ExportActions kind={kind} title={title} model={model} />
       </div>
       <ReportBody title={title} report={report} collapsed={collapsed} onToggle={onToggle} onDrill={drill.open} />
       <DrillDrawer target={drill.target} booksStartDate={company?.booksStartDate ?? range.from} onClose={drill.close} />
@@ -92,13 +92,13 @@ function Statement({ kind, today }: ReportScreenProps) {
   );
 }
 
-/** Export CSV and Export XLSX, both named by the first column's start and the last column's end. */
+/** Export CSV and Export XLSX (end of the controls row), both named by the first column's start and the last column's end. */
 function ExportActions({ kind, title, model }: { kind: StatementKind; title: string; model: ReportModel | null }) {
   const first = model?.columns[0];
   const last = model?.columns.at(-1);
   const ready = model && first && last ? { model, from: first.startDate, to: last.endDate } : null;
   return (
-    <>
+    <div className="mb-report__export">
       <Button
         size="sm"
         onClick={() => ready && downloadCsv(csvFileName(kind, ready.from, ready.to), reportCsv(ready.model))}
@@ -117,7 +117,7 @@ function ExportActions({ kind, title, model }: { kind: StatementKind; title: str
             : null
         }
       />
-    </>
+    </div>
   );
 }
 

@@ -79,16 +79,16 @@ export function PriorPeriodCorrectionsScreen() {
   const data = corrections.isPlaceholderData ? undefined : corrections.data;
   return (
     <div className="mb-report mb-tax">
-      <PageHeader
-        title="Prior-period corrections"
-        actions={
-          csvUrl && data ? (
+      <PageHeader title="Prior-period corrections" />
+      {csvUrl && data ? (
+        <div className="mb-report__controls">
+          <div className="mb-report__export">
             <a className="mb-button mb-button--secondary mb-button--sm" href={csvUrl} download>
               Export CSV
             </a>
-          ) : null
-        }
-      />
+          </div>
+        </div>
+      ) : null}
       <ErrorAlert message={corrections.error ? `Could not load the corrections: ${corrections.error.message}` : null} />
       {!data && !corrections.error ? <p className="mb-report__loading">Loading corrections…</p> : null}
       {data && data.length === 0 ? (

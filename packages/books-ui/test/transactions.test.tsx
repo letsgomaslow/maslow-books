@@ -769,6 +769,9 @@ describe("Transactions XLSX export", () => {
       exportPages(seen, async () => page(ROWS)),
     );
     await findRow("E9 Owner deposit");
+    // In the toolbar (beside search), not in the one-row shell header.
+    expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Export XLSX" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export XLSX" }).closest(".mb-tx-toolbar")).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
     await waitFor(() => expect(saved.names).toEqual(["transactions_2025-01-01_2026-12-31.xlsx"]));
     expect(seen).toHaveLength(1);

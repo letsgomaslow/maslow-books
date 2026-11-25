@@ -662,12 +662,20 @@ describe("XLSX export", () => {
     const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
     return Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, strFromU8(bytes)]));
   };
+  /** The export buttons live in the page's controls row, never in the one-row shell header (the banner). */
+  const expectInControls = (...names: string[]) => {
+    for (const name of names) {
+      const button = screen.getByRole("button", { name });
+      expect(within(screen.getByRole("banner")).queryByRole("button", { name })).not.toBeInTheDocument();
+      expect(button.closest(".mb-report__controls")).not.toBeNull();
+    }
+  };
 
   test("Export XLSX on the P&L saves profit-and-loss_<from>_<to>.xlsx", async () => {
     const saved = captureDownloads();
     renderAt(`/reports/profit-and-loss?${RANGE}`);
     await screen.findByRole("table", { name: "Profit & loss" });
-    expect(screen.getByRole("button", { name: "Export CSV" })).toBeInTheDocument();
+    expectInControls("Export CSV", "Export XLSX");
     await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
     await waitFor(() => expect(saved.names).toEqual(["profit-and-loss_2026-01-01_2026-02-28.xlsx"]));
     const parts = await workbook(saved.blobs[0]);
@@ -681,11 +689,14 @@ describe("XLSX export", () => {
     const routes = routesWith({ [`GET ${co}/reports/trial-balance`]: trialBalance("110000") });
     renderAt("/reports/trial-balance?asOf=2026-02-28", routes);
     await screen.findByRole("table", { name: "Trial balance" });
+    expectInControls("Export CSV", "Export XLSX");
     await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
     await waitFor(() => expect(saved.names).toEqual(["trial-balance_2026-02-28.xlsx"]));
     cleanup();
     renderAt(`/reports/general-ledger?${RANGE}&ledger=software`);
     await within(await screen.findByRole("grid", { name: "General ledger lines" })).findByText("Adjustment");
+    expectInControls("Export XLSX");
+    expect(screen.queryByText(/^Exports this page/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
     await waitFor(() => expect(saved.names.at(-1)).toBe("general-ledger_2026-01-01_2026-02-28.xlsx"));
     expect((await workbook(saved.blobs.at(-1)))["xl/sharedStrings.xml"]).toContain("Balance");
@@ -694,7 +705,23 @@ describe("XLSX export", () => {
       renderAt(`/reports/${kind}?${RANGE}`);
       await screen.findByRole("table");
       expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
+      expectInControls("Export CSV", "Export XLSX");
     }
+  });
+
+  test("a paged General ledger export says which lines it saves and names the file by them", async () => {
+    const saved = captureDownloads();
+    const page2: LineResult = { ...SOFTWARE_FEB, total: 340 };
+    renderAt(
+      `/reports/general-ledger?${RANGE}&ledger=software&page=2`,
+      routesWith({ [`GET ${co}/line-entries`]: page2 }),
+    );
+    await within(await screen.findByRole("grid", { name: "General ledger lines" })).findByText("Adjustment");
+    const button = screen.getByRole("button", { name: "Export XLSX" });
+    expect(screen.getByText("Exports this page (101–102 of 340)")).toBeInTheDocument();
+    expect(button).toHaveAccessibleDescription("Exports this page (101–102 of 340)");
+    await userEvent.click(button);
+    await waitFor(() => expect(saved.names).toEqual(["general-ledger_2026-01-01_2026-02-28_rows-101-102.xlsx"]));
   });
 
   test("an amount too large for a spreadsheet says so in plain words and saves nothing", async () => {

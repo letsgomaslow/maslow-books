@@ -1,19 +1,18 @@
 import { useBooksApi, useCompany } from "../../api/provider";
+import type { TransactionFilter } from "../../api/types";
 import { usePeriod } from "../../components/shell/period";
 import { ExportXlsxButton } from "../../export/ExportXlsxButton";
 import { exportFileName, transactionsSheet } from "../../export/sheet";
 import { fetchAllTransactions } from "../../export/transactions";
-import { useTransactionFilters } from "./TransactionsFilters";
 
 /**
- * Transactions' Export XLSX: every row the grid's filters match (read from the same URL, tags included), fetched
- * page by page, named by the shell's period (an import's filter has no dates of its own). A read, so the Mercury
+ * Transactions' Export XLSX, in the toolbar: every row the grid's `filter` matches (tags included), fetched page
+ * by page, named by the shell's period (an import's filter has no dates of its own). A read, so the Mercury
  * mirror may export.
  */
-export function TransactionsExportButton() {
+export function TransactionsExportButton({ filter }: { filter: Omit<TransactionFilter, "limit" | "offset"> }) {
   const client = useBooksApi();
   const companyId = useCompany().company?.id;
-  const { filter } = useTransactionFilters();
   const { from, to } = usePeriod();
   const build = companyId
     ? async () => ({

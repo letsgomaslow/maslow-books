@@ -277,25 +277,19 @@ fieldset {
   font-size: 13px;
 }
 
-/*
- * One row while the screen's title and actions fit beside the business tools; otherwise the tools wrap to a
- * second row (the title slot's basis is its content), so a header button never truncates the title or slides
- * under the business picker.
- */
 .mb-header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 16px;
   flex: none;
-  min-height: var(--app-header-height);
-  padding: 8px 24px;
+  height: var(--app-header-height);
+  padding: 0 24px;
   border-bottom: 1px solid var(--border-hairline);
   background: var(--surface-page);
 }
 
 .mb-header__title {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
 }
 
@@ -303,7 +297,6 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-left: auto;
 }
 
 .mb-header__period {
@@ -1183,6 +1176,26 @@ fieldset {
 
 .mb-tx-search .mb-input {
   width: 300px;
+  max-width: 100%;
+}
+
+/* Search and Export XLSX, at the toolbar's end; the search box gives way first when the row is narrow. */
+.mb-tx-toolbar__end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.mb-tx-toolbar__top > .mb-tabs {
+  flex: none;
+}
+
+.mb-tx-toolbar__end .mb-tx-search {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-bottom: 0;
 }
 
 .mb-tx-filters {
@@ -1606,6 +1619,19 @@ kbd {
   display: flex;
   gap: 4px;
   margin-left: auto;
+}
+
+/* Export CSV / Export XLSX at the end of a report's controls row (after Expand all / Collapse all if shown). */
+.mb-report__export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.mb-report__expand + .mb-report__export {
+  margin-left: 0;
 }
 
 .mb-report__note,
@@ -2806,12 +2832,6 @@ kbd {
 
   .mb-company__meta {
     display: none;
-  }
-
-  /* Narrow: a screen's title and its header buttons wrap within their own line. */
-  .mb-page-header {
-    flex-wrap: wrap;
-    row-gap: 8px;
   }
 }
 

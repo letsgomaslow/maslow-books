@@ -38,11 +38,7 @@ export function TrialBalanceScreen({ today }: { today?: IsoDate }) {
   const inputId = useId();
   return (
     <div className="mb-report">
-      <PageHeader
-        title="Trial balance"
-        meta={`As of ${formatDate(asOf, "long")}`}
-        actions={<ExportActions tb={tb} asOf={asOf} />}
-      />
+      <PageHeader title="Trial balance" meta={`As of ${formatDate(asOf, "long")}`} />
       <div className="mb-report__controls">
         <div className="mb-field">
           <label htmlFor={inputId} className="mb-field__label">
@@ -57,6 +53,7 @@ export function TrialBalanceScreen({ today }: { today?: IsoDate }) {
           />
         </div>
         <p className="mb-report__note">{TRIAL_BALANCE_NOTE}</p>
+        <ExportActions tb={tb} asOf={asOf} />
       </div>
       {report.error ? (
         <ErrorAlert message={`Could not load the trial balance: ${report.error.message}`} />
@@ -69,10 +66,10 @@ export function TrialBalanceScreen({ today }: { today?: IsoDate }) {
   );
 }
 
-/** Export CSV and Export XLSX, named `trial-balance_<asOf>`. */
+/** Export CSV and Export XLSX (end of the controls row), named `trial-balance_<asOf>`. */
 function ExportActions({ tb, asOf }: { tb: TrialBalance | undefined; asOf: IsoDate }) {
   return (
-    <>
+    <div className="mb-report__export">
       <Button
         size="sm"
         disabled={!tb}
@@ -91,7 +88,7 @@ function ExportActions({ tb, asOf }: { tb: TrialBalance | undefined; asOf: IsoDa
             : null
         }
       />
-    </>
+    </div>
   );
 }
 

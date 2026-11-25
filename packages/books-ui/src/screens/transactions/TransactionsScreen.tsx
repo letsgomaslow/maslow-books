@@ -29,7 +29,6 @@ import { categoryName } from "./category";
 import { EntryPanel } from "./EntryPanel";
 import { type RuleOffer, ruleOfferLabel } from "./ruleOffer";
 import { BulkTagDialog, TagsCell } from "./TagPicker";
-import { TransactionsExportButton } from "./TransactionsExport";
 import { BADGE_LABEL, type TransactionSort, TransactionsFilters, useTransactionFilters } from "./TransactionsFilters";
 import { type PendingEdit, usePendingEdits } from "./usePendingEdits";
 
@@ -146,12 +145,9 @@ function ScreenHeader({ total, onHelp }: { total: number | null; onHelp: () => v
       title="Transactions"
       meta={total === null ? undefined : `${total} ${total === 1 ? "transaction" : "transactions"}`}
       actions={
-        <>
-          <TransactionsExportButton />
-          <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={onHelp}>
-            Keyboard shortcuts
-          </Button>
-        </>
+        <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={onHelp}>
+          Keyboard shortcuts
+        </Button>
       }
     />
   );

@@ -5,15 +5,23 @@ import { centsToDecimal } from "../screens/reports/csv";
 import type { Cell, Sheet } from "./sheet";
 
 const MONEY_FORMAT = "#,##0.00";
+
+/** A money cell beyond `Number.MAX_SAFE_INTEGER` cents: a spreadsheet number can't hold it to the cent. */
+export class AmountTooLargeError extends RangeError {
+  constructor() {
+    super("An amount is too large for a spreadsheet.");
+    this.name = "AmountTooLargeError";
+  }
+}
 const MAX_SAFE_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
 
 /**
  * The one place money becomes a float (a spreadsheet number): the exact decimal string parsed once. Refused
- * (`RangeError`) beyond `Number.MAX_SAFE_INTEGER` cents, where a double can no longer hold every cent.
+ * (`AmountTooLargeError`, a `RangeError`) beyond `Number.MAX_SAFE_INTEGER` cents, where a double can no longer hold every cent.
  */
 function moneyCell(cents: CentsString): CellObject {
   const n = toBigCents(cents);
-  if (n > MAX_SAFE_CENTS || n < -MAX_SAFE_CENTS) throw new RangeError("An amount is too large for a spreadsheet.");
+  if (n > MAX_SAFE_CENTS || n < -MAX_SAFE_CENTS) throw new AmountTooLargeError();
   return { value: Number(centsToDecimal(cents)), type: Number, format: MONEY_FORMAT };
 }
 

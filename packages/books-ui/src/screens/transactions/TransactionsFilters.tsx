@@ -7,6 +7,7 @@ import { LedgerPicker } from "../../components/LedgerPicker";
 import { usePeriod } from "../../components/shell/period";
 import { Tabs } from "../../components/Tabs";
 import { parseDecimalCents } from "../../format/money";
+import { TransactionsExportButton } from "./TransactionsExport";
 
 export const BADGE_LABEL: Record<Badge, string> = {
   auto: "Auto",
@@ -153,6 +154,8 @@ export function useTransactionFilters() {
 
 export interface TransactionsFiltersProps {
   values: FilterValues;
+  /** The API filter the values make: Export XLSX saves every row it matches. */
+  filter: Omit<TransactionFilter, "limit" | "offset">;
   update: (patch: FilterPatch) => void;
   clear: () => void;
   active: boolean;
@@ -165,7 +168,7 @@ export interface TransactionsFiltersProps {
   tagGroups: TagGroup[];
 }
 
-/** Tabs All / Bank / Credit card, the search box, and the filter bar (Mercury's Transactions toolbar). */
+/** Tabs All / Bank / Credit card, the search box, Export XLSX, and the filter bar (Mercury's Transactions toolbar). */
 export function TransactionsFilters(props: TransactionsFiltersProps) {
   const { values, update } = props;
   return (
@@ -177,13 +180,16 @@ export function TransactionsFilters(props: TransactionsFiltersProps) {
           value={values.tab}
           onChange={(id) => update({ tab: id === "all" ? null : id })}
         />
-        <TypedFilter
-          label="Search description"
-          type="search"
-          placeholder="Search description or counterparty"
-          value={values.q}
-          onCommit={(q) => update({ q })}
-        />
+        <div className="mb-tx-toolbar__end">
+          <TypedFilter
+            label="Search description"
+            type="search"
+            placeholder="Search description or counterparty"
+            value={values.q}
+            onCommit={(q) => update({ q })}
+          />
+          <TransactionsExportButton filter={props.filter} />
+        </div>
       </div>
       <FilterBar {...props} />
     </div>
