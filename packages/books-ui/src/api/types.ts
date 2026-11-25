@@ -428,6 +428,8 @@ export interface TransactionRow {
   locked: boolean;
   /** The invoice this deposit pays; it can't be recategorized until unmatched on Invoices. */
   paidInvoice: { invoiceId: string; number: string | null } | null;
+  /** The distinct tags on the entry's non-bank lines, by name. */
+  tags: { id: string; name: string }[];
 }
 
 // ---- Entry detail ----

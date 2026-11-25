@@ -69,6 +69,7 @@ function txRow(over: Partial<TransactionRow> & Pick<TransactionRow, "entryId" | 
     reviewStatus: "unreviewed",
     locked: false,
     paidInvoice: null,
+    tags: [],
     ...over,
   };
 }

@@ -26,6 +26,7 @@ const ROW: TransactionRow = {
   reviewStatus: "unreviewed",
   locked: false,
   paidInvoice: null,
+  tags: [],
 };
 
 function rule(over: Partial<Rule>): Rule {

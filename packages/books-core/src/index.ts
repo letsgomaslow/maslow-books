@@ -211,6 +211,8 @@ export * from "./secret-store/memory.ts";
 export * from "./secret-store/run-command.ts";
 export * from "./secret-store/store.ts";
 export * from "./settings/app-settings.ts";
+export * from "./tags/errors.ts";
+export * from "./tags/tags.ts";
 export * from "./tax/catalog/index.ts";
 export * from "./tax/contractors.ts";
 export * from "./tax/corrections-report.ts";
