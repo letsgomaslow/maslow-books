@@ -215,6 +215,43 @@ describe("CardPaymentsScreen", () => {
     await waitFor(() => expect(confirmButton(dialog)).toBeEnabled());
   });
 
+  test("after Confirm the preview is not asked again, and its refusal never shows while the record settles", async () => {
+    const REFUSAL = "This card payment is already done. Reload the worksheet to see where it stands.";
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { state, routes } = world();
+    const recorded = () => state.rows.some((r) => r.status === "resolved");
+    // Once recorded, the worksheet's refresh is held (the mutation stays pending), and a preview would be refused.
+    routes[`GET ${co}/card-payments?status=open`] = async () => {
+      if (recorded()) await held;
+      return { rows: state.rows.filter((r) => r.status === "open"), cards: state.cards };
+    };
+    routes[`POST ${co}/card-payments/preview`] = (c: Call) =>
+      recorded()
+        ? apiError(409, "TASK_NOT_OPEN", REFUSAL)
+        : (c.body as { taskIds: string[] }).taskIds.map((id) => preview(id));
+    const { calls } = renderWorksheet(routes);
+    const aug = await rowOf("Mercury Credit", "08/01/2025");
+    await userEvent.click(within(aug).getByRole("button", { name: /^Paid card…/ }));
+    const dialog = await pickerDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Mercury Credit/ }));
+    await waitFor(() => expect(confirmButton(dialog)).toBeEnabled());
+    const previews = () => calls.filter((c) => c.path === `${co}/card-payments/preview`).length;
+    const before = previews();
+    await userEvent.click(confirmButton(dialog));
+    await waitFor(() => expect(calls.some((c) => c.path === `${co}/card-payments/paid`)).toBe(true));
+    // While the record's refresh is in flight the dialog is still open: it must not ask again or show a refusal.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(previews()).toBe(before);
+    expect(within(dialog).queryByText(REFUSAL)).not.toBeInTheDocument();
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(previews()).toBe(before);
+    expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument();
+  });
+
   test("a group action records every row in the group", async () => {
     const { calls } = renderWorksheet(world().routes);
     const g = await group("Mercury Credit");

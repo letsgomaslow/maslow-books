@@ -23,12 +23,21 @@ export const queryKeys = {
     kind === undefined ? [...company(companyId), "reports"] : [...company(companyId), "reports", kind, params ?? {}],
   dashboard: scoped<DateRange>("dashboard"),
   tasks: scoped<{ status?: TaskStatus }>("tasks"),
-  /** The card-payment worksheet and its previews: in the `tasks` scope, so every write that touches tasks refreshes them. */
+  /** The card-payment worksheet (rows and cards): in the `tasks` scope, so every write that touches tasks refreshes it. */
   cardPayments: (companyId: string, params: object): readonly unknown[] => [
     ...company(companyId),
     "tasks",
     "cardPayments",
     params,
+  ],
+  /**
+   * What recording a selection would post: in no write scope. Recording invalidates `tasks` while the confirm dialog
+   * is still open; a preview there would be asked again for the tasks just recorded and show their refusal.
+   */
+  cardPaidPreview: (companyId: string, input: object | null): readonly unknown[] => [
+    ...company(companyId),
+    "cardPaidPreview",
+    input,
   ],
   checklist: scoped<IsoDate>("checklist"),
   /** Invoices: the list by filter, one invoice's detail and suggestions, and the unmatched deposits. */

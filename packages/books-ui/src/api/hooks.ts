@@ -205,13 +205,14 @@ export function useCardPayments(status: "open" | "all") {
 
 /**
  * What recording `input` would post, from the server's own plan; idle while `input` is null. Each selection is its
- * own query (never a previous one's answer), not kept once unused, and asked again whenever it is shown.
+ * own query (never a previous one's answer), not kept once unused, and asked again whenever it is shown. Its key is
+ * in no write scope (`queryKeys.cardPaidPreview`): the record's own refresh must not ask it again.
  */
 export function useCardPaidPreview(input: CardPaidInput | null) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({
-    queryKey: queryKeys.cardPayments(c ?? "", { preview: input }),
+    queryKey: queryKeys.cardPaidPreview(c ?? "", input),
     queryFn: c && input ? ({ signal }) => client.previewCardPaid(c, input, signal) : skipToken,
     gcTime: 0,
     staleTime: 0,
