@@ -45,13 +45,15 @@ const NO_LEDGERS: LedgerNode[] = [];
 const rowId = (r: TransactionRow): string => r.bankTransactionId;
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Splits and closed-period rows are edited in the panel (or by correction), never inline. */
-/** A deposit that pays an invoice can't be recategorized until it is unmatched on Invoices (MATCHED_TO_INVOICE). */
+/**
+ * Splits and closed-period rows are edited in the panel (or by correction), never inline. A deposit that pays an
+ * invoice can't be recategorized at all until it is unmatched on Invoices (MATCHED_TO_INVOICE).
+ */
 const canRecategorize = (row: TransactionRow, readOnly: boolean): boolean =>
   !readOnly && !row.locked && row.paidInvoice === null && row.categories.length <= 1;
 
-/** The grid's words for a deposit that pays an invoice (the entry panel says the same). */
-export const PAYS_INVOICE_TEXT = "This deposit pays an invoice: unmatch it first";
+/** Why a paying deposit's category is locked (the server's refusal says the same). */
+const PAYS_INVOICE_TEXT = "This deposit pays an invoice: unmatch it first.";
 
 /**
  * Transactions (Mercury's §2): tabs and filters in the URL, an infinitely paged grid with inline staged
@@ -506,12 +508,15 @@ function CategoryCell({ row, edit, editable, onPick }: CategoryCellProps) {
   const body = (
     <>
       <span className="mb-tx-cat__name">{name}</span>
-      <Badge
-        tone={edit ? (edit.error ? "negative" : "warning") : BADGE_TONE[row.badge]}
-        title={edit?.error ?? `Categorization method: ${status}`}
-      >
-        {status}
-      </Badge>
+      {/* A paying deposit's "Pays INV-…" says how it was categorized; the method badge would only crowd the name. */}
+      {row.paidInvoice && !edit ? null : (
+        <Badge
+          tone={edit ? (edit.error ? "negative" : "warning") : BADGE_TONE[row.badge]}
+          title={edit?.error ?? `Categorization method: ${status}`}
+        >
+          {status}
+        </Badge>
+      )}
     </>
   );
   return (
@@ -546,15 +551,18 @@ function CategoryCell({ row, edit, editable, onPick }: CategoryCellProps) {
   );
 }
 
-/** Why the category is locked, in words on the row, with the invoice it pays (keyboard: the entry panel links it too). */
+/**
+ * Why the category is locked, short enough to read at the column's minimum width: a lock and "Pays INV-…" (a link to
+ * the invoice). The full reason is in the DOM for screen readers and in the title. Keyboard: the entry panel links it.
+ */
 function PaidInvoiceNote({ invoice }: { invoice: NonNullable<TransactionRow["paidInvoice"]> }) {
   const number = invoice.number ?? "the invoice";
   return (
-    <span className="mb-tx-paid">
+    <span className="mb-tx-paid" title={`${PAYS_INVOICE_TEXT} It pays ${number}.`}>
       <Icon name="lock" size={12} />
-      <span className="mb-tx-paid__text">{`${PAYS_INVOICE_TEXT}.`}</span>
+      <span className="mb-sr-only">{PAYS_INVOICE_TEXT}</span>
       <Link tabIndex={-1} to={`/invoices?invoice=${encodeURIComponent(invoice.invoiceId)}`}>
-        {`Open ${number}`}
+        {`Pays ${number}`}
       </Link>
     </span>
   );

@@ -702,6 +702,32 @@ describe("Invoices: unmatched deposits", () => {
     },
   ];
 
+  test("after choosing another invoice, the previous invoice's refusal is not shown", async () => {
+    const refusal = "An invoice with a zero or credit line can only be matched in full";
+    renderAt(
+      "/invoices",
+      matchRoutes({
+        [`GET ${co}/invoices/unmatched-deposits`]: UNMATCHED,
+        [`GET ${co}/invoices?open=true`]: INVOICES.filter((i) => ["inv-3", "inv-2"].includes(i.id)),
+        [`GET ${co}/invoices/inv-3`]: detailOf({}, { id: "inv-3", number: "INV-3" }),
+        [PREVIEW_ROUTE]: apiError(409, "PARTIAL_NEEDS_POSITIVE_LINES", refusal),
+        [`GET ${co}/invoices/inv-3/match-preview`]: previewOf([line("Design", "50000")], "50000"),
+      }),
+    );
+    await screen.findByRole("table", { name: "Invoices" });
+    await userEvent.click(screen.getByRole("tab", { name: /^Unmatched deposits/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Match/ }));
+    const dialog = await screen.findByRole("dialog", { name: /^Match deposit/ });
+    const message = `This deposit can't be matched here: ${refusal}`;
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Invoice" }), "inv-3");
+    // At once (inside the debounce): no refusal from INV-2 beside INV-3, only the wait.
+    expect(within(dialog).queryByText(message)).not.toBeInTheDocument();
+    expect(within(dialog).getByText("Working out how the deposit is booked…")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("table", { name: "How the deposit is booked" })).toBeInTheDocument();
+    expect(within(dialog).queryByText(message)).not.toBeInTheDocument();
+  });
+
   test("Unmatched deposits shows each deposit's best invoice", async () => {
     const { calls } = renderAt(
       "/invoices",

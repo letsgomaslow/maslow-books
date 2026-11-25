@@ -3780,19 +3780,13 @@ a.mb-button {
 /* A deposit that pays an invoice: why its category is locked, on the row, and the invoice it pays. */
 .mb-tx-paid {
   display: inline-flex;
-  flex: 1 1 auto;
+  /* Never shrinks: the category name gives way first, so "Pays INV-…" always reads in full. */
+  flex: none;
   align-items: center;
   gap: 6px;
   min-width: 0;
   font-size: 12px;
   color: var(--text-secondary);
-}
-
-.mb-tx-paid__text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .mb-tx-paid a {

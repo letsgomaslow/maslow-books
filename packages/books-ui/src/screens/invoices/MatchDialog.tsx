@@ -85,7 +85,7 @@ export function MatchDialog(props: MatchDialogProps) {
         <InvoiceChoice value={chosen} depositCents={toBigCents(deposit.amountCents)} onChange={setChosen} />
       ) : null}
       <ErrorAlert message={invoice.error ? `Could not load the invoice: ${invoice.error.message}` : null} />
-      <PreviewState preview={preview} settled={plan !== undefined} />
+      <PreviewState preview={preview} current={previewFor === chosen} settled={plan !== undefined} />
       {plan ? <SplitPreview plan={plan} ledger={{ ledgerId, setLedgerId }} /> : null}
       <ErrorAlert message={match.error?.message} />
     </Dialog>
@@ -96,8 +96,11 @@ const depositLine = (d: DepositCandidate): string =>
   `${formatCents(d.amountCents)} from ${who(d)} on ${formatDate(d.date, "long")}, into ${d.accountName}.`;
 
 /** While the split is worked out, or why it can't be (the server's refusal, e.g. a credit line on a partial payment). */
-function PreviewState({ preview, settled }: { preview: ReturnType<typeof useMatchPreview>; settled: boolean }) {
-  if (preview.error) return <ErrorAlert message={`This deposit can't be matched here: ${preview.error.message}`} />;
+function PreviewState(props: { preview: ReturnType<typeof useMatchPreview>; current: boolean; settled: boolean }) {
+  const { preview, current, settled } = props;
+  // Until a new choice settles, the answer on hand is the previous invoice's: never show its refusal beside the new one.
+  if (current && preview.error)
+    return <ErrorAlert message={`This deposit can't be matched here: ${preview.error.message}`} />;
   if (!settled) return <p className="mb-report__loading">Working out how the deposit is booked…</p>;
   return null;
 }

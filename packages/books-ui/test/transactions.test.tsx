@@ -397,9 +397,15 @@ describe("Transactions screen", () => {
   test("a deposit that pays an invoice shows its category locked, says why on the row, and links the invoice", async () => {
     renderAt(`/transactions?${PERIOD}`, payingRoutes());
     const row = await findRow("P1 Acme payment");
-    expect(within(row).getByText("This deposit pays an invoice: unmatch it first.")).toBeVisible();
-    expect(within(row).getByRole("link", { name: "Open INV-0002" })).toHaveAttribute("href", "/invoices?invoice=inv-2");
+    // Short enough to read at the column's minimum width; the full reason is for screen readers and in the title.
+    const link = within(row).getByRole("link", { name: "Pays INV-0002" });
+    expect(link).toHaveAttribute("href", "/invoices?invoice=inv-2");
+    const note = link.closest(".mb-tx-paid") as HTMLElement;
+    expect(within(note).getByText("This deposit pays an invoice: unmatch it first.")).toHaveClass("mb-sr-only");
+    expect(note).toHaveAttribute("title", "This deposit pays an invoice: unmatch it first. It pays INV-0002.");
     expect(within(row).queryByRole("button", { name: /^Change category for/ })).not.toBeInTheDocument();
+    // "Pays INV-…" stands in for the method badge, so the category name keeps its room.
+    expect(within(row).queryByText("Matched")).not.toBeInTheDocument();
     // An ordinary deposit stays editable.
     expect(
       within(await findRow("E9 Owner deposit")).getByRole("button", { name: /^Change category for/ }),
