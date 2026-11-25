@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { classOf, type SourceAccountKind } from "../accounts/source-accounts.ts";
 import { CARD_PAYABLE_LEDGER_SQL, CLEARING_LEDGER_SQL } from "../cleanup/detectors.ts";
 import { payees } from "../db/schema.ts";
+import { bookedCentsSql } from "../import/booked-cents.ts";
 import { normalizeDescription } from "../import/dedupe.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { loadCompany } from "../ledger/company-state.ts";
@@ -53,7 +54,7 @@ export interface ContractorSummary {
 /** One bank-feed entry dated in the year, with what its category lines say. */
 interface PayeeLine {
   text: string;
-  /** The bank's amount: negative is money out. */
+  /** The bank's amount in the books' terms (`bookedCentsSql`): negative is money out. */
   bankCents: Cents;
   /** The entry's expense (and COGS) category lines, debit-positive: a payment is positive, a refund negative. */
   expenseCents: Cents;
@@ -90,7 +91,7 @@ async function payeeLines(db: DbOrTx, companyId: string, taxYear: number): Promi
       where e.company_id = ${companyId}
         and e.entry_date between ${`${taxYear}-01-01`}::date and ${`${taxYear}-12-31`}::date
       order by e.id, bl.bank_transaction_id)
-    select coalesce(bt.counterparty, bt.description, '') as text, bt.amount_cents::text as bank,
+    select coalesce(bt.counterparty, bt.description, '') as text, ${bookedCentsSql(sql.raw("bt"))}::text as bank,
       coalesce(c.expense, 0)::text as expense, c.to_transfer, bt.method_kind, m.kind as mercury_kind,
       sa.kind as account_kind, sal.financial_account_type as account_type
     from bank b

@@ -203,6 +203,28 @@ describe("contractorSummary", () => {
     });
   });
 
+  it("a card row a Mercury export stored charge-positive counts by its ledger line (Task 7b)", async () => {
+    /** What the export stores for a card row: Mercury Books' amount, the opposite sign of its card line. */
+    const exported = async (row: { btId: string }) =>
+      db.execute(sql`update bank_transactions set amount_cents = -amount_cents where id = ${row.btId}`);
+    await exported(await bank("2026-03-02", "Ada Contracting", -80_000n, { account: card }));
+    expect(await listPayeeCandidates(db, companyId, { taxYear: 2026 })).toMatchObject([
+      { aliasKey: "ADA CONTRACTING", payments: 1, totalCents: 80_000n },
+    ]);
+    await savePayee(db, companyId, { ...ADA, aliasKeys: ["ADA CONTRACTING", "SUMMIT REWARDS"] }, "u");
+    await bank("2026-03-01", "Ada Contracting", -300_000n);
+    await bank("2026-03-04", "Summit Rewards payment", -40_000n, { code: "19300" });
+    // The card's own "payment received" row: money into the card, never a second transfer out.
+    await exported(await bank("2026-03-05", "Summit Rewards payment", 40_000n, { account: card, code: "19300" }));
+    expect(await rowFor(2026)).toMatchObject({
+      reportableCents: 300_000n,
+      exclusions: [
+        { reason: "cardPayment", amountCents: 80_000n },
+        { reason: "transfer", amountCents: 40_000n },
+      ],
+    });
+  });
+
   it("a payment Mercury cancelled counts nowhere, even when its reversal lands in the next year", async () => {
     await savePayee(db, companyId, ADA, "u");
     await bank("2026-03-01", "Ada Contracting", -250_000n, { mercuryKind: "externalTransfer" });

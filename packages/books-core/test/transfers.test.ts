@@ -364,6 +364,14 @@ describe("transfers in a new business", () => {
     expect(await balance("19300")).toBe(0n);
   });
 
+  it("a card's payment row a Mercury export stored with the opposite sign is still the counterpart (Task 7b)", async () => {
+    const cardLeg = await exportRow(card, "2026-03-04", 50000n, await b().ledger("19300"));
+    // The export keeps Mercury Books' amount for a card row: the opposite sign of its card line.
+    await db.update(bankTransactions).set({ amountCents: -50000n }).where(eq(bankTransactions.id, cardLeg));
+    const out = await b().stage(checking.id, [row("2026-03-03", "PAYMENT TO CARD", -50000n)]);
+    expect((await firstRow(out))?.transfer).toMatchObject({ counterpart: { type: "posted", id: cardLeg } });
+  });
+
   it("a second claim on a matched counterpart is a typed error, not a silent skip", async () => {
     const l19300 = await b().ledger("19300");
     const out = await b().stage(checking.id, [row("2026-03-03", "PAYMENT TO CARD", -50000n)]);

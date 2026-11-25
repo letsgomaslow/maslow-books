@@ -4,6 +4,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { localToday } from "../dates.ts";
 import { bankTransactions, mercuryAccounts } from "../db/schema.ts";
+import { bookedCentsSql } from "../import/booked-cents.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { type Cents, toCents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
@@ -53,22 +54,27 @@ function cents(amount: unknown): Cents | null {
 }
 
 /**
- * Mercury's amount for each banking id the books already hold, beside the stored amount (zeros say nothing). Once the
- * account has a source account, only rows booked to it count: another account's rows say nothing about this one.
+ * Mercury's amount for each banking id the books already hold, beside the books' amount (zeros say nothing): the
+ * ledger effect (`bookedCentsSql`), which is what a synced row posts, never the export's stored card amount (Task 7b).
+ * Once the account has a source account, only rows booked to it count: another account's rows say nothing about it.
  */
 async function overlapPairs(db: DbOrTx, row: MercuryAccountRow, txns: MercuryTransaction[]) {
   const byId = new Map(txns.map((t) => [t.id, cents(t.amount)]));
   if (byId.size === 0) return [];
   const scope = row.sourceAccountId ? eq(bankTransactions.sourceAccountId, row.sourceAccountId) : undefined;
   const stored = await db
-    .select({ id: bankTransactions.extBankId, cents: bankTransactions.amountCents })
+    .select({
+      id: bankTransactions.extBankId,
+      cents: sql<string>`${bookedCentsSql(sql.raw(`"bank_transactions"`))}::text`,
+    })
     .from(bankTransactions)
     .where(
       and(eq(bankTransactions.companyId, row.companyId), inArray(bankTransactions.extBankId, [...byId.keys()]), scope),
     );
   return stored.flatMap((s) => {
     const bank = byId.get(s.id ?? "");
-    return bank === undefined || bank === 0n || s.cents === 0n ? [] : [{ bank, books: s.cents }];
+    const books = BigInt(s.cents);
+    return bank === undefined || bank === 0n || books === 0n ? [] : [{ bank, books }];
   });
 }
 

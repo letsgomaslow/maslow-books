@@ -733,7 +733,7 @@ export const mercurySyncState = pgTable("mercury_sync_state", {
 
 /**
  * A closed Mercury statement of a synced account, as the statement check last read it: the account ledger's
- * debit-positive balance Mercury implies at `end_date` (`expected_cents`, sign already applied).
+ * debit-positive balance Mercury implies at `end_date` (`expected_cents`; `expectedOf` in statements-check.ts).
  */
 export const mercuryStatements = pgTable(
   "mercury_statements",

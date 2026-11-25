@@ -50,7 +50,7 @@ const skipped = (sourceAccountId: string | null, name: string, why: StatementHis
   checks: [],
 });
 
-/** One mapped account's statements, signed with its confirmed sign; a 404 means Mercury no longer lists it. */
+/** One mapped account's statements (read once its sign is confirmed); a 404 means Mercury no longer lists it. */
 async function readAccount(
   db: BooksDb,
   client: MercuryClient,
@@ -111,8 +111,8 @@ async function changedChecks(db: DbOrTx, companyId: string, checks: StatementChe
 
 /**
  * Loads Mercury's closed statements of every mapped account with a confirmed sign, from `since` to `today`, into
- * `mercury_statements` (debit-positive, the account's sign applied, as the daily sync stores them and reconciliation
- * reads them). Reports accounts it couldn't read. All of Mercury is read first; then one transaction stores what is
+ * `mercury_statements` (debit-positive by `expectedOf` in statements-check.ts, as the daily sync stores them and
+ * reconciliation reads them). Reports accounts it couldn't read. All of Mercury is read first; then one transaction stores what is
  * new or changed with one `mercury.statements_load` audit row of counts (no names: never Mercury's text). Any Mercury
  * failure other than an account's 404 fails the whole load, storing nothing. Throws `READ_ONLY_COMPANY` (mirror) and
  * `NOT_A_WORKING_COMPANY` (demo) before calling Mercury.

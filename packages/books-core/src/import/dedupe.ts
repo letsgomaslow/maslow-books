@@ -6,6 +6,7 @@ import type { Tx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
 import { type BatchRecord, handledHeld, loadRows, type RowRecord } from "./batch-data.ts";
+import { bookedCentsSql } from "./booked-cents.ts";
 
 const NOISE_WORDS = new Set(["POS", "DEBIT", "PURCHASE", "ACH", "CARD"]);
 
@@ -75,7 +76,8 @@ interface Window {
 }
 
 /**
- * The account's posted bank transactions in the window: uploads carry their fingerprint, Mercury-export rows get one.
+ * The account's posted bank transactions in the window, at their books' amount (`bookedCentsSql`: an exported card
+ * row's stored amount has the opposite sign): uploads carry their fingerprint, Mercury-export rows get one.
  * A Mercury API row is compared only with transactions that have no banking id: one with a banking id is either the
  * same transaction (matched exactly by id) or a different one, never a near match (two genuine $4.50 coffees).
  */
@@ -89,7 +91,8 @@ async function postedCandidates(tx: Tx, batch: BatchRecord, w: Window): Promise<
     date: string;
   }>(sql`
     select * from (
-      select bt.id, bt.amount_cents::text as cents, bt.description, bt.fingerprint as fp, bt.fingerprint_occurrence as occ,
+      select bt.id, ${bookedCentsSql(sql.raw("bt"))}::text as cents, bt.description, bt.fingerprint as fp,
+        bt.fingerprint_occurrence as occ,
         coalesce((select e.entry_date from journal_lines l join journal_entries e on e.id = l.journal_entry_id
           where l.bank_transaction_id = bt.id limit 1), (bt.posted_at at time zone 'UTC')::date)::text as date
       from bank_transactions bt

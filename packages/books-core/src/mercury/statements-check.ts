@@ -11,7 +11,7 @@ import type { MercuryAccountRow } from "./accounts.ts";
 import { type CardSign, type MercuryStatement, statementField } from "./card-sign.ts";
 import type { MercuryClient } from "./client.ts";
 
-/** One closed statement, in the account ledger's debit-positive terms (the account's sign applied). */
+/** One closed statement, in the account ledger's debit-positive terms (see `expectedOf`). */
 export interface StatementCheck {
   mercuryAccountId: string;
   ledgerId: string;
@@ -97,10 +97,21 @@ function amount(value: unknown): Cents | null {
 }
 
 /**
+ * A statement's ending balance in the account ledger's debit-positive terms. A card's follows what Mercury's credit
+ * statement fields mean, never the card's transaction sign (Task 7b): "amounts owed are negative"
+ * (https://docs.mercury.com/reference/getcreditaccountstatements), which is the debit-positive balance of the card's
+ * credit-normal ledger, so it is taken as-is. A depository balance follows the account's confirmed sign (a flipped
+ * depository account is paused, so in practice as-is too).
+ */
+function expectedOf(account: CheckedAccount, endingCents: Cents): Cents {
+  if (account.row.source === "credit") return endingCents;
+  return account.sign === "flipped" ? -endingCents : endingCents;
+}
+
+/**
  * Mercury's closed statements of `account` that end on or after `since` and before today (the daily sync passes the
  * later of its sync start and today − 89 days; the history load, the books start). A statement without a readable end
- * date or ending balance is skipped: no check, never a mismatch. Balances follow Mercury's amount sign (a card's owed
- * balance is negative), so the account's sign applies to them too.
+ * date or ending balance is skipped: no check, never a mismatch. `expectedCents` is `expectedOf` the ending balance.
  */
 export async function readStatementChecks(
   client: MercuryClient,
@@ -112,7 +123,7 @@ export async function readStatementChecks(
     const endDate = endDayOf(s);
     const endingCents = amount(statementField(s, "endingBalance"));
     if (!endDate || endingCents === null || endDate >= opts.today || endDate < opts.since) continue;
-    const expectedCents = account.sign === "flipped" ? -endingCents : endingCents;
+    const expectedCents = expectedOf(account, endingCents);
     out.push({
       mercuryAccountId: account.row.mercuryAccountId,
       ledgerId: account.ledgerId,

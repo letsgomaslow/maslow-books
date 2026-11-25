@@ -112,7 +112,7 @@ describe("loadMercuryStatementHistory", () => {
     ]);
   });
 
-  it("card statements are read whole and signed", async () => {
+  it("card statements are read whole, balances as Mercury states them", async () => {
     await s.setSign(CARD, "flipped");
     // 30 cycles, more than Mercury's default page of 25; served 25 a page, the history needs the second page too.
     s.world.statements[CARD] = cardCycles(30, (i) => (i + 1) * 10);
@@ -123,9 +123,10 @@ describe("loadMercuryStatementHistory", () => {
     expect(requests.map((q) => q.query.get("limit"))).toEqual(["100", "100"]);
     const rows = await stored(CARD);
     expect(rows).toHaveLength(30);
-    // A cycle closing mid-month keeps its real end date; a flipped card's balance is negated into the books' terms.
-    expect(rows[0]).toMatchObject({ endDate: "2022-12-14", endingCents: 1000n, expectedCents: -1000n });
-    expect(rows.at(-1)).toMatchObject({ endDate: "2025-05-14", endingCents: 30000n, expectedCents: -30000n });
+    // A cycle closing mid-month keeps its real end date. A card's balance is taken as Mercury states it (owed is
+    // negative, the card ledger's debit-positive balance), whatever its transaction sign (Task 7b).
+    expect(rows[0]).toMatchObject({ endDate: "2022-12-14", endingCents: 1000n, expectedCents: 1000n });
+    expect(rows.at(-1)).toMatchObject({ endDate: "2025-05-14", endingCents: 30000n, expectedCents: 30000n });
     expect(r.accounts.find((a) => a.name === "Mercury Credit")).toMatchObject({ stored: 30, skipped: null });
   });
 
@@ -285,8 +286,9 @@ describe("a loaded card statement reconciles (Task 6 engine)", () => {
       from journal_lines l join journal_entries e on e.id = l.journal_entry_id
       where l.ledger_id = ${card} and e.entry_date <= '2026-03-14'`);
       const debit = Number(res.rows[0]?.total ?? "0") / 100;
-      // Mercury's balance in its own sign: owed is negative as-is (the books' credit balance), positive when flipped.
-      const endingBalance = sign === "asIs" ? debit : -debit;
+      // Mercury states what is owed as a negative number (the card ledger's debit-positive balance), whatever the
+      // sign of the card's transactions (Task 7b).
+      const endingBalance = debit;
       s.world.statements[CARD] = [
         { id: "c-mar", startDate: "2026-02-15T00:00:00Z", endDate: "2026-03-14T00:00:00Z", endingBalance },
       ];

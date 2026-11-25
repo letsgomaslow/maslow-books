@@ -609,7 +609,7 @@ describe("syncMercury", () => {
     });
   });
 
-  it("a flipped card's statement is read with the card's sign", async () => {
+  it("a flipped card's statement balance is read as Mercury states it, not with the card's sign (Task 7b)", async () => {
     await s.setSign(CARD, "flipped");
     s.world.txns.push(sent("c-1", CARD, "2026-03-03", 30));
     await run();
@@ -618,12 +618,12 @@ describe("syncMercury", () => {
       from journal_lines l join journal_entries e on e.id = l.journal_entry_id
       where l.ledger_id = ${ledger} and e.entry_date <= '2026-03-05'`);
     const debit = Number(res.rows[0]?.total ?? "0") / 100;
-    // Mercury's balance follows its own (flipped) amount sign: the books' debit balance negated.
-    s.world.statements[CARD] = [{ id: "cs-ok", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: -debit }];
+    // Owed is negative (https://docs.mercury.com/reference/getcreditaccountstatements): the books' debit balance.
+    s.world.statements[CARD] = [{ id: "cs-ok", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: debit }];
     await run();
     expect(await openTasks("mercuryStatementMismatch")).toHaveLength(0);
     s.world.statements[CARD] = [
-      { id: "cs-off", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: -debit + 1 },
+      { id: "cs-off", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: debit + 1 },
     ];
     await run();
     expect((await openTasks("mercuryStatementMismatch"))[0]?.ledgerId).toBe(ledger);

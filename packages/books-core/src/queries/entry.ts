@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
+import { bookedCentsSql } from "../import/booked-cents.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { badgeSql, isoSql, lockedSql, toCents } from "./shared.ts";
@@ -153,7 +154,7 @@ async function loadBankTransactions(db: BooksDb, companyId: string, entryId: str
     mercury_category: string | null;
     note: string | null;
   }>(sql`
-    select bt.id, sa.name as source_account_name, bt.amount_cents::text as amount_cents,
+    select bt.id, sa.name as source_account_name, ${bookedCentsSql(sql.raw("bt"))}::text as amount_cents,
       ${isoSql(sql`bt.posted_at`)} as posted_at, bt.description, bt.counterparty, bt.merchant_type, bt.method_kind,
       bt.card_last4, bt.team_member, bt.mercury_category, bt.note
     from bank_transactions bt join source_accounts sa on sa.id = bt.source_account_id

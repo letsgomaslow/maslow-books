@@ -2,6 +2,7 @@
 // the owner's answer settles it.
 import { and, eq, sql } from "drizzle-orm";
 import { mercuryTransactions } from "../db/schema.ts";
+import { bookedCentsSql } from "../import/booked-cents.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import type { TxnSnapshot } from "./snapshots.ts";
 import { changesOf, type MercuryTxnState, type SyncChange } from "./transitions.ts";
@@ -50,7 +51,7 @@ export async function flagBookedDifferences(tx: Tx, companyId: string, ids: stri
   const res = await tx.execute<Settling>(sql`
     select mt.mercury_id as id, mt.state, mt.amount_cents::text as cents, mt.status,
       (mt.posted_at at time zone 'UTC')::date::text as posted_date, ma.card_sign as sign,
-      bt.amount_cents::text as booked,
+      ${bookedCentsSql(sql.raw("bt"))}::text as booked,
       (select e.entry_date::text from journal_lines l join journal_entries e on e.id = l.journal_entry_id
         where l.bank_transaction_id = bt.id limit 1) as entry_date
     from mercury_transactions mt
