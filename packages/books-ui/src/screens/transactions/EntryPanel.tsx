@@ -17,6 +17,7 @@ import { formatCents, sumCents, toBigCents } from "../../format/money";
 import { EntryReceipts } from "../receipts/EntryReceipts";
 import { ledgerNameOf, type RuleOffer, ruleOfferLabel } from "./ruleOffer";
 import { SplitEditor } from "./SplitEditor";
+import { TagPicker } from "./TagPicker";
 
 export interface EntryPanelProps {
   /** The open entry (`?entry=`); null keeps the panel closed. */
@@ -46,7 +47,8 @@ const isTextField = (target: EventTarget): boolean =>
 
 /**
  * The entry side panel (Mercury's transaction detail): tabs Transaction / Journal entry / Why. Prev/Next
- * buttons and `j`/`k` step through the grid's order. Locked entries and the read-only mirror show no edits.
+ * buttons and `j`/`k` step through the grid's order. Locked entries show no edits but their tags; the read-only mirror
+ * shows none at all.
  */
 export function EntryPanel(props: EntryPanelProps) {
   const { entryId, onPostCorrection } = props;
@@ -265,6 +267,8 @@ function TransactionTab(props: TransactionTabProps) {
       ) : (
         <CategoryLines detail={detail} />
       )}
+      {/* Tags are labels: they change on a closed-period entry too (only on the mirror they don't). */}
+      <TagPicker entryId={detail.entry.id} tags={detail.tags} readOnly={readOnly} locked={locked} />
       {readOnly ? null : <RuleOfferButton detail={detail} rules={props.rules} />}
       {!locked && !readOnly ? <ReviewToggle detail={detail} /> : null}
       <EntryReceipts detail={detail} />
@@ -418,6 +422,7 @@ const ACTIONS: Record<string, string> = {
   "entry.post": "Entry posted",
   "entry.update": "Entry edited",
   "entry.delete": "Entry deleted",
+  "entry.tags": "Tags changed",
 };
 
 /** `Mercury · llmClassifier · 97%`, or who categorized it. */

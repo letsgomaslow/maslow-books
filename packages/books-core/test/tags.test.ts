@@ -19,6 +19,7 @@ import {
   createTagGroup,
   deleteTag,
   deleteTagGroup,
+  getEntryDetail,
   importMercuryExport,
   listTags,
   listTransactions,
@@ -249,6 +250,20 @@ describe("tags engine", () => {
       before: [],
       after: [travel],
     });
+  });
+
+  it("the entry detail lists the entry's distinct category-line tags, with their ids", async () => {
+    const companyId = await fresh();
+    const [travel, e8] = [await tagOf(companyId, "Travel"), await entryOf(companyId, "E8")];
+    const splits = [
+      { ledgerId: await ledgerOf(companyId, "55500"), amountCents: 500n },
+      { ledgerId: await ledgerOf(companyId, "54000"), amountCents: 250n },
+    ];
+    await recategorizeEntry(db, companyId, e8, splits, "me");
+    expect((await getEntryDetail(db, companyId, e8)).tags).toEqual([]);
+    await setEntryTags(db, companyId, { entryIds: [e8], add: [travel] }, "me");
+    await db.insert(lineTags).values({ companyId, journalLineId: await bankLineOf(e8), tagId: travel });
+    expect((await getEntryDetail(db, companyId, e8)).tags).toEqual([{ id: travel, name: "Travel" }]);
   });
 
   it("removing a tag the entry doesn't carry changes nothing", async () => {

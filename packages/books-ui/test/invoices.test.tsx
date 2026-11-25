@@ -825,6 +825,7 @@ describe("Entry panel: the paid invoice", () => {
     history: [],
     attachments: [],
     invoicePayments: [{ invoiceId: "inv-2", number: "INV-2" }],
+    tags: [],
   };
 
   test("the entry panel links to the paid invoice", async () => {

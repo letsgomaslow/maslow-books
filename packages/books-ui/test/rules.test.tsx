@@ -257,6 +257,7 @@ describe("Rules", () => {
       history: [],
       attachments: [],
       invoicePayments: [],
+      tags: [],
     };
     renderInShell(
       "/transactions?entry=e-1",
@@ -317,6 +318,7 @@ describe("Rules", () => {
       history: [],
       attachments: [],
       invoicePayments: [],
+      tags: [],
     };
     renderInShell(
       "/transactions?entry=e-1",

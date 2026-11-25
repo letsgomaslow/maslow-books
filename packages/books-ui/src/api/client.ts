@@ -30,6 +30,7 @@ import type {
   DemoOpenInput,
   DepositCandidate,
   EntryDetail,
+  EntryTagsInput,
   EstimatedTaxDates,
   GroupCategorizeInput,
   GroupCategorizeResult,
@@ -104,7 +105,9 @@ import type {
   SourceAccountUpdateInput,
   SplitInput,
   StatementHistoryResult,
+  TagCreateInput,
   TagGroupList,
+  TagPatch,
   Task,
   TaskRefreshResult,
   TaskStatus,
@@ -336,7 +339,7 @@ export function createBooksClient(opts: ClientOptions) {
       call<{ taxesFiledThrough: IsoDate | null }>("PUT", co(c, "/taxes-filed-through"), { date }),
     ...invoiceCalls(call, co),
     ...cardPaymentCalls(call, co, base),
-    tags: (c: string, signal?: AbortSignal) => get<TagGroupList>(co(c, "/tags"), signal),
+    ...tagCalls(call, co),
     businessProfile: (c: string, signal?: AbortSignal) => get<BusinessProfile>(co(c, "/business-profile"), signal),
     updateBusinessProfile: (c: string, patch: BusinessProfilePatch) =>
       call<BusinessProfile>("PUT", co(c, "/business-profile"), patch),
@@ -618,6 +621,24 @@ function cardPaymentCalls(call: Call, co: (companyId: string, path: string) => s
       call<CardPaidPreview[]>("POST", co(c, "/card-payments/preview"), input, signal),
     recordCardPaid: (c: string, input: CardPaidInput) =>
       call<CardPaidResult>("POST", co(c, "/card-payments/paid"), input),
+  };
+}
+
+/** Tag groups and tags (`/companies/:id/tag-groups`, `/tags`) and tagging transactions (`/entries/tags`). */
+function tagCalls(call: Call, co: (companyId: string, path: string) => string) {
+  const id = encodeURIComponent;
+  return {
+    tags: (c: string, signal?: AbortSignal) => call<TagGroupList>("GET", co(c, "/tags"), undefined, signal),
+    createTagGroup: (c: string, name: string) => call<{ id: string }>("POST", co(c, "/tag-groups"), { name }),
+    renameTagGroup: (c: string, groupId: string, name: string) =>
+      call<undefined>("PATCH", co(c, `/tag-groups/${id(groupId)}`), { name }),
+    deleteTagGroup: (c: string, groupId: string) => call<undefined>("DELETE", co(c, `/tag-groups/${id(groupId)}`)),
+    createTag: (c: string, input: TagCreateInput) => call<{ id: string }>("POST", co(c, "/tags"), input),
+    updateTag: (c: string, tagId: string, patch: TagPatch) =>
+      call<undefined>("PATCH", co(c, `/tags/${id(tagId)}`), patch),
+    deleteTag: (c: string, tagId: string) => call<undefined>("DELETE", co(c, `/tags/${id(tagId)}`)),
+    setEntryTags: (c: string, input: EntryTagsInput) =>
+      call<{ updated: number }>("POST", co(c, "/entries/tags"), input),
   };
 }
 

@@ -52,6 +52,8 @@ export const transactionQuery = z.object({
   minCents: cents.optional(),
   maxCents: cents.optional(),
   sort: z.enum(["dateDesc", "dateAsc", "amountDesc", "amountAsc"]).optional(),
+  /** `tags=<id,id>`: rows carrying any of these tags (books-core's `tagIds`). */
+  tags: csv(z.string().min(1)).optional(),
   ...paging,
 });
 
@@ -197,6 +199,27 @@ const split = z.object({
   tagIds: z.array(z.string().min(1)).optional(),
 });
 export const categorizationBody = z.object({ splits: z.array(split).min(1) });
+
+/** `POST /tag-groups` and `PATCH /tag-groups/:id`. */
+export const tagGroupBody = z.object({ name: z.string() }).strict();
+
+/** A tag's group: an id, or `null` for none (the list's "ungrouped" bucket is never a group id). */
+const tagGroupId = z.string().min(1).nullable();
+
+export const tagCreateBody = z.object({ name: z.string(), groupId: tagGroupId }).strict();
+
+export const tagPatchBody = z
+  .object({ name: z.string().optional(), groupId: tagGroupId.optional(), enabled: z.boolean().optional() })
+  .strict();
+
+/** `POST /entries/tags`: tags only. Any other key (a ledger, splits, an amount) is refused, never ignored. */
+export const entryTagsBody = z
+  .object({
+    entryIds: z.array(z.string().min(1)).min(1),
+    add: z.array(z.string().min(1)).optional(),
+    remove: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
 
 export const reviewBody = z.object({
   entryIds: z.array(z.string().min(1)).min(1),

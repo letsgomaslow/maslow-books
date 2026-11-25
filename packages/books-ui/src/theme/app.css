@@ -1314,6 +1314,7 @@ fieldset {
 
 .mb-tx-actionbar__group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1323,6 +1324,7 @@ fieldset {
 }
 
 .mb-tx-actionbar__count {
+  white-space: nowrap;
   font-weight: 700;
   color: var(--text-heading);
   font-variant-numeric: tabular-nums;
@@ -3926,4 +3928,163 @@ a.mb-button {
   flex: none;
   color: var(--action-link);
   white-space: nowrap;
+}
+
+/* ---------- Tags (Plan 5 Task 15): the grid's column, the filter, the entry panel and Settings ---------- */
+
+.mb-tx-tags {
+  display: flex;
+  min-width: 0;
+  color: var(--text-body);
+}
+
+.mb-tx-tags__names {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mb-tx-tags__more {
+  flex: none;
+  padding-left: 4px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mb-tx-tag-filter {
+  position: relative;
+}
+
+.mb-tx-tag-filter__toggle {
+  min-width: 140px;
+  text-align: left;
+}
+
+.mb-tx-tag-filter__panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 220px;
+  max-height: 320px;
+  margin: 2px 0 0;
+  padding: 12px;
+  overflow-y: auto;
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--app-shadow-popup);
+}
+
+.mb-tx-tag-filter__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mb-entry-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mb-entry-tags .mb-section-title,
+.mb-entry-tags p {
+  margin: 0;
+}
+
+.mb-entry-tags__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-entry-tags__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  padding: 0 2px 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-body);
+  background: var(--surface-alt);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--app-control-radius);
+}
+
+.mb-entry-tags__tag:not(:has(button)) {
+  padding-right: 10px;
+}
+
+.mb-entry-tags .mb-field {
+  max-width: 280px;
+}
+
+.mb-settings__tag-head,
+.mb-settings__tag-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.mb-settings__tag-head .mb-section-title {
+  margin: 0;
+}
+
+.mb-settings__tags:has(.mb-settings__tag) {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mb-settings__tag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 32px;
+}
+
+.mb-settings__tag-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mb-settings__tag-form .mb-input {
+  width: min(200px, 100%);
+}
+
+/* Renaming a tag: the field and its buttons on a line of their own. */
+.mb-settings__tag > .mb-settings__tag-form {
+  flex-basis: 100%;
+}
+
+.mb-settings__tag-form .mb-report__error {
+  flex-basis: 100%;
+}
+
+.mb-entry-tags {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mb-entry-tags > legend {
+  padding: 0;
+  margin-bottom: 8px;
 }

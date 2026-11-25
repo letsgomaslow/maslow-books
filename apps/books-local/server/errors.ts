@@ -29,6 +29,8 @@ import {
   RuleError,
   SecretStoreError,
   SourceAccountFieldError,
+  TagError,
+  type TagErrorCode,
   TaxError,
   type TaxErrorCode,
   TaxMoneyFieldError,
@@ -176,6 +178,32 @@ export const CARD_PAYMENT_ERRORS: Record<CardPaymentErrorCode, { status: number;
   },
 };
 
+/**
+ * Tag and tag-group refusals, in the owner's words (ruling G21: never a name or id). A taken name, a tag still in use,
+ * a group that still has tags and a disabled tag are the books' state (409); a tag that isn't the company's is 422
+ * (as the ledger's UNKNOWN_TAG); a name that is empty or too long is bad input (400).
+ */
+export const TAG_ERRORS: Record<TagErrorCode, { status: number; message: string }> = {
+  TAG_EXISTS: { status: 409, message: "That name is already taken. Choose a different name." },
+  TAG_IN_USE: {
+    status: 409,
+    message: "This tag is in use, so it can't be deleted. Clear Enabled to stop offering it instead.",
+  },
+  TAG_GROUP_NOT_EMPTY: { status: 409, message: "This group still has tags. Delete its tags first." },
+  TAG_DISABLED: { status: 409, message: "A disabled tag can't be added. Enable it in Settings first." },
+  UNKNOWN_TAG: { status: 422, message: "One of those tags is no longer in your books. Reload and try again." },
+  INVALID_NAME: { status: 400, message: "Enter a name of 1 to 60 characters." },
+};
+
+/** books-core's READ_ONLY_COMPANY message names the company id; the owner reads this instead (G21). */
+export const READ_ONLY_MESSAGE = "The Mercury mirror is read-only. Make changes in your working books.";
+
+/** A ledger refusal: the books' state (409) or bad input (422); READ_ONLY_COMPANY in plain words. */
+function entryValidationBody(e: EntryValidationError): ErrorBody {
+  const message = e.code === "READ_ONLY_COMPANY" ? READ_ONLY_MESSAGE : e.message;
+  return { status: CONFLICT_CODES.has(e.code) ? 409 : 422, error: { code: e.code, message } };
+}
+
 export interface ErrorBody {
   status: number;
   error: { code: string; message: string; details?: unknown };
@@ -234,6 +262,10 @@ export function toErrorBody(e: unknown): ErrorBody {
     const { status, message } = CARD_PAYMENT_ERRORS[e.code];
     return { status, error: { code: e.code, message } };
   }
+  if (e instanceof TagError) {
+    const { status, message } = TAG_ERRORS[e.code];
+    return { status, error: { code: e.code, message } };
+  }
   if (e instanceof MercuryApiError) {
     return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };
   }
@@ -243,9 +275,7 @@ export function toErrorBody(e: unknown): ErrorBody {
   if (e instanceof SecretStoreError) {
     return { status: e.code === "SECRET_STORE_FAILED" ? 503 : 422, error: { code: e.code, message: e.message } };
   }
-  if (e instanceof EntryValidationError) {
-    return { status: CONFLICT_CODES.has(e.code) ? 409 : 422, error: { code: e.code, message: e.message } };
-  }
+  if (e instanceof EntryValidationError) return entryValidationBody(e);
   const status = bodyParserStatus(e);
   if (status !== undefined) {
     return { status: 400, error: { code: "VALIDATION_ERROR", message: "Request body could not be read" } };

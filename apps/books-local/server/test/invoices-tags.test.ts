@@ -7,7 +7,7 @@ import {
   type MercuryMock,
   startMercuryMock,
 } from "../../../../packages/books-core/test/support/mock-server.ts";
-import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
+import { call, type ErrorBody, type Harness, startHarness, transactionEntryId } from "./helpers.ts";
 
 let h: Harness;
 beforeAll(async () => {
@@ -457,5 +457,152 @@ describe("invoice matching routes", () => {
     const del = await call<ErrorBody>(hm, "DELETE", mirror("/invoices/any/payments/any"));
     expect(del.status).toBe(409);
     expect(del.body.error.code).toBe("READ_ONLY_COMPANY");
+  });
+});
+
+describe("tag writes", () => {
+  let ht: Harness;
+  const wt = (path: string) => `/api/companies/${ht.workingId}${path}`;
+  const mt = (path: string) => `/api/companies/${ht.mirrorId}${path}`;
+  interface TagsJson {
+    groups: { id: string; name: string; tags: { id: string; name: string; enabled: boolean; usageCount: number }[] }[];
+  }
+  interface RowsJson {
+    rows: { entryId: string; description: string; tags: { id: string; name: string }[] }[];
+    total: number;
+  }
+  const tagList = async () => (await call<TagsJson>(ht, "GET", wt("/tags"))).body.groups;
+  const newTag = async (name: string, groupId: string | null = null) =>
+    (await call<{ id: string }>(ht, "POST", wt("/tags"), { name, groupId })).body.id;
+  beforeAll(async () => {
+    ht = await startHarness();
+  });
+  afterAll(async () => {
+    await ht.close();
+  });
+
+  it("CRUD round trip", async () => {
+    const group = await call<{ id: string }>(ht, "POST", wt("/tag-groups"), { name: "Region" });
+    expect(group.status).toBe(201);
+    const groupId = group.body.id;
+    expect((await call(ht, "PATCH", wt(`/tag-groups/${groupId}`), { name: "Regions" })).status).toBe(204);
+    const tag = await call<{ id: string }>(ht, "POST", wt("/tags"), { name: "West", groupId });
+    expect(tag.status).toBe(201);
+    const loose = await newTag("Loose");
+    const patched = await call(ht, "PATCH", wt(`/tags/${tag.body.id}`), { name: "West Coast", enabled: false });
+    expect(patched.status).toBe(204);
+    expect((await tagList()).find((g) => g.id === groupId)).toEqual({
+      id: groupId,
+      name: "Regions",
+      tags: [{ id: tag.body.id, name: "West Coast", enabled: false, usageCount: 0 }],
+    });
+    expect((await tagList()).at(-1)).toEqual({
+      id: "ungrouped",
+      name: "Ungrouped",
+      tags: [{ id: loose, name: "Loose", enabled: true, usageCount: 0 }],
+    });
+    const notEmpty = await call<ErrorBody>(ht, "DELETE", wt(`/tag-groups/${groupId}`));
+    expect([notEmpty.status, notEmpty.body.error.code]).toEqual([409, "TAG_GROUP_NOT_EMPTY"]);
+    expect((await call(ht, "DELETE", wt(`/tags/${tag.body.id}`))).status).toBe(204);
+    expect((await call(ht, "DELETE", wt(`/tags/${loose}`))).status).toBe(204);
+    expect((await call(ht, "DELETE", wt(`/tag-groups/${groupId}`))).status).toBe(204);
+    expect((await tagList()).map((g) => g.name)).toEqual(["Department"]);
+  });
+
+  it("refusals are mapped to plain words, never the inputs", async () => {
+    const dup = await call<ErrorBody>(ht, "POST", wt("/tag-groups"), { name: "department" });
+    expect([dup.status, dup.body.error.code]).toEqual([409, "TAG_EXISTS"]);
+    expect(dup.body.error.message).not.toContain("department");
+    const blank = await call<ErrorBody>(ht, "POST", wt("/tags"), { name: "   ", groupId: null });
+    expect([blank.status, blank.body.error.code]).toEqual([400, "INVALID_NAME"]);
+    const id = await newTag("In use");
+    const entryId = await transactionEntryId(ht.db, ht.workingId, "E6");
+    await call(ht, "POST", wt("/entries/tags"), { entryIds: [entryId], add: [id] });
+    const inUse = await call<ErrorBody>(ht, "DELETE", wt(`/tags/${id}`));
+    expect([inUse.status, inUse.body.error.code]).toEqual([409, "TAG_IN_USE"]);
+    expect((await tagList()).at(-1)?.tags).toEqual([{ id, name: "In use", enabled: true, usageCount: 1 }]);
+    await call(ht, "PATCH", wt(`/tags/${id}`), { enabled: false });
+    const disabled = await call<ErrorBody>(ht, "POST", wt("/entries/tags"), { entryIds: [entryId], add: [id] });
+    expect([disabled.status, disabled.body.error.code]).toEqual([409, "TAG_DISABLED"]);
+    const unknown = await call<ErrorBody>(ht, "POST", wt("/entries/tags"), { entryIds: [entryId], add: ["nope"] });
+    expect([unknown.status, unknown.body.error.code]).toEqual([422, "UNKNOWN_TAG"]);
+    for (const r of [dup, blank, inUse, disabled, unknown]) expect(r.body.error.message).not.toMatch(/[A-Z_]{6,}/);
+  });
+
+  it("GET transactions?tags= filters", async () => {
+    const a = await newTag("Filter A");
+    const b = await newTag("Filter B");
+    const e9 = await transactionEntryId(ht.db, ht.workingId, "E9");
+    const tagged = await call<{ updated: number }>(ht, "POST", wt("/entries/tags"), { entryIds: [e9], add: [a, b] });
+    expect(tagged.body).toEqual({ updated: 1 });
+    const r = await call<RowsJson>(ht, "GET", wt(`/transactions?tags=${a},nope`));
+    expect(r.status).toBe(200);
+    expect(r.body.rows.map((x) => x.entryId)).toEqual([e9]);
+    expect(r.body.rows[0]?.tags).toEqual([
+      { id: a, name: "Filter A" },
+      { id: b, name: "Filter B" },
+    ]);
+    const entry = await call<{ tags: { id: string; name: string }[] }>(ht, "GET", wt(`/entries/${e9}`));
+    expect(entry.body.tags).toEqual([
+      { id: a, name: "Filter A" },
+      { id: b, name: "Filter B" },
+    ]);
+    const all = await call<RowsJson>(ht, "GET", wt("/transactions"));
+    expect(all.body.total).toBeGreaterThan(1);
+    const removed = await call(ht, "POST", wt("/entries/tags"), { entryIds: [e9], remove: [a] });
+    expect(removed.body).toEqual({ updated: 1 });
+    expect((await call<RowsJson>(ht, "GET", wt(`/transactions?tags=${a}`))).body.total).toBe(0);
+  });
+
+  it("POST entries/tags on a closed entry succeeds", async () => {
+    const id = await newTag("Closed ok");
+    const e4 = await transactionEntryId(ht.db, ht.workingId, "E4 Mercury Credit payment");
+    const detail = await call<{
+      entry: { locked: boolean };
+      lines: { ledgerId: string; amountCents: string; bankTransactionId: string | null }[];
+    }>(ht, "GET", wt(`/entries/${e4}`));
+    expect(detail.body.entry.locked).toBe(true);
+    const r = await call<{ updated: number }>(ht, "POST", wt("/entries/tags"), { entryIds: [e4], add: [id] });
+    expect([r.status, r.body]).toEqual([200, { updated: 1 }]);
+    const category = detail.body.lines.find((l) => l.bankTransactionId === null);
+    const put = await call<ErrorBody>(ht, "PUT", wt(`/entries/${e4}/categorization`), {
+      splits: [{ ledgerId: category?.ledgerId, amountCents: category?.amountCents }],
+    });
+    expect([put.status, put.body.error.code]).toEqual([409, "CLOSED_PERIOD"]);
+  });
+
+  it("POST entries/tags with a ledgerId, splits or amountCents key is 400", async () => {
+    const e9 = await transactionEntryId(ht.db, ht.workingId, "E9");
+    for (const extra of [{ ledgerId: "x" }, { splits: [] }, { amountCents: "100" }]) {
+      const r = await call<ErrorBody>(ht, "POST", wt("/entries/tags"), { entryIds: [e9], ...extra });
+      expect([r.status, r.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+    }
+    for (const body of [{ entryIds: [] }, {}, { entryIds: [e9], add: "x" }]) {
+      expect((await call(ht, "POST", wt("/entries/tags"), body)).status).toBe(400);
+    }
+  });
+
+  it("more entries than the cap is 400 in plain words", async () => {
+    const entryIds = Array.from({ length: 5001 }, (_, i) => `e${i}`);
+    const r = await call<ErrorBody>(ht, "POST", wt("/entries/tags"), { entryIds, add: [] });
+    expect([r.status, r.body.error.code]).toEqual([400, "TOO_MANY_ENTRIES"]);
+    expect(r.body.error.message).toBe("Tag at most 5,000 transactions at a time.");
+  });
+
+  it("the mirror's tag writes are 409 READ_ONLY_COMPANY, without its id", async () => {
+    const writes: [string, string, unknown][] = [
+      ["POST", "/tag-groups", { name: "X" }],
+      ["PATCH", "/tag-groups/g", { name: "X" }],
+      ["DELETE", "/tag-groups/g", undefined],
+      ["POST", "/tags", { name: "X", groupId: null }],
+      ["PATCH", "/tags/t", { enabled: false }],
+      ["DELETE", "/tags/t", undefined],
+      ["POST", "/entries/tags", { entryIds: ["e"], add: [] }],
+    ];
+    for (const [method, path, body] of writes) {
+      const r = await call<ErrorBody>(ht, method, mt(path), body);
+      expect([r.status, r.body.error.code], `${method} ${path}`).toEqual([409, "READ_ONLY_COMPANY"]);
+      expect(r.body.error.message).not.toContain(ht.mirrorId);
+    }
   });
 });

@@ -149,6 +149,7 @@ describe("Receipts", () => {
       history: [],
       attachments: [{ fileId: "f-1", fileName: "bistro.png", mediaType: "image/png", receiptId: "r-1" }],
       invoicePayments: [],
+      tags: [],
     };
     const suggested = { ...MATCHED, suggestedLedger: { id: "l-meals", name: "Meals" } };
     const { calls } = renderInShell(

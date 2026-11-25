@@ -81,8 +81,8 @@ function settingsRoutes(extra: Record<string, unknown> = {}): Record<string, unk
           id: "g1",
           name: "Department",
           tags: [
-            { id: "t1", name: "Engineering", enabled: false },
-            { id: "t2", name: "Sales", enabled: true },
+            { id: "t1", name: "Engineering", enabled: false, usageCount: 0 },
+            { id: "t2", name: "Sales", enabled: true, usageCount: 3 },
           ],
         },
       ],
@@ -152,8 +152,12 @@ describe("Settings", () => {
     }
     const tags = screen.getByRole("region", { name: "Tags" });
     expect(await within(tags).findByText("Department")).toBeInTheDocument();
-    expect(within(tags).getByText("Engineering").closest("li")).toHaveTextContent("Engineering (disabled)");
-    expect(within(tags).getByText("Sales").closest("li")).toHaveTextContent(/^Sales$/);
+    const engineering = within(tags).getByText("Engineering").closest("li") as HTMLElement;
+    expect(engineering).toHaveTextContent("Disabled");
+    expect(within(engineering).getByRole("checkbox", { name: "Enabled: Engineering" })).not.toBeChecked();
+    const sales = within(tags).getByText("Sales").closest("li") as HTMLElement;
+    expect(sales).not.toHaveTextContent("Disabled");
+    expect(sales).toHaveTextContent("In use");
   });
 
   test("CloseDialog defaults to last month's end; a failing checklist shows ✗ and keeps Close disabled", async () => {

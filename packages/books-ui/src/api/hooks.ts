@@ -22,6 +22,7 @@ import type {
   CsvMapping,
   DateRange,
   DemoOpenInput,
+  EntryTagsInput,
   GroupCategorizeInput,
   HeldCorrectionInput,
   ImportBalancesPatch,
@@ -52,6 +53,8 @@ import type {
   SourceAccountCreateInput,
   SourceAccountUpdateInput,
   SplitInput,
+  TagCreateInput,
+  TagPatch,
   TaskStatus,
   TaxLineChoice,
   TaxMoneySettingsBody,
@@ -245,7 +248,7 @@ export function useInvoices(filter: InvoiceFilter = {}) {
   });
 }
 
-/** Tag groups and their tags (read-only). */
+/** Tag groups and their tags, each with how many entries use it. */
 export function useTags() {
   const client = useBooksApi();
   const c = useCompanyId();
@@ -455,6 +458,35 @@ export const useSetTaskStatus = () =>
 /** Records the card each payment paid: corrections and recategorizes move ledger balances, and tasks resolve. */
 export const useRecordCardPaid = () =>
   useCompanyWrite((api, c, v: CardPaidInput) => api.recordCardPaid(c, v), LEDGER_WRITE);
+
+/**
+ * Tag writes: the tag list (names, groups, usage counts) and every row or entry that shows a tag's name. No preview
+ * query sits in these scopes, so a dialog open over a write never re-asks one.
+ */
+const TAG_WRITE: Scope[] = ["tags", "transactions", "entry"];
+
+/** Adds and removes tags on entries (closed-period ones too: tags are labels). Resolves with the entries changed. */
+export const useSetEntryTags = () => useCompanyWrite((api, c, v: EntryTagsInput) => api.setEntryTags(c, v), TAG_WRITE);
+
+export const useCreateTagGroup = () =>
+  useCompanyWrite((api, c, v: { name: string }) => api.createTagGroup(c, v.name), TAG_WRITE);
+
+export const useRenameTagGroup = () =>
+  useCompanyWrite(
+    (api, c, v: { groupId: string; name: string }) => api.renameTagGroup(c, v.groupId, v.name),
+    TAG_WRITE,
+  );
+
+export const useDeleteTagGroup = () =>
+  useCompanyWrite((api, c, v: { groupId: string }) => api.deleteTagGroup(c, v.groupId), TAG_WRITE);
+
+export const useCreateTag = () => useCompanyWrite((api, c, v: TagCreateInput) => api.createTag(c, v), TAG_WRITE);
+
+export const useUpdateTag = () =>
+  useCompanyWrite((api, c, v: { tagId: string; patch: TagPatch }) => api.updateTag(c, v.tagId, v.patch), TAG_WRITE);
+
+export const useDeleteTag = () =>
+  useCompanyWrite((api, c, v: { tagId: string }) => api.deleteTag(c, v.tagId), TAG_WRITE);
 
 export const useRefreshTasks = () =>
   useCompanyWrite((api, c, v: { asOf?: IsoDate } | undefined) => api.refreshTasks(c, v ?? {}), TASK_WRITE);

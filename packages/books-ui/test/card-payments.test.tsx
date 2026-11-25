@@ -353,6 +353,7 @@ describe("CardPaymentsScreen", () => {
       history: [],
       attachments: [],
       invoicePayments: [],
+      tags: [],
     };
     const { routes } = world({
       [`GET ${co}/entries/e-t-aug`]: entry,

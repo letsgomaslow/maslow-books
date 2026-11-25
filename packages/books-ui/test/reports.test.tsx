@@ -300,6 +300,7 @@ function entry(id: string, bankLinked: boolean): EntryDetail {
     history: [],
     attachments: [],
     invoicePayments: [],
+    tags: [],
   };
 }
 

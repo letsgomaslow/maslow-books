@@ -36,6 +36,8 @@ export interface EntryDetail {
   attachments: EntryAttachment[];
   /** The invoices this deposit pays (an application on one of its bank lines), by invoice number. */
   invoicePayments: EntryInvoicePayment[];
+  /** The distinct tags on the entry's non-bank lines, by name: what `setEntryTags` adds to and removes from. */
+  tags: { id: string; name: string }[];
 }
 
 export interface EntryInvoicePayment {
@@ -254,15 +256,26 @@ async function loadInvoicePayments(db: BooksDb, companyId: string, entryId: stri
 }
 
 /** Everything the entry panel shows. Throws `NotFoundError` for an unknown id or another company's entry. */
+/** The distinct tags on the entry's non-bank lines, as the Transactions row lists them. */
+async function loadEntryTags(db: BooksDb, companyId: string, entryId: string): Promise<EntryDetail["tags"]> {
+  const res = await db.execute<{ id: string; name: string }>(sql`
+    select distinct t.id, t.name from journal_lines l join line_tags lt on lt.journal_line_id = l.id
+      join tags t on t.id = lt.tag_id
+    where l.journal_entry_id = ${entryId} and l.company_id = ${companyId} and l.bank_transaction_id is null
+    order by t.name, t.id`);
+  return res.rows.map((r) => ({ id: r.id, name: r.name }));
+}
+
 export async function getEntryDetail(db: BooksDb, companyId: string, entryId: string): Promise<EntryDetail> {
   const entry = await loadEntry(db, companyId, entryId);
-  const [lines, bankTransactions, autocat, history, attachments, invoicePayments] = await Promise.all([
+  const [lines, bankTransactions, autocat, history, attachments, invoicePayments, tags] = await Promise.all([
     loadLines(db, companyId, entryId),
     loadBankTransactions(db, companyId, entryId),
     loadAutocat(db, companyId, entryId),
     loadHistory(db, companyId, entryId),
     loadAttachments(db, companyId, entryId),
     loadInvoicePayments(db, companyId, entryId),
+    loadEntryTags(db, companyId, entryId),
   ]);
-  return { entry, lines, bankTransactions, autocat, history, attachments, invoicePayments };
+  return { entry, lines, bankTransactions, autocat, history, attachments, invoicePayments, tags };
 }

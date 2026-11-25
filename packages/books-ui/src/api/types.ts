@@ -399,6 +399,8 @@ export interface TransactionFilter {
   minCents?: CentsString;
   maxCents?: CentsString;
   sort?: "dateDesc" | "dateAsc" | "amountDesc" | "amountAsc";
+  /** Tag ids (`?tags=a,b`): rows carrying any of them on a category line. */
+  tags?: string[];
   /** Server default 100, max 500. */
   limit?: number;
   offset?: number;
@@ -491,6 +493,8 @@ export interface EntryDetail {
   attachments: EntryAttachment[];
   /** The invoices this deposit pays: it can't be recategorized until it is unmatched on Invoices. */
   invoicePayments: { invoiceId: string; number: string | null }[];
+  /** The distinct tags on the entry's non-bank lines, by name (what tagging adds to and removes from). */
+  tags: { id: string; name: string }[];
 }
 
 export interface EntryAttachment {
@@ -1112,17 +1116,60 @@ export interface InvoiceMatchInput {
   ledgerForUnmapped?: string;
 }
 
-// ---- Tags (read-only) ----
+// ---- Tags ----
+
+/**
+ * The id of the list's last bucket, for tags without a group (listed only when it has tags). It is not a group:
+ * writes take `groupId: null` for it, and it can't be renamed or deleted.
+ */
+export type UngroupedTagGroupId = "ungrouped";
+
+export interface TagItem {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Entries that use the tag (on any line, or kept by a matched invoice deposit); 0 exactly when it can be deleted. */
+  usageCount: number;
+}
 
 export interface TagGroup {
   id: string;
   name: string;
-  tags: { id: string; name: string; enabled: boolean }[];
+  tags: TagItem[];
 }
 
 export interface TagGroupList {
   groups: TagGroup[];
 }
+
+/** `POST /tags`: `groupId: null` for no group (never "ungrouped"). */
+export interface TagCreateInput {
+  name: string;
+  groupId: string | null;
+}
+
+/** `PATCH /tags/:id`: rename, move (`null`: no group), enable or disable. */
+export interface TagPatch {
+  name?: string;
+  groupId?: string | null;
+  enabled?: boolean;
+}
+
+/** `POST /entries/tags`: tags only; any other key is refused (400). */
+export interface EntryTagsInput {
+  entryIds: string[];
+  add?: string[];
+  remove?: string[];
+}
+
+/** Why a tag write was refused (books-core `TagErrorCode`); the owner reads the server's plain message. */
+export type TagErrorCode =
+  | "TAG_EXISTS"
+  | "TAG_IN_USE"
+  | "TAG_GROUP_NOT_EMPTY"
+  | "TAG_DISABLED"
+  | "UNKNOWN_TAG"
+  | "INVALID_NAME";
 
 // ---- Categorization rules ----
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { Badge, LedgerNode, ReviewStatus, TransactionFilter } from "../../api/types";
+import type { Badge, LedgerNode, ReviewStatus, TagGroup, TransactionFilter } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
@@ -44,8 +44,10 @@ export interface FilterValues {
   sort: TransactionSort;
   /** One import batch's transactions (`?batch=<id>`, from the import summary), whatever their dates. */
   batch: string | null;
+  /** Tag ids (`tags=a,b`): rows carrying any of them. */
+  tags: string[];
 }
-type ParamName = "tab" | "review" | "method" | "account" | "category" | "q" | "min" | "max" | "sort" | "batch";
+type ParamName = "tab" | "review" | "method" | "account" | "category" | "q" | "min" | "max" | "sort" | "batch" | "tags";
 export type FilterPatch = Partial<Record<ParamName, string | null>>;
 
 const oneOf = <T extends string>(options: readonly T[], value: string | null): T | null =>
@@ -63,6 +65,7 @@ function readValues(p: URLSearchParams): FilterValues {
     max: p.get("max") ?? "",
     sort: oneOf(SORTS, p.get("sort")) ?? "dateDesc",
     batch: p.get("batch") || null,
+    tags: (p.get("tags") ?? "").split(",").filter((t) => t !== ""),
   };
 }
 
@@ -88,6 +91,7 @@ function toFilter(v: FilterValues, from: string, to: string): Omit<TransactionFi
     minCents: centsParam(v.min),
     maxCents: centsParam(v.max),
     sort: v.sort,
+    tags: v.tags.length > 0 ? v.tags : undefined,
   };
 }
 
@@ -126,7 +130,8 @@ export function useTransactionFilters() {
     values.q !== "" ||
     values.min !== "" ||
     values.max !== "" ||
-    values.batch !== null;
+    values.batch !== null ||
+    values.tags.length > 0;
   const clear = useCallback(
     () =>
       update({
@@ -139,6 +144,7 @@ export function useTransactionFilters() {
         min: null,
         max: null,
         batch: null,
+        tags: null,
       }),
     [update],
   );
@@ -155,6 +161,8 @@ export interface TransactionsFiltersProps {
   ledgers: LedgerNode[];
   /** `code name` of the filtered category, shown if that ledger is archived (and so not offered). */
   categoryLabel?: string;
+  /** The company's tags, for the Tags filter (hidden while there are none and none is chosen). */
+  tagGroups: TagGroup[];
 }
 
 /** Tabs All / Bank / Credit card, the search box, and the filter bar (Mercury's Transactions toolbar). */
@@ -188,7 +196,8 @@ const REVIEW_OPTIONS = [
   { value: "reviewed", label: "Reviewed" },
 ];
 
-function FilterBar({ values, update, clear, active, accounts, ledgers, categoryLabel }: TransactionsFiltersProps) {
+function FilterBar(props: TransactionsFiltersProps) {
+  const { values, update, clear, active, accounts, ledgers, categoryLabel } = props;
   return (
     <fieldset className="mb-tx-filters">
       <legend className="mb-sr-only">Filters</legend>
@@ -211,6 +220,7 @@ function FilterBar({ values, update, clear, active, accounts, ledgers, categoryL
         ledgers={ledgers}
         onChange={(category) => update({ category })}
       />
+      <TagFilter groups={props.tagGroups} selected={values.tags} onChange={(tags) => update({ tags })} />
       <AmountFilter min={values.min} max={values.max} update={update} />
       {values.batch ? (
         <Button variant="secondary" size="sm" onClick={() => update({ batch: null })}>
@@ -273,6 +283,92 @@ function MethodChips({ selected, onChange }: { selected: Badge[]; onChange: (met
           </button>
         ))}
       </div>
+    </fieldset>
+  );
+}
+
+interface TagFilterProps {
+  groups: TagGroup[];
+  selected: string[];
+  onChange: (tags: string) => void;
+}
+
+/** `any tag`, the one chosen tag's name, or `3 tags`. */
+function tagSummary(groups: TagGroup[], selected: string[]): string {
+  if (selected.length === 0) return "any tag";
+  const only = groups.flatMap((g) => g.tags).find((t) => t.id === selected[0]);
+  return selected.length === 1 && only ? only.name : `${selected.length} tags`;
+}
+
+/**
+ * Tags: a button that opens a list of the company's tags (by group) to check; rows with any checked tag are shown.
+ * Esc closes it and returns to the button; moving focus away closes it. Not shown while the company has no tags (an
+ * empty group is no tag) and none is chosen.
+ */
+function TagFilter({ groups: all, selected, onChange }: TagFilterProps) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const groups = all.filter((g) => g.tags.length > 0);
+  if (groups.length === 0 && selected.length === 0) return null;
+  const summary = tagSummary(groups, selected);
+  const toggle = (id: string) =>
+    onChange((selected.includes(id) ? selected.filter((t) => t !== id) : [...selected, id]).join(","));
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: container of the disclosure; Esc and focus-out close it
+    <div
+      className="mb-field mb-tx-tag-filter"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open) return;
+        e.stopPropagation();
+        setOpen(false);
+        button.current?.focus();
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
+      <span className="mb-field__label" aria-hidden="true">
+        Tags
+      </span>
+      <button
+        ref={button}
+        type="button"
+        className="mb-select mb-tx-tag-filter__toggle"
+        aria-label={`Tags: ${summary}`}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {summary.charAt(0).toUpperCase() + summary.slice(1)}
+      </button>
+      {open ? <TagChecklist id={panelId} groups={groups} selected={selected} onToggle={toggle} /> : null}
+    </div>
+  );
+}
+
+interface TagChecklistProps {
+  id: string;
+  groups: TagGroup[];
+  selected: string[];
+  onToggle: (id: string) => void;
+}
+
+function TagChecklist({ id, groups, selected, onToggle }: TagChecklistProps) {
+  return (
+    <fieldset id={id} className="mb-tx-tag-filter__panel">
+      <legend className="mb-sr-only">Filter by tag</legend>
+      {groups.map((g) => (
+        <fieldset key={g.id} className="mb-tx-tag-filter__group">
+          <legend className="mb-field__label">{g.name}</legend>
+          {g.tags.map((t) => (
+            <label key={t.id} className="mb-settings__check">
+              <input type="checkbox" checked={selected.includes(t.id)} onChange={() => onToggle(t.id)} />
+              {t.enabled ? t.name : `${t.name} (disabled)`}
+            </label>
+          ))}
+        </fieldset>
+      ))}
     </fieldset>
   );
 }

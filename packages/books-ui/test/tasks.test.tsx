@@ -138,6 +138,7 @@ function entryDetail(id: string, over: Partial<EntryDetail["entry"]>, lines: Ent
     history: [],
     attachments: [],
     invoicePayments: [],
+    tags: [],
   };
 }
 const line = (id: string, ledgerId: string, code: string, name: string, cents: string, bank: string | null) => ({

@@ -1,9 +1,7 @@
-import { type ReactNode, useState } from "react";
-import { useTags } from "../../api/hooks";
+import { useState } from "react";
 import { useCompany } from "../../api/provider";
 import type { Company, IsoDate } from "../../api/types";
 import { Button } from "../../components/Button";
-import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, todayIso } from "../../format/date";
 import { AiProvidersSection } from "./ai/AiProvidersSection";
@@ -12,6 +10,7 @@ import { CloseDialog } from "./CloseDialog";
 import { MercurySection } from "./mercury/MercurySection";
 import { ReopenDialog } from "./ReopenDialog";
 import { Section } from "./Section";
+import { TagsSection } from "./TagsSection";
 import { TAXES_FILED_NOTE, TaxesFiledDialog } from "./TaxesFiledDialog";
 import { TaxMoneySection } from "./TaxMoneySection";
 
@@ -136,39 +135,6 @@ function MonthCloseSection({ company, readOnly, onOpen }: MonthCloseProps) {
           </>
         )}
       </div>
-    </Section>
-  );
-}
-
-function TagsSection() {
-  const tags = useTags();
-  const groups = tags.data?.groups ?? [];
-  let body: ReactNode;
-  if (tags.error) body = <ErrorAlert message={`Could not load tags: ${tags.error.message}`} />;
-  else if (tags.isPending) body = <p className="mb-report__loading">Loading tags…</p>;
-  else if (groups.length === 0) body = <p className="mb-muted">No tags yet.</p>;
-  else
-    body = groups.map((g) => (
-      <div key={g.id} className="mb-settings__tag-group">
-        <h3 className="mb-section-title">{g.name}</h3>
-        {g.tags.length === 0 ? (
-          <p className="mb-muted">No tags in this group.</p>
-        ) : (
-          <ul className="mb-settings__tags">
-            {g.tags.map((t) => (
-              <li key={t.id}>
-                <span>{t.name}</span>
-                {t.enabled ? null : <span className="mb-muted"> (disabled)</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    ));
-  return (
-    <Section title="Tags">
-      <p className="mb-settings__text">Read-only: tags come from the Mercury import.</p>
-      {body}
     </Section>
   );
 }
