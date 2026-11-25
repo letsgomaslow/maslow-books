@@ -489,5 +489,7 @@ test("12. match an invoice payment: a deposit is matched to INV-0002 and unmatch
   await expect(unmatch).toHaveCount(0);
   await invoice.getByRole("tab", { name: "Details" }).click();
   await expect(fact(invoice, "Outstanding")).toHaveText("1,250.00");
+  // Unmatch puts paid back to open (G8); owed past its Apr 30 due date, the app shows that as Overdue (T19-m1).
+  await expect(fact(invoice, "Status")).toHaveText("Overdue");
   await expectUncategorizedDeposit(page);
 });

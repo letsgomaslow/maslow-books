@@ -33,8 +33,9 @@ async function importInto(db: BooksDb, name: string, kind: ImportMode): Promise<
 }
 
 /**
- * INV-0002: an unpaid April 2026 invoice to INV-0001's customer, one line on Sales Revenue, for the invoice-matching
- * workflow. A test seed's direct insert, as the export would bring an invoice: no journal entry, so no report changes.
+ * INV-0002: an open April 2026 invoice (stored `open`, the export's word: ruling G8) to INV-0001's customer, due
+ * Apr 30 (so the app shows it Overdue), one line on Sales Revenue, for the invoice-matching workflow. A test seed's
+ * direct insert, as the export would bring an invoice: no journal entry, so no report changes.
  */
 async function addOpenInvoice(db: BooksDb, companyId: string): Promise<void> {
   const customer = (await db.select().from(schema.customers)).find(
@@ -52,7 +53,7 @@ async function addOpenInvoice(db: BooksDb, companyId: string): Promise<void> {
       customerId: customer.id,
       effectiveDate: "2026-04-01",
       dueDate: "2026-04-30",
-      status: "unpaid",
+      status: "open",
       grossCents: 125_000n,
       remainingCents: 125_000n,
     })
