@@ -5,6 +5,7 @@ import {
   createCompany,
   createFileStore,
   type InvoiceSyncResult,
+  listInvoices,
   syncMercury,
   syncMercuryInvoices,
   upsertLedgers,
@@ -356,13 +357,85 @@ describe("syncMercuryInvoices", () => {
     expect(pages).toEqual([null, "i-b", "i-d"]);
   });
 
-  it("a cancelled invoice is not open for matching", async () => {
+  it("a cancelled invoice is not open for matching, and owes nothing", async () => {
     s.world.ar = {
       customers: [customer("c-1")],
       invoices: [invoice("i-x", { status: "Cancelled", canceledAt: "2026-11-23T00:00:00Z" })],
     };
     await sync();
-    expect(await synced("i-x")).toMatchObject({ status: "cancelled", arStatus: "Cancelled" });
+    expect(await synced("i-x")).toMatchObject({
+      status: "cancelled",
+      arStatus: "Cancelled",
+      grossCents: 100000n,
+      remainingCents: 0n,
+    });
+    expect((await listInvoices(s.db, s.companyId, { open: true })).map((i) => i.number)).not.toContain("INV-i-x");
+  });
+
+  it("an unpaid invoice Mercury cancels later owes nothing from then on", async () => {
+    const first = invoice("i-x");
+    s.world.ar = { customers: [customer("c-1")], invoices: [first] };
+    await sync();
+    expect(await synced("i-x")).toMatchObject({ status: "open", remainingCents: 100000n });
+    s.world.ar.invoices = [{ ...first, status: "Cancelled", updatedAt: "2026-11-25T00:00:00Z" }];
+    await sync();
+    expect(await synced("i-x")).toMatchObject({ status: "cancelled", remainingCents: 0n });
+  });
+
+  it("a Mercury edit updates the lines in place: ids, the owner's Sales tax ledger and the payments stay", async () => {
+    s.world.ar = { customers: [customer("c-1")], invoices: [TAXED] };
+    await sync();
+    const row = await synced("i-taxed");
+    const before = await s.db.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, row.id));
+    // The owner picked a revenue ledger for the tax line when matching (Task 10), and a payment is applied.
+    const picked = await s.ledgerId("40500");
+    await s.db
+      .update(invoiceLines)
+      .set({ ledgerId: picked })
+      .where(and(eq(invoiceLines.invoiceId, row.id), eq(invoiceLines.description, "Sales tax")));
+    const [bankLine] = await s.db
+      .execute<{ id: string }>(
+        sql`select id from journal_lines where company_id = ${s.companyId} and bank_transaction_id is not null limit 1`,
+      )
+      .then((r) => r.rows);
+    await s.db.insert(paymentApplications).values({
+      companyId: s.companyId,
+      invoiceId: row.id,
+      journalLineId: bankLine?.id ?? "",
+      matchedCents: 10000n,
+      status: "applied",
+      method: "user",
+    });
+    // Mercury: Hosting goes up to 1,100.00 (the tax with it), Discount is dropped, Setup is new.
+    s.world.ar.invoices = [
+      {
+        ...TAXED,
+        amount: 1232,
+        updatedAt: "2026-11-26T00:00:00Z",
+        lineItems: [
+          { name: "Design", unitPrice: 33.33, quantity: 1.5 },
+          { name: "Setup", unitPrice: 10, quantity: 1 },
+          { name: "Hosting", unitPrice: 1100, quantity: 1, salesTaxRate: 8 },
+        ],
+      },
+    ];
+    expect(ok(await sync()).invoices).toMatchObject({ updated: 1 });
+    const after = await s.db
+      .select()
+      .from(invoiceLines)
+      .where(eq(invoiceLines.invoiceId, row.id))
+      .orderBy(invoiceLines.sortOrder);
+    const idOf = (rows: typeof before, d: string) => rows.find((l) => l.description === d)?.id;
+    expect(after.map((l) => [l.description, l.amountCents, l.sortOrder])).toEqual([
+      ["Design", 5000n, 0],
+      ["Setup", 1000n, 1],
+      ["Hosting", 110000n, 2],
+      ["Sales tax", 7200n, 3],
+    ]);
+    for (const d of ["Design", "Hosting", "Sales tax"]) expect(idOf(after, d)).toBe(idOf(before, d));
+    expect(after.find((l) => l.description === "Sales tax")?.ledgerId).toBe(picked);
+    expect(await s.db.$count(paymentApplications, eq(paymentApplications.invoiceId, row.id))).toBe(1);
+    expect(await synced("i-taxed")).toMatchObject({ grossCents: 123200n, remainingCents: 113200n });
   });
 
   it("a non-USD invoice is skipped", async () => {

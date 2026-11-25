@@ -454,7 +454,10 @@ async function updateIfChanged<T extends Partial<Fields>>(
   return true;
 }
 
-/** `remaining = gross − the books' own applications`; `cancelled` for Mercury Cancelled, `paid` at 0, else `open`. */
+/**
+ * `remaining = gross − the books' own applications`, `paid` at 0, else `open`; a Mercury-cancelled invoice owes
+ * nothing (`cancelled`, remaining 0).
+ */
 async function booksFigures(tx: Tx, invoiceId: string | null, gross: Cents, arStatus: string) {
   const [applied] = invoiceId
     ? await tx
@@ -462,9 +465,9 @@ async function booksFigures(tx: Tx, invoiceId: string | null, gross: Cents, arSt
         .from(paymentApplications)
         .where(eq(paymentApplications.invoiceId, invoiceId))
     : [];
+  if (arStatus === "Cancelled") return { remainingCents: 0n, status: "cancelled" };
   const remainingCents = gross - BigInt(applied?.cents ?? "0");
-  const status = arStatus === "Cancelled" ? "cancelled" : remainingCents <= 0n ? "paid" : "open";
-  return { remainingCents, status };
+  return { remainingCents, status: remainingCents <= 0n ? "paid" : "open" };
 }
 
 interface LineInput {
@@ -495,7 +498,9 @@ async function createInvoice(ctx: Ctx, rows: InvoiceRow[], fields: ReturnType<ty
     .returning();
   if (row) rows.push(row);
   const lines = linesOf(ctx, fields.grossCents, read);
-  if (lines.length > 0) await tx.insert(invoiceLines).values(lines.map((l) => ({ companyId, invoiceId: id, ...l })));
+  if (lines.length > 0) {
+    await tx.insert(invoiceLines).values(lines.map((l, sortOrder) => ({ companyId, invoiceId: id, ...l, sortOrder })));
+  }
   await writeAudit(tx, companyId, {
     actor: ctx.actor,
     action: "invoice.sync",
@@ -514,14 +519,33 @@ const lineView = (l: { description: string | null; amountCents: Cents }) => ({
 const lineKey = (ls: { description: string | null; amountCents: Cents }[]) =>
   JSON.stringify(ls.map((l) => `${l.description}|${l.amountCents}`).sort());
 
-/** Replaces a synced invoice's lines when Mercury's descriptions or amounts changed; keeps them (and their ledgers)
- * otherwise. Returns the change for the invoice's audit row, or null. */
+/**
+ * Updates a synced invoice's lines in place when Mercury's descriptions or amounts changed, and returns the change
+ * for the invoice's audit row (null when nothing changed). A line keeps its id and its ledger (the owner's pick for
+ * the "Sales tax" line included) when Mercury still has a line of that description; only lines Mercury dropped go.
+ */
 async function replaceLinesIfChanged(ctx: Ctx, invoiceId: string, next: LineInput[]): Promise<LinesChange | null> {
   const { tx, companyId } = ctx;
-  const current = await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
+  const current = await tx
+    .select()
+    .from(invoiceLines)
+    .where(eq(invoiceLines.invoiceId, invoiceId))
+    .orderBy(asc(invoiceLines.sortOrder), asc(invoiceLines.id));
   if (lineKey(current) === lineKey(next)) return null;
-  const ids = current.map((l) => l.id);
-  if (ids.length > 0) await tx.delete(invoiceLines).where(inArray(invoiceLines.id, ids));
-  if (next.length > 0) await tx.insert(invoiceLines).values(next.map((l) => ({ companyId, invoiceId, ...l })));
+  const free = [...current];
+  for (const [sortOrder, l] of next.entries()) {
+    const at = free.findIndex((c) => c.description === l.description);
+    const [kept] = at >= 0 ? free.splice(at, 1) : [];
+    if (!kept) await tx.insert(invoiceLines).values({ companyId, invoiceId, ...l, sortOrder });
+    else {
+      const ledgerId = kept.ledgerId ?? l.ledgerId;
+      await tx
+        .update(invoiceLines)
+        .set({ amountCents: l.amountCents, ledgerId, sortOrder })
+        .where(eq(invoiceLines.id, kept.id));
+    }
+  }
+  const dropped = free.map((l) => l.id);
+  if (dropped.length > 0) await tx.delete(invoiceLines).where(inArray(invoiceLines.id, dropped));
   return { before: current.map(lineView), after: next.map(lineView) };
 }
