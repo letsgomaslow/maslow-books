@@ -589,6 +589,39 @@ describe("tag writes", () => {
     expect(r.body.error.message).toBe("Tag at most 5,000 transactions at a time.");
   });
 
+  it("more than 10 tags to add or remove is 400; duplicate entry ids count once against the cap", async () => {
+    const e9 = await transactionEntryId(ht.db, ht.workingId, "E9");
+    const eleven = Array.from({ length: 11 }, (_, i) => `t${i}`);
+    for (const key of ["add", "remove"]) {
+      const r = await call<ErrorBody>(ht, "POST", wt("/entries/tags"), { entryIds: [e9], [key]: eleven });
+      expect([r.status, r.body.error.code], key).toEqual([400, "VALIDATION_ERROR"]);
+    }
+    const same = await call(ht, "POST", wt("/entries/tags"), { entryIds: Array(5001).fill(e9), add: [] });
+    expect([same.status, same.body]).toEqual([200, { updated: 0 }]);
+  });
+
+  it("a tagged transaction keeps its tags when its category changes", async () => {
+    const id = await newTag("Kept");
+    const e6 = await transactionEntryId(ht.db, ht.workingId, "E6");
+    await call(ht, "POST", wt("/entries/tags"), { entryIds: [e6], add: [id] });
+    const detail = await call<{ lines: { ledgerId: string; amountCents: string; bankTransactionId: string | null }[] }>(
+      ht,
+      "GET",
+      wt(`/entries/${e6}`),
+    );
+    const category = detail.body.lines.find((l) => l.bankTransactionId === null);
+    const [meals] = await ht.db
+      .select({ id: schema.ledgers.id })
+      .from(schema.ledgers)
+      .where(and(eq(schema.ledgers.companyId, ht.workingId), eq(schema.ledgers.sortCode, "55500")));
+    expect(meals?.id).not.toBe(category?.ledgerId);
+    const put = await call<{ tags: { id: string }[] }>(ht, "PUT", wt(`/entries/${e6}/categorization`), {
+      splits: [{ ledgerId: meals?.id, amountCents: category?.amountCents }],
+    });
+    expect(put.status).toBe(200);
+    expect(put.body.tags.map((t) => t.id)).toContain(id);
+  });
+
   it("the mirror's tag writes are 409 READ_ONLY_COMPANY, without its id", async () => {
     const writes: [string, string, unknown][] = [
       ["POST", "/tag-groups", { name: "X" }],

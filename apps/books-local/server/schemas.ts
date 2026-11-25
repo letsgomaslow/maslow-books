@@ -212,12 +212,15 @@ export const tagPatchBody = z
   .object({ name: z.string().optional(), groupId: tagGroupId.optional(), enabled: z.boolean().optional() })
   .strict();
 
+/** The most tags one `POST /entries/tags` may add (and, separately, remove). */
+export const MAX_TAGS_PER_CHANGE = 10;
+
 /** `POST /entries/tags`: tags only. Any other key (a ledger, splits, an amount) is refused, never ignored. */
 export const entryTagsBody = z
   .object({
     entryIds: z.array(z.string().min(1)).min(1),
-    add: z.array(z.string().min(1)).optional(),
-    remove: z.array(z.string().min(1)).optional(),
+    add: z.array(z.string().min(1)).max(MAX_TAGS_PER_CHANGE).optional(),
+    remove: z.array(z.string().min(1)).max(MAX_TAGS_PER_CHANGE).optional(),
   })
   .strict();
 

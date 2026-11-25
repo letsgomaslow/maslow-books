@@ -109,6 +109,21 @@ function TagChips({ tags, onRemove, disabled }: TagChipsProps) {
   );
 }
 
+/** "Add tag": choose a tag, then Add (choosing alone, or arrowing through the list, writes nothing). */
+function AddTag(props: { groups: TagGroup[]; disabled: boolean; onAdd: (tagId: string) => void }) {
+  const [tagId, setTagId] = useState("");
+  // A tag just added leaves the list: forget it.
+  const chosen = props.groups.some((g) => g.tags.some((t) => t.id === tagId)) ? tagId : "";
+  return (
+    <div className="mb-entry-tags__add">
+      <TagSelect label="Add tag" groups={props.groups} value={chosen} onChange={setTagId} />
+      <Button size="sm" disabled={!chosen || props.disabled} onClick={() => props.onAdd(chosen)}>
+        Add
+      </Button>
+    </div>
+  );
+}
+
 /** The entry panel's tags: each with Remove, and "Add tag" offering the enabled tags the entry lacks. */
 export function TagPicker({ entryId, tags, readOnly, locked }: TagPickerProps) {
   const setTags = useSetEntryTags();
@@ -131,13 +146,7 @@ export function TagPicker({ entryId, tags, readOnly, locked }: TagPickerProps) {
         disabled={setTags.isPending}
       />
       {readOnly || addable.length === 0 ? null : (
-        <TagSelect
-          label="Add tag"
-          groups={addable}
-          value=""
-          disabled={setTags.isPending}
-          onChange={(id) => id && change({ add: [id] })}
-        />
+        <AddTag groups={addable} disabled={setTags.isPending} onAdd={(id) => change({ add: [id] })} />
       )}
     </fieldset>
   );

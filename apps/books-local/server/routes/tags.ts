@@ -16,8 +16,9 @@ import { entryTagsBody, parse, tagCreateBody, tagGroupBody, tagPatchBody } from 
 import { ACTOR, companyOf } from "../scope.ts";
 
 /**
- * The most entries one `POST /entries/tags` may name: well above the owner's ~1.3k entries (a "select all"), and, for
- * one tag per request (as the UI's bulk actions send), well under Postgres's parameter limit for the lines they carry.
+ * The most distinct entries one `POST /entries/tags` may name: well above the owner's ~1.3k entries (a "select all").
+ * books-core writes the `line_tags` rows in chunks, so the lines × tags they come to never meet Postgres's parameter
+ * limit; the entry ids themselves (5,000 parameters) stay far under it.
  */
 export const MAX_TAG_ENTRIES = 5000;
 
@@ -66,7 +67,7 @@ export function tagRoutes(db: BooksDb): Router {
   tagItemRoutes(db, router);
   router.post("/entries/tags", async (req, res) => {
     const input = parse(entryTagsBody, req.body);
-    if (input.entryIds.length > MAX_TAG_ENTRIES) {
+    if (new Set(input.entryIds).size > MAX_TAG_ENTRIES) {
       throw new ApiError(400, "TOO_MANY_ENTRIES", "Tag at most 5,000 transactions at a time.");
     }
     sendJson(res, await setEntryTags(db, companyOf(res).id, input, ACTOR));

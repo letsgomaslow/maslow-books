@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { Badge, LedgerNode, ReviewStatus, TagGroup, TransactionFilter } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -293,22 +293,43 @@ interface TagFilterProps {
   onChange: (tags: string) => void;
 }
 
-/** `any tag`, the one chosen tag's name, or `3 tags`. */
+/** `any tag`, the one chosen tag's name, or `3 tags`; ids no longer in the list (a deleted tag) aren't counted. */
 function tagSummary(groups: TagGroup[], selected: string[]): string {
-  if (selected.length === 0) return "any tag";
-  const only = groups.flatMap((g) => g.tags).find((t) => t.id === selected[0]);
-  return selected.length === 1 && only ? only.name : `${selected.length} tags`;
+  const chosen = groups.flatMap((g) => g.tags).filter((t) => selected.includes(t.id));
+  if (chosen.length === 0) return "any tag";
+  return chosen.length === 1 ? (chosen[0]?.name ?? "1 tag") : `${chosen.length} tags`;
+}
+
+/**
+ * While `open`, a press anywhere outside `box` closes it. (Focus-out alone can't tell: in Chromium a press on a
+ * label's text blurs the toggle with no new focus target, and closing then would swallow the label's click.)
+ */
+function useCloseOnOutsidePress(box: RefObject<HTMLElement | null>, open: boolean, close: () => void): void {
+  const onClose = useRef(close);
+  useEffect(() => {
+    onClose.current = close;
+  });
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && !box.current?.contains(e.target)) onClose.current();
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [box, open]);
 }
 
 /**
  * Tags: a button that opens a list of the company's tags (by group) to check; rows with any checked tag are shown.
- * Esc closes it and returns to the button; moving focus away closes it. Not shown while the company has no tags (an
- * empty group is no tag) and none is chosen.
+ * Esc closes it and returns to the button; a press outside it, or Tab away from it, closes it. Not shown while the
+ * company has no tags (an empty group is no tag) and none is chosen.
  */
 function TagFilter({ groups: all, selected, onChange }: TagFilterProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const panelId = useId();
+  useCloseOnOutsidePress(box, open, () => setOpen(false));
   const groups = all.filter((g) => g.tags.length > 0);
   if (groups.length === 0 && selected.length === 0) return null;
   const summary = tagSummary(groups, selected);
@@ -317,6 +338,7 @@ function TagFilter({ groups: all, selected, onChange }: TagFilterProps) {
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: container of the disclosure; Esc and focus-out close it
     <div
+      ref={box}
       className="mb-field mb-tx-tag-filter"
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !open) return;
@@ -325,7 +347,8 @@ function TagFilter({ groups: all, selected, onChange }: TagFilterProps) {
         button.current?.focus();
       }}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+        // Focus moved on to something else (Tab away); a press with no new focus is the outside-press hook's.
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
       }}
     >
       <span className="mb-field__label" aria-hidden="true">
@@ -356,7 +379,9 @@ interface TagChecklistProps {
 
 function TagChecklist({ id, groups, selected, onToggle }: TagChecklistProps) {
   return (
-    <fieldset id={id} className="mb-tx-tag-filter__panel">
+    // Focusable (not in the Tab order), so a press on a label's text or a gap keeps focus inside the disclosure
+    // rather than moving it to the page's focusable main region, which would close the list.
+    <fieldset id={id} className="mb-tx-tag-filter__panel" tabIndex={-1}>
       <legend className="mb-sr-only">Filter by tag</legend>
       {groups.map((g) => (
         <fieldset key={g.id} className="mb-tx-tag-filter__group">

@@ -247,6 +247,31 @@ describe("Transactions: tags", () => {
     await waitFor(() => expect(screen.getByTestId("location")).not.toHaveTextContent("tags="));
   });
 
+  test("clicking a tag's name (not its box) filters and keeps the list open; a click outside closes it", async () => {
+    const { urls } = renderAt(`/transactions?${PERIOD}`);
+    await findRow("E6 Placeholder Software");
+    await userEvent.click(screen.getByRole("button", { name: "Tags: any tag" }));
+    const list = screen.getByRole("group", { name: "Filter by tag" });
+    await userEvent.click(within(list).getByText("Engineering"));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("tags=t-eng"));
+    await waitFor(() => expect(urls.some((u) => u.includes("tags=t-eng"))).toBe(true));
+    expect(screen.getByRole("group", { name: "Filter by tag" })).toBeInTheDocument();
+    expect(within(list).getByRole("checkbox", { name: "Engineering" })).toBeChecked();
+    // A click on the panel's own padding or a group's name doesn't close it either.
+    await userEvent.click(within(list).getByText("Department"));
+    expect(screen.getByRole("group", { name: "Filter by tag" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("heading", { level: 1, name: "Transactions" }));
+    expect(screen.queryByRole("group", { name: "Filter by tag" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tags: Engineering" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the filter's summary counts only tags still in the list", async () => {
+    renderAt(`/transactions?${PERIOD}&tags=gone`);
+    expect(await screen.findByRole("button", { name: "Tags: any tag" })).toBeInTheDocument();
+    renderAt(`/transactions?${PERIOD}&tags=gone,t-eng`);
+    expect(await screen.findByRole("button", { name: "Tags: Engineering" })).toBeInTheDocument();
+  });
+
   test("bulk Add tag tags the selected rows", async () => {
     const { calls } = renderAt(`/transactions?${PERIOD}`);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Select E6 Placeholder Software" }));
@@ -304,7 +329,12 @@ describe("Transactions: tags", () => {
     // Neither a tag the entry has nor a disabled one is offered.
     expect(within(add).queryByRole("option", { name: "Engineering" })).not.toBeInTheDocument();
     expect(within(add).queryByRole("option", { name: "Operations" })).not.toBeInTheDocument();
+    const addButton = within(tags).getByRole("button", { name: "Add" });
+    expect(addButton).toBeDisabled();
+    // Choosing (or arrowing through) the list writes nothing; the Add button does.
     await userEvent.selectOptions(add, "Trip");
+    expect(writes(calls)).toEqual([]);
+    await userEvent.click(addButton);
     await waitFor(() => expect(writes(calls)).toHaveLength(1));
     expect(writes(calls)[0]).toEqual({
       method: "POST",

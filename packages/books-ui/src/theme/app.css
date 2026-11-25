@@ -3993,6 +3993,10 @@ a.mb-button {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .mb-entry-tags .mb-section-title,
@@ -4027,7 +4031,14 @@ a.mb-button {
   padding-right: 10px;
 }
 
-.mb-entry-tags .mb-field {
+.mb-entry-tags__add {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.mb-entry-tags__add .mb-field {
+  flex: 1;
   max-width: 280px;
 }
 
@@ -4075,13 +4086,6 @@ a.mb-button {
 
 .mb-settings__tag-form .mb-report__error {
   flex-basis: 100%;
-}
-
-.mb-entry-tags {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 
 .mb-entry-tags > legend {
