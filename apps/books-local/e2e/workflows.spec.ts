@@ -1,5 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
+import { renderCsv } from "../../../packages/books-core/src/synth/csv.ts";
 import { expect, test } from "./fixtures.ts";
+import { postImport, uploadStatement } from "./setup.ts";
+import type { UploadFile } from "./synth-files.ts";
 
 /** The fixture's whole range (the app's default period, last month, holds no fixture data). */
 const ALL = "from=2025-01-01&to=2026-12-31";
@@ -329,4 +332,162 @@ test("10. open the demo business: built offline, in demo mode, with real books b
   await expect(banner.getByRole("combobox", { name: "Company" }).locator("option:checked")).toHaveText(
     /^Working books/,
   );
+});
+
+/** The fixture's checking account (Mercury's name for it, as the pickers list it). */
+const CHECKING = "Mercury Checking";
+
+/** Home → Needs attention → the Reconciliation link, `N unreconciled months`. */
+const unreconciledLink = (page: Page): Locator =>
+  page
+    .getByRole("region", { name: "Needs attention" })
+    .getByRole("link", { name: /^Reconciliation \d+ unreconciled months?$/ });
+
+/** Home's unreconciled-months count, once the dashboard has loaded. */
+async function unreconciledCount(page: Page): Promise<number> {
+  await page.goto("/");
+  const link = unreconciledLink(page);
+  await expect(link).toBeVisible();
+  const n = /(\d+) unreconciled/.exec((await link.textContent()) ?? "")?.[1];
+  if (n === undefined) throw new Error("Home shows no unreconciled-months count");
+  return Number(n);
+}
+
+/** A figure of the period summary (`Statement`, `Books`, `Difference`): its value, not the note under it. */
+const figure = (summary: Locator, term: string): Locator =>
+  summary.getByRole("term").filter({ hasText: term }).locator("..").getByRole("definition").first();
+
+/** Types and saves a statement ending balance for the shown period. */
+async function saveStatementBalance(page: Page, amount: string): Promise<void> {
+  const form = page.getByRole("form", { name: "Type a statement balance" });
+  await form.getByLabel("Statement ending balance").fill(amount);
+  await form.getByRole("button", { name: "Save balance" }).click();
+  await expect(form.getByRole("button", { name: "Save balance" })).toBeEnabled();
+}
+
+test("11. reconcile a month: a wrong statement balance is found by the diff finder, the right one reconciles, and Home's count drops", async ({
+  page,
+}) => {
+  // February 2026 (ruling G1): E8 Unknown Merchant 7.50 is dated 2026-02-10. The books end February at 942.50:
+  // E1 1,000.00 + E2 500.00 − E4 300.00 − E5 100.00 − E7 150.00 − E8 7.50 (E9 is March's).
+  const before = await unreconciledCount(page);
+  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Reconciliation" }).click();
+  await page.getByLabel("Account").selectOption({ label: CHECKING });
+  await page.getByRole("group", { name: "Year" }).getByRole("button", { name: "2026" }).click();
+  await page
+    .getByRole("group", { name: "Statement period" })
+    .getByRole("button", { name: /^Feb\b/ })
+    .click();
+  const summary = page.getByRole("region", { name: "Period ending Feb 28, 2026" });
+  await expect(figure(summary, "Books")).toHaveText("942.50");
+
+  // Difference is books minus statement: 942.50 − 950.00.
+  await saveStatementBalance(page, "950.00");
+  await expect(figure(summary, "Difference")).toHaveText("-7.50");
+  await summary.getByRole("button", { name: "Find the difference" }).click();
+  const finder = page.getByRole("dialog", { name: "Find the difference" });
+  const suspects = finder.getByRole("list", { name: "Rows that could explain it" }).getByRole("listitem");
+  await expect(suspects.filter({ hasText: "Unknown Merchant" })).toContainText("7.50");
+  await finder.getByRole("button", { name: "Close panel" }).click();
+  await expect(finder).toHaveCount(0);
+
+  await saveStatementBalance(page, "942.50");
+  await expect(figure(summary, "Difference")).toHaveText("0.00");
+  await summary.getByRole("button", { name: "Mark reconciled" }).click();
+  await expect(summary.getByText("Reconciled", { exact: true })).toBeVisible();
+
+  // The period's URL (`?account=&year=&end=`), loaded afresh after Home: the mark is stored, not screen state.
+  const periodUrl = page.url();
+  expect(await unreconciledCount(page)).toBe(before - 1);
+  await page.goto(periodUrl);
+  await expect(summary.getByText("Reconciled", { exact: true })).toBeVisible();
+  await expect(figure(summary, "Difference")).toHaveText("0.00");
+});
+
+/** The April deposit that pays INV-0002 (all names and numbers fictional). */
+const DEPOSIT = { date: "2026-04-20", from: "Example Customer LLC", amount: "1,250.00", long: "Apr 20, 2026" };
+
+/** April 2026 checking as a one-row CSV: beginning 1,192.50 (the books' March 31 balance), ending 2,442.50. */
+const aprilCsv = (): UploadFile => ({
+  name: "mercury-checking-2026-04.csv",
+  mimeType: "text/csv",
+  buffer: Buffer.from(
+    renderCsv(
+      {
+        kind: "bank",
+        periodStart: "2026-04-01",
+        periodEnd: "2026-04-30",
+        beginningCents: 119_250n,
+        endingCents: 244_250n,
+        rows: [{ date: DEPOSIT.date, description: DEPOSIT.from, amountCents: 125_000n }],
+      },
+      "chase-like",
+    ),
+  ),
+});
+
+/** Invoices → INV-0002's panel. */
+async function openInv0002(page: Page): Promise<Locator> {
+  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Invoices" }).click();
+  await page.getByRole("table", { name: "Invoices" }).getByRole("button", { name: "INV-0002" }).click();
+  const invoice = page.getByRole("dialog", { name: "Invoice INV-0002" });
+  await expect(invoice).toBeVisible();
+  return invoice;
+}
+
+/** An invoice panel's Details fact (`Outstanding`, `Status`). */
+const fact = (invoice: Locator, term: string): Locator =>
+  invoice
+    .getByRole("term")
+    .filter({ hasText: new RegExp(`^${term}$`) })
+    .locator("..")
+    .getByRole("definition");
+
+/** The April deposit's row on Transactions (April only: E2 also names the customer), plus `query`'s filters. */
+async function depositRow(page: Page, query = ""): Promise<Locator> {
+  await page.goto(`/transactions?from=2026-04-01&to=2026-04-30${query}`);
+  const row = txRow(page, DEPOSIT.from);
+  await expect(row).toHaveCount(1);
+  return row;
+}
+
+/** The deposit is on Uncategorized Cash Inflow, editable, with the Uncategorized badge. */
+async function expectUncategorizedDeposit(page: Page): Promise<void> {
+  const name = `Change category for ${DEPOSIT.from}, currently Uncategorized Cash Inflow (Uncategorized)`;
+  await expect((await depositRow(page)).getByRole("button", { name, exact: true })).toBeVisible();
+}
+
+test("12. match an invoice payment: a deposit is matched to INV-0002 and unmatched again", async ({ page }) => {
+  await page.goto("/");
+  await uploadStatement(page, "bank", CHECKING, aprilCsv());
+  await postImport(page, 1);
+  await expectUncategorizedDeposit(page);
+
+  let invoice = await openInv0002(page);
+  await invoice.getByRole("tab", { name: "Suggested deposits" }).click();
+  await invoice
+    .getByRole("button", { name: `Match ${DEPOSIT.amount} from ${DEPOSIT.from} on ${DEPOSIT.long}` })
+    .click();
+  const match = page.getByRole("dialog", { name: "Match deposit to INV-0002" });
+  await match.getByRole("button", { name: "Match payment" }).click();
+  await expect(match).toHaveCount(0);
+  await invoice.getByRole("tab", { name: "Details" }).click();
+  await expect(fact(invoice, "Status")).toHaveText("Paid");
+  await expect(fact(invoice, "Outstanding")).toHaveText("0.00");
+
+  // A paying deposit's category cell shows "Pays INV-0002" in place of its method badge (the cell is read-only until
+  // unmatched), so the Matched badge is checked through the Matched method filter, which filters on that badge.
+  const matched = await depositRow(page, "&method=matched");
+  await expect(matched.getByRole("link", { name: "Pays INV-0002" })).toBeVisible();
+  await expect(matched.getByRole("gridcell").filter({ hasText: "Pays INV-0002" })).toContainText("Sales Revenue");
+
+  invoice = await openInv0002(page);
+  await invoice.getByRole("tab", { name: "Payments" }).click();
+  await invoice.getByRole("button", { name: `Unmatch the payment of ${DEPOSIT.amount} on ${DEPOSIT.long}` }).click();
+  const unmatch = page.getByRole("dialog", { name: "Unmatch this payment?" });
+  await unmatch.getByRole("button", { name: "Unmatch payment" }).click();
+  await expect(unmatch).toHaveCount(0);
+  await invoice.getByRole("tab", { name: "Details" }).click();
+  await expect(fact(invoice, "Outstanding")).toHaveText("1,250.00");
+  await expectUncategorizedDeposit(page);
 });
