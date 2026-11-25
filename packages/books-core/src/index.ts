@@ -170,9 +170,17 @@ export {
   type ReceiptUpload,
   type ReceiptView,
 } from "./receipts/views.ts";
+export {
+  type Differences,
+  type Divergence,
+  findDifferences,
+  type Suspect,
+  type SuspectKind,
+} from "./reconcile/differences.ts";
 export * from "./reconcile/errors.ts";
 export { type PeriodStatus, type ReconciliationPeriod, reconciliationPeriods } from "./reconcile/periods.ts";
 export * from "./reconcile/reconcile.ts";
+export { accountRegister, type Register, type RegisterLine } from "./reconcile/register.ts";
 export type { StatementBalance, StatementSource } from "./reconcile/statements.ts";
 export * from "./reports/index.ts";
 export * from "./rules/apply.ts";
