@@ -47,20 +47,15 @@ export function CardPaidDialog(props: CardPaidDialogProps) {
     [chosen, rows],
   );
   const preview = useCardPaidPreview(input);
-  const record = useRecordCardPaid();
-  const toast = useToast();
   // The query is per selection: its answer is never a previous choice's. Settled means answered and not refetching.
   const settled = input !== null && !preview.isFetching;
   const plans = settled && preview.isSuccess ? preview.data : undefined;
+  const record = useRecord(() => {
+    onClose();
+    props.onRecorded();
+  });
   const confirm = () => {
-    if (!input || !chosen || !plans) return;
-    record.mutate(input, {
-      onSuccess: (result) => {
-        toast.show(recordedText(result, chosen.name), { tone: "success" });
-        onClose();
-        props.onRecorded();
-      },
-    });
+    if (input && chosen && plans) record.run(input, chosen.name);
   };
   const footer = (
     <>
@@ -93,6 +88,20 @@ export function CardPaidDialog(props: CardPaidDialogProps) {
       ) : null}
     </Dialog>
   );
+}
+
+/** Records the choice; on success, toasts the counts (corrected, moved, already there) and calls `onDone`. */
+function useRecord(onDone: () => void) {
+  const record = useRecordCardPaid();
+  const toast = useToast();
+  const run = (input: CardPaidInput, cardName: string) =>
+    record.mutate(input, {
+      onSuccess: (result) => {
+        toast.show(recordedText(result, cardName), { tone: "success" });
+        onDone();
+      },
+    });
+  return { run, isPending: record.isPending, error: record.error };
 }
 
 function CardChoice(props: { cards: CardAccount[]; chosen: Chosen | null; onChoose: (c: Chosen) => void }) {
