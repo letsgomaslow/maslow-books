@@ -28,7 +28,12 @@ const KIND = "cardPaymentToCardPayable";
 /** A counterpart is dated within this many business days of the payment. */
 const COUNTERPART_BUSINESS_DAYS = 5;
 
-export type CardPaymentErrorCode = "WRONG_TASK_KIND" | "TASK_NOT_OPEN" | "NOT_A_CARD";
+export type CardPaymentErrorCode =
+  | "WRONG_TASK_KIND"
+  | "TASK_NOT_OPEN"
+  | "NOT_A_CARD"
+  /** The task's entry no longer has a bank line on a non-card account (unlinked or reclassified since detection). */
+  | "NO_PAYMENT_LINE";
 
 export class CardPaymentError extends Error {
   readonly code: CardPaymentErrorCode;
@@ -456,7 +461,8 @@ async function recordOnTask(tx: Tx, companyId: string, taskId: string, ctx: Move
  * Records which card each payment paid, all or nothing. Per task, the target is 19300 or the card's own ledger
  * (approach E); a closed entry gets a correction, an open one is recategorized, one already on the target is only
  * resolved. Checks, in order: READ_ONLY_COMPANY, NOT_FOUND / NOT_A_CARD (the card), then per task NOT_FOUND,
- * WRONG_TASK_KIND, TASK_NOT_OPEN; then the correction's and recategorize's own checks.
+ * WRONG_TASK_KIND, TASK_NOT_OPEN; NO_PAYMENT_LINE (a task whose entry lost its non-card bank line); then the
+ * correction's and recategorize's own checks. Any refusal, however late, rolls the whole batch back.
  */
 export async function recordCardPaid(
   db: BooksDb,
@@ -472,6 +478,9 @@ export async function recordCardPaid(
     const result: CardPaidResult = { corrected: 0, recategorized: 0, unchanged: 0 };
     if (ids.length === 0) return result;
     const rows = await paymentRows(tx, companyId, sql`t.id in ${inList(ids)}`);
+    if (rows.length !== ids.length) {
+      throw new CardPaymentError("NO_PAYMENT_LINE", "A card payment no longer has the bank line it was found with");
+    }
     const payments = await withCounterparts(
       tx,
       companyId,

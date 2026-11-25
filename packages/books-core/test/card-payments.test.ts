@@ -1,14 +1,16 @@
 import { fileURLToPath } from "node:url";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import {
   auditLog,
   bankTransactions,
+  invoices,
   journalEntries,
   journalLines,
   ledgers,
   lineTags,
+  paymentApplications,
   sourceAccounts,
   tags,
   tasks,
@@ -246,6 +248,31 @@ describe("card-payment worksheet", () => {
     expect(lines).toHaveLength(4);
   });
 
+  it("the CSV neutralizes a leading TAB, CR or - in text, never in the amount or date", () => {
+    const row: CardPaymentRow = {
+      taskId: "t",
+      status: "open",
+      entryId: "e",
+      date: "2026-02-16",
+      amountCents: -1234n,
+      description: "\tcmd",
+      sourceAccountName: "-Ops",
+      counterparty: "\rX",
+      methodKind: null,
+      mercuryCategory: null,
+      cardLast4: null,
+      liabilityLedgerName: "Credit Cards Payable",
+      locked: false,
+      payeeGroup: "CMD",
+      paidCard: null,
+      movedTo: null,
+      counterparts: [],
+    };
+    const [, body] = cardPaymentsCsv([row]).split(/\r\n(?=2026)/);
+    // A leading CR also forces quoting: the `'` goes inside the quotes.
+    expect(body).toBe(`2026-02-16,-12.34,'\tcmd,'-Ops,"'\rX",,,,Credit Cards Payable,open,\r\n`);
+  });
+
   it("listCardPayments finds a card's opposite equal row within 5 business days as a counterpart", async () => {
     const companyId = await fresh();
     const card = await accountOf(companyId, "2101");
@@ -480,6 +507,88 @@ describe("card-payment worksheet", () => {
     expect(await linesOf(pay.entryId)).toEqual({ "1101": -12000n, "21000": 12000n });
     expect((await taskFor(companyId, row.entryId)).status).toBe("open");
     expect((await taskFor(companyId, pay.entryId)).status).toBe("open");
+  });
+
+  /** The batch's own audit rows (the tests post their setup as `test`). */
+  const batchAudit = (companyId: string) =>
+    db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, companyId), eq(auditLog.actor, "me")));
+  async function bankLineOf(entryId: string): Promise<string> {
+    const [line] = await db
+      .select({ id: journalLines.id })
+      .from(journalLines)
+      .where(and(eq(journalLines.journalEntryId, entryId), isNotNull(journalLines.bankTransactionId)));
+    if (!line) throw new Error(`no bank line on ${entryId}`);
+    return line.id;
+  }
+
+  it("a closed payment already on the target is resolved with its card, with no correction", async () => {
+    const companyId = await fresh();
+    const card = await accountOf(companyId, "2101");
+    let pay = { btId: "", entryId: "" };
+    await unlocked(companyId, async () => {
+      pay = await bankEntry(companyId, { date: "2025-09-15", bank: "1101", other: "2101", bankCents: -8000n });
+    });
+    await detect(companyId);
+    const task = await taskFor(companyId, pay.entryId);
+    const out = await recordCardPaid(db, companyId, { taskIds: [task.id], cardSourceAccountId: card }, "me");
+    expect(out).toEqual({ corrected: 0, recategorized: 0, unchanged: 1 });
+    expect((await correctionOf(companyId, pay.entryId)).dates).toEqual([]);
+    expect(await linesOf(pay.entryId)).toEqual({ "1101": -8000n, "2101": 8000n });
+    expect(await taskFor(companyId, pay.entryId)).toMatchObject({
+      status: "resolved",
+      detail: { userSet: true, paidCard: { name: "Mercury Credit" }, movedTo: { name: "Card" } },
+    });
+  });
+
+  it("a task whose payment line is gone refuses the batch, recording nothing", async () => {
+    const companyId = await fresh();
+    const pay = await openPayment(companyId);
+    await detect(companyId);
+    const row = await e4(companyId);
+    const open = await taskFor(companyId, pay.entryId);
+    // After detection, the payment's bank row is unlinked from its entry: the task has no payment line left.
+    await db
+      .update(journalLines)
+      .set({ bankTransactionId: null })
+      .where(eq(journalLines.id, await bankLineOf(pay.entryId)));
+    const card = await accountOf(companyId, "2101");
+    const bad = recordCardPaid(db, companyId, { taskIds: [row.taskId, open.id], cardSourceAccountId: card }, "me");
+    await expect(bad).rejects.toMatchObject({ code: "NO_PAYMENT_LINE" });
+    expect((await correctionOf(companyId, row.entryId)).dates).toEqual([]);
+    expect((await taskFor(companyId, row.entryId)).status).toBe("open");
+    expect((await taskFor(companyId, pay.entryId)).status).toBe("open");
+    expect(await batchAudit(companyId)).toEqual([]);
+  });
+
+  it("a failure after the first correction rolls the whole batch back", async () => {
+    const companyId = await fresh();
+    const pay = await openPayment(companyId);
+    // The 2026 payment's bank line pays an invoice, so recategorizing it is refused (MATCHED_TO_INVOICE).
+    const [invoice] = await db
+      .insert(invoices)
+      .values({ companyId, status: "open", grossCents: 12000n, remainingCents: 0n })
+      .returning({ id: invoices.id });
+    await db.insert(paymentApplications).values({
+      companyId,
+      invoiceId: invoice?.id ?? "",
+      journalLineId: await bankLineOf(pay.entryId),
+      matchedCents: 12000n,
+    });
+    await detect(companyId);
+    const row = await e4(companyId);
+    const open = await taskFor(companyId, pay.entryId);
+    const card = await accountOf(companyId, "2101");
+    // E4 (2025-08-01) is recorded first, so its correction is posted before the 2026 payment fails.
+    const batch = recordCardPaid(db, companyId, { taskIds: [open.id, row.taskId], cardSourceAccountId: card }, "me");
+    await expect(batch).rejects.toMatchObject({ code: "MATCHED_TO_INVOICE" });
+    expect((await correctionOf(companyId, row.entryId)).dates).toEqual([]);
+    expect(await linesOf(pay.entryId)).toEqual({ "1101": -12000n, "21000": 12000n });
+    expect((await taskFor(companyId, row.entryId)).status).toBe("open");
+    expect((await taskFor(companyId, pay.entryId)).status).toBe("open");
+    expect(await batchAudit(companyId)).toEqual([]);
   });
 
   it("after recording, detection doesn't reopen the task", async () => {
