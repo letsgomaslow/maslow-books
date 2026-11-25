@@ -20,7 +20,7 @@ import { recategorizeEntry, type Split } from "../ledger/edit.ts";
 import { assertDateOpen } from "../ledger/entry-validation.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
-import { loadInvoice, orderedLines } from "./detail.ts";
+import { loadInvoice, orderedLines, sharedDepositSql } from "./detail.ts";
 import { InvoiceMatchError } from "./errors.ts";
 import { isOpenInvoice } from "./open.ts";
 import { type DepositRow, depositRows } from "./suggest.ts";
@@ -143,15 +143,34 @@ interface Prior {
   method: string | null;
 }
 
+/** The ledger the owner picked for the invoice's unmapped lines, as the `invoice.match` audit row records it. */
+interface LedgerPick {
+  ledgerId: string;
+  lines: { description: string | null; before: null; after: string }[];
+}
+
+/** Writes the picked ledger onto the invoice's lines that have none (it stays after an unmatch). */
+async function pickLedger(tx: Tx, invoiceId: string, ledgerId: string | null): Promise<LedgerPick | null> {
+  if (!ledgerId) return null;
+  const rows = await tx
+    .update(invoiceLines)
+    .set({ ledgerId })
+    .where(and(eq(invoiceLines.invoiceId, invoiceId), isNull(invoiceLines.ledgerId)))
+    .returning({ description: invoiceLines.description, sortOrder: invoiceLines.sortOrder, id: invoiceLines.id });
+  rows.sort((a, b) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : 1));
+  return { ledgerId, lines: rows.map((r) => ({ description: r.description, before: null, after: ledgerId })) };
+}
+
 /** Records the application on the deposit's bank line and lowers what the invoice owes (`paid` at 0). */
 async function recordApplication(
   tx: Tx,
   companyId: string,
   invoice: StoredInvoice,
   d: DepositRow,
-  prior: Prior,
+  changes: { prior: Prior; pick: LedgerPick | null },
   actor: string,
 ): Promise<string> {
+  const { prior, pick } = changes;
   const [app] = await tx
     .insert(paymentApplications)
     .values({
@@ -184,6 +203,7 @@ async function recordApplication(
       amountCents: d.amountCents.toString(),
       remainingCents: remainingCents.toString(),
       status,
+      ...(pick ? { ledgerForUnmapped: pick } : {}),
     },
   });
   return applicationId;
@@ -217,13 +237,8 @@ export async function matchInvoicePayment(
       method: "matched",
       reason: "invoicePayment",
     });
-    if (picked) {
-      await tx
-        .update(invoiceLines)
-        .set({ ledgerId: picked })
-        .where(and(eq(invoiceLines.invoiceId, invoice.id), isNull(invoiceLines.ledgerId)));
-    }
-    return { applicationId: await recordApplication(tx, companyId, invoice, deposit, prior, actor) };
+    const pick = await pickLedger(tx, invoice.id, picked);
+    return { applicationId: await recordApplication(tx, companyId, invoice, deposit, { prior, pick }, actor) };
   });
 }
 
@@ -262,16 +277,19 @@ async function loadApplication(tx: Tx, companyId: string, applicationId: string,
     .innerJoin(journalEntries, eq(journalEntries.id, journalLines.journalEntryId))
     .where(eq(journalLines.id, app.journalLineId));
   if (!bank) throw new NotFoundError(`Payment ${applicationId} has no deposit`);
-  return { app, bank };
+  const shared = await tx.execute<{ shared: boolean }>(
+    sql`select ${sharedDepositSql} as shared from payment_applications pa where pa.id = ${app.id}`,
+  );
+  return { app, bank, shared: shared.rows[0]?.shared === true };
 }
 
 /**
  * Unmatches a payment, in one transaction and in this order: the application goes (so the MATCHED_TO_INVOICE guard no
  * longer applies); the deposit gets back its category lines and method (an imported application's deposit goes to
  * Uncategorized Cash Inflow); the invoice owes the amount again, and a `paid` it no longer is returns to the status
- * before the match. NOT_FOUND also when `opts.invoiceId` names another invoice. READ_ONLY_COMPANY, CLOSED_PERIOD for
- * a closed-period deposit; a deposit that still carries another application refuses the restore (MATCHED_TO_INVOICE)
- * and nothing changes. Audited `invoice.unmatch`.
+ * before the match. Refuses, before anything changes: READ_ONLY_COMPANY; NOT_FOUND (also when `opts.invoiceId` names
+ * another invoice); CLOSED_PERIOD for a closed-period deposit; SHARED_DEPOSIT when the deposit carries another
+ * application too (Mercury split it over invoices; there is no group unmatch). Audited `invoice.unmatch`.
  */
 export async function unmatchInvoicePayment(
   db: BooksDb,
@@ -282,8 +300,14 @@ export async function unmatchInvoicePayment(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const { closeDate } = await loadWritableCompany(tx, companyId);
-    const { app, bank } = await loadApplication(tx, companyId, applicationId, opts.invoiceId);
+    const { app, bank, shared } = await loadApplication(tx, companyId, applicationId, opts.invoiceId);
     assertDateOpen(bank.date, closeDate);
+    if (shared) {
+      throw new InvoiceMatchError(
+        "SHARED_DEPOSIT",
+        "Mercury applied this deposit to several invoices, so it can't be unmatched here",
+      );
+    }
     const invoice = await loadInvoice(tx, companyId, app.invoiceId);
     await tx.delete(paymentApplications).where(eq(paymentApplications.id, app.id));
     const splits = await restoredSplits(tx, companyId, app, bank.cents, actor);

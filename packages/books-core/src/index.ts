@@ -106,6 +106,7 @@ export {
   type InvoicePayment,
   invoiceDetail,
   type MercuryInvoicePayment,
+  type UnmatchBlock,
 } from "./invoices/detail.ts";
 export * from "./invoices/errors.ts";
 export { allocatePayment, type MatchInput, matchInvoicePayment, unmatchInvoicePayment } from "./invoices/match.ts";

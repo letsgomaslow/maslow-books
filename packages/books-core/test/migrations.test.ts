@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "../src/db/schema.ts";
+import { inInvoiceOrder } from "../src/invoices/line-order.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const dirs: string[] = [];
@@ -97,7 +98,55 @@ async function seedExportedInvoice(db: ReturnType<typeof drizzle>): Promise<void
     values ('pa1', 'w', 'i1', 'j2', 5000, 'applied')`);
 }
 
+/** The exported invoice with five more lines, inserted in an order that is neither the line order nor id order. */
+async function seedMultiLineInvoice(db: ReturnType<typeof drizzle>): Promise<void> {
+  await seedExportedInvoice(db);
+  await db.execute(sql`insert into invoice_lines (id, company_id, invoice_id, ledger_id, description, amount_cents) values
+    ('il-y', 'w', 'i1', 'l-sales', 'Hosting', 1000),
+    ('il-0', 'w', 'i1', null, 'Design services', 5000),
+    ('il-x', 'w', 'i1', 'l-sales', null, 5000),
+    ('il-z', 'w', 'i1', 'l-sales', 'Retainer', 20000),
+    ('il-w', 'w', 'i1', 'l-sales', 'Additional work', 5000)`);
+}
+
 describe("migrations upgrade a database that already holds books", () => {
+  it("payment_application_matches: 0030 orders a multi-line exported invoice's lines by the one line order", async () => {
+    const { db, close } = await upgradeFrom(30, seedMultiLineInvoice);
+    try {
+      const res = await db.execute<{
+        id: string;
+        sort_order: number;
+        description: string | null;
+        ledger_id: string | null;
+        cents: string;
+      }>(
+        sql`select id, sort_order, description, ledger_id, amount_cents::text as cents from invoice_lines order by sort_order`,
+      );
+      // Amount descending, then description (none last), then ledger (none last): never id or insertion order.
+      expect(res.rows.map((r) => [r.id, r.sort_order])).toEqual([
+        ["il-z", 0],
+        ["il-w", 1],
+        ["il1", 2],
+        ["il-0", 3],
+        ["il-x", 4],
+        ["il-y", 5],
+      ]);
+      // The importer and the sync order new lines with the same rule.
+      const lines = res.rows.map((r) => ({
+        id: r.id,
+        description: r.description,
+        ledgerId: r.ledger_id,
+        amountCents: BigInt(r.cents),
+      }));
+      const shuffled = [...lines].reverse();
+      expect(inInvoiceOrder(shuffled).map((l) => [l.id, l.sortOrder])).toEqual(
+        res.rows.map((r) => [r.id, r.sort_order]),
+      );
+    } finally {
+      await close();
+    }
+  });
+
   it("payment_application_matches: 0030 applies over 0029 with the mini import's applications", async () => {
     const { db, close } = await upgradeFrom(30, seedExportedInvoice);
     try {

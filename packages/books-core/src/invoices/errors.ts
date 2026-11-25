@@ -9,7 +9,9 @@ export type InvoiceMatchCode =
   /** A partial payment can't be spread over an invoice with a zero or negative line. */
   | "PARTIAL_NEEDS_POSITIVE_LINES"
   /** An invoice line has no ledger and none was picked (`ledgerForUnmapped`). */
-  | "LINE_NEEDS_LEDGER";
+  | "LINE_NEEDS_LEDGER"
+  /** The deposit carries several imported applications (Mercury split it over invoices): none can be unmatched here. */
+  | "SHARED_DEPOSIT";
 
 export class InvoiceMatchError extends Error {
   readonly code: InvoiceMatchCode;

@@ -13,6 +13,7 @@
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { type ArPayment, customers, invoiceLines, invoices, ledgers, paymentApplications } from "../db/schema.ts";
+import { inInvoiceOrder } from "../invoices/line-order.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { type Cents, toCents } from "../money.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
@@ -499,7 +500,7 @@ async function createInvoice(ctx: Ctx, rows: InvoiceRow[], fields: ReturnType<ty
   if (row) rows.push(row);
   const lines = linesOf(ctx, fields.grossCents, read);
   if (lines.length > 0) {
-    await tx.insert(invoiceLines).values(lines.map((l, sortOrder) => ({ companyId, invoiceId: id, ...l, sortOrder })));
+    await tx.insert(invoiceLines).values(inInvoiceOrder(lines).map((l) => ({ companyId, invoiceId: id, ...l })));
   }
   await writeAudit(tx, companyId, {
     actor: ctx.actor,
@@ -533,17 +534,14 @@ async function replaceLinesIfChanged(ctx: Ctx, invoiceId: string, next: LineInpu
     .orderBy(asc(invoiceLines.sortOrder), asc(invoiceLines.id));
   if (lineKey(current) === lineKey(next)) return null;
   const free = [...current];
-  for (const [sortOrder, l] of next.entries()) {
+  const paired = next.map((l) => {
     const at = free.findIndex((c) => c.description === l.description);
     const [kept] = at >= 0 ? free.splice(at, 1) : [];
-    if (!kept) await tx.insert(invoiceLines).values({ companyId, invoiceId, ...l, sortOrder });
-    else {
-      const ledgerId = kept.ledgerId ?? l.ledgerId;
-      await tx
-        .update(invoiceLines)
-        .set({ amountCents: l.amountCents, ledgerId, sortOrder })
-        .where(eq(invoiceLines.id, kept.id));
-    }
+    return { ...l, keptId: kept?.id ?? null, ledgerId: kept?.ledgerId ?? l.ledgerId };
+  });
+  for (const { keptId, ...l } of inInvoiceOrder(paired)) {
+    if (keptId === null) await tx.insert(invoiceLines).values({ companyId, invoiceId, ...l });
+    else await tx.update(invoiceLines).set(l).where(eq(invoiceLines.id, keptId));
   }
   const dropped = free.map((l) => l.id);
   if (dropped.length > 0) await tx.delete(invoiceLines).where(inArray(invoiceLines.id, dropped));

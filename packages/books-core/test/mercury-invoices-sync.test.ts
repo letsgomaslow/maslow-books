@@ -425,12 +425,14 @@ describe("syncMercuryInvoices", () => {
       .from(invoiceLines)
       .where(eq(invoiceLines.invoiceId, row.id))
       .orderBy(invoiceLines.sortOrder);
+    expect(after.map((l) => l.sortOrder)).toEqual([0, 1, 2, 3]);
     const idOf = (rows: typeof before, d: string) => rows.find((l) => l.description === d)?.id;
     expect(after.map((l) => [l.description, l.amountCents, l.sortOrder])).toEqual([
-      ["Design", 5000n, 0],
-      ["Setup", 1000n, 1],
-      ["Hosting", 110000n, 2],
-      ["Sales tax", 7200n, 3],
+      // The one invoice line order (amount descending), as the export importer and migration 0030 use.
+      ["Hosting", 110000n, 0],
+      ["Sales tax", 7200n, 1],
+      ["Design", 5000n, 2],
+      ["Setup", 1000n, 3],
     ]);
     for (const d of ["Design", "Hosting", "Sales tax"]) expect(idOf(after, d)).toBe(idOf(before, d));
     expect(after.find((l) => l.description === "Sales tax")?.ledgerId).toBe(picked);

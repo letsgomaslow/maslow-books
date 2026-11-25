@@ -1,3 +1,5 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { and, asc, eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { closeDatabase } from "../src/db/client.ts";
@@ -38,7 +40,7 @@ import {
   unmatchedDeposits,
   unmatchInvoicePayment,
 } from "../src/index.ts";
-import { MINI_EXPORT, newTestDb } from "./helpers.ts";
+import { MINI_EXPORT, newTestDb, withFixtureCopy } from "./helpers.ts";
 import { booksFor, ledgerByCode, row } from "./import-helpers.ts";
 
 interface Scene {
@@ -365,7 +367,15 @@ describe("match", () => {
     });
     const detail = await invoiceDetail(s.db, s.companyId, invoiceId);
     expect(detail.payments).toEqual([
-      { applicationId, method: "user", date: "2026-02-10", entryId: d.entryId, amountCents: 120000n, locked: false },
+      {
+        applicationId,
+        method: "user",
+        date: "2026-02-10",
+        entryId: d.entryId,
+        amountCents: 120000n,
+        locked: false,
+        unmatchable: null,
+      },
     ]);
   });
 
@@ -440,6 +450,14 @@ describe("match", () => {
       { description: "Work", ledgerId: s.sales, ledgerName: "Sales Revenue", amountCents: 100000n },
       { description: "Sales tax", ledgerId: other, ledgerName: "Sales Revenue", amountCents: 8000n },
     ]);
+    // The pick changes the invoice for good (unmatch keeps it), so the match's audit row records it.
+    const [audit] = await s.db
+      .select({ after: auditLog.after })
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "invoice.match")));
+    expect(audit?.after).toMatchObject({
+      ledgerForUnmapped: { ledgerId: other, lines: [{ description: "Sales tax", before: null, after: other }] },
+    });
   });
 
   it("refuses a non-deposit, a deposit already matched, and an unknown invoice or deposit", async () => {
@@ -553,28 +571,59 @@ describe("unmatch", () => {
     expect(await invoiceRow(s.db, invoiceId)).toMatchObject({ status: "open", remainingCents: 50000n });
   });
 
-  it("a deposit carrying two imported applications can't lose one: the restore is refused and nothing changes", async () => {
+  it("a deposit carrying two imported applications is refused with SHARED_DEPOSIT before anything changes", async () => {
     const s = await scene();
     const a = await addOpenInvoice(s.db, s.companyId, { ...ONE_LINE(s, 30000n), status: "paid" });
     const b = await addOpenInvoice(s.db, s.companyId, { ...ONE_LINE(s, 20000n), number: "INV-0003", status: "paid" });
+    await s.db.update(invoices).set({ remainingCents: 0n }).where(eq(invoices.companyId, s.companyId));
     const d = await addDeposit(s, {
       date: "2026-02-10",
       cents: 50000n,
       lines: [{ ledgerId: s.sales, amountCents: -50000n }],
     });
     const bankLine = await bankLineOf(s.db, d.entryId);
-    const [appA] = await s.db
+    const [appA, appB] = await s.db
       .insert(paymentApplications)
       .values([
         { companyId: s.companyId, invoiceId: a, journalLineId: bankLine, matchedCents: 30000n, status: "applied" },
         { companyId: s.companyId, invoiceId: b, journalLineId: bankLine, matchedCents: 20000n, status: "applied" },
       ])
       .returning();
-    expect(await rejectCode(unmatchInvoicePayment(s.db, s.companyId, appA?.id ?? "", "test"))).toBe(
-      "MATCHED_TO_INVOICE",
-    );
+    const audits = () => s.db.$count(auditLog, eq(auditLog.companyId, s.companyId));
+    const before = await audits();
+    for (const app of [appA, appB]) {
+      expect(await rejectCode(unmatchInvoicePayment(s.db, s.companyId, app?.id ?? "", "test"))).toBe("SHARED_DEPOSIT");
+    }
     expect(await applicationsOf(s.db, a)).toHaveLength(1);
+    expect(await applicationsOf(s.db, b)).toHaveLength(1);
     expect(await categoryLines(s.db, d.entryId)).toEqual([{ ledgerId: s.sales, amountCents: -50000n }]);
+    expect(await invoiceRow(s.db, a)).toMatchObject({ status: "paid", remainingCents: 0n });
+    expect(await audits()).toBe(before);
+  });
+
+  it("invoiceDetail says why a payment can't be unmatched: a shared deposit, or a closed period", async () => {
+    const s = await scene();
+    const a = await addOpenInvoice(s.db, s.companyId, { ...ONE_LINE(s, 30000n), status: "paid" });
+    const b = await addOpenInvoice(s.db, s.companyId, { ...ONE_LINE(s, 20000n), number: "INV-0003", status: "paid" });
+    const c = await addOpenInvoice(s.db, s.companyId, { ...ONE_LINE(s, 10000n), number: "INV-0004" });
+    const shared = await addDeposit(s, {
+      date: "2026-02-10",
+      cents: 50000n,
+      lines: [{ ledgerId: s.sales, amountCents: -50000n }],
+    });
+    const bankLine = await bankLineOf(s.db, shared.entryId);
+    await s.db.insert(paymentApplications).values([
+      { companyId: s.companyId, invoiceId: a, journalLineId: bankLine, matchedCents: 30000n, status: "applied" },
+      { companyId: s.companyId, invoiceId: b, journalLineId: bankLine, matchedCents: 20000n, status: "applied" },
+    ]);
+    const single = await addDeposit(s, { date: "2026-02-11", cents: 10000n });
+    await matchInvoicePayment(s.db, s.companyId, { invoiceId: c, bankTransactionId: single.bankTransactionId }, "test");
+    const payment = async (invoiceId: string) => (await invoiceDetail(s.db, s.companyId, invoiceId)).payments[0];
+    expect(await payment(a)).toMatchObject({ locked: false, unmatchable: { reason: "sharedDeposit" } });
+    expect(await payment(b)).toMatchObject({ unmatchable: { reason: "sharedDeposit" } });
+    expect(await payment(c)).toMatchObject({ locked: false, unmatchable: null });
+    const [mini] = await s.db.select().from(invoices).where(eq(invoices.referenceNumber, "INV-0001"));
+    expect(await payment(mini?.id ?? "")).toMatchObject({ locked: true, unmatchable: { reason: "closedPeriod" } });
   });
 
   it("refuses an application of another invoice when the invoice is named (404 for the route)", async () => {
@@ -793,5 +842,43 @@ describe("invoiceDetail", () => {
     const s = await scene();
     expect(await rejectCode(invoiceDetail(s.db, s.companyId, "nope"))).toBe("NOT_FOUND");
     expect(await rejectCode(suggestDeposits(s.db, s.companyId, "nope"))).toBe("NOT_FOUND");
+  });
+});
+
+describe("invoice line order", () => {
+  it("the export importer orders an invoice's lines by amount, then description, whatever the file's order", async () => {
+    await withFixtureCopy(
+      async (dir) => {
+        const file = join(dir, "invoices.json");
+        const list = JSON.parse(await readFile(file, "utf8")) as { lines: Record<string, unknown>[] }[];
+        const [inv] = list;
+        const first = inv?.lines[0];
+        if (!inv || !first) throw new Error("fixture changed: INV-0001 has no line");
+        inv.lines = [
+          { ...first, id: "l-1", description: "Hosting", amount: 100, unitPrice: 100 },
+          { ...first, id: "l-2", description: "Design", amount: 300, unitPrice: 300 },
+          { ...first, id: "l-3", description: "Analysis", amount: 100, unitPrice: 100 },
+        ];
+        await writeFile(file, JSON.stringify(list));
+      },
+      async (dir) => {
+        const db = await newTestDb();
+        open.push(db);
+        const { id: companyId } = await createCompany(db, { name: "Order Co", booksStartDate: "2025-01-01" });
+        await importMercuryExport(db, { exportDir: dir, companyId, mode: "working", actor: "test" });
+        const [inv] = await db.select().from(invoices).where(eq(invoices.companyId, companyId));
+        const detail = await invoiceDetail(db, companyId, inv?.id ?? "");
+        expect(detail.lines.map((l) => [l.description, l.amountCents])).toEqual([
+          ["Design", 30000n],
+          ["Analysis", 10000n],
+          ["Hosting", 10000n],
+        ]);
+        const rows = await db
+          .select()
+          .from(invoiceLines)
+          .where(eq(invoiceLines.invoiceId, inv?.id ?? ""));
+        expect(rows.map((r) => r.sortOrder).sort()).toEqual([0, 1, 2]);
+      },
+    );
   });
 });

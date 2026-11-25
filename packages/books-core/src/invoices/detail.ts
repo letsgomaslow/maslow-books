@@ -25,7 +25,15 @@ export interface InvoicePayment {
   amountCents: Cents;
   /** The deposit is in a closed period: it can't be unmatched. */
   locked: boolean;
+  /** Why Unmatch is refused (`closedPeriod` first), or null when the payment can be unmatched. */
+  unmatchable: { reason: UnmatchBlock } | null;
 }
+
+/**
+ * - `closedPeriod`: the deposit is on or before the close date (CLOSED_PERIOD);
+ * - `sharedDeposit`: Mercury applied the deposit to several invoices (SHARED_DEPOSIT); none can be unmatched here.
+ */
+export type UnmatchBlock = "closedPeriod" | "sharedDeposit";
 
 /** A payment Mercury Invoicing lists for the invoice: shown only, it never posts or lowers what is owed. */
 export interface MercuryInvoicePayment {
@@ -80,12 +88,20 @@ interface PaymentRaw extends Record<string, unknown> {
   entry_id: string;
   cents: string;
   locked: boolean;
+  shared: boolean;
 }
+
+/** Over application `pa`: the deposit's bank line carries another application too. */
+export const sharedDepositSql = sql`exists (select 1 from payment_applications other
+  where other.journal_line_id = pa.journal_line_id and other.id <> pa.id)`;
+
+const blockOf = (r: { locked: boolean; shared: boolean }): InvoicePayment["unmatchable"] =>
+  r.locked ? { reason: "closedPeriod" } : r.shared ? { reason: "sharedDeposit" } : null;
 
 async function paymentsOf(db: DbOrTx, invoiceId: string): Promise<InvoicePayment[]> {
   const res = await db.execute<PaymentRaw>(sql`
     select pa.id, pa.method, e.entry_date::text as date, e.id as entry_id,
-      pa.matched_cents::text as cents, ${lockedSql} as locked
+      pa.matched_cents::text as cents, ${lockedSql} as locked, ${sharedDepositSql} as shared
     from payment_applications pa
     join journal_lines jl on jl.id = pa.journal_line_id
     join journal_entries e on e.id = jl.journal_entry_id
@@ -99,6 +115,7 @@ async function paymentsOf(db: DbOrTx, invoiceId: string): Promise<InvoicePayment
     entryId: r.entry_id,
     amountCents: BigInt(r.cents),
     locked: r.locked,
+    unmatchable: blockOf(r),
   }));
 }
 
