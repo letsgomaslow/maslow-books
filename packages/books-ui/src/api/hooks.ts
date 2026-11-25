@@ -28,6 +28,7 @@ import type {
   ImportRowPatch,
   ImportStatementKind,
   InvoiceFilter,
+  InvoiceMatchInput,
   IsoDate,
   JournalFilter,
   LedgerCreateInput,
@@ -200,7 +201,7 @@ export function useChecklist(date: IsoDate | null) {
   });
 }
 
-/** Imported invoices (read-only until Plan 3). */
+/** Imported and synced invoices; `{ open: true }` lists only those open for a payment (the invoice picker). */
 export function useInvoices(filter: InvoiceFilter = {}) {
   const client = useBooksApi();
   const c = useCompanyId();
@@ -1118,3 +1119,58 @@ export const useUnmarkReconciled = () =>
 /** "Load statements from Mercury": reads Mercury once, on the owner's press; stored statements change the periods. */
 export const useLoadMercuryStatements = () =>
   useCompanyWrite((api, c, _v: undefined) => api.loadMercuryStatements(c), [...RECONCILE_WRITE, "mercury"]);
+
+// ---------- Invoices ----------
+
+/** One invoice with its lines, payments and Mercury's view; idle while `invoiceId` is null. */
+export function useInvoice(invoiceId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoices(c ?? "", { part: "detail", invoiceId }),
+    queryFn: c && invoiceId ? ({ signal }) => client.invoice(c, invoiceId, signal) : skipToken,
+  });
+}
+
+/** The deposits that could pay the invoice, best first; idle while `invoiceId` is null. */
+export function useInvoiceSuggestions(invoiceId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoices(c ?? "", { part: "suggestions", invoiceId }),
+    queryFn: c && invoiceId ? ({ signal }) => client.invoiceSuggestions(c, invoiceId, signal) : skipToken,
+  });
+}
+
+/** Open-period deposits nothing is applied to, each with the open invoice it fits best. */
+export function useUnmatchedDeposits() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoices(c ?? "", { part: "unmatched" }),
+    queryFn: c ? ({ signal }) => client.unmatchedDeposits(c, {}, signal) : skipToken,
+  });
+}
+
+/** A match or unmatch recategorizes the deposit (every figure may move) and changes what the invoice owes. */
+const INVOICE_PAYMENT_WRITE: Scope[] = [...LEDGER_WRITE, "invoices"];
+
+export const useMatchInvoicePayment = () =>
+  useCompanyWrite(
+    (api, c, v: { invoiceId: string } & InvoiceMatchInput) =>
+      api.matchInvoicePayment(c, v.invoiceId, {
+        bankTransactionId: v.bankTransactionId,
+        ...(v.ledgerForUnmapped ? { ledgerForUnmapped: v.ledgerForUnmapped } : {}),
+      }),
+    INVOICE_PAYMENT_WRITE,
+  );
+
+export const useUnmatchInvoicePayment = () =>
+  useCompanyWrite(
+    (api, c, v: { invoiceId: string; applicationId: string }) =>
+      api.unmatchInvoicePayment(c, v.invoiceId, v.applicationId),
+    INVOICE_PAYMENT_WRITE,
+  );
+
+/** "Sync invoices from Mercury": reads Mercury Invoicing once, on the owner's press. */
+export const useSyncInvoices = () => useCompanyWrite((api, c, _v: undefined) => api.syncInvoices(c), ["invoices"]);

@@ -254,6 +254,7 @@ describe("Rules", () => {
       },
       history: [],
       attachments: [],
+      invoicePayments: [],
     };
     renderInShell(
       "/transactions?entry=e-1",
@@ -313,6 +314,7 @@ describe("Rules", () => {
       autocat: null,
       history: [],
       attachments: [],
+      invoicePayments: [],
     };
     renderInShell(
       "/transactions?entry=e-1",

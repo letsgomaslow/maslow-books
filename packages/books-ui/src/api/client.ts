@@ -24,6 +24,7 @@ import type {
   Dashboard,
   DateRange,
   DemoOpenInput,
+  DepositCandidate,
   EntryDetail,
   EstimatedTaxDates,
   GroupCategorizeInput,
@@ -42,8 +43,11 @@ import type {
   ImportTransferChoice,
   ImportUndoResult,
   ImportUploadResult,
+  InvoiceDetail,
   InvoiceFilter,
+  InvoiceMatchInput,
   InvoiceRow,
+  InvoiceSyncResult,
   IsoDate,
   JournalFilter,
   JournalRow,
@@ -110,6 +114,7 @@ import type {
   TaxSummaryQuery,
   TransactionFilter,
   TransactionRow,
+  UnmatchedDeposit,
   YearEndChecklist,
 } from "./types";
 
@@ -324,8 +329,7 @@ export function createBooksClient(opts: ClientOptions) {
     reopenBooks: (c: string, date: IsoDate) => call<{ closeDate: IsoDate }>("POST", co(c, "/close/reopen"), { date }),
     setTaxesFiledThrough: (c: string, date: IsoDate | null) =>
       call<{ taxesFiledThrough: IsoDate | null }>("PUT", co(c, "/taxes-filed-through"), { date }),
-    invoices: (c: string, filter: InvoiceFilter = {}, signal?: AbortSignal) =>
-      get<InvoiceRow[]>(co(c, `/invoices${toQuery(filter)}`), signal),
+    ...invoiceCalls(call, co),
     tags: (c: string, signal?: AbortSignal) => get<TagGroupList>(co(c, "/tags"), signal),
     businessProfile: (c: string, signal?: AbortSignal) => get<BusinessProfile>(co(c, "/business-profile"), signal),
     updateBusinessProfile: (c: string, patch: BusinessProfilePatch) =>
@@ -564,6 +568,30 @@ function reconcileCalls(call: Call, co: (companyId: string, path: string) => str
       call<ReconciliationPeriod[]>("DELETE", a(c, sourceAccountId, `/reconciled${toQuery({ end: endDate })}`)),
     /** Reads Mercury: only ever sent when the owner presses "Load statements from Mercury". */
     loadMercuryStatements: (c: string) => call<StatementHistoryResult>("POST", co(c, "/mercury/statements/load"), {}),
+  };
+}
+
+/**
+ * Invoices (`/companies/:id/invoices…`): the list, one invoice, the deposits that could pay it, matching and
+ * unmatching a payment, and the sync from Mercury Invoicing.
+ */
+function invoiceCalls(call: Call, co: (companyId: string, path: string) => string) {
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
+  const one = (c: string, invoiceId: string, rest = "") => co(c, `/invoices/${encodeURIComponent(invoiceId)}${rest}`);
+  return {
+    invoices: (c: string, filter: InvoiceFilter = {}, signal?: AbortSignal) =>
+      get<InvoiceRow[]>(co(c, `/invoices${toQuery(filter)}`), signal),
+    invoice: (c: string, invoiceId: string, signal?: AbortSignal) => get<InvoiceDetail>(one(c, invoiceId), signal),
+    invoiceSuggestions: (c: string, invoiceId: string, signal?: AbortSignal) =>
+      get<DepositCandidate[]>(one(c, invoiceId, "/suggestions"), signal),
+    unmatchedDeposits: (c: string, range: { from?: IsoDate; to?: IsoDate } = {}, signal?: AbortSignal) =>
+      get<UnmatchedDeposit[]>(co(c, `/invoices/unmatched-deposits${toQuery(range)}`), signal),
+    matchInvoicePayment: (c: string, invoiceId: string, input: InvoiceMatchInput) =>
+      call<{ applicationId: string }>("POST", one(c, invoiceId, "/payments"), input),
+    unmatchInvoicePayment: (c: string, invoiceId: string, applicationId: string) =>
+      call<undefined>("DELETE", one(c, invoiceId, `/payments/${encodeURIComponent(applicationId)}`)),
+    /** Reads Mercury Invoicing: only ever sent when the owner presses "Sync invoices from Mercury". */
+    syncInvoices: (c: string) => call<InvoiceSyncResult>("POST", co(c, "/invoices/sync"), {}),
   };
 }
 

@@ -11,6 +11,8 @@ import {
   FORBIDDEN_MESSAGE,
   ImportBatchError,
   ImportGateError,
+  type InvoiceMatchCode,
+  InvoiceMatchError,
   LedgerEditError,
   MercuryApiError,
   MercuryError,
@@ -69,6 +71,8 @@ const CONFLICT_CODES = new Set([
   "TAXES_FILED",
   "TAXES_FILED_AFTER_CLOSE",
   "MISSING_OPENING_LEDGER",
+  // The deposit pays an invoice: unmatch it first (ruling G18).
+  "MATCHED_TO_INVOICE",
 ]);
 
 const MERCURY_STATUS: Record<MercuryErrorCode, number> = {
@@ -132,6 +136,17 @@ const RECONCILE_STATUS: Record<ReconcileErrorCode, number> = {
   INVALID_DATE: 400,
 };
 
+/** Invoice matching: every refusal is the books' state (the invoice, the deposit or Mercury's split), never bad input. */
+const INVOICE_MATCH_STATUS: Record<InvoiceMatchCode, number> = {
+  INVOICE_NOT_OPEN: 409,
+  NOT_A_DEPOSIT: 409,
+  ALREADY_MATCHED: 409,
+  AMOUNT_EXCEEDS_REMAINING: 409,
+  PARTIAL_NEEDS_POSITIVE_LINES: 409,
+  LINE_NEEDS_LEDGER: 409,
+  SHARED_DEPOSIT: 409,
+};
+
 /** No catalog or no such line is a bad request (422); no tax classification is the profile's state (409). */
 const TAX_STATUS: Record<TaxErrorCode, number> = {
   TAX_YEAR_UNSUPPORTED: 422,
@@ -189,6 +204,9 @@ export function toErrorBody(e: unknown): ErrorBody {
   if (e instanceof ReceiptError) return { status: RECEIPT_STATUS[e.code], error: { code: e.code, message: e.message } };
   if (e instanceof ReconcileError) {
     return { status: RECONCILE_STATUS[e.code], error: { code: e.code, message: e.message } };
+  }
+  if (e instanceof InvoiceMatchError) {
+    return { status: INVOICE_MATCH_STATUS[e.code], error: { code: e.code, message: e.message } };
   }
   if (e instanceof MercuryApiError) {
     return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };

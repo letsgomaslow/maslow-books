@@ -22,6 +22,11 @@ export interface InvoiceRow {
   issueDate: string | null;
   dueDate: string | null;
   status: string | null;
+  /**
+   * Mercury Invoicing's own status (`Unpaid`, `Paid`, `Cancelled`, `Processing`), or null for an invoice the sync
+   * hasn't seen. Shown beside the books' status: a Mercury payment never lowers what the books say is owed.
+   */
+  mercuryStatus: string | null;
   /** Gross amount. */
   amountCents: Cents;
   /** Amount still owed. */
@@ -40,6 +45,7 @@ async function invoiceRows(db: DbOrTx, companyId: string, where: SQL[]): Promise
       issueDate: invoices.effectiveDate,
       dueDate: invoices.dueDate,
       status: invoices.status,
+      mercuryStatus: invoices.arStatus,
       amountCents: invoices.grossCents,
       balanceCents: invoices.remainingCents,
     })

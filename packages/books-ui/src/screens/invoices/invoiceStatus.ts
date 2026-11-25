@@ -33,13 +33,15 @@ const BY_KIND: Record<Exclude<StatusKind, "inactive">, { label: string; tone: Ba
 };
 
 /**
- * Draft and cancelled invoices show their own status and are set aside. Otherwise the balance decides: nothing
- * owed is paid, owed past the due date (before `today`) is overdue, else open. A status outside Mercury's plain
- * set (e.g. `processing`) keeps the balance's tab but shows its own label.
+ * Draft and cancelled invoices show their own status and are set aside; so is one Mercury Invoicing cancelled (an
+ * exported invoice the sync adopted keeps the books' `open`). Otherwise the balance decides: nothing owed is paid,
+ * owed past the due date (before `today`) is overdue, else open. A status outside Mercury's plain set (e.g.
+ * `processing`) keeps the balance's tab but shows its own label.
  */
 export function invoiceStatus(inv: InvoiceRow, today: IsoDate): InvoiceStatus {
   const stored = inv.status;
   if (stored && INACTIVE.has(stored)) return { kind: "inactive", label: humanize(stored), tone: "neutral" };
+  if (inv.mercuryStatus === "Cancelled") return { kind: "inactive", label: "Cancelled", tone: "neutral" };
   const kind: StatusKind =
     toBigCents(inv.balanceCents) === 0n ? "paid" : inv.dueDate !== null && inv.dueDate < today ? "overdue" : "open";
   const own = stored && !PLAIN.has(stored) && kind !== "paid" ? humanize(stored) : null;

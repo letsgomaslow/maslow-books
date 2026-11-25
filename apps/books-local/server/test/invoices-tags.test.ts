@@ -1,4 +1,4 @@
-import { createMemorySecretStore, schema } from "@maslow/books-core";
+import { createMemorySecretStore, postEntry, schema } from "@maslow/books-core";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type MercuryWorld, serveWorld } from "../../../../packages/books-core/test/support/mercury-world.ts";
@@ -166,5 +166,238 @@ describe("POST /invoices/sync", () => {
     const r = await call<ErrorBody>(hs, "POST", `/api/companies/${hs.mirrorId}/invoices/sync`);
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe("READ_ONLY_COMPANY");
+  });
+});
+
+describe("invoice matching routes", () => {
+  let hm: Harness;
+  const wm = (path: string) => `/api/companies/${hm.workingId}${path}`;
+  const { bankTransactions, customers, invoiceLines, invoices, journalLines, ledgers, paymentApplications } = schema;
+  let checking: { id: string; ledgerId: string };
+  let sales: string;
+
+  beforeAll(async () => {
+    hm = await startHarness();
+    const { sourceAccounts } = schema;
+    const [a] = await hm.db
+      .select({ id: sourceAccounts.id, ledgerId: sourceAccounts.ledgerId })
+      .from(sourceAccounts)
+      .where(and(eq(sourceAccounts.companyId, hm.workingId), eq(sourceAccounts.name, "Mercury Checking")));
+    if (!a?.ledgerId) throw new Error("fixture changed: no Mercury Checking");
+    checking = { id: a.id, ledgerId: a.ledgerId };
+    const [l] = await hm.db
+      .select({ id: ledgers.id })
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, hm.workingId), eq(ledgers.sortCode, "41000")));
+    if (!l) throw new Error("fixture changed: no 41000");
+    sales = l.id;
+  });
+  afterAll(async () => {
+    await hm.close();
+  });
+
+  /** An open invoice issued 2026-02-01, due 2026-03-01, with one line on 41000. */
+  async function addInvoice(number: string, cents: bigint): Promise<string> {
+    const customerId = crypto.randomUUID();
+    await hm.db.insert(customers).values({ id: customerId, companyId: hm.workingId, name: "Bright Co" });
+    const id = crypto.randomUUID();
+    await hm.db.insert(invoices).values({
+      id,
+      companyId: hm.workingId,
+      referenceNumber: number,
+      customerId,
+      effectiveDate: "2026-02-01",
+      dueDate: "2026-03-01",
+      status: "open",
+      grossCents: cents,
+      remainingCents: cents,
+    });
+    await hm.db.insert(invoiceLines).values({
+      companyId: hm.workingId,
+      invoiceId: id,
+      sortOrder: 0,
+      description: "Design",
+      ledgerId: sales,
+      amountCents: cents,
+    });
+    return id;
+  }
+
+  /** A bank-feed deposit on Checking, booked to 41000. */
+  async function addDeposit(date: string, cents: bigint): Promise<{ bankTransactionId: string; entryId: string }> {
+    const bankTransactionId = crypto.randomUUID();
+    await hm.db.insert(bankTransactions).values({
+      id: bankTransactionId,
+      companyId: hm.workingId,
+      sourceAccountId: checking.id,
+      amountCents: cents,
+      postedAt: new Date(`${date}T12:00:00Z`),
+      description: "Bright Co",
+      counterparty: "Bright Co",
+    });
+    const lines = [
+      { ledgerId: checking.ledgerId, amountCents: cents, bankTransactionId },
+      { ledgerId: sales, amountCents: -cents },
+    ];
+    const input = { date, description: "Bright Co", creationSource: "transaction", lines };
+    const { id: entryId } = await postEntry(hm.db, hm.workingId, input, "test");
+    return { bankTransactionId, entryId };
+  }
+
+  interface DetailJson {
+    invoice: { number: string; status: string; balanceCents: string; mercuryStatus: string | null };
+    payments: { applicationId: string; method: string; amountCents: string; unmatchable: { reason: string } | null }[];
+  }
+  const firstInvoiceId = async () => {
+    const r = await call<{ id: string; number: string }[]>(hm, "GET", wm("/invoices"));
+    const inv = r.body.find((i) => i.number === "INV-0001");
+    if (!inv) throw new Error("fixture changed: no INV-0001");
+    return inv.id;
+  };
+
+  it("GET /invoices?open=true lists only invoices open for a payment, with Mercury's status", async () => {
+    const id = await addInvoice("INV-0101", 40000n);
+    const r = await call<{ id: string; mercuryStatus: string | null }[]>(hm, "GET", wm("/invoices?open=true"));
+    expect(r.status).toBe(200);
+    expect(r.body.map((i) => i.id)).toEqual([id]);
+    expect(r.body[0]?.mercuryStatus).toBeNull();
+    expect((await call<ErrorBody>(hm, "GET", wm("/invoices?open=yes"))).status).toBe(400);
+  });
+
+  it("GET /invoices/:id is the detail; an imported closed-period payment is unmatchable (closedPeriod)", async () => {
+    const r = await call<DetailJson>(hm, "GET", wm(`/invoices/${await firstInvoiceId()}`));
+    expect(r.status).toBe(200);
+    expect(r.body.invoice).toEqual(expect.objectContaining({ number: "INV-0001", status: "paid" }));
+    expect(r.body.payments).toEqual([
+      expect.objectContaining({ method: "import", amountCents: "50000", unmatchable: { reason: "closedPeriod" } }),
+    ]);
+    expect((await call<ErrorBody>(hm, "GET", wm("/invoices/nope"))).status).toBe(404);
+  });
+
+  it("DELETE of a closed-period payment is 409 CLOSED_PERIOD", async () => {
+    const id = await firstInvoiceId();
+    const detail = await call<DetailJson>(hm, "GET", wm(`/invoices/${id}`));
+    const appId = detail.body.payments[0]?.applicationId ?? "";
+    const r = await call<ErrorBody>(hm, "DELETE", wm(`/invoices/${id}/payments/${appId}`));
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("CLOSED_PERIOD");
+  });
+
+  it("a closed deposit is 409 CLOSED_PERIOD", async () => {
+    const id = await addInvoice("INV-0102", 50000n);
+    // INV-0001's 2025 deposit (closed through 2025-12-31).
+    const [old] = await hm.db
+      .select({ bankTransactionId: journalLines.bankTransactionId })
+      .from(paymentApplications)
+      .innerJoin(journalLines, eq(journalLines.id, paymentApplications.journalLineId))
+      .where(eq(paymentApplications.invoiceId, await firstInvoiceId()));
+    const r = await call<ErrorBody>(hm, "POST", wm(`/invoices/${id}/payments`), {
+      bankTransactionId: old?.bankTransactionId,
+    });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("CLOSED_PERIOD");
+  });
+
+  it("GET suggestions lists the deposit with its reasons; unmatched-deposits isn't taken for an invoice id", async () => {
+    const id = await addInvoice("INV-0103", 120000n);
+    const { bankTransactionId } = await addDeposit("2026-02-20", 120000n);
+    type Candidate = { bankTransactionId: string; reasons: string[]; amountCents: string };
+    const s = await call<Candidate[]>(hm, "GET", wm(`/invoices/${id}/suggestions`));
+    expect(s.status).toBe(200);
+    expect(s.body[0]).toEqual(
+      expect.objectContaining({
+        bankTransactionId,
+        amountCents: "120000",
+        reasons: expect.arrayContaining(["amountEqualsRemaining"]),
+      }),
+    );
+    type Unmatched = { bankTransactionId: string; bestInvoice: { invoiceId: string } | null };
+    const u = await call<Unmatched[]>(hm, "GET", wm("/invoices/unmatched-deposits?from=2026-02-01&to=2026-02-28"));
+    expect(u.status).toBe(200);
+    expect(u.body.find((d) => d.bankTransactionId === bankTransactionId)?.bestInvoice?.invoiceId).toBe(id);
+    expect((await call<ErrorBody>(hm, "GET", wm("/invoices/unmatched-deposits?from=2026-13-01"))).status).toBe(400);
+  });
+
+  it("POST payments then GET detail shows the payment; the entry links the invoice and can't be recategorized", async () => {
+    const id = await addInvoice("INV-0104", 75000n);
+    const { bankTransactionId, entryId } = await addDeposit("2026-02-21", 75000n);
+    const r = await call<{ applicationId: string }>(hm, "POST", wm(`/invoices/${id}/payments`), { bankTransactionId });
+    expect(r.status).toBe(200);
+    expect(r.body.applicationId).toEqual(expect.any(String));
+    const d = await call<DetailJson>(hm, "GET", wm(`/invoices/${id}`));
+    expect(d.body.invoice).toEqual(expect.objectContaining({ status: "paid", balanceCents: "0" }));
+    expect(d.body.payments).toEqual([
+      expect.objectContaining({ applicationId: r.body.applicationId, method: "user", unmatchable: null }),
+    ]);
+    const e = await call<{ invoicePayments: unknown }>(hm, "GET", wm(`/entries/${entryId}`));
+    expect(e.body.invoicePayments).toEqual([{ invoiceId: id, number: "INV-0104" }]);
+    const re = await call<ErrorBody>(hm, "PUT", wm(`/entries/${entryId}/categorization`), {
+      splits: [{ ledgerId: sales, amountCents: "-75000" }],
+    });
+    expect(re.status).toBe(409);
+    expect(re.body.error.code).toBe("MATCHED_TO_INVOICE");
+    const again = await call<ErrorBody>(hm, "POST", wm(`/invoices/${id}/payments`), { bankTransactionId });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("INVOICE_NOT_OPEN");
+  });
+
+  it("DELETE payment restores remaining; under another invoice it is 404", async () => {
+    const id = await addInvoice("INV-0105", 60000n);
+    const other = await addInvoice("INV-0106", 60000n);
+    const { bankTransactionId, entryId } = await addDeposit("2026-02-22", 60000n);
+    const { body } = await call<{ applicationId: string }>(hm, "POST", wm(`/invoices/${id}/payments`), {
+      bankTransactionId,
+    });
+    const wrong = await call<ErrorBody>(hm, "DELETE", wm(`/invoices/${other}/payments/${body.applicationId}`));
+    expect(wrong.status).toBe(404);
+    const r = await call(hm, "DELETE", wm(`/invoices/${id}/payments/${body.applicationId}`));
+    expect(r.status).toBe(204);
+    const d = await call<DetailJson>(hm, "GET", wm(`/invoices/${id}`));
+    expect(d.body.invoice).toEqual(expect.objectContaining({ status: "open", balanceCents: "60000" }));
+    expect(d.body.payments).toEqual([]);
+    const entry = await call<{ invoicePayments: unknown }>(hm, "GET", wm(`/entries/${entryId}`));
+    expect(entry.body.invoicePayments).toEqual([]);
+  });
+
+  it("more than the invoice owes is 409; a missing bankTransactionId is 400", async () => {
+    const id = await addInvoice("INV-0107", 10000n);
+    const { bankTransactionId } = await addDeposit("2026-02-23", 20000n);
+    const r = await call<ErrorBody>(hm, "POST", wm(`/invoices/${id}/payments`), { bankTransactionId });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("AMOUNT_EXCEEDS_REMAINING");
+    expect((await call<ErrorBody>(hm, "POST", wm(`/invoices/${id}/payments`), {})).status).toBe(400);
+  });
+
+  it("a deposit Mercury applied to two invoices is unmatchable (sharedDeposit); DELETE is 409 SHARED_DEPOSIT", async () => {
+    const a = await addInvoice("INV-0108", 50000n);
+    const b = await addInvoice("INV-0109", 50000n);
+    const { bankTransactionId } = await addDeposit("2026-02-24", 100000n);
+    const [line] = await hm.db
+      .select({ id: journalLines.id })
+      .from(journalLines)
+      .where(eq(journalLines.bankTransactionId, bankTransactionId));
+    if (!line) throw new Error("no bank line");
+    const rows = [a, b].map((invoiceId) => ({
+      companyId: hm.workingId,
+      invoiceId,
+      journalLineId: line.id,
+      matchedCents: 50000n,
+    }));
+    const apps = await hm.db.insert(paymentApplications).values(rows).returning({ id: paymentApplications.id });
+    const d = await call<DetailJson>(hm, "GET", wm(`/invoices/${a}`));
+    expect(d.body.payments).toEqual([expect.objectContaining({ unmatchable: { reason: "sharedDeposit" } })]);
+    const r = await call<ErrorBody>(hm, "DELETE", wm(`/invoices/${a}/payments/${apps[0]?.id}`));
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("SHARED_DEPOSIT");
+  });
+
+  it("the mirror is 409", async () => {
+    const mirror = (path: string) => `/api/companies/${hm.mirrorId}${path}`;
+    const r = await call<ErrorBody>(hm, "POST", mirror("/invoices/any/payments"), { bankTransactionId: "x" });
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("READ_ONLY_COMPANY");
+    const del = await call<ErrorBody>(hm, "DELETE", mirror("/invoices/any/payments/any"));
+    expect(del.status).toBe(409);
+    expect(del.body.error.code).toBe("READ_ONLY_COMPANY");
   });
 });

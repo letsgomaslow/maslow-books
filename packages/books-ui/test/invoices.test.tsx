@@ -1,8 +1,17 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
-import { type InvoiceRow, InvoicesScreen } from "../src/index";
-import { MIRROR, renderInShell, WORKING } from "./helpers";
+import {
+  type DepositCandidate,
+  type EntryDetail,
+  type InvoiceDetail,
+  type InvoiceRow,
+  InvoicesScreen,
+  type UnmatchedDeposit,
+} from "../src/index";
+import { allocatePayment } from "../src/screens/invoices/paymentSplit";
+import { EntryPanel } from "../src/screens/transactions/EntryPanel";
+import { type Call, ledgerNode, MIRROR, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const TODAY = "2026-11-22";
@@ -16,6 +25,7 @@ function invoice(id: string, over: Partial<InvoiceRow>): InvoiceRow {
     issueDate: "2026-10-01",
     dueDate: "2026-10-31",
     status: "open",
+    mercuryStatus: null,
     amountCents: "100000",
     balanceCents: "100000",
     paidCents: "0",
@@ -121,5 +131,525 @@ describe("Invoices", () => {
     const initech = within(summary).getByText("Initech").closest("tr") as HTMLElement;
     expect(within(initech).getByText("3")).toBeInTheDocument();
     expect(within(initech).getByText("100.00")).toBeInTheDocument();
+  });
+});
+
+// ---------- Plan 5 Task 11: sync, suggestions, match and unmatch ----------
+
+const CONNECTED = { ...NOT_CONNECTED, connected: true, tokenLast4: "3456", status: "connected" };
+const SALES = ledgerNode("sales", "41000", "Sales", "revenue");
+const SERVICES = ledgerNode("services", "42000", "Services Revenue", "revenue");
+const LEDGERS = [ledgerNode("checking", "10100", "Checking", "asset"), SALES, SERVICES];
+
+/** INV-2 (1,000.00 owed, two lines: 600.00 on Sales, 400.00 with no ledger yet), as `GET /invoices/:id` answers. */
+function detailOf(over: Partial<InvoiceDetail> = {}, row: Partial<InvoiceRow> = {}): InvoiceDetail {
+  return {
+    invoice: invoice("inv-2", { dueDate: "2026-12-31", issueDate: "2026-09-01", ...row }),
+    lines: [
+      { description: "Design", ledgerId: "sales", ledgerName: "Sales", amountCents: "60000" },
+      { description: "Sales tax", ledgerId: null, ledgerName: null, amountCents: "40000" },
+    ],
+    payments: [],
+    mercury: null,
+    ...over,
+  };
+}
+
+const CANDIDATE: DepositCandidate = {
+  bankTransactionId: "bt-1",
+  entryId: "e-1",
+  date: "2026-11-02",
+  accountName: "Mercury Checking",
+  description: "ACME CORP PAYMENT",
+  counterparty: "Acme Corp",
+  amountCents: "50000",
+  score: 0.7,
+  reasons: ["amountWithinRemaining", "nameMatches", "nearDueDate"],
+};
+
+const USER_PAYMENT: InvoiceDetail["payments"][number] = {
+  applicationId: "app-1",
+  method: "user",
+  date: "2026-11-02",
+  entryId: "e-1",
+  amountCents: "50000",
+  locked: false,
+  unmatchable: null,
+};
+
+function matchRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    "GET /api/companies": [WORKING, MIRROR],
+    [`GET ${co}/tasks`]: [],
+    [`GET ${co}/invoices`]: INVOICES,
+    [`GET ${co}/ledgers`]: LEDGERS,
+    [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
+    [`GET ${co}/invoices/inv-2`]: detailOf(),
+    [`GET ${co}/invoices/inv-2/suggestions`]: [CANDIDATE],
+    ...extra,
+  };
+}
+
+const renderAt = (path: string, routes: Record<string, unknown>) =>
+  renderInShell(path, routes, [
+    { path: "invoices", element: <InvoicesScreen today={TODAY} /> },
+    {
+      path: "entry",
+      element: <EntryPanel entryId="e-1" onClose={() => {}} onPostCorrection={() => {}} />,
+    },
+  ]);
+
+const panel = () => screen.findByRole("dialog", { name: "Invoice INV-2" });
+/** The value of the panel's Details fact `term`. */
+async function fact(p: HTMLElement, term: string): Promise<string | null | undefined> {
+  const dt = await within(p).findByText(term, { selector: "dt" });
+  return dt.nextElementSibling?.textContent;
+}
+const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
+
+describe("Invoices: sync from Mercury", () => {
+  test("Sync invoices shows the counts, and the unavailable message when Mercury refuses", async () => {
+    let run = 0;
+    const answers = [
+      {
+        status: "ok",
+        customers: { created: 1, updated: 0 },
+        invoices: {
+          created: 2,
+          updated: 1,
+          adopted: 3,
+          unchanged: 4,
+          skipped: [
+            { invoiceNumber: "INV-0200", reason: "numberConflict" },
+            { invoiceNumber: "INV-0201", reason: "malformed" },
+            { invoiceNumber: "INV-0202", reason: "notFound" },
+            { invoiceNumber: "INV-0203", reason: "currency" },
+          ],
+        },
+      },
+      {
+        status: "unavailable",
+        reason: "forbidden",
+        message: "Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.",
+      },
+    ];
+    const { calls } = renderAt("/invoices", {
+      ...matchRoutes(),
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`POST ${co}/invoices/sync`]: () => answers[run++],
+    });
+    const button = await screen.findByRole("button", { name: "Sync invoices from Mercury" });
+    await userEvent.click(button);
+    const result = await screen.findByRole("status", { name: "What the invoice sync did" });
+    expect(result).toHaveTextContent(
+      "Invoices: 2 new, 1 updated, 3 linked to invoices from the export, 4 unchanged. Customers: 1 new, 0 updated.",
+    );
+    const skipped = within(result).getByRole("list", { name: "Left out of the sync (nothing changed for these)" });
+    const items = within(skipped)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(items).toEqual([
+      "INV-0200: an invoice from the export has this number with a different amount.",
+      "INV-0201: Mercury's copy has no invoice date, no due date or no line items.",
+      "INV-0202: Mercury listed it but didn't return its details.",
+      "INV-0203: it isn't in US dollars.",
+    ]);
+    await userEvent.click(button);
+    expect(
+      await screen.findByText(
+        "Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/2 new/)).not.toBeInTheDocument();
+    expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
+      `POST ${co}/invoices/sync`,
+      `POST ${co}/invoices/sync`,
+    ]);
+  });
+
+  test("no Sync button without a Mercury connection, nor on the mirror", async () => {
+    renderAt("/invoices", matchRoutes());
+    await screen.findByRole("table", { name: "Invoices" });
+    expect(screen.queryByRole("button", { name: "Sync invoices from Mercury" })).not.toBeInTheDocument();
+  });
+
+  test("Mercury's status shows beside the books'; Mercury-cancelled is cancelled and owes nothing here", async () => {
+    renderAt("/invoices", {
+      ...matchRoutes(),
+      [`GET ${co}/invoices`]: [
+        invoice("inv-8", { mercuryStatus: "Paid", dueDate: "2026-12-31" }),
+        invoice("inv-9", { mercuryStatus: "Cancelled", dueDate: "2026-12-31" }),
+      ],
+    });
+    const row = async (n: string) =>
+      (await within(await screen.findByRole("table", { name: "Invoices" })).findByText(n)).closest("tr") as HTMLElement;
+    const paid = await row("INV-8");
+    expect(within(paid).getByText("Open")).toBeInTheDocument();
+    expect(within(paid).getByText("Mercury: Paid")).toBeInTheDocument();
+    expect(within(await row("INV-9")).getByText("Cancelled")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /^Open/ }));
+    expect(numbers()).toEqual(["INV-8"]);
+  });
+});
+
+describe("Invoices: the invoice panel", () => {
+  test("a synced invoice shows where it came from, Mercury's payments, and Mercury Paid while the books still owe", async () => {
+    const mercury = {
+      status: "Paid",
+      payments: [{ amountCents: "100000", appliedDate: "2026-11-22", type: "transaction", transactionId: "m-1" }],
+    };
+    renderAt("/invoices?invoice=inv-2", matchRoutes({ [`GET ${co}/invoices/inv-2`]: detailOf({ mercury }) }));
+    const p = await panel();
+    expect(await within(p).findByText("From Mercury Invoicing")).toBeInTheDocument();
+    expect(within(p).getByText("Mercury: paid by transfer on Nov 22, 2026 (1,000.00)")).toBeInTheDocument();
+    expect(
+      within(p).getByText(
+        "Mercury says this invoice is paid. The books still show it owed until a deposit is matched to it.",
+      ),
+    ).toBeInTheDocument();
+    const lines = within(p).getByRole("table", { name: "Line items" });
+    expect(
+      within(lines)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(["DesignSales600.00", "Sales taxNo ledger yet400.00"]);
+  });
+
+  test("Suggested deposits lists the candidate with its reasons as text", async () => {
+    renderAt("/invoices", matchRoutes());
+    await userEvent.click(await screen.findByRole("button", { name: "INV-2" }));
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
+    const table = await within(p).findByRole("table", { name: "Deposits that could pay this invoice" });
+    const [row] = within(table).getAllByRole("row").slice(1);
+    expect(row).toHaveTextContent("Nov 2, 2026");
+    expect(row).toHaveTextContent("Mercury Checking");
+    expect(row).toHaveTextContent("Acme Corp");
+    expect(row).toHaveTextContent("500.00");
+    expect(row).toHaveTextContent(
+      "Amount is less than what's outstanding; Name matches the customer; Within 14 days of the due date",
+    );
+  });
+
+  test("Match shows the split, posts and the invoice reads Paid", async () => {
+    let matched = false;
+    const full = { ...CANDIDATE, amountCents: "100000", reasons: ["amountEqualsRemaining" as const] };
+    const paidRow = { status: "paid", balanceCents: "0", paidCents: "100000" };
+    const { calls } = renderAt(
+      "/invoices?invoice=inv-2",
+      matchRoutes({
+        [`GET ${co}/invoices`]: () =>
+          matched ? INVOICES.map((i) => (i.id === "inv-2" ? { ...i, ...paidRow } : i)) : INVOICES,
+        [`GET ${co}/invoices/inv-2`]: () =>
+          matched ? detailOf({ payments: [{ ...USER_PAYMENT, amountCents: "100000" }] }, paidRow) : detailOf(),
+        [`GET ${co}/invoices/inv-2/suggestions`]: () => (matched ? [] : [full]),
+        [`POST ${co}/invoices/inv-2/payments`]: () => {
+          matched = true;
+          return { applicationId: "app-1" };
+        },
+      }),
+    );
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
+    const trigger = await within(p).findByRole("button", { name: /^Match/ });
+    await userEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
+    const split = within(dialog).getByRole("table", { name: "How the deposit is booked" });
+    expect(
+      within(split)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(["DesignSales600.00", "Sales taxPick a revenue ledger below400.00"]);
+    const matchButton = within(dialog).getByRole("button", { name: "Match payment" });
+    expect(matchButton).toBeDisabled();
+    const picker = within(dialog).getByRole("combobox", { name: "Revenue ledger for lines without one" });
+    await userEvent.type(picker, "Services");
+    await userEvent.keyboard("{Enter}");
+    expect(within(split).getAllByRole("row")[2]).toHaveTextContent("Sales taxServices Revenue400.00");
+    await userEvent.click(matchButton);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Match deposit to INV-2" })).not.toBeInTheDocument(),
+    );
+    expect(writes(calls)).toEqual([
+      {
+        method: "POST",
+        path: `${co}/invoices/inv-2/payments`,
+        body: { bankTransactionId: "bt-1", ledgerForUnmapped: "services" },
+      },
+    ]);
+    await userEvent.click(within(p).getByRole("tab", { name: "Details" }));
+    expect(await within(p).findByText("Paid", { selector: ".mb-badge" })).toBeInTheDocument();
+    const row = within(table()).getByText("INV-2").closest("tr") as HTMLElement;
+    expect(await within(row).findByText("Paid")).toBeInTheDocument();
+  });
+
+  test("a partial payment is spread over the lines", async () => {
+    const lines = ["A", "B", "C"].map((d) => ({
+      description: d,
+      ledgerId: "sales",
+      ledgerName: "Sales",
+      amountCents: "100000",
+    }));
+    renderAt(
+      "/invoices?invoice=inv-2",
+      matchRoutes({
+        [`GET ${co}/invoices/inv-2`]: detailOf({ lines }, { amountCents: "300000", balanceCents: "300000" }),
+        [`GET ${co}/invoices/inv-2/suggestions`]: [{ ...CANDIDATE, amountCents: "100000" }],
+      }),
+    );
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
+    await userEvent.click(await within(p).findByRole("button", { name: /^Match/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
+    const split = within(dialog).getByRole("table", { name: "How the deposit is booked" });
+    expect(
+      within(split)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(["ASales333.34", "BSales333.33", "CSales333.33"]);
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeEnabled();
+  });
+
+  test("an invoice with a credit line takes only a payment of its full amount", async () => {
+    const lines = [
+      { description: "Design", ledgerId: "sales", ledgerName: "Sales", amountCents: "110000" },
+      { description: "Discount", ledgerId: "sales", ledgerName: "Sales", amountCents: "-10000" },
+    ];
+    renderAt("/invoices?invoice=inv-2", matchRoutes({ [`GET ${co}/invoices/inv-2`]: detailOf({ lines }) }));
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
+    await userEvent.click(await within(p).findByRole("button", { name: /^Match/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
+    expect(
+      await within(dialog).findByText(
+        "This invoice has a zero or credit line, so only a payment of its full amount can be matched to it.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeDisabled();
+  });
+
+  test("Unmatch asks first and restores Outstanding", async () => {
+    let unmatched = false;
+    const { calls } = renderAt(
+      "/invoices?invoice=inv-2",
+      matchRoutes({
+        [`GET ${co}/invoices/inv-2`]: () =>
+          unmatched
+            ? detailOf()
+            : detailOf({ payments: [USER_PAYMENT] }, { balanceCents: "50000", paidCents: "50000" }),
+        [`DELETE ${co}/invoices/inv-2/payments/app-1`]: () => {
+          unmatched = true;
+          return undefined;
+        },
+      }),
+    );
+    const p = await panel();
+    expect(await fact(p, "Outstanding")).toBe("500.00");
+    await userEvent.click(within(p).getByRole("tab", { name: "Payments" }));
+    const trigger = await within(p).findByRole("button", { name: /^Unmatch/ });
+    await userEvent.click(trigger);
+    const confirm = await screen.findByRole("dialog", { name: "Unmatch this payment?" });
+    expect(writes(calls)).toEqual([]);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Unmatch this payment?" })).not.toBeInTheDocument();
+    expect(await panel()).toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(confirm).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    const again = await screen.findByRole("dialog", { name: "Unmatch this payment?" });
+    await userEvent.click(within(again).getByRole("button", { name: "Unmatch payment" }));
+    expect(await within(p).findByText("No payments are booked to this invoice.")).toBeInTheDocument();
+    expect(writes(calls)).toEqual([{ method: "DELETE", path: `${co}/invoices/inv-2/payments/app-1`, body: undefined }]);
+    await userEvent.click(within(p).getByRole("tab", { name: "Details" }));
+    await waitFor(async () => expect(await fact(p, "Outstanding")).toBe("1,000.00"));
+  });
+
+  test("a closed-period payment has no Unmatch; a shared deposit says why", async () => {
+    const payments = [
+      {
+        ...USER_PAYMENT,
+        applicationId: "app-old",
+        method: "import" as const,
+        date: "2025-06-10",
+        locked: true,
+        unmatchable: { reason: "closedPeriod" as const },
+      },
+      {
+        ...USER_PAYMENT,
+        applicationId: "app-shared",
+        method: "import" as const,
+        unmatchable: { reason: "sharedDeposit" as const },
+      },
+    ];
+    renderAt("/invoices?invoice=inv-2", matchRoutes({ [`GET ${co}/invoices/inv-2`]: detailOf({ payments }) }));
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Payments" }));
+    const rows = within(await within(p).findByRole("table", { name: "Payments booked to this invoice" }))
+      .getAllByRole("row")
+      .slice(1);
+    expect(rows[0]).toHaveTextContent("Closed period");
+    expect(rows[0]).toHaveTextContent("This payment is in a closed period.");
+    expect(rows[1]).toHaveTextContent(
+      "This deposit pays more than one invoice, so it can't be unmatched here. A correcting entry can change it.",
+    );
+    expect(within(p).queryByRole("button", { name: /^Unmatch/ })).not.toBeInTheDocument();
+  });
+
+  test("the mirror shows the invoice with no Match, Unmatch or suggestions", async () => {
+    const mco = `/api/companies/${MIRROR.id}`;
+    localStorage.setItem("maslow-books.companyId", MIRROR.id);
+    renderAt("/invoices?invoice=inv-2", {
+      ...matchRoutes(),
+      [`GET ${mco}/tasks`]: [],
+      [`GET ${mco}/invoices`]: INVOICES,
+      [`GET ${mco}/invoices/inv-2`]: detailOf({ payments: [USER_PAYMENT] }),
+    });
+    const p = await panel();
+    expect(within(p).queryByRole("tab", { name: "Suggested deposits" })).not.toBeInTheDocument();
+    await userEvent.click(within(p).getByRole("tab", { name: "Payments" }));
+    await within(p).findByRole("table", { name: "Payments booked to this invoice" });
+    expect(within(p).queryByRole("button", { name: /^Unmatch/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /^Unmatched deposits/ })).not.toBeInTheDocument();
+    localStorage.removeItem("maslow-books.companyId");
+  });
+});
+
+describe("Invoices: unmatched deposits", () => {
+  const UNMATCHED: UnmatchedDeposit[] = [
+    { ...CANDIDATE, bestInvoice: { invoiceId: "inv-2", number: "INV-2", score: 0.7 } },
+    {
+      ...CANDIDATE,
+      bankTransactionId: "bt-2",
+      entryId: "e-2",
+      description: "INTEREST",
+      counterparty: null,
+      reasons: [],
+      score: 0,
+      bestInvoice: null,
+    },
+  ];
+
+  test("Unmatched deposits shows each deposit's best invoice", async () => {
+    const { calls } = renderAt(
+      "/invoices",
+      matchRoutes({
+        [`GET ${co}/invoices/unmatched-deposits`]: UNMATCHED,
+        [`GET ${co}/invoices?open=true`]: INVOICES.filter((i) => ["inv-4", "inv-3", "inv-2"].includes(i.id)),
+        [`POST ${co}/invoices/inv-2/payments`]: { applicationId: "app-1" },
+      }),
+    );
+    await screen.findByRole("table", { name: "Invoices" });
+    await userEvent.click(screen.getByRole("tab", { name: /^Unmatched deposits/ }));
+    const list = await screen.findByRole("table", { name: "Unmatched deposits" });
+    const rows = within(list).getAllByRole("row").slice(1);
+    // A deposit no open invoice fits is not listed.
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("Acme Corp");
+    expect(rows[0]).toHaveTextContent("INV-2");
+    await userEvent.click(within(rows[0] as HTMLElement).getByRole("button", { name: /^Match/ }));
+    const dialog = await screen.findByRole("dialog", { name: /^Match deposit/ });
+    const pick = within(dialog).getByRole("combobox", { name: "Invoice" }) as HTMLSelectElement;
+    expect(pick.value).toBe("inv-2");
+    // Only open invoices that still owe at least the deposit (500.00) are offered: INV-4 owes 250.00.
+    expect(
+      within(pick)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["INV-3 · Globex · 1,000.00 outstanding", "INV-2 · Acme Corp · 1,000.00 outstanding"]);
+    await userEvent.click(
+      await within(dialog).findByRole("combobox", { name: "Revenue ledger for lines without one" }),
+    );
+    await userEvent.keyboard("Sales{Enter}");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Match payment" }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]).toEqual({
+      method: "POST",
+      path: `${co}/invoices/inv-2/payments`,
+      body: { bankTransactionId: "bt-1", ledgerForUnmapped: "sales" },
+    });
+  });
+
+  test("with no open invoice to fit, the list is empty", async () => {
+    renderAt("/invoices", matchRoutes({ [`GET ${co}/invoices/unmatched-deposits`]: [UNMATCHED[1]] }));
+    await screen.findByRole("table", { name: "Invoices" });
+    await userEvent.click(screen.getByRole("tab", { name: /^Unmatched deposits/ }));
+    expect(await screen.findByText("No deposit in an open period fits an open invoice.")).toBeInTheDocument();
+  });
+});
+
+describe("Entry panel: the paid invoice", () => {
+  const ENTRY: EntryDetail = {
+    entry: {
+      id: "e-1",
+      date: "2026-11-02",
+      at: null,
+      description: "ACME CORP PAYMENT",
+      creationSource: "transaction",
+      reviewStatus: "unreviewed",
+      badge: "matched",
+      isOpeningBalance: false,
+      priorPeriodCorrection: false,
+      correctsEntryId: null,
+      locked: false,
+    },
+    lines: [
+      {
+        id: "l-1",
+        ledgerId: "checking",
+        ledgerName: "Checking",
+        ledgerCode: "10100",
+        amountCents: "50000",
+        memo: null,
+        bankTransactionId: "bt-1",
+        tags: [],
+      },
+      {
+        id: "l-2",
+        ledgerId: "sales",
+        ledgerName: "Sales",
+        ledgerCode: "41000",
+        amountCents: "-50000",
+        memo: "Design",
+        bankTransactionId: null,
+        tags: [],
+      },
+    ],
+    bankTransactions: [],
+    autocat: null,
+    history: [],
+    attachments: [],
+    invoicePayments: [{ invoiceId: "inv-2", number: "INV-2" }],
+  };
+
+  test("the entry panel links to the paid invoice", async () => {
+    renderAt("/entry", matchRoutes({ [`GET ${co}/entries/e-1`]: ENTRY }));
+    const link = await screen.findByRole("link", { name: "Paid invoice INV-2" });
+    // The deposit can't be recategorized while it pays an invoice: no split editor.
+    expect(screen.queryByRole("button", { name: /Save/ })).not.toBeInTheDocument();
+    expect(screen.getByText("To change its category, unmatch it from the invoice first.")).toBeInTheDocument();
+    await userEvent.click(link);
+    expect(await panel()).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/invoices?invoice=inv-2");
+  });
+});
+
+describe("the Match preview's split (the same rule as books-core's allocatePayment)", () => {
+  test("the exact line amounts when the payment equals their total, credit lines included", () => {
+    expect(allocatePayment(90000n, [100000n, -10000n, 0n])).toEqual([100000n, -10000n, 0n]);
+  });
+
+  test("a partial payment pro rata by largest remainder, ties to the earlier line", () => {
+    expect(allocatePayment(100000n, [100000n, 100000n, 100000n])).toEqual([33334n, 33333n, 33333n]);
+    expect(allocatePayment(1n, [100000n, 100000n, 100000n])).toEqual([1n, 0n, 0n]);
+    expect(allocatePayment(5000n, [3000n, 7000n])).toEqual([1500n, 3500n]);
+  });
+
+  test("a partial payment over a zero or credit line can't be split (null)", () => {
+    expect(allocatePayment(100n, [1000n, -10n])).toBeNull();
+    expect(allocatePayment(100n, [1000n, 0n])).toBeNull();
   });
 });

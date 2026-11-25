@@ -167,7 +167,15 @@ export const refreshBody = z.object({ asOf: isoDate.optional() }).default({});
 export const invoiceQuery = z.object({
   status: z.string().min(1).optional(),
   customerId: z.string().min(1).optional(),
+  /** `true`: only invoices open for a payment (the invoice picker when matching a deposit). */
+  open: bool.optional(),
 });
+/** `GET /invoices/unmatched-deposits`: the deposit dates to look at. */
+export const unmatchedDepositsQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() });
+/** `POST /invoices/:invoiceId/payments`: the deposit, and a revenue ledger for invoice lines that have none. */
+export const invoiceMatchBody = z
+  .object({ bankTransactionId: z.string().min(1), ledgerForUnmapped: z.string().min(1).optional() })
+  .strict();
 
 const split = z.object({
   ledgerId: z.string().min(1),

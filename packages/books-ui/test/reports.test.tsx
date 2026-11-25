@@ -299,6 +299,7 @@ function entry(id: string, bankLinked: boolean): EntryDetail {
     autocat: null,
     history: [],
     attachments: [],
+    invoicePayments: [],
   };
 }
 

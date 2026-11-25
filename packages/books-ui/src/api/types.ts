@@ -477,6 +477,8 @@ export interface EntryDetail {
   history: { at: IsoTimestamp; actor: string; action: string; before: unknown; after: unknown }[];
   /** Files attached to the entry (receipts), oldest first; served at `GET /files/:fileId`. */
   attachments: EntryAttachment[];
+  /** The invoices this deposit pays: it can't be recategorized until it is unmatched on Invoices. */
+  invoicePayments: { invoiceId: string; number: string | null }[];
 }
 
 export interface EntryAttachment {
@@ -923,12 +925,14 @@ export interface ReconcileStatementInput {
   endingCents: CentsString | null;
 }
 
-// ---- Invoices (read-only) ----
+// ---- Invoices ----
 
 export interface InvoiceFilter {
   /** The stored (Mercury) status, e.g. `paid`. */
   status?: string;
   customerId?: string;
+  /** Only invoices open for a payment (the invoice picker when matching a deposit). */
+  open?: boolean;
 }
 
 export interface InvoiceRow {
@@ -939,11 +943,71 @@ export interface InvoiceRow {
   issueDate: IsoDate | null;
   dueDate: IsoDate | null;
   status: string | null;
+  /** Mercury Invoicing's own status (`Unpaid`, `Paid`, `Cancelled`, `Processing`); null when the sync hasn't seen it. */
+  mercuryStatus: string | null;
   /** Gross amount. */
   amountCents: CentsString;
   /** Amount still owed. */
   balanceCents: CentsString;
   paidCents: CentsString;
+}
+
+/** Why Unmatch is refused: the deposit is in a closed period, or Mercury applied it to several invoices. */
+export type UnmatchBlock = "closedPeriod" | "sharedDeposit";
+
+/** `GET /invoices/:invoiceId`: the invoice, its lines, the payments booked to it, and Mercury's own view. */
+export interface InvoiceDetail {
+  invoice: InvoiceRow;
+  /** In invoice order (synced invoices: largest amount first). */
+  lines: { description: string | null; ledgerId: string | null; ledgerName: string | null; amountCents: CentsString }[];
+  /** Oldest deposit first. */
+  payments: {
+    applicationId: string;
+    /** `import`: Mercury's, from the export; `user`: matched here. */
+    method: "import" | "user";
+    date: IsoDate;
+    entryId: string;
+    amountCents: CentsString;
+    locked: boolean;
+    unmatchable: { reason: UnmatchBlock } | null;
+  }[];
+  /** Null for an invoice the sync hasn't seen. Mercury's payments are shown only: they never book anything. */
+  mercury: {
+    status: string | null;
+    payments: { amountCents: CentsString; appliedDate: IsoDate; type: string; transactionId: string | null }[];
+  } | null;
+}
+
+export type CandidateReason =
+  | "mercuryMatched"
+  | "amountEqualsRemaining"
+  | "amountWithinRemaining"
+  | "nameMatches"
+  | "nearDueDate";
+
+/** `GET /invoices/:invoiceId/suggestions`: a deposit that could pay the invoice, with why. */
+export interface DepositCandidate {
+  bankTransactionId: string;
+  entryId: string;
+  date: IsoDate;
+  accountName: string;
+  description: string;
+  counterparty: string | null;
+  amountCents: CentsString;
+  score: number;
+  reasons: CandidateReason[];
+}
+
+/** `GET /invoices/unmatched-deposits`: an open-period deposit with nothing applied, and the invoice it fits best. */
+export interface UnmatchedDeposit extends DepositCandidate {
+  bestInvoice: { invoiceId: string; number: string | null; score: number } | null;
+}
+
+/** `POST /invoices/:invoiceId/payments`. */
+export interface InvoiceMatchInput {
+  bankTransactionId: string;
+  /** A revenue ledger for invoice lines that have none (a synced invoice's sales-tax line). */
+  ledgerForUnmapped?: string;
 }
 
 // ---- Tags (read-only) ----

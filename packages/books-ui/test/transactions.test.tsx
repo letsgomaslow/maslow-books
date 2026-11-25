@@ -175,6 +175,7 @@ function entryDetail(id: string, opts: DetailOptions): EntryDetail {
     },
     history: [],
     attachments: [],
+    invoicePayments: [],
   };
 }
 

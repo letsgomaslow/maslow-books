@@ -54,6 +54,7 @@ const manualEntry = (id: string): EntryDetail => ({
   autocat: null,
   history: [],
   attachments: [],
+  invoicePayments: [],
 });
 
 function renderAt(list: PriorPeriodCorrection[] = LIST) {

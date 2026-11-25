@@ -1,14 +1,52 @@
-import { type BooksDb, listInvoices } from "@maslow/books-core";
+import {
+  type BooksDb,
+  invoiceDetail,
+  listInvoices,
+  matchInvoicePayment,
+  suggestDeposits,
+  unmatchedDeposits,
+  unmatchInvoicePayment,
+} from "@maslow/books-core";
 import { Router } from "express";
 import { sendJson } from "../json.ts";
-import { invoiceQuery, parse } from "../schemas.ts";
-import { companyOf } from "../scope.ts";
+import { redetect } from "../redetect.ts";
+import { invoiceMatchBody, invoiceQuery, parse, unmatchedDepositsQuery } from "../schemas.ts";
+import { ACTOR, companyOf } from "../scope.ts";
 
-/** Imported invoices, read-only (editing is Plan 3). */
+/**
+ * Invoices (imported and synced), and matching deposits to their payments. Fixed paths come before `:invoiceId`
+ * (ruling G27). `POST /invoices/sync` lives in the Mercury routes, mounted after these, so this router holds no
+ * two-segment POST that could take it. A match or unmatch recategorizes the deposit, so cleanup tasks are detected
+ * again after it.
+ */
 export function invoiceRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
   router.get("/invoices", async (req, res) => {
     sendJson(res, await listInvoices(db, companyOf(res).id, parse(invoiceQuery, req.query)));
+  });
+  router.get("/invoices/unmatched-deposits", async (req, res) => {
+    sendJson(res, await unmatchedDeposits(db, companyOf(res).id, parse(unmatchedDepositsQuery, req.query)));
+  });
+  router.get("/invoices/:invoiceId", async (req, res) => {
+    sendJson(res, await invoiceDetail(db, companyOf(res).id, req.params.invoiceId));
+  });
+  router.get("/invoices/:invoiceId/suggestions", async (req, res) => {
+    sendJson(res, await suggestDeposits(db, companyOf(res).id, req.params.invoiceId));
+  });
+  router.post("/invoices/:invoiceId/payments", async (req, res) => {
+    const body = parse(invoiceMatchBody, req.body);
+    const companyId = companyOf(res).id;
+    const result = await matchInvoicePayment(db, companyId, { invoiceId: req.params.invoiceId, ...body }, ACTOR);
+    await redetect(db, companyId);
+    sendJson(res, result);
+  });
+  router.delete("/invoices/:invoiceId/payments/:applicationId", async (req, res) => {
+    const { invoiceId, applicationId } = req.params;
+    const companyId = companyOf(res).id;
+    // The payment must belong to this invoice: another invoice's payment is 404 (ruling G27).
+    await unmatchInvoicePayment(db, companyId, applicationId, ACTOR, { invoiceId });
+    await redetect(db, companyId);
+    res.status(204).end();
   });
   return router;
 }

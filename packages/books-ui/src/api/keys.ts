@@ -1,13 +1,4 @@
-import type {
-  DateRange,
-  InvoiceFilter,
-  IsoDate,
-  JournalFilter,
-  LineFilter,
-  ReportKind,
-  TaskStatus,
-  TransactionFilter,
-} from "./types";
+import type { DateRange, IsoDate, JournalFilter, LineFilter, ReportKind, TaskStatus, TransactionFilter } from "./types";
 
 /**
  * Stable TanStack Query keys. Every company-scoped key starts `['books', 'company', id, <scope>]`, so
@@ -33,7 +24,8 @@ export const queryKeys = {
   dashboard: scoped<DateRange>("dashboard"),
   tasks: scoped<{ status?: TaskStatus }>("tasks"),
   checklist: scoped<IsoDate>("checklist"),
-  invoices: scoped<InvoiceFilter>("invoices"),
+  /** Invoices: the list by filter, one invoice's detail and suggestions, and the unmatched deposits. */
+  invoices: scoped<object>("invoices"),
   tags: scoped<never>("tags"),
   businessProfile: scoped<never>("businessProfile"),
   booksStart: scoped<never>("booksStart"),

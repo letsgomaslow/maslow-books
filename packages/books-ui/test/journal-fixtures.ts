@@ -71,6 +71,7 @@ function detail(id: string, over: Partial<EntryDetail["entry"]>, lines: EntryDet
     autocat: null,
     history: [],
     attachments: [],
+    invoicePayments: [],
   };
 }
 const RENT = detail("je-rent", { description: "Accrue March rent" }, [
