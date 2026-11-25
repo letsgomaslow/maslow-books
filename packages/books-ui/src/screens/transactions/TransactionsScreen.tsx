@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { useLedgers, useSetReview, useTransactionPages } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type {
@@ -46,8 +46,12 @@ const rowId = (r: TransactionRow): string => r.bankTransactionId;
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Splits and closed-period rows are edited in the panel (or by correction), never inline. */
+/** A deposit that pays an invoice can't be recategorized until it is unmatched on Invoices (MATCHED_TO_INVOICE). */
 const canRecategorize = (row: TransactionRow, readOnly: boolean): boolean =>
-  !readOnly && !row.locked && row.categories.length <= 1;
+  !readOnly && !row.locked && row.paidInvoice === null && row.categories.length <= 1;
+
+/** The grid's words for a deposit that pays an invoice (the entry panel says the same). */
+export const PAYS_INVOICE_TEXT = "This deposit pays an invoice: unmatch it first";
 
 /**
  * Transactions (Mercury's §2): tabs and filters in the URL, an infinitely paged grid with inline staged
@@ -528,6 +532,7 @@ function CategoryCell({ row, edit, editable, onPick }: CategoryCellProps) {
           {body}
         </span>
       )}
+      {row.paidInvoice ? <PaidInvoiceNote invoice={row.paidInvoice} /> : null}
       <span className={`mb-tx-review${row.reviewStatus === "unreviewed" ? " mb-tx-review--todo" : ""}`}>
         {row.reviewStatus === "unreviewed" ? "To review" : "Reviewed"}
       </span>
@@ -537,6 +542,20 @@ function CategoryCell({ row, edit, editable, onPick }: CategoryCellProps) {
           <span className="mb-sr-only">Locked</span>
         </span>
       ) : null}
+    </span>
+  );
+}
+
+/** Why the category is locked, in words on the row, with the invoice it pays (keyboard: the entry panel links it too). */
+function PaidInvoiceNote({ invoice }: { invoice: NonNullable<TransactionRow["paidInvoice"]> }) {
+  const number = invoice.number ?? "the invoice";
+  return (
+    <span className="mb-tx-paid">
+      <Icon name="lock" size={12} />
+      <span className="mb-tx-paid__text">{`${PAYS_INVOICE_TEXT}.`}</span>
+      <Link tabIndex={-1} to={`/invoices?invoice=${encodeURIComponent(invoice.invoiceId)}`}>
+        {`Open ${number}`}
+      </Link>
     </span>
   );
 }
@@ -714,6 +733,20 @@ interface BulkCategoryDialogProps {
   onClose: () => void;
 }
 
+const rowsWord = (n: number): string => `${n} split or closed-period ${n === 1 ? "row" : "rows"}`;
+
+/** What "Set category…" left out and why: deposits that pay an invoice first, then split or closed-period rows. */
+function skippedText(rows: TransactionRow[], eligible: number): string | null {
+  const paying = rows.filter((r) => r.paidInvoice !== null).length;
+  const other = rows.length - eligible - paying;
+  const parts = [
+    paying === 1 ? "1 row pays an invoice and was left as it is" : null,
+    paying > 1 ? `${paying} rows pay an invoice and were left as they are` : null,
+    other > 0 ? `${rowsWord(other)} skipped` : null,
+  ].filter((p): p is string => p !== null);
+  return parts.length > 0 ? `${parts.join("; ")}.` : null;
+}
+
 /** "Set category…" for the selection: stages one pending edit per eligible row. */
 function BulkCategoryDialog({ rows, ledgers, onApply, onClose }: BulkCategoryDialogProps) {
   const toast = useToast();
@@ -724,8 +757,8 @@ function BulkCategoryDialog({ rows, ledgers, onApply, onClose }: BulkCategoryDia
     const ledger = ledgerId ? findLedger(ledgers, ledgerId) : undefined;
     if (!ledger) return;
     onApply(eligible.map((r) => stagedEdit(r, ledger)));
-    const skipped = rows.length - eligible.length;
-    if (skipped > 0) toast.show(`${skipped} split or closed-period ${skipped === 1 ? "row" : "rows"} skipped`);
+    const skipped = skippedText(rows, eligible.length);
+    if (skipped) toast.show(skipped);
     onClose();
   };
   return (

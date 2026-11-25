@@ -5,11 +5,11 @@ import {
   type DepositCandidate,
   type EntryDetail,
   type InvoiceDetail,
+  type InvoiceMatchPreview,
   type InvoiceRow,
   InvoicesScreen,
   type UnmatchedDeposit,
 } from "../src/index";
-import { allocatePayment } from "../src/screens/invoices/paymentSplit";
 import { EntryPanel } from "../src/screens/transactions/EntryPanel";
 import { apiError, type Call, ledgerNode, MIRROR, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
 
@@ -178,6 +178,22 @@ const USER_PAYMENT: InvoiceDetail["payments"][number] = {
   unmatchable: null,
 };
 
+type PreviewLine = InvoiceMatchPreview["lines"][number];
+const line = (description: string, cents: string, ledger: "sales" | null = "sales"): PreviewLine => ({
+  description,
+  ledgerId: ledger,
+  ledgerName: ledger ? "Sales" : null,
+  amountCents: cents,
+});
+/** What `GET /invoices/:id/match-preview` answers: the lines the server would book. */
+const previewOf = (lines: PreviewLine[], depositCents: string, remainingCents = "100000"): InvoiceMatchPreview => ({
+  lines,
+  needsLedger: lines.some((l) => l.ledgerId === null),
+  depositCents,
+  remainingCents,
+});
+const PREVIEW_ROUTE = `GET ${co}/invoices/inv-2/match-preview`;
+
 function matchRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     "GET /api/companies": [WORKING, MIRROR],
@@ -187,6 +203,7 @@ function matchRoutes(extra: Record<string, unknown> = {}): Record<string, unknow
     [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
     [`GET ${co}/invoices/inv-2`]: detailOf(),
     [`GET ${co}/invoices/inv-2/suggestions`]: [CANDIDATE],
+    [PREVIEW_ROUTE]: previewOf([line("Design", "30000"), line("Sales tax", "20000", null)], "50000"),
     ...extra,
   };
 }
@@ -398,6 +415,7 @@ describe("Invoices: the invoice panel", () => {
         [`GET ${co}/invoices/inv-2`]: () =>
           matched ? detailOf({ payments: [{ ...USER_PAYMENT, amountCents: "100000" }] }, paidRow) : detailOf(),
         [`GET ${co}/invoices/inv-2/suggestions`]: () => (matched ? [] : [full]),
+        [PREVIEW_ROUTE]: previewOf([line("Design", "60000"), line("Sales tax", "40000", null)], "100000"),
         [`POST ${co}/invoices/inv-2/payments`]: () => {
           matched = true;
           return { applicationId: "app-1" };
@@ -409,13 +427,14 @@ describe("Invoices: the invoice panel", () => {
     const trigger = await within(p).findByRole("button", { name: /^Match/ });
     await userEvent.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
-    const split = within(dialog).getByRole("table", { name: "How the deposit is booked" });
+    const split = await within(dialog).findByRole("table", { name: "How the deposit is booked" });
     expect(
       within(split)
         .getAllByRole("row")
         .slice(1)
         .map((r) => r.textContent),
     ).toEqual(["DesignSales600.00", "Sales taxPick a revenue ledger below400.00"]);
+    expect(calls.filter((c) => c.path === `${co}/invoices/inv-2/match-preview`)).toHaveLength(1);
     const matchButton = within(dialog).getByRole("button", { name: "Match payment" });
     expect(matchButton).toBeDisabled();
     const picker = within(dialog).getByRole("combobox", { name: "Revenue ledger for lines without one" });
@@ -444,7 +463,7 @@ describe("Invoices: the invoice panel", () => {
     expect(await within(row).findByText("Paid")).toBeInTheDocument();
   });
 
-  test("a partial payment is spread over the lines", async () => {
+  test("the server's split is shown as it comes: a partial payment spread over the lines", async () => {
     const lines = ["A", "B", "C"].map((d) => ({
       description: d,
       ledgerId: "sales",
@@ -456,13 +475,14 @@ describe("Invoices: the invoice panel", () => {
       matchRoutes({
         [`GET ${co}/invoices/inv-2`]: detailOf({ lines }, { amountCents: "300000", balanceCents: "300000" }),
         [`GET ${co}/invoices/inv-2/suggestions`]: [{ ...CANDIDATE, amountCents: "100000" }],
+        [PREVIEW_ROUTE]: previewOf([line("A", "33334"), line("B", "33333"), line("C", "33333")], "100000", "300000"),
       }),
     );
     const p = await panel();
     await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
     await userEvent.click(await within(p).findByRole("button", { name: /^Match/ }));
     const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
-    const split = within(dialog).getByRole("table", { name: "How the deposit is booked" });
+    const split = await within(dialog).findByRole("table", { name: "How the deposit is booked" });
     expect(
       within(split)
         .getAllByRole("row")
@@ -478,17 +498,73 @@ describe("Invoices: the invoice panel", () => {
       { description: "Design", ledgerId: "sales", ledgerName: "Sales", amountCents: "110000" },
       { description: "Discount", ledgerId: "sales", ledgerName: "Sales", amountCents: "-10000" },
     ];
-    renderAt("/invoices?invoice=inv-2", matchRoutes({ [`GET ${co}/invoices/inv-2`]: detailOf({ lines }) }));
+    const refusal = "An invoice with a zero or credit line can only be matched in full";
+    renderAt(
+      "/invoices?invoice=inv-2",
+      matchRoutes({
+        [`GET ${co}/invoices/inv-2`]: detailOf({ lines }),
+        [PREVIEW_ROUTE]: apiError(409, "PARTIAL_NEEDS_POSITIVE_LINES", refusal),
+      }),
+    );
     const p = await panel();
     await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
     await userEvent.click(await within(p).findByRole("button", { name: /^Match/ }));
     const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
-    expect(
-      await within(dialog).findByText(
-        "This invoice has a zero or credit line, so only a payment of its full amount can be matched to it.",
-      ),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText(`This deposit can't be matched here: ${refusal}`)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeDisabled();
+  });
+
+  test("a $0 line with no ledger asks for no ledger on a full payment (the server books nothing to it)", async () => {
+    const lines = [
+      { description: "Work", ledgerId: "sales", ledgerName: "Sales", amountCents: "100000" },
+      { description: "Note", ledgerId: null, ledgerName: null, amountCents: "0" },
+    ];
+    const { calls } = renderAt(
+      "/invoices?invoice=inv-2",
+      matchRoutes({
+        [`GET ${co}/invoices/inv-2`]: detailOf({ lines }),
+        [`GET ${co}/invoices/inv-2/suggestions`]: [{ ...CANDIDATE, amountCents: "100000" }],
+        [PREVIEW_ROUTE]: previewOf([line("Work", "100000")], "100000"),
+        [`POST ${co}/invoices/inv-2/payments`]: { applicationId: "app-1" },
+      }),
+    );
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
+    await userEvent.click(await within(p).findByRole("button", { name: /^Match/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
+    await within(dialog).findByRole("table", { name: "How the deposit is booked" });
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Match payment" }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]?.body).toEqual({ bankTransactionId: "bt-1" });
+  });
+
+  test("a tiny sales-tax line with a zero share of a small partial payment asks for no ledger", async () => {
+    const lines = [
+      { description: "Work", ledgerId: "sales", ledgerName: "Sales", amountCents: "100000" },
+      { description: "Sales tax", ledgerId: null, ledgerName: null, amountCents: "1" },
+    ];
+    renderAt(
+      "/invoices?invoice=inv-2",
+      matchRoutes({
+        [`GET ${co}/invoices/inv-2`]: detailOf({ lines }, { amountCents: "100001", balanceCents: "100001" }),
+        [`GET ${co}/invoices/inv-2/suggestions`]: [{ ...CANDIDATE, amountCents: "100" }],
+        [PREVIEW_ROUTE]: previewOf([line("Work", "100")], "100", "100001"),
+      }),
+    );
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
+    await userEvent.click(await within(p).findByRole("button", { name: /^Match/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
+    const split = await within(dialog).findByRole("table", { name: "How the deposit is booked" });
+    expect(
+      within(split)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(["WorkSales1.00"]);
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeEnabled();
   });
 
   test("the Match dialog says when the ledgers can't be loaded", async () => {
@@ -653,6 +729,13 @@ describe("Invoices: unmatched deposits", () => {
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual(["INV-3 · Globex · 1,000.00 outstanding", "INV-2 · Acme Corp · 1,000.00 outstanding"]);
+    // The preview is asked for once per settled choice: a quick switch away and back asks nothing more.
+    const previews = (id: string) => calls.filter((c) => c.path === `${co}/invoices/${id}/match-preview`).length;
+    await within(dialog).findByRole("table", { name: "How the deposit is booked" });
+    await userEvent.selectOptions(pick, "inv-3");
+    await userEvent.selectOptions(pick, "inv-2");
+    await new Promise((r) => setTimeout(r, 400));
+    expect([previews("inv-2"), previews("inv-3")]).toEqual([1, 0]);
     await userEvent.click(
       await within(dialog).findByRole("combobox", { name: "Revenue ledger for lines without one" }),
     );
@@ -727,22 +810,5 @@ describe("Entry panel: the paid invoice", () => {
     await userEvent.click(link);
     expect(await panel()).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("/invoices?invoice=inv-2");
-  });
-});
-
-describe("the Match preview's split (the same rule as books-core's allocatePayment)", () => {
-  test("the exact line amounts when the payment equals their total, credit lines included", () => {
-    expect(allocatePayment(90000n, [100000n, -10000n, 0n])).toEqual([100000n, -10000n, 0n]);
-  });
-
-  test("a partial payment pro rata by largest remainder, ties to the earlier line", () => {
-    expect(allocatePayment(100000n, [100000n, 100000n, 100000n])).toEqual([33334n, 33333n, 33333n]);
-    expect(allocatePayment(1n, [100000n, 100000n, 100000n])).toEqual([1n, 0n, 0n]);
-    expect(allocatePayment(5000n, [3000n, 7000n])).toEqual([1500n, 3500n]);
-  });
-
-  test("a partial payment over a zero or credit line can't be split (null)", () => {
-    expect(allocatePayment(100n, [1000n, -10n])).toBeNull();
-    expect(allocatePayment(100n, [1000n, 0n])).toBeNull();
   });
 });

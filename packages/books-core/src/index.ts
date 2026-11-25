@@ -109,7 +109,9 @@ export {
   type UnmatchBlock,
 } from "./invoices/detail.ts";
 export * from "./invoices/errors.ts";
-export { allocatePayment, type MatchInput, matchInvoicePayment, unmatchInvoicePayment } from "./invoices/match.ts";
+export { type MatchInput, matchInvoicePayment, unmatchInvoicePayment } from "./invoices/match.ts";
+export { type MatchPreview, previewInvoiceMatch } from "./invoices/preview.ts";
+export { allocatePayment, type PlannedLine, planSplit, type SplitPlan } from "./invoices/split.ts";
 export {
   type CandidateReason,
   type DepositCandidate,

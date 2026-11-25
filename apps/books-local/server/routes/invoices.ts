@@ -3,6 +3,7 @@ import {
   invoiceDetail,
   listInvoices,
   matchInvoicePayment,
+  previewInvoiceMatch,
   suggestDeposits,
   unmatchedDeposits,
   unmatchInvoicePayment,
@@ -10,7 +11,7 @@ import {
 import { Router } from "express";
 import { sendJson } from "../json.ts";
 import { redetect } from "../redetect.ts";
-import { invoiceMatchBody, invoiceQuery, parse, unmatchedDepositsQuery } from "../schemas.ts";
+import { invoiceMatchBody, invoiceQuery, matchPreviewQuery, parse, unmatchedDepositsQuery } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 /**
@@ -32,6 +33,12 @@ export function invoiceRoutes(db: BooksDb): Router {
   });
   router.get("/invoices/:invoiceId/suggestions", async (req, res) => {
     sendJson(res, await suggestDeposits(db, companyOf(res).id, req.params.invoiceId));
+  });
+  // What the match would book (the Match dialog's split), computed by the match's own code; a GET, so it writes nothing.
+  router.get("/invoices/:invoiceId/match-preview", async (req, res) => {
+    const { bankTransactionId } = parse(matchPreviewQuery, req.query);
+    const input = { invoiceId: req.params.invoiceId, bankTransactionId };
+    sendJson(res, await previewInvoiceMatch(db, companyOf(res).id, input));
   });
   router.post("/invoices/:invoiceId/payments", async (req, res) => {
     const body = parse(invoiceMatchBody, req.body);

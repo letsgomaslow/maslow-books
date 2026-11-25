@@ -46,6 +46,7 @@ import type {
   InvoiceDetail,
   InvoiceFilter,
   InvoiceMatchInput,
+  InvoiceMatchPreview,
   InvoiceRow,
   InvoiceSyncResult,
   IsoDate,
@@ -586,6 +587,8 @@ function invoiceCalls(call: Call, co: (companyId: string, path: string) => strin
       get<DepositCandidate[]>(one(c, invoiceId, "/suggestions"), signal),
     unmatchedDeposits: (c: string, range: { from?: IsoDate; to?: IsoDate } = {}, signal?: AbortSignal) =>
       get<UnmatchedDeposit[]>(co(c, `/invoices/unmatched-deposits${toQuery(range)}`), signal),
+    matchPreview: (c: string, invoiceId: string, bankTransactionId: string, signal?: AbortSignal) =>
+      get<InvoiceMatchPreview>(one(c, invoiceId, `/match-preview${toQuery({ bankTransactionId })}`), signal),
     matchInvoicePayment: (c: string, invoiceId: string, input: InvoiceMatchInput) =>
       call<{ applicationId: string }>("POST", one(c, invoiceId, "/payments"), input),
     unmatchInvoicePayment: (c: string, invoiceId: string, applicationId: string) =>

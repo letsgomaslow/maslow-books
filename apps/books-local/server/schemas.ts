@@ -172,6 +172,8 @@ export const invoiceQuery = z.object({
 });
 /** `GET /invoices/unmatched-deposits`: the deposit dates to look at. */
 export const unmatchedDepositsQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() });
+/** `GET /invoices/:invoiceId/match-preview`: the deposit whose match is previewed. */
+export const matchPreviewQuery = z.object({ bankTransactionId: z.string().min(1) });
 /** `POST /invoices/:invoiceId/payments`: the deposit, and a revenue ledger for invoice lines that have none. */
 export const invoiceMatchBody = z
   .object({ bankTransactionId: z.string().min(1), ledgerForUnmapped: z.string().min(1).optional() })

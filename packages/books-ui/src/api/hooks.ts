@@ -1152,6 +1152,22 @@ export function useUnmatchedDeposits() {
   });
 }
 
+/**
+ * What matching the deposit to the invoice would book, worked out by the server's match code; idle while either is
+ * null. Refused (409) as the match itself would be.
+ */
+export function useMatchPreview(invoiceId: string | null, bankTransactionId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoices(c ?? "", { part: "preview", invoiceId, bankTransactionId }),
+    queryFn:
+      c && invoiceId && bankTransactionId
+        ? ({ signal }) => client.matchPreview(c, invoiceId, bankTransactionId, signal)
+        : skipToken,
+  });
+}
+
 /** A match or unmatch recategorizes the deposit (every figure may move) and changes what the invoice owes. */
 const INVOICE_PAYMENT_WRITE: Scope[] = [...LEDGER_WRITE, "invoices"];
 

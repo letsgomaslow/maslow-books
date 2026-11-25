@@ -48,6 +48,11 @@ export interface TransactionRow {
   badge: Badge;
   reviewStatus: "reviewed" | "unreviewed";
   locked: boolean;
+  /**
+   * The invoice this deposit pays (an application on one of the entry's lines), first by number; null when none. A
+   * paying deposit can't be recategorized until it is unmatched (MATCHED_TO_INVOICE).
+   */
+  paidInvoice: { invoiceId: string; number: string | null } | null;
 }
 
 const ORDER: Record<NonNullable<TransactionFilter["sort"]>, SQL> = {
@@ -112,6 +117,7 @@ type RawRow = {
   badge: Badge;
   review_status: "reviewed" | "unreviewed";
   locked: boolean;
+  paid_invoice: string | null;
 };
 
 interface RawCategory {
@@ -140,6 +146,7 @@ function toRow(r: RawRow): TransactionRow {
     badge: r.badge,
     reviewStatus: r.review_status,
     locked: r.locked,
+    paidInvoice: r.paid_invoice ? (JSON.parse(r.paid_invoice) as TransactionRow["paidInvoice"]) : null,
   };
 }
 
@@ -160,7 +167,12 @@ export async function listTransactions(
       (select coalesce(json_agg(json_build_object('ledgerId', lg.id, 'ledgerName', lg.name,
           'ledgerCode', lg.sort_code, 'amountCents', l.amount_cents::text) order by l.sort_order, l.id), '[]')
         from journal_lines l join ledgers lg on lg.id = l.ledger_id
-        where l.journal_entry_id = b.entry_id and l.id <> b.own_line_id)::text as categories
+        where l.journal_entry_id = b.entry_id and l.id <> b.own_line_id)::text as categories,
+      (select json_build_object('invoiceId', i.id, 'number', i.reference_number)
+        from payment_applications pa join journal_lines pl on pl.id = pa.journal_line_id
+        join invoices i on i.id = pa.invoice_id
+        where pl.journal_entry_id = b.entry_id
+        order by i.reference_number nulls last, i.id limit 1)::text as paid_invoice
     from (select * from base where ${where} order by ${order} limit ${limit} offset ${offset}) b
     order by ${sql.raw(orderOuter(filter.sort ?? "dateDesc"))}`);
   const count = await db.execute<{ n: string }>(sql`

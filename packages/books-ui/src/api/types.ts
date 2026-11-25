@@ -426,6 +426,8 @@ export interface TransactionRow {
   badge: Badge;
   reviewStatus: ReviewStatus;
   locked: boolean;
+  /** The invoice this deposit pays; it can't be recategorized until unmatched on Invoices. */
+  paidInvoice: { invoiceId: string; number: string | null } | null;
 }
 
 // ---- Entry detail ----
@@ -1009,6 +1011,19 @@ export interface DepositCandidate {
 /** `GET /invoices/unmatched-deposits`: an open-period deposit with nothing applied, and the invoice it fits best. */
 export interface UnmatchedDeposit extends DepositCandidate {
   bestInvoice: { invoiceId: string; number: string | null; score: number } | null;
+}
+
+/**
+ * `GET /invoices/:invoiceId/match-preview?bankTransactionId=`: the category lines the match would book (computed by
+ * the server's own match code, zero shares dropped) and whether a revenue ledger must be picked for them.
+ */
+export interface InvoiceMatchPreview {
+  /** Null `ledgerId`: the line goes to the revenue ledger the owner picks. */
+  lines: { description: string | null; ledgerId: string | null; ledgerName: string | null; amountCents: CentsString }[];
+  needsLedger: boolean;
+  depositCents: CentsString;
+  /** What the invoice owes before the match. */
+  remainingCents: CentsString;
 }
 
 /** `POST /invoices/:invoiceId/payments`. */

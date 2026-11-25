@@ -34,6 +34,7 @@ import {
   NotFoundError,
   postBatch,
   postEntry,
+  previewInvoiceMatch,
   recategorizeEntry,
   suggestDeposits,
   undoBatch,
@@ -353,7 +354,13 @@ describe("match", () => {
     );
     expect(await categoryLines(s.db, d.entryId)).toEqual([{ ledgerId: s.sales, amountCents: -120000n }]);
     const { rows } = await listTransactions(s.db, s.companyId, { from: "2026-02-10", to: "2026-02-10" });
-    expect(rows.find((r) => r.bankTransactionId === d.bankTransactionId)?.badge).toBe("matched");
+    const row = rows.find((r) => r.bankTransactionId === d.bankTransactionId);
+    expect(row?.badge).toBe("matched");
+    // The grid locks a paying deposit's category and links its invoice.
+    expect(row?.paidInvoice).toEqual({ invoiceId, number: "INV-0002" });
+    expect(
+      rows.filter((r) => r.bankTransactionId !== d.bankTransactionId).map((r) => r.paidInvoice),
+    ).not.toContainEqual(expect.anything());
     expect(await invoiceRow(s.db, invoiceId)).toMatchObject({ status: "paid", remainingCents: 0n });
     const [app] = await applicationsOf(s.db, invoiceId);
     expect(app).toMatchObject({
@@ -458,6 +465,62 @@ describe("match", () => {
     expect(audit?.after).toMatchObject({
       ledgerForUnmapped: { ledgerId: other, lines: [{ description: "Sales tax", before: null, after: other }] },
     });
+  });
+
+  it("a $0 line with no ledger asks for none on a full payment (nothing is booked to it)", async () => {
+    const s = await scene();
+    const lines = [
+      { description: "Work", ledgerId: s.sales, amountCents: 120000n },
+      { description: "Note", ledgerId: null, amountCents: 0n },
+    ];
+    const invoiceId = await addOpenInvoice(s.db, s.companyId, { grossCents: 120000n, lines });
+    const d = await addDeposit(s, { date: "2026-02-10", cents: 120000n });
+    const input = { invoiceId, bankTransactionId: d.bankTransactionId };
+    const preview = await previewInvoiceMatch(s.db, s.companyId, input);
+    expect(preview).toMatchObject({ needsLedger: false, depositCents: 120000n, remainingCents: 120000n });
+    expect(preview.lines).toEqual([
+      { description: "Work", ledgerId: s.sales, ledgerName: "Sales Revenue", amountCents: 120000n },
+    ]);
+    await matchInvoicePayment(s.db, s.companyId, input, "test");
+    expect(await categoryLines(s.db, d.entryId)).toEqual([{ ledgerId: s.sales, amountCents: -120000n }]);
+    // No pick was made, so the $0 line keeps no ledger.
+    expect((await invoiceDetail(s.db, s.companyId, invoiceId)).lines[1]?.ledgerId).toBeNull();
+  });
+
+  it("a tiny sales-tax line with a zero share of a small partial payment asks for no ledger", async () => {
+    const s = await scene();
+    const lines = [
+      { description: "Work", ledgerId: s.sales, amountCents: 100000n },
+      { description: "Sales tax", ledgerId: null, amountCents: 1n },
+    ];
+    const invoiceId = await addOpenInvoice(s.db, s.companyId, { grossCents: 100001n, lines });
+    const d = await addDeposit(s, { date: "2026-02-10", cents: 100n });
+    const input = { invoiceId, bankTransactionId: d.bankTransactionId };
+    const preview = await previewInvoiceMatch(s.db, s.companyId, input);
+    expect(preview).toMatchObject({ needsLedger: false, lines: [{ ledgerId: s.sales, amountCents: 100n }] });
+    await matchInvoicePayment(s.db, s.companyId, input, "test");
+    expect(await categoryLines(s.db, d.entryId)).toEqual([{ ledgerId: s.sales, amountCents: -100n }]);
+  });
+
+  it("the preview lists exactly what the match books, and refuses what the match refuses", async () => {
+    const s = await scene();
+    const lines = [
+      { description: "A", ledgerId: s.sales, amountCents: 100000n },
+      { description: "B", ledgerId: s.sales, amountCents: 100000n },
+      { description: "Sales tax", ledgerId: null, amountCents: 100000n },
+    ];
+    const invoiceId = await addOpenInvoice(s.db, s.companyId, { grossCents: 300000n, lines });
+    const d = await addDeposit(s, { date: "2026-02-10", cents: 100000n });
+    const input = { invoiceId, bankTransactionId: d.bankTransactionId };
+    const preview = await previewInvoiceMatch(s.db, s.companyId, input);
+    expect(preview.needsLedger).toBe(true);
+    expect(preview.lines.map((l) => l.amountCents)).toEqual([33334n, 33333n, 33333n]);
+    const other = await ledgerByCode(s.db, s.companyId, "41000");
+    await matchInvoicePayment(s.db, s.companyId, { ...input, ledgerForUnmapped: other }, "test");
+    expect(await categoryLines(s.db, d.entryId)).toEqual(
+      preview.lines.map((l) => ({ ledgerId: l.ledgerId ?? other, amountCents: -l.amountCents })),
+    );
+    expect(await rejectCode(previewInvoiceMatch(s.db, s.companyId, input))).toBe("ALREADY_MATCHED");
   });
 
   it("refuses a non-deposit, a deposit already matched, and an unknown invoice or deposit", async () => {

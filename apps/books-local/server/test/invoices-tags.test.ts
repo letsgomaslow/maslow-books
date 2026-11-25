@@ -341,6 +341,64 @@ describe("invoice matching routes", () => {
     expect(again.body.error.code).toBe("INVOICE_NOT_OPEN");
   });
 
+  it("GET match-preview lists exactly the lines the match then books", async () => {
+    const id = await addInvoice("INV-0110", 90000n);
+    await hm.db.update(invoices).set({ grossCents: 120000n, remainingCents: 120000n }).where(eq(invoices.id, id));
+    await hm.db.insert(invoiceLines).values({
+      companyId: hm.workingId,
+      invoiceId: id,
+      sortOrder: 1,
+      description: "Sales tax",
+      ledgerId: null,
+      amountCents: 30000n,
+    });
+    const { bankTransactionId, entryId } = await addDeposit("2026-02-25", 50000n);
+    type Preview = {
+      lines: { description: string | null; ledgerId: string | null; amountCents: string }[];
+      needsLedger: boolean;
+      depositCents: string;
+      remainingCents: string;
+    };
+    const p = await call<Preview>(
+      hm,
+      "GET",
+      wm(`/invoices/${id}/match-preview?bankTransactionId=${bankTransactionId}`),
+    );
+    expect(p.status).toBe(200);
+    expect(p.body).toEqual({
+      lines: [
+        { description: "Design", ledgerId: sales, ledgerName: "Sales Revenue", amountCents: "37500" },
+        { description: "Sales tax", ledgerId: null, ledgerName: null, amountCents: "12500" },
+      ],
+      needsLedger: true,
+      depositCents: "50000",
+      remainingCents: "120000",
+    });
+    const r = await call(hm, "POST", wm(`/invoices/${id}/payments`), { bankTransactionId, ledgerForUnmapped: sales });
+    expect(r.status).toBe(200);
+    type Entry = {
+      lines: { ledgerId: string; amountCents: string; memo: string | null; bankTransactionId: string | null }[];
+    };
+    const booked = (await call<Entry>(hm, "GET", wm(`/entries/${entryId}`))).body.lines
+      .filter((l) => l.bankTransactionId === null)
+      .map((l) => ({ ledgerId: l.ledgerId, amountCents: l.amountCents, memo: l.memo }));
+    expect(booked).toEqual(
+      p.body.lines.map((l) => ({
+        ledgerId: l.ledgerId ?? sales,
+        amountCents: (-BigInt(l.amountCents)).toString(),
+        memo: l.description,
+      })),
+    );
+    expect((await call<ErrorBody>(hm, "GET", wm(`/invoices/${id}/match-preview`))).status).toBe(400);
+    const again = await call<ErrorBody>(
+      hm,
+      "GET",
+      wm(`/invoices/${id}/match-preview?bankTransactionId=${bankTransactionId}`),
+    );
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("ALREADY_MATCHED");
+  });
+
   it("DELETE payment restores remaining; under another invoice it is 404", async () => {
     const id = await addInvoice("INV-0105", 60000n);
     const other = await addInvoice("INV-0106", 60000n);

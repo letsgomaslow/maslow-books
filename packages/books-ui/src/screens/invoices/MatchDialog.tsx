@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
-import { useInvoice, useInvoices, useLedgers, useMatchInvoicePayment } from "../../api/hooks";
-import type { DepositCandidate, InvoiceDetail, LedgerNode } from "../../api/types";
+import { useEffect, useId, useState } from "react";
+import { useInvoice, useInvoices, useLedgers, useMatchInvoicePayment, useMatchPreview } from "../../api/hooks";
+import type { DepositCandidate, InvoiceMatchPreview, LedgerNode } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
@@ -8,7 +8,6 @@ import { LedgerPicker } from "../../components/LedgerPicker";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
-import { type SplitLine, splitFor } from "./paymentSplit";
 
 export interface MatchDialogProps {
   /** The deposit to match; null keeps the dialog closed. */
@@ -27,26 +26,37 @@ const revenueOnly = (nodes: LedgerNode[]): LedgerNode[] => nodes.filter((n) => n
 
 const who = (d: DepositCandidate): string => d.counterparty ?? d.description;
 
+/** `value`, once it has stayed the same for `ms` (the first value at once), so a quick change of invoice asks once. */
+function useDebounced<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (Object.is(settled, value)) return;
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, settled, ms]);
+  return settled;
+}
+
 /**
- * Matching a deposit to an invoice payment: shows how the deposit will be booked over the invoice lines (a partial
- * payment pro rata), asks for a revenue ledger only when a line has none, and posts the match.
+ * Matching a deposit to an invoice payment: shows the lines the match will book, as the server works them out (a
+ * partial payment pro rata, zero shares left out), asks for a revenue ledger only when a booked line has none, and
+ * posts the match.
  */
 export function MatchDialog(props: MatchDialogProps) {
   const { deposit, invoiceId, pickInvoice = false, onClose } = props;
   const [chosen, setChosen] = useState(invoiceId);
   const [ledgerId, setLedgerId] = useState<string | null>(null);
+  const previewFor = useDebounced(chosen, 250);
   const invoice = useInvoice(deposit ? chosen : null);
-  const detail = invoice.data;
+  const preview = useMatchPreview(deposit ? previewFor : null, deposit?.bankTransactionId ?? null);
   const match = useMatchInvoicePayment();
   const toast = useToast();
-  const cents = deposit ? toBigCents(deposit.amountCents) : 0n;
-  const split = detail && detail.invoice.id === chosen ? splitFor(detail, cents) : undefined;
-  const needsLedger = split?.some((l) => l.ledgerId === null) ?? false;
-  const number = detail?.invoice.number ?? "the invoice";
+  const number = invoice.data?.invoice.id === chosen ? (invoice.data.invoice.number ?? "the invoice") : "the invoice";
+  const plan = previewFor === chosen ? preview.data : undefined;
   const submit = () => {
-    if (!deposit) return;
+    if (!deposit || !plan) return;
     const vars = { invoiceId: chosen, bankTransactionId: deposit.bankTransactionId };
-    match.mutate(needsLedger && ledgerId ? { ...vars, ledgerForUnmapped: ledgerId } : vars, {
+    match.mutate(plan.needsLedger && ledgerId ? { ...vars, ledgerForUnmapped: ledgerId } : vars, {
       onSuccess: () => {
         toast.show(`Payment matched to ${number}.`, { tone: "success" });
         onClose();
@@ -54,7 +64,7 @@ export function MatchDialog(props: MatchDialogProps) {
       },
     });
   };
-  const ready = split !== undefined && split !== null && (!needsLedger || ledgerId !== null) && !match.isPending;
+  const ready = plan !== undefined && (!plan.needsLedger || ledgerId !== null) && !match.isPending;
   return (
     <Dialog
       open={deposit !== null}
@@ -72,12 +82,11 @@ export function MatchDialog(props: MatchDialogProps) {
       }
     >
       {pickInvoice && deposit ? (
-        <InvoiceChoice value={chosen} depositCents={cents} onChange={(id) => setChosen(id)} />
+        <InvoiceChoice value={chosen} depositCents={toBigCents(deposit.amountCents)} onChange={setChosen} />
       ) : null}
       <ErrorAlert message={invoice.error ? `Could not load the invoice: ${invoice.error.message}` : null} />
-      {detail && split !== undefined ? (
-        <SplitPreview detail={detail} depositCents={cents} split={split} ledger={{ ledgerId, setLedgerId }} />
-      ) : null}
+      <PreviewState preview={preview} settled={plan !== undefined} />
+      {plan ? <SplitPreview plan={plan} ledger={{ ledgerId, setLedgerId }} /> : null}
       <ErrorAlert message={match.error?.message} />
     </Dialog>
   );
@@ -85,6 +94,13 @@ export function MatchDialog(props: MatchDialogProps) {
 
 const depositLine = (d: DepositCandidate): string =>
   `${formatCents(d.amountCents)} from ${who(d)} on ${formatDate(d.date, "long")}, into ${d.accountName}.`;
+
+/** While the split is worked out, or why it can't be (the server's refusal, e.g. a credit line on a partial payment). */
+function PreviewState({ preview, settled }: { preview: ReturnType<typeof useMatchPreview>; settled: boolean }) {
+  if (preview.error) return <ErrorAlert message={`This deposit can't be matched here: ${preview.error.message}`} />;
+  if (!settled) return <p className="mb-report__loading">Working out how the deposit is booked…</p>;
+  return null;
+}
 
 /** Open invoices that still owe at least the deposit (a match can't take more than is owed). */
 function InvoiceChoice(props: { value: string; depositCents: bigint; onChange: (id: string) => void }) {
@@ -113,23 +129,10 @@ interface LedgerChoice {
   setLedgerId: (id: string) => void;
 }
 
-function SplitPreview(props: {
-  detail: InvoiceDetail;
-  depositCents: bigint;
-  split: SplitLine[] | null;
-  ledger: LedgerChoice;
-}) {
-  const { detail, depositCents, split, ledger } = props;
+function SplitPreview({ plan, ledger }: { plan: InvoiceMatchPreview; ledger: LedgerChoice }) {
   const ledgerList = useLedgers();
   const ledgers = ledgerList.data ?? [];
-  const owed = toBigCents(detail.invoice.balanceCents);
-  if (split === null) {
-    return (
-      <p className="mb-report__note">
-        This invoice has a zero or credit line, so only a payment of its full amount can be matched to it.
-      </p>
-    );
-  }
+  const owed = toBigCents(plan.remainingCents);
   const pickedName = ledger.ledgerId ? nameOf(ledgers, ledger.ledgerId) : null;
   return (
     <>
@@ -140,14 +143,14 @@ function SplitPreview(props: {
         </div>
         <div className="mb-facts__row">
           <dt>Outstanding after this payment</dt>
-          <dd>{formatCents(owed - depositCents)}</dd>
+          <dd>{formatCents(owed - toBigCents(plan.depositCents))}</dd>
         </div>
       </dl>
-      <SplitTable split={split} pickedName={pickedName} />
-      {split.some((l) => l.ledgerId === null) && ledgerList.error ? (
+      <SplitTable lines={plan.lines} pickedName={pickedName} />
+      {plan.needsLedger && ledgerList.error ? (
         <ErrorAlert message={`Could not load the ledgers: ${ledgerList.error.message}`} />
       ) : null}
-      {split.some((l) => l.ledgerId === null) && !ledgerList.error ? (
+      {plan.needsLedger && !ledgerList.error ? (
         <LedgerPicker
           label="Revenue ledger for lines without one"
           ledgers={revenueOnly(ledgers)}
@@ -168,7 +171,7 @@ function nameOf(nodes: LedgerNode[], id: string): string | null {
   return null;
 }
 
-function SplitTable({ split, pickedName }: { split: SplitLine[]; pickedName: string | null }) {
+function SplitTable(props: { lines: InvoiceMatchPreview["lines"]; pickedName: string | null }) {
   return (
     <table className="mb-mini-table">
       <caption className="mb-mini-table__caption">How the deposit is booked</caption>
@@ -182,12 +185,12 @@ function SplitTable({ split, pickedName }: { split: SplitLine[]; pickedName: str
         </tr>
       </thead>
       <tbody>
-        {split.map((l, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: invoice lines and Mercury payments have no id; the list is read-only.
+        {props.lines.map((l, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: invoice lines have no id; the list is read-only.
           <tr key={`${i}-${l.description ?? ""}`}>
             <td>{l.description ?? "Invoice amount"}</td>
-            <td>{l.ledgerName ?? pickedName ?? "Pick a revenue ledger below"}</td>
-            <td className="mb-num">{formatCents(l.cents)}</td>
+            <td>{l.ledgerName ?? props.pickedName ?? "Pick a revenue ledger below"}</td>
+            <td className="mb-num">{formatCents(l.amountCents)}</td>
           </tr>
         ))}
       </tbody>

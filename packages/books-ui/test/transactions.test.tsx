@@ -68,6 +68,7 @@ function txRow(over: Partial<TransactionRow> & Pick<TransactionRow, "entryId" | 
     badge: "auto",
     reviewStatus: "unreviewed",
     locked: false,
+    paidInvoice: null,
     ...over,
   };
 }
@@ -367,6 +368,59 @@ describe("Transactions screen", () => {
       path: `${co}/entries/review`,
       body: { entryIds: ["e9", "e6"], status: "reviewed" },
     });
+  });
+
+  /** Two deposits that pay invoices (Task 11 fix round 1: the grid locks their category). */
+  const PAYING: TransactionRow[] = [
+    txRow({
+      entryId: "p1",
+      description: "P1 Acme payment",
+      amountCents: "50000",
+      categories: [{ ledgerId: "sales", ledgerName: "Sales Revenue", ledgerCode: "41000", amountCents: "-50000" }],
+      badge: "matched",
+      paidInvoice: { invoiceId: "inv-2", number: "INV-0002" },
+    }),
+    txRow({
+      entryId: "p2",
+      description: "P2 Globex payment",
+      amountCents: "30000",
+      categories: [{ ledgerId: "sales", ledgerName: "Sales Revenue", ledgerCode: "41000", amountCents: "-30000" }],
+      badge: "matched",
+      paidInvoice: { invoiceId: "inv-3", number: "INV-0003" },
+    }),
+  ];
+  const payingRoutes = () => {
+    const rows = [...ROWS, ...PAYING];
+    return { ...screenRoutes(), [`GET ${co}/transactions`]: { rows, total: rows.length } };
+  };
+
+  test("a deposit that pays an invoice shows its category locked, says why on the row, and links the invoice", async () => {
+    renderAt(`/transactions?${PERIOD}`, payingRoutes());
+    const row = await findRow("P1 Acme payment");
+    expect(within(row).getByText("This deposit pays an invoice: unmatch it first.")).toBeVisible();
+    expect(within(row).getByRole("link", { name: "Open INV-0002" })).toHaveAttribute("href", "/invoices?invoice=inv-2");
+    expect(within(row).queryByRole("button", { name: /^Change category for/ })).not.toBeInTheDocument();
+    // An ordinary deposit stays editable.
+    expect(
+      within(await findRow("E9 Owner deposit")).getByRole("button", { name: /^Change category for/ }),
+    ).toBeInTheDocument();
+  });
+
+  test("bulk Set category leaves deposits that pay an invoice as they are and says how many", async () => {
+    const { calls } = renderAt(`/transactions?${PERIOD}`, payingRoutes());
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select E9 Owner deposit" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select P1 Acme payment" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select P2 Globex payment" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set category…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set category" });
+    expect(dialog).toHaveTextContent("Stages a category for 1 of 3 selected.");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: "Category" }), "Sales");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Set category" }));
+    expect(await screen.findByText("2 rows pay an invoice and were left as they are.")).toBeInTheDocument();
+    expect(await screen.findByText("1 pending")).toBeInTheDocument();
+    expect(within(await findRow("P1 Acme payment")).queryByText("Pending")).not.toBeInTheDocument();
+    expect(writes(calls)).toEqual([]);
   });
 
   test("locked entry panel offers only correction", async () => {

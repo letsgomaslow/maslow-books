@@ -25,6 +25,7 @@ const ROW: TransactionRow = {
   badge: "uncategorized",
   reviewStatus: "unreviewed",
   locked: false,
+  paidInvoice: null,
 };
 
 function rule(over: Partial<Rule>): Rule {

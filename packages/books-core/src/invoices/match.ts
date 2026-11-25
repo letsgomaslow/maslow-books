@@ -23,6 +23,7 @@ import type { Cents } from "../money.ts";
 import { loadInvoice, orderedLines, sharedDepositSql } from "./detail.ts";
 import { InvoiceMatchError } from "./errors.ts";
 import { isOpenInvoice } from "./open.ts";
+import { planSplit } from "./split.ts";
 import { type DepositRow, depositRows } from "./suggest.ts";
 
 export interface MatchInput {
@@ -30,33 +31,6 @@ export interface MatchInput {
   bankTransactionId: string;
   /** The revenue ledger for invoice lines that have none (a synced invoice's "Sales tax" line). */
   ledgerForUnmapped?: string;
-}
-
-/**
- * Spreads `amount` over the invoice lines. A payment of exactly the lines' total takes each line's own amount (zero
- * and credit lines included); otherwise it is pro rata, by largest remainder in bigint cents, ties to the earlier
- * line. PARTIAL_NEEDS_POSITIVE_LINES when a partial payment meets a zero or negative line.
- */
-export function allocatePayment(amount: Cents, lineCents: readonly Cents[]): Cents[] {
-  const total = lineCents.reduce((sum, c) => sum + c, 0n);
-  if (amount === total) return [...lineCents];
-  if (lineCents.length === 0 || lineCents.some((c) => c <= 0n)) {
-    throw new InvoiceMatchError(
-      "PARTIAL_NEEDS_POSITIVE_LINES",
-      "An invoice with a zero or credit line can only be matched in full",
-    );
-  }
-  const shares = lineCents.map((c) => (amount * c) / total);
-  const order = lineCents
-    .map((c, i) => ({ i, rem: (amount * c) % total }))
-    .sort((a, b) => (a.rem === b.rem ? a.i - b.i : a.rem > b.rem ? -1 : 1));
-  let left = amount - shares.reduce((sum, c) => sum + c, 0n);
-  for (const { i } of order) {
-    if (left === 0n) break;
-    shares[i] = (shares[i] ?? 0n) + 1n;
-    left -= 1n;
-  }
-  return shares;
 }
 
 /** The deposit behind `bankTransactionId`: NOT_FOUND, CLOSED_PERIOD, NOT_A_DEPOSIT, then ALREADY_MATCHED. */
@@ -81,6 +55,26 @@ async function loadDeposit(tx: Tx, companyId: string, bankTransactionId: string,
 
 type StoredInvoice = typeof invoices.$inferSelect;
 
+/**
+ * The invoice and the deposit a match would join, refused as the match refuses them (the match and its preview share
+ * this): READ_ONLY_COMPANY, NOT_FOUND, INVOICE_NOT_OPEN, CLOSED_PERIOD, NOT_A_DEPOSIT, ALREADY_MATCHED, then
+ * AMOUNT_EXCEEDS_REMAINING.
+ */
+export async function loadMatchable(
+  tx: Tx,
+  companyId: string,
+  input: { invoiceId: string; bankTransactionId: string },
+): Promise<{ invoice: StoredInvoice; deposit: DepositRow }> {
+  const { closeDate } = await loadWritableCompany(tx, companyId);
+  const invoice = await loadInvoice(tx, companyId, input.invoiceId);
+  if (!isOpenInvoice(invoice)) throw new InvoiceMatchError("INVOICE_NOT_OPEN", "This invoice isn't open for a payment");
+  const deposit = await loadDeposit(tx, companyId, input.bankTransactionId, closeDate);
+  if (deposit.amountCents > invoice.remainingCents) {
+    throw new InvoiceMatchError("AMOUNT_EXCEEDS_REMAINING", "The deposit is more than the invoice still owes");
+  }
+  return { invoice, deposit };
+}
+
 /** The ledger picked for unmapped lines must be one of the company's revenue ledgers. */
 async function assertRevenueLedger(tx: Tx, companyId: string, ledgerId: string): Promise<void> {
   const [hit] = await tx
@@ -90,27 +84,24 @@ async function assertRevenueLedger(tx: Tx, companyId: string, ledgerId: string):
   if (!hit) throw new InvoiceMatchError("LINE_NEEDS_LEDGER", "Pick a revenue ledger for the lines that have none");
 }
 
-/** The deposit's new category lines (zero shares dropped, ruling G14), and the ledger picked for unmapped lines. */
+/**
+ * The deposit's new category lines (zero shares dropped, ruling G14), and the ledger picked for unmapped lines. A
+ * ledger is needed only when a line with no ledger gets a share: one nothing is booked to asks for none.
+ */
 async function splitsFor(tx: Tx, companyId: string, invoice: StoredInvoice, amount: Cents, picked: string | undefined) {
   const stored = await orderedLines(tx, invoice.id);
-  const lines = stored.length > 0 ? stored : [{ description: null, ledgerId: null, amountCents: invoice.grossCents }];
-  const unmapped = lines.some((l) => l.ledgerId === null);
-  if (unmapped && picked === undefined) {
+  const plan = planSplit(stored, invoice.grossCents, amount);
+  if (plan.needsLedger && picked === undefined) {
     throw new InvoiceMatchError("LINE_NEEDS_LEDGER", "Pick a revenue ledger for the lines that have none");
   }
-  if (unmapped && picked !== undefined) await assertRevenueLedger(tx, companyId, picked);
-  const shares = allocatePayment(
-    amount,
-    lines.map((l) => l.amountCents),
-  );
-  const splits: Split[] = lines.flatMap((l, i) => {
-    const share = shares[i] ?? 0n;
-    if (share === 0n) return [];
-    return [
-      { ledgerId: l.ledgerId ?? picked ?? "", amountCents: -share, ...(l.description ? { memo: l.description } : {}) },
-    ];
-  });
-  return { splits, picked: unmapped && stored.length > 0 ? (picked ?? null) : null };
+  if (plan.needsLedger && picked !== undefined) await assertRevenueLedger(tx, companyId, picked);
+  const splits: Split[] = plan.lines.map((l) => ({
+    ledgerId: l.ledgerId ?? picked ?? "",
+    amountCents: -l.amountCents,
+    ...(l.description ? { memo: l.description } : {}),
+  }));
+  // The pick is written onto the invoice's lines that have none (an invoice with no stored lines has nothing to keep).
+  return { splits, picked: plan.needsLedger && stored.length > 0 ? (picked ?? null) : null };
 }
 
 /** The deposit's category lines (with their tags) and its method, as the match found them. */
@@ -214,7 +205,8 @@ async function recordApplication(
  * (the full amounts, or pro rata for a partial payment), marked `matched`; the application goes on its bank line with
  * the lines it replaced; the invoice owes less (`paid` at 0). A ledger picked for unmapped lines is kept on them.
  * Refuses, in order: READ_ONLY_COMPANY, NOT_FOUND, INVOICE_NOT_OPEN, CLOSED_PERIOD, NOT_A_DEPOSIT, ALREADY_MATCHED,
- * AMOUNT_EXCEEDS_REMAINING, LINE_NEEDS_LEDGER, PARTIAL_NEEDS_POSITIVE_LINES. Audited `invoice.match`.
+ * AMOUNT_EXCEEDS_REMAINING, PARTIAL_NEEDS_POSITIVE_LINES, LINE_NEEDS_LEDGER (only when a line with no ledger gets a
+ * share). Audited `invoice.match`.
  */
 export async function matchInvoicePayment(
   db: BooksDb,
@@ -223,14 +215,7 @@ export async function matchInvoicePayment(
   actor: string,
 ): Promise<{ applicationId: string }> {
   return db.transaction(async (tx) => {
-    const { closeDate } = await loadWritableCompany(tx, companyId);
-    const invoice = await loadInvoice(tx, companyId, input.invoiceId);
-    if (!isOpenInvoice(invoice))
-      throw new InvoiceMatchError("INVOICE_NOT_OPEN", "This invoice isn't open for a payment");
-    const deposit = await loadDeposit(tx, companyId, input.bankTransactionId, closeDate);
-    if (deposit.amountCents > invoice.remainingCents) {
-      throw new InvoiceMatchError("AMOUNT_EXCEEDS_REMAINING", "The deposit is more than the invoice still owes");
-    }
+    const { invoice, deposit } = await loadMatchable(tx, companyId, input);
     const { splits, picked } = await splitsFor(tx, companyId, invoice, deposit.amountCents, input.ledgerForUnmapped);
     const prior = await priorOf(tx, deposit.entryId);
     await recategorizeEntry(tx, companyId, deposit.entryId, splits, actor, {
