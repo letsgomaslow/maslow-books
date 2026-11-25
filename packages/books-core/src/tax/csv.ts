@@ -15,6 +15,12 @@ export function csvField(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
+/**
+ * A text cell a spreadsheet won't run: one starting with `=`, `+`, `-` or `@` gets a leading `'`. Text columns only;
+ * amounts and dates are written as they are (`-300.00` stays a number).
+ */
+export const formulaSafe = (value: string): string => (/^[=+\-@]/.test(value) ? `'${value}` : value);
+
 /** One CSV line: the fields quoted as needed, joined by commas, ending CRLF. */
 export const csvLine = (fields: string[]): string => `${fields.map(csvField).join(",")}\r\n`;
 

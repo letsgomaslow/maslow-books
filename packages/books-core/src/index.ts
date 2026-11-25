@@ -28,6 +28,7 @@ export * from "./ai/types.ts";
 export * from "./ai/usage.ts";
 export { STARTER_CHART, type StarterLedger } from "./chart/starter.ts";
 export { TAX_CATEGORIES, type TaxCategory } from "./chart/tax-categories.ts";
+export * from "./cleanup/card-payments.ts";
 export * from "./cleanup/detectors.ts";
 export * from "./cleanup/lifecycle.ts";
 export * from "./close/checklist.ts";
@@ -218,6 +219,7 @@ export {
   centsToDecimal,
   columnLabel,
   csvField,
+  formulaSafe,
   profitAndLossCsv,
   taxSummaryCsv,
   trialBalanceCsv,

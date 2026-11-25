@@ -1,7 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import type { BooksDb } from "../db/client.ts";
 import { journalEntries } from "../db/schema.ts";
-import { type Tx, writeAudit } from "./audit.ts";
+import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
 import { loadWritableCompany } from "./company-state.ts";
 import { NotFoundError } from "./errors.ts";
 import { EntryValidationError, type PostEntryInput, postEntry } from "./post.ts";
@@ -44,10 +43,10 @@ async function resolveCorrectedTasks(
 /**
  * Fix a closed-period entry by posting a new correcting entry in the open period.
  * The original entry is never modified. In the same transaction, the original's open cleanup tasks are resolved:
- * posting a correction is the user's decision about that entry.
+ * posting a correction is the user's decision about that entry. Runs as a savepoint inside a transaction it is given.
  */
 export async function postPriorPeriodCorrection(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   input: { correctsEntryId: string; date?: string; lines: PostEntryInput["lines"]; note: string },
   actor: string,
