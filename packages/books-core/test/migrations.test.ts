@@ -98,6 +98,47 @@ async function seedExportedInvoice(db: ReturnType<typeof drizzle>): Promise<void
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("payment_application_matches: 0030 applies over 0029 with the mini import's applications", async () => {
+    const { db, close } = await upgradeFrom(30, seedExportedInvoice);
+    try {
+      const apps = await db.execute(sql`select id, matched_cents::text as cents, status, method, journal_entry_id,
+        prior_lines, prior_method, prior_status, created_at is not null as stamped from payment_applications`);
+      expect(apps.rows).toEqual([
+        {
+          id: "pa1",
+          cents: "5000",
+          status: "applied",
+          method: "import",
+          journal_entry_id: null,
+          prior_lines: null,
+          prior_method: null,
+          prior_status: null,
+          stamped: true,
+        },
+      ]);
+      const lines = await db.execute(sql`select id, sort_order from invoice_lines`);
+      expect(lines.rows).toEqual([{ id: "il1", sort_order: 0 }]);
+      // Imported data may carry several applications on one bank line; the owner matches a line only once.
+      await db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents)
+        values ('pa2', 'w', 'i1', 'j2', 1)`);
+      await db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents,
+          method, journal_entry_id, prior_lines) values ('pa3', 'w', 'i1', 'j2', 1, 'user', 'e1', '[]'::jsonb)`);
+      await expect(
+        db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents, method)
+          values ('pa4', 'w', 'i1', 'j2', 1, 'user')`),
+      ).rejects.toThrow();
+      await expect(
+        db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents,
+            journal_entry_id) values ('pa5', 'w', 'i1', 'j1', 1, 'no-such-entry')`),
+      ).rejects.toThrow();
+      const index = await db.execute(sql`select indexdef from pg_indexes
+        where tablename = 'journal_lines' and indexname = 'journal_lines_bank_transaction_idx'`);
+      expect(index.rows).toEqual([{ indexdef: expect.stringContaining("(bank_transaction_id)") }]);
+    } finally {
+      await close();
+    }
+  });
+
   it("reconciliations: 0029 applies over 0028 with rows; one row per account and end date", async () => {
     const { db, close } = await upgradeFrom(29, seedExportedInvoice);
     try {

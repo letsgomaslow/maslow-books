@@ -100,6 +100,22 @@ export type { Repoint, Settled } from "./import/transfer-post.ts";
 export * from "./import/transfers.ts";
 export * from "./import/types.ts";
 export * from "./import/undo.ts";
+export {
+  type InvoiceDetail,
+  type InvoiceDetailLine,
+  type InvoicePayment,
+  invoiceDetail,
+  type MercuryInvoicePayment,
+} from "./invoices/detail.ts";
+export * from "./invoices/errors.ts";
+export { allocatePayment, type MatchInput, matchInvoicePayment, unmatchInvoicePayment } from "./invoices/match.ts";
+export {
+  type CandidateReason,
+  type DepositCandidate,
+  suggestDeposits,
+  type UnmatchedDeposit,
+  unmatchedDeposits,
+} from "./invoices/suggest.ts";
 export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/errors.ts";
 export * from "./ledger/index.ts";
 export * from "./mercury/accounts.ts";

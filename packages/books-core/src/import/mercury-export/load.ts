@@ -631,19 +631,16 @@ async function insertInvoiceChildren(
   lineFor: (a: InvoiceApplication) => string | undefined,
 ): Promise<void> {
   ctx.skipped.invoiceLines += (inv.lines ?? []).filter((l) => l.amount == null).length;
-  const lines = (inv.lines ?? []).flatMap((l) =>
-    l.amount == null
-      ? []
-      : [
-          {
-            companyId: ctx.companyId,
-            invoiceId,
-            ledgerId: l.ledgerId ? (ledgerIds.get(l.ledgerId) ?? null) : null,
-            description: l.description ?? null,
-            amountCents: toCents(l.amount),
-          },
-        ],
-  );
+  const lines = (inv.lines ?? [])
+    .filter((l) => l.amount != null)
+    .map((l, sortOrder) => ({
+      companyId: ctx.companyId,
+      invoiceId,
+      ledgerId: l.ledgerId ? (ledgerIds.get(l.ledgerId) ?? null) : null,
+      description: l.description ?? null,
+      amountCents: toCents(l.amount ?? 0),
+      sortOrder,
+    }));
   const apps = (inv.paymentApplications ?? []).flatMap((a) => {
     const journalLineId = lineFor(a);
     if (!journalLineId) {

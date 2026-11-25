@@ -15,6 +15,7 @@ import {
 } from "../db/schema.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertNoInvoicePayment } from "../ledger/edit.ts";
 import { isLocked } from "../ledger/entry-validation.ts";
 import { releaseEntryReceipts } from "../receipts/release.ts";
 import { addRuleHits } from "../rules/rules.ts";
@@ -34,7 +35,7 @@ async function batchEntries(tx: Tx, batchId: string) {
     .where(eq(journalEntries.importBatchId, batchId));
 }
 
-async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, entries: { date: string }[]) {
+async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, entries: { id: string; date: string }[]) {
   const { closeDate } = await loadWritableCompany(tx, companyId);
   if (batch.status !== "posted") {
     throw new ImportBatchError("BATCH_NOT_POSTED", `Import batch ${batch.id} is ${batch.status}, not posted`);
@@ -42,9 +43,26 @@ async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, ent
   if (entries.some((e) => isLocked(e.date, closeDate))) {
     throw new ImportBatchError("UNDO_LOCKED", "The books are closed over this batch, so it can't be undone");
   }
+  await assertNoInvoicePaymentIn(
+    tx,
+    entries.map((e) => e.id),
+  );
   await assertRepointsOpen(tx, effectsOf(batch).repoints, closeDate);
   await assertNoLaterMatches(tx, batch.id);
   await assertNoDuplicateDependents(tx, batch.id);
+}
+
+/** MATCHED_TO_INVOICE when a deposit among the entries pays an invoice (unmatch it first). */
+async function assertNoInvoicePaymentIn(tx: Tx, entryIds: string[]): Promise<void> {
+  if (entryIds.length === 0) return;
+  const lines = await tx
+    .select({ id: journalLines.id })
+    .from(journalLines)
+    .where(inArray(journalLines.journalEntryId, entryIds));
+  await assertNoInvoicePayment(
+    tx,
+    lines.map((l) => l.id),
+  );
 }
 
 const effectsOf = (batch: BatchRecord): BatchEffects => (batch.effects as BatchEffects | null) ?? { repoints: [] };

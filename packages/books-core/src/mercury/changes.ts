@@ -8,6 +8,7 @@ import type { BooksDb } from "../db/client.ts";
 import { bankTransactions, journalEntries, journalLines, mercuryTransactions } from "../db/schema.ts";
 import { lockedThrough } from "../import/held.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
+import { assertNoInvoicePayment } from "../ledger/edit.ts";
 import { assertDateOpen, isLocked } from "../ledger/entry-validation.ts";
 import { postEntry } from "../ledger/post.ts";
 import { addDays } from "../reports/periods.ts";
@@ -94,13 +95,16 @@ async function reverse(tx: Tx, companyId: string, c: Change, b: Booked, actor: s
 /**
  * Applies what Mercury changed, in one audited transaction (`mercury.apply_change`), and settles the change.
  * `CLOSED_PERIOD` for an amount or date change on a locked entry (the owner posts a correcting entry instead);
- * `MERCURY_CHANGE_UNSUPPORTED` for an amount or date change on a split entry; the mirror is read-only.
+ * `MERCURY_CHANGE_UNSUPPORTED` for an amount or date change on a split entry; `MATCHED_TO_INVOICE` while the deposit
+ * pays an invoice; the mirror is read-only.
  */
 export async function applyMercuryChange(db: BooksDb, companyId: string, mercuryId: string, actor: string) {
   await db.transaction(async (tx) => {
     await loadMercuryCompany(tx, companyId);
     const c = await loadChange(tx, companyId, mercuryId);
     const b = await bookedEntry(tx, companyId, c.bankTransactionId);
+    // A deposit that pays an invoice changes only once it is unmatched (its amount is what the invoice was paid).
+    await assertNoInvoicePayment(tx, [b.bank.id]);
     const done = c.status ? await reverse(tx, companyId, c, b, actor) : await editToMercury(tx, companyId, c, b);
     await tx
       .update(mercuryTransactions)

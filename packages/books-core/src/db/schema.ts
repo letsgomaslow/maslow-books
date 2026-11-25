@@ -218,6 +218,8 @@ export const journalLines = pgTable(
     uniqueIndex("journal_lines_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
     index("journal_lines_entry_idx").on(t.journalEntryId),
     index("journal_lines_ledger_idx").on(t.ledgerId),
+    /** Per-row lookups by bank transaction (`bookedCentsSql`, invoice matching). */
+    index("journal_lines_bank_transaction_idx").on(t.bankTransactionId),
     // A line belongs to the same company as its entry and its ledger.
     foreignKey({
       name: "journal_lines_entry_same_company_fk",
@@ -349,20 +351,49 @@ export const invoiceLines = pgTable("invoice_lines", {
   ledgerId: text("ledger_id").references(() => ledgers.id),
   description: text("description"),
   amountCents: cents("amount_cents").notNull(),
+  /** The line's place on the invoice (0-based); rows from before 0030 are all 0 and fall back to id order. */
+  sortOrder: integer("sort_order").notNull().default(0),
 });
 
-export const paymentApplications = pgTable("payment_applications", {
-  id: id(),
-  companyId: companyId(),
-  invoiceId: text("invoice_id")
-    .notNull()
-    .references(() => invoices.id),
-  journalLineId: text("journal_line_id")
-    .notNull()
-    .references(() => journalLines.id),
-  matchedCents: cents("matched_cents").notNull(),
-  status: text("status"),
-});
+/** A replaced category line of a matched deposit, kept to restore on unmatch (JSON: cents as a string). */
+export interface PriorLine {
+  ledgerId: string;
+  amountCents: string;
+  memo: string | null;
+  tagIds: string[];
+}
+
+export const paymentApplications = pgTable(
+  "payment_applications",
+  {
+    id: id(),
+    companyId: companyId(),
+    invoiceId: text("invoice_id")
+      .notNull()
+      .references(() => invoices.id),
+    /** The deposit's bank line. */
+    journalLineId: text("journal_line_id")
+      .notNull()
+      .references(() => journalLines.id),
+    matchedCents: cents("matched_cents").notNull(),
+    status: text("status"),
+    /** `import` (Mercury's, from the export) or `user` (the owner's match). */
+    method: text("method", { enum: ["import", "user"] })
+      .notNull()
+      .default("import"),
+    /** The deposit's entry, for a `user` match; null for imported applications (read through the line). */
+    journalEntryId: text("journal_entry_id").references(() => journalEntries.id),
+    /** The deposit's category lines the match replaced; null for imported applications. */
+    priorLines: jsonb("prior_lines").$type<PriorLine[]>(),
+    priorMethod: text("prior_method"),
+    priorStatus: text("prior_status"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    /** One owner match per deposit line (imported data may carry several applications on one line). */
+    uniqueIndex("payment_applications_user_line_uq").on(t.journalLineId).where(sql`${t.method} = 'user'`),
+  ],
+);
 
 export const tasks = pgTable(
   "tasks",

@@ -16,7 +16,9 @@ export type EntryValidationCode =
   | "UNKNOWN_TAG"
   | "TAXES_FILED"
   | "TAXES_FILED_AFTER_CLOSE"
-  | "MISSING_OPENING_LEDGER";
+  | "MISSING_OPENING_LEDGER"
+  /** The deposit pays an invoice: unmatch it first. */
+  | "MATCHED_TO_INVOICE";
 
 export class EntryValidationError extends Error {
   readonly code: EntryValidationCode;
