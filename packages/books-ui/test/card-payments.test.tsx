@@ -39,9 +39,18 @@ function row(taskId: string, over: Partial<CardPaymentRow>): CardPaymentRow {
 
 /** Two closed autopays to one issuer (one with the card's own payment row), and one 2026 Amex payment. */
 const AUG = row("t-aug", {});
+const IN_TRANSIT = { ledgerId: "l-19300", name: "Credit Card Payments in Transit" };
 const SEP = row("t-sep", {
   date: "2025-09-01",
-  counterparts: [{ sourceAccountId: "card-1", bankTransactionId: "bt-c", date: "2025-09-03" }],
+  counterparts: [
+    {
+      sourceAccountId: "card-1",
+      bankTransactionId: "bt-c",
+      date: "2025-09-03",
+      bookedTo: IN_TRANSIT,
+      pairing: "clearing",
+    },
+  ],
 });
 const AMEX = row("t-amex", {
   date: "2026-02-16",
@@ -121,7 +130,10 @@ describe("CardPaymentsScreen", () => {
     renderWorksheet(world().routes);
     expect(await screen.findByRole("heading", { level: 1, name: "Card payment worksheet" })).toBeInTheDocument();
     const aug = await rowOf("Mercury Credit", "08/01/2025");
-    expect(within(aug).getByText("-300.00")).toBeInTheDocument();
+    // What was paid, positive, as the group total and the dialog show it (T13-M3).
+    expect(screen.getAllByRole("columnheader", { name: "Paid" }).length).toBeGreaterThan(0);
+    expect(within(aug).getByText("300.00")).toBeInTheDocument();
+    expect(within(aug).queryByText("-300.00")).toBeNull();
     expect(within(aug).getByText("Mercury Credit")).toBeInTheDocument();
     expect(within(aug).getByText("Mercury Checking")).toBeInTheDocument();
     expect(within(aug).getByText("Credit card payment")).toBeInTheDocument();
@@ -129,6 +141,7 @@ describe("CardPaymentsScreen", () => {
     expect(within(aug).getByText("Not found")).toBeInTheDocument();
     const sep = await rowOf("Mercury Credit", "09/01/2025");
     expect(within(sep).getByText("Found Sep 3, 2025")).toBeInTheDocument();
+    expect(within(sep).getByText("Booked to Credit Card Payments in Transit; the payment moves there")).toBeVisible();
     const amex = await rowOf("American Express", "02/16/2026");
     expect(within(amex).getByText("AMEX EPAYMENT")).toBeInTheDocument();
     expect(within(amex).getByText("American Express")).toBeInTheDocument();
@@ -142,6 +155,32 @@ describe("CardPaymentsScreen", () => {
     );
   });
 
+  test("each row says what recording to the card's own row does, a refusal included", async () => {
+    const counterpart = (pairing: "sameLedger" | "elsewhere", bookedTo: { ledgerId: string; name: string } | null) => ({
+      sourceAccountId: "card-1",
+      bankTransactionId: `bt-${pairing}`,
+      date: "2025-10-03",
+      bookedTo,
+      pairing,
+    });
+    const nets = row("t-oct", {
+      date: "2025-10-01",
+      counterparts: [counterpart("sameLedger", { ledgerId: "l-21000", name: "Credit Cards Payable" })],
+    });
+    const owner = row("t-nov", {
+      date: "2025-11-01",
+      counterparts: [counterpart("elsewhere", { ledgerId: "l-32200", name: "Owner Draws" })],
+    });
+    const split = row("t-dec", { date: "2025-12-01", counterparts: [counterpart("elsewhere", null)] });
+    const { state, routes } = world();
+    state.rows = [nets, owner, split];
+    renderWorksheet(routes);
+    const text = async (date: string, expected: string) =>
+      expect(within(await rowOf("Mercury Credit", date)).getByText(expected)).toBeVisible();
+    await text("10/01/2025", "Booked to Credit Cards Payable; already balances, so it is only marked done");
+    await text("11/01/2025", "Booked to Owner Draws; can't be recorded to this card here");
+    await text("12/01/2025", "Split or reversed; can't be recorded to this card here");
+  });
   test("Paid card… confirms the posting text and the row moves to done", async () => {
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => {

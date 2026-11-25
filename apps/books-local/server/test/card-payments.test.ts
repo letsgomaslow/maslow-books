@@ -1,3 +1,5 @@
+import { postEntry, schema } from "@maslow/books-core";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CARD_PAYMENT_ERRORS } from "../errors.ts";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
@@ -68,9 +70,9 @@ describe("GET /card-payments", () => {
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="card-payments.csv"');
     const text = await res.text();
     expect(text.split("\r\n")[0]).toBe(
-      "Date,Amount,Description,From account,Counterparty,Mercury kind,Mercury category,Card last 4,Booked to,Status,Paid card",
+      "Date,Paid,Description,From account,Counterparty,Mercury kind,Mercury category,Card last 4,Booked to,Status,Paid card",
     );
-    expect(text.split("\r\n")[1]).toMatch(/^2025-08-01,-300\.00,Mercury Credit,Mercury Checking,/);
+    expect(text.split("\r\n")[1]).toMatch(/^2025-08-01,300\.00,Mercury Credit,Mercury Checking,/);
   });
 
   it("the mirror lists its rows too (reads are allowed)", async () => {
@@ -172,5 +174,62 @@ describe("POST /card-payments/paid", () => {
       expect(message).not.toContain(code);
       expect(message).not.toMatch(/[A-Z]{2,}_[A-Z]/);
     }
+  });
+});
+
+describe("a counterpart booked elsewhere (final fix wave C-I2)", () => {
+  /** A bank-feed entry on the account whose ledger is `bank`, the other side on `other`. */
+  async function bankEntry(bank: string, other: string, date: string, cents: bigint): Promise<string> {
+    const { ledgers, sourceAccounts, bankTransactions } = schema;
+    const ledger = async (code: string) => {
+      const [l] = await h.db
+        .select({ id: ledgers.id })
+        .from(ledgers)
+        .where(and(eq(ledgers.companyId, h.workingId), eq(ledgers.sortCode, code)));
+      if (!l) throw new Error(`fixture changed: no ${code}`);
+      return l.id;
+    };
+    const [sa] = await h.db
+      .select({ id: sourceAccounts.id })
+      .from(sourceAccounts)
+      .where(and(eq(sourceAccounts.companyId, h.workingId), eq(sourceAccounts.ledgerId, await ledger(bank))));
+    const [bt] = await h.db
+      .insert(bankTransactions)
+      .values({ companyId: h.workingId, sourceAccountId: sa?.id ?? "", amountCents: cents, description: "Card pay" })
+      .returning({ id: bankTransactions.id });
+    const lines = [
+      { ledgerId: await ledger(bank), amountCents: cents, bankTransactionId: bt?.id ?? "" },
+      { ledgerId: await ledger(other), amountCents: -cents },
+    ];
+    const { id } = await postEntry(
+      h.db,
+      h.workingId,
+      { date, description: "Card pay", creationSource: "transaction", lines },
+      "test",
+    );
+    return id;
+  }
+
+  it("preview and record are 409 in plain words, with no id, and nothing is recorded", async () => {
+    const entryId = await bankEntry("1101", "21000", "2026-02-16", -12000n);
+    await bankEntry("2101", "32200", "2026-02-18", 12000n);
+    await call(h, "POST", w("/tasks/refresh"), { asOf: "2026-03-31" });
+    const { rows, cards } = await worksheet();
+    const row = rows.find((r) => r.date === "2026-02-16");
+    const card = cards.find((c) => c.name === "Mercury Credit");
+    if (!row || !card) throw new Error("no open payment row or card");
+    const input = { taskIds: [row.taskId], cardSourceAccountId: card.sourceAccountId };
+    const expected = {
+      code: "COUNTERPART_BOOKED_ELSEWHERE",
+      message: CARD_PAYMENT_ERRORS.COUNTERPART_BOOKED_ELSEWHERE.message,
+    };
+    for (const path of ["/card-payments/preview", "/card-payments/paid"]) {
+      const r = await call<ErrorBody>(h, "POST", w(path), input);
+      expect(r.status).toBe(409);
+      expect(r.body.error).toEqual(expected);
+      expect(r.body.error.message).not.toContain(row.taskId);
+      expect(r.body.error.message).not.toContain(entryId);
+    }
+    expect((await worksheet()).rows.map((r) => r.taskId)).toContain(row.taskId);
   });
 });

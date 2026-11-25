@@ -237,13 +237,13 @@ describe("card-payment worksheet", () => {
     ]);
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe(
-      "Date,Amount,Description,From account,Counterparty,Mercury kind,Mercury category,Card last 4,Booked to,Status,Paid card",
+      "Date,Paid,Description,From account,Counterparty,Mercury kind,Mercury category,Card last 4,Booked to,Status,Paid card",
     );
     expect(lines[1]).toBe(
-      "2025-08-01,-300.00,Mercury Credit,Mercury Checking,Mercury Credit,creditCardPayment,,,Credit Cards Payable,open,",
+      "2025-08-01,300.00,Mercury Credit,Mercury Checking,Mercury Credit,creditCardPayment,,,Credit Cards Payable,open,",
     );
     expect(lines[2]).toBe(
-      `2025-08-01,-300.00,"'=HYPERLINK(""x"")",Mercury Checking,"'+1 Corp, Inc",creditCardPayment,,,Credit Cards Payable,open,'@Card`,
+      `2025-08-01,300.00,"'=HYPERLINK(""x"")",Mercury Checking,"'+1 Corp, Inc",creditCardPayment,,,Credit Cards Payable,open,'@Card`,
     );
     expect(csv.endsWith("\r\n")).toBe(true);
     expect(lines).toHaveLength(4);
@@ -271,7 +271,8 @@ describe("card-payment worksheet", () => {
     };
     const [, body] = cardPaymentsCsv([row]).split(/\r\n(?=2026)/);
     // A leading CR also forces quoting: the `'` goes inside the quotes.
-    expect(body).toBe(`2026-02-16,-12.34,'\tcmd,'-Ops,"'\rX",,,,Credit Cards Payable,open,\r\n`);
+    // The amount is what was paid, positive, as the worksheet's rows, totals and dialog show it (T13-M3).
+    expect(body).toBe(`2026-02-16,12.34,'\tcmd,'-Ops,"'\rX",,,,Credit Cards Payable,open,\r\n`);
   });
 
   it("listCardPayments finds a card's opposite equal row within 5 business days as a counterpart", async () => {
@@ -288,9 +289,10 @@ describe("card-payment worksheet", () => {
       await cardRow(companyId, "2025-08-05", -30000n); // a charge, not a payment received
     });
     await detect(companyId);
+    const bookedTo = { ledgerId: await ledgerId(companyId, "19300"), name: "Credit Card Payments in Transit" };
     expect((await e4(companyId)).counterparts).toEqual([
-      { sourceAccountId: card, bankTransactionId: near[0], date: "2025-07-25" },
-      { sourceAccountId: card, bankTransactionId: near[1], date: "2025-08-07" },
+      { sourceAccountId: card, bankTransactionId: near[0], date: "2025-07-25", bookedTo, pairing: "clearing" },
+      { sourceAccountId: card, bankTransactionId: near[1], date: "2025-08-07", bookedTo, pairing: "clearing" },
     ]);
   });
 
@@ -841,6 +843,182 @@ describe("card-payment worksheet", () => {
       await expect(
         previewCardPaid(db, companyId, { taskIds: [task.id], cardSourceAccountId: card }),
       ).rejects.toMatchObject({ code: "MATCHED_TO_INVOICE" });
+    });
+  });
+
+  describe("counterpart classification (final fix wave C-I2)", () => {
+    /** The card's "payment received" row with its other side on `other`. */
+    const cardRowOn = (companyId: string, date: string, cents: bigint, other: string) =>
+      bankEntry(companyId, { date, bank: "2101", other, bankCents: cents, text: "Payment received" });
+    /**
+     * The pair's books, sort code → cents, summed over `entryIds` and every entry correcting one of them (zero sums
+     * left out): what the payment and its counterpart leave on each ledger once recorded.
+     */
+    async function netOf(entryIds: string[]): Promise<Record<string, bigint>> {
+      const rows = await db
+        .select({ code: ledgers.sortCode, cents: journalLines.amountCents })
+        .from(journalLines)
+        .innerJoin(journalEntries, eq(journalEntries.id, journalLines.journalEntryId))
+        .innerJoin(ledgers, eq(ledgers.id, journalLines.ledgerId))
+        .where(sql`${journalEntries.id} in ${entryIds} or ${journalEntries.correctsEntryId} in ${entryIds}`);
+      const net: Record<string, bigint> = {};
+      for (const r of rows) net[r.code ?? ""] = (net[r.code ?? ""] ?? 0n) + r.cents;
+      return Object.fromEntries(Object.entries(net).filter(([, c]) => c !== 0n));
+    }
+    const counts = async (companyId: string) => ({
+      audit: (await db.select().from(auditLog).where(eq(auditLog.companyId, companyId))).length,
+      entries: (await db.select().from(journalEntries).where(eq(journalEntries.companyId, companyId))).length,
+    });
+
+    it("each counterpart says where its other side is booked and how it pairs with the payment", async () => {
+      const companyId = await fresh();
+      const ids: string[] = [];
+      await unlocked(companyId, async () => {
+        ids.push((await cardRowOn(companyId, "2025-08-04", 30000n, "19300")).btId);
+        ids.push((await cardRowOn(companyId, "2025-08-05", 30000n, "21000")).btId);
+        ids.push((await cardRowOn(companyId, "2025-08-06", 30000n, "32200")).btId);
+        // A reversed card row nets to nothing: it is booked nowhere, so it can't be paired.
+        const reversed = await cardRowOn(companyId, "2025-08-07", 30000n, "19300");
+        ids.push(reversed.btId);
+        const negated = [
+          { ledgerId: await ledgerId(companyId, "2101"), amountCents: -30000n },
+          { ledgerId: await ledgerId(companyId, "19300"), amountCents: 30000n },
+        ];
+        const reversal = { date: "2025-08-08", description: "Reversal", creationSource: "correction", lines: negated };
+        await postEntry(db, companyId, { ...reversal, correctsEntryId: reversed.entryId }, "test");
+      });
+      await detect(companyId);
+      const byId = new Map((await e4(companyId)).counterparts.map((c) => [c.bankTransactionId, c]));
+      expect(byId.get(ids[0] ?? "")).toMatchObject({
+        bookedTo: { ledgerId: await ledgerId(companyId, "19300"), name: "Credit Card Payments in Transit" },
+        pairing: "clearing",
+      });
+      expect(byId.get(ids[1] ?? "")).toMatchObject({
+        bookedTo: { ledgerId: await ledgerId(companyId, "21000"), name: "Credit Cards Payable" },
+        pairing: "sameLedger",
+      });
+      expect(byId.get(ids[2] ?? "")).toMatchObject({
+        bookedTo: { ledgerId: await ledgerId(companyId, "32200") },
+        pairing: "elsewhere",
+      });
+      expect(byId.get(ids[3] ?? "")).toMatchObject({ bookedTo: null, pairing: "elsewhere" });
+    });
+
+    it("a counterpart booked to the payment's own liability already nets: resolve only, nothing posted", async () => {
+      const companyId = await fresh();
+      const card = await accountOf(companyId, "2101");
+      let counterpart = { btId: "", entryId: "" };
+      await unlocked(companyId, async () => {
+        counterpart = await cardRowOn(companyId, "2025-08-04", 30000n, "21000");
+      });
+      await detect(companyId);
+      const row = await e4(companyId);
+      const input = { taskIds: [row.taskId], cardSourceAccountId: card };
+      const [plan] = await previewCardPaid(db, companyId, input);
+      expect(plan).toMatchObject({
+        action: "resolveOnly",
+        targetLedger: { id: await ledgerId(companyId, "21000"), name: "Credit Cards Payable" },
+        liabilityLines: [],
+      });
+      const before = await counts(companyId);
+      expect(await recordCardPaid(db, companyId, input, "me")).toEqual({
+        corrected: 0,
+        recategorized: 0,
+        unchanged: 1,
+      });
+      expect((await counts(companyId)).entries).toBe(before.entries);
+      expect((await correctionOf(companyId, row.entryId)).dates).toEqual([]);
+      expect(await netOf([row.entryId, counterpart.entryId])).toEqual({ "1101": -30000n, "2101": 30000n });
+      expect(await taskFor(companyId, row.entryId)).toMatchObject({
+        status: "resolved",
+        detail: { paidCard: { sourceAccountId: card }, movedTo: { name: "Credit Cards Payable" } },
+      });
+      expect((await batchAudit(companyId)).map((a) => a.action).sort()).toEqual(["task.paidCard", "task.status"]);
+    });
+
+    it("a counterpart booked anywhere else is refused by the preview and the record, writing nothing", async () => {
+      const companyId = await fresh();
+      const card = await accountOf(companyId, "2101");
+      await unlocked(companyId, async () => {
+        await cardRowOn(companyId, "2025-08-04", 30000n, "32200");
+      });
+      const pay = await openPayment(companyId);
+      await cardRowOn(companyId, "2026-02-18", 12000n, "32200");
+      await detect(companyId);
+      const row = await e4(companyId);
+      const open = await taskFor(companyId, pay.entryId);
+      const before = await counts(companyId);
+      for (const taskIds of [[row.taskId], [open.id]]) {
+        const input = { taskIds, cardSourceAccountId: card };
+        await expect(previewCardPaid(db, companyId, input)).rejects.toMatchObject({
+          code: "COUNTERPART_BOOKED_ELSEWHERE",
+        });
+        await expect(recordCardPaid(db, companyId, input, "me")).rejects.toMatchObject({
+          code: "COUNTERPART_BOOKED_ELSEWHERE",
+        });
+      }
+      expect(await counts(companyId)).toEqual(before);
+      expect(await linesOf(pay.entryId)).toEqual({ "1101": -12000n, "21000": 12000n });
+      expect((await taskFor(companyId, row.entryId)).status).toBe("open");
+      expect(open.status).toBe("open");
+    });
+
+    it("counterparts on the chosen card that disagree are refused; one on another card doesn't count", async () => {
+      const companyId = await fresh();
+      const card = await accountOf(companyId, "2101");
+      await unlocked(companyId, async () => {
+        await cardRowOn(companyId, "2025-08-04", 30000n, "19300");
+        await cardRowOn(companyId, "2025-08-05", 30000n, "21000");
+      });
+      await detect(companyId);
+      const row = await e4(companyId);
+      await expect(
+        previewCardPaid(db, companyId, { taskIds: [row.taskId], cardSourceAccountId: card }),
+      ).rejects.toMatchObject({ code: "COUNTERPART_BOOKED_ELSEWHERE" });
+      // A brand-new card has no rows: the other card's counterparts don't decide its target (19300, as before).
+      const other = await newCard(companyId);
+      const [plan] = await previewCardPaid(db, companyId, { taskIds: [row.taskId], cardSourceAccountId: other.id });
+      expect(plan?.targetLedger.name).toBe("Credit Card Payments in Transit");
+    });
+
+    it("invariant: after recording, no ledger keeps a stray amount from a payment and its counterpart", async () => {
+      // Closed and open payments, counterpart on 19300 or on the payment's own liability; record == preview each time.
+      for (const [other, closed] of [
+        ["19300", true],
+        ["19300", false],
+        ["21000", true],
+        ["21000", false],
+      ] as const) {
+        const companyId = await fresh();
+        const card = await accountOf(companyId, "2101");
+        let pair: string[];
+        let cents: bigint;
+        if (closed) {
+          let c = { btId: "", entryId: "" };
+          await unlocked(companyId, async () => {
+            c = await cardRowOn(companyId, "2025-08-04", 30000n, other);
+          });
+          await detect(companyId);
+          const row = await e4(companyId);
+          pair = [row.entryId, c.entryId, row.taskId];
+          cents = 30000n;
+        } else {
+          const pay = await openPayment(companyId);
+          const c = await cardRowOn(companyId, "2026-02-18", 12000n, other);
+          await detect(companyId);
+          pair = [pay.entryId, c.entryId, (await taskFor(companyId, pay.entryId)).id];
+          cents = 12000n;
+        }
+        const [paymentEntry = "", counterpartEntry = "", taskId = ""] = pair;
+        const input = { taskIds: [taskId], cardSourceAccountId: card };
+        const [plan] = await previewCardPaid(db, companyId, input);
+        const result = await recordCardPaid(db, companyId, input, "me");
+        const expected =
+          plan?.action === "correct" ? "corrected" : plan?.action === "recategorize" ? "recategorized" : "unchanged";
+        expect(result[expected]).toBe(1);
+        // Money left Checking and paid the card; nothing is left on 19300, 21000 or any other ledger.
+        expect(await netOf([paymentEntry, counterpartEntry])).toEqual({ "1101": -cents, "2101": cents });
+      }
     });
   });
 });

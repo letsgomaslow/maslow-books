@@ -161,7 +161,8 @@ const TAX_STATUS: Record<TaxErrorCode, number> = {
 
 /**
  * The card-payment worksheet's refusals, in the owner's words (ruling G21: never the code or an id). A wrong task kind
- * or an account that isn't a card is a bad choice (422); a settled task or a lost bank line is the books' state (409).
+ * or an account that isn't a card is a bad choice (422); a settled task, a lost bank line or a card row booked where
+ * the pair can't net is the books' state (409).
  */
 export const CARD_PAYMENT_ERRORS: Record<CardPaymentErrorCode, { status: number; message: string }> = {
   WRONG_TASK_KIND: { status: 422, message: "Only card payments can be recorded on the card payment worksheet." },
@@ -176,6 +177,11 @@ export const CARD_PAYMENT_ERRORS: Record<CardPaymentErrorCode, { status: number;
   NO_PAYMENT_LINE: {
     status: 409,
     message: "This payment is no longer linked to its bank transaction. Open it from Cleanup tasks to fix it there.",
+  },
+  COUNTERPART_BOOKED_ELSEWHERE: {
+    status: 409,
+    message:
+      "The card's own record of this payment is booked to another account, so recording it here would leave a balance behind. Nothing was recorded. The worksheet row says where that card row is booked.",
   },
 };
 

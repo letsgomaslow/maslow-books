@@ -1,16 +1,19 @@
 // The card-payment worksheet (Plan 5 P5-13, approach E). Each `cardPaymentToCardPayable` task is a payment from a
 // non-card account that Mercury Books booked straight to a card liability without saying which card it paid. The owner
-// picks the card. The payment's liability lines then move to Credit Card Payments in Transit (19300) when that card
-// has a counterpart row for it, or no rows in the books yet; otherwise to the card's own ledger. A closed entry gets a
-// prior-period correction, an open one is recategorized in place, and one already on the target is only resolved
-// (ruling G7). Amounts are the books' (`bookedCentsSql`), never a bank row's stored `amount_cents`.
+// picks the card. When that card has a counterpart row for the payment, where the counterpart's other side is booked
+// decides (final-review ruling, so the pair nets to zero): on Credit Card Payments in Transit (19300) the payment moves
+// there; on the payment's own liability ledger the pair already nets, so it is only resolved; anywhere else it is
+// refused. With no counterpart, the payment moves to 19300 when the card has no rows in the books yet, else to the
+// card's own ledger. A closed entry gets a prior-period correction, an open one is recategorized in place, and one
+// already on the target is only resolved (ruling G7). Amounts are the books' (`bookedCentsSql`), never a bank row's
+// stored `amount_cents`.
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { classOf, type SourceAccountKind } from "../accounts/source-accounts.ts";
 import { businessDaysBetween } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { ledgers, sourceAccounts, tasks } from "../db/schema.ts";
 import { bookedCentsSql } from "../import/booked-cents.ts";
-import { findClearingLedger } from "../import/transfers.ts";
+import { clearingLedger, findClearingLedger } from "../import/transfers.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { postPriorPeriodCorrection } from "../ledger/corrections.ts";
@@ -33,7 +36,12 @@ export type CardPaymentErrorCode =
   | "TASK_NOT_OPEN"
   | "NOT_A_CARD"
   /** The task's entry no longer has a bank line on a non-card account (unlinked or reclassified since detection). */
-  | "NO_PAYMENT_LINE";
+  | "NO_PAYMENT_LINE"
+  /**
+   * The chosen card's counterpart row is booked neither to the card-payment clearing ledger nor to the payment's own
+   * liability ledger (or its counterparts disagree): any posting would leave a stray balance, so nothing is recorded.
+   */
+  | "COUNTERPART_BOOKED_ELSEWHERE";
 
 export class CardPaymentError extends Error {
   readonly code: CardPaymentErrorCode;
@@ -55,10 +63,20 @@ export interface CardPaymentTarget {
   name: string;
 }
 
+/**
+ * How a counterpart pairs with the payment, by where its other side is booked: on the card-payment clearing ledger
+ * (the payment moves there and the two net), on the payment's own liability ledger (they already net: resolve only),
+ * or anywhere else, split, or reversed (refused).
+ */
+export type CounterpartPairing = "clearing" | "sameLedger" | "elsewhere";
+
 export interface CardCounterpart {
   sourceAccountId: string;
   bankTransactionId: string;
   date: string;
+  /** The one ledger its other side sits on (net over its entry and any correction of it); null when not one ledger. */
+  bookedTo: { ledgerId: string; name: string } | null;
+  pairing: CounterpartPairing;
 }
 
 export interface CardPaymentRow {
@@ -82,7 +100,10 @@ export interface CardPaymentRow {
   paidCard: PaidCard | null;
   /** Set once recorded (ruling G7). */
   movedTo: CardPaymentTarget | null;
-  /** Card rows with the opposite, equal amount within 5 business days: the card's own "payment received" row. */
+  /**
+   * Card rows with the opposite, equal amount within 5 business days: the card's own "payment received" row, each
+   * with where it is booked and so what recording to its card does (`pairing`).
+   */
   counterparts: CardCounterpart[];
 }
 
@@ -127,6 +148,8 @@ interface PaymentSqlRow extends Record<string, unknown> {
   method_kind: string | null;
   mercury_category: string | null;
   card_last4: string | null;
+  /** The ledgers of the payment entry's non-bank lines: its current booking. */
+  booked_ledger_ids: string[];
 }
 
 /** The worksheet's tasks matching `where` (on `t`), each with the payment's bank row, as the detector finds it. */
@@ -135,7 +158,9 @@ async function paymentRows(db: DbOrTx, companyId: string, where: SQL): Promise<P
     select t.id as task_id, t.status, t.detail, e.id as entry_id, e.entry_date::text as date,
       ${bookedCentsSql(sql.raw("bt"))}::text as amount_cents,
       coalesce(bt.description, e.description, '') as description, sa.name as source_account_name,
-      bt.counterparty, bt.method_kind, bt.mercury_category, bt.card_last4
+      bt.counterparty, bt.method_kind, bt.mercury_category, bt.card_last4,
+      array(select distinct bl.ledger_id from journal_lines bl
+        where bl.journal_entry_id = e.id and bl.bank_transaction_id is null) as booked_ledger_ids
     from tasks t
       join journal_entries e on e.id = t.journal_entry_id
       join lateral (
@@ -206,22 +231,93 @@ async function cardRowsIn(db: DbOrTx, companyId: string, amounts: Cents[], from:
   return res.rows.filter((r) => classOf(r.kind, r.fat) === "card");
 }
 
-/** Each payment's counterparts: card rows booking the opposite, equal amount within 5 business days. */
-async function withCounterparts(db: DbOrTx, companyId: string, rows: CardPaymentRow[]): Promise<CardPaymentRow[]> {
-  if (rows.length === 0) return rows;
-  const amounts = [...new Set(rows.map((r) => -r.amountCents))];
-  const dates = rows.map((r) => r.date).sort();
+interface OtherSideSql extends Record<string, unknown> {
+  bt_id: string;
+  ledger_id: string;
+  name: string;
+  cents: string;
+}
+
+/**
+ * Where each card row's other side is booked: the ledgers (not the card's own, not its bank line) whose lines over
+ * the row's original entry and every entry correcting it don't net to zero, by row.
+ */
+async function otherSides(db: DbOrTx, btIds: string[]): Promise<Map<string, OtherSideSql[]>> {
+  const out = new Map<string, OtherSideSql[]>();
+  if (btIds.length === 0) return out;
+  const res = await db.execute<OtherSideSql>(sql`
+    select c.bt_id, l.ledger_id, lg.name, sum(l.amount_cents)::text as cents
+    from (
+      select bt.id as bt_id, sa.ledger_id as card_ledger_id,
+        (select e.id from journal_lines bl join journal_entries e on e.id = bl.journal_entry_id
+          where bl.bank_transaction_id = bt.id
+          order by (e.corrects_entry_id is not null), e.entry_date, e.id limit 1) as entry_id
+      from bank_transactions bt join source_accounts sa on sa.id = bt.source_account_id
+      where bt.id in ${inList(btIds)}) c
+      join journal_entries e on e.id = c.entry_id or e.corrects_entry_id = c.entry_id
+      join journal_lines l on l.journal_entry_id = e.id
+      join ledgers lg on lg.id = l.ledger_id
+    where l.bank_transaction_id is distinct from c.bt_id and l.ledger_id is distinct from c.card_ledger_id
+    group by c.bt_id, l.ledger_id, lg.name
+    having sum(l.amount_cents) <> 0`);
+  for (const r of res.rows) out.set(r.bt_id, [...(out.get(r.bt_id) ?? []), r]);
+  return out;
+}
+
+/**
+ * How a counterpart pairs with payment `p` (ruling: the pair must net to zero). Its other side is one ledger taking
+ * the payment's amount (−A against the card's +A); on the clearing ledger it is `clearing`, on the payment's only
+ * booked ledger `sameLedger`; anything else (another ledger, a split, a reversal) is `elsewhere`.
+ */
+function pairingOf(
+  sides: OtherSideSql[] | undefined,
+  p: PaymentSqlRow,
+  clearingId: string | null,
+): Pick<CardCounterpart, "bookedTo" | "pairing"> {
+  const [only, ...more] = sides ?? [];
+  const one = only && more.length === 0 && BigInt(only.cents) === BigInt(p.amount_cents);
+  const bookedTo = one ? { ledgerId: only.ledger_id, name: only.name } : null;
+  if (bookedTo && bookedTo.ledgerId === clearingId) return { bookedTo, pairing: "clearing" };
+  const [booked, ...split] = p.booked_ledger_ids;
+  if (bookedTo && split.length === 0 && booked === bookedTo.ledgerId) return { bookedTo, pairing: "sameLedger" };
+  return { bookedTo, pairing: "elsewhere" };
+}
+
+/**
+ * The worksheet rows for `found`, each with its counterparts: card rows booking the opposite, equal amount within 5
+ * business days, each with where its other side is booked and how it pairs (`pairingOf`).
+ */
+async function withCounterparts(
+  db: DbOrTx,
+  companyId: string,
+  found: PaymentSqlRow[],
+  closeDate: string | null,
+): Promise<CardPaymentRow[]> {
+  if (found.length === 0) return [];
+  const amounts = [...new Set(found.map((r) => -BigInt(r.amount_cents)))];
+  const dates = found.map((r) => r.date).sort();
   // Five business days never span more than nine calendar days.
   const from = addDays(dates[0] ?? "", -9);
   const to = addDays(dates[dates.length - 1] ?? "", 9);
   const cards = await cardRowsIn(db, companyId, amounts, from, to);
-  return rows.map((r) => ({
-    ...r,
-    counterparts: cards
+  const sides = await otherSides(
+    db,
+    cards.map((c) => c.bt_id),
+  );
+  const clearingId = (await clearingLedger(db, companyId, "cardPayment"))?.id ?? null;
+  return found.map((p) => {
+    const r = toRow(p, closeDate);
+    const counterparts = cards
       .filter((c) => BigInt(c.cents) === -r.amountCents)
       .filter((c) => businessDaysBetween(c.date, r.date) <= COUNTERPART_BUSINESS_DAYS)
-      .map((c) => ({ sourceAccountId: c.source_account_id, bankTransactionId: c.bt_id, date: c.date })),
-  }));
+      .map((c) => ({
+        sourceAccountId: c.source_account_id,
+        bankTransactionId: c.bt_id,
+        date: c.date,
+        ...pairingOf(sides.get(c.bt_id), p, clearingId),
+      }));
+    return { ...r, counterparts };
+  });
 }
 
 /** The worksheet's rows (`open` tasks only, or every status), oldest first. */
@@ -232,16 +328,12 @@ export async function listCardPayments(
 ): Promise<CardPaymentRow[]> {
   const { closeDate } = await loadCompany(db, companyId);
   const rows = await paymentRows(db, companyId, opts.status === "open" ? sql`t.status = 'open'` : sql`true`);
-  return withCounterparts(
-    db,
-    companyId,
-    rows.map((r) => toRow(r, closeDate)),
-  );
+  return withCounterparts(db, companyId, rows, closeDate);
 }
 
 const CSV_HEADER = [
   "Date",
-  "Amount",
+  "Paid",
   "Description",
   "From account",
   "Counterparty",
@@ -253,13 +345,16 @@ const CSV_HEADER = [
   "Paid card",
 ];
 
-/** The worksheet as CSV (ruling G25): CRLF lines, RFC 4180 quoting, text cells formula-safe; amount and date as is. */
+/**
+ * The worksheet as CSV (ruling G25): CRLF lines, RFC 4180 quoting, text cells formula-safe. "Paid" is what left the
+ * bank account, positive, as the worksheet shows it (T13-M3); it and the date are written as is.
+ */
 export function cardPaymentsCsv(rows: CardPaymentRow[]): string {
   const text = (v: string | null): string => formulaSafe(v ?? "");
   const lines = rows.map((r) =>
     csvLine([
       r.date,
-      centsToDecimal(r.amountCents),
+      centsToDecimal(-r.amountCents),
       text(r.description),
       text(r.sourceAccountName),
       text(r.counterparty),
@@ -344,12 +439,26 @@ async function ledgerName(tx: DbOrTx, ledgerId: string): Promise<string> {
   return row?.name ?? "";
 }
 
-/** 19300 when the card has a counterpart for this payment or no rows in the books yet; else the card's own ledger. */
+/**
+ * Where the payment goes. With counterparts on the chosen card, the ledger their other side is booked to, when they
+ * all agree on it and it is the clearing ledger (they net there) or the payment's own (already netted: resolve only);
+ * else COUNTERPART_BOOKED_ELSEWHERE. With none: 19300 when the card has no rows in the books yet, else its own ledger.
+ */
 async function targetFor(tx: DbOrTx, companyId: string, card: Card, p: CardPaymentRow): Promise<CardPaymentTarget> {
-  const netsInClearing =
-    card.rowsInBooks === 0 || p.counterparts.some((c) => c.sourceAccountId === card.sourceAccountId);
-  const ledgerId = netsInClearing ? await findClearingLedger(tx, companyId, "cardPayment") : card.ledgerId;
-  return { ledgerId, name: await ledgerName(tx, ledgerId) };
+  const pairs = p.counterparts.filter((c) => c.sourceAccountId === card.sourceAccountId);
+  const [first] = pairs;
+  if (!first) {
+    const ledgerId = card.rowsInBooks === 0 ? await findClearingLedger(tx, companyId, "cardPayment") : card.ledgerId;
+    return { ledgerId, name: await ledgerName(tx, ledgerId) };
+  }
+  const agree = pairs.every((c) => c.pairing === first.pairing && c.bookedTo?.ledgerId === first.bookedTo?.ledgerId);
+  if (!first.bookedTo || first.pairing === "elsewhere" || !agree) {
+    throw new CardPaymentError(
+      "COUNTERPART_BOOKED_ELSEWHERE",
+      "The card's own payment row is booked to another account, so recording this payment would leave a balance behind",
+    );
+  }
+  return { ledgerId: first.bookedTo.ledgerId, name: first.bookedTo.name };
 }
 
 interface EntryLineSql extends Record<string, unknown> {
@@ -453,11 +562,7 @@ async function planCardPaid(tx: DbOrTx, companyId: string, input: CardPaidInput)
   if (rows.length !== ids.length) {
     throw new CardPaymentError("NO_PAYMENT_LINE", "A card payment no longer has the bank line it was found with");
   }
-  const found = await withCounterparts(
-    tx,
-    companyId,
-    rows.map((r) => toRow(r, closeDate)),
-  );
+  const found = await withCounterparts(tx, companyId, rows, closeDate);
   const correctionDate = input.correctionDate ?? (closeDate === null ? null : addDays(closeDate, 1));
   const payments: PlannedPayment[] = [];
   for (const p of found) payments.push(await planPayment(tx, companyId, card, p, { closeDate, correctionDate }));

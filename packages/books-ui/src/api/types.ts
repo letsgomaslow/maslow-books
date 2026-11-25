@@ -848,8 +848,27 @@ export interface CardPaymentRow {
   paidCard: { sourceAccountId: string; name: string } | null;
   /** Where a recorded payment's liability lines went. */
   movedTo: { ledgerId: string; name: string } | null;
-  /** The card's own "payment received" rows: the opposite, equal amount within 5 business days. */
-  counterparts: { sourceAccountId: string; bankTransactionId: string; date: IsoDate }[];
+  /**
+   * The card's own "payment received" rows: the opposite, equal amount within 5 business days, each with where its
+   * other side is booked and what recording the payment to that card does.
+   */
+  counterparts: CardCounterpart[];
+}
+
+/**
+ * How a counterpart pairs with the payment, by where its other side is booked: on Credit Card Payments in Transit
+ * (the payment moves there), on the payment's own card liability (already nets: only marked done), or anywhere else
+ * (recording to that card is refused).
+ */
+export type CounterpartPairing = "clearing" | "sameLedger" | "elsewhere";
+
+export interface CardCounterpart {
+  sourceAccountId: string;
+  bankTransactionId: string;
+  date: IsoDate;
+  /** The one ledger its other side sits on; null when it is split or reversed. */
+  bookedTo: { ledgerId: string; name: string } | null;
+  pairing: CounterpartPairing;
 }
 
 /** A card the picker offers. */
@@ -896,7 +915,12 @@ export interface CardPaidPreview {
 }
 
 /** Why recording was refused (books-core `CardPaymentErrorCode`); the owner reads the server's plain message. */
-export type CardPaymentErrorCode = "WRONG_TASK_KIND" | "TASK_NOT_OPEN" | "NOT_A_CARD" | "NO_PAYMENT_LINE";
+export type CardPaymentErrorCode =
+  | "WRONG_TASK_KIND"
+  | "TASK_NOT_OPEN"
+  | "NOT_A_CARD"
+  | "NO_PAYMENT_LINE"
+  | "COUNTERPART_BOOKED_ELSEWHERE";
 
 // ---- Month close ----
 

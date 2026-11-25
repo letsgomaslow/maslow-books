@@ -52,7 +52,7 @@ async function ledgerWhere(tx: DbOrTx, companyId: string, where: ReturnType<type
 }
 
 /** cardPayment: Credit Card Payments in Transit (purpose, else 19300), else the own-transfer ledger; ownTransfer: 19000. */
-async function clearingLedger(tx: DbOrTx, companyId: string, kind: TransferKind): Promise<Ledger | null> {
+export async function clearingLedger(tx: DbOrTx, companyId: string, kind: TransferKind): Promise<Ledger | null> {
   const own = async () =>
     (await ledgerWhere(tx, companyId, eq(ledgers.requiredPurpose, "accountTransfers"))) ??
     (await ledgerWhere(tx, companyId, eq(ledgers.sortCode, "19000")));

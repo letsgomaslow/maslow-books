@@ -1,4 +1,4 @@
-import type { CardAccount, CardPaidPreview, CardPaidResult, CardPaymentRow } from "../../api/types";
+import type { CardAccount, CardCounterpart, CardPaidPreview, CardPaidResult, CardPaymentRow } from "../../api/types";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 
@@ -132,3 +132,16 @@ export function recordedText(result: CardPaidResult, cardName: string): string {
 /** The picker's note on a card: whether it has rows in the books (which decides 19300 or the card's own ledger). */
 export const cardRowsText = (c: CardAccount): string =>
   c.rowsInBooks === 0 ? "No transactions in your books yet" : `${plural(c.rowsInBooks, "transaction")} in your books`;
+
+/**
+ * What recording the payment to the counterpart's card does, by where the card's own row is booked (the server's
+ * `pairing`): it moves to the clearing ledger, it is only marked done, or it can't be recorded to that card here.
+ */
+export function pairingText(c: CardCounterpart): string {
+  const name = c.bookedTo?.name;
+  if (c.pairing === "clearing" && name) return `Booked to ${name}; the payment moves there`;
+  if (c.pairing === "sameLedger" && name) return `Booked to ${name}; already balances, so it is only marked done`;
+  return name
+    ? `Booked to ${name}; can't be recorded to this card here`
+    : "Split or reversed; can't be recorded to this card here";
+}

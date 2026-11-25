@@ -20,6 +20,8 @@ import {
   groupRows,
   mercuryFields,
   type PayeeGroup,
+  paidCents,
+  pairingText,
   rowName,
   statusText,
   totalPaid,
@@ -189,7 +191,7 @@ function PayeeSection(props: { group: PayeeGroup; cards: CardAccount[]; onPick: 
 
 const COLUMNS: [string, string][] = [
   ["Date", "mb-card-payments__date"],
-  ["Amount", "mb-num"],
+  ["Paid", "mb-num"],
   ["Description", ""],
   ["From account", ""],
   ["Mercury", ""],
@@ -235,7 +237,7 @@ function PaymentRow({
   return (
     <tr>
       <td className="mb-card-payments__date">{formatDate(r.date, "grid")}</td>
-      <td className="mb-num">{formatCents(r.amountCents)}</td>
+      <td className="mb-num">{formatCents(paidCents(r))}</td>
       <td>
         <span className="mb-card-payments__text">{r.description}</span>
         {who ? <span className="mb-card-payments__text mb-muted">{who}</span> : null}
@@ -258,7 +260,10 @@ function PaymentRow({
   );
 }
 
-/** The card's own "payment received" row for this payment: when it was found and on which card, or Not found. */
+/**
+ * The card's own "payment received" row for this payment: when it was found, on which card, and where it is booked
+ * (so what recording to that card does, a refusal included), or Not found.
+ */
 function CounterpartCell({ row, cards }: { row: CardPaymentRow; cards: CardAccount[] }) {
   const [first, ...more] = row.counterparts;
   if (!first) return <span className="mb-muted">Not found</span>;
@@ -267,6 +272,7 @@ function CounterpartCell({ row, cards }: { row: CardPaymentRow; cards: CardAccou
     <>
       <span className="mb-card-payments__text">{`Found ${formatDate(first.date, "long")}`}</span>
       {card ? <span className="mb-card-payments__text mb-muted">{cardLabel(card)}</span> : null}
+      <span className="mb-card-payments__text">{pairingText(first)}</span>
       {more.length > 0 ? <span className="mb-card-payments__text mb-muted">{`and ${more.length} more`}</span> : null}
     </>
   );
