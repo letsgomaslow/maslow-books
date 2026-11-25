@@ -76,7 +76,12 @@ export { ReceiptsScreen } from "./screens/receipts/ReceiptsScreen";
 export { NO_RECEIPT_PROVIDER_NOTE, ReceiptUpload, receiptProviderOn } from "./screens/receipts/ReceiptUpload";
 export { matchLabel, receiptStatusText } from "./screens/receipts/text";
 export { ReconciliationScreen } from "./screens/reconciliation/ReconciliationScreen";
-export { type StatementLoadGroups, statementLoadGroups } from "./screens/reconciliation/reconcileText";
+export {
+  type SignOutcome,
+  type StatementLoadGroups,
+  signOutcome,
+  statementLoadGroups,
+} from "./screens/reconciliation/reconcileText";
 export { GeneralLedgerScreen } from "./screens/reports/GeneralLedgerScreen";
 export { PriorPeriodCorrectionsScreen } from "./screens/reports/PriorPeriodCorrectionsScreen";
 export { ReportScreen, type ReportScreenProps, type StatementKind } from "./screens/reports/ReportScreen";

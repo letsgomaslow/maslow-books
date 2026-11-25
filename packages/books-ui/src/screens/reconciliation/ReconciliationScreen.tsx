@@ -11,6 +11,7 @@ import { useCompany } from "../../api/provider";
 import type { IsoDate, ReconciliationAccount, ReconciliationPeriod } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, lastDay, monthOf, todayIso } from "../../format/date";
 import { DifferencesPanel } from "./DifferencesPanel";
@@ -223,13 +224,18 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
   const shown = periods.isPlaceholderData ? undefined : periods.data;
   const period = shown ? pickPeriod(shown, end) : undefined;
   const working = company?.kind === "working" && !company.isDemo;
-  const connected = useMercuryConnection(working && !readOnly).data?.connected === true && working && !readOnly;
+  const mercury = working && !readOnly;
+  const connection = useMercuryConnection(mercury);
+  // A failed check is an error with "Try again"; "not connected" is a state, and simply shows no Mercury section.
+  const connectionFailure = useLoadFailure([connection]);
+  const connected = mercury && connection.data?.connected === true;
   const noStatements = accounts.data !== undefined && !list.some((a) => a.hasMercuryStatements);
   return (
     <div className="mb-report mb-recon">
       <PageHeader title="Reconciliation" />
       <ErrorAlert message={accounts.error ? `Could not load the accounts: ${accounts.error.message}` : null} />
       {noStatements ? <NoStatementsNote connected={connected} /> : null}
+      {mercury ? <LoadFailureAlert what="Could not check the Mercury connection" failure={connectionFailure} /> : null}
       {connected ? <MercuryStatements /> : null}
       {accounts.data && list.length === 0 ? <p className="mb-report__note">No bank or card accounts yet.</p> : null}
       {account && year !== null ? (

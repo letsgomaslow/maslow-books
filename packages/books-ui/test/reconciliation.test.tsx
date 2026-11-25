@@ -9,9 +9,10 @@ import {
   type ReconciliationPeriod,
   ReconciliationScreen,
   type StatementHistoryResult,
+  signOutcome,
   statementLoadGroups,
 } from "../src/index";
-import { type Call, defaultRoutes, MIRROR, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
+import { apiError, type Call, defaultRoutes, MIRROR, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
 
 const TODAY = "2026-11-24";
 const co = `/api/companies/${WORKING.id}`;
@@ -383,6 +384,171 @@ describe("Reconciliation screen", () => {
   });
 });
 
+/** Answers `first` once, then `then` on every later call. */
+function onceThen(first: unknown, then: unknown) {
+  let calls = 0;
+  return () => (calls++ === 0 ? first : then);
+}
+
+const UNCHECKED_CARD = mercuryAccount({
+  mercuryAccountId: "m-card",
+  source: "credit",
+  name: "Mercury Credit",
+  sourceAccountId: "sa-card",
+  mapping: "user",
+  cardSign: null,
+  cardSignEvidence: null,
+  syncState: "signUnchecked",
+});
+const PAUSED_CARD = mercuryAccount({
+  ...UNCHECKED_CARD,
+  cardSignEvidence: [
+    {
+      method: "overlap",
+      matches: 12,
+      agreeing: 7,
+      detail: "Of 12 transactions already in your books, 5 have the same sign and 7 the opposite sign",
+    },
+  ],
+  syncState: "paused",
+  statusText: "Card sync paused: we couldn't confirm how Mercury signs this card's amounts.",
+});
+const READY_CARD = mercuryAccount({
+  ...UNCHECKED_CARD,
+  cardSign: "asIs",
+  cardSignEvidence: [
+    {
+      method: "overlap",
+      matches: 4,
+      agreeing: 4,
+      detail: "4 transactions already in your books have the same amounts",
+    },
+  ],
+  syncState: "ready",
+  statusText: "Amounts confirmed: 4 transactions already in your books have the same amounts",
+});
+
+describe("Mercury setup: loads, failures and sign checks", () => {
+  test("a failed Mercury accounts load says so with Try again, not as steps to do", async () => {
+    renderScreen({
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/accounts`]: onceThen(
+        apiError(500, "INTERNAL_ERROR", "Internal server error"),
+        MERCURY_ACCOUNTS,
+      ),
+    });
+    expect(await screen.findByText("Could not load the Mercury accounts: Internal server error")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Steps to load statements from Mercury" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/To do/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const steps = await screen.findByRole("list", { name: "Steps to load statements from Mercury" });
+    expect(within(steps).getAllByRole("listitem")[0]).toHaveTextContent("Done");
+  });
+
+  test("while the Mercury accounts load, the steps wait instead of reading To do", async () => {
+    renderScreen({
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/accounts`]: () => new Promise(() => {}),
+    });
+    expect(await screen.findByText("Loading the Mercury accounts…")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Steps to load statements from Mercury" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load statements from Mercury" })).not.toBeInTheDocument();
+  });
+
+  test("a failed connection check says so with Try again; Not connected stays quiet", async () => {
+    renderScreen({
+      [`GET ${co}/mercury/connection`]: onceThen(apiError(500, "INTERNAL_ERROR", "Internal server error"), CONNECTED),
+      [`GET ${co}/mercury/accounts`]: MERCURY_ACCOUNTS,
+    });
+    expect(
+      await screen.findByText("Could not check the Mercury connection: Internal server error"),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Statements from Mercury" })).toBeInTheDocument();
+    expect(screen.queryByText(/Could not check the Mercury connection/)).not.toBeInTheDocument();
+  });
+
+  test("not connected is a state, not an error: no alert and no Mercury section", async () => {
+    renderScreen();
+    await screen.findByRole("group", { name: "Statement period" });
+    expect(screen.queryByText(/Could not check the Mercury connection/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Statements from Mercury" })).not.toBeInTheDocument();
+  });
+
+  test("a sign check that comes back undecided says why, and stops offering Check signs", async () => {
+    let checked = false;
+    const { calls } = renderScreen({
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/accounts`]: () => [mercuryAccount({}), checked ? PAUSED_CARD : UNCHECKED_CARD],
+      [`POST ${co}/mercury/accounts/m-card/detect-sign`]: () => {
+        checked = true;
+        return PAUSED_CARD;
+      },
+    });
+    const steps = await screen.findByRole("list", { name: "Steps to load statements from Mercury" });
+    await userEvent.click(await within(steps).findByRole("button", { name: "Check signs" }));
+    const undecided = await screen.findByRole("list", { name: "Sign couldn't be confirmed" });
+    expect(undecided).toHaveTextContent("Mercury Credit: The evidence points both ways");
+    expect(undecided).toHaveTextContent(
+      "Of 12 transactions already in your books, 5 have the same sign and 7 the opposite sign.",
+    );
+    expect(undecided).toHaveTextContent(/Checking again gives the same answer until/);
+    expect(within(steps).queryByRole("button", { name: "Check signs" })).not.toBeInTheDocument();
+    expect(within(steps).getAllByRole("listitem")[2]).toHaveTextContent("1 account couldn't be confirmed");
+    expect(writes(calls).map((c) => c.path)).toEqual([`${co}/mercury/accounts/m-card/detect-sign`]);
+  });
+
+  test("a sign check that confirms the sign says so", async () => {
+    let checked = false;
+    renderScreen({
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/accounts`]: () => [mercuryAccount({}), checked ? READY_CARD : UNCHECKED_CARD],
+      [`POST ${co}/mercury/accounts/m-card/detect-sign`]: () => {
+        checked = true;
+        return READY_CARD;
+      },
+    });
+    const steps = await screen.findByRole("list", { name: "Steps to load statements from Mercury" });
+    await userEvent.click(await within(steps).findByRole("button", { name: "Check signs" }));
+    expect(
+      await screen.findByText(
+        "Mercury Credit: sign confirmed. Amounts confirmed: 4 transactions already in your books have the same amounts",
+      ),
+    ).toBeInTheDocument();
+    expect(within(steps).getAllByRole("listitem")[2]).toHaveTextContent("Done");
+    expect(screen.queryByRole("list", { name: "Sign couldn't be confirmed" })).not.toBeInTheDocument();
+  });
+});
+
+describe("signOutcome", () => {
+  test("too little overlap says what would let a check decide", () => {
+    const thin = mercuryAccount({
+      ...PAUSED_CARD,
+      cardSignEvidence: [
+        {
+          method: "overlap",
+          matches: 2,
+          agreeing: 2,
+          detail: "Only 2 transactions overlap with your books (they have the same amounts); at least 3 are needed",
+        },
+      ],
+    });
+    expect(signOutcome(thin)).toEqual({
+      headline: "Too few shared transactions to decide",
+      evidence: ["Only 2 transactions overlap with your books (they have the same amounts); at least 3 are needed."],
+      next: "A check can only decide once at least 3 of its transactions are both in Mercury and in your books.",
+    });
+  });
+
+  test("no evidence at all, and a decided or unchecked account", () => {
+    expect(signOutcome(mercuryAccount({ ...PAUSED_CARD, cardSignEvidence: [] }))?.headline).toBe(
+      "Nothing to check against yet",
+    );
+    expect(signOutcome(READY_CARD)).toBeNull();
+    expect(signOutcome(UNCHECKED_CARD)).toBeNull();
+  });
+});
+
 describe("statementLoadGroups", () => {
   test("splits unmapped accounts into active-to-map and closed, without listing one account twice", () => {
     const suggested = mercuryAccount({
@@ -407,5 +573,21 @@ describe("statementLoadGroups", () => {
     expect(groups.needsMapping).toEqual(["Mercury Savings ••9999"]);
     expect(groups.closed).toEqual(["Old savings"]);
     expect(groups.signUnconfirmed).toEqual([]);
+    expect(groups.signUndecided).toEqual([]);
+  });
+
+  test("a checked-but-undecided account is listed apart from one never checked", () => {
+    const groups = statementLoadGroups(
+      {
+        statements: 0,
+        accounts: [
+          { sourceAccountId: "sa-card", name: "Card", stored: 0, skipped: "signUnconfirmed" },
+          { sourceAccountId: "sa-sav", name: "Savings", stored: 0, skipped: "signUnconfirmed" },
+        ],
+      },
+      [PAUSED_CARD, mercuryAccount({ ...UNCHECKED_CARD, mercuryAccountId: "m-sav", sourceAccountId: "sa-sav" })],
+    );
+    expect(groups.signUndecided).toEqual(["Card"]);
+    expect(groups.signUnconfirmed).toEqual(["Savings"]);
   });
 });

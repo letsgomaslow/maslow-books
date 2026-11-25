@@ -66,7 +66,10 @@ export interface StatementLoadGroups {
   needsMapping: string[];
   /** The books' Mercury accounts no Mercury account maps or points to (closed, or gone from Mercury). */
   closed: string[];
+  /** Mapped accounts whose sign hasn't been checked yet. */
   signUnconfirmed: string[];
+  /** Mapped accounts a check couldn't decide: checking again alone won't change them (see `signOutcome`). */
+  signUndecided: string[];
 }
 
 /**
@@ -82,6 +85,12 @@ export function statementLoadGroups(result: StatementHistoryResult, mercury: Mer
     if (m.proposal && "sourceAccountId" in m.proposal) pointedTo.add(m.proposal.sourceAccountId);
   }
   const named = (skip: string) => result.accounts.filter((a) => a.skipped === skip);
+  const undecided = new Set(
+    active.flatMap((m) =>
+      m.mapping !== null && m.syncState === "paused" && m.sourceAccountId ? [m.sourceAccountId] : [],
+    ),
+  );
+  const unsigned = named("signUnconfirmed");
   const closedOnes = [
     ...named("notMapped").filter((a) => a.sourceAccountId !== null && !pointedTo.has(a.sourceAccountId)),
     ...named("notListed"),
@@ -90,9 +99,50 @@ export function statementLoadGroups(result: StatementHistoryResult, mercury: Mer
     stored: result.accounts.filter((a) => a.skipped === null).map((a) => ({ name: a.name, stored: a.stored })),
     needsMapping: active.filter((m) => m.mapping === null).map((m) => m.name),
     closed: closedOnes.map((a) => a.name),
-    signUnconfirmed: named("signUnconfirmed").map((a) => a.name),
+    signUnconfirmed: unsigned.filter((a) => !undecided.has(a.sourceAccountId ?? "")).map((a) => a.name),
+    signUndecided: unsigned.filter((a) => undecided.has(a.sourceAccountId ?? "")).map((a) => a.name),
   };
 }
 
 /** `1 statement`, `12 statements`. */
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** Why a sign check couldn't decide, from the engine's stored evidence, and what would let a later check decide. */
+export interface SignOutcome {
+  headline: string;
+  /** The engine's own findings, one per method. */
+  evidence: string[];
+  /** What would make a later check give a different answer (evidence, not advice). */
+  next: string;
+}
+
+const sentence = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`);
+
+/**
+ * A checked account whose sign is still unknown (`paused`): no evidence at all, too little overlap (fewer than 3
+ * shared transactions, nothing against it), or evidence that points both ways. Null for any other state.
+ */
+export function signOutcome(a: MercuryAccount): SignOutcome | null {
+  if (a.syncState !== "paused") return null;
+  const found = a.cardSignEvidence ?? [];
+  const evidence = found.map((e) => sentence(e.detail));
+  const overlapNeeded =
+    "A check can only decide once at least 3 of its transactions are both in Mercury and in your books";
+  if (found.length === 0) {
+    return {
+      headline: "Nothing to check against yet",
+      evidence: [
+        "None of Mercury's recent transactions for this account are in your books, and it has no closed statement to tie out.",
+      ],
+      next: `${overlapNeeded}, or once it has a closed statement.`,
+    };
+  }
+  if (found.every((e) => e.method === "overlap" && e.agreeing === e.matches && e.matches < 3)) {
+    return { headline: "Too few shared transactions to decide", evidence, next: `${overlapNeeded}.` };
+  }
+  return {
+    headline: "The evidence points both ways",
+    evidence,
+    next: "Checking again gives the same answer until the transactions in your books or Mercury's statement for this account change. Settings lists the same evidence.",
+  };
+}
