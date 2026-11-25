@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import {
@@ -561,6 +561,40 @@ describe("card-payment worksheet", () => {
     expect((await correctionOf(companyId, row.entryId)).dates).toEqual([]);
     expect((await taskFor(companyId, row.entryId)).status).toBe("open");
     expect((await taskFor(companyId, pay.entryId)).status).toBe("open");
+    expect(await batchAudit(companyId)).toEqual([]);
+  });
+
+  it("a refusal after the first posting rolls the whole batch back", async () => {
+    const companyId = await fresh();
+    const other = await fresh();
+    const pay = await openPayment(companyId);
+    // The 2026 payment's liability line carries another company's tag. Nothing in the schema stops it, and the plan
+    // doesn't look at tags, so only the recategorize itself refuses it (UNKNOWN_TAG): after E4's correction is posted.
+    const [foreign] = await db.insert(tags).values({ companyId: other, name: "Elsewhere" }).returning({ id: tags.id });
+    const [moved] = await db
+      .select({ id: journalLines.id })
+      .from(journalLines)
+      .where(and(eq(journalLines.journalEntryId, pay.entryId), isNull(journalLines.bankTransactionId)));
+    await db.insert(lineTags).values({ companyId, journalLineId: moved?.id ?? "", tagId: foreign?.id ?? "" });
+    await detect(companyId);
+    const row = await e4(companyId);
+    const open = await taskFor(companyId, pay.entryId);
+    const card = await accountOf(companyId, "2101");
+    const input = { taskIds: [open.id, row.taskId], cardSourceAccountId: card };
+    // The plan accepts the batch and orders E4 (Aug 1, 2025, a correction) before the 2026 recategorize.
+    expect((await previewCardPaid(db, companyId, input)).map((p) => p.action)).toEqual(["correct", "recategorize"]);
+    const entriesBefore = await db.select().from(journalEntries).where(eq(journalEntries.companyId, companyId));
+    await expect(recordCardPaid(db, companyId, input, "me")).rejects.toMatchObject({ code: "UNKNOWN_TAG" });
+    expect(await db.select().from(journalEntries).where(eq(journalEntries.companyId, companyId))).toHaveLength(
+      entriesBefore.length,
+    );
+    expect((await correctionOf(companyId, row.entryId)).dates).toEqual([]);
+    expect(await linesOf(pay.entryId)).toEqual({ "1101": -12000n, "21000": 12000n });
+    for (const t of [row.taskId, open.id]) {
+      const [task] = await db.select().from(tasks).where(eq(tasks.id, t));
+      expect(task?.status).toBe("open");
+      expect(task?.detail).not.toHaveProperty("paidCard");
+    }
     expect(await batchAudit(companyId)).toEqual([]);
   });
 
