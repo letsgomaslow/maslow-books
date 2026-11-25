@@ -40,6 +40,16 @@ export const queryKeys = {
     input,
   ],
   /**
+   * The Match dialog's split for one invoice and deposit: in no write scope. A match invalidates `invoices` while the
+   * dialog is still open; a preview there would be asked again for the deposit just matched and show its refusal.
+   */
+  invoiceMatchPreview: (companyId: string, invoiceId: string | null, bankTransactionId: string | null) => [
+    ...company(companyId),
+    "invoiceMatchPreview",
+    invoiceId,
+    bankTransactionId,
+  ],
+  /**
    * An entry's files in Mercury: in no write scope, so no edit or sync refetches it from Mercury while it is open (it
    * reads Mercury once per bank line).
    */

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useUnmatchedDeposits } from "../../api/hooks";
 import type { UnmatchedDeposit } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -18,15 +18,17 @@ const who = (d: UnmatchedDeposit): string => d.counterparty ?? d.description;
 export function UnmatchedDeposits() {
   const deposits = useUnmatchedDeposits();
   const [matching, setMatching] = useState<UnmatchedDeposit | null>(null);
-  if (deposits.error) {
-    return <ErrorAlert message={`Could not load the unmatched deposits: ${deposits.error.message}`} />;
-  }
-  if (!deposits.data) return <p className="mb-report__loading">Loading deposits…</p>;
-  const fitting = deposits.data.filter((d) => d.bestInvoice !== null);
-  if (fitting.length === 0) return <p className="mb-muted">No deposit in an open period fits an open invoice.</p>;
+  const box = useRef<HTMLDivElement>(null);
+  // The matched row leaves the list, its Match button with it (the list may empty): focus the tab it sits under,
+  // once the dialog has closed (after its own focus return, which would land on a row the refetch then removes).
+  const [matched, setMatched] = useState(0);
+  useEffect(() => {
+    if (matched > 0) tabOf(box.current)?.focus();
+  }, [matched]);
+  const focusTab = () => setMatched((n) => n + 1);
   return (
-    <>
-      <DepositTable deposits={fitting} onMatch={setMatching} />
+    <div ref={box}>
+      <DepositList deposits={deposits} onMatch={setMatching} />
       {matching?.bestInvoice ? (
         <MatchDialog
           key={matching.bankTransactionId}
@@ -34,10 +36,29 @@ export function UnmatchedDeposits() {
           invoiceId={matching.bestInvoice.invoiceId}
           pickInvoice
           onClose={() => setMatching(null)}
+          onMatched={focusTab}
         />
       ) : null}
-    </>
+    </div>
   );
+}
+
+/** The tab labelling the tab panel `el` sits in. */
+function tabOf(el: HTMLElement | null): HTMLElement | null {
+  const id = el?.closest('[role="tabpanel"]')?.getAttribute("aria-labelledby");
+  return id ? document.getElementById(id) : null;
+}
+
+function DepositList(props: {
+  deposits: ReturnType<typeof useUnmatchedDeposits>;
+  onMatch: (d: UnmatchedDeposit) => void;
+}) {
+  const { error, data } = props.deposits;
+  if (error) return <ErrorAlert message={`Could not load the unmatched deposits: ${error.message}`} />;
+  if (!data) return <p className="mb-report__loading">Loading deposits…</p>;
+  const fitting = data.filter((d) => d.bestInvoice !== null);
+  if (fitting.length === 0) return <p className="mb-muted">No deposit in an open period fits an open invoice.</p>;
+  return <DepositTable deposits={fitting} onMatch={props.onMatch} />;
 }
 
 function DepositTable(props: { deposits: UnmatchedDeposit[]; onMatch: (d: UnmatchedDeposit) => void }) {

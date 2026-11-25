@@ -103,6 +103,8 @@ function MonthPills(props: {
   periods: ReconciliationPeriod[];
   value: string | undefined;
   onChange: (end: IsoDate) => void;
+  /** Another year is loading: the pills stay (no blank) but can't be chosen. */
+  disabled: boolean;
 }) {
   return (
     <fieldset className="mb-recon__pills mb-recon__months">
@@ -114,6 +116,7 @@ function MonthPills(props: {
           className="mb-chip mb-recon__month"
           aria-pressed={p.endDate === props.value}
           data-status={p.status}
+          disabled={props.disabled}
           onClick={() => props.onChange(p.endDate)}
         >
           <span className="mb-recon__month-label">{pillLabel(p)}</span>
@@ -125,30 +128,59 @@ function MonthPills(props: {
   );
 }
 
-/** Mark reconciled (enabled only at a zero difference), or Unmark for a marked period; none on the mirror. */
+/** What the status line announces after a mark or an unmark. */
+const MARKED_TEXT = "Marked reconciled.";
+const UNMARKED_TEXT = "Unmarked: this period counts as unreconciled again.";
+
+/**
+ * Mark reconciled (only at a zero difference), or Unmark for a marked period; none on the mirror. One button whose
+ * label follows the status, never natively disabled (a disabled button drops focus to the page): unavailable or busy
+ * is `aria-disabled`, and a press then does nothing. The new status is announced in a status line.
+ */
 function MarkButtons({ accountId, period }: { accountId: string; period: ReconciliationPeriod }) {
   const mark = useMarkReconciled();
   const unmark = useUnmarkReconciled();
   const [error, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
   const at = { sourceAccountId: accountId, endDate: period.endDate };
-  const onError = (e: Error) => setError(e.message);
   const marked = period.status === "reconciled" || period.status === "stale";
+  const busy = mark.isPending || unmark.isPending;
+  const off = busy || (!marked && !canMark(period));
+  const run = () => {
+    if (off) return;
+    setError(null);
+    const onError = (e: Error) => setError(e.message);
+    if (marked) unmark.mutate(at, { onError, onSuccess: () => setSaid(UNMARKED_TEXT) });
+    else mark.mutate(at, { onError, onSuccess: () => setSaid(MARKED_TEXT) });
+  };
   return (
     <>
-      {marked ? (
-        <Button disabled={unmark.isPending} onClick={() => unmark.mutate(at, { onError })}>
-          Unmark
-        </Button>
-      ) : (
-        <Button
-          variant="primary"
-          disabled={!canMark(period) || mark.isPending}
-          onClick={() => mark.mutate(at, { onError })}
-        >
-          Mark reconciled
-        </Button>
-      )}
+      <Button variant={marked ? "secondary" : "primary"} aria-disabled={off || undefined} onClick={run}>
+        {marked ? "Unmark" : "Mark reconciled"}
+      </Button>
+      <p role="status" className="mb-sr-only">
+        {said}
+      </p>
       <ErrorAlert message={error} />
+    </>
+  );
+}
+
+/** The year's month pills, kept (disabled) while another year loads, with a loading line rather than a blank. */
+function PeriodPills(props: {
+  periods: ReturnType<typeof useReconciliationPeriods>;
+  value: string | undefined;
+  onChange: (end: IsoDate) => void;
+}) {
+  const { data, isPlaceholderData } = props.periods;
+  const loading = isPlaceholderData || (props.periods.isPending && props.periods.fetchStatus === "fetching");
+  return (
+    <>
+      {loading ? <p className="mb-report__loading">Loading periods…</p> : null}
+      {data ? (
+        <MonthPills periods={data} value={props.value} onChange={props.onChange} disabled={isPlaceholderData} />
+      ) : null}
+      {!loading && data?.length === 0 ? <p className="mb-report__note">No periods in this year.</p> : null}
     </>
   );
 }
@@ -190,7 +222,10 @@ function PeriodView({ account, period, readOnly, onSelect }: PeriodViewProps) {
   );
 }
 
-/** Why Home counts so many months before any statement is in: expected, not a fault. */
+/**
+ * Why Home counts so many months before any statement is in: expected, not a fault. Working books only: the mirror
+ * hides Home's count and can't take a typed balance or a statement file.
+ */
 function NoStatementsNote({ connected }: { connected: boolean }) {
   return (
     <div className="mb-tax-note">
@@ -234,7 +269,8 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-recon">
       <PageHeader title="Reconciliation" />
       <ErrorAlert message={accounts.error ? `Could not load the accounts: ${accounts.error.message}` : null} />
-      {noStatements ? <NoStatementsNote connected={connected} /> : null}
+      {accounts.isPending ? <p className="mb-report__loading">Loading accounts…</p> : null}
+      {noStatements && !readOnly ? <NoStatementsNote connected={connected} /> : null}
       {mercury ? <LoadFailureAlert what="Could not check the Mercury connection" failure={connectionFailure} /> : null}
       {connected ? <MercuryStatements /> : null}
       {accounts.data && list.length === 0 ? <p className="mb-report__note">No bank or card accounts yet.</p> : null}
@@ -249,8 +285,7 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
         </div>
       ) : null}
       <ErrorAlert message={periods.error ? `Could not load the periods: ${periods.error.message}` : null} />
-      {shown ? <MonthPills periods={shown} value={period?.endDate} onChange={(e) => select({ end: e })} /> : null}
-      {shown && shown.length === 0 ? <p className="mb-report__note">No periods in this year.</p> : null}
+      <PeriodPills periods={periods} value={period?.endDate} onChange={(e) => select({ end: e })} />
       {account && period ? (
         <PeriodView
           account={account}

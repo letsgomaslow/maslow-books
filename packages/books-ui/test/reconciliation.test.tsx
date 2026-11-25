@@ -226,15 +226,49 @@ describe("Reconciliation screen", () => {
   test("Mark reconciled is enabled only at a zero difference", async () => {
     const { calls } = renderScreen({ [`POST ${co}/reconciliation/sa-chk/reconciled`]: PERIODS });
     await userEvent.click(await monthPill(/^Apr/));
-    expect(await screen.findByRole("button", { name: "Mark reconciled" })).toBeDisabled();
+    // Unavailable, not natively disabled (focus stays on it): a press sends nothing.
+    const off = await screen.findByRole("button", { name: "Mark reconciled" });
+    expect(off).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(off);
+    expect(writes(calls)).toEqual([]);
     await userEvent.click(await monthPill(/^Mar/));
     const mark = await screen.findByRole("button", { name: "Mark reconciled" });
-    await waitFor(() => expect(mark).toBeEnabled());
+    await waitFor(() => expect(mark).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(mark);
     await waitFor(() =>
       expect(writes(calls)).toEqual([
         { method: "POST", path: `${co}/reconciliation/sa-chk/reconciled`, body: { endDate: "2026-03-31" } },
       ]),
+    );
+  });
+
+  test("Mark reconciled and Unmark announce the new status, and focus stays on the period's action", async () => {
+    const marked = PERIODS.map((p) => (p.endDate === "2026-03-31" ? { ...p, status: "reconciled" as const } : p));
+    let state = PERIODS;
+    renderScreen({
+      [`GET ${co}/reconciliation/sa-chk`]: () => state,
+      [`POST ${co}/reconciliation/sa-chk/reconciled`]: () => {
+        state = marked;
+        return marked;
+      },
+      [`DELETE ${co}/reconciliation/sa-chk/reconciled`]: () => {
+        state = PERIODS;
+        return PERIODS;
+      },
+    });
+    await userEvent.click(await monthPill(/^Mar/));
+    const summary = await screen.findByRole("region", { name: "Period ending Mar 31, 2026" });
+    const mark = await within(summary).findByRole("button", { name: "Mark reconciled" });
+    await waitFor(() => expect(mark).toBeEnabled());
+    await userEvent.click(mark);
+    const status = within(summary).getByRole("status");
+    await waitFor(() => expect(status).toHaveTextContent("Marked reconciled."));
+    const unmark = await within(summary).findByRole("button", { name: "Unmark" });
+    expect(document.activeElement).toBe(unmark);
+    await userEvent.click(unmark);
+    await waitFor(() => expect(status).toHaveTextContent("Unmarked: this period counts as unreconciled again."));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(summary).getByRole("button", { name: "Mark reconciled" })),
     );
   });
 
@@ -367,6 +401,30 @@ describe("Reconciliation screen", () => {
     expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/mercury/statements/load`, body: {} }]);
   });
 
+  test("while the accounts and a year's periods load, the screen says so; the months stay while a new year loads", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderScreen({
+      [`GET ${co}/reconciliation/accounts`]: async () => {
+        await held;
+        return ACCOUNTS;
+      },
+      [`GET ${co}/reconciliation/sa-chk?year=2025`]: () => new Promise(() => {}),
+    });
+    expect(await screen.findByText("Loading accounts…")).toBeInTheDocument();
+    release();
+    await monthPill(/^Jan/);
+    expect(screen.queryByText("Loading accounts…")).not.toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("group", { name: "Year" })).getByRole("button", { name: "2025" }));
+    expect(await screen.findByText("Loading periods…")).toBeInTheDocument();
+    // The month buttons don't vanish while 2025 loads; they wait, disabled.
+    const months = screen.getByRole("group", { name: "Statement period" });
+    expect(within(months).getAllByRole("button").length).toBeGreaterThan(0);
+    for (const b of within(months).getAllByRole("button")) expect(b).toBeDisabled();
+  });
+
   test("the mirror shows no write controls", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderScreen({ [`GET ${mi}/mercury/connection`]: CONNECTED }, "/reconciliation", mi);
@@ -381,6 +439,9 @@ describe("Reconciliation screen", () => {
     expect(screen.queryByLabelText("Statement ending balance")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load statements from Mercury" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Refresh accounts/ })).not.toBeInTheDocument();
+    // Nor the no-statements note: it would tell the mirror to type balances and say Home counts months it hides.
+    expect(screen.queryByText(/that's expected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/type a statement balance/i)).not.toBeInTheDocument();
   });
 });
 

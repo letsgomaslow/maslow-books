@@ -72,7 +72,8 @@ export function draftOf(p: BusinessProfile): Draft {
 
 const MAX_TEXT = 200;
 const EIN = /^(\d{2})-?(\d{7})$/;
-const stripDunsSeparators = (v: string) => v.replace(/[\s-]/g, "");
+/** Spaces, hyphens, Unicode dashes U+2010–U+2015 and minus U+2212: what a pasted D-U-N-S may carry (as the engine). */
+const stripDunsSeparators = (v: string) => v.replace(/[\s\-\u2010-\u2015\u2212]/g, "");
 const tooLong = (v: string) => (v.trim().length > MAX_TEXT ? `Must be ${MAX_TEXT} characters or fewer` : null);
 
 /** The same format rules the engine applies, so a bad value is caught before Save. Blank is always fine. */

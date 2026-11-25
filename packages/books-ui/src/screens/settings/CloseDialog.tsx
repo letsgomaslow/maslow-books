@@ -9,6 +9,7 @@ import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
+import { unreconciledText } from "../home/HomeScreen";
 import { useCloseDateWrite } from "./closeShared";
 
 export interface CloseDialogProps {
@@ -113,14 +114,16 @@ const markOf = (item: ChecklistItem): string => (item.ok ? "✓" : item.blocks ?
 
 /**
  * `✓ Open cleanup tasks 0`, or `✗ Transactions to review 1` with a link to fix it; a failing item that doesn't block
- * (`! Accounts reconciled 3`) says so in words.
+ * (`! Accounts reconciled 3 unreconciled months`) says so in words, its count saying what it counts (G21).
  */
 function ChecklistRow({ item, from, to }: { item: ChecklistItem; from: IsoDate; to: IsoDate }) {
   const link = item.ok ? null : itemLink(item, from, to);
   return (
     <li className="mb-close__item" data-ok={item.ok || undefined}>
       <span className="mb-close__mark">{markOf(item)}</span> <span className="mb-close__label">{item.label}</span>{" "}
-      <span className="mb-close__count mb-num">{item.count}</span>
+      <span className="mb-close__count mb-num">
+        {item.key === "unreconciled" ? unreconciledText(item.count) : item.count}
+      </span>
       {item.amountCents !== null && item.count > 0 ? (
         <span className="mb-close__amount mb-num">{` · ${formatCents(item.amountCents)}`}</span>
       ) : null}

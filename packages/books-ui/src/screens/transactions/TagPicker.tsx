@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { Icon } from "../../components/icons";
+import { type Loadable, LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
 import { useToast } from "../../components/Toast";
 
 type Tag = { id: string; name: string };
@@ -124,10 +125,19 @@ function AddTag(props: { groups: TagGroup[]; disabled: boolean; onAdd: (tagId: s
   );
 }
 
+/**
+ * A failed tags load, said with Try again: without it, every control built from the tag list would silently vanish
+ * and read as "no tags here".
+ */
+export function TagsLoadFailure({ tags }: { tags: Loadable }) {
+  return <LoadFailureAlert what="Could not load tags" failure={useLoadFailure([tags])} />;
+}
+
 /** The entry panel's tags: each with Remove, and "Add tag" offering the enabled tags the entry lacks. */
 export function TagPicker({ entryId, tags, readOnly, locked }: TagPickerProps) {
   const setTags = useSetEntryTags();
-  const groups = useTags().data?.groups ?? [];
+  const tagList = useTags();
+  const groups = tagList.data?.groups ?? [];
   const toast = useToast();
   const has = new Set(tags.map((t) => t.id));
   const addable = tagOptions(groups, (t) => t.enabled && !has.has(t.id));
@@ -140,6 +150,7 @@ export function TagPicker({ entryId, tags, readOnly, locked }: TagPickerProps) {
     <fieldset className="mb-entry-tags">
       <legend className="mb-section-title">Tags</legend>
       {locked && !readOnly ? <p className="mb-muted">Closed period: only tags can change</p> : null}
+      {readOnly ? null : <TagsLoadFailure tags={tagList} />}
       <TagChips
         tags={tags}
         onRemove={readOnly ? undefined : (id) => change({ remove: [id] })}

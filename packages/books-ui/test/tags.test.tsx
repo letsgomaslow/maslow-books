@@ -15,6 +15,7 @@ import {
   TransactionsScreen,
 } from "../src/index";
 import {
+  apiError,
   type Call,
   defaultRoutes,
   LocationProbe,
@@ -225,6 +226,39 @@ describe("Transactions: tags", () => {
     expect(screen.queryByRole("button", { name: /^Tags:/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add tag" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove tag" })).not.toBeInTheDocument();
+  });
+
+  test("a failed tags load says so with Try again, and the tag controls come back once it loads", async () => {
+    let fail = true;
+    const tagsRoute = () => (fail ? apiError(500, "INTERNAL_ERROR", "Internal server error") : TAGS);
+    renderAt(`/transactions?${PERIOD}`, routes({ [`GET ${co}/tags`]: tagsRoute }));
+    expect(await screen.findByText("Could not load tags: Internal server error")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select E9 Team offsite" }));
+    // No tag control pretends the feature isn't there, and Remove tag can't open with nothing to choose.
+    expect(screen.queryByRole("button", { name: /^Tags:/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add tag" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove tag" })).toBeDisabled();
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /^Tags:/ })).toBeInTheDocument();
+    expect(screen.queryByText("Could not load tags: Internal server error")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add tag" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove tag" })).toBeEnabled();
+  });
+
+  test("the entry panel says a failed tags load with Try again, and still lists the entry's tags", async () => {
+    let fail = true;
+    const tagsRoute = () => (fail ? apiError(500, "INTERNAL_ERROR", "Internal server error") : TAGS);
+    renderAt(`/transactions?${PERIOD}&entry=e3`, routes({ [`GET ${co}/tags`]: tagsRoute }));
+    const panel = await screen.findByRole("dialog", { name: "E3 Sample Bistro" });
+    const tags = await within(panel).findByRole("group", { name: "Tags" });
+    expect(await within(tags).findByText("Could not load tags: Internal server error")).toBeInTheDocument();
+    expect(within(tags).getByText("Engineering")).toBeInTheDocument();
+    expect(within(tags).queryByRole("combobox", { name: "Add tag" })).not.toBeInTheDocument();
+    fail = false;
+    await userEvent.click(within(tags).getByRole("button", { name: "Try again" }));
+    expect(await within(tags).findByRole("combobox", { name: "Add tag" })).toBeInTheDocument();
+    expect(within(tags).queryByText("Could not load tags: Internal server error")).not.toBeInTheDocument();
   });
 
   test("filtering by a tag updates the URL and the rows", async () => {

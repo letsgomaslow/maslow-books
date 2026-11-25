@@ -272,6 +272,20 @@ describe("Business details", () => {
     );
   });
 
+  test("a number pasted with an en dash or a minus sign is accepted and saved as 9 digits", async () => {
+    const { calls } = renderSettings(routes({ ...PROFILE, duns: "041234567" }));
+    const form = await openForm();
+    const duns = within(form).getByLabelText("D-U-N-S Number (optional)");
+    await userEvent.clear(duns);
+    await userEvent.click(duns);
+    await userEvent.paste("12\u2013345\u22126789");
+    expect(duns).not.toHaveAttribute("aria-invalid");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([{ method: "PUT", path: `${co}/business-profile`, body: { duns: "123456789" } }]),
+    );
+  });
+
   test("a bad number shows the field error", async () => {
     const { calls } = renderSettings();
     const form = await openForm();

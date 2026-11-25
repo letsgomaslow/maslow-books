@@ -415,13 +415,23 @@ describe("Invoices: the invoice panel", () => {
         [`GET ${co}/invoices/inv-2`]: () =>
           matched ? detailOf({ payments: [{ ...USER_PAYMENT, amountCents: "100000" }] }, paidRow) : detailOf(),
         [`GET ${co}/invoices/inv-2/suggestions`]: () => (matched ? [] : [full]),
-        [PREVIEW_ROUTE]: previewOf([line("Design", "60000"), line("Sales tax", "40000", null)], "100000"),
+        // As the server answers: once matched, the deposit already pays an invoice.
+        [PREVIEW_ROUTE]: () =>
+          matched
+            ? apiError(409, "ALREADY_MATCHED", "This deposit already pays an invoice")
+            : previewOf([line("Design", "60000"), line("Sales tax", "40000", null)], "100000"),
         [`POST ${co}/invoices/inv-2/payments`]: () => {
           matched = true;
           return { applicationId: "app-1" };
         },
       }),
     );
+    // A refusal shown (or announced) at any moment, even briefly while the match settles, is a failure (U-I1).
+    let refusalShown = false;
+    const watch = new MutationObserver(() => {
+      if (document.body.textContent?.includes("already pays an invoice")) refusalShown = true;
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
     const p = await panel();
     await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
     const trigger = await within(p).findByRole("button", { name: /^Match/ });
@@ -445,6 +455,10 @@ describe("Invoices: the invoice panel", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Match deposit to INV-2" })).not.toBeInTheDocument(),
     );
+    watch.disconnect();
+    // The preview is asked once per open: the match's own refresh never asks it again.
+    expect(calls.filter((c) => c.path === `${co}/invoices/inv-2/match-preview`)).toHaveLength(1);
+    expect(refusalShown).toBe(false);
     expect(writes(calls)).toEqual([
       {
         method: "POST",
@@ -773,6 +787,9 @@ describe("Invoices: unmatched deposits", () => {
       path: `${co}/invoices/inv-2/payments`,
       body: { bankTransactionId: "bt-1", ledgerForUnmapped: "sales" },
     });
+    // The matched row leaves the list (its Match button with it): focus lands on the tab, never on the page body.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Match deposit/ })).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tab", { name: /^Unmatched deposits/ })));
   });
 
   test("with no open invoice to fit, the list is empty", async () => {

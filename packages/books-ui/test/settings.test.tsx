@@ -208,7 +208,8 @@ describe("Settings", () => {
     const dialog = await openClose();
     await within(dialog).findByText("Accounts reconciled");
     const reconciled = item(dialog, "Accounts reconciled");
-    expect(reconciled).toHaveTextContent("Accounts reconciled 2");
+    // The count says what it counts (G21): never a bare "Accounts reconciled 2", which reads as the opposite.
+    expect(reconciled).toHaveTextContent("Accounts reconciled 2 unreconciled months");
     expect(reconciled).toHaveTextContent("Doesn't block closing");
     expect(reconciled).not.toHaveTextContent("✗");
     expect(within(reconciled).getByRole("link", { name: "Reconcile accounts" })).toHaveAttribute(

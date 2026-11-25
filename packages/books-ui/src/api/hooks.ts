@@ -1238,17 +1238,20 @@ export function useUnmatchedDeposits() {
 
 /**
  * What matching the deposit to the invoice would book, worked out by the server's match code; idle while either is
- * null. Refused (409) as the match itself would be.
+ * null. Refused (409) as the match itself would be. In no write scope (`queryKeys.invoiceMatchPreview`): the match's
+ * own refresh must not ask it again for the deposit it just matched.
  */
 export function useMatchPreview(invoiceId: string | null, bankTransactionId: string | null) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({
-    queryKey: queryKeys.invoices(c ?? "", { part: "preview", invoiceId, bankTransactionId }),
+    queryKey: queryKeys.invoiceMatchPreview(c ?? "", invoiceId, bankTransactionId),
     queryFn:
       c && invoiceId && bankTransactionId
         ? ({ signal }) => client.matchPreview(c, invoiceId, bankTransactionId, signal)
         : skipToken,
+    gcTime: 0,
+    staleTime: 0,
   });
 }
 

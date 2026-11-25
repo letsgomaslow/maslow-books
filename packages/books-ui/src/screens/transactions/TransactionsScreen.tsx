@@ -28,7 +28,7 @@ import { RuleForm } from "../rules/RuleForm";
 import { categoryName } from "./category";
 import { EntryPanel } from "./EntryPanel";
 import { type RuleOffer, ruleOfferLabel } from "./ruleOffer";
-import { BulkTagDialog, TagsCell } from "./TagPicker";
+import { BulkTagDialog, TagsCell, TagsLoadFailure } from "./TagPicker";
 import { BADGE_LABEL, type TransactionSort, TransactionsFilters, useTransactionFilters } from "./TransactionsFilters";
 import { type PendingEdit, usePendingEdits } from "./usePendingEdits";
 
@@ -69,7 +69,8 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   const filters = useTransactionFilters();
   const data = useTransactionData(filters.filter);
   const ledgers = useLedgers().data ?? NO_LEDGERS;
-  const tagGroups = useTags().data?.groups ?? NO_TAGS;
+  const tags = useTags();
+  const tagGroups = tags.data?.groups ?? NO_TAGS;
   const accounts = useSeenAccounts(data.rows, company?.id ?? null);
   const pending = usePendingEdits();
   const gridApi = useRef<DataGridApi>(null);
@@ -94,6 +95,7 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
         categoryLabel={filterCategoryLabel(data.rows, filters.values.category)}
         tagGroups={tagGroups}
       />
+      <TagsLoadFailure tags={tags} />
       <GridSection
         data={data}
         columns={columns}
@@ -111,6 +113,7 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
           pending={pending}
           onClearSelection={() => selection.set([])}
           onDialog={setDialog}
+          tagsKnown={tags.data !== undefined}
           canAddTag={tagGroups.some((g) => g.tags.some((t) => t.enabled))}
           onCreateRule={rules.create}
         />
@@ -628,18 +631,20 @@ interface ActionBarProps {
   pending: Pending;
   onClearSelection: () => void;
   onDialog: (dialog: ScreenDialog) => void;
+  /** The tag list loaded: until then "Remove tag" has nothing to offer. */
+  tagsKnown: boolean;
   /** An enabled tag exists to add. */
   canAddTag: boolean;
   onCreateRule: (entryId: string) => void;
 }
 
 /** Bottom bar: bulk actions for the selection, and "N pending · Save · Discard" for staged edits. */
-function ActionBar({ selectedRows, pending, onClearSelection, onDialog, canAddTag, onCreateRule }: ActionBarProps) {
+function ActionBar({ selectedRows, pending, onClearSelection, onDialog, onCreateRule, ...tags }: ActionBarProps) {
   if (selectedRows.length === 0 && pending.count === 0) return null;
   return (
     <div className="mb-tx-actionbar">
       {selectedRows.length > 0 ? (
-        <BulkActions rows={selectedRows} onClear={onClearSelection} onDialog={onDialog} canAddTag={canAddTag} />
+        <BulkActions rows={selectedRows} onClear={onClearSelection} onDialog={onDialog} {...tags} />
       ) : null}
       {pending.count > 0 ? <PendingActions pending={pending} onCreateRule={onCreateRule} /> : null}
     </div>
@@ -650,14 +655,16 @@ interface BulkActionsProps {
   rows: TransactionRow[];
   onClear: () => void;
   onDialog: (dialog: ScreenDialog) => void;
+  tagsKnown: boolean;
   canAddTag: boolean;
 }
 
 /**
  * Review is all-or-nothing on the server, so closed-period rows are left out (and counted). Tags are labels, so "Add
- * tag" and "Remove tag" take every selected row, closed ones too; "Remove tag" only when a selected row has a tag.
+ * tag" and "Remove tag" take every selected row, closed ones too; "Remove tag" only when a selected row has a tag, and
+ * disabled until the tag list has loaded (its dialog offers tags from that list).
  */
-function BulkActions({ rows, onClear, onDialog, canAddTag }: BulkActionsProps) {
+function BulkActions({ rows, onClear, onDialog, tagsKnown, canAddTag }: BulkActionsProps) {
   const toast = useToast();
   const setReview = useSetReview();
   const bulkReview = async (status: ReviewStatus) => {
@@ -692,7 +699,7 @@ function BulkActions({ rows, onClear, onDialog, canAddTag }: BulkActionsProps) {
         </Button>
       ) : null}
       {rows.some((r) => r.tags.length > 0) ? (
-        <Button size="sm" onClick={() => onDialog("removeTag")}>
+        <Button size="sm" disabled={!tagsKnown} onClick={() => onDialog("removeTag")}>
           Remove tag
         </Button>
       ) : null}

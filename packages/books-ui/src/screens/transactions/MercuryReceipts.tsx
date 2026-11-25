@@ -43,8 +43,10 @@ function MercuryFiles({ result }: { result: MercuryAttachmentsResult }) {
   if (result.items.length === 0) return <p className="mb-muted">No receipts in Mercury</p>;
   return (
     <ul className="mb-entry-receipts__list">
-      {result.items.map((item) => (
-        <MercuryFile key={item.url} item={item} />
+      {result.items.map((item, i) => (
+        // Never the url: it is a signed link (P5-11), and a duplicate key's warning would print it to the console.
+        // biome-ignore lint/suspicious/noArrayIndexKey: one fetched list, never reordered; file names can repeat
+        <MercuryFile key={`${item.bankTransactionId}:${i}`} item={item} />
       ))}
     </ul>
   );

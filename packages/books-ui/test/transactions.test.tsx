@@ -850,6 +850,27 @@ describe("Receipts in Mercury", () => {
     expect(fetched(calls)).toHaveLength(1);
   });
 
+  test("two files with the same link are both listed, and React logs nothing (the link is never a key)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const items = [
+        { bankTransactionId: "bt-e10", fileName: "receipt.pdf", kind: "receipt", url: SIGNED },
+        { bankTransactionId: "bt-e10", fileName: "receipt copy.pdf", kind: "receipt", url: SIGNED },
+      ];
+      renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "ok", items }));
+      const panel = await openDisclosure();
+      expect(
+        await within(panel).findByRole("link", { name: "Open receipt copy.pdf (opens in a new tab)" }),
+      ).toBeVisible();
+      expect(within(panel).getByRole("link", { name: "Open receipt.pdf (opens in a new tab)" })).toBeVisible();
+      const logged = error.mock.calls.map((args) => args.map(String).join(" "));
+      expect(logged.filter((l) => l.includes("X-Amz-Signature"))).toEqual([]);
+      expect(logged.filter((l) => l.includes("same key"))).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   test("the not-connected state links to Settings", async () => {
     renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "notConnected" }));
     const panel = await openDisclosure();
