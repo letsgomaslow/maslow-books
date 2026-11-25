@@ -306,6 +306,19 @@ describe("Reconciliation screen", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Go to that period" }));
     await waitFor(() => expect(location()).toContain("end=2026-02-28"));
     expect(await screen.findByRole("region", { name: "Period ending Feb 28, 2026" })).toBeInTheDocument();
+    // The panel returns focus to its opener, which the earlier (still differing) period shows too.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Find the difference" })).toHaveFocus());
+  });
+
+  test("a card statement that ends mid-month is its own period, compared on that day", async () => {
+    const card = [period("2026-07-14", "ready", "12000", "12000"), period("2026-08-14", "noStatement", "9000", null)];
+    renderScreen({ [`GET ${co}/reconciliation/sa-card`]: card });
+    await userEvent.selectOptions(await screen.findByLabelText("Account"), "Card");
+    const july = await monthPill(/^Jul 14/);
+    expect(july).toHaveTextContent("Jul 14Ready to mark");
+    await userEvent.click(july);
+    const summary = await screen.findByRole("region", { name: "Period ending Jul 14, 2026" });
+    expect(within(summary).getByText("On Jul 14, 2026")).toBeInTheDocument();
   });
 
   test("on a fresh connection the steps start with refreshing accounts, and Load waits for them", async () => {

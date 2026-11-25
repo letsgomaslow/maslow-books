@@ -2,8 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
-import { AppShell, BOOKS_NAV, BooksApiProvider, type Dashboard, HomeScreen } from "../src/index";
-import { defaultRoutes, ESTIMATED_2026, LocationProbe, mockFetch, WORKING } from "./helpers";
+import { AppShell, BOOKS_NAV, BooksApiProvider, COMPANY_STORAGE_KEY, type Dashboard, HomeScreen } from "../src/index";
+import { defaultRoutes, ESTIMATED_2026, LocationProbe, MIRROR, mockFetch, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -200,6 +200,18 @@ describe("Home dashboard", () => {
     expect(
       await within(attention).findByRole("link", { name: /^Reconciliation\s*1 unreconciled month$/ }),
     ).toBeInTheDocument();
+  });
+
+  test("the read-only mirror shows no unreconciled count", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", {
+      [`GET /api/companies/${MIRROR.id}/dashboard`]: DASHBOARD,
+      [`GET /api/companies/${MIRROR.id}/tax/money`]: () => new Promise(() => {}),
+    });
+    const attention = await card("Needs attention");
+    await within(attention).findByRole("link", { name: /^Transactions to review/ });
+    expect(within(attention).queryByRole("link", { name: /^Reconciliation/ })).toBeNull();
+    localStorage.clear();
   });
 
   test("each top expense category links to its general-ledger drill-down for the same period", async () => {
