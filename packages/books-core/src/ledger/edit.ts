@@ -96,13 +96,20 @@ async function assertTagsExist(tx: DbOrTx, companyId: string, tagIds: readonly s
   }
 }
 
-/** Explicit `tagIds` win; otherwise inherit from the first not-yet-used old line on the same ledger. */
+/**
+ * Each new line's tags. Tags are the entry's (as `setEntryTags` writes them), so a category change keeps them:
+ * explicit `tagIds` win; else the first not-yet-used old line on the same ledger passes on its own tags; else a
+ * non-bank line takes every tag the replaced non-bank lines carried. A bank line never gains tags.
+ */
 function resolveTags(old: readonly LineRow[], oldTags: Map<string, string[]>, next: readonly NewLine[]): string[][] {
   const used = new Set<string>();
+  const replaced = old.filter((o) => o.bankTransactionId === null).flatMap((o) => oldTags.get(o.id) ?? []);
+  const inherited = [...new Set(replaced)].sort();
   return next.map((n) => {
     if (n.tagIds) return [...new Set(n.tagIds)].sort();
+    if (n.bankTransactionId) return [];
     const match = old.find((o) => o.ledgerId === n.ledgerId && !used.has(o.id));
-    if (!match) return [];
+    if (!match) return inherited;
     used.add(match.id);
     return oldTags.get(match.id) ?? [];
   });

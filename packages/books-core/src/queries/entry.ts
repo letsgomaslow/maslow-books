@@ -255,7 +255,6 @@ async function loadInvoicePayments(db: BooksDb, companyId: string, entryId: stri
   return res.rows.map((r) => ({ invoiceId: r.invoice_id, number: r.number }));
 }
 
-/** Everything the entry panel shows. Throws `NotFoundError` for an unknown id or another company's entry. */
 /** The distinct tags on the entry's non-bank lines, as the Transactions row lists them. */
 async function loadEntryTags(db: BooksDb, companyId: string, entryId: string): Promise<EntryDetail["tags"]> {
   const res = await db.execute<{ id: string; name: string }>(sql`
@@ -266,6 +265,7 @@ async function loadEntryTags(db: BooksDb, companyId: string, entryId: string): P
   return res.rows.map((r) => ({ id: r.id, name: r.name }));
 }
 
+/** Everything the entry panel shows. Throws `NotFoundError` for an unknown id or another company's entry. */
 export async function getEntryDetail(db: BooksDb, companyId: string, entryId: string): Promise<EntryDetail> {
   const entry = await loadEntry(db, companyId, entryId);
   const [lines, bankTransactions, autocat, history, attachments, invoicePayments, tags] = await Promise.all([

@@ -309,13 +309,14 @@ describe("edit services", () => {
         "t",
       );
       expect(await tagIdsOn(e7, meals)).toEqual([t2]);
-      expect(await tagIdsOn(e7, software)).toEqual([]);
+      // A new ledger with no tagIds of its own keeps the entry's tags (those of the lines it replaces).
+      expect(await tagIdsOn(e7, software)).toEqual([t1]);
       expect(await tagIdsOn(e7, transfers)).toEqual([]);
       const last = (await audits(cid, "entry.recategorize", e7)).at(-1);
       expect(last?.before).toEqual([expect.objectContaining({ ledgerId: transfers, tagIds: [t1] })]);
       expect(last?.after).toEqual([
         expect.objectContaining({ ledgerId: meals, tagIds: [t2] }),
-        expect.objectContaining({ ledgerId: software, tagIds: [] }),
+        expect.objectContaining({ ledgerId: software, tagIds: [t1] }),
       ]);
     });
 

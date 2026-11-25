@@ -323,16 +323,23 @@ function planRetag(lines: CategoryLine[], add: string[], dropped: string[]): Ret
   return plan;
 }
 
-/** Writes the plan's `line_tags` changes and one `entry.tags` audit per changed entry. */
+/** Rows per `line_tags` statement: 3 parameters a row keeps an insert (and a delete's ids) far under Postgres's 65,535. */
+const CHUNK = 5000;
+
+/** `rows` in slices of `CHUNK`, one statement each, in order. */
+async function inChunks<T>(rows: T[], write: (chunk: T[]) => Promise<unknown>): Promise<void> {
+  for (let i = 0; i < rows.length; i += CHUNK) await write(rows.slice(i, i + CHUNK));
+}
+
+/** Writes the plan's `line_tags` changes (in chunks) and one `entry.tags` audit per changed entry. */
 async function applyRetag(tx: Tx, companyId: string, plan: Retag, dropped: string[], actor: string): Promise<void> {
-  if (dropped.length > 0 && plan.changedLines.length > 0) {
-    await tx
-      .delete(lineTags)
-      .where(and(inArray(lineTags.journalLineId, plan.changedLines), inArray(lineTags.tagId, dropped)));
+  if (dropped.length > 0) {
+    await inChunks(plan.changedLines, (lines) =>
+      tx.delete(lineTags).where(and(inArray(lineTags.journalLineId, lines), inArray(lineTags.tagId, dropped))),
+    );
   }
-  if (plan.inserts.length > 0) {
-    await tx.insert(lineTags).values(plan.inserts.map((r) => ({ companyId, journalLineId: r.lineId, tagId: r.tagId })));
-  }
+  const rows = plan.inserts.map((r) => ({ companyId, journalLineId: r.lineId, tagId: r.tagId }));
+  await inChunks(rows, (chunk) => tx.insert(lineTags).values(chunk));
   for (const [entryId, { before, after }] of plan.changed) {
     await writeAudit(tx, companyId, {
       actor,

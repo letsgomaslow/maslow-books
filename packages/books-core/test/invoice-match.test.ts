@@ -38,6 +38,7 @@ import {
   postEntry,
   previewInvoiceMatch,
   recategorizeEntry,
+  setEntryTags,
   suggestDeposits,
   undoBatch,
   unmatchedDeposits,
@@ -595,7 +596,7 @@ describe("unmatch", () => {
     expect(await suggestDeposits(s.db, s.companyId, m.invoiceId)).toHaveLength(1);
   });
 
-  it("a tag the match took off the deposit stays in use until the unmatch puts it back", async () => {
+  it("a tag kept only by a matched deposit's prior lines stays in use until the unmatch puts it back", async () => {
     const s = await scene();
     const m = await matched(s, { tagged: true });
     const tagId = m.tagId ?? "";
@@ -607,7 +608,10 @@ describe("unmatch", () => {
         .where(eq(journalLines.journalEntryId, m.entryId));
     const usage = async () =>
       (await listTags(s.db, s.companyId)).groups.flatMap((g) => g.tags).find((t) => t.id === tagId)?.usageCount;
-    // The invoice books the deposit to Sales, so no line carries the tag: only the kept prior lines do.
+    // Tags are the entry's: the Sales line the match books keeps the deposit's tag (Task 15 fix round 1, I1).
+    expect(await carried()).toEqual([{ tagId }]);
+    // Taken off the deposit while matched, only the kept prior lines still use it.
+    await setEntryTags(s.db, s.companyId, { entryIds: [m.entryId], remove: [tagId] }, "test");
     expect(await carried()).toEqual([]);
     expect(await usage()).toBe(1);
     await expect(deleteTag(s.db, s.companyId, tagId, "test")).rejects.toMatchObject({ code: "TAG_IN_USE" });

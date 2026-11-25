@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import {
@@ -481,8 +481,50 @@ describe("tags engine", () => {
       { ledgerId: await ledgerOf(companyId, "55500"), amountCents: 500n },
     ];
     await recategorizeEntry(db, companyId, e6, splits, "me");
-    expect(await lineTagsOf(e6)).toEqual({ "2101": [], "54020": [clientB], "55500": [] });
+    // The new meals line takes the entry's tags too (Task 15 fix round 1: tags are the entry's).
+    expect(await lineTagsOf(e6)).toEqual({ "2101": [], "54020": [clientB], "55500": [clientB] });
     expect(await rowTags(companyId, "E6")).toEqual(["Client B"]);
+  });
+
+  it("recategorizing a one-category entry to another ledger keeps its tags", async () => {
+    const companyId = await fresh();
+    const [clientB, e6] = [await tagOf(companyId, "Client B"), await entryOf(companyId, "E6")];
+    await recategorizeEntry(
+      db,
+      companyId,
+      e6,
+      [{ ledgerId: await ledgerOf(companyId, "55500"), amountCents: 2000n }],
+      "me",
+    );
+    expect(await lineTagsOf(e6)).toEqual({ "2101": [], "55500": [clientB] });
+    expect((await getEntryDetail(db, companyId, e6)).tags).toEqual([{ id: clientB, name: "Client B" }]);
+    // The tags didn't change: no entry.tags audit (the history's "Tags changed"), and the recategorize's own
+    // before and after both carry the tag.
+    expect(await audits(companyId, "entry.tags")).toEqual([]);
+    const [recat] = await audits(companyId, "entry.recategorize");
+    expect(recat?.before).toEqual([expect.objectContaining({ tagIds: [clientB] })]);
+    expect(recat?.after).toEqual([expect.objectContaining({ tagIds: [clientB] })]);
+  });
+
+  it("splitting one tagged line onto two new ledgers puts its tags on both", async () => {
+    const companyId = await fresh();
+    const [clientB, e6] = [await tagOf(companyId, "Client B"), await entryOf(companyId, "E6")];
+    const splits = [
+      { ledgerId: await ledgerOf(companyId, "55500"), amountCents: 1500n },
+      { ledgerId: await ledgerOf(companyId, "54000"), amountCents: 500n },
+    ];
+    await recategorizeEntry(db, companyId, e6, splits, "me");
+    expect(await lineTagsOf(e6)).toEqual({ "2101": [], "55500": [clientB], "54000": [clientB] });
+    expect(await rowTags(companyId, "E6")).toEqual(["Client B"]);
+  });
+
+  it("explicit tagIds: [] still clears a new line's tags", async () => {
+    const companyId = await fresh();
+    const e6 = await entryOf(companyId, "E6");
+    const splits = [{ ledgerId: await ledgerOf(companyId, "55500"), amountCents: 2000n, tagIds: [] }];
+    await recategorizeEntry(db, companyId, e6, splits, "me");
+    expect(await lineTagsOf(e6)).toEqual({ "2101": [], "55500": [] });
+    expect(await rowTags(companyId, "E6")).toEqual([]);
   });
 
   it("adding a tag only some category lines carry is no change to the entry: nothing written or audited", async () => {
@@ -490,7 +532,7 @@ describe("tags engine", () => {
     const [clientB, e6] = [await tagOf(companyId, "Client B"), await entryOf(companyId, "E6")];
     const splits = [
       { ledgerId: await ledgerOf(companyId, "54020"), amountCents: 1500n },
-      { ledgerId: await ledgerOf(companyId, "55500"), amountCents: 500n },
+      { ledgerId: await ledgerOf(companyId, "55500"), amountCents: 500n, tagIds: [] },
     ];
     await recategorizeEntry(db, companyId, e6, splits, "me");
     // E6 already carries Client B (on its software line): the entry's tags stay the same, so the meals line is left.
@@ -498,6 +540,33 @@ describe("tags engine", () => {
     expect(await lineTagsOf(e6)).toEqual({ "2101": [], "54020": [clientB], "55500": [] });
     expect(await audits(companyId, "entry.tags")).toEqual([]);
   });
+
+  it("tagging more lines than one statement's parameters allow is written in chunks", async () => {
+    const companyId = await fresh();
+    const [meals, owner] = [await ledgerOf(companyId, "55500"), await ledgerOf(companyId, "54000")];
+    // 2,500 category lines × 10 tags = 25,000 line_tags rows: 75,000 parameters in one insert, over Postgres's 65,535.
+    const lines = Array.from({ length: 2500 }, (_, i) => ({
+      ledgerId: i % 2 ? owner : meals,
+      amountCents: i % 2 ? -1n : 1n,
+    }));
+    const { id } = await postEntry(
+      db,
+      companyId,
+      { date: "2026-03-15", description: "Many lines", creationSource: "manual" as const, lines },
+      "test",
+    );
+    const tagIds: string[] = [];
+    for (let i = 0; i < 10; i++)
+      tagIds.push((await createTag(db, companyId, { name: `Bulk ${i}`, groupId: null }, "me")).id);
+    expect(await setEntryTags(db, companyId, { entryIds: [id], add: tagIds }, "me")).toEqual({ updated: 1 });
+    const [{ n } = { n: 0 }] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(lineTags)
+      .innerJoin(journalLines, eq(journalLines.id, lineTags.journalLineId))
+      .where(eq(journalLines.journalEntryId, id));
+    expect(n).toBe(25_000);
+    expect(await setEntryTags(db, companyId, { entryIds: [id], remove: tagIds }, "me")).toEqual({ updated: 1 });
+  }, 60_000);
 
   it("tags are checked even with no entries", async () => {
     const companyId = await fresh();
