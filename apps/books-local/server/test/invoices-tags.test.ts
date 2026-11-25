@@ -103,6 +103,11 @@ describe("POST /invoices/sync", () => {
     expect(mock.requests).toHaveLength(0);
   });
 
+  it("still reaches the sync: invoiceRoutes is mounted first, so it may hold no POST /invoices/:id", async () => {
+    expect(await call(hs, "POST", ws("/invoices/sync"))).toEqual({ status: 200, body: { status: "notConnected" } });
+    expect((await call(hs, "POST", ws("/invoices/some-invoice-id"))).status).toBe(404);
+  });
+
   it("returns the result shape", async () => {
     await call(hs, "PUT", ws("/mercury/token"), { token: TOKEN });
     world.ar = {
