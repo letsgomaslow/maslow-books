@@ -1022,7 +1022,13 @@ describe("sync status", () => {
   it("before any run: every reported account, no run, nothing scheduled", async () => {
     const { getSyncStatus } = await import("../src/index.ts");
     const status = await getSyncStatus(s.db, s.companyId);
-    expect(status).toMatchObject({ lastRun: null, lastOkAt: null, nextRunAfter: null, pendingReviewBatches: 0 });
+    expect(status).toMatchObject({
+      lastRun: null,
+      lastOkAt: null,
+      nextRunAfter: null,
+      pendingReviewBatches: 0,
+      lastInvoiceSync: null,
+    });
     expect(status.accounts.map((a) => [a.mercuryAccountId, a.status])).toEqual([
       [CHECKING, "synced"],
       [CARD, "synced"],

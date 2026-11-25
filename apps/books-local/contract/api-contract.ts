@@ -370,6 +370,8 @@ export type ApiContract = [
   // Daily sync (Task 12): POST /mercury/sync, GET /mercury/sync/status, and applying a change Mercury made.
   Expect<Same<Served<typeof syncMercury>, MercurySyncResult>>,
   Expect<Same<Served<typeof getSyncStatus>, MercurySyncStatus>>,
+  // Plan 5 Task 11: the latest daily run's invoice outcome (no diagnostic on an error), shown on Invoices.
+  Expect<Same<Served<typeof getSyncStatus>["lastInvoiceSync"], MercurySyncStatus["lastInvoiceSync"]>>,
   Expect<Same<Jsonify<MercuryChangeAppliedBody>, MercuryChangeApplied>>,
   // Invoice sync from Mercury Invoicing (Plan 5 Task 5): POST /invoices/sync.
   Expect<Same<Jsonify<InvoiceSyncBody>, InvoiceSyncResult>>,

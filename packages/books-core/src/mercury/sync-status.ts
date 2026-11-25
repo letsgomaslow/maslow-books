@@ -3,7 +3,17 @@ import { and, asc, count, desc, eq, isNotNull } from "drizzle-orm";
 import { companies, importBatches, mercuryConnections, mercurySyncRuns, mercurySyncState } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { listMercuryAccounts, type MercuryAccountView } from "./accounts.ts";
-import type { SyncAccountResult, SyncAccountStatus } from "./sync.ts";
+import type { InvoiceSyncResult } from "./invoices-sync.ts";
+import type { InvoiceRunOutcome, SyncAccountResult, SyncAccountStatus } from "./sync.ts";
+
+/**
+ * What the latest daily run's invoice sync did, at the run's end: its counts and skipped invoices, Mercury's refusal,
+ * or a failure. A failure carries no diagnostic here (it may name what was sent; the run keeps it server-side).
+ */
+export interface LastInvoiceSync {
+  at: Date;
+  outcome: InvoiceSyncResult | { status: "error" };
+}
 
 export interface MercurySyncStatus {
   /** The latest run; `ok` null while it runs (or if it was interrupted), `message` its failure in words. */
@@ -15,6 +25,8 @@ export interface MercurySyncStatus {
   accounts: SyncAccountResult[];
   /** Synced batches waiting for the owner's review. */
   pendingReviewBatches: number;
+  /** Null before a run that synced invoices (or when the latest run stopped before them). */
+  lastInvoiceSync: LastInvoiceSync | null;
 }
 
 const DAY_MS = 86_400_000;
@@ -50,6 +62,16 @@ function accountsOf(views: MercuryAccountView[], last: SyncAccountResult[]): Syn
   });
 }
 
+type Run = typeof mercurySyncRuns.$inferSelect;
+
+/** The latest run's invoice outcome, without an error's diagnostic. */
+function lastInvoiceSyncOf(run: Run | undefined): LastInvoiceSync | null {
+  const stored = run?.counts as { invoices?: InvoiceRunOutcome } | unknown[] | null | undefined;
+  if (!run || !stored || Array.isArray(stored) || !stored.invoices) return null;
+  const outcome = stored.invoices.status === "error" ? { status: "error" as const } : stored.invoices;
+  return { at: run.finishedAt ?? run.startedAt, outcome };
+}
+
 export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<MercurySyncStatus> {
   const [run] = await db
     .select()
@@ -80,6 +102,7 @@ export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<Merc
     nextRunAfter: lastOkAt ? new Date(lastOkAt.getTime() + DAY_MS) : null,
     accounts: accountsOf(await listMercuryAccounts(db, companyId), last),
     pendingReviewBatches: batches?.n ?? 0,
+    lastInvoiceSync: lastInvoiceSyncOf(run),
   };
 }
 

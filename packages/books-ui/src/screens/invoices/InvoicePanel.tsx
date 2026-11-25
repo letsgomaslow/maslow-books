@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useInvoice, useInvoiceSuggestions, useUnmatchInvoicePayment } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -35,10 +35,20 @@ export function InvoicePanel({ invoiceId, onClose, today }: InvoicePanelProps) {
   const [tab, setTab] = useState("details");
   const [matching, setMatching] = useState<DepositCandidate | null>(null);
   const [unmatching, setUnmatching] = useState<Payment | null>(null);
+  // After a match or unmatch its button may be gone: focus moves to the Payments tab's content, inside the panel.
+  const [focusPayments, setFocusPayments] = useState(0);
+  const showPayments = () => {
+    setTab("payments");
+    setFocusPayments((n) => n + 1);
+  };
   const tabs = detail
     ? [
         { id: "details", label: "Details", content: <DetailsTab detail={detail} today={today} /> },
-        { id: "payments", label: "Payments", content: <PaymentsTab detail={detail} onUnmatch={setUnmatching} /> },
+        {
+          id: "payments",
+          label: "Payments",
+          content: <PaymentsTab detail={detail} onUnmatch={setUnmatching} focusSignal={focusPayments} />,
+        },
         ...(readOnly
           ? []
           : [
@@ -68,9 +78,17 @@ export function InvoicePanel({ invoiceId, onClose, today }: InvoicePanelProps) {
           deposit={matching}
           invoiceId={detail.invoice.id}
           onClose={() => setMatching(null)}
+          onMatched={showPayments}
         />
       ) : null}
-      {detail ? <UnmatchConfirm detail={detail} payment={unmatching} onClose={() => setUnmatching(null)} /> : null}
+      {detail ? (
+        <UnmatchConfirm
+          detail={detail}
+          payment={unmatching}
+          onClose={() => setUnmatching(null)}
+          onUnmatched={showPayments}
+        />
+      ) : null}
     </>
   );
 }
@@ -112,7 +130,7 @@ function DetailsTab({ detail, today }: { detail: InvoiceDetail; today: IsoDate }
         <Fact term="Amount">{formatCents(inv.amountCents)}</Fact>
         <Fact term="Paid">{formatCents(inv.paidCents)}</Fact>
         <Fact term="Outstanding">{formatCents(inv.balanceCents)}</Fact>
-        <Fact term="Status in the books">
+        <Fact term="Status">
           <Badge tone={status.tone}>{status.label}</Badge>
         </Fact>
         {detail.mercury ? <Fact term="Status in Mercury Invoicing">{detail.mercury.status ?? "—"}</Fact> : null}
@@ -173,8 +191,30 @@ function MercuryPayments({ payments }: { payments: NonNullable<InvoiceDetail["me
   );
 }
 
-function PaymentsTab({ detail, onUnmatch }: { detail: InvoiceDetail; onUnmatch: (p: Payment) => void }) {
-  if (detail.payments.length === 0) return <p className="mb-muted">No payments are booked to this invoice.</p>;
+interface PaymentsTabProps {
+  detail: InvoiceDetail;
+  onUnmatch: (p: Payment) => void;
+  /** Bumped after a match or unmatch: the tab's content takes focus. */
+  focusSignal: number;
+}
+
+function PaymentsTab({ detail, onUnmatch, focusSignal }: PaymentsTabProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusSignal > 0) ref.current?.focus();
+  }, [focusSignal]);
+  return (
+    <div ref={ref} tabIndex={-1} className="mb-invoice">
+      {detail.payments.length === 0 ? (
+        <p className="mb-muted">No payments are booked to this invoice.</p>
+      ) : (
+        <PaymentsTable detail={detail} onUnmatch={onUnmatch} />
+      )}
+    </div>
+  );
+}
+
+function PaymentsTable({ detail, onUnmatch }: { detail: InvoiceDetail; onUnmatch: (p: Payment) => void }) {
   return (
     <table className="mb-mini-table">
       <caption className="mb-mini-table__caption">Payments booked to this invoice</caption>
@@ -227,15 +267,27 @@ function UnmatchCell({ payment, onUnmatch }: { payment: Payment; onUnmatch: (p: 
   );
 }
 
-function UnmatchConfirm(props: { detail: InvoiceDetail; payment: Payment | null; onClose: () => void }) {
-  const { detail, payment, onClose } = props;
+interface UnmatchConfirmProps {
+  detail: InvoiceDetail;
+  payment: Payment | null;
+  onClose: () => void;
+  onUnmatched: () => void;
+}
+
+function UnmatchConfirm({ detail, payment, onClose, onUnmatched }: UnmatchConfirmProps) {
   const unmatch = useUnmatchInvoicePayment();
   const number = detail.invoice.number ?? "The invoice";
   const owed = toBigCents(detail.invoice.balanceCents) + (payment ? toBigCents(payment.amountCents) : 0n);
   const where = payment?.method === "user" ? "the category it had before the match" : "Uncategorized Cash Inflow";
   const confirm = () => {
     if (!payment) return;
-    unmatch.mutate({ invoiceId: detail.invoice.id, applicationId: payment.applicationId }, { onSuccess: onClose });
+    const vars = { invoiceId: detail.invoice.id, applicationId: payment.applicationId };
+    unmatch.mutate(vars, {
+      onSuccess: () => {
+        onClose();
+        onUnmatched();
+      },
+    });
   };
   return (
     <Dialog

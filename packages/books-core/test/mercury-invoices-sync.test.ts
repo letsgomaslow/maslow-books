@@ -4,6 +4,7 @@ import { auditLog, customers, invoiceLines, invoices, mercurySyncRuns, paymentAp
 import {
   createCompany,
   createFileStore,
+  getSyncStatus,
   type InvoiceSyncResult,
   listInvoices,
   syncMercury,
@@ -627,6 +628,15 @@ describe("the daily sync", () => {
     expect(r.ok).toBe(true);
     expect((await lastRunCounts())?.invoices).toMatchObject({ status: "ok", invoices: { created: 1 } });
     expect(await s.db.$count(invoices, eq(invoices.extArId, "i-1"))).toBe(1);
+    // The sync status serves it, so Invoices can show what the daily run did (and skipped).
+    const { lastInvoiceSync } = await getSyncStatus(s.db, s.companyId);
+    expect(lastInvoiceSync).toEqual({
+      at: expect.any(Date),
+      outcome: expect.objectContaining({
+        status: "ok",
+        invoices: expect.objectContaining({ created: 1, skipped: [] }),
+      }),
+    });
     expect(await lastAudit()).toBe("mercury.sync");
   });
 
@@ -637,6 +647,8 @@ describe("the daily sync", () => {
     const counts = await lastRunCounts();
     expect(counts?.invoices).toMatchObject({ status: "error" });
     expect(JSON.stringify(counts)).not.toContain("abcdef");
+    // Served without the run's diagnostic.
+    expect((await getSyncStatus(s.db, s.companyId)).lastInvoiceSync?.outcome).toEqual({ status: "error" });
     expect(await lastAudit()).toBe("mercury.sync");
   });
 

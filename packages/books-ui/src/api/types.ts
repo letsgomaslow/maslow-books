@@ -162,6 +162,9 @@ export type InvoiceSyncResult =
   | { status: "unavailable"; reason: "forbidden" | "notFound"; message: string }
   | { status: "notConnected" };
 
+/** An invoice sync that ran: what it did, or why Mercury said no. */
+export type InvoiceSyncOutcome = Exclude<InvoiceSyncResult, { status: "notConnected" }>;
+
 /**
  * `POST /mercury/statements/load` (Plan 5 Task 7): Mercury's statement history, loaded for reconciliation. `stored`
  * counts the account's closed statements now held; `skipped` says why an account wasn't read.
@@ -183,6 +186,11 @@ export interface MercurySyncStatus {
   nextRunAfter: string | null;
   accounts: MercurySyncAccount[];
   pendingReviewBatches: number;
+  /**
+   * What the latest daily run's invoice sync did (Invoices shows it): the counts and skipped invoices, Mercury's
+   * refusal, or `error` (no detail is sent). Null before a run that synced invoices.
+   */
+  lastInvoiceSync: { at: IsoTimestamp; outcome: InvoiceSyncOutcome | { status: "error" } } | null;
 }
 
 /** `POST /mercury/changes/:mercuryId/apply`. */

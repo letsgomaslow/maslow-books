@@ -18,6 +18,8 @@ export interface MatchDialogProps {
   /** Offer a choice among open invoices (the Unmatched deposits tab); the panel's invoice is fixed. */
   pickInvoice?: boolean;
   onClose: () => void;
+  /** After a match (the dialog has closed): where focus goes, since the Match button may be gone. */
+  onMatched?: () => void;
 }
 
 /** Only revenue ledgers (and their children) can take an invoice line that has none. */
@@ -29,10 +31,12 @@ const who = (d: DepositCandidate): string => d.counterparty ?? d.description;
  * Matching a deposit to an invoice payment: shows how the deposit will be booked over the invoice lines (a partial
  * payment pro rata), asks for a revenue ledger only when a line has none, and posts the match.
  */
-export function MatchDialog({ deposit, invoiceId, pickInvoice = false, onClose }: MatchDialogProps) {
+export function MatchDialog(props: MatchDialogProps) {
+  const { deposit, invoiceId, pickInvoice = false, onClose } = props;
   const [chosen, setChosen] = useState(invoiceId);
   const [ledgerId, setLedgerId] = useState<string | null>(null);
-  const detail = useInvoice(deposit ? chosen : null).data;
+  const invoice = useInvoice(deposit ? chosen : null);
+  const detail = invoice.data;
   const match = useMatchInvoicePayment();
   const toast = useToast();
   const cents = deposit ? toBigCents(deposit.amountCents) : 0n;
@@ -46,6 +50,7 @@ export function MatchDialog({ deposit, invoiceId, pickInvoice = false, onClose }
       onSuccess: () => {
         toast.show(`Payment matched to ${number}.`, { tone: "success" });
         onClose();
+        props.onMatched?.();
       },
     });
   };
@@ -69,6 +74,7 @@ export function MatchDialog({ deposit, invoiceId, pickInvoice = false, onClose }
       {pickInvoice && deposit ? (
         <InvoiceChoice value={chosen} depositCents={cents} onChange={(id) => setChosen(id)} />
       ) : null}
+      <ErrorAlert message={invoice.error ? `Could not load the invoice: ${invoice.error.message}` : null} />
       {detail && split !== undefined ? (
         <SplitPreview detail={detail} depositCents={cents} split={split} ledger={{ ledgerId, setLedgerId }} />
       ) : null}
@@ -114,7 +120,8 @@ function SplitPreview(props: {
   ledger: LedgerChoice;
 }) {
   const { detail, depositCents, split, ledger } = props;
-  const ledgers = useLedgers().data ?? [];
+  const ledgerList = useLedgers();
+  const ledgers = ledgerList.data ?? [];
   const owed = toBigCents(detail.invoice.balanceCents);
   if (split === null) {
     return (
@@ -137,7 +144,10 @@ function SplitPreview(props: {
         </div>
       </dl>
       <SplitTable split={split} pickedName={pickedName} />
-      {split.some((l) => l.ledgerId === null) ? (
+      {split.some((l) => l.ledgerId === null) && ledgerList.error ? (
+        <ErrorAlert message={`Could not load the ledgers: ${ledgerList.error.message}`} />
+      ) : null}
+      {split.some((l) => l.ledgerId === null) && !ledgerList.error ? (
         <LedgerPicker
           label="Revenue ledger for lines without one"
           ledgers={revenueOnly(ledgers)}

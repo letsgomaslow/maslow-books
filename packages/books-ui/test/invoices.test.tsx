@@ -11,7 +11,7 @@ import {
 } from "../src/index";
 import { allocatePayment } from "../src/screens/invoices/paymentSplit";
 import { EntryPanel } from "../src/screens/transactions/EntryPanel";
-import { type Call, ledgerNode, MIRROR, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
+import { apiError, type Call, ledgerNode, MIRROR, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const TODAY = "2026-11-22";
@@ -66,6 +66,7 @@ const renderInvoices = () =>
       "GET /api/companies": [WORKING, MIRROR],
       [`GET ${co}/tasks`]: [],
       [`GET ${co}/invoices`]: INVOICES,
+      [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
     },
     [{ path: "invoices", element: <InvoicesScreen today={TODAY} /> }],
   );
@@ -267,6 +268,59 @@ describe("Invoices: sync from Mercury", () => {
     ]);
   });
 
+  const syncStatus = (lastInvoiceSync: unknown) => ({
+    lastRun: null,
+    lastOkAt: null,
+    nextRunAfter: null,
+    accounts: [],
+    pendingReviewBatches: 0,
+    lastInvoiceSync,
+  });
+
+  test("without a button press, the latest daily run's invoice outcome shows, with what it left out", async () => {
+    const outcome = {
+      status: "ok",
+      customers: { created: 0, updated: 0 },
+      invoices: {
+        created: 1,
+        updated: 0,
+        adopted: 0,
+        unchanged: 30,
+        skipped: [{ invoiceNumber: "INV-0300", reason: "numberConflict" }],
+      },
+    };
+    renderAt("/invoices", {
+      ...matchRoutes(),
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/sync/status`]: syncStatus({ at: "2026-11-21T14:00:00.000Z", outcome }),
+    });
+    const daily = await screen.findByRole("region", { name: /^Last daily sync, Nov 21 at/ });
+    expect(daily).toHaveTextContent("Invoices: 1 new, 0 updated, 0 linked to invoices from the export, 30 unchanged.");
+    expect(daily).toHaveTextContent("INV-0300: an invoice from the export has this number with a different amount.");
+  });
+
+  test("a daily run whose invoice sync failed says so in one sentence", async () => {
+    renderAt("/invoices", {
+      ...matchRoutes(),
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/sync/status`]: syncStatus({ at: "2026-11-21T14:00:00.000Z", outcome: { status: "error" } }),
+    });
+    expect(
+      await screen.findByText("The invoice sync didn't finish in that run, and it changed nothing."),
+    ).toBeInTheDocument();
+  });
+
+  test("a failed connection check is shown with Try again, not a silently missing button", async () => {
+    renderAt("/invoices", {
+      ...matchRoutes(),
+      [`GET ${co}/mercury/connection`]: apiError(500, "INTERNAL_ERROR", "Internal server error"),
+    });
+    expect(
+      await screen.findByText("Could not check the Mercury connection: Internal server error"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
+  });
+
   test("no Sync button without a Mercury connection, nor on the mirror", async () => {
     renderAt("/invoices", matchRoutes());
     await screen.findByRole("table", { name: "Invoices" });
@@ -379,6 +433,11 @@ describe("Invoices: the invoice panel", () => {
         body: { bankTransactionId: "bt-1", ledgerForUnmapped: "services" },
       },
     ]);
+    // The Match button is gone (no suggestions left): focus lands on the Payments tab's content, inside the panel.
+    expect(within(p).getByRole("tab", { name: "Payments" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(p).toContainElement(document.activeElement as HTMLElement));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(within(p).getByRole("table", { name: "Payments booked to this invoice" })).toBeInTheDocument();
     await userEvent.click(within(p).getByRole("tab", { name: "Details" }));
     expect(await within(p).findByText("Paid", { selector: ".mb-badge" })).toBeInTheDocument();
     const row = within(table()).getByText("INV-2").closest("tr") as HTMLElement;
@@ -432,6 +491,38 @@ describe("Invoices: the invoice panel", () => {
     expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeDisabled();
   });
 
+  test("the Match dialog says when the ledgers can't be loaded", async () => {
+    renderAt(
+      "/invoices?invoice=inv-2",
+      matchRoutes({ [`GET ${co}/ledgers`]: apiError(500, "INTERNAL_ERROR", "Internal server error") }),
+    );
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
+    await userEvent.click(await within(p).findByRole("button", { name: /^Match/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
+    expect(await within(dialog).findByText("Could not load the ledgers: Internal server error")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeDisabled();
+  });
+
+  test("the Match dialog says when the chosen invoice can't be loaded", async () => {
+    renderAt(
+      "/invoices",
+      matchRoutes({
+        [`GET ${co}/invoices/unmatched-deposits`]: [
+          { ...CANDIDATE, bestInvoice: { invoiceId: "inv-3", number: "INV-3", score: 0.7 } },
+        ],
+        [`GET ${co}/invoices?open=true`]: INVOICES.filter((i) => i.id === "inv-3"),
+        [`GET ${co}/invoices/inv-3`]: apiError(500, "INTERNAL_ERROR", "Internal server error"),
+      }),
+    );
+    await screen.findByRole("table", { name: "Invoices" });
+    await userEvent.click(screen.getByRole("tab", { name: /^Unmatched deposits/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Match/ }));
+    const dialog = await screen.findByRole("dialog", { name: /^Match deposit/ });
+    expect(await within(dialog).findByText("Could not load the invoice: Internal server error")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeDisabled();
+  });
+
   test("Unmatch asks first and restores Outstanding", async () => {
     let unmatched = false;
     const { calls } = renderAt(
@@ -463,6 +554,8 @@ describe("Invoices: the invoice panel", () => {
     const again = await screen.findByRole("dialog", { name: "Unmatch this payment?" });
     await userEvent.click(within(again).getByRole("button", { name: "Unmatch payment" }));
     expect(await within(p).findByText("No payments are booked to this invoice.")).toBeInTheDocument();
+    // Its row is gone: focus stays inside the panel, on the Payments content.
+    await waitFor(() => expect(p).toContainElement(document.activeElement as HTMLElement));
     expect(writes(calls)).toEqual([{ method: "DELETE", path: `${co}/invoices/inv-2/payments/app-1`, body: undefined }]);
     await userEvent.click(within(p).getByRole("tab", { name: "Details" }));
     await waitFor(async () => expect(await fact(p, "Outstanding")).toBe("1,000.00"));

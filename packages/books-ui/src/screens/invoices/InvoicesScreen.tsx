@@ -12,7 +12,7 @@ import { formatDate, todayIso } from "../../format/date";
 import { formatCents, sumCents } from "../../format/money";
 import { InvoicePanel } from "./InvoicePanel";
 import { type InvoiceStatus, inTab, invoiceStatus } from "./invoiceStatus";
-import { SyncInvoicesButton, SyncInvoicesResult, useCanSyncInvoices } from "./SyncInvoices";
+import { SyncInvoicesButton, SyncInvoicesResult, useInvoiceSyncAccess } from "./SyncInvoices";
 import { UnmatchedDeposits } from "./UnmatchedDeposits";
 
 type StatusTab = "all" | "open" | "paid" | "overdue";
@@ -41,7 +41,7 @@ export function InvoicesScreen({ today }: { today?: IsoDate }) {
   const { readOnly } = useCompany();
   const panel = useSidePanelParam("invoice");
   const sync = useSyncInvoices();
-  const canSync = useCanSyncInvoices();
+  const access = useInvoiceSyncAccess();
   const all = invoices.data ?? NO_INVOICES;
   const rows: Row[] = all.map((inv) => ({ inv, status: invoiceStatus(inv, now) }));
   const header = (
@@ -49,9 +49,9 @@ export function InvoicesScreen({ today }: { today?: IsoDate }) {
       <PageHeader
         title="Invoices"
         meta={readOnly ? "Read-only: imported from Mercury" : undefined}
-        actions={canSync ? <SyncInvoicesButton sync={sync} /> : undefined}
+        actions={access.canSync ? <SyncInvoicesButton sync={sync} /> : undefined}
       />
-      <SyncInvoicesResult sync={sync} />
+      <SyncInvoicesResult sync={sync} access={access} />
     </>
   );
   if (invoices.data && all.length === 0) {

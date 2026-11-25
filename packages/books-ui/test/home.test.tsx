@@ -260,6 +260,7 @@ describe("Home → Needs attention → Mercury sync", () => {
     nextRunAfter: null,
     accounts: [paused],
     pendingReviewBatches: 1,
+    lastInvoiceSync: null,
   };
 
   test("a connected business gets Mercury sync lines that link to Settings", async () => {
