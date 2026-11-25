@@ -171,6 +171,11 @@ export type InvoiceSyncOutcome = Exclude<InvoiceSyncResult, { status: "notConnec
  * `POST /mercury/statements/load` (Plan 5 Task 7): Mercury's statement history, loaded for reconciliation. `stored`
  * counts the account's closed statements now held; `skipped` says why an account wasn't read.
  */
+/** `POST /mercury/statements/load`: the app sends `{}`, so statements load from the books start date. */
+export interface StatementsLoadInput {
+  since?: IsoDate;
+}
+
 export interface StatementHistoryResult {
   statements: number;
   accounts: {
@@ -1052,6 +1057,16 @@ export interface ReconcileDifferences {
   suspects: ReconcileSuspect[];
 }
 
+/** `GET /reconciliation/:sourceAccountId?year=`: the year of periods asked for. */
+export interface ReconcileYearQuery {
+  year: number;
+}
+
+/** `?end=` on a period's register, its differences and Unmark: the period's end date. */
+export interface ReconcileEndQuery {
+  end: IsoDate;
+}
+
 /** `PUT /reconciliation/:sourceAccountId/statement`: a typed balance in natural terms; null clears it. */
 export interface ReconcileStatementInput {
   endDate: IsoDate;
@@ -1129,6 +1144,12 @@ export interface DepositCandidate {
   amountCents: CentsString;
   score: number;
   reasons: CandidateReason[];
+}
+
+/** `GET /invoices/unmatched-deposits?from=&to=`: the deposit dates listed (both optional). */
+export interface UnmatchedDepositsRange {
+  from?: IsoDate;
+  to?: IsoDate;
 }
 
 /** `GET /invoices/unmatched-deposits`: an open-period deposit with nothing applied, and the invoice it fits best. */

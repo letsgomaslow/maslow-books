@@ -237,8 +237,8 @@ import's latest export entry through the daily sync (above). Run from `maslow-bo
 4. `npm run books -w packages/books-core -- changes --export <new>` and keep the output for the owner: what
    Mercury recategorized in 2026 that the working books don't follow.
 5. `npm run books -w packages/books-core -- import --mode mirror --export <new>`.
-5a. `npm run books -w packages/books-core -- backfill` and keep the output for the owner: it fills the Mercury
-   comparison from the refreshed mirror for any synced day a daily pull missed.
+   - **5a.** Right after step 5: `npm run books -w packages/books-core -- backfill` and keep the output for the
+     owner: it fills the Mercury comparison from the refreshed mirror for any synced day a daily pull missed.
 6. `npm run books -w packages/books-core -- parity --export <new>`: 0 mismatches expected.
 7. Keep the Mercury API token: do **not** delete or revoke it in Mercury. The daily banking sync reuses this Read
    Only token from the app's Keychain storage (Settings → Mercury connection → Import token from .env.local). Delete

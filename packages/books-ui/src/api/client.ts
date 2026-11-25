@@ -84,8 +84,10 @@ import type {
   ReceiptStatus,
   ReceiptUploadResult,
   ReconcileDifferences,
+  ReconcileEndQuery,
   ReconcileRegister,
   ReconcileStatementInput,
+  ReconcileYearQuery,
   ReconciliationAccount,
   ReconciliationPeriod,
   ReportKind,
@@ -106,6 +108,7 @@ import type {
   SourceAccountUpdateInput,
   SplitInput,
   StatementHistoryResult,
+  StatementsLoadInput,
   TagCreateInput,
   TagGroupList,
   TagPatch,
@@ -124,6 +127,7 @@ import type {
   TransactionFilter,
   TransactionRow,
   UnmatchedDeposit,
+  UnmatchedDepositsRange,
   YearEndChecklist,
 } from "./types";
 
@@ -568,19 +572,26 @@ function reconcileCalls(call: Call, co: (companyId: string, path: string) => str
     reconciliationAccounts: (c: string, signal?: AbortSignal) =>
       get<ReconciliationAccount[]>(co(c, "/reconciliation/accounts"), signal),
     reconciliationPeriods: (c: string, sourceAccountId: string, year: number, signal?: AbortSignal) =>
-      get<ReconciliationPeriod[]>(a(c, sourceAccountId, toQuery({ year })), signal),
+      get<ReconciliationPeriod[]>(a(c, sourceAccountId, toQuery({ year } satisfies ReconcileYearQuery)), signal),
     reconciliationRegister: (c: string, sourceAccountId: string, end: IsoDate, signal?: AbortSignal) =>
-      get<ReconcileRegister>(a(c, sourceAccountId, `/register${toQuery({ end })}`), signal),
+      get<ReconcileRegister>(a(c, sourceAccountId, `/register${toQuery({ end } satisfies ReconcileEndQuery)}`), signal),
     reconciliationDifferences: (c: string, sourceAccountId: string, end: IsoDate, signal?: AbortSignal) =>
-      get<ReconcileDifferences>(a(c, sourceAccountId, `/differences${toQuery({ end })}`), signal),
+      get<ReconcileDifferences>(
+        a(c, sourceAccountId, `/differences${toQuery({ end } satisfies ReconcileEndQuery)}`),
+        signal,
+      ),
     setStatementBalance: (c: string, sourceAccountId: string, input: ReconcileStatementInput) =>
       call<ReconciliationPeriod[]>("PUT", a(c, sourceAccountId, "/statement"), input),
     markReconciled: (c: string, sourceAccountId: string, endDate: IsoDate) =>
       call<ReconciliationPeriod[]>("POST", a(c, sourceAccountId, "/reconciled"), { endDate }),
     unmarkReconciled: (c: string, sourceAccountId: string, endDate: IsoDate) =>
-      call<ReconciliationPeriod[]>("DELETE", a(c, sourceAccountId, `/reconciled${toQuery({ end: endDate })}`)),
+      call<ReconciliationPeriod[]>(
+        "DELETE",
+        a(c, sourceAccountId, `/reconciled${toQuery({ end: endDate } satisfies ReconcileEndQuery)}`),
+      ),
     /** Reads Mercury: only ever sent when the owner presses "Load statements from Mercury". */
-    loadMercuryStatements: (c: string) => call<StatementHistoryResult>("POST", co(c, "/mercury/statements/load"), {}),
+    loadMercuryStatements: (c: string) =>
+      call<StatementHistoryResult>("POST", co(c, "/mercury/statements/load"), {} satisfies StatementsLoadInput),
   };
 }
 
@@ -597,7 +608,7 @@ function invoiceCalls(call: Call, co: (companyId: string, path: string) => strin
     invoice: (c: string, invoiceId: string, signal?: AbortSignal) => get<InvoiceDetail>(one(c, invoiceId), signal),
     invoiceSuggestions: (c: string, invoiceId: string, signal?: AbortSignal) =>
       get<DepositCandidate[]>(one(c, invoiceId, "/suggestions"), signal),
-    unmatchedDeposits: (c: string, range: { from?: IsoDate; to?: IsoDate } = {}, signal?: AbortSignal) =>
+    unmatchedDeposits: (c: string, range: UnmatchedDepositsRange = {}, signal?: AbortSignal) =>
       get<UnmatchedDeposit[]>(co(c, `/invoices/unmatched-deposits${toQuery(range)}`), signal),
     matchPreview: (c: string, invoiceId: string, bankTransactionId: string, signal?: AbortSignal) =>
       get<InvoiceMatchPreview>(one(c, invoiceId, `/match-preview${toQuery({ bankTransactionId })}`), signal),

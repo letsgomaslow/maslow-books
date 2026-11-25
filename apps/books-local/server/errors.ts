@@ -221,70 +221,80 @@ function bodyParserStatus(e: unknown): number | undefined {
   return e.status >= 400 && e.status < 500 ? e.status : undefined;
 }
 
+/** A core refusal passed through with its own code and words. */
+const plain = (status: number, e: { code: string; message: string }): ErrorBody => ({
+  status,
+  error: { code: e.code, message: e.message },
+});
+
+/** A field the owner must fix: the same shape as a zod failure, so the client reads field errors one way. */
+const fieldIssue = (path: string, message: string): ErrorBody => ({
+  status: 400,
+  error: { code: "VALIDATION_ERROR", message, details: { issues: [{ path, message }] } },
+});
+
+/** A refusal answered in the server's own words (ruling G21), never core's. */
+function copyBody<C extends string>(code: C, table: Record<C, { status: number; message: string }>): ErrorBody {
+  const { status, message } = table[code];
+  return { status, error: { code, message } };
+}
+
+function zodBody(e: ZodError): ErrorBody {
+  const issues = e.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+  return { status: 400, error: { code: "VALIDATION_ERROR", message: "Invalid request", details: { issues } } };
+}
+
+/** One thrown class and how it is answered. */
+interface ErrorRule {
+  body(e: unknown): ErrorBody | undefined;
+}
+
+function on<T>(cls: abstract new (...args: never[]) => T, body: (e: T) => ErrorBody): ErrorRule {
+  return { body: (e) => (e instanceof cls ? body(e) : undefined) };
+}
+
+/** Every class the server maps, in the order they are tried (none extends another). */
+const ERROR_RULES: ErrorRule[] = [
+  on(ApiError, (e) => ({ status: e.status, error: { code: e.code, message: e.message, details: e.details } })),
+  on(ZodError, zodBody),
+  on(ProfileFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(SourceAccountFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(CategoryFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(PayeeFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(TaxMoneyFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(CompanyNameError, (e) => fieldIssue("name", e.message)),
+  on(NotFoundError, (e) => plain(404, e)),
+  on(DemoError, (e) => plain(409, e)),
+  on(CompanyEditError, (e) => plain(409, e)),
+  on(CloseBlockedError, (e) => ({
+    status: 409,
+    error: { code: e.code, message: e.message, details: { items: e.items } },
+  })),
+  on(LedgerEditError, (e) => plain(409, e)),
+  on(ImportGateError, (e) => ({ status: 409, error: { code: e.code, message: e.message, details: e.details } })),
+  on(ImportBatchError, (e) => plain(409, e)),
+  on(RuleError, (e) => plain(422, e)),
+  on(TaxError, (e) => plain(TAX_STATUS[e.code], e)),
+  on(ReceiptError, (e) => plain(RECEIPT_STATUS[e.code], e)),
+  on(ReconcileError, (e) => plain(RECONCILE_STATUS[e.code], e)),
+  on(InvoiceMatchError, (e) => plain(INVOICE_MATCH_STATUS[e.code], e)),
+  on(CardPaymentError, (e) => copyBody(e.code, CARD_PAYMENT_ERRORS)),
+  on(TagError, (e) => copyBody(e.code, TAG_ERRORS)),
+  on(MercuryApiError, (e) => ({ status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } })),
+  on(MercuryError, (e) => plain(MERCURY_STATUS[e.code], e)),
+  on(AiSettingsError, (e) => plain(409, e)),
+  on(AiTaskError, aiTaskBody),
+  on(SecretStoreError, (e) => plain(e.code === "SECRET_STORE_FAILED" ? 503 : 422, e)),
+  on(EntryValidationError, entryValidationBody),
+];
+
 /** Maps anything thrown below the routes to an HTTP status and the `{ error }` payload. */
 export function toErrorBody(e: unknown): ErrorBody {
-  if (e instanceof ApiError)
-    return { status: e.status, error: { code: e.code, message: e.message, details: e.details } };
-  if (e instanceof ZodError) {
-    const issues = e.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
-    return { status: 400, error: { code: "VALIDATION_ERROR", message: "Invalid request", details: { issues } } };
+  for (const rule of ERROR_RULES) {
+    const body = rule.body(e);
+    if (body) return body;
   }
-  if (
-    e instanceof ProfileFieldError ||
-    e instanceof SourceAccountFieldError ||
-    e instanceof CategoryFieldError ||
-    e instanceof PayeeFieldError ||
-    e instanceof TaxMoneyFieldError
-  ) {
-    // Same shape as a zod failure, so the client reads field errors one way.
-    const issues = [{ path: e.field, message: e.message }];
-    return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };
-  }
-  if (e instanceof CompanyNameError) {
-    const issues = [{ path: "name", message: e.message }];
-    return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };
-  }
-  if (e instanceof NotFoundError) return { status: 404, error: { code: e.code, message: e.message } };
-  if (e instanceof DemoError || e instanceof CompanyEditError) {
-    return { status: 409, error: { code: e.code, message: e.message } };
-  }
-  if (e instanceof CloseBlockedError) {
-    return { status: 409, error: { code: e.code, message: e.message, details: { items: e.items } } };
-  }
-  if (e instanceof LedgerEditError) return { status: 409, error: { code: e.code, message: e.message } };
-  if (e instanceof ImportGateError) {
-    return { status: 409, error: { code: e.code, message: e.message, details: e.details } };
-  }
-  if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
-  if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
-  if (e instanceof TaxError) return { status: TAX_STATUS[e.code], error: { code: e.code, message: e.message } };
-  if (e instanceof ReceiptError) return { status: RECEIPT_STATUS[e.code], error: { code: e.code, message: e.message } };
-  if (e instanceof ReconcileError) {
-    return { status: RECONCILE_STATUS[e.code], error: { code: e.code, message: e.message } };
-  }
-  if (e instanceof InvoiceMatchError) {
-    return { status: INVOICE_MATCH_STATUS[e.code], error: { code: e.code, message: e.message } };
-  }
-  if (e instanceof CardPaymentError) {
-    const { status, message } = CARD_PAYMENT_ERRORS[e.code];
-    return { status, error: { code: e.code, message } };
-  }
-  if (e instanceof TagError) {
-    const { status, message } = TAG_ERRORS[e.code];
-    return { status, error: { code: e.code, message } };
-  }
-  if (e instanceof MercuryApiError) {
-    return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };
-  }
-  if (e instanceof MercuryError) return { status: MERCURY_STATUS[e.code], error: { code: e.code, message: e.message } };
-  if (e instanceof AiSettingsError) return { status: 409, error: { code: e.code, message: e.message } };
-  if (e instanceof AiTaskError) return aiTaskBody(e);
-  if (e instanceof SecretStoreError) {
-    return { status: e.code === "SECRET_STORE_FAILED" ? 503 : 422, error: { code: e.code, message: e.message } };
-  }
-  if (e instanceof EntryValidationError) return entryValidationBody(e);
-  const status = bodyParserStatus(e);
-  if (status !== undefined) {
+  if (bodyParserStatus(e) !== undefined) {
     return { status: 400, error: { code: "VALIDATION_ERROR", message: "Request body could not be read" } };
   }
   return { status: 500, error: { code: "INTERNAL_ERROR", message: "Internal server error" } };

@@ -209,8 +209,10 @@ import type {
   ReceiptFieldsInput,
   ReceiptUploadResult,
   ReconcileDifferences,
+  ReconcileEndQuery,
   ReconcileRegister,
   ReconcileStatementInput,
+  ReconcileYearQuery,
   ReconciliationAccount,
   ReconciliationPeriod,
   Reports,
@@ -226,6 +228,7 @@ import type {
   SourceAccountKind,
   SourceAccountUpdateInput,
   StatementHistoryResult,
+  StatementsLoadInput,
   TagCreateInput,
   TagErrorCode,
   TagGroupList,
@@ -246,6 +249,7 @@ import type {
   TransactionRow,
   UngroupedTagGroupId,
   UnmatchedDeposit,
+  UnmatchedDepositsRange,
   UsState,
   YearEndChecklist,
 } from "@maslow/books-ui";
@@ -281,12 +285,15 @@ import type {
   payeeBody,
   receiptAttachBody,
   receiptFieldsBody,
+  reconcileEndQuery,
   reconcileMarkBody,
   reconcileStatementBody,
+  reconcileYearQuery,
   rowAddBody,
   ruleBody,
   sourceAccountCreateBody,
   sourceAccountUpdateBody,
+  statementsLoadBody,
   tagCreateBody,
   tagGroupBody,
   tagPatchBody,
@@ -295,6 +302,7 @@ import type {
   taxSummaryQuery,
   transactionQuery,
   transferBody,
+  unmatchedDepositsQuery,
 } from "../server/schemas.ts";
 
 /** What `JSON.stringify` with the server's replacer (`server/json.ts`) makes of a value's type. */
@@ -332,6 +340,9 @@ export type ApiContract = [
   Expect<Same<z.input<typeof booksStartDateBody>, { date: string }>>,
   Expect<Assignable<Served<typeof getBusinessProfile>, BusinessProfile>>,
   Expect<Assignable<Served<typeof updateBusinessProfile>, BusinessProfile>>,
+  // D-U-N-S (Plan 5 Task 18): Assignable above can't see the UI type drop the field; Same can.
+  Expect<Same<Served<typeof getBusinessProfile>["duns"], BusinessProfile["duns"]>>,
+  Expect<Same<Served<typeof updateBusinessProfile>["duns"], BusinessProfile["duns"]>>,
   // The option lists are written out on both sides: neither may gain or lose a value alone.
   Expect<Same<CoreLegalStructure, LegalStructure>>,
   Expect<Same<CoreTaxClassification, TaxClassification>>,
@@ -360,6 +371,9 @@ export type ApiContract = [
   Expect<Same<Served<typeof accountRegister>, ReconcileRegister>>,
   Expect<Same<Served<typeof findDifferences>, ReconcileDifferences>>,
   Expect<Same<z.input<typeof reconcileStatementBody>, ReconcileStatementInput>>,
+  // The queries the UI builds by hand (final fix wave T11-M7): a renamed `year` or `end` fails here.
+  Expect<Same<z.output<typeof reconcileYearQuery>, ReconcileYearQuery>>,
+  Expect<Same<z.input<typeof reconcileEndQuery>, ReconcileEndQuery>>,
   Expect<Same<z.input<typeof reconcileMarkBody>, { endDate: string }>>,
   // The card-payment worksheet (Plan 5 Task 13): the rows and cards, the confirm dialog's preview (the record's own
   // plan), a record's counts, the query and body, and the refusal codes (each in plain words in server/errors.ts).
@@ -386,6 +400,7 @@ export type ApiContract = [
   Expect<Same<Served<typeof invoiceDetail>["mercury"], InvoiceDetail["mercury"]>>,
   Expect<Same<Served<typeof suggestDeposits>[number], DepositCandidate>>,
   Expect<Same<Served<typeof unmatchedDeposits>[number], UnmatchedDeposit>>,
+  Expect<Same<z.input<typeof unmatchedDepositsQuery>, UnmatchedDepositsRange>>,
   Expect<Same<Served<typeof matchInvoicePayment>, { applicationId: string }>>,
   // The Match dialog's split, from the server's match code (fix round 1, I2): the reply and the query.
   Expect<Same<Served<typeof previewInvoiceMatch>, InvoiceMatchPreview>>,
@@ -448,6 +463,7 @@ export type ApiContract = [
   Expect<Same<Jsonify<MercuryAttachmentsBody>, MercuryAttachmentsResult>>,
   // Mercury statement history for reconciliation (Plan 5 Task 7): POST /mercury/statements/load.
   Expect<Same<Served<typeof loadMercuryStatementHistory>, StatementHistoryResult>>,
+  Expect<Same<z.output<typeof statementsLoadBody>, StatementsLoadInput>>,
   // Shadow comparison (Task 13): the report, the owner's decisions and a manual Books pull.
   Expect<Same<Served<typeof shadowComparison>, ShadowReport>>,
   Expect<Same<Jsonify<ShadowDecisionBody>, ShadowDecisionResult>>,
