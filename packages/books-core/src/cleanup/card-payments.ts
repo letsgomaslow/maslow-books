@@ -14,8 +14,8 @@ import { findClearingLedger } from "../import/transfers.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { postPriorPeriodCorrection } from "../ledger/corrections.ts";
-import { recategorizeEntry, type Split } from "../ledger/edit.ts";
-import { isLocked } from "../ledger/entry-validation.ts";
+import { assertNoInvoicePayment, recategorizeEntry, type Split } from "../ledger/edit.ts";
+import { assertDateOpen, isLocked, validateDate } from "../ledger/entry-validation.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { inList } from "../queries/shared.ts";
@@ -311,7 +311,7 @@ export async function listCardAccounts(db: DbOrTx, companyId: string): Promise<C
 type Card = CardAccount & { ledgerId: string };
 
 /** The chosen card: NOT_FOUND for an unknown account, NOT_A_CARD for one that isn't a card (or has no ledger). */
-async function loadCard(tx: Tx, companyId: string, id: string): Promise<Card> {
+async function loadCard(tx: DbOrTx, companyId: string, id: string): Promise<Card> {
   const card = (await cardAccounts(tx, companyId)).find((c) => c.sourceAccountId === id);
   if (card?.ledgerId) return { ...card, ledgerId: card.ledgerId };
   const [found] = await tx
@@ -323,7 +323,7 @@ async function loadCard(tx: Tx, companyId: string, id: string): Promise<Card> {
 }
 
 /** Every id is an open card-payment task: NOT_FOUND, then WRONG_TASK_KIND, then TASK_NOT_OPEN. */
-async function assertOpenCardTasks(tx: Tx, companyId: string, ids: string[]): Promise<void> {
+async function assertOpenCardTasks(tx: DbOrTx, companyId: string, ids: string[]): Promise<void> {
   const found =
     ids.length === 0
       ? []
@@ -339,13 +339,13 @@ async function assertOpenCardTasks(tx: Tx, companyId: string, ids: string[]): Pr
   }
 }
 
-async function ledgerName(tx: Tx, ledgerId: string): Promise<string> {
+async function ledgerName(tx: DbOrTx, ledgerId: string): Promise<string> {
   const [row] = await tx.select({ name: ledgers.name }).from(ledgers).where(eq(ledgers.id, ledgerId));
   return row?.name ?? "";
 }
 
 /** 19300 when the card has a counterpart for this payment or no rows in the books yet; else the card's own ledger. */
-async function targetFor(tx: Tx, companyId: string, card: Card, p: CardPaymentRow): Promise<CardPaymentTarget> {
+async function targetFor(tx: DbOrTx, companyId: string, card: Card, p: CardPaymentRow): Promise<CardPaymentTarget> {
   const netsInClearing =
     card.rowsInBooks === 0 || p.counterparts.some((c) => c.sourceAccountId === card.sourceAccountId);
   const ledgerId = netsInClearing ? await findClearingLedger(tx, companyId, "cardPayment") : card.ledgerId;
@@ -353,7 +353,9 @@ async function targetFor(tx: Tx, companyId: string, card: Card, p: CardPaymentRo
 }
 
 interface EntryLineSql extends Record<string, unknown> {
+  id: string;
   ledger_id: string;
+  ledger_name: string;
   amount_cents: string;
   memo: string | null;
   tag_ids: string[];
@@ -361,9 +363,9 @@ interface EntryLineSql extends Record<string, unknown> {
   payable: boolean;
 }
 
-async function entryLines(tx: Tx, entryId: string): Promise<EntryLineSql[]> {
+async function entryLines(tx: DbOrTx, entryId: string): Promise<EntryLineSql[]> {
   const res = await tx.execute<EntryLineSql>(sql`
-    select l.ledger_id, l.amount_cents::text as amount_cents, l.memo,
+    select l.id, l.ledger_id, lg.name as ledger_name, l.amount_cents::text as amount_cents, l.memo,
       coalesce((select array_agg(lt.tag_id order by lt.tag_id) from line_tags lt where lt.journal_line_id = l.id),
         '{}') as tag_ids,
       (l.bank_transaction_id is not null) as bank, ${CARD_PAYABLE_LEDGER_SQL} as payable
@@ -377,40 +379,131 @@ async function entryLines(tx: Tx, entryId: string): Promise<EntryLineSql[]> {
 const moves = (l: EntryLineSql, target: CardPaymentTarget): boolean =>
   !l.bank && l.payable && l.ledger_id !== target.ledgerId;
 
-interface MoveContext {
-  card: Card;
-  target: CardPaymentTarget;
-  correctionDate: string | undefined;
-  actor: string;
+/** How one task is recorded (ruling G7): a correction (closed), a recategorize (open), or only resolved. */
+export type CardPaidAction = "correct" | "recategorize" | "resolveOnly";
+
+/** What recording one task would post, as `previewCardPaid` reports it and `recordCardPaid` posts it. */
+export interface CardPaidPreview {
+  taskId: string;
+  action: CardPaidAction;
+  /** The correction's date; else the entry's own date (a recategorize keeps it; resolve-only posts nothing). */
+  date: string;
+  targetLedger: { id: string; name: string };
+  /** The card-liability lines that move to the target, signed as on the original entry (debit positive). */
+  liabilityLines: { ledgerName: string; amountCents: Cents }[];
 }
 
-/** A closed entry: reverse each moved line and book their sum on the target, in the open period. */
-async function correct(tx: Tx, companyId: string, p: CardPaymentRow, moved: EntryLineSql[], ctx: MoveContext) {
-  const sum = moved.reduce((acc, l) => acc + BigInt(l.amount_cents), 0n);
+/** One task's plan: the payment, its target, the entry's lines and the ones that move, the action and its date. */
+interface PlannedPayment {
+  payment: CardPaymentRow;
+  target: CardPaymentTarget;
+  lines: EntryLineSql[];
+  moved: EntryLineSql[];
+  action: CardPaidAction;
+  date: string;
+}
+
+interface CardPaidPlan {
+  card: Card;
+  payments: PlannedPayment[];
+}
+
+/**
+ * One payment's plan, with the refusals its posting would raise checked here, before anything is written: the
+ * correction date's (INVALID_DATE, CLOSED_PERIOD) and the recategorize's MATCHED_TO_INVOICE, by their own checks.
+ */
+async function planPayment(
+  tx: DbOrTx,
+  companyId: string,
+  card: Card,
+  p: CardPaymentRow,
+  dates: { closeDate: string | null; correctionDate: string | null },
+): Promise<PlannedPayment> {
+  const target = await targetFor(tx, companyId, card, p);
+  const lines = await entryLines(tx, p.entryId);
+  const moved = lines.filter((l) => moves(l, target));
+  const action: CardPaidAction = moved.length === 0 ? "resolveOnly" : p.locked ? "correct" : "recategorize";
+  const date = action === "correct" ? (dates.correctionDate ?? p.date) : p.date;
+  if (action === "correct") {
+    validateDate(date);
+    assertDateOpen(date, dates.closeDate);
+  }
+  if (action === "recategorize") {
+    await assertNoInvoicePayment(
+      tx,
+      lines.filter((l) => l.bank).map((l) => l.id),
+    );
+  }
+  return { payment: p, target, lines, moved, action, date };
+}
+
+/**
+ * What recording `input` does, task by task, writing nothing; `recordCardPaid` posts exactly this plan. Checks, in
+ * order: READ_ONLY_COMPANY, NOT_FOUND / NOT_A_CARD (the card), then per task NOT_FOUND, WRONG_TASK_KIND,
+ * TASK_NOT_OPEN; NO_PAYMENT_LINE (a task whose entry lost its non-card bank line); then each payment's own posting
+ * checks (`planPayment`). The correction date is `correctionDate`, else the day after the close date.
+ */
+async function planCardPaid(tx: DbOrTx, companyId: string, input: CardPaidInput): Promise<CardPaidPlan> {
+  const { closeDate } = await loadWritableCompany(tx, companyId);
+  const card = await loadCard(tx, companyId, input.cardSourceAccountId);
+  const ids = [...new Set(input.taskIds)];
+  await assertOpenCardTasks(tx, companyId, ids);
+  if (ids.length === 0) return { card, payments: [] };
+  const rows = await paymentRows(tx, companyId, sql`t.id in ${inList(ids)}`);
+  if (rows.length !== ids.length) {
+    throw new CardPaymentError("NO_PAYMENT_LINE", "A card payment no longer has the bank line it was found with");
+  }
+  const found = await withCounterparts(
+    tx,
+    companyId,
+    rows.map((r) => toRow(r, closeDate)),
+  );
+  const correctionDate = input.correctionDate ?? (closeDate === null ? null : addDays(closeDate, 1));
+  const payments: PlannedPayment[] = [];
+  for (const p of found) payments.push(await planPayment(tx, companyId, card, p, { closeDate, correctionDate }));
+  return { card, payments };
+}
+
+/** What `recordCardPaid` would post for each task (ruling G7), from the same plan; refuses as it does, writes nothing. */
+export async function previewCardPaid(db: DbOrTx, companyId: string, input: CardPaidInput): Promise<CardPaidPreview[]> {
+  return db.transaction(async (tx) => {
+    const { payments } = await planCardPaid(tx, companyId, input);
+    return payments.map((pp) => ({
+      taskId: pp.payment.taskId,
+      action: pp.action,
+      date: pp.date,
+      targetLedger: { id: pp.target.ledgerId, name: pp.target.name },
+      liabilityLines: pp.moved.map((l) => ({ ledgerName: l.ledger_name, amountCents: BigInt(l.amount_cents) })),
+    }));
+  });
+}
+
+/** A closed entry: reverse each moved line and book their sum on the target, on the plan's date. */
+async function correct(tx: Tx, companyId: string, pp: PlannedPayment, card: Card, actor: string) {
+  const sum = pp.moved.reduce((acc, l) => acc + BigInt(l.amount_cents), 0n);
   const lines = [
-    ...moved.map((l) => ({ ledgerId: l.ledger_id, amountCents: -BigInt(l.amount_cents) })),
-    ...(sum === 0n ? [] : [{ ledgerId: ctx.target.ledgerId, amountCents: sum }]),
+    ...pp.moved.map((l) => ({ ledgerId: l.ledger_id, amountCents: -BigInt(l.amount_cents) })),
+    ...(sum === 0n ? [] : [{ ledgerId: pp.target.ledgerId, amountCents: sum }]),
   ];
-  const date = ctx.correctionDate === undefined ? {} : { date: ctx.correctionDate };
   await postPriorPeriodCorrection(
     tx,
     companyId,
-    { correctsEntryId: p.entryId, ...date, lines, note: `Paid ${ctx.card.name}` },
-    ctx.actor,
+    { correctsEntryId: pp.payment.entryId, date: pp.date, lines, note: `Paid ${card.name}` },
+    actor,
   );
 }
 
 /** An open entry: its moved lines go to the target in place; every other line is kept as it is, tags included. */
-async function recategorize(tx: Tx, companyId: string, p: CardPaymentRow, lines: EntryLineSql[], ctx: MoveContext) {
-  const splits: Split[] = lines
+async function recategorize(tx: Tx, companyId: string, pp: PlannedPayment, actor: string) {
+  const splits: Split[] = pp.lines
     .filter((l) => !l.bank)
     .map((l) => ({
-      ledgerId: moves(l, ctx.target) ? ctx.target.ledgerId : l.ledger_id,
+      ledgerId: moves(l, pp.target) ? pp.target.ledgerId : l.ledger_id,
       amountCents: BigInt(l.amount_cents),
       ...(l.memo === null ? {} : { memo: l.memo }),
       tagIds: l.tag_ids,
     }));
-  await recategorizeEntry(tx, companyId, p.entryId, splits, ctx.actor, { reason: "cardPaymentWorksheet" });
+  await recategorizeEntry(tx, companyId, pp.payment.entryId, splits, actor, { reason: "cardPaymentWorksheet" });
 }
 
 /** The user's decision on an open task: resolved and `userSet` (detection never reopens it), audited. */
@@ -429,40 +522,40 @@ async function resolveTask(tx: Tx, companyId: string, taskId: string, actor: str
   });
 }
 
-/** Moves one payment's liability lines to the target; a correction resolves its task, the other paths resolve it here. */
-async function moveLiability(tx: Tx, companyId: string, p: CardPaymentRow, ctx: MoveContext) {
-  const lines = await entryLines(tx, p.entryId);
-  const moved = lines.filter((l) => moves(l, ctx.target));
-  if (moved.length > 0 && p.locked) {
-    await correct(tx, companyId, p, moved, ctx);
-    return "corrected" as const;
-  }
-  if (moved.length > 0) await recategorize(tx, companyId, p, lines, ctx);
-  await resolveTask(tx, companyId, p.taskId, ctx.actor);
-  return moved.length > 0 ? ("recategorized" as const) : ("unchanged" as const);
-}
-
 /** `detail.paidCard` and `detail.movedTo` on the task, audited. */
-async function recordOnTask(tx: Tx, companyId: string, taskId: string, ctx: MoveContext): Promise<void> {
-  const paid = { paidCard: { sourceAccountId: ctx.card.sourceAccountId, name: ctx.card.name }, movedTo: ctx.target };
+async function recordOnTask(tx: Tx, companyId: string, pp: PlannedPayment, card: Card, actor: string): Promise<void> {
+  const paid = { paidCard: { sourceAccountId: card.sourceAccountId, name: card.name }, movedTo: pp.target };
   await tx.execute(sql`
     update tasks set detail = coalesce(detail, '{}'::jsonb) || ${JSON.stringify(paid)}::jsonb
-    where company_id = ${companyId} and id = ${taskId}`);
+    where company_id = ${companyId} and id = ${pp.payment.taskId}`);
   await writeAudit(tx, companyId, {
-    actor: ctx.actor,
+    actor,
     action: "task.paidCard",
     entityType: "task",
-    entityId: taskId,
+    entityId: pp.payment.taskId,
     after: paid,
   });
 }
 
+const COUNTED: Record<CardPaidAction, keyof CardPaidResult> = {
+  correct: "corrected",
+  recategorize: "recategorized",
+  resolveOnly: "unchanged",
+};
+
+/** Posts one planned task: a correction resolves its task itself; the other paths resolve it here. */
+async function postPlanned(tx: Tx, companyId: string, pp: PlannedPayment, card: Card, actor: string): Promise<void> {
+  if (pp.action === "correct") await correct(tx, companyId, pp, card, actor);
+  if (pp.action === "recategorize") await recategorize(tx, companyId, pp, actor);
+  if (pp.action !== "correct") await resolveTask(tx, companyId, pp.payment.taskId, actor);
+  await recordOnTask(tx, companyId, pp, card, actor);
+}
+
 /**
- * Records which card each payment paid, all or nothing. Per task, the target is 19300 or the card's own ledger
- * (approach E); a closed entry gets a correction, an open one is recategorized, one already on the target is only
- * resolved. Checks, in order: READ_ONLY_COMPANY, NOT_FOUND / NOT_A_CARD (the card), then per task NOT_FOUND,
- * WRONG_TASK_KIND, TASK_NOT_OPEN; NO_PAYMENT_LINE (a task whose entry lost its non-card bank line); then the
- * correction's and recategorize's own checks. Any refusal, however late, rolls the whole batch back.
+ * Records which card each payment paid, all or nothing, by posting `planCardPaid`'s plan (the one `previewCardPaid`
+ * shows). Per task, the target is 19300 or the card's own ledger (approach E); a closed entry gets a correction, an
+ * open one is recategorized, one already on the target is only resolved. The plan's checks come first; any later
+ * refusal of the correction or recategorize rolls the whole batch back.
  */
 export async function recordCardPaid(
   db: BooksDb,
@@ -471,30 +564,11 @@ export async function recordCardPaid(
   actor: string,
 ): Promise<CardPaidResult> {
   return db.transaction(async (tx) => {
-    const { closeDate } = await loadWritableCompany(tx, companyId);
-    const card = await loadCard(tx, companyId, input.cardSourceAccountId);
-    const ids = [...new Set(input.taskIds)];
-    await assertOpenCardTasks(tx, companyId, ids);
+    const { card, payments } = await planCardPaid(tx, companyId, input);
     const result: CardPaidResult = { corrected: 0, recategorized: 0, unchanged: 0 };
-    if (ids.length === 0) return result;
-    const rows = await paymentRows(tx, companyId, sql`t.id in ${inList(ids)}`);
-    if (rows.length !== ids.length) {
-      throw new CardPaymentError("NO_PAYMENT_LINE", "A card payment no longer has the bank line it was found with");
-    }
-    const payments = await withCounterparts(
-      tx,
-      companyId,
-      rows.map((r) => toRow(r, closeDate)),
-    );
-    for (const p of payments) {
-      const ctx = {
-        card,
-        target: await targetFor(tx, companyId, card, p),
-        correctionDate: input.correctionDate,
-        actor,
-      };
-      result[await moveLiability(tx, companyId, p, ctx)] += 1;
-      await recordOnTask(tx, companyId, p.taskId, ctx);
+    for (const pp of payments) {
+      await postPlanned(tx, companyId, pp, card, actor);
+      result[COUNTED[pp.action]] += 1;
     }
     return result;
   });

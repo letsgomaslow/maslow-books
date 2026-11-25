@@ -26,6 +26,7 @@ import {
   listCardAccounts,
   listCardPayments,
   postEntry,
+  previewCardPaid,
   recordCardPaid,
   upsertLedgers,
 } from "../src/index.ts";
@@ -563,7 +564,7 @@ describe("card-payment worksheet", () => {
     expect(await batchAudit(companyId)).toEqual([]);
   });
 
-  it("a failure after the first correction rolls the whole batch back", async () => {
+  it("an invoice-paying deposit refuses the batch before anything is recorded", async () => {
     const companyId = await fresh();
     const pay = await openPayment(companyId);
     // The 2026 payment's bank line pays an invoice, so recategorizing it is refused (MATCHED_TO_INVOICE).
@@ -581,7 +582,7 @@ describe("card-payment worksheet", () => {
     const row = await e4(companyId);
     const open = await taskFor(companyId, pay.entryId);
     const card = await accountOf(companyId, "2101");
-    // E4 (2025-08-01) is recorded first, so its correction is posted before the 2026 payment fails.
+    // E4 (2025-08-01) sorts first, but the plan checks every task before posting any: nothing is written.
     const batch = recordCardPaid(db, companyId, { taskIds: [open.id, row.taskId], cardSourceAccountId: card }, "me");
     await expect(batch).rejects.toMatchObject({ code: "MATCHED_TO_INVOICE" });
     expect((await correctionOf(companyId, row.entryId)).dates).toEqual([]);
@@ -647,6 +648,165 @@ describe("card-payment worksheet", () => {
     expect(paid?.after).toMatchObject({
       paidCard: { sourceAccountId: card, name: "Mercury Credit" },
       movedTo: { name: "Card" },
+    });
+  });
+  describe("previewCardPaid", () => {
+    /** An entry's non-bank lines keyed by ledger name: what the preview's names are compared with. */
+    async function linesByName(entryId: string) {
+      const rows = await db
+        .select({ name: ledgers.name, cents: journalLines.amountCents, bank: journalLines.bankTransactionId })
+        .from(journalLines)
+        .innerJoin(ledgers, eq(ledgers.id, journalLines.ledgerId))
+        .where(eq(journalLines.journalEntryId, entryId));
+      return Object.fromEntries(rows.filter((r) => r.bank === null).map((r) => [r.name, r.cents]));
+    }
+    async function correctionEntry(entryId: string) {
+      const [c] = await db
+        .select({ id: journalEntries.id, date: journalEntries.entryDate })
+        .from(journalEntries)
+        .where(eq(journalEntries.correctsEntryId, entryId));
+      return c;
+    }
+    const counts = async (companyId: string) => ({
+      audit: (await db.select().from(auditLog).where(eq(auditLog.companyId, companyId))).length,
+      entries: (await db.select().from(journalEntries).where(eq(journalEntries.companyId, companyId))).length,
+    });
+
+    it("a closed task's correction posts exactly what the preview said", async () => {
+      const companyId = await fresh();
+      const card = await accountOf(companyId, "2101");
+      await unlocked(companyId, async () => {
+        await cardRow(companyId, "2025-08-04", 30000n);
+      });
+      await detect(companyId);
+      const row = await e4(companyId);
+      const input = { taskIds: [row.taskId], cardSourceAccountId: card };
+      const before = await counts(companyId);
+      const [plan] = await previewCardPaid(db, companyId, input);
+      expect(await counts(companyId)).toEqual(before);
+      expect((await taskFor(companyId, row.entryId)).status).toBe("open");
+      expect(plan).toEqual({
+        taskId: row.taskId,
+        action: "correct",
+        date: "2026-01-01",
+        targetLedger: { id: await ledgerId(companyId, "19300"), name: "Credit Card Payments in Transit" },
+        liabilityLines: [{ ledgerName: "Credit Cards Payable", amountCents: 30000n }],
+      });
+      await recordCardPaid(db, companyId, input, "me");
+      const posted = await correctionEntry(row.entryId);
+      expect(posted?.date).toBe(plan?.date);
+      const sum = (plan?.liabilityLines ?? []).reduce((a, l) => a + l.amountCents, 0n);
+      expect(await linesByName(posted?.id ?? "")).toEqual({
+        ...Object.fromEntries((plan?.liabilityLines ?? []).map((l) => [l.ledgerName, -l.amountCents])),
+        [plan?.targetLedger.name ?? ""]: sum,
+      });
+    });
+
+    it("a chosen correction date is the preview's and the posting's", async () => {
+      const companyId = await fresh();
+      await detect(companyId);
+      const row = await e4(companyId);
+      const card = await accountOf(companyId, "2101");
+      const input = { taskIds: [row.taskId], cardSourceAccountId: card, correctionDate: "2026-02-03" };
+      const [plan] = await previewCardPaid(db, companyId, input);
+      expect(plan).toMatchObject({ action: "correct", date: "2026-02-03", targetLedger: { name: "Card" } });
+      await recordCardPaid(db, companyId, input, "me");
+      expect((await correctionEntry(row.entryId))?.date).toBe("2026-02-03");
+    });
+
+    it("an open task's recategorize moves exactly what the preview said", async () => {
+      const companyId = await fresh();
+      const card = await accountOf(companyId, "2101");
+      const pay = await openPayment(companyId);
+      await cardRow(companyId, "2026-02-18", 12000n);
+      await detect(companyId);
+      const task = await taskFor(companyId, pay.entryId);
+      const input = { taskIds: [task.id], cardSourceAccountId: card };
+      const before = await counts(companyId);
+      const [plan] = await previewCardPaid(db, companyId, input);
+      expect(await counts(companyId)).toEqual(before);
+      expect(plan).toEqual({
+        taskId: task.id,
+        action: "recategorize",
+        date: "2026-02-16",
+        targetLedger: { id: await ledgerId(companyId, "19300"), name: "Credit Card Payments in Transit" },
+        liabilityLines: [{ ledgerName: "Credit Cards Payable", amountCents: 12000n }],
+      });
+      await recordCardPaid(db, companyId, input, "me");
+      expect(await linesByName(pay.entryId)).toEqual({ [plan?.targetLedger.name ?? ""]: 12000n });
+      expect(await correctionEntry(pay.entryId)).toBeUndefined();
+    });
+
+    it("a payment already on the target previews resolve-only and posts nothing", async () => {
+      const companyId = await fresh();
+      const card = await accountOf(companyId, "2101");
+      let pay = { btId: "", entryId: "" };
+      await unlocked(companyId, async () => {
+        pay = await bankEntry(companyId, { date: "2025-09-15", bank: "1101", other: "2101", bankCents: -8000n });
+      });
+      await detect(companyId);
+      const task = await taskFor(companyId, pay.entryId);
+      const input = { taskIds: [task.id], cardSourceAccountId: card };
+      const [plan] = await previewCardPaid(db, companyId, input);
+      expect(plan).toEqual({
+        taskId: task.id,
+        action: "resolveOnly",
+        date: "2025-09-15",
+        targetLedger: { id: await ledgerId(companyId, "2101"), name: "Card" },
+        liabilityLines: [],
+      });
+      const before = await counts(companyId);
+      expect(await recordCardPaid(db, companyId, input, "me")).toEqual({
+        corrected: 0,
+        recategorized: 0,
+        unchanged: 1,
+      });
+      expect((await counts(companyId)).entries).toBe(before.entries);
+      expect(await linesByName(pay.entryId)).toEqual({ Card: 8000n });
+    });
+
+    it("refuses as recording does: a non-card, a closed correction date, a settled task, the mirror", async () => {
+      const companyId = await fresh();
+      await detect(companyId);
+      const row = await e4(companyId);
+      const card = await accountOf(companyId, "2101");
+      const checking = await accountOf(companyId, "1101");
+      const ids = [row.taskId];
+      await expect(
+        previewCardPaid(db, companyId, { taskIds: ids, cardSourceAccountId: checking }),
+      ).rejects.toMatchObject({ code: "NOT_A_CARD" });
+      const early = { taskIds: ids, cardSourceAccountId: card, correctionDate: "2025-12-31" };
+      await expect(previewCardPaid(db, companyId, early)).rejects.toMatchObject({ code: "CLOSED_PERIOD" });
+      await expect(recordCardPaid(db, companyId, early, "me")).rejects.toMatchObject({ code: "CLOSED_PERIOD" });
+      await recordCardPaid(db, companyId, { taskIds: ids, cardSourceAccountId: card }, "me");
+      await expect(previewCardPaid(db, companyId, { taskIds: ids, cardSourceAccountId: card })).rejects.toMatchObject({
+        code: "TASK_NOT_OPEN",
+      });
+      const { id } = await createCompany(db, { name: `Mirror ${++n}`, booksStartDate: "2025-01-01", kind: "mirror" });
+      await expect(previewCardPaid(db, id, { taskIds: ["t"], cardSourceAccountId: "c" })).rejects.toMatchObject({
+        code: "READ_ONLY_COMPANY",
+      });
+    });
+
+    it("refuses a payment whose deposit pays an invoice, as recording does", async () => {
+      const companyId = await fresh();
+      const pay = await openPayment(companyId);
+      const [invoice] = await db
+        .insert(invoices)
+        .values({ companyId, status: "open", grossCents: 12000n, remainingCents: 0n })
+        .returning({ id: invoices.id });
+      await db.insert(paymentApplications).values({
+        companyId,
+        invoiceId: invoice?.id ?? "",
+        journalLineId: await bankLineOf(pay.entryId),
+        matchedCents: 12000n,
+      });
+      await detect(companyId);
+      const task = await taskFor(companyId, pay.entryId);
+      const card = await accountOf(companyId, "2101");
+      await expect(
+        previewCardPaid(db, companyId, { taskIds: [task.id], cardSourceAccountId: card }),
+      ).rejects.toMatchObject({ code: "MATCHED_TO_INVOICE" });
     });
   });
 });
