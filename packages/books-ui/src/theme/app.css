@@ -2155,6 +2155,139 @@ kbd {
   text-align: right;
 }
 
+.mb-tasks-group__link {
+  align-self: flex-start;
+}
+
+/* ---------- Card-payment worksheet ---------- */
+
+.mb-card-payments__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 72ch;
+  color: var(--text-secondary);
+}
+
+.mb-card-payments__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.mb-card-payments__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.mb-card-payments__group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mb-card-payments__group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.mb-card-payments__group-head .mb-button {
+  margin-left: auto;
+}
+
+/* Nine columns don't fit a narrow window: the table scrolls sideways inside its group, never the page. */
+.mb-card-payments__scroll {
+  /* Positioned, so the visually hidden column label is clipped here too and never widens the page. */
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.mb-card-payments__table {
+  min-width: 880px;
+  table-layout: auto;
+}
+
+.mb-card-payments__table tbody td {
+  vertical-align: top;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.mb-card-payments__date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-card-payments__table .mb-num {
+  white-space: nowrap;
+}
+
+.mb-card-payments__text {
+  display: block;
+}
+
+.mb-card-payments__action {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mb-card-paid__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.mb-card-paid__card {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.mb-card-paid__card-rows {
+  flex-basis: 100%;
+  padding-left: 24px;
+  font-size: 12px;
+}
+
+.mb-card-paid__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mb-card-paid__preview {
+  margin-top: 16px;
+  padding: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+}
+
+.mb-card-paid__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-heading);
+}
+
+.mb-card-paid__each {
+  margin-top: 8px;
+  color: var(--text-secondary);
+}
+
+.mb-card-paid__each ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
 .mb-correction__original {
   color: var(--text-heading);
 }

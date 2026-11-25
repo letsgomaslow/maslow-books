@@ -93,6 +93,7 @@ export { AccountMapping } from "./screens/settings/mercury/AccountMapping";
 export { FillFromMercuryDialog } from "./screens/settings/mercury/FillFromMercuryDialog";
 export { connectionText, MercurySection } from "./screens/settings/mercury/MercurySection";
 export { SettingsScreen } from "./screens/settings/SettingsScreen";
+export { CardPaymentsScreen } from "./screens/tasks/CardPaymentsScreen";
 export { CorrectionDialog, type CorrectionDialogProps } from "./screens/tasks/CorrectionDialog";
 export { TasksScreen } from "./screens/tasks/TasksScreen";
 export { ContractorsScreen, dueSentence } from "./screens/taxes/ContractorsScreen";

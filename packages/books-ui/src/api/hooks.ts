@@ -14,6 +14,7 @@ import type {
   AiProviderId,
   AiSettingsPatch,
   BusinessProfilePatch,
+  CardPaidInput,
   CompanyCreateInput,
   CorrectionInput,
   CorrectionsQuery,
@@ -189,6 +190,38 @@ export function useTasks(filter: { status?: TaskStatus } = {}) {
     queryKey: queryKeys.tasks(c ?? "", filter),
     queryFn: c ? ({ signal }) => client.tasks(c, filter, signal) : skipToken,
   });
+}
+
+/** The card-payment worksheet: open rows (or every status) and the cards the picker offers. */
+export function useCardPayments(status: "open" | "all") {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.cardPayments(c ?? "", { status }),
+    queryFn: c ? ({ signal }) => client.cardPayments(c, status, signal) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/**
+ * What recording `input` would post, from the server's own plan; idle while `input` is null. Each selection is its
+ * own query (never a previous one's answer), not kept once unused, and asked again whenever it is shown.
+ */
+export function useCardPaidPreview(input: CardPaidInput | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.cardPayments(c ?? "", { preview: input }),
+    queryFn: c && input ? ({ signal }) => client.previewCardPaid(c, input, signal) : skipToken,
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
+export function useCardPaymentsCsvUrl(): (status: "open" | "all") => string | null {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return (status) => (c ? client.cardPaymentsCsvUrl(c, status) : null);
 }
 
 /** Month-close checklist for closing through `date`; idle when `date` is null. */
@@ -417,6 +450,10 @@ export const useSetTaskStatus = () =>
     (api, c, v: { taskId: string; status: TaskStatus }) => api.setTaskStatus(c, v.taskId, v.status),
     TASK_WRITE,
   );
+
+/** Records the card each payment paid: corrections and recategorizes move ledger balances, and tasks resolve. */
+export const useRecordCardPaid = () =>
+  useCompanyWrite((api, c, v: CardPaidInput) => api.recordCardPaid(c, v), LEDGER_WRITE);
 
 export const useRefreshTasks = () =>
   useCompanyWrite((api, c, v: { asOf?: IsoDate } | undefined) => api.refreshTasks(c, v ?? {}), TASK_WRITE);

@@ -12,6 +12,10 @@ import type {
   BooksStartDateStatus,
   BusinessProfile,
   BusinessProfilePatch,
+  CardPaidInput,
+  CardPaidPreview,
+  CardPaidResult,
+  CardPaymentWorksheet,
   CategorySuggestions,
   CloseChecklist,
   Company,
@@ -331,6 +335,7 @@ export function createBooksClient(opts: ClientOptions) {
     setTaxesFiledThrough: (c: string, date: IsoDate | null) =>
       call<{ taxesFiledThrough: IsoDate | null }>("PUT", co(c, "/taxes-filed-through"), { date }),
     ...invoiceCalls(call, co),
+    ...cardPaymentCalls(call, co, base),
     tags: (c: string, signal?: AbortSignal) => get<TagGroupList>(co(c, "/tags"), signal),
     businessProfile: (c: string, signal?: AbortSignal) => get<BusinessProfile>(co(c, "/business-profile"), signal),
     updateBusinessProfile: (c: string, patch: BusinessProfilePatch) =>
@@ -595,6 +600,24 @@ function invoiceCalls(call: Call, co: (companyId: string, path: string) => strin
       call<undefined>("DELETE", one(c, invoiceId, `/payments/${encodeURIComponent(applicationId)}`)),
     /** Reads Mercury Invoicing: only ever sent when the owner presses "Sync invoices from Mercury". */
     syncInvoices: (c: string) => call<InvoiceSyncResult>("POST", co(c, "/invoices/sync"), {}),
+  };
+}
+
+/**
+ * The card-payment worksheet (`/companies/:id/card-payments…`): its rows and cards, the CSV's URL, what recording a
+ * card would post, and recording it.
+ */
+function cardPaymentCalls(call: Call, co: (companyId: string, path: string) => string, base: string) {
+  return {
+    cardPayments: (c: string, status: "open" | "all", signal?: AbortSignal) =>
+      call<CardPaymentWorksheet>("GET", co(c, `/card-payments${toQuery({ status })}`), undefined, signal),
+    cardPaymentsCsvUrl: (c: string, status: "open" | "all") =>
+      `${base}${co(c, `/card-payments.csv${toQuery({ status })}`)}`,
+    /** A POST that writes nothing: the body is a selection of task ids, too long for a query string. */
+    previewCardPaid: (c: string, input: CardPaidInput, signal?: AbortSignal) =>
+      call<CardPaidPreview[]>("POST", co(c, "/card-payments/preview"), input, signal),
+    recordCardPaid: (c: string, input: CardPaidInput) =>
+      call<CardPaidResult>("POST", co(c, "/card-payments/paid"), input),
   };
 }
 

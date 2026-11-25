@@ -23,6 +23,13 @@ export const queryKeys = {
     kind === undefined ? [...company(companyId), "reports"] : [...company(companyId), "reports", kind, params ?? {}],
   dashboard: scoped<DateRange>("dashboard"),
   tasks: scoped<{ status?: TaskStatus }>("tasks"),
+  /** The card-payment worksheet and its previews: in the `tasks` scope, so every write that touches tasks refreshes them. */
+  cardPayments: (companyId: string, params: object): readonly unknown[] => [
+    ...company(companyId),
+    "tasks",
+    "cardPayments",
+    params,
+  ],
   checklist: scoped<IsoDate>("checklist"),
   /** Invoices: the list by filter, one invoice's detail and suggestions, and the unmatched deposits. */
   invoices: scoped<object>("invoices"),

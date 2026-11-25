@@ -27,6 +27,7 @@ import { loopbackOnly } from "./host-guard.ts";
 import { createMercurySync, type MercurySchedulerDeps, type MercurySyncRunner } from "./mercury-scheduler.ts";
 import { aiRoutes } from "./routes/ai.ts";
 import { businessProfileRoutes } from "./routes/business-profile.ts";
+import { cardPaymentRoutes } from "./routes/card-payments.ts";
 import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
 import { cpaPackageRoutes } from "./routes/cpa-package.ts";
@@ -136,6 +137,7 @@ function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Ro
     lineRoutes,
     dashboardRoutes,
     taskRoutes,
+    cardPaymentRoutes,
     closeRoutes,
     invoiceRoutes,
     tagRoutes,

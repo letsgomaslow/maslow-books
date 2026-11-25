@@ -179,6 +179,17 @@ export const invoiceMatchBody = z
   .object({ bankTransactionId: z.string().min(1), ledgerForUnmapped: z.string().min(1).optional() })
   .strict();
 
+/** `GET /card-payments` and its CSV: open tasks only (the default), or every status. */
+export const cardPaymentsQuery = z.object({ status: z.enum(["open", "all"]).optional() });
+/** `POST /card-payments/preview` and `/paid`: the tasks, the card they paid, and a correction date for closed ones. */
+export const cardPaidBody = z
+  .object({
+    taskIds: z.array(z.string().min(1)).min(1),
+    cardSourceAccountId: z.string().min(1),
+    correctionDate: isoDate.optional(),
+  })
+  .strict();
+
 const split = z.object({
   ledgerId: z.string().min(1),
   amountCents: cents,

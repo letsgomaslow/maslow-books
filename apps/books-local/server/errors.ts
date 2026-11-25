@@ -2,6 +2,8 @@ import {
   type AiErrorCode,
   AiSettingsError,
   AiTaskError,
+  CardPaymentError,
+  type CardPaymentErrorCode,
   CategoryFieldError,
   CloseBlockedError,
   CompanyEditError,
@@ -154,6 +156,26 @@ const TAX_STATUS: Record<TaxErrorCode, number> = {
   NO_TAX_CLASSIFICATION: 409,
 };
 
+/**
+ * The card-payment worksheet's refusals, in the owner's words (ruling G21: never the code or an id). A wrong task kind
+ * or an account that isn't a card is a bad choice (422); a settled task or a lost bank line is the books' state (409).
+ */
+export const CARD_PAYMENT_ERRORS: Record<CardPaymentErrorCode, { status: number; message: string }> = {
+  WRONG_TASK_KIND: { status: 422, message: "Only card payments can be recorded on the card payment worksheet." },
+  TASK_NOT_OPEN: {
+    status: 409,
+    message: "This card payment is already done. Reload the worksheet to see where it stands.",
+  },
+  NOT_A_CARD: {
+    status: 422,
+    message: "Choose a credit card. That account isn't a card, or has no ledger in your chart of accounts.",
+  },
+  NO_PAYMENT_LINE: {
+    status: 409,
+    message: "This payment is no longer linked to its bank transaction. Open it from Cleanup tasks to fix it there.",
+  },
+};
+
 export interface ErrorBody {
   status: number;
   error: { code: string; message: string; details?: unknown };
@@ -207,6 +229,10 @@ export function toErrorBody(e: unknown): ErrorBody {
   }
   if (e instanceof InvoiceMatchError) {
     return { status: INVOICE_MATCH_STATUS[e.code], error: { code: e.code, message: e.message } };
+  }
+  if (e instanceof CardPaymentError) {
+    const { status, message } = CARD_PAYMENT_ERRORS[e.code];
+    return { status, error: { code: e.code, message } };
   }
   if (e instanceof MercuryApiError) {
     return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };

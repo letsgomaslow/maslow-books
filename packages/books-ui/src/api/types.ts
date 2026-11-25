@@ -799,6 +799,83 @@ export interface TaskRefreshResult {
   open: Omit<Task, "entryDescription" | "ledgerName" | "priorPeriod">[];
 }
 
+// ---- Card-payment worksheet ----
+
+/**
+ * One `cardPaymentToCardPayable` task: a payment from a bank account booked straight to a card liability, with the
+ * payment's bank row (books' amount: negative for money out) and Mercury's fields.
+ */
+export interface CardPaymentRow {
+  taskId: string;
+  status: TaskStatus;
+  entryId: string;
+  date: IsoDate;
+  amountCents: CentsString;
+  description: string;
+  sourceAccountName: string;
+  counterparty: string | null;
+  methodKind: string | null;
+  mercuryCategory: string | null;
+  cardLast4: string | null;
+  /** The card liability Mercury Books booked it to. */
+  liabilityLedgerName: string;
+  /** In a closed period: recorded by a correction, and "Something else…" opens the correction dialog. */
+  locked: boolean;
+  /** Rows sharing it are grouped (one issuer's autopay, month after month). */
+  payeeGroup: string;
+  paidCard: { sourceAccountId: string; name: string } | null;
+  /** Where a recorded payment's liability lines went. */
+  movedTo: { ledgerId: string; name: string } | null;
+  /** The card's own "payment received" rows: the opposite, equal amount within 5 business days. */
+  counterparts: { sourceAccountId: string; bankTransactionId: string; date: IsoDate }[];
+}
+
+/** A card the picker offers. */
+export interface CardAccount {
+  sourceAccountId: string;
+  name: string;
+  last4: string | null;
+  rowsInBooks: number;
+}
+
+/** `GET /card-payments?status=open|all`. */
+export interface CardPaymentWorksheet {
+  rows: CardPaymentRow[];
+  cards: CardAccount[];
+}
+
+/** `POST /card-payments/preview` and `/paid`. */
+export interface CardPaidInput {
+  taskIds: string[];
+  cardSourceAccountId: string;
+  /** Closed rows' correction date; the server's default is the day after the close date. */
+  correctionDate?: IsoDate;
+}
+
+export interface CardPaidResult {
+  corrected: number;
+  recategorized: number;
+  /** Already on the target: marked done, nothing posted. */
+  unchanged: number;
+}
+
+/** How one task is recorded: a correction (closed period), a recategorize (open period) or only marked done. */
+export type CardPaidAction = "correct" | "recategorize" | "resolveOnly";
+
+/** What recording one task would post, from the server's own plan (the confirm dialog's text). */
+export interface CardPaidPreview {
+  taskId: string;
+  action: CardPaidAction;
+  /** The correction's date; else the entry's own. */
+  date: IsoDate;
+  targetLedger: { id: string; name: string };
+  /** The card-liability lines that move, signed as on the original entry (debit positive). */
+  liabilityLines: { ledgerName: string; amountCents: CentsString }[];
+}
+
+/** Why recording was refused (books-core `CardPaymentErrorCode`); the owner reads the server's plain message. */
+export type CardPaymentErrorCode = "WRONG_TASK_KIND" | "TASK_NOT_OPEN" | "NOT_A_CARD" | "NO_PAYMENT_LINE";
+
 // ---- Month close ----
 
 export interface ChecklistItem {

@@ -19,6 +19,7 @@ import type {
   AiErrorCode as CoreAiErrorCode,
   AiTask as CoreAiTask,
   BalancesPatch as CoreBalancesPatch,
+  CardPaymentErrorCode as CoreCardPaymentErrorCode,
   CsvMapping as CoreCsvMapping,
   EntityType as CoreEntityType,
   GroupCategorizeInput as CoreGroupCategorizeInput,
@@ -84,10 +85,12 @@ import type {
   matchInvoicePayment,
   postBatch,
   postHeldRowAsCorrection,
+  previewCardPaid,
   previewInvoiceMatch,
   previewRule,
   pullMercuryBooks,
   reconciliationPeriods,
+  recordCardPaid,
   reextractWithAi,
   renameCompany,
   reorderRules,
@@ -129,6 +132,13 @@ import type {
   BooksPullResult,
   BooksStartDateStatus,
   BusinessProfile,
+  CardAccount,
+  CardPaidInput,
+  CardPaidPreview,
+  CardPaidResult,
+  CardPaymentErrorCode,
+  CardPaymentRow,
+  CardPaymentWorksheet,
   CategorySuggestions,
   ChecklistItem,
   CloseChecklist,
@@ -227,6 +237,7 @@ import type {
 } from "@maslow/books-ui";
 import type { z } from "zod";
 import type { AiProvidersBody, AiTestRunBody } from "../server/routes/ai.ts";
+import type { CardPaymentsBody } from "../server/routes/card-payments.ts";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
 import type {
   InvoiceSyncBody,
@@ -238,6 +249,8 @@ import type {
   aiKeyBody,
   aiTestRunBody,
   booksStartDateBody,
+  cardPaidBody,
+  cardPaymentsQuery,
   companyCreateBody,
   companyRenameBody,
   correctionsQuery,
@@ -328,6 +341,16 @@ export type ApiContract = [
   Expect<Same<Served<typeof findDifferences>, ReconcileDifferences>>,
   Expect<Same<z.input<typeof reconcileStatementBody>, ReconcileStatementInput>>,
   Expect<Same<z.input<typeof reconcileMarkBody>, { endDate: string }>>,
+  // The card-payment worksheet (Plan 5 Task 13): the rows and cards, the confirm dialog's preview (the record's own
+  // plan), a record's counts, the query and body, and the refusal codes (each in plain words in server/errors.ts).
+  Expect<Same<Jsonify<CardPaymentsBody>, CardPaymentWorksheet>>,
+  Expect<Same<Jsonify<CardPaymentsBody["rows"][number]>, CardPaymentRow>>,
+  Expect<Same<Jsonify<CardPaymentsBody["cards"][number]>, CardAccount>>,
+  Expect<Same<Served<typeof previewCardPaid>, CardPaidPreview[]>>,
+  Expect<Same<Served<typeof recordCardPaid>, CardPaidResult>>,
+  Expect<Same<z.input<typeof cardPaidBody>, CardPaidInput>>,
+  Expect<Same<z.input<typeof cardPaymentsQuery>["status"], "open" | "all" | undefined>>,
+  Expect<Same<CoreCardPaymentErrorCode, CardPaymentErrorCode>>,
   Expect<Assignable<Served<typeof listInvoices>, InvoiceRow[]>>,
   // Invoice matching (Plan 5 Task 11): the list row with Mercury's status, the detail (Mercury's view and each
   // payment's `unmatchable`), the suggestions, the unmatched deposits, a match's reply and body, the picker's query,
