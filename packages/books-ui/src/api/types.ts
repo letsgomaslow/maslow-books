@@ -746,7 +746,13 @@ export interface Dashboard {
     weekly: { weekStart: IsoDate; cents: CentsString }[];
     byLedger: LedgerShare[];
   };
-  attention: { unreviewed: number; openTasks: number; uncategorizedCents: CentsString };
+  attention: {
+    unreviewed: number;
+    openTasks: number;
+    uncategorizedCents: CentsString;
+    /** Account periods still to reconcile after the close date through the end of last month. */
+    unreconciled: number;
+  };
 }
 
 // ---- Cleanup tasks ----
@@ -784,7 +790,7 @@ export interface TaskRefreshResult {
 // ---- Month close ----
 
 export interface ChecklistItem {
-  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing";
+  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing" | "unreconciled";
   label: string;
   count: number;
   /** Balance items: Σ |activity| in the window being closed (this is what blocks). */
@@ -794,6 +800,8 @@ export interface ChecklistItem {
   /** Balance items: the one ledger with activity in the window (null when none or several, and for the counts). */
   ledgerId: string | null;
   ok: boolean;
+  /** A failing item stops the close only when it blocks; "Accounts reconciled" is shown and never blocks. */
+  blocks: boolean;
 }
 
 export interface CloseChecklist {
@@ -801,6 +809,118 @@ export interface CloseChecklist {
   currentCloseDate: IsoDate | null;
   items: ChecklistItem[];
   canClose: boolean;
+}
+
+// ---- Reconciliation ----
+
+/**
+ * A period's state. `stale`: marked reconciled, but the books or the statement changed since ("Changed since
+ * reconciled"). `ready`: the statement and the books agree, waiting for the mark. `nothingToReconcile`: no lines,
+ * a zero balance and no statement.
+ */
+export type ReconcilePeriodStatus =
+  | "reconciled"
+  | "stale"
+  | "ready"
+  | "different"
+  | "noStatement"
+  | "nothingToReconcile";
+
+/** Where a statement balance came from, in precedence: Mercury, a posted statement file, else typed by the owner. */
+export type ReconcileStatementSource = "mercury" | "file" | "typed";
+
+export interface ReconcileStatement {
+  endDate: IsoDate;
+  /** Natural terms: a bank account's balance, a card's amount owed. */
+  endingCents: CentsString;
+  source: ReconcileStatementSource;
+}
+
+/** `GET /reconciliation/accounts`: the bank and card accounts (archived last). */
+export interface ReconciliationAccount {
+  sourceAccountId: string;
+  name: string;
+  kind: "bank" | "card";
+  ledgerId: string;
+  archived: boolean;
+  /** Any Mercury statement is stored for it (loaded from Mercury or by the daily sync). */
+  hasMercuryStatements: boolean;
+  /** Unreconciled periods after the close date through the end of last month (as Home counts them). */
+  unreconciledOpen: number;
+}
+
+/** `GET /reconciliation/:sourceAccountId?year=` (and every reconciliation write's answer): one period. */
+export interface ReconciliationPeriod {
+  /** `YYYY-MM` of `endDate`. */
+  month: string;
+  startDate: IsoDate;
+  /** The statement's end date, else the month's last day. A card month can hold two periods. */
+  endDate: IsoDate;
+  statement: ReconcileStatement | null;
+  /** The account's books balance at `endDate`, in natural terms. */
+  ledgerCents: CentsString;
+  /** Books minus statement; null without a statement. */
+  differenceCents: CentsString | null;
+  status: ReconcilePeriodStatus;
+  reconciledAt: string | null;
+  /** On or before the close date (reconciling is still allowed). */
+  locked: boolean;
+}
+
+export interface ReconcileRegisterLine {
+  date: IsoDate;
+  entryId: string;
+  bankTransactionId: string | null;
+  description: string;
+  /** Natural terms: money into a bank account is positive, a card charge is positive. */
+  amountCents: CentsString;
+  runningCents: CentsString;
+}
+
+/** `GET /reconciliation/:sourceAccountId/register?end=`. */
+export interface ReconcileRegister {
+  startDate: IsoDate;
+  endDate: IsoDate;
+  openingCents: CentsString;
+  closingCents: CentsString;
+  lines: ReconcileRegisterLine[];
+  /** More lines than the server lists: only the first ones are here. */
+  truncated: boolean;
+}
+
+export type ReconcileSuspectKind = "duplicate" | "signFlip" | "equalsDifference";
+
+/** A row of the period that could explain the difference (evidence, not a verdict). */
+export interface ReconcileSuspect {
+  kind: ReconcileSuspectKind;
+  date: IsoDate;
+  amountCents: CentsString;
+  entryIds: string[];
+  bankTransactionIds: string[];
+  description: string;
+}
+
+/** Where the books and the statement part ways: a statement file's day, or a whole statement period. */
+export interface ReconcileDivergence {
+  date: IsoDate;
+  booksCents: CentsString;
+  statementCents: CentsString;
+  basis: "runningBalance" | "statementPeriod";
+}
+
+/** `GET /reconciliation/:sourceAccountId/differences?end=`: the diff finder. */
+export interface ReconcileDifferences {
+  differenceCents: CentsString | null;
+  /** The statement is the books' balance with the opposite sign, which accounts for the whole difference. */
+  signReversed: boolean;
+  firstDivergence: ReconcileDivergence | null;
+  suspects: ReconcileSuspect[];
+}
+
+/** `PUT /reconciliation/:sourceAccountId/statement`: a typed balance in natural terms; null clears it. */
+export interface ReconcileStatementInput {
+  endDate: IsoDate;
+  endingCents: CentsString | null;
 }
 
 // ---- Invoices (read-only) ----

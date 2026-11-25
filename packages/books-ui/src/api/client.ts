@@ -72,6 +72,11 @@ import type {
   ReceiptFieldsInput,
   ReceiptStatus,
   ReceiptUploadResult,
+  ReconcileDifferences,
+  ReconcileRegister,
+  ReconcileStatementInput,
+  ReconciliationAccount,
+  ReconciliationPeriod,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -89,6 +94,7 @@ import type {
   SourceAccountCreateInput,
   SourceAccountUpdateInput,
   SplitInput,
+  StatementHistoryResult,
   TagGroupList,
   Task,
   TaskRefreshResult,
@@ -268,6 +274,7 @@ export function createBooksClient(opts: ClientOptions) {
     ...receiptCalls(call, uploader(opts), co),
     ...taxCalls(call, co, base),
     ...packageCalls(call, downloader(opts), co, base),
+    ...reconcileCalls(call, co),
     /** Where a stored file (a statement or receipt) is served, for links, images and `<object>`. */
     fileUrl: (c: string, fileId: string) => `${base}${co(c, `/files/${id(fileId)}`)}`,
     companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
@@ -529,6 +536,34 @@ function payeeCalls(call: Call, co: (companyId: string, path: string) => string)
     revealTin: (c: string, payeeId: string) => call<{ tin: string }>("POST", p(c, payeeId, "/reveal-tin")),
     contractors: (c: string, year: number, signal?: AbortSignal) =>
       get<ContractorSummary>(co(c, `/contractors${toQuery({ year })}`), signal),
+  };
+}
+
+/**
+ * Reconciliation (`/companies/:id/reconciliation…`) and loading Mercury's statement history for it. Every write
+ * answers with the account's periods for the year of the end date.
+ */
+function reconcileCalls(call: Call, co: (companyId: string, path: string) => string) {
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
+  const a = (c: string, sourceAccountId: string, rest = "") =>
+    co(c, `/reconciliation/${encodeURIComponent(sourceAccountId)}${rest}`);
+  return {
+    reconciliationAccounts: (c: string, signal?: AbortSignal) =>
+      get<ReconciliationAccount[]>(co(c, "/reconciliation/accounts"), signal),
+    reconciliationPeriods: (c: string, sourceAccountId: string, year: number, signal?: AbortSignal) =>
+      get<ReconciliationPeriod[]>(a(c, sourceAccountId, toQuery({ year })), signal),
+    reconciliationRegister: (c: string, sourceAccountId: string, end: IsoDate, signal?: AbortSignal) =>
+      get<ReconcileRegister>(a(c, sourceAccountId, `/register${toQuery({ end })}`), signal),
+    reconciliationDifferences: (c: string, sourceAccountId: string, end: IsoDate, signal?: AbortSignal) =>
+      get<ReconcileDifferences>(a(c, sourceAccountId, `/differences${toQuery({ end })}`), signal),
+    setStatementBalance: (c: string, sourceAccountId: string, input: ReconcileStatementInput) =>
+      call<ReconciliationPeriod[]>("PUT", a(c, sourceAccountId, "/statement"), input),
+    markReconciled: (c: string, sourceAccountId: string, endDate: IsoDate) =>
+      call<ReconciliationPeriod[]>("POST", a(c, sourceAccountId, "/reconciled"), { endDate }),
+    unmarkReconciled: (c: string, sourceAccountId: string, endDate: IsoDate) =>
+      call<ReconciliationPeriod[]>("DELETE", a(c, sourceAccountId, `/reconciled${toQuery({ end: endDate })}`)),
+    /** Reads Mercury: only ever sent when the owner presses "Load statements from Mercury". */
+    loadMercuryStatements: (c: string) => call<StatementHistoryResult>("POST", co(c, "/mercury/statements/load"), {}),
   };
 }
 

@@ -3520,3 +3520,204 @@ a.mb-button {
   padding-left: 20px;
   font-size: 13px;
 }
+
+/* Reconciliation: pills with a status dot (the status is always the word beside it), the period's figures, the
+   typed-balance form, the register and the diff finder's findings. Existing tokens only. */
+.mb-recon {
+  overflow: auto;
+}
+
+.mb-recon__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mb-recon__months {
+  margin: 4px 0 8px;
+}
+
+.mb-recon__month {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+}
+
+.mb-recon__month-label {
+  font-weight: 600;
+}
+
+.mb-recon__month-status {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.mb-recon__dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone-neutral);
+}
+
+[data-status="reconciled"] .mb-recon__dot,
+[data-status="ready"] .mb-recon__dot {
+  background: var(--tone-positive);
+}
+
+[data-status="stale"] .mb-recon__dot,
+[data-status="different"] .mb-recon__dot {
+  background: var(--tone-negative);
+}
+
+[data-status="noStatement"] .mb-recon__dot {
+  background: var(--tone-warning);
+}
+
+.mb-recon__summary,
+.mb-recon__mercury,
+.mb-recon__form,
+.mb-recon__register {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.mb-recon__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.mb-recon__detail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.mb-recon__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+}
+
+.mb-recon__figures dt {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mb-recon__figures dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.mb-recon__figures dd.mb-recon__source {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.mb-recon__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mb-recon__form {
+  max-width: 360px;
+}
+
+.mb-recon__preview {
+  min-height: 1em;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-heading);
+}
+
+.mb-recon__steps {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.mb-recon__steps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 0;
+}
+
+.mb-recon__step-status {
+  color: var(--text-secondary);
+}
+
+.mb-recon__result,
+.mb-recon__findings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.mb-recon__result p,
+.mb-recon__findings p {
+  margin: 0;
+}
+
+.mb-recon__group ul,
+.mb-recon__suspects {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.mb-recon__suspect {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-recon__suspect-kind,
+.mb-recon__finding {
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.mb-recon__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A register line's description opens its entry: a text button that reads as a link. */
+.mb-recon__link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.mb-close__note {
+  font-size: 12px;
+  color: var(--text-secondary);
+}

@@ -1,0 +1,79 @@
+import { useReconciliationRegister } from "../../api/hooks";
+import type { ReconcileRegister, ReconciliationPeriod } from "../../api/types";
+import { ErrorAlert } from "../../components/ErrorAlert";
+import { formatDate } from "../../format/date";
+import { formatCents } from "../../format/money";
+import { useOpenEntry } from "../reports/useOpenEntry";
+
+export interface RegisterTableProps {
+  sourceAccountId: string;
+  period: ReconciliationPeriod;
+}
+
+const cell = "mb-report-cell";
+
+/** The opening balance, every line of the period with its running balance, and the closing balance. */
+function RegisterRows({ register }: { register: ReconcileRegister }) {
+  const openEntry = useOpenEntry();
+  return (
+    <tbody>
+      <tr className="mb-report-table__row">
+        <td className={cell}>{formatDate(register.startDate, "short")}</td>
+        <td className={cell}>Opening balance</td>
+        <td className={cell} />
+        <td className={`${cell} mb-num`}>{formatCents(register.openingCents)}</td>
+      </tr>
+      {register.lines.map((line) => (
+        // An entry can hold two lines on one ledger; each line moves the running balance by its own amount.
+        <tr key={`${line.entryId}:${line.amountCents}:${line.runningCents}`} className="mb-report-table__row">
+          <td className={cell}>{formatDate(line.date, "short")}</td>
+          <td className={cell}>
+            <button type="button" className="mb-recon__link" onClick={() => void openEntry(line.entryId)}>
+              {line.description || "(no description)"}
+            </button>
+          </td>
+          <td className={`${cell} mb-num`}>{formatCents(line.amountCents, { sign: "always" })}</td>
+          <td className={`${cell} mb-num`}>{formatCents(line.runningCents)}</td>
+        </tr>
+      ))}
+      <tr className="mb-report-table__row">
+        <td className={cell}>{formatDate(register.endDate, "short")}</td>
+        <td className={cell}>Books balance at the end</td>
+        <td className={cell} />
+        <td className={`${cell} mb-num`}>{formatCents(register.closingCents)}</td>
+      </tr>
+    </tbody>
+  );
+}
+
+/**
+ * The period's register: every line on the account's ledger, bank rows and journal-only lines alike, running from the
+ * opening balance to the books balance the statement is compared with. A line opens its entry.
+ */
+export function RegisterTable({ sourceAccountId, period }: RegisterTableProps) {
+  const query = useReconciliationRegister(sourceAccountId, period.endDate);
+  const register = query.data?.endDate === period.endDate ? query.data : undefined;
+  if (query.error) return <ErrorAlert message={`Could not load the register: ${query.error.message}`} />;
+  if (!register) return <p className="mb-report__loading">Loading the register…</p>;
+  return (
+    <section className="mb-recon__register" aria-label="Register">
+      <table className="mb-report-table mb-tax__table" aria-label={`Register, ${formatDate(period.endDate, "long")}`}>
+        <thead>
+          <tr>
+            {["Date", "Description", "Amount", "Balance"].map((h) => (
+              <th key={h} scope="col" className={`${cell} mb-report-cell--head`}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <RegisterRows register={register} />
+      </table>
+      {register.truncated ? (
+        <p className="mb-report__note">
+          This period has more lines than shown here. The closing balance includes them all.
+        </p>
+      ) : null}
+    </section>
+  );
+}

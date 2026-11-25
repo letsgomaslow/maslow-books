@@ -153,7 +153,8 @@ async function openCloseDialog(page: Page, date: string): Promise<Locator> {
   await page.getByRole("button", { name: "Close books through…" }).click();
   const dialog = page.getByRole("dialog", { name: "Close books" });
   await dialog.getByLabel("Close books through").fill(date);
-  await expect(dialog.getByRole("list", { name: "Close checklist" }).getByRole("listitem")).toHaveCount(4);
+  // Four blocking checks and "Accounts reconciled", which is shown but never blocks.
+  await expect(dialog.getByRole("list", { name: "Close checklist" }).getByRole("listitem")).toHaveCount(5);
   return dialog;
 }
 

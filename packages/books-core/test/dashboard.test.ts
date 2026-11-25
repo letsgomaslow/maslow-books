@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { createCompany, dashboardMetrics, importMercuryExport } from "../src/index.ts";
+import { countUnreconciled, createCompany, dashboardMetrics, getCloseDate, importMercuryExport } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
@@ -56,6 +56,17 @@ describe("dashboardMetrics (mini fixture, February 2026)", () => {
     expect(d.attention.unreviewed).toBe(2);
     expect(typeof d.attention.openTasks).toBe("number");
     expect(d.attention.uncategorizedCents).toBe(750n);
+  });
+
+  it("dashboard attention counts unreconciled periods after the close date", async () => {
+    // Through the end of the month before "today", and only after the close date (2025-12-31 in the fixture).
+    expect(await getCloseDate(db, companyId)).toBe("2025-12-31");
+    const march = await dashboardMetrics(db, companyId, FEB, "2026-03-15");
+    const expected = await countUnreconciled(db, companyId, { after: "2025-12-31", through: "2026-02-28" });
+    expect(expected).toBeGreaterThan(0);
+    expect(march.attention.unreconciled).toBe(expected);
+    // In January nothing after the close date has ended yet.
+    expect((await dashboardMetrics(db, companyId, FEB, "2026-01-15")).attention.unreconciled).toBe(0);
   });
 
   it("builds Monday-based weekly series covering every overlapping week", async () => {

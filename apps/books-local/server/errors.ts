@@ -20,6 +20,8 @@ import {
   ProfileFieldError,
   ReceiptError,
   type ReceiptErrorCode,
+  ReconcileError,
+  type ReconcileErrorCode,
   RuleError,
   SecretStoreError,
   SourceAccountFieldError,
@@ -118,6 +120,18 @@ const RECEIPT_STATUS: Record<ReceiptErrorCode, number> = {
   UNSUPPORTED_FILE: 415,
 };
 
+/**
+ * Reconciliation: the books' state refuses (409); an account that isn't the company's reconcilable one is 404; a date
+ * that isn't a real date, or that no statement period of the account ends on, is 400 (books-core words each case).
+ */
+const RECONCILE_STATUS: Record<ReconcileErrorCode, number> = {
+  NOT_BALANCED: 409,
+  NO_STATEMENT: 409,
+  STATEMENT_FROM_SOURCE: 409,
+  UNKNOWN_ACCOUNT: 404,
+  INVALID_DATE: 400,
+};
+
 /** No catalog or no such line is a bad request (422); no tax classification is the profile's state (409). */
 const TAX_STATUS: Record<TaxErrorCode, number> = {
   TAX_YEAR_UNSUPPORTED: 422,
@@ -173,6 +187,9 @@ export function toErrorBody(e: unknown): ErrorBody {
   if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
   if (e instanceof TaxError) return { status: TAX_STATUS[e.code], error: { code: e.code, message: e.message } };
   if (e instanceof ReceiptError) return { status: RECEIPT_STATUS[e.code], error: { code: e.code, message: e.message } };
+  if (e instanceof ReconcileError) {
+    return { status: RECONCILE_STATUS[e.code], error: { code: e.code, message: e.message } };
+  }
   if (e instanceof MercuryApiError) {
     return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };
   }

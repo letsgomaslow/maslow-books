@@ -53,7 +53,7 @@ const DASHBOARD: Dashboard = {
     ],
     byLedger: [{ ledgerId: "sales", name: "Sales Revenue", cents: "123450", sharePct: 100 }],
   },
-  attention: { unreviewed: 3, openTasks: 2, uncategorizedCents: "750" },
+  attention: { unreviewed: 3, openTasks: 2, uncategorizedCents: "750", unreconciled: 53 },
 };
 
 function renderHome(
@@ -185,6 +185,21 @@ describe("Home dashboard", () => {
     expect(tasks).toHaveAttribute("href", `/cleanup-tasks?${JAN}`);
     expect(tasks).toHaveTextContent("2");
     expect(within(attention).getByRole("link", { name: /^Uncategorized balance/ })).toHaveTextContent("7.50");
+  });
+
+  test("Home shows the unreconciled count with a link", async () => {
+    renderHome(`/?${JAN}`);
+    const attention = await card("Needs attention");
+    const link = await within(attention).findByRole("link", { name: /^Reconciliation\s*53 unreconciled months$/ });
+    expect(link).toHaveAttribute("href", "/reconciliation");
+  });
+
+  test("one unreconciled month is singular", async () => {
+    renderHome(`/?${JAN}`, { ...DASHBOARD, attention: { ...DASHBOARD.attention, unreconciled: 1 } });
+    const attention = await card("Needs attention");
+    expect(
+      await within(attention).findByRole("link", { name: /^Reconciliation\s*1 unreconciled month$/ }),
+    ).toBeInTheDocument();
   });
 
   test("each top expense category links to its general-ledger drill-down for the same period", async () => {

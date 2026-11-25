@@ -17,11 +17,19 @@ const co = `/api/companies/${WORKING.id}`;
 const TODAY = "2026-11-22";
 const DATA_NOTE = "Data is stored in the folder set by BOOKS_DATA_DIR (default: maslow-books/.data)";
 
+/** The five checks; "Accounts reconciled" fails on 2 periods but never blocks, so `canClose` follows the others. */
 function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseChecklist {
   const counted = { amountCents: null, carryOverCents: null, ledgerId: null };
   const items: CloseChecklist["items"] = [
-    { key: "unreviewed", label: "Transactions to review", count: unreviewed, ...counted, ok: unreviewed === 0 },
-    { key: "openTasks", label: "Open cleanup tasks", count: 0, ...counted, ok: true },
+    {
+      key: "unreviewed",
+      label: "Transactions to review",
+      count: unreviewed,
+      ...counted,
+      ok: unreviewed === 0,
+      blocks: true,
+    },
+    { key: "openTasks", label: "Open cleanup tasks", count: 0, ...counted, ok: true, blocks: true },
     {
       key: "uncategorized",
       label: "Uncategorized balance",
@@ -30,6 +38,7 @@ function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseCheck
       carryOverCents: uncategorizedCarryOver,
       ledgerId: null,
       ok: true,
+      blocks: true,
     },
     {
       key: "clearing",
@@ -39,7 +48,9 @@ function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseCheck
       carryOverCents: "0",
       ledgerId: null,
       ok: true,
+      blocks: true,
     },
+    { key: "unreconciled", label: "Accounts reconciled", count: 2, ...counted, ok: false, blocks: false },
   ];
   return { date: "2026-10-31", currentCloseDate: "2025-12-31", items, canClose: unreviewed === 0 };
 }
@@ -185,6 +196,21 @@ describe("Settings", () => {
     await userEvent.click(ledgerLink(dialog));
     expect(await screen.findByText("General ledger screen")).toBeInTheDocument();
     expect(location()).toBe("/reports/general-ledger?from=2026-01-01&to=2026-10-31&ledger=L-uncat");
+  });
+
+  test("Accounts reconciled shows its count, says it doesn't block, and links to Reconciliation", async () => {
+    renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: checklist(0) }));
+    const dialog = await openClose();
+    await within(dialog).findByText("Accounts reconciled");
+    const reconciled = item(dialog, "Accounts reconciled");
+    expect(reconciled).toHaveTextContent("Accounts reconciled 2");
+    expect(reconciled).toHaveTextContent("Doesn't block closing");
+    expect(reconciled).not.toHaveTextContent("✗");
+    expect(within(reconciled).getByRole("link", { name: "Reconcile accounts" })).toHaveAttribute(
+      "href",
+      "/reconciliation",
+    );
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Close books" })).toBeEnabled());
   });
 
   test("with a passing checklist, Close books posts the date", async () => {

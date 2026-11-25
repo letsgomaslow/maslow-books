@@ -47,6 +47,8 @@ export const queryKeys = {
   rules: scoped<object>("rules"),
   /** Tax lines: a form's catalog, the ledger mapping and the summary, by form and year. */
   tax: scoped<object>("tax"),
+  /** Reconciliation: the accounts, an account's year of periods, a period's register and its differences. */
+  reconciliation: scoped<object>("reconciliation"),
   /** App-wide, not per company: the AI providers and their usage. `ai()` is the prefix that invalidates both. */
   ai: (part?: "providers" | "usage" | "settings", params?: object): readonly unknown[] =>
     part === undefined ? ["books", "ai"] : params === undefined ? ["books", "ai", part] : ["books", "ai", part, params],
@@ -72,4 +74,5 @@ export type Scope =
   | "imports"
   | "receipts"
   | "rules"
-  | "tax";
+  | "tax"
+  | "reconciliation";

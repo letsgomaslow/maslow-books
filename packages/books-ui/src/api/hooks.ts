@@ -39,6 +39,7 @@ import type {
   PayeeInput,
   ReceiptFieldsInput,
   ReceiptStatus,
+  ReconcileStatementInput,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -327,6 +328,8 @@ const LEDGER_WRITE: Scope[] = [
   "tasks",
   "checklist",
   "tax",
+  // A posting, undo or correction dated inside a reconciled period makes it "Changed since reconciled".
+  "reconciliation",
 ];
 // Review status is a year-end check (`tax` scope).
 const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "checklist", "tax"];
@@ -1037,3 +1040,81 @@ export function useRevealTin(): (payeeId: string) => Promise<{ tin: string }> {
     return client.revealTin(c, payeeId);
   };
 }
+
+// ---------- Reconciliation ----------
+
+/** The bank and card accounts to reconcile (archived last), each with its open unreconciled count. */
+export function useReconciliationAccounts() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.reconciliation(c ?? "", { part: "accounts" }),
+    queryFn: c ? ({ signal }) => client.reconciliationAccounts(c, signal) : skipToken,
+  });
+}
+
+/** An account's periods for `year`; idle until both are known. */
+export function useReconciliationPeriods(sourceAccountId: string | null, year: number | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.reconciliation(c ?? "", { part: "periods", sourceAccountId, year }),
+    queryFn:
+      c && sourceAccountId && year !== null
+        ? ({ signal }) => client.reconciliationPeriods(c, sourceAccountId, year, signal)
+        : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/** The register of the account's period ending `end`; idle while either is null. */
+export function useReconciliationRegister(sourceAccountId: string | null, end: IsoDate | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.reconciliation(c ?? "", { part: "register", sourceAccountId, end }),
+    queryFn:
+      c && sourceAccountId && end
+        ? ({ signal }) => client.reconciliationRegister(c, sourceAccountId, end, signal)
+        : skipToken,
+  });
+}
+
+/** The diff finder for the period ending `end`; idle while either is null (it runs only when asked for). */
+export function useReconciliationDifferences(sourceAccountId: string | null, end: IsoDate | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.reconciliation(c ?? "", { part: "differences", sourceAccountId, end }),
+    queryFn:
+      c && sourceAccountId && end
+        ? ({ signal }) => client.reconciliationDifferences(c, sourceAccountId, end, signal)
+        : skipToken,
+  });
+}
+
+/** A reconciliation write changes the periods, Home's count and the close checklist's line. */
+const RECONCILE_WRITE: Scope[] = ["reconciliation", "dashboard", "checklist"];
+
+export const useSetStatementBalance = () =>
+  useCompanyWrite(
+    (api, c, v: { sourceAccountId: string } & ReconcileStatementInput) =>
+      api.setStatementBalance(c, v.sourceAccountId, { endDate: v.endDate, endingCents: v.endingCents }),
+    RECONCILE_WRITE,
+  );
+
+export const useMarkReconciled = () =>
+  useCompanyWrite(
+    (api, c, v: { sourceAccountId: string; endDate: IsoDate }) => api.markReconciled(c, v.sourceAccountId, v.endDate),
+    RECONCILE_WRITE,
+  );
+
+export const useUnmarkReconciled = () =>
+  useCompanyWrite(
+    (api, c, v: { sourceAccountId: string; endDate: IsoDate }) => api.unmarkReconciled(c, v.sourceAccountId, v.endDate),
+    RECONCILE_WRITE,
+  );
+
+/** "Load statements from Mercury": reads Mercury once, on the owner's press; stored statements change the periods. */
+export const useLoadMercuryStatements = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.loadMercuryStatements(c), [...RECONCILE_WRITE, "mercury"]);

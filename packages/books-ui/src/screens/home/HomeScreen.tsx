@@ -115,10 +115,13 @@ function useMercuryAttention(): AttentionItem[] {
   return items;
 }
 
+/** `1 unreconciled month`, `53 unreconciled months`. */
+export const unreconciledText = (n: number): string => `${n} unreconciled ${n === 1 ? "month" : "months"}`;
+
 function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
   const mercury = useMercuryAttention();
   const booksStart = useCompany().company?.booksStartDate ?? period.from;
-  const { unreviewed, openTasks, uncategorizedCents } = data.attention;
+  const { unreviewed, openTasks, uncategorizedCents, unreconciled } = data.attention;
   const items = [
     {
       label: "Transactions to review",
@@ -132,6 +135,8 @@ function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
       // A balance to date: every uncategorized transaction from the start of the books.
       to: withPeriod("/transactions", { method: "uncategorized" }, { from: booksStart, to: period.to }),
     },
+    // After the close date through the end of last month, whatever period Home shows.
+    { label: "Reconciliation", value: unreconciledText(unreconciled), to: "/reconciliation" },
     ...mercury,
   ];
   return (

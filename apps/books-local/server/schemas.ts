@@ -259,6 +259,21 @@ export const booksPullBody = z.object({ from: isoDate.optional(), to: isoDate.op
 /** `POST /mercury/statements/load`: the first day whose statements load, by default the books start date. */
 export const statementsLoadBody = z.object({ since: isoDate.optional() }).default({});
 
+/**
+ * Reconciliation dates are plain text here: books-core refuses one that isn't a real date, or that no period of the
+ * account ends on, with `INVALID_DATE` (400), in its own words for each case.
+ */
+const reconcileDate = z.string().min(1).max(32);
+
+/** `GET /reconciliation/:sourceAccountId?year=`. */
+export const reconcileYearQuery = z.object({ year: z.coerce.number().int().min(1).max(9999) });
+/** `GET …/register?end=`, `GET …/differences?end=` and `DELETE …/reconciled?end=`. */
+export const reconcileEndQuery = z.object({ end: reconcileDate });
+/** `PUT /reconciliation/:sourceAccountId/statement`: a typed balance in natural terms; null clears it. */
+export const reconcileStatementBody = z.object({ endDate: reconcileDate, endingCents: cents.nullable() }).strict();
+/** `POST /reconciliation/:sourceAccountId/reconciled`. */
+export const reconcileMarkBody = z.object({ endDate: reconcileDate }).strict();
+
 /** The pasted AI provider key; checked (and never echoed) by books-core. */
 export const aiKeyBody = z.object({ key: z.string().max(2000) });
 
