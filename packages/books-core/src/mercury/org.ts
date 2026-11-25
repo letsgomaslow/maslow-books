@@ -48,13 +48,14 @@ export type MercuryProfileField =
   | "addressState"
   | "addressZip";
 
-/** Not in Mercury's API: legal structure, tax classification, formation state, date formed, NAICS, registered states. */
+/** Not in Mercury's API: legal structure, tax classification, formation state, date formed, NAICS, D-U-N-S, states. */
 export const MERCURY_UNAVAILABLE_FIELDS: readonly ProfileField[] = [
   "legalStructure",
   "taxClassification",
   "formationState",
   "dateFormed",
   "naicsCode",
+  "duns",
   "registeredStates",
 ];
 

@@ -18,6 +18,7 @@ const COLUMNS = {
   legalStructure: businessProfiles.legalStructure,
   taxClassification: businessProfiles.taxClassification,
   ein: businessProfiles.ein,
+  duns: businessProfiles.duns,
   formationState: businessProfiles.formationState,
   dateFormed: businessProfiles.dateFormed,
   registeredStates: businessProfiles.registeredStates,

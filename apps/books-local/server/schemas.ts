@@ -97,6 +97,7 @@ export const businessProfileBody = z.object({
   legalStructure: profileText,
   taxClassification: profileText,
   ein: profileText,
+  duns: profileText,
   formationState: profileText,
   dateFormed: profileText,
   registeredStates: z.array(z.string()).optional(),

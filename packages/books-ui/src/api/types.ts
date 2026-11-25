@@ -76,6 +76,8 @@ export interface BusinessProfile {
   taxClassification: TaxClassification | null;
   /** `NN-NNNNNNN`, in full: mask it for display. */
   ein: string | null;
+  /** 9 digits, in full (not a tax ID, so never masked). */
+  duns: string | null;
   formationState: UsState | null;
   dateFormed: IsoDate | null;
   /** Sorted. */

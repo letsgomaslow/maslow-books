@@ -1,0 +1,2 @@
+ALTER TABLE "business_profiles" ADD COLUMN "duns" text;--> statement-breakpoint
+ALTER TABLE "business_profiles" ADD CONSTRAINT "business_profiles_duns_format" CHECK ("business_profiles"."duns" ~ '^[0-9]{9}$');

@@ -425,26 +425,32 @@ export const tasks = pgTable(
  * The owner's business details, one row per company (created on first save; no row means nothing is filled in).
  * Formats and allowed values are checked by `updateBusinessProfile`, which owns writes to this table.
  */
-export const businessProfiles = pgTable("business_profiles", {
-  companyId: text("company_id")
-    .primaryKey()
-    .references(() => companies.id),
-  legalName: text("legal_name"),
-  tradeName: text("trade_name"),
-  legalStructure: text("legal_structure").$type<LegalStructure>(),
-  taxClassification: text("tax_classification").$type<TaxClassification>(),
-  /** Stored in full as `NN-NNNNNNN`; audit rows only ever hold it masked. */
-  ein: text("ein"),
-  formationState: text("formation_state").$type<UsState>(),
-  dateFormed: date("date_formed", { mode: "string" }),
-  registeredStates: text("registered_states").array().$type<UsState[]>().notNull().default(sql`'{}'::text[]`),
-  naicsCode: text("naics_code"),
-  addressStreet: text("address_street"),
-  addressCity: text("address_city"),
-  addressState: text("address_state").$type<UsState>(),
-  addressZip: text("address_zip"),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const businessProfiles = pgTable(
+  "business_profiles",
+  {
+    companyId: text("company_id")
+      .primaryKey()
+      .references(() => companies.id),
+    legalName: text("legal_name"),
+    tradeName: text("trade_name"),
+    legalStructure: text("legal_structure").$type<LegalStructure>(),
+    taxClassification: text("tax_classification").$type<TaxClassification>(),
+    /** Stored in full as `NN-NNNNNNN`; audit rows only ever hold it masked. */
+    ein: text("ein"),
+    /** The 9-digit D-U-N-S Number, in full: a business identifier, not a tax ID, so it is never masked. */
+    duns: text("duns"),
+    formationState: text("formation_state").$type<UsState>(),
+    dateFormed: date("date_formed", { mode: "string" }),
+    registeredStates: text("registered_states").array().$type<UsState[]>().notNull().default(sql`'{}'::text[]`),
+    naicsCode: text("naics_code"),
+    addressStreet: text("address_street"),
+    addressCity: text("address_city"),
+    addressState: text("address_state").$type<UsState>(),
+    addressZip: text("address_zip"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("business_profiles_duns_format", sql`${t.duns} ~ '^[0-9]{9}$'`)],
+);
 
 export const auditLog = pgTable("audit_log", {
   id: bigserial("id", { mode: "bigint" }).primaryKey(),

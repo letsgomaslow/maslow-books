@@ -11,6 +11,7 @@ const EMPTY: BusinessProfile = {
   legalStructure: null,
   taxClassification: null,
   ein: null,
+  duns: null,
   formationState: null,
   dateFormed: null,
   registeredStates: [],
@@ -217,6 +218,7 @@ describe("Business details", () => {
       "Date formed",
       "Tax classification",
       "EIN",
+      "D-U-N-S Number (optional)",
       "Business activity code (NAICS)",
       "Street",
       "City",
@@ -254,6 +256,33 @@ describe("Business details", () => {
     expect(writes(calls)).toEqual([]);
   });
 
+  test("the form accepts dashes and shows the saved number", async () => {
+    const { calls } = renderSettings(routes({ ...PROFILE, duns: "041234567" }));
+    const region = await section();
+    await waitFor(() => expect(value(region, "D-U-N-S Number")).toHaveTextContent("041234567"));
+    const form = await openForm();
+    const duns = within(form).getByLabelText("D-U-N-S Number (optional)");
+    expect(duns).toHaveValue("041234567");
+    await userEvent.clear(duns);
+    await userEvent.type(duns, "12-345-6789");
+    expect(duns).not.toHaveAttribute("aria-invalid");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([{ method: "PUT", path: `${co}/business-profile`, body: { duns: "123456789" } }]),
+    );
+  });
+
+  test("a bad number shows the field error", async () => {
+    const { calls } = renderSettings();
+    const form = await openForm();
+    const duns = within(form).getByLabelText("D-U-N-S Number (optional)");
+    await userEvent.type(duns, "1234-5678");
+    expect(duns).toHaveAttribute("aria-invalid", "true");
+    expect(duns).toHaveAccessibleDescription(/D-U-N-S Number must be 9 digits/);
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(writes(calls)).toEqual([]);
+  });
+
   test("an empty profile reads Not set throughout", async () => {
     renderSettings(routes(EMPTY));
     const region = await section();
@@ -261,5 +290,6 @@ describe("Business details", () => {
     expect(within(region).queryByRole("button", { name: "Show EIN" })).not.toBeInTheDocument();
     expect(value(region, "Registered to do business in")).toHaveTextContent("Not set");
     expect(value(region, "Business address")).toHaveTextContent("Not set");
+    expect(value(region, "D-U-N-S Number")).toHaveTextContent("Not on file");
   });
 });

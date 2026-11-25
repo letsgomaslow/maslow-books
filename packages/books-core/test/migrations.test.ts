@@ -110,6 +110,25 @@ async function seedMultiLineInvoice(db: ReturnType<typeof drizzle>): Promise<voi
 }
 
 describe("migrations upgrade a database that already holds books", () => {
+  it("business_profile_duns: 0031 applies over 0030 with a profile row", async () => {
+    const { db, close } = await upgradeFrom(31, async (old) => {
+      await seedExportedInvoice(old);
+      await old.execute(sql`insert into business_profiles (company_id, legal_name) values ('w', 'Acme')`);
+    });
+    try {
+      const rows = await db.execute(sql`select legal_name, duns from business_profiles`);
+      expect(rows.rows).toEqual([{ legal_name: "Acme", duns: null }]);
+      await db.execute(sql`update business_profiles set duns = '041234567' where company_id = 'w'`);
+      for (const bad of ["12345678", "1234567890", "04-123-4567", "12345678X"]) {
+        await expect(
+          db.execute(sql`update business_profiles set duns = ${bad} where company_id = 'w'`),
+        ).rejects.toThrow();
+      }
+    } finally {
+      await close();
+    }
+  });
+
   it("payment_application_matches: 0030 orders a multi-line exported invoice's lines by the one line order", async () => {
     const { db, close } = await upgradeFrom(30, seedMultiLineInvoice);
     try {

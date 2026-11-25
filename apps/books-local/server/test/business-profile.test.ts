@@ -49,11 +49,23 @@ describe("business profile", () => {
     [{ formationState: "ZZ" }, "formationState", "Choose a US state"],
     [{ registeredStates: ["CA", "QQ"] }, "registeredStates", 'Unknown state code "QQ"'],
     [{ naicsCode: "12" }, "naicsCode", "Business activity code must be 6 digits"],
+    [{ duns: "1234" }, "duns", "D-U-N-S Number must be 9 digits"],
   ])("rejects %j with 400 and a field-level issue", async (body, path, message) => {
     const r = await call<Issues>(h, "PUT", w("/business-profile"), body);
     expect(r.status).toBe(400);
     expect(r.body.error.code).toBe("VALIDATION_ERROR");
     expect(r.body.error.details.issues).toEqual([{ path, message }]);
+  });
+
+  it("PUT stores a D-U-N-S typed with dashes as 9 digits and never echoes a bad one", async () => {
+    const ok = await call<Record<string, unknown>>(h, "PUT", w("/business-profile"), { duns: "04-123-4567" });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ duns: "041234567" });
+    const bad = await call<Issues>(h, "PUT", w("/business-profile"), { duns: "QZX-7319-4" });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).not.toMatch(/QZX|7319/);
+    const cleared = await call<Record<string, unknown>>(h, "PUT", w("/business-profile"), { duns: null });
+    expect(cleared.body).toMatchObject({ duns: null });
   });
 
   it("rejects a wrongly typed body with 400 naming the field", async () => {
