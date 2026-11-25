@@ -3,7 +3,16 @@ import { join } from "node:path";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { auditLog, journalEntries, journalLines, ledgers, lineTags, tags } from "../src/db/schema.ts";
+import {
+  auditLog,
+  bankTransactions,
+  journalEntries,
+  journalLines,
+  ledgers,
+  lineTags,
+  sourceAccounts,
+  tags,
+} from "../src/db/schema.ts";
 import {
   createCompany,
   createTag,
@@ -13,6 +22,7 @@ import {
   importMercuryExport,
   listTags,
   listTransactions,
+  postEntry,
   recategorizeEntry,
   renameTagGroup,
   setEntryTags,
@@ -81,9 +91,12 @@ describe("tags engine", () => {
   });
 
   /** A company imported from the tagged copy (the working import closes it through 2025-12-31). */
-  async function fresh(kind: "working" | "mirror" = "working"): Promise<string> {
+  async function fresh(
+    kind: "working" | "mirror" = "working",
+    edit: (dir: string) => Promise<void> = tagged,
+  ): Promise<string> {
     let companyId = "";
-    await withFixtureCopy(tagged, async (dir) => {
+    await withFixtureCopy(edit, async (dir) => {
       const { id } = await createCompany(db, { name: `Tags ${kind}`, booksStartDate: "2025-01-01", kind });
       await importMercuryExport(db, { exportDir: dir, companyId: id, mode: kind, actor: "test" });
       companyId = id;
@@ -455,6 +468,104 @@ describe("tags engine", () => {
     await recategorizeEntry(db, companyId, e6, splits, "me");
     expect(await lineTagsOf(e6)).toEqual({ "2101": [], "54020": [clientB], "55500": [] });
     expect(await rowTags(companyId, "E6")).toEqual(["Client B"]);
+  });
+
+  it("adding a tag only some category lines carry is no change to the entry: nothing written or audited", async () => {
+    const companyId = await fresh();
+    const [clientB, e6] = [await tagOf(companyId, "Client B"), await entryOf(companyId, "E6")];
+    const splits = [
+      { ledgerId: await ledgerOf(companyId, "54020"), amountCents: 1500n },
+      { ledgerId: await ledgerOf(companyId, "55500"), amountCents: 500n },
+    ];
+    await recategorizeEntry(db, companyId, e6, splits, "me");
+    // E6 already carries Client B (on its software line): the entry's tags stay the same, so the meals line is left.
+    expect(await setEntryTags(db, companyId, { entryIds: [e6], add: [clientB] }, "me")).toEqual({ updated: 0 });
+    expect(await lineTagsOf(e6)).toEqual({ "2101": [], "54020": [clientB], "55500": [] });
+    expect(await audits(companyId, "entry.tags")).toEqual([]);
+  });
+
+  it("tags are checked even with no entries", async () => {
+    const companyId = await fresh();
+    const other = await fresh();
+    const foreign = await tagOf(other, "Travel");
+    await expect(setEntryTags(db, companyId, { entryIds: [], add: [foreign] }, "me")).rejects.toMatchObject({
+      code: "UNKNOWN_TAG",
+    });
+    expect(await setEntryTags(db, companyId, { entryIds: [] }, "me")).toEqual({ updated: 0 });
+  });
+
+  it("a tag both added and removed is added", async () => {
+    const companyId = await fresh();
+    const [travel, e3, e8] = [
+      await tagOf(companyId, "Travel"),
+      await entryOf(companyId, "E3"),
+      await entryOf(companyId, "E8"),
+    ];
+    const both = { add: [travel], remove: [travel] };
+    expect(await setEntryTags(db, companyId, { entryIds: [e3, e8], ...both }, "me")).toEqual({ updated: 1 });
+    expect(await rowTags(companyId, "E3")).toEqual(["Client A", "Travel"]);
+    expect(await rowTags(companyId, "E8")).toEqual(["Travel"]);
+    expect((await audits(companyId, "entry.tags")).map((a) => a.entityId)).toEqual([e8]);
+  });
+
+  it("an entry with only bank lines has nothing to tag", async () => {
+    const companyId = await fresh();
+    const travel = await tagOf(companyId, "Travel");
+    const accounts = await db
+      .select({ id: sourceAccounts.id, ledgerId: sourceAccounts.ledgerId })
+      .from(sourceAccounts)
+      .where(eq(sourceAccounts.companyId, companyId))
+      .orderBy(asc(sourceAccounts.name));
+    // A transfer between the two accounts, both sides from the bank feed.
+    const lines = [];
+    for (const [i, account] of accounts.entries()) {
+      const amountCents = i === 0 ? -1000n : 1000n;
+      const id = crypto.randomUUID();
+      await db.insert(bankTransactions).values({
+        id,
+        companyId,
+        sourceAccountId: account.id,
+        amountCents,
+        postedAt: new Date("2026-03-15T12:00:00Z"),
+        description: "Transfer",
+      });
+      lines.push({ ledgerId: account.ledgerId ?? "", amountCents, bankTransactionId: id });
+    }
+    expect(lines).toHaveLength(2);
+    const entry = { date: "2026-03-15", description: "Transfer", creationSource: "transaction" as const, lines };
+    const { id } = await postEntry(db, companyId, entry, "test");
+    expect(await setEntryTags(db, companyId, { entryIds: [id], add: [travel] }, "me")).toEqual({ updated: 0 });
+    expect(Object.values(await lineTagsOf(id)).flat()).toEqual([]);
+    expect(await audits(companyId, "entry.tags")).toEqual([]);
+  });
+
+  it("imported duplicate names that differ only by case can be disabled, used and renamed apart", async () => {
+    const duplicates = (dir: string) =>
+      addExportTags(
+        dir,
+        [
+          { id: "ext-rush", name: "Rush", tagGroupId: DEPARTMENT },
+          { id: "ext-rush-upper", name: "RUSH", tagGroupId: DEPARTMENT },
+        ],
+        { E2: ["ext-rush"] },
+      );
+    const companyId = await fresh("working", duplicates);
+    const [rush, upper, e8] = [
+      await tagOf(companyId, "Rush"),
+      await tagOf(companyId, "RUSH"),
+      await entryOf(companyId, "E8"),
+    ];
+    await updateTag(db, companyId, upper, { enabled: false }, "me");
+    expect(await setEntryTags(db, companyId, { entryIds: [e8], add: [rush] }, "me")).toEqual({ updated: 1 });
+    await updateTag(db, companyId, upper, { name: "Rush (old)" }, "me");
+    await expect(updateTag(db, companyId, upper, { name: "rush" }, "me")).rejects.toMatchObject({
+      code: "TAG_EXISTS",
+    });
+    const dept = (await listTags(db, companyId)).groups.find((g) => g.name === "Department");
+    expect(dept?.tags.map((t) => [t.name, t.enabled, t.usageCount])).toEqual([
+      ["Rush", true, 2],
+      ["Rush (old)", false, 0],
+    ]);
   });
 
   it("the mirror refuses every tag write", async () => {

@@ -24,11 +24,13 @@ import {
   type BooksDb,
   createCompany,
   deleteManualEntry,
+  deleteTag,
   EntryValidationError,
   InvoiceMatchError,
   importMercuryExport,
   invoiceDetail,
   listInvoices,
+  listTags,
   listTransactions,
   matchInvoicePayment,
   NotFoundError,
@@ -591,6 +593,27 @@ describe("unmatch", () => {
       .where(eq(journalLines.journalEntryId, m.entryId));
     expect(tagged).toEqual([{ tagId: m.tagId }]);
     expect(await suggestDeposits(s.db, s.companyId, m.invoiceId)).toHaveLength(1);
+  });
+
+  it("a tag the match took off the deposit stays in use until the unmatch puts it back", async () => {
+    const s = await scene();
+    const m = await matched(s, { tagged: true });
+    const tagId = m.tagId ?? "";
+    const carried = () =>
+      s.db
+        .select({ tagId: lineTags.tagId })
+        .from(lineTags)
+        .innerJoin(journalLines, eq(journalLines.id, lineTags.journalLineId))
+        .where(eq(journalLines.journalEntryId, m.entryId));
+    const usage = async () =>
+      (await listTags(s.db, s.companyId)).groups.flatMap((g) => g.tags).find((t) => t.id === tagId)?.usageCount;
+    // The invoice books the deposit to Sales, so no line carries the tag: only the kept prior lines do.
+    expect(await carried()).toEqual([]);
+    expect(await usage()).toBe(1);
+    await expect(deleteTag(s.db, s.companyId, tagId, "test")).rejects.toMatchObject({ code: "TAG_IN_USE" });
+    await unmatchInvoicePayment(s.db, s.companyId, m.applicationId, "test");
+    expect(await carried()).toEqual([{ tagId }]);
+    expect(await usage()).toBe(1);
   });
 
   it("unmatch succeeds through the MATCHED_TO_INVOICE guard, and a failure in the restore leaves the application", async () => {

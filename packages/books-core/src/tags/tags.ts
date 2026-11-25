@@ -5,6 +5,7 @@ import { journalEntries, journalLines, lineTags, tagGroups, tags } from "../db/s
 import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { NotFoundError } from "../ledger/errors.ts";
+import { tagUsesSql } from "../queries/tags.ts";
 import { TagError } from "./errors.ts";
 
 const MAX_NAME = 60;
@@ -222,13 +223,16 @@ export async function updateTag(
   });
 }
 
-/** Delete a tag no line carries. Checks: READ_ONLY_COMPANY, NOT_FOUND, TAG_IN_USE (disable a used tag instead). */
+/**
+ * Delete a tag nothing uses: no line carries it and no matched deposit would get it back on unmatch.
+ * Checks: READ_ONLY_COMPANY, NOT_FOUND, TAG_IN_USE (disable a used tag instead).
+ */
 export async function deleteTag(db: BooksDb, companyId: string, tagId: string, actor: string): Promise<void> {
   await db.transaction(async (tx) => {
     await loadWritableCompany(tx, companyId);
     const tag = await loadTag(tx, companyId, tagId);
-    const [use] = await tx.select({ id: lineTags.tagId }).from(lineTags).where(eq(lineTags.tagId, tagId)).limit(1);
-    if (use) throw new TagError("TAG_IN_USE", "The tag is in use: disable it instead");
+    const use = await tx.execute(sql`select 1 from (${tagUsesSql(companyId)}) uses where tag_id = ${tagId} limit 1`);
+    if (use.rows.length > 0) throw new TagError("TAG_IN_USE", "The tag is in use: disable it instead");
     await tx.delete(tags).where(eq(tags.id, tagId));
     await writeAudit(tx, companyId, {
       actor,
@@ -291,35 +295,61 @@ async function categoryLines(tx: Tx, companyId: string, entryIds: string[]): Pro
 
 interface Retag {
   inserts: { lineId: string; tagId: string }[];
+  /** The lines of the changed entries (a dropped tag is deleted from them). */
+  changedLines: string[];
   /** Per changed entry: its distinct tags before and after, sorted. */
   changed: Map<string, { before: string[]; after: string[] }>;
 }
 
-/** What `add` and `remove` write: a line gains each `add` tag it lacks and loses each `remove` tag not also added. */
+/**
+ * What `add` and `remove` write, judged per entry: an entry whose distinct tag set stays the same is left as it is
+ * (nothing written, not counted, not audited), even if `add` names a tag only some of its lines carry. A changed
+ * entry's lines each gain every `add` tag they lack and lose every `remove` tag not also added.
+ */
 function planRetag(lines: CategoryLine[], add: string[], dropped: string[]): Retag {
-  const plan: Retag = { inserts: [], changed: new Map() };
-  const tagsOf = new Map<string, { before: Set<string>; after: Set<string>; touched: boolean }>();
-  for (const line of lines) {
-    const entry = tagsOf.get(line.entryId) ?? { before: new Set(), after: new Set(), touched: false };
-    const gains = add.filter((t) => !line.tagIds.has(t));
-    const kept = [...line.tagIds].filter((t) => !dropped.includes(t));
-    for (const t of line.tagIds) entry.before.add(t);
-    for (const t of [...kept, ...gains]) entry.after.add(t);
-    entry.touched ||= gains.length > 0 || kept.length < line.tagIds.size;
-    plan.inserts.push(...gains.map((tagId) => ({ lineId: line.id, tagId })));
-    tagsOf.set(line.entryId, entry);
-  }
-  for (const [entryId, e] of tagsOf) {
-    if (e.touched) plan.changed.set(entryId, { before: [...e.before].sort(), after: [...e.after].sort() });
+  const byEntry = new Map<string, CategoryLine[]>();
+  for (const line of lines) byEntry.set(line.entryId, [...(byEntry.get(line.entryId) ?? []), line]);
+  const plan: Retag = { inserts: [], changedLines: [], changed: new Map() };
+  for (const [entryId, own] of byEntry) {
+    const before = [...new Set(own.flatMap((l) => [...l.tagIds]))].sort();
+    const after = [...new Set([...before.filter((t) => !dropped.includes(t)), ...add])].sort();
+    if (before.join() === after.join()) continue;
+    for (const line of own) {
+      plan.inserts.push(...add.filter((t) => !line.tagIds.has(t)).map((tagId) => ({ lineId: line.id, tagId })));
+      plan.changedLines.push(line.id);
+    }
+    plan.changed.set(entryId, { before, after });
   }
   return plan;
 }
 
+/** Writes the plan's `line_tags` changes and one `entry.tags` audit per changed entry. */
+async function applyRetag(tx: Tx, companyId: string, plan: Retag, dropped: string[], actor: string): Promise<void> {
+  if (dropped.length > 0 && plan.changedLines.length > 0) {
+    await tx
+      .delete(lineTags)
+      .where(and(inArray(lineTags.journalLineId, plan.changedLines), inArray(lineTags.tagId, dropped)));
+  }
+  if (plan.inserts.length > 0) {
+    await tx.insert(lineTags).values(plan.inserts.map((r) => ({ companyId, journalLineId: r.lineId, tagId: r.tagId })));
+  }
+  for (const [entryId, { before, after }] of plan.changed) {
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "entry.tags",
+      entityType: "journal_entry",
+      entityId: entryId,
+      before,
+      after,
+    });
+  }
+}
+
 /**
- * Add and remove tags on every non-bank line of each entry, all or nothing. Tags are labels: this writes
- * `line_tags` only, so it is allowed on entries in a closed (or tax-filed) period, whose amounts, categories and
- * dates stay locked. Entries with no change are not counted or audited.
- * Checks, in order: READ_ONLY_COMPANY, NOT_FOUND (entry), UNKNOWN_TAG, TAG_DISABLED.
+ * Add and remove tags on every non-bank line of each entry, all or nothing; a tag in both lists is added. Tags are
+ * labels: this writes `line_tags` only, so it is allowed on entries in a closed (or tax-filed) period, whose amounts,
+ * categories and dates stay locked. An entry whose set of tags doesn't change is not written, counted or audited.
+ * Checks, in order: READ_ONLY_COMPANY, UNKNOWN_TAG, TAG_DISABLED, NOT_FOUND (entry).
  */
 export async function setEntryTags(
   db: BooksDb,
@@ -332,29 +362,10 @@ export async function setEntryTags(
   const dropped = [...new Set(input.remove ?? [])].filter((t) => !add.includes(t));
   return db.transaction(async (tx) => {
     await loadWritableCompany(tx, companyId);
-    if (entryIds.length === 0) return { updated: 0 };
-    const lines = await categoryLines(tx, companyId, entryIds);
     await assertTagsUsable(tx, companyId, add, input.remove ?? []);
-    const plan = planRetag(lines, add, dropped);
-    if (dropped.length > 0 && lines.length > 0) {
-      const lineIds = lines.map((l) => l.id);
-      await tx.delete(lineTags).where(and(inArray(lineTags.journalLineId, lineIds), inArray(lineTags.tagId, dropped)));
-    }
-    if (plan.inserts.length > 0) {
-      await tx
-        .insert(lineTags)
-        .values(plan.inserts.map((r) => ({ companyId, journalLineId: r.lineId, tagId: r.tagId })));
-    }
-    for (const [entryId, { before, after }] of plan.changed) {
-      await writeAudit(tx, companyId, {
-        actor,
-        action: "entry.tags",
-        entityType: "journal_entry",
-        entityId: entryId,
-        before,
-        after,
-      });
-    }
+    if (entryIds.length === 0) return { updated: 0 };
+    const plan = planRetag(await categoryLines(tx, companyId, entryIds), add, dropped);
+    await applyRetag(tx, companyId, plan, dropped, actor);
     return { updated: plan.changed.size };
   });
 }
