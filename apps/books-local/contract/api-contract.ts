@@ -86,6 +86,7 @@ import type {
   listTransactions,
   loadMercuryStatementHistory,
   matchInvoicePayment,
+  mercuryAttachments,
   postBatch,
   postHeldRowAsCorrection,
   previewCardPaid,
@@ -188,6 +189,7 @@ import type {
   ListResult,
   MappingApplied,
   MercuryAccount,
+  MercuryAttachmentsResult,
   MercuryChangeApplied,
   MercuryConnection,
   MercuryMappingChoice,
@@ -252,6 +254,7 @@ import type { BalancedNode } from "../server/routes/ledgers.ts";
 import type {
   InvoiceSyncBody,
   MaskedProfileSuggestion,
+  MercuryAttachmentsBody,
   MercuryChangeAppliedBody,
   ShadowDecisionBody,
 } from "../server/routes/mercury.ts";
@@ -436,6 +439,9 @@ export type ApiContract = [
   Expect<Same<Jsonify<MercuryChangeAppliedBody>, MercuryChangeApplied>>,
   // Invoice sync from Mercury Invoicing (Plan 5 Task 5): POST /invoices/sync.
   Expect<Same<Jsonify<InvoiceSyncBody>, InvoiceSyncResult>>,
+  // Receipt links from Mercury (Plan 5 Task 17): GET /entries/:entryId/mercury-attachments.
+  Expect<Same<Served<typeof mercuryAttachments>, MercuryAttachmentsResult>>,
+  Expect<Same<Jsonify<MercuryAttachmentsBody>, MercuryAttachmentsResult>>,
   // Mercury statement history for reconciliation (Plan 5 Task 7): POST /mercury/statements/load.
   Expect<Same<Served<typeof loadMercuryStatementHistory>, StatementHistoryResult>>,
   // Shadow comparison (Task 13): the report, the owner's decisions and a manual Books pull.

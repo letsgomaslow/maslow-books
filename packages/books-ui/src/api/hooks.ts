@@ -308,6 +308,20 @@ export function useMercuryComparison(params: { filter?: ShadowFilter }) {
   });
 }
 
+/**
+ * The files Mercury holds for an entry; idle until `enabled` (the owner opened "Receipts in Mercury"). The links are
+ * time-limited, so an answer is reused for 10 minutes at most; nothing in the app persists queries.
+ */
+export function useMercuryAttachments(entryId: string, enabled: boolean) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.mercuryAttachments(c ?? "", entryId),
+    queryFn: c && enabled ? ({ signal }) => client.mercuryAttachments(c, entryId, signal) : skipToken,
+    staleTime: 10 * 60_000,
+  });
+}
+
 /** The rule a categorized entry suggests (name, words to match, ledger); idle while `entryId` is null. */
 export function useRuleSuggestion(entryId: string | null) {
   const client = useBooksApi();

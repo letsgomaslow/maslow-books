@@ -39,6 +39,15 @@ export const queryKeys = {
     "cardPaidPreview",
     input,
   ],
+  /**
+   * An entry's files in Mercury: in no write scope, so no edit or sync refetches it from Mercury while it is open (it
+   * reads Mercury once per bank line).
+   */
+  mercuryAttachments: (companyId: string, entryId: string): readonly unknown[] => [
+    ...company(companyId),
+    "mercuryAttachments",
+    entryId,
+  ],
   checklist: scoped<IsoDate>("checklist"),
   /** Invoices: the list by filter, one invoice's detail and suggestions, and the unmatched deposits. */
   invoices: scoped<object>("invoices"),

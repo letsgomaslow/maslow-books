@@ -15,6 +15,7 @@ import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, sumCents, toBigCents } from "../../format/money";
 import { EntryReceipts } from "../receipts/EntryReceipts";
+import { MercuryReceipts } from "./MercuryReceipts";
 import { ledgerNameOf, type RuleOffer, ruleOfferLabel } from "./ruleOffer";
 import { SplitEditor } from "./SplitEditor";
 import { TagPicker } from "./TagPicker";
@@ -272,6 +273,8 @@ function TransactionTab(props: TransactionTabProps) {
       {readOnly ? null : <RuleOfferButton detail={detail} rules={props.rules} />}
       {!locked && !readOnly ? <ReviewToggle detail={detail} /> : null}
       <EntryReceipts detail={detail} />
+      {/* Keyed by entry: stepping to the next one closes it (no Mercury read per step). */}
+      <MercuryReceipts key={`mercury-${detail.entry.id}`} detail={detail} />
     </div>
   );
 }

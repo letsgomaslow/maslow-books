@@ -198,6 +198,20 @@ export interface MercuryChangeApplied {
   applied: boolean;
 }
 
+/** A file Mercury holds for one of an entry's bank lines. `url` is a time-limited link: never stored or logged. */
+export interface MercuryAttachment {
+  /** The bank line's id (as `EntryLine.bankTransactionId`). */
+  bankTransactionId: string;
+  fileName: string;
+  kind: "receipt" | "checkImage" | "other";
+  url: string;
+}
+
+/** `GET /entries/:entryId/mercury-attachments`: `notMercury` when no bank line came from Mercury. */
+export type MercuryAttachmentsResult =
+  | { status: "ok"; items: MercuryAttachment[] }
+  | { status: "notConnected" | "notMercury" };
+
 // ---- Shadow comparison with Mercury Books ----
 
 export type ShadowSource = "rule" | "user" | "transfer" | "uncategorized" | "ai";

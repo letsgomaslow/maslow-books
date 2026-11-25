@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
@@ -8,6 +8,7 @@ import {
   BOOKS_NAV,
   BooksApiProvider,
   COMPANY_STORAGE_KEY,
+  DEMO_MODE_STORAGE_KEY,
   type EntryDetail,
   type LedgerNode,
   type TransactionRow,
@@ -809,5 +810,84 @@ describe("Transactions XLSX export", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not export: The server stopped");
     expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
     expect(screen.getByRole("status", { name: "Transactions export" })).toHaveTextContent("");
+  });
+});
+
+describe("Receipts in Mercury", () => {
+  const attachmentsPath = `${co}/entries/e10/mercury-attachments`;
+  const SIGNED = "https://files.mercury.example/receipt.pdf?X-Amz-Signature=sig";
+  const panelRoutes = (answer: unknown) => ({
+    ...screenRoutes(),
+    [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    [`GET ${attachmentsPath}`]: answer,
+  });
+  const fetched = (calls: Call[]) => calls.filter((c) => c.path === attachmentsPath);
+
+  async function openDisclosure(): Promise<HTMLElement> {
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    const toggle = await within(panel).findByRole("button", { name: "Receipts in Mercury" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    return panel;
+  }
+
+  test("the disclosure fetches on open and shows the links", async () => {
+    const items = [
+      { bankTransactionId: "bt-e10", fileName: "receipt.pdf", kind: "receipt", url: SIGNED },
+      { bankTransactionId: "bt-e10", fileName: "check-front.png", kind: "checkImage", url: "https://files.example/c" },
+    ];
+    const { calls } = renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "ok", items }));
+    await screen.findByRole("dialog", { name: "Entry e10" });
+    expect(fetched(calls)).toEqual([]);
+    const panel = await openDisclosure();
+    const link = await within(panel).findByRole("link", { name: "Open receipt.pdf (opens in a new tab)" });
+    expect(link).toHaveAttribute("href", SIGNED);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(panel).getByRole("link", { name: "Open check-front.png (opens in a new tab)" })).toBeInTheDocument();
+    expect(within(panel).getByText("Check image")).toBeInTheDocument();
+    expect(fetched(calls)).toHaveLength(1);
+  });
+
+  test("the not-connected state links to Settings", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "notConnected" }));
+    const panel = await openDisclosure();
+    const link = await within(panel).findByRole("link", { name: "Connect Mercury in Settings to see its receipts" });
+    expect(link).toHaveAttribute("href", "/settings");
+  });
+
+  test("no files reads No receipts in Mercury; an entry not from Mercury says so quietly", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "ok", items: [] }));
+    expect(await within(await openDisclosure()).findByText("No receipts in Mercury")).toBeInTheDocument();
+    cleanup();
+    renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "notMercury" }));
+    expect(await within(await openDisclosure()).findByText("This transaction isn't from Mercury.")).toBeInTheDocument();
+  });
+
+  // Neither can ever hold a Mercury token: "Connect Mercury in Settings" would be a dead end there.
+  test("the Mercury mirror and a demo show no Mercury receipts", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    const mirror = renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...panelRoutes({ status: "notConnected" }),
+      [`GET /api/companies/${MIRROR.id}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    });
+    expect(
+      await within(await screen.findByRole("dialog", { name: "Entry e10" })).findByText("Money out"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Receipts in Mercury" })).not.toBeInTheDocument();
+    expect(mirror.calls.filter((c) => c.path.endsWith("/mercury-attachments"))).toEqual([]);
+    cleanup();
+    localStorage.clear();
+    localStorage.setItem(DEMO_MODE_STORAGE_KEY, "on");
+    const demo = renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...panelRoutes({ status: "notConnected" }),
+      "GET /api/companies": [{ ...WORKING, isDemo: true }],
+    });
+    expect(
+      await within(await screen.findByRole("dialog", { name: "Entry e10" })).findByText("Money out"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Receipts in Mercury" })).not.toBeInTheDocument();
+    expect(fetched(demo.calls)).toEqual([]);
   });
 });

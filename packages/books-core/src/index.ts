@@ -123,6 +123,7 @@ export {
 export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/errors.ts";
 export * from "./ledger/index.ts";
 export * from "./mercury/accounts.ts";
+export * from "./mercury/attachments.ts";
 export {
   backfillFromMirror,
   MERCURY_BOOKS_END,

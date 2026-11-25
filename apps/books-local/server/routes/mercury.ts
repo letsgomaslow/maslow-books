@@ -17,10 +17,12 @@ import {
   loadMercuryStatementHistory,
   localToday,
   type MercuryAccountView,
+  type MercuryAttachmentsResult,
   type MercuryClient,
   MercuryError,
   type MercuryProfileSuggestion,
   maskEin,
+  mercuryAttachments,
   mercuryClientFor,
   mercuryProfileSuggestion,
   mercuryTokenAccount,
@@ -225,6 +227,13 @@ function syncRoutes(router: Router, db: BooksDb, deps: MercuryDeps) {
   });
 }
 
+/** The company's client, or null when no token is saved (nothing is sent to Mercury either way). */
+const clientOrNull = (clientFor: ClientFor, companyId: string): Promise<MercuryClient | null> =>
+  clientFor(companyId).catch((e: unknown) => {
+    if (e instanceof MercuryError && e.code === "NOT_CONNECTED") return null;
+    throw e;
+  });
+
 /** `POST /invoices/sync`: what the invoice sync did, or `notConnected` when no token is saved (ruling G4). */
 export type InvoiceSyncBody = InvoiceSyncResult | { status: "notConnected" };
 
@@ -236,13 +245,28 @@ function invoiceSyncRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
   router.post("/invoices/sync", async (_req, res) => {
     const { id } = companyOf(res);
     await loadMercuryCompany(db, id);
-    const client = await clientFor(id).catch((e: unknown) => {
-      if (e instanceof MercuryError && e.code === "NOT_CONNECTED") return null;
-      throw e;
-    });
+    const client = await clientOrNull(clientFor, id);
     const body: InvoiceSyncBody = client
       ? await syncMercuryInvoices(db, client, id, ACTOR)
       : { status: "notConnected" };
+    sendJson(res, body);
+  });
+}
+
+/** `GET /entries/:entryId/mercury-attachments`. */
+export type MercuryAttachmentsBody = MercuryAttachmentsResult;
+
+/**
+ * The entry panel's "Receipts in Mercury" (Task 17), mounted here (ruling G4) because this router holds the Mercury
+ * client. A read: nothing is stored or audited, and any company may ask (the demo and the mirror have no token, so
+ * they read `notConnected`). Each item's `url` is a time-limited file link: `no-store`, and never logged.
+ */
+function attachmentRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
+  router.get("/entries/:entryId/mercury-attachments", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const { id } = companyOf(res);
+    const client = await clientOrNull(clientFor, id);
+    const body: MercuryAttachmentsBody = await mercuryAttachments(db, client, id, req.params.entryId);
     sendJson(res, body);
   });
 }
@@ -281,5 +305,6 @@ export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
   comparisonRoutes(router, db, clientFor);
   statementRoutes(router, db, clientFor);
   invoiceSyncRoutes(router, db, clientFor);
+  attachmentRoutes(router, db, clientFor);
   return router;
 }

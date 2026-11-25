@@ -66,6 +66,7 @@ import type {
   ManualEntryInput,
   MappingApplied,
   MercuryAccount,
+  MercuryAttachmentsResult,
   MercuryChangeApplied,
   MercuryConnection,
   MercuryMappingChoice,
@@ -391,6 +392,9 @@ export function createBooksClient(opts: ClientOptions) {
       call<MercuryChangeApplied>("POST", co(c, `/mercury/changes/${id(mercuryId)}/apply`)),
     applyMercuryProfile: (c: string, input: MercuryProfileApplyInput) =>
       call<MercuryProfileApplyResult>("POST", co(c, "/mercury/profile-suggestion/apply"), input),
+    /** Reads Mercury (one call per bank line): only sent when "Receipts in Mercury" is opened. */
+    mercuryAttachments: (c: string, entryId: string, signal?: AbortSignal) =>
+      get<MercuryAttachmentsResult>(co(c, `/entries/${id(entryId)}/mercury-attachments`), signal),
     aiProviders: (signal?: AbortSignal) => get<AiProviders>("/ai/providers", signal),
     /** The owner's AI choices alone: no provider is probed for them. */
     aiSettings: (signal?: AbortSignal) => get<AiSettings>("/ai/settings", signal),
