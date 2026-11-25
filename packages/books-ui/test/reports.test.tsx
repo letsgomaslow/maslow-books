@@ -1,8 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { strFromU8, unzipSync } from "fflate";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   AppShell,
   type BalanceSheet,
@@ -22,8 +23,8 @@ import {
   TrialBalanceScreen,
 } from "../src/index";
 import { reportCsv } from "../src/screens/reports/csv";
-import { cashFlowModel, profitAndLossModel } from "../src/screens/reports/model";
-import { defaultRoutes, LocationProbe, mockFetch, stubLayout, WORKING } from "./helpers";
+import { balanceSheetModel, cashFlowModel, profitAndLossModel } from "../src/screens/reports/model";
+import { captureDownloads, defaultRoutes, LocationProbe, mockFetch, stubLayout, WORKING } from "./helpers";
 
 // ---- Fixture-shaped API responses (cents are integer strings, on each row's natural side) ----
 
@@ -615,6 +616,102 @@ describe("CSV", () => {
         "",
       ].join("\r\n"),
     );
+  });
+
+  // Pinned from reportCsv's output before the XLSX export shared its row walker (ruling G13): bytes unchanged.
+  test("a balance sheet keeps its depth indentation and its Check footer last", () => {
+    const earnings = new Map([
+      ["re", "retainedEarnings"],
+      ["cye", "currentYearEarnings"],
+    ]);
+    expect(reportCsv(balanceSheetModel(BALANCE_SHEET, earnings))).toBe(
+      [
+        "Account,Jan 2026,Feb 2026",
+        "Asset,1100.00,1092.50",
+        "  Current Assets,1100.00,942.50",
+        "    Cash and Cash Equivalents,1100.00,942.50",
+        "      Checking,1100.00,942.50",
+        "  Non-Current Assets,0.00,0.00",
+        "  Transfers Between Accounts,0.00,150.00",
+        "    Transfers Between Accounts,0.00,150.00",
+        "Liability,-339.75,-339.75",
+        "  Current Liabilities,-339.75,-339.75",
+        "    Credit Cards Payable,-239.75,-239.75",
+        "      Card,60.25,60.25",
+        "    Short Term Debt,-100.00,-100.00",
+        "  Non-Current Liabilities,0.00,0.00",
+        "Equity,1439.75,1432.25",
+        "  Equity,0.00,0.00",
+        "    Owner Contributions,0.00,0.00",
+        "  Retained Earnings,1439.75,1432.25",
+        "    Opening Balance RE,1000.00,1000.00",
+        "    Retained Earnings,459.75,459.75",
+        "    Current Year Earnings,-20.00,-27.50",
+        "Check: Assets − (Liabilities + Equity),0.00,0.00",
+        "",
+      ].join("\r\n"),
+    );
+  });
+});
+
+describe("XLSX export", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const workbook = async (blob: Blob | undefined): Promise<Record<string, string>> => {
+    if (!blob) throw new Error("nothing saved");
+    const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    return Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, strFromU8(bytes)]));
+  };
+
+  test("Export XLSX on the P&L saves profit-and-loss_<from>_<to>.xlsx", async () => {
+    const saved = captureDownloads();
+    renderAt(`/reports/profit-and-loss?${RANGE}`);
+    await screen.findByRole("table", { name: "Profit & loss" });
+    expect(screen.getByRole("button", { name: "Export CSV" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    await waitFor(() => expect(saved.names).toEqual(["profit-and-loss_2026-01-01_2026-02-28.xlsx"]));
+    const parts = await workbook(saved.blobs[0]);
+    expect(parts["xl/workbook.xml"]).toContain('name="Profit &amp; loss"');
+    expect(parts["xl/sharedStrings.xml"]).toContain("  Sales Revenue");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("every statement, the trial balance and the general ledger offer Export XLSX", async () => {
+    const saved = captureDownloads();
+    const routes = routesWith({ [`GET ${co}/reports/trial-balance`]: trialBalance("110000") });
+    renderAt("/reports/trial-balance?asOf=2026-02-28", routes);
+    await screen.findByRole("table", { name: "Trial balance" });
+    await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    await waitFor(() => expect(saved.names).toEqual(["trial-balance_2026-02-28.xlsx"]));
+    cleanup();
+    renderAt(`/reports/general-ledger?${RANGE}&ledger=software`);
+    await within(await screen.findByRole("grid", { name: "General ledger lines" })).findByText("Adjustment");
+    await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    await waitFor(() => expect(saved.names.at(-1)).toBe("general-ledger_2026-01-01_2026-02-28.xlsx"));
+    expect((await workbook(saved.blobs.at(-1)))["xl/sharedStrings.xml"]).toContain("Balance");
+    for (const kind of ["balance-sheet", "cash-flow"]) {
+      cleanup();
+      renderAt(`/reports/${kind}?${RANGE}`);
+      await screen.findByRole("table");
+      expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
+    }
+  });
+
+  test("an amount too large for a spreadsheet says so in plain words and saves nothing", async () => {
+    const saved = captureDownloads();
+    const huge: ProfitAndLoss = {
+      ...PROFIT_AND_LOSS,
+      rows: [row("Net Profit", "computed", ["9007199254740993", "0"])],
+    };
+    renderAt(`/reports/profit-and-loss?${RANGE}`, routesWith({ [`GET ${co}/reports/profit-and-loss`]: huge }));
+    await screen.findByRole("table", { name: "Profit & loss" });
+    await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not export: an amount is too large for a spreadsheet.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent("9007199254740993");
+    expect(saved.names).toEqual([]);
+    expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
   });
 });
 

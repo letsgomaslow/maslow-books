@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   AppShell,
   BOOKS_NAV,
@@ -13,7 +13,16 @@ import {
   type TransactionRow,
   TransactionsScreen,
 } from "../src/index";
-import { type Call, defaultRoutes, LocationProbe, MIRROR, mockFetch, stubLayout, WORKING } from "./helpers";
+import {
+  type Call,
+  captureDownloads,
+  defaultRoutes,
+  LocationProbe,
+  MIRROR,
+  mockFetch,
+  stubLayout,
+  WORKING,
+} from "./helpers";
 
 // ---- Fixture-shaped API responses (cents are integer strings, debit-positive) ----
 
@@ -728,5 +737,74 @@ describe("Transactions screen", () => {
     await findRow("E9 Owner deposit");
     expect(screen.queryByRole("checkbox", { name: /^Select/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Change category/ })).not.toBeInTheDocument();
+    // Exporting is a read: the mirror may export.
+    expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
+  });
+});
+
+describe("Transactions XLSX export", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Answers the export's 500-row pages from `answer`; the grid's own pages go to the stubbed routes. */
+  const exportPages =
+    (seen: URLSearchParams[], answer: (q: URLSearchParams) => Promise<Response>) =>
+    (fallback: typeof fetch): typeof fetch =>
+      (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname !== `${co}/transactions` || url.searchParams.get("limit") !== "500") {
+          return fallback(input, init);
+        }
+        seen.push(url.searchParams);
+        return answer(url.searchParams);
+      }) as typeof fetch;
+  const page = (rows: TransactionRow[]) => Response.json({ rows, total: rows.length });
+
+  test("Transactions Export XLSX uses the current filters", async () => {
+    const saved = captureDownloads();
+    const seen: URLSearchParams[] = [];
+    const filters = "tab=card&review=reviewed&q=bistro&tags=t1,t2&sort=amountAsc";
+    renderAt(
+      `/transactions?${PERIOD}&${filters}`,
+      screenRoutes(),
+      exportPages(seen, async () => page(ROWS)),
+    );
+    await findRow("E9 Owner deposit");
+    await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    await waitFor(() => expect(saved.names).toEqual(["transactions_2025-01-01_2026-12-31.xlsx"]));
+    expect(seen).toHaveLength(1);
+    const q = Object.fromEntries(seen[0] ?? []);
+    expect(q).toEqual({
+      from: "2025-01-01",
+      to: "2026-12-31",
+      tab: "card",
+      review: "reviewed",
+      search: "bistro",
+      sort: "amountAsc",
+      tags: "t1,t2",
+      limit: "500",
+      offset: "0",
+    });
+  });
+
+  test("while exporting the button is disabled and says so; a failure says why in plain words", async () => {
+    captureDownloads();
+    const seen: URLSearchParams[] = [];
+    let fail: (r: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      fail = resolve;
+    });
+    renderAt(
+      `/transactions?${PERIOD}`,
+      screenRoutes(),
+      exportPages(seen, () => held),
+    );
+    await findRow("E9 Owner deposit");
+    await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    expect(await screen.findByRole("status", { name: "Transactions export" })).toHaveTextContent("Exporting…");
+    expect(screen.getByRole("button", { name: "Export XLSX" })).toBeDisabled();
+    act(() => fail(Response.json({ error: { code: "INTERNAL", message: "The server stopped" } }, { status: 500 })));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not export: The server stopped");
+    expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
+    expect(screen.getByRole("status", { name: "Transactions export" })).toHaveTextContent("");
   });
 });

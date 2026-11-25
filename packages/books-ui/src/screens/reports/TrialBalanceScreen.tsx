@@ -5,6 +5,8 @@ import type { IsoDate, TrialBalance } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { ExportXlsxButton } from "../../export/ExportXlsxButton";
+import { exportFileName, trialBalanceSheet } from "../../export/sheet";
 import { formatDate, isIsoDate, todayIso } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { csvFileName, downloadCsv, trialBalanceCsv } from "./csv";
@@ -39,15 +41,7 @@ export function TrialBalanceScreen({ today }: { today?: IsoDate }) {
       <PageHeader
         title="Trial balance"
         meta={`As of ${formatDate(asOf, "long")}`}
-        actions={
-          <Button
-            size="sm"
-            disabled={!tb}
-            onClick={() => tb && downloadCsv(csvFileName("trial-balance", asOf), trialBalanceCsv(tb))}
-          >
-            Export CSV
-          </Button>
-        }
+        actions={<ExportActions tb={tb} asOf={asOf} />}
       />
       <div className="mb-report__controls">
         <div className="mb-field">
@@ -72,6 +66,32 @@ export function TrialBalanceScreen({ today }: { today?: IsoDate }) {
         <p className="mb-report__loading">Loading report…</p>
       )}
     </div>
+  );
+}
+
+/** Export CSV and Export XLSX, named `trial-balance_<asOf>`. */
+function ExportActions({ tb, asOf }: { tb: TrialBalance | undefined; asOf: IsoDate }) {
+  return (
+    <>
+      <Button
+        size="sm"
+        disabled={!tb}
+        onClick={() => tb && downloadCsv(csvFileName("trial-balance", asOf), trialBalanceCsv(tb))}
+      >
+        Export CSV
+      </Button>
+      <ExportXlsxButton
+        label="Trial balance export"
+        build={
+          tb
+            ? () => ({
+                fileName: exportFileName("trial-balance", asOf, undefined, "xlsx"),
+                sheets: [trialBalanceSheet(tb)],
+              })
+            : null
+        }
+      />
+    </>
   );
 }
 

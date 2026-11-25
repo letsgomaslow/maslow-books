@@ -1,6 +1,7 @@
 import type { CentsString, IsoDate, ReportKind, TrialBalance } from "../../api/types";
+import { exportFileName } from "../../export/sheet";
 import { formatCents } from "../../format/money";
-import type { ModelRow, ReportModel } from "./model";
+import { indentedName, type ReportModel, reportLines } from "./model";
 
 /** `"-123450"` → `-1234.50`: exact, no thousands separators. */
 export const centsToDecimal = (cents: CentsString): string => formatCents(cents).replaceAll(",", "");
@@ -12,18 +13,11 @@ export function csvField(value: string): string {
 
 const csvLine = (fields: string[]): string => `${fields.map(csvField).join(",")}\r\n`;
 
-function rowLines(rows: ModelRow[], depth: number): string[] {
-  return rows.flatMap((r) => [
-    csvLine([`${"  ".repeat(depth)}${r.name}`, ...r.values.map(centsToDecimal)]),
-    ...rowLines(r.children, depth + 1),
-  ]);
-}
-
 /** Header (`Account`, column labels) then every row depth-first, indented two spaces per level; CRLF lines. */
 export function reportCsv(model: ReportModel): string {
   const header = csvLine(["Account", ...model.columns.map((c) => c.label)]);
-  const footer = model.footer ? rowLines([model.footer], 0) : [];
-  return [header, ...rowLines(model.rows, 0), ...footer].join("");
+  const lines = reportLines(model).map((line) => csvLine([indentedName(line), ...line.row.values.map(centsToDecimal)]));
+  return [header, ...lines].join("");
 }
 
 export function trialBalanceCsv(tb: TrialBalance): string {
@@ -36,7 +30,7 @@ export function trialBalanceCsv(tb: TrialBalance): string {
 
 /** `profit-and-loss_2026-01-01_2026-11-22.csv`; the trial balance is `trial-balance_<asOf>.csv`. */
 export function csvFileName(kind: ReportKind, from: IsoDate, to?: IsoDate): string {
-  return to === undefined ? `${kind}_${from}.csv` : `${kind}_${from}_${to}.csv`;
+  return exportFileName(kind, from, to, "csv");
 }
 
 /** Saves `text` as a CSV file (see `downloadBlob`). */

@@ -6,6 +6,8 @@ import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { ExportXlsxButton } from "../../export/ExportXlsxButton";
+import { exportFileName, reportSheet } from "../../export/sheet";
 import { formatDate } from "../../format/date";
 import { csvFileName, downloadCsv, reportCsv } from "./csv";
 import { DrillDrawer } from "./DrillDrawer";
@@ -44,7 +46,7 @@ const FREQUENCY_LABELS: { value: ReportPeriod; label: string }[] = [
 
 /**
  * Balance sheet, profit & loss or cash flow (Mercury's reports): frequency and the shared period, a tree
- * table with expand/collapse, drill-down from any ledger cell, and CSV export. Keyed by kind, so moving
+ * table with expand/collapse, drill-down from any ledger cell, and CSV and XLSX export. Keyed by kind, so moving
  * between reports starts fresh (nothing collapsed, no drawer open).
  */
 export function ReportScreen(props: ReportScreenProps) {
@@ -70,22 +72,12 @@ function Statement({ kind, today }: ReportScreenProps) {
       }),
     [],
   );
-  const exportCsv = () => {
-    const first = model?.columns[0];
-    const last = model?.columns.at(-1);
-    if (model && first && last) downloadCsv(csvFileName(kind, first.startDate, last.endDate), reportCsv(model));
-  };
-
   return (
     <div className="mb-report">
       <PageHeader
         title={title}
         meta={`${formatDate(range.from, "long")} – ${formatDate(range.asOf ?? range.to, "long")}`}
-        actions={
-          <Button size="sm" onClick={exportCsv} disabled={!model || model.columns.length === 0}>
-            Export CSV
-          </Button>
-        }
+        actions={<ExportActions kind={kind} title={title} model={model} />}
       />
       <div className="mb-report__controls">
         <FrequencyPicker value={frequency} onChange={setFrequency} />
@@ -97,6 +89,35 @@ function Statement({ kind, today }: ReportScreenProps) {
       <ReportBody title={title} report={report} collapsed={collapsed} onToggle={onToggle} onDrill={drill.open} />
       <DrillDrawer target={drill.target} booksStartDate={company?.booksStartDate ?? range.from} onClose={drill.close} />
     </div>
+  );
+}
+
+/** Export CSV and Export XLSX, both named by the first column's start and the last column's end. */
+function ExportActions({ kind, title, model }: { kind: StatementKind; title: string; model: ReportModel | null }) {
+  const first = model?.columns[0];
+  const last = model?.columns.at(-1);
+  const ready = model && first && last ? { model, from: first.startDate, to: last.endDate } : null;
+  return (
+    <>
+      <Button
+        size="sm"
+        onClick={() => ready && downloadCsv(csvFileName(kind, ready.from, ready.to), reportCsv(ready.model))}
+        disabled={!ready}
+      >
+        Export CSV
+      </Button>
+      <ExportXlsxButton
+        label={`${title} export`}
+        build={
+          ready
+            ? () => ({
+                fileName: exportFileName(kind, ready.from, ready.to, "xlsx"),
+                sheets: [reportSheet(ready.model, title)],
+              })
+            : null
+        }
+      />
+    </>
   );
 }
 

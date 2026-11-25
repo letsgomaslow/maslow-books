@@ -1,11 +1,13 @@
 import { useCallback } from "react";
 import { useSearchParams } from "react-router";
 import { useLedgers, useLineEntries } from "../../api/hooks";
-import type { LedgerNode, LineRow } from "../../api/types";
+import type { IsoDate, LedgerNode, LineRow } from "../../api/types";
 import { Button } from "../../components/Button";
 import { DataGrid, type GridColumn } from "../../components/DataGrid";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { ExportXlsxButton } from "../../export/ExportXlsxButton";
+import { exportFileName, generalLedgerSheet } from "../../export/sheet";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { useReportRange } from "./range";
@@ -94,7 +96,11 @@ export function GeneralLedgerScreen({ today }: { today?: string }) {
       : "No lines in this period";
   return (
     <div className="mb-report">
-      <PageHeader title="General ledger" meta={`${formatDate(range.from, "long")} – ${formatDate(range.to, "long")}`} />
+      <PageHeader
+        title="General ledger"
+        meta={`${formatDate(range.from, "long")} – ${formatDate(range.to, "long")}`}
+        actions={<ExportLines rows={data?.rows ?? []} from={range.from} to={range.to} />}
+      />
       <LedgerFilter
         ledgers={ledgers}
         ledgerId={filter.ledgerId}
@@ -116,6 +122,15 @@ export function GeneralLedgerScreen({ today }: { today?: string }) {
       <Pager page={filter.page} total={data?.total ?? 0} onPage={(page) => filter.update({ page })} />
     </div>
   );
+}
+
+/** Export XLSX of the rows on screen (this page), named by the period. */
+function ExportLines({ rows, from, to }: { rows: LineRow[]; from: IsoDate; to: IsoDate }) {
+  const build =
+    rows.length > 0
+      ? () => ({ fileName: exportFileName("general-ledger", from, to, "xlsx"), sheets: [generalLedgerSheet(rows)] })
+      : null;
+  return <ExportXlsxButton label="General ledger export" build={build} />;
 }
 
 interface LedgerFilterProps {

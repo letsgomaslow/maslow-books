@@ -163,6 +163,28 @@ export function stubLayout(size: { clientHeight: number; clientWidth: number; sc
   };
 }
 
+/**
+ * jsdom can't save a file: records each `<a download>` click (its file name) and the Blob behind it instead.
+ * Call `vi.restoreAllMocks()` after the test.
+ */
+export function captureDownloads(): { names: string[]; blobs: Blob[] } {
+  const saved = { names: [] as string[], blobs: [] as Blob[] };
+  const urls = new Map<string, Blob>();
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    const url = `blob:test-${urls.size}`;
+    urls.set(url, blob);
+    return url;
+  });
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    const blob = urls.get(this.href);
+    if (!blob) throw new Error(`no Blob behind ${this.href}`);
+    saved.names.push(this.download);
+    saved.blobs.push(blob);
+  });
+  return saved;
+}
+
 export function LocationProbe() {
   const location = useLocation();
   return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;

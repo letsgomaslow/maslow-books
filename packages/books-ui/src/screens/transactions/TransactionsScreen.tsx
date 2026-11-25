@@ -25,9 +25,11 @@ import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { RuleForm } from "../rules/RuleForm";
+import { categoryName } from "./category";
 import { EntryPanel } from "./EntryPanel";
 import { type RuleOffer, ruleOfferLabel } from "./ruleOffer";
 import { BulkTagDialog, TagsCell } from "./TagPicker";
+import { TransactionsExportButton } from "./TransactionsExport";
 import { BADGE_LABEL, type TransactionSort, TransactionsFilters, useTransactionFilters } from "./TransactionsFilters";
 import { type PendingEdit, usePendingEdits } from "./usePendingEdits";
 
@@ -144,9 +146,12 @@ function ScreenHeader({ total, onHelp }: { total: number | null; onHelp: () => v
       title="Transactions"
       meta={total === null ? undefined : `${total} ${total === 1 ? "transaction" : "transactions"}`}
       actions={
-        <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={onHelp}>
-          Keyboard shortcuts
-        </Button>
+        <>
+          <TransactionsExportButton />
+          <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={onHelp}>
+            Keyboard shortcuts
+          </Button>
+        </>
       }
     />
   );
@@ -499,12 +504,6 @@ function useColumns(
 /** `code name` of a row's category, for a picker whose ledger may be archived (and so not offered). */
 const categoryLabel = (c: TransactionCategory | undefined): string | undefined =>
   c ? `${c.ledgerCode} ${c.ledgerName}` : undefined;
-
-/** The category as the row reports it (not via LedgerPicker, so an archived ledger still shows its name). */
-function categoryName(row: TransactionRow): string {
-  if (row.categories.length > 1) return `Split (${row.categories.length})`;
-  return row.categories[0]?.ledgerName ?? "Uncategorized";
-}
 
 interface CategoryCellProps {
   row: TransactionRow;
