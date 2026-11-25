@@ -8,7 +8,9 @@ import {
   journalEntries,
   journalLines,
   ledgers,
+  lineTags,
   sourceAccounts,
+  tags,
   tasks,
 } from "../src/db/schema.ts";
 import {
@@ -375,6 +377,37 @@ describe("card-payment worksheet", () => {
     await recordCardPaid(db, companyId, { taskIds: [task.id], cardSourceAccountId: card }, "me");
     expect(await linesOf(pay.entryId)).toEqual({ "1101": -12000n, "2101": 12000n });
     expect((await taskFor(companyId, pay.entryId)).detail).toMatchObject({ movedTo: { name: "Card" } });
+  });
+
+  it("a recategorized payment keeps the tags of the line it moved", async () => {
+    const companyId = await fresh();
+    const pay = await openPayment(companyId);
+    const [tag] = await db.insert(tags).values({ companyId, name: "Q1 close" }).returning({ id: tags.id });
+    const [moved] = await db
+      .select({ id: journalLines.id })
+      .from(journalLines)
+      .where(
+        and(
+          eq(journalLines.journalEntryId, pay.entryId),
+          eq(journalLines.ledgerId, await ledgerId(companyId, "21000")),
+        ),
+      );
+    await db.insert(lineTags).values({ companyId, journalLineId: moved?.id ?? "", tagId: tag?.id ?? "" });
+    await detect(companyId);
+    const task = await taskFor(companyId, pay.entryId);
+    await recordCardPaid(
+      db,
+      companyId,
+      { taskIds: [task.id], cardSourceAccountId: await accountOf(companyId, "2101") },
+      "me",
+    );
+    const tagged = await db
+      .select({ code: ledgers.sortCode })
+      .from(lineTags)
+      .innerJoin(journalLines, eq(journalLines.id, lineTags.journalLineId))
+      .innerJoin(ledgers, eq(ledgers.id, journalLines.ledgerId))
+      .where(eq(journalLines.journalEntryId, pay.entryId));
+    expect(tagged.map((t) => t.code)).toEqual(["2101"]);
   });
 
   it("a payment already on the target is resolved with its card, with nothing posted", async () => {
