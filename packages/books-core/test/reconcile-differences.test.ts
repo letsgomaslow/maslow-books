@@ -50,15 +50,22 @@ type Account = { id: string; ledgerId: string };
 
 /**
  * A bank row on `account` as the books hold one: the bank transaction (`moneyIn` positive = money in) and its entry,
- * whose bank line is debit-positive on the account's ledger against `other`.
+ * whose bank line is debit-positive on the account's ledger against `other` (income or expense by default).
  */
-async function bankRow(f: Fixture, account: Account, date: string, description: string, moneyIn: bigint) {
+async function bankRow(
+  f: Fixture,
+  account: Account,
+  date: string,
+  description: string,
+  moneyIn: bigint,
+  otherLedgerId?: string,
+) {
   const [bt] = await f.books.db
     .insert(bankTransactions)
     .values({ companyId: f.companyId, sourceAccountId: account.id, amountCents: moneyIn, description })
     .returning({ id: bankTransactions.id });
   if (!bt) throw new Error("no bank transaction");
-  const other = moneyIn > 0n ? f.income : f.expense;
+  const other = otherLedgerId ?? (moneyIn > 0n ? f.income : f.expense);
   const lines = [
     { ledgerId: account.ledgerId, amountCents: moneyIn, bankTransactionId: bt.id },
     { ledgerId: other, amountCents: -moneyIn },
@@ -245,6 +252,43 @@ describe("diff finder", () => {
     ]);
   });
 
+  it("two equal rows on the same date with the same description are duplicates", async () => {
+    const f = await setup();
+    await bankRow(f, f.checking, "2026-03-02", "CLIENT PAYMENT", 100_000n);
+    const a = await bankRow(f, f.checking, "2026-03-10", "ADOBE CREATIVE CLOUD", -5_499n);
+    const b = await bankRow(f, f.checking, "2026-03-10", "ADOBE CREATIVE CLOUD", -5_499n);
+    await mercury(f, f.checking.ledgerId, "2026-03-31", 100_000n - 5_499n);
+    const d = await differences(f, f.checking, "2026-03-31");
+    const duplicates = d.suspects.filter((s) => s.kind === "duplicate");
+    expect(duplicates).toMatchObject([
+      { date: "2026-03-10", amountCents: -5_499n, description: "ADOBE CREATIVE CLOUD" },
+    ]);
+    // Same-day rows have no order of their own, so the pair is compared as a set.
+    expect(new Set(duplicates[0]?.entryIds)).toEqual(new Set([a.entryId, b.entryId]));
+    expect(new Set(duplicates[0]?.bankTransactionIds)).toEqual(new Set([a.bankTransactionId, b.bankTransactionId]));
+  });
+
+  it("a transfer posted from both accounts is a duplicate, whatever the two banks call it", async () => {
+    const f = await setup();
+    const savings = await f.books.account("Savings", "savings");
+    // Checking's row was booked to the Savings ledger, and Savings' own row was posted too: Savings holds it twice.
+    const out = await bankRow(f, f.checking, "2026-03-02", "TRANSFER TO MERCURY SAVINGS", -100_000n, savings.ledgerId);
+    const inn = await bankRow(f, savings, "2026-03-03", "TRANSFER FROM MERCURY CHECKING", 100_000n);
+    await mercury(f, savings.ledgerId, "2026-03-31", 100_000n);
+    const d = await differences(f, savings, "2026-03-31");
+    expect(d.differenceCents).toBe(100_000n);
+    expect(d.suspects.filter((s) => s.kind === "duplicate")).toEqual([
+      {
+        kind: "duplicate",
+        date: "2026-03-02",
+        amountCents: 100_000n,
+        entryIds: [out.entryId, inn.entryId],
+        bankTransactionIds: [inn.bankTransactionId],
+        description: "TRANSFER TO MERCURY SAVINGS",
+      },
+    ]);
+  });
+
   it("suspects that would close the difference exactly come first", async () => {
     const f = await setup();
     await bankRow(f, f.checking, "2026-03-01", "CLIENT PAYMENT", 100_000n);
@@ -295,22 +339,70 @@ describe("diff finder", () => {
     expect(d.firstDivergence).toBeNull();
   });
 
+  it("a difference carried in from an earlier period is reported there, not on a day of this one", async () => {
+    const f = await setup();
+    // February: a 5.00 entry the bank never saw, so the books end 5.00 under the statement and carry it forward.
+    await bankRow(f, f.checking, "2026-02-02", "CLIENT PAYMENT", 10_000n);
+    await journal(f, "2026-02-10", f.expense, f.checking.ledgerId, 500n, "Petty cash");
+    await mercury(f, f.checking.ledgerId, "2026-02-28", 10_000n);
+    // March: a statement file whose running balances are all right, starting from the bank's 100.00.
+    const batchId = await f.books.stage(
+      f.checking.id,
+      [
+        row("2026-03-03", "STRIPE", 5_000n, { runningBalanceCents: 15_000n }),
+        row("2026-03-05", "STAPLES", -2_000n, { runningBalanceCents: 13_000n }),
+      ],
+      { beginningCents: 10_000n },
+    );
+    await postBatch(f.books.db, f.companyId, batchId, "t");
+    const d = await differences(f, f.checking, "2026-03-05");
+    expect(d.differenceCents).toBe(-500n);
+    expect(d.firstDivergence).toEqual({
+      date: "2026-02-28",
+      booksCents: 9_500n,
+      statementCents: 10_000n,
+      basis: "statementPeriod",
+    });
+  });
+
   it("without running balances the first disagreeing statement period is reported", async () => {
     const f = await setup();
+    // 2024-03 disagrees; the months after have no statement until 2025-02, which still disagrees.
     await bankRow(f, f.checking, "2024-03-05", "CLIENT PAYMENT", 100_000n);
     await mercury(f, f.checking.ledgerId, "2024-03-31", 120_000n);
-    await mercury(f, f.checking.ledgerId, "2024-04-30", 120_000n);
     await bankRow(f, f.checking, "2025-02-01", "CLIENT PAYMENT", 20_000n);
-    await mercury(f, f.checking.ledgerId, "2025-02-28", 120_000n);
+    await mercury(f, f.checking.ledgerId, "2025-02-28", 140_000n);
     const d = await differences(f, f.checking, "2025-02-28");
-    expect(d.differenceCents).toBe(0n);
+    expect(d.differenceCents).toBe(-20_000n);
     expect(d.firstDivergence).toEqual({
       date: "2024-03-31",
       booksCents: 100_000n,
       statementCents: 120_000n,
       basis: "statementPeriod",
     });
-    expect(d.suspects).toEqual([]);
+  });
+
+  it("only the run of disagreeing periods that reaches the period asked about is reported", async () => {
+    const f = await setup();
+    // March is 5.00 short; an April correction fixes it; April and May agree; June and July are 10.00 short.
+    await bankRow(f, f.checking, "2024-03-05", "CLIENT PAYMENT", 100_000n);
+    await mercury(f, f.checking.ledgerId, "2024-03-31", 100_500n);
+    await journal(f, "2024-04-02", f.checking.ledgerId, f.income, 500n, "Correction");
+    await mercury(f, f.checking.ledgerId, "2024-04-30", 100_500n);
+    await mercury(f, f.checking.ledgerId, "2024-05-31", 100_500n);
+    await bankRow(f, f.checking, "2024-06-10", "STAPLES", -2_000n);
+    await mercury(f, f.checking.ledgerId, "2024-06-30", 99_500n);
+    await mercury(f, f.checking.ledgerId, "2024-07-31", 99_500n);
+    const july = await differences(f, f.checking, "2024-07-31");
+    expect(july.firstDivergence).toEqual({
+      date: "2024-06-30",
+      booksCents: 98_500n,
+      statementCents: 99_500n,
+      basis: "statementPeriod",
+    });
+    const may = await differences(f, f.checking, "2024-05-31");
+    expect(may.differenceCents).toBe(0n);
+    expect(may.firstDivergence).toBeNull();
   });
 
   it("an agreeing period has no divergence and no suspects", async () => {

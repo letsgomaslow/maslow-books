@@ -31,8 +31,11 @@ export interface Register {
 
 export const REGISTER_LIMIT = 2_000;
 
-/** A ledger line of the period, before its running balance. */
-export type PeriodLine = Omit<RegisterLine, "runningCents">;
+/**
+ * A ledger line of the period, before its running balance. `transferLeg`: a line with no bank row of its own whose
+ * entry carries another account's bank row (the far side of a transfer booked from that account).
+ */
+export type PeriodLine = Omit<RegisterLine, "runningCents"> & { transferLeg: boolean };
 
 export interface PeriodEnding {
   account: ReconcileAccount;
@@ -77,11 +80,16 @@ export async function periodLines(
     bank_transaction_id: string | null;
     description: string;
     amount: string;
+    transfer_leg: boolean;
   }>(sql`
     select e.entry_date::text as date, e.id as entry_id, l.bank_transaction_id,
       coalesce(nullif(bt.description, ''), nullif(bt.counterparty, ''), nullif(e.description, ''), l.memo, '')
         as description,
-      l.amount_cents::text as amount
+      l.amount_cents::text as amount,
+      l.bank_transaction_id is null and exists (
+        select 1 from journal_lines o
+        where o.journal_entry_id = l.journal_entry_id and o.company_id = ${companyId}
+          and o.bank_transaction_id is not null and o.ledger_id <> ${account.ledgerId}) as transfer_leg
     from journal_lines l join journal_entries e on e.id = l.journal_entry_id
       left join bank_transactions bt on bt.id = l.bank_transaction_id
     where l.company_id = ${companyId} and e.company_id = ${companyId} and l.ledger_id = ${account.ledgerId}
@@ -93,6 +101,7 @@ export async function periodLines(
     bankTransactionId: r.bank_transaction_id,
     description: r.description,
     amountCents: BigInt(r.amount) * account.sign,
+    transferLeg: r.transfer_leg,
   }));
 }
 
@@ -114,7 +123,7 @@ export async function accountRegister(
   const all = await periodLines(db, companyId, account, period);
   const openingCents = openingOf(period, all);
   let running = openingCents;
-  const lines = all.slice(0, REGISTER_LIMIT).map((l) => {
+  const lines = all.slice(0, REGISTER_LIMIT).map(({ transferLeg: _transferLeg, ...l }) => {
     running += l.amountCents;
     return { ...l, runningCents: running };
   });
