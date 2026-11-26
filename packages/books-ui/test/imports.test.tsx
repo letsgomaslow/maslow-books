@@ -235,6 +235,37 @@ describe("Column mapping", () => {
     });
   });
 
+  test('the first column-mapping step offers "Discard this file" with the help line; confirming discards and returns to Import', async () => {
+    const bad = review({
+      ...needsMapping,
+      batch: { ...needsMapping.batch, fileName: "bad.csv" },
+    });
+    const { calls } = renderReview(bad, {
+      [`POST ${B}/discard`]: undefined,
+      [`GET ${co}/source-accounts`]: ACCOUNTS,
+    });
+    expect(
+      await screen.findByText(
+        "If this file isn't a bank or card statement, discard it and download the CSV from your bank's statements page.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Discard this file" }));
+    const confirm = await screen.findByRole("dialog", { name: "Discard bad.csv?" });
+    expect(writes(calls)).toEqual([]);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/import$/));
+    expect(writes(calls).map((c) => c.path)).toEqual([`${B}/discard`]);
+    expect(await screen.findByText("Discarded bad.csv.")).toBeInTheDocument();
+  });
+
+  test("Change columns shows no Discard", async () => {
+    renderReview(review({ csv: preview }), { [`GET ${B}/csv-preview`]: preview });
+    await userEvent.click(await screen.findByRole("button", { name: "Change columns" }));
+    expect(await screen.findByRole("form", { name: "Columns" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard this file" })).toBeNull();
+    expect(screen.queryByText(/If this file isn't a bank or card statement/)).toBeNull();
+  });
+
   test("a remap refused after the owner's work offers to discard and upload again", async () => {
     const { calls } = renderReview(needsMapping, {
       [`PUT ${B}/mapping`]: apiError(409, "REMAP_WOULD_DROP_WORK", "1 row has your changes"),
@@ -795,7 +826,7 @@ describe("A Mercury sync batch's review", () => {
   test("a file import's page and Post are unchanged", async () => {
     renderReview(review());
     expect(await screen.findByRole("heading", { level: 1, name: "Review import" })).toBeInTheDocument();
-    expect(await screen.findByText("Checking · In review")).toBeInTheDocument();
+    expect(await screen.findByText("Checking · Waiting for your OK")).toBeInTheDocument();
   });
 });
 
@@ -813,11 +844,21 @@ describe("Discard", () => {
       },
     );
     await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
-    const confirm = await screen.findByRole("dialog", { name: "Discard this import?" });
+    const confirm = await screen.findByRole("dialog", { name: "Discard february.csv?" });
     expect(writes(calls)).toEqual([]);
-    await userEvent.click(within(confirm).getByRole("button", { name: "Discard import" }));
+    await userEvent.click(within(confirm).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/import$/));
     expect(writes(calls).map((c) => c.path)).toEqual([`${B}/discard`]);
+    expect(await screen.findByText("Discarded february.csv.")).toBeInTheDocument();
+  });
+
+  test("Cancel keeps the import and sends nothing", async () => {
+    const { calls } = renderReview(review(), { [`GET ${co}/source-accounts`]: ACCOUNTS });
+    await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    const confirm = await screen.findByRole("dialog", { name: "Discard february.csv?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Discard february.csv?" })).toBeNull();
+    expect(writes(calls)).toEqual([]);
   });
 });
 
@@ -825,13 +866,13 @@ describe("Discard and Undo say what happens (final review C I2)", () => {
   const discardCopy = async (over: Partial<BatchReview>) => {
     renderReview(review(over), { [`GET ${co}/source-accounts`]: ACCOUNTS });
     await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
-    return screen.findByRole("dialog", { name: "Discard this import?" });
+    return screen.findByRole("dialog", { name: /^Discard .*\?$/ });
   };
 
   test("a file: nothing reaches the books, upload it again later", async () => {
     const dialog = await discardCopy({});
     expect(dialog).toHaveAccessibleDescription(
-      "Nothing from it reaches the books. You can upload the file again later.",
+      "Nothing from this file is in your books. You can upload it again later.",
     );
   });
 
@@ -938,7 +979,7 @@ describe("Import history on Accounts", () => {
   });
 });
 
-describe("Import history: Mercury sync batches", () => {
+describe("Import history: waiting imports", () => {
   const history = (over: Record<string, unknown>) => ({
     id: "b-1",
     fileName: null,
@@ -954,12 +995,13 @@ describe("Import history: Mercury sync batches", () => {
     postedAt: null,
     ...over,
   });
-  const open = async (rows: unknown[]) => {
-    renderInShell(
+  let calls: Call[] = [];
+  const open = async (rows: unknown[], routes: Record<string, unknown> = {}) => {
+    ({ calls } = renderInShell(
       "/accounts",
-      { ...defaultRoutes(), [`GET ${co}/source-accounts`]: [ACCOUNTS[0]], [`GET ${co}/imports`]: rows },
+      { ...defaultRoutes(), [`GET ${co}/source-accounts`]: [ACCOUNTS[0]], [`GET ${co}/imports`]: rows, ...routes },
       [{ path: "accounts", element: <AccountsScreen /> }],
-    );
+    ));
     await userEvent.click(await screen.findByRole("button", { name: "Import history for Checking" }));
     const panel = await screen.findByRole("dialog", { name: "Import history" });
     return within(await within(panel).findByRole("table", { name: "Imports" }));
@@ -973,10 +1015,41 @@ describe("Import history: Mercury sync batches", () => {
     expect(within(line).getByRole("link", { name: "Review and post" })).toHaveAttribute("href", "/import/b-1");
   });
 
-  test("a staged file import keeps In review and Continue review", async () => {
+  test('a waiting file import reads "Waiting for your OK" with Continue and Discard', async () => {
     const table = await open([history({ format: "csv", fileName: "february.csv" })]);
     const line = table.getByRole("row", { name: /february\.csv/ });
-    expect(within(line).getByText("In review")).toBeInTheDocument();
-    expect(within(line).getByRole("link", { name: "Continue review" })).toHaveAttribute("href", "/import/b-1");
+    expect(within(line).getByText("Waiting for your OK")).toBeInTheDocument();
+    expect(within(line).queryByText("In review")).toBeNull();
+    expect(within(line).getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/import/b-1");
+    expect(within(line).getByRole("button", { name: "Discard february.csv" })).toBeInTheDocument();
+  });
+
+  test("Discard asks first; Cancel discards nothing", async () => {
+    const table = await open([history({ format: "csv", fileName: "february.csv" })]);
+    await userEvent.click(table.getByRole("button", { name: "Discard february.csv" }));
+    const confirm = await screen.findByRole("dialog", { name: "Discard february.csv?" });
+    expect(confirm).toHaveAccessibleDescription(
+      "Nothing from this file is in your books. You can upload it again later.",
+    );
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Discard february.csv?" })).toBeNull();
+    expect(writes(calls)).toEqual([]);
+  });
+
+  test("confirming Discard sends one POST and says so", async () => {
+    const table = await open([history({ format: "pdf", fileName: "feb.pdf" })], {
+      [`POST ${B}/discard`]: undefined,
+    });
+    await userEvent.click(table.getByRole("button", { name: "Discard feb.pdf" }));
+    const confirm = await screen.findByRole("dialog", { name: "Discard feb.pdf?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Discard" }));
+    expect(await screen.findByText("Discarded feb.pdf.")).toBeInTheDocument();
+    expect(writes(calls).map((c) => c.path)).toEqual([`${B}/discard`]);
+  });
+
+  test("a waiting Mercury batch has no Discard", async () => {
+    const table = await open([history({})]);
+    const line = table.getByRole("row", { name: /Mercury sync/ });
+    expect(within(line).queryByRole("button", { name: /Discard/ })).toBeNull();
   });
 });

@@ -2,7 +2,6 @@ import { type ReactNode, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   useAcknowledgeImportSkips,
-  useDiscardImport,
   useImportCsvPreview,
   useImportReview,
   useLedgers,
@@ -12,7 +11,6 @@ import {
 import { useCompany } from "../../api/provider";
 import type { BatchReview, ImportBlocker, ImportPostResult } from "../../api/types";
 import { Button } from "../../components/Button";
-import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { withoutLedgers } from "../../components/LedgerPicker";
 import { PageHeader } from "../../components/shell/PageHeader";
@@ -20,6 +18,7 @@ import { useToast } from "../../components/Toast";
 import { formatDate, todayIso } from "../../format/date";
 import { AiOfferAction } from "./AiOfferAction";
 import { DecisionsPanel } from "./DecisionsPanel";
+import { DiscardFileDialog } from "./DiscardFileDialog";
 import { GroupsPanel } from "./GroupsPanel";
 import { HeldRows } from "./HeldRows";
 import { MappingStep } from "./MappingStep";
@@ -163,16 +162,16 @@ function Footer({ review, onPosted }: { review: BatchReview; onPosted: (r: Impor
           {`Post ${plural(counts.toPost, "transaction")}`}
         </Button>
       </div>
-      <DiscardDialog open={discarding} review={review} onClose={() => setDiscarding(false)} />
+      {discarding ? <DiscardReview review={review} onClose={() => setDiscarding(false)} /> : null}
     </footer>
   );
 }
 
 /**
- * What Discard does, in words (final review C I2): a Mercury sync batch's transactions come back on the next sync, and
- * a correction already posted for a held row stays in the books.
+ * What Discard says beyond the default (final review C I2): a Mercury sync batch's transactions come back on the next
+ * sync, and a correction already posted for a held row stays in the books. `undefined`: the default sentence.
  */
-function discardText(review: BatchReview): string {
+function discardText(review: BatchReview): string | undefined {
   const sync = review.batch.format === "mercuryApi";
   if (review.rows.some((r) => r.correctionEntryId !== null)) {
     // The corrected held row stays out of the sync (N1); the batch's other transactions come back.
@@ -181,39 +180,20 @@ function discardText(review: BatchReview): string {
       : "You can upload the file again later.";
     return `The rest of it never reaches the books, but the correction you posted for a held row stays in the books. ${again}`;
   }
-  const again = sync
-    ? "These Mercury transactions come back on the next sync."
-    : "You can upload the file again later.";
-  return `Nothing from it reaches the books. ${again}`;
+  return sync ? "Nothing from it reaches the books. These Mercury transactions come back on the next sync." : undefined;
 }
 
-function DiscardDialog(props: { open: boolean; review: BatchReview; onClose: () => void }) {
-  const discard = useDiscardImport();
+function DiscardReview(props: { review: BatchReview; onClose: () => void }) {
+  const { batch } = props.review;
   const navigate = useNavigate();
-  // As for Post: the refetched (discarded) review unmounts this dialog before a per-call `onSuccess` would run.
-  const run = () =>
-    discard.mutateAsync({ batchId: props.review.batch.id }).then(
-      () => navigate(backTo(props.review.batch)),
-      () => {},
-    );
   return (
-    <Dialog
-      open={props.open}
-      onClose={props.onClose}
-      title="Discard this import?"
+    <DiscardFileDialog
+      batchId={batch.id}
+      fileName={batch.fileName ?? "Mercury sync"}
       description={discardText(props.review)}
-      size="sm"
-      footer={
-        <>
-          <Button onClick={props.onClose}>Keep it</Button>
-          <Button variant="primary" onClick={run} disabled={discard.isPending}>
-            Discard import
-          </Button>
-        </>
-      }
-    >
-      <ErrorAlert message={discard.error ? `Could not discard: ${discard.error.message}` : null} />
-    </Dialog>
+      onClose={props.onClose}
+      onDiscarded={() => navigate(backTo(batch))}
+    />
   );
 }
 
@@ -255,14 +235,18 @@ function Remap({ batchId, onDone }: { batchId: string; onDone: () => void }) {
   return <MappingStep batchId={batchId} preview={preview.data} onDone={onDone} onCancel={onDone} />;
 }
 
-const STATUS_TEXT = { staged: "In review", posted: "Posted", discarded: "Discarded", undone: "Undone" } as const;
+const STATUS_TEXT = {
+  staged: "Waiting for your OK",
+  posted: "Posted",
+  discarded: "Discarded",
+  undone: "Undone",
+} as const;
 
 /** Where Post and Discard return to: a Mercury sync batch's list in Settings; a file import's chooser. */
 const MERCURY_REVIEW = "/settings#mercury-review";
 const backTo = (batch: BatchReview["batch"]): string => (batch.format === "mercuryApi" ? MERCURY_REVIEW : "/import");
 
-const statusOf = (batch: BatchReview["batch"]): string =>
-  batch.status === "staged" && batch.format === "mercuryApi" ? "Waiting for your OK" : STATUS_TEXT[batch.status];
+const statusOf = (batch: BatchReview["batch"]): string => STATUS_TEXT[batch.status];
 
 /** The same file (same SHA-256) was uploaded before: "You uploaded this file on Mar 3, 2026", on the local calendar. */
 function SameFileNote({ earlier }: { earlier: { id: string; createdAt: string } }) {
@@ -308,7 +292,14 @@ function Review({ batchId }: { batchId: string }) {
   if (review.error) body = <ErrorAlert message={`Could not load the import: ${review.error.message}`} />;
   else if (!r) body = <p className="mb-report__loading">Loading the import…</p>;
   else if (needsMapping && r.csv && !readOnly)
-    body = <MappingStep batchId={batchId} preview={r.csv} onDone={() => {}} />;
+    body = (
+      <MappingStep
+        batchId={batchId}
+        preview={r.csv}
+        onDone={() => {}}
+        discard={{ fileName: r.batch.fileName ?? "this file" }}
+      />
+    );
   else if (remapping) body = <Remap batchId={batchId} onDone={() => setRemapping(false)} />;
   else body = <ReviewBody review={r} onPosted={onPosted} />;
   return (

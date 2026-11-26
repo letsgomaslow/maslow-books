@@ -1,9 +1,11 @@
 import { type FormEvent, useId, useState } from "react";
+import { useNavigate } from "react-router";
 import { useApplyImportMapping } from "../../api/hooks";
 import type { CsvDateFormat, CsvMapping, CsvPreview } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { DiscardAndRestart, isRemapRefusal } from "./DiscardAndRestart";
+import { DiscardFileDialog } from "./DiscardFileDialog";
 import {
   type ColumnRole,
   DATE_FORMATS,
@@ -151,6 +153,28 @@ function SignChoice(props: {
   );
 }
 
+/** First reading only: a file that isn't a statement can be thrown away here, back to the chooser. */
+function DiscardFile({ batchId, fileName }: { batchId: string; fileName: string }) {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  return (
+    <div className="mb-field">
+      <p className="mb-field__hint">
+        If this file isn't a bank or card statement, discard it and download the CSV from your bank's statements page.
+      </p>
+      <Button onClick={() => setOpen(true)}>Discard this file</Button>
+      {open ? (
+        <DiscardFileDialog
+          batchId={batchId}
+          fileName={fileName}
+          onClose={() => setOpen(false)}
+          onDiscarded={() => navigate("/import")}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 const widthOf = (p: CsvPreview): number => Math.max(p.headers.length, ...p.sample.map((r) => r.length));
 
 /**
@@ -162,6 +186,8 @@ export function MappingStep(props: {
   preview: CsvPreview;
   onDone: () => void;
   onCancel?: () => void;
+  /** Set on the first reading (not "Change columns"): offers "Discard this file". */
+  discard?: { fileName: string };
 }) {
   const { preview, batchId } = props;
   const apply = useApplyImportMapping();
@@ -194,6 +220,7 @@ export function MappingStep(props: {
       {typeof result === "string" ? <p className="mb-field__problem">{result}</p> : null}
       <ErrorAlert message={apply.error ? apply.error.message : null} />
       {isRemapRefusal(apply.error) ? <DiscardAndRestart batchId={batchId} /> : null}
+      {props.discard ? <DiscardFile batchId={batchId} fileName={props.discard.fileName} /> : null}
       <div className="mb-settings__actions">
         {props.onCancel ? <Button onClick={props.onCancel}>Cancel</Button> : null}
         <Button type="submit" variant="primary" disabled={typeof result === "string" || apply.isPending}>

@@ -9,17 +9,14 @@ import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
+import { DiscardFileDialog } from "./DiscardFileDialog";
 
 const STATUS_TEXT: Record<ImportHistoryRow["status"], string> = {
-  staged: "In review",
+  staged: "Waiting for your OK",
   posted: "Posted",
   discarded: "Discarded",
   undone: "Undone",
 };
-
-/** A staged Mercury sync batch is waiting for the owner's OK, not for an import to be finished. */
-const statusText = (b: ImportHistoryRow): string =>
-  b.status === "staged" && b.format === "mercuryApi" ? "Waiting for your OK" : STATUS_TEXT[b.status];
 
 const nameOf = (b: ImportHistoryRow): string => b.fileName ?? "Mercury sync";
 
@@ -69,24 +66,35 @@ function UndoDialog({ batch, onClose }: { batch: ImportHistoryRow; onClose: () =
   );
 }
 
-function Actions({ batch, onUndo }: { batch: ImportHistoryRow; onUndo: () => void }) {
+function Actions(props: { batch: ImportHistoryRow; onUndo: () => void; onDiscard: () => void }) {
+  const { batch } = props;
   const { readOnly } = useCompany();
   if (batch.status === "staged") {
-    const sync = batch.format === "mercuryApi";
-    return <Link to={`/import/${batch.id}`}>{sync ? "Review and post" : "Continue review"}</Link>;
+    if (batch.format === "mercuryApi") return <Link to={`/import/${batch.id}`}>Review and post</Link>;
+    return (
+      <>
+        <Link to={`/import/${batch.id}`}>Continue</Link>
+        {readOnly ? null : (
+          <Button size="sm" variant="ghost" aria-label={`Discard ${nameOf(batch)}`} onClick={props.onDiscard}>
+            Discard
+          </Button>
+        )}
+      </>
+    );
   }
   if (batch.status !== "posted" || readOnly) return null;
   return (
-    <Button size="sm" variant="ghost" aria-label={`Undo ${nameOf(batch)}`} onClick={onUndo}>
+    <Button size="sm" variant="ghost" aria-label={`Undo ${nameOf(batch)}`} onClick={props.onUndo}>
       Undo
     </Button>
   );
 }
 
-/** An account's imports, newest first: file, period, status, posted count, and Undo or Continue review. */
+/** An account's imports, newest first: file, period, status, posted count, and Undo, or Continue and Discard for a file waiting for the owner's OK. */
 export function ImportHistory({ account }: { account: SourceAccount }) {
   const history = useImportHistory(account.id);
   const [undoing, setUndoing] = useState<ImportHistoryRow | null>(null);
+  const [discarding, setDiscarding] = useState<ImportHistoryRow | null>(null);
   if (history.error) return <ErrorAlert message={`Could not load the imports: ${history.error.message}`} />;
   if (!history.data) return <p className="mb-report__loading">Loading imports…</p>;
   if (history.data.length === 0) {
@@ -119,16 +127,24 @@ export function ImportHistory({ account }: { account: SourceAccount }) {
             <tr key={b.id}>
               <th scope="row">{nameOf(b)}</th>
               <td>{period(b)}</td>
-              <td>{statusText(b)}</td>
+              <td>{STATUS_TEXT[b.status]}</td>
               <td className="mb-num">{b.posted}</td>
               <td>
-                <Actions batch={b} onUndo={() => setUndoing(b)} />
+                <Actions batch={b} onUndo={() => setUndoing(b)} onDiscard={() => setDiscarding(b)} />
               </td>
             </tr>
           ))}
         </tbody>
       </table>
       {undoing ? <UndoDialog batch={undoing} onClose={() => setUndoing(null)} /> : null}
+      {discarding ? (
+        <DiscardFileDialog
+          batchId={discarding.id}
+          fileName={nameOf(discarding)}
+          onClose={() => setDiscarding(null)}
+          onDiscarded={() => setDiscarding(null)}
+        />
+      ) : null}
     </>
   );
 }
