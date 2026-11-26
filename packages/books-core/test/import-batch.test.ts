@@ -19,6 +19,7 @@ import {
   stageStatement,
   trialBalance,
   undoBatch,
+  updateSourceAccount,
 } from "../src/index.ts";
 import { booksSnapshot, newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
@@ -218,6 +219,35 @@ describe("review: continuity and the starting-balance offer (A1)", () => {
     const review = await getBatchReview(db, books.companyId, batchId);
     expect(review.continuity).toEqual({ status: "connected", ledgerBalanceCents: 0n });
     expect(review.startingBalanceFix).toBeNull();
+  });
+
+  it("two staged files for a new account: only the earlier one carries the fix, before and after it is applied", async () => {
+    const jan = await books.stage(checking.id, [row("2026-01-02", "SALE", 5000n), row("2026-01-30", "FEE", -1000n)], {
+      beginningCents: 100000n,
+    });
+    const feb = await books.stage(checking.id, [row("2026-02-02", "SALE", 3000n), row("2026-02-27", "FEE", -500n)], {
+      beginningCents: 104000n,
+    });
+    const janFix = (await getBatchReview(db, books.companyId, jan)).startingBalanceFix;
+    expect(janFix).toMatchObject({ date: "2026-01-01", amountCents: 100000n, currentCents: null });
+    const before = await getBatchReview(db, books.companyId, feb);
+    expect(before.continuity).toEqual({ status: "gap", ledgerBalanceCents: 0n });
+    expect(before.startingBalanceFix).toBeNull();
+
+    // January's offer applied: February still waits on January's rows, so it offers no "Change".
+    await updateSourceAccount(
+      db,
+      books.companyId,
+      checking.id,
+      { openingBalance: { date: "2026-01-01", amountCents: 100000n } },
+      "test",
+    );
+    const after = await getBatchReview(db, books.companyId, feb);
+    expect(after.continuity).toEqual({ status: "gap", ledgerBalanceCents: 100000n });
+    expect(after.startingBalanceFix).toBeNull();
+
+    await postBatch(db, books.companyId, jan, "test");
+    expect((await getBatchReview(db, books.companyId, feb)).continuity.status).toBe("connected");
   });
 
   it("a Mercury sync batch is unknown and carries none", async () => {

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, lte, ne, sql } from "drizzle-orm";
 import { type StartingBalanceFix, startingBalanceFix } from "../accounts/starting-balance.ts";
 import type { AiRegistry } from "../ai/registry.ts";
 import { chosenProvider } from "../ai/run.ts";
@@ -352,9 +352,31 @@ const parseOf = (batch: BatchRecord): BatchReview["parse"] =>
     : { ok: true };
 
 /**
+ * Another staged statement file for the account that starts earlier. Its rows aren't in the books yet, so the gap this
+ * file shows includes them, and a starting balance set from this file would double-count them once that one posts.
+ */
+async function earlierStagedFile(db: DbOrTx, companyId: string, batch: BatchRecord, periodStart: string) {
+  const [hit] = await db
+    .select({ id: importBatches.id })
+    .from(importBatches)
+    .where(
+      and(
+        eq(importBatches.companyId, companyId),
+        eq(importBatches.sourceAccountId, batch.sourceAccountId),
+        eq(importBatches.status, "staged"),
+        ne(importBatches.format, "mercuryApi"),
+        ne(importBatches.id, batch.id),
+        lt(importBatches.periodStart, periodStart),
+      ),
+    )
+    .limit(1);
+  return hit !== undefined;
+}
+
+/**
  * The statement against the books before it, and for a staged statement file with a gap the starting balance that
  * would close it (`startingBalanceFix`, measured the day before the period start). A Mercury sync batch is `unknown`
- * and is never offered one.
+ * and is never offered one; nor is a file while an earlier file for the account is still staged (`earlierStagedFile`).
  */
 async function linkOf(
   db: DbOrTx,
@@ -365,9 +387,10 @@ async function linkOf(
   const balances = balancesOf(batch);
   const link = await continuity(db, companyId, batch.sourceAccountId, balances, batch.statementKind);
   const { periodStart, beginningCents } = balances;
-  if (batch.status !== "staged" || link.status !== "gap" || periodStart === null || beginningCents === null) {
-    return { continuity: link, startingBalanceFix: null };
-  }
+  const none = { continuity: link, startingBalanceFix: null };
+  if (batch.status !== "staged" || link.status !== "gap") return none;
+  if (periodStart === null || beginningCents === null) return none;
+  if (await earlierStagedFile(db, companyId, batch, periodStart)) return none;
   const gap = { on: addDays(periodStart, -1), booksMinusStatementCents: link.ledgerBalanceCents - beginningCents };
   return { continuity: link, startingBalanceFix: await startingBalanceFix(db, companyId, batch.sourceAccountId, gap) };
 }

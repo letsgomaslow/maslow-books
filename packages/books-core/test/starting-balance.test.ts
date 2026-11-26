@@ -3,6 +3,7 @@ import { closeDatabase } from "../src/db/client.ts";
 import {
   constantGapFix,
   createSourceAccount,
+  getBatchReview,
   listSourceAccounts,
   type NormalizedRow,
   type OpeningBalance,
@@ -142,7 +143,8 @@ describe("startingBalanceFix", () => {
   it("an existing starting balance is changed on its own date", async () => {
     const b = await setup();
     const checking = await account(b, "Checking", "checking", { date: "2025-12-31", amountCents: 90000n });
-    const fix = await startingBalanceFix(b.db, b.companyId, checking.id, gap("2026-02-28", -10000n), TODAY);
+    // The statement starts the day after the starting balance: no room for a missed month.
+    const fix = await startingBalanceFix(b.db, b.companyId, checking.id, gap("2025-12-31", -10000n), TODAY);
     expect(fix).toMatchObject({ date: "2025-12-31", amountCents: 100000n, currentCents: 90000n });
   });
 
@@ -157,10 +159,10 @@ describe("startingBalanceFix", () => {
   it("a fix dated inside locked months says lockedThrough", async () => {
     const b = await setup();
     const checking = await account(b, "Checking", "checking", { date: "2025-12-31", amountCents: 90000n });
-    const before = await startingBalanceFix(b.db, b.companyId, checking.id, gap("2026-02-28", -10000n), TODAY);
+    const before = await startingBalanceFix(b.db, b.companyId, checking.id, gap("2025-12-31", -10000n), TODAY);
     expect(before?.lockedThrough).toBeNull();
     await setCloseDate(b.db, b.companyId, "2026-01-31", "t");
-    const fix = await startingBalanceFix(b.db, b.companyId, checking.id, gap("2026-02-28", -10000n), TODAY);
+    const fix = await startingBalanceFix(b.db, b.companyId, checking.id, gap("2025-12-31", -10000n), TODAY);
     expect(fix).toMatchObject({ date: "2025-12-31", lockedThrough: "2026-01-31" });
   });
 
@@ -180,6 +182,49 @@ describe("startingBalanceFix", () => {
     await postStatement(b, checking.id, [row("2026-01-02", "Sale", 10000n), row("2026-01-31", "Fee", -500n)], 0n);
     await postStatement(b, checking.id, [row("2026-02-02", "Sale", 3000n), row("2026-02-28", "Fee", -500n)], 9500n);
     expect(await constantGapFix(b.db, b.companyId, checking.id, TODAY)).toBeNull();
+  });
+});
+
+describe("import review: changing an existing starting balance needs evidence (missed month)", () => {
+  const FEB = [row("2026-02-02", "Sale", 3000n), row("2026-02-27", "Fee", -1000n)];
+
+  it("an opening on Dec 31 and a staged February file, with no stored statement, offer nothing", async () => {
+    const b = await setup();
+    const checking = await account(b, "Checking", "checking", { date: "2025-12-31", amountCents: 90000n });
+    const batchId = await b.stage(checking.id, FEB, { beginningCents: 100000n });
+    const review = await getBatchReview(b.db, b.companyId, batchId);
+    expect(review.continuity).toEqual({ status: "gap", ledgerBalanceCents: 90000n });
+    expect(review.startingBalanceFix).toBeNull();
+  });
+
+  it("an opening on Jan 31, the day before the February file starts, offers Change", async () => {
+    const b = await setup();
+    const checking = await account(b, "Checking", "checking", { date: "2026-01-31", amountCents: 90000n });
+    const rows = [row("2026-02-01", "Sale", 3000n), row("2026-02-27", "Fee", -1000n)];
+    const batchId = await b.stage(checking.id, rows, { beginningCents: 100000n });
+    const review = await getBatchReview(b.db, b.companyId, batchId);
+    expect(review.startingBalanceFix).toMatchObject({
+      date: "2026-01-31",
+      amountCents: 100000n,
+      currentCents: 90000n,
+      differenceCents: -10000n,
+    });
+  });
+
+  it("an opening on Dec 31 and a posted January statement off by the same amount offer Change", async () => {
+    const b = await setup();
+    const checking = await account(b, "Checking", "checking", { date: "2025-12-31", amountCents: 90000n });
+    // January's statement starts at 1,000.00: the books end January 100.00 short of it, as February's file shows.
+    await postStatement(b, checking.id, [row("2026-01-02", "Sale", 10000n), row("2026-01-31", "Fee", -2000n)], 100000n);
+    const batchId = await b.stage(checking.id, FEB, { beginningCents: 108000n });
+    const review = await getBatchReview(b.db, b.companyId, batchId);
+    expect(review.continuity).toEqual({ status: "gap", ledgerBalanceCents: 98000n });
+    expect(review.startingBalanceFix).toMatchObject({
+      date: "2025-12-31",
+      amountCents: 100000n,
+      currentCents: 90000n,
+      differenceCents: -10000n,
+    });
   });
 });
 

@@ -74,8 +74,9 @@ async function newStartDate(db: DbOrTx, companyId: string, ledgerId: string, on:
 /**
  * The starting balance that would close `gap`, or null when it isn't offered: no gap; not a bank or card account with
  * a ledger; a shared starting balance; a gap before the existing starting balance's date (changing it can't reach
- * there); or a statement period ending on or after the fix's date that is off by a different amount. `gap` is measured
- * before `gap.on`'s next day (an import's continuity: the books before the statement's period start).
+ * there); a statement period ending on or after the fix's date that is off by a different amount; or an existing
+ * starting balance with no evidence against it (`openingExplainsGap`). `gap` is measured before `gap.on`'s next day (an
+ * import's continuity: the books before the statement's period start).
  */
 export async function startingBalanceFix(
   db: DbOrTx,
@@ -84,18 +85,30 @@ export async function startingBalanceFix(
   gap: BalanceGap,
   today: string = localToday(),
 ): Promise<StartingBalanceFix | null> {
-  return fixFor(db, companyId, sourceAccountId, gap, { latestOpening: gap.on, today });
+  return fixFor(db, companyId, sourceAccountId, gap, { latestOpening: gap.on, changeNeedsEvidence: true, today });
 }
 
 /**
  * Where the gap was measured decides which existing starting balance can still close it: one dated on or before
  * `latestOpening`. A gap measured before a period start (`startingBalanceFix`) can't be reached by an opening dated on
  * that start; one measured at a statement period's end (`constantGapFix`) can, as the ledger there counts lines dated on
- * or before the end.
+ * or before the end. `changeNeedsEvidence` (the import path) offers to change an existing starting balance only when
+ * `openingExplainsGap`; the reconcile path already has its evidence (every statement off by the same amount).
  */
 interface GapReach {
   latestOpening: string;
+  changeNeedsEvidence: boolean;
   today: string;
+}
+
+/**
+ * On import, a gap above an existing starting balance is as likely a missed month as a wrong opening, so changing the
+ * opening needs evidence: it is dated the day before the file starts (no room for a missed month), or a stored
+ * statement period ending on or after it is off by the same amount. With neither, nothing is offered.
+ */
+function openingExplainsGap(openingDate: string, gap: BalanceGap, periods: readonly PeriodWithActivity[]): boolean {
+  if (openingDate === gap.on) return true;
+  return periods.some((p) => p.endDate >= openingDate && p.differenceCents === gap.booksMinusStatementCents);
 }
 
 async function fixFor(
@@ -116,6 +129,7 @@ async function fixFor(
   const facts = await companyFacts(db, companyId);
   const periods = await statementPeriods(db, companyId, account, facts, reach.today);
   if (periods.some((p) => p.endDate >= date && p.differenceCents !== difference)) return null;
+  if (current && reach.changeNeedsEvidence && !openingExplainsGap(current.date, gap, periods)) return null;
   return {
     sourceAccountId: account.id,
     accountName: view.name,
@@ -191,5 +205,5 @@ export async function constantGapFix(
   if (periods.length === 1 && !(await fileShowsGap(db, companyId, account, first, difference))) return null;
   const gap = { on: addDays(first.startDate, -1), booksMinusStatementCents: difference };
   // Measured at the first period's end: an existing starting balance dated inside that period still closes it.
-  return fixFor(db, companyId, account.id, gap, { latestOpening: first.endDate, today });
+  return fixFor(db, companyId, account.id, gap, { latestOpening: first.endDate, changeNeedsEvidence: false, today });
 }
