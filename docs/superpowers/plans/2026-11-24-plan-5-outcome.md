@@ -1,12 +1,12 @@
 # Plan 5 outcome: Mercury parity
 
-Completed 2026-11-25 on branch `feature/plan-5-mercury-parity` (f7e604e..c07fc73, 53 commits; started 2026-11-24 from main after the Plan 4 merge). Built subagent-driven in a separate worktree, so the main checkout stayed on `main` while the owner ran the app on the real books:
+Completed 2026-11-25 on branch `feature/plan-5-mercury-parity` (f7e604e..0e792e5, 56 commits plus this outcome doc; started 2026-11-24 from main after the Plan 4 merge). Built subagent-driven in a separate worktree, so the main checkout stayed on `main` while the owner ran the app on the real books:
 - a pre-flight conflict scan first (97 rows, 29 findings, all adopted as rulings G1–G29);
 - then a builder and a reviewer for each task or task pair, with fix rounds where needed (19 tasks, plus Task 7b added by the controller after copy run 2);
 - then a final whole-branch review split three ways by area (engine; server, contract and e2e; screens);
 - then one fix wave and its re-review, which came back clean;
 - then copy run 3, a full check on a fresh copy of the real books with real Mercury read-only;
-- then one guard fix for the copy run's single Important finding, with its own re-review.
+- then a guard for the copy run's single Important finding, built in three rounds. Each round was re-reviewed, and the last two were checked again on fresh copies of the real books (checks 3b and 3c).
 
 Plan: `docs/superpowers/plans/2026-11-24-plan-5-mercury-parity.md`. Design: `docs/superpowers/specs/2026-11-24-plan-5-mercury-parity-design.md`.
 
@@ -27,7 +27,10 @@ Plan: `docs/superpowers/plans/2026-11-24-plan-5-mercury-parity.md`. Design: `doc
   - pick the card that was paid;
   - preview exactly what would post (19300, the card's own ledger, or resolve only), then record;
   - closed periods get a prior-period correction;
-  - the worksheet refuses anything that would leave a stray balance. That includes posting onto a card whose Mercury statements already cover the payment's date (the post-copy-run guard).
+  - the worksheet refuses anything that would leave a stray balance;
+  - **the post-copy-run guard:** when the chosen card has rows in the books and no counterpart for the payment, the worksheet also refuses to post onto that card if either:
+    - any stored Mercury statement of the card ends on or after the date the posting would land, which is the correction date for a closed-period payment; or
+    - the card came from Mercury or is mapped to it, and none of its statements are loaded yet. The worksheet then says "Refresh accounts and load this card's statements".
   - A CSV export is available.
 - **Tags** on transactions:
   - a Tags filter, add and remove on an entry, and bulk tagging;
@@ -46,7 +49,7 @@ Plan: `docs/superpowers/plans/2026-11-24-plan-5-mercury-parity.md`. Design: `doc
   - the close dialog links its uncategorized count to the General ledger;
   - the Tax mapping wording is clearer.
 
-**Checks (at c07fc73):** books-core 1148 tests passing (+1 skipped), books-ui 466, books-local 401. Playwright e2e passes 24/24 (two new workflows: reconcile a month, match an invoice payment). Typecheck and Biome lint are clean. All run sequentially by the controller at c07fc73.
+**Checks (at 0e792e5):** books-core 1153 tests passing (+1 skipped), books-ui 466, books-local 403. Playwright e2e passes 24/24 (two new workflows: reconcile a month, match an invoice payment). Typecheck and Biome lint are clean. All run sequentially by the controller at 0e792e5.
 
 ## Copy run 3 (real books, on a fresh copy, at 389b8d2)
 The real `.data` folder was not touched. The copy was taken with a before/after manifest. Mercury was called only with GET, through the app's own secret store (owner consent given 2026-11-24), with no request or response bodies logged. The report is figure-free.
@@ -72,7 +75,17 @@ The real `.data` folder was not touched. The copy was taken with a before/after 
 - Their payable ledger (21000) has carried a one-sided debit since 2022.
 - They are not payments to the Mercury card: that card reconciles in 28 of 28 periods, and recording one of them to it broke 11 periods on a clone.
 
-So the target has to be re-decided with the owner (design §6) before anything posts. The post-copy-run guard makes the Mercury card refuse these payments, so a mistaken click can't post them there.
+So the target has to be re-decided with the owner (design §6) before anything posts.
+
+**The guard, checked on fresh copies of the real books** (previews only; nothing recorded; previews changed 0 of 43 tables):
+
+| State | Mercury card | All 74 single previews | All 7 "Mark all" groups |
+|---|---|---|---|
+| As migrated, before Refresh accounts (the state right after merge) | linked by origin, 0 statements | refused: CARD_STATEMENTS_NOT_LOADED | refused |
+| After Refresh accounts | mapped, 0 statements | refused: CARD_STATEMENTS_NOT_LOADED | refused |
+| After the statement history load | mapped, 28 statements | refused: CARD_STATEMENTS_ALREADY_BALANCE | refused |
+
+"Add a card" still previews to 19300. Rounds 1 and 2 of the guard each failed a state here (round 1 checked the payment's own date, not the 2026 correction date; round 2 missed the unmapped card), which is why there were three rounds.
 
 ## Owner decisions
 **Made during the plan (2026-11-24):**
@@ -112,7 +125,7 @@ So the target has to be re-decided with the owner (design §6) before anything p
 - **When the final 2026 IRS forms publish** (carried from Plan 4): add the 2026 catalogs.
 
 ## Rulings made during execution (with cost if wrong)
-105 rulings, in the order they were made. G1–G29 come from the pre-flight scan; the rest from task reviews, the final review, copy runs and the post-copy-run guard.
+108 rulings, in the order they were made. G1–G29 come from the pre-flight scan; the rest from task reviews, the final review, copy runs and the three guard rounds.
 
 - G1 Task 19 test 11 reconciles February (type 950.00 → −7.50 with Unknown Merchant; 942.50 → 0.00; mark reconciled) — E8 is dated Feb 10 — cost if wrong: e2e edit.
 - G2 Task 5 adopted exported invoices keep exported remaining_cents/status; gross−applications only for sync-created invoices — cost if wrong: an adopted invoice's balance lags until matched.
@@ -219,9 +232,12 @@ So the target has to be re-decided with the owner (design §6) before anything p
 - park re-review minors (no second fix wave per process): worksheet row shows only its first counterpart's outcome (multi-counterpart rows can read "moves there" while preview/record refuse); card row whose other side is on the card's own ledger is refused as "Split or reversed" though it nets (ruling would resolve) — safe, nothing posts; duplicate "Could not load tags" alert with panel open; misplaced doc comment; imprecise refusal wording — all go to copy run 3 observation + outcome backlog; reversed duplicate counterparts dropping from the agreement check is a copy-run-3-driven follow-up — cost if wrong: some legitimate card payments refused until follow-up; nothing posts wrongly.
 - fix the copy-run-3 Important before merge (post-copy-run guard): in the shared planner, refuse "no counterpart" on a card whose stored Mercury statements cover the payment date (new code, 409, plain copy); cards without covering statements keep approach E; owner still decides the 74 targets — it is a safety invariant independent of that decision — cost if wrong: one small extra commit and re-review.
 - worksheet build ~2.4 s for 74 rows -> backlog, not fixed — cost if wrong: a 2 s wait on open.
+- guard round 2 — refuse "no counterpart" onto a card with rows when (a) any stored Mercury statement of the card ends on/after the POSTING date (correction date for a closed entry, entry date for an open one), or (b) the card is linked to Mercury and has no stored statements yet ("load statements first"); drops the period-start derivation (fixes PG-m1). Then verify on a fresh copy: preview all 74 before and after statement-history load, expect 74/74 refused both — cost if wrong: one more round + copy check.
+- guard round 3 — a card also counts as Mercury-linked when its source account's origin is Mercury (not only a mercury_accounts mapping); Mercury-origin cards Mercury no longer lists stay refused until statements exist (fails safe; owner uses Add a card / something else) — cost if wrong: owner can't post a no-counterpart payment onto a closed Mercury card.
+- a Mercury-export user who never connects the API can't post a no-counterpart payment onto their Mercury-origin card (refused NOT_LOADED) — accepted, fails safe; backlog for the product (allow statement upload / explicit owner override) — cost if wrong: future non-API users use Add a card / Something else.
 
 ## Backlog (deferred minors)
-153 deferred minors across 24 groups. IDs point at the review that raised each one.
+155 deferred minors across 24 groups. IDs point at the review that raised each one.
 
 ### Task 1-2
 
@@ -440,13 +456,15 @@ So the target has to be re-decided with the owner (design §6) before anything p
 - **CR3-o2** (core) Observation: Unmatch re-creates the deposit's category line with a new id (content identical).
 - **CR3-o3** (core) Observation: two Mercury card charges from Oct 2026 are categorized to 21000.
 
-### Post-copy-run guard (c07fc73)
+### Post-copy-run guard (c07fc73..0e792e5)
 
-- **PG-m1** (core) `statementsCover` (card-payments.ts:452) starts a month's period after the prior month-end, not after the prior statement's end like `spansFor` (reconcile/periods.ts:132); a mid-month earlier statement leaves a small uncovered gap.
-- **PG-m2** (core) No boundary tests for the guard: period start/end inclusive, and a second statement in one month.
-- **PG-m3** (core) card-payments.ts header comment line exceeds 120 columns.
-- **PG-m4** (core) `statementsCover` runs one query per payment (39 for the largest Mark all); hoist to one query per card per batch if batches grow.
+- **PG-m4** (core) The guard queries statements once per payment (39 queries for the largest Mark all); hoist to one query per card per batch if batches grow.
 - **PG-m5** (ui) A batch preview with one refused row refuses the whole batch with the server message (as COUNTERPART_BOOKED_ELSEWHERE does); a per-row refusal in preview would let the rest be recorded together.
+- **PG2-mB** (core) The guard runs before the action is known, so a payment already on the card's own ledger (resolve only, posts nothing) is refused too, with a "paid to a different card" message.
+- **PG2-mC** (core) For a closed entry with an invalid explicit correctionDate, the statement refusal fires before INVALID_DATE / CLOSED_PERIOD (nothing is written either way).
+- **PG3-m1** (core) No test of a Mercury-linked card whose statements all end before the posting date going to its own ledger (the own-ledger tests now use csv-origin cards).
+- **PG3-m2** (core) card-payments.ts header comment (line 12, 160 cols) and the NOT_LOADED doc comment (135 cols) exceed 120 columns.
+- **PG3-m3** (product) A Mercury-origin card that can never load statements (Mercury no longer lists it, or a Mercury-export user who never connects the API) is always refused for no-counterpart payments; allow a statement upload or an explicit owner override later.
 
 ### Excluded (fixed before merge or covered elsewhere)
 
