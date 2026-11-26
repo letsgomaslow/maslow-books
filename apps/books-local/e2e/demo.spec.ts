@@ -43,12 +43,14 @@ test.describe("from the welcome screen (no business yet)", () => {
 
 test("6b. demo beside real books: only the demo is listed, and Exit returns to the real business", async ({ page }) => {
   await page.goto("/");
-  await expect(switcher(page).getByRole("option")).toHaveCount(2);
+  // One real business (the mirror is never offered): its name shows as text, with no choice of another.
+  await expect(switcher(page)).toHaveCount(0);
   await page.getByRole("banner").getByRole("button", { name: "Businesses" }).click();
   await page.getByRole("menuitem", { name: "Open the demo business" }).click();
   await expect(page.getByText(BANNER)).toBeVisible({ timeout: 60_000 });
   await expectOnlyTheDemoListed(page);
   await page.getByRole("button", { name: "Exit demo mode" }).click();
   await expect(page.getByText(BANNER)).toHaveCount(0);
+  // Outside demo mode the demo is listed beside the business, so the select is back, on Working books.
   await expect(switcher(page).locator("option:checked")).toHaveText(/^Working books/);
 });

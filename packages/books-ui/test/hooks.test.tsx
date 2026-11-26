@@ -1,7 +1,9 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { useCompany, useTransactions } from "../src/index";
-import { MIRROR, TestProviders, WORKING } from "./helpers";
+import { TestProviders, WORKING } from "./helpers";
+
+const OTHER = { ...WORKING, id: "co-other", name: "Other books" };
 
 const row = (id: string) => ({ bankTransactionId: id, entryId: id, description: id });
 
@@ -16,7 +18,7 @@ function TransactionsProbe() {
           <li key={r.entryId}>{r.description}</li>
         ))}
       </ul>
-      <button type="button" onClick={() => setCompanyId(MIRROR.id)}>
+      <button type="button" onClick={() => setCompanyId(OTHER.id)}>
         Switch
       </button>
     </div>
@@ -32,11 +34,11 @@ describe("query hooks", () => {
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     const fetchImpl = (async (input: RequestInfo | URL) => {
       const path = new URL(String(input), "http://localhost").pathname;
-      if (path === "/api/companies") return json([WORKING, MIRROR]);
+      if (path === "/api/companies") return json([WORKING, OTHER]);
       if (path.endsWith(`${WORKING.id}/transactions`)) return json({ rows: [row("working-row")], total: 1 });
-      if (path.endsWith(`${MIRROR.id}/transactions`)) {
+      if (path.endsWith(`${OTHER.id}/transactions`)) {
         await mirrorGate;
-        return json({ rows: [row("mirror-row")], total: 1 });
+        return json({ rows: [row("other-row")], total: 1 });
       }
       return json([]);
     }) as typeof fetch;
@@ -48,9 +50,9 @@ describe("query hooks", () => {
     );
     expect(await screen.findByText("working-row")).toBeInTheDocument();
     act(() => screen.getByRole("button", { name: "Switch" }).click());
-    expect(await screen.findByText("company:Mercury mirror")).toBeInTheDocument();
+    expect(await screen.findByText("company:Other books")).toBeInTheDocument();
     expect(screen.queryByText("working-row")).not.toBeInTheDocument();
     releaseMirror();
-    await waitFor(() => expect(screen.getByText("mirror-row")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("other-row")).toBeInTheDocument());
   });
 });

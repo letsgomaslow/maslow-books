@@ -170,16 +170,23 @@ describe("company switcher", () => {
     expect(screen.queryByText(MIRROR_BANNER)).not.toBeInTheDocument();
   });
 
-  test("mirror pair still works", async () => {
+  test("the mirror is not offered", async () => {
     renderShell([WORKING, MIRROR]);
+    expect(await screen.findByText("company:Working books")).toBeInTheDocument();
+    expect(within(header()).getByText("Working books")).toBeInTheDocument();
+    expect(within(header()).queryByRole("combobox", { name: "Company" })).not.toBeInTheDocument();
+    expect(within(header()).queryByText(/Mercury mirror/)).not.toBeInTheDocument();
+  });
+
+  test("the mirror is not offered beside several working businesses", async () => {
+    renderShell([WORKING, ACME, MIRROR]);
     expect(await screen.findByText("company:Working books")).toBeInTheDocument();
     const select = within(header()).getByRole("combobox", { name: "Company" });
     expect(
-      within(select).getByRole("option", { name: "Mercury mirror (Mercury mirror, read-only)" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(MIRROR_BANNER)).not.toBeInTheDocument();
-    await userEvent.selectOptions(select, MIRROR.id);
-    expect(await screen.findByText(MIRROR_BANNER)).toBeInTheDocument();
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Acme", "Working books"]);
   });
 
   test("demo mode hides real businesses", async () => {
@@ -384,9 +391,7 @@ describe("rename business", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rename business" });
     expect(within(dialog).getByLabelText("Business name")).toHaveValue("Fictional Studio LLC");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save name" }));
-    await waitFor(() =>
-      expect(within(header()).getByRole("combobox", { name: "Company" })).toHaveDisplayValue("Fictional Studio LLC"),
-    );
+    await waitFor(() => expect(within(header()).getByText("Fictional Studio LLC")).toBeInTheDocument());
     expect(calls.find((c) => c.method === "PUT")).toMatchObject({
       path: `/api/companies/${WORKING.id}/name`,
       body: { name: "Fictional Studio LLC" },

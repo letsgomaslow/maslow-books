@@ -242,25 +242,25 @@ test("6. every report opens, and a balance sheet drill ties out to the clicked c
   await expect(drawer.getByText(/^The lines end at/)).toHaveCount(0);
 });
 
-test("7. the Mercury mirror is read-only: banner shown, no save or review controls", async ({ page }) => {
-  await openTransactions(page);
-  await page
-    .getByRole("combobox", { name: "Company" })
-    .selectOption({ label: "Mercury mirror (Mercury mirror, read-only)" });
-  await expect(page.getByRole("note")).toHaveText("Mercury mirror — read-only copy for comparison");
-  await expect(txRow(page, "E9 Owner deposit")).toBeVisible();
-  await expect(bodyRows(page)).toHaveCount(8);
+test("7. the Mercury mirror isn't offered in the business picker, and its writes are refused", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("banner").getByText("Working books", { exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("combobox", { name: "Company" })).toHaveCount(0);
 
-  await expect(page.getByRole("checkbox", { name: /^Select/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Change category/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Mark reviewed" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
-
-  const dialog = await openEntry(page, "E9 Owner deposit");
-  await expect(dialog.getByText("Money in", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("group", { name: "Splits" })).toHaveCount(0);
-  await expect(dialog.getByRole("button", { name: "Save splits" })).toHaveCount(0);
-  await expect(dialog.getByRole("switch", { name: "Reviewed" })).toHaveCount(0);
+  const companies = (await (await page.request.get("/api/companies")).json()) as { id: string; kind: string }[];
+  const mirror = companies.find((c) => c.kind === "mirror");
+  if (!mirror) throw new Error("no mirror company");
+  const accounts = (await (await page.request.get(`/api/companies/${mirror.id}/source-accounts`)).json()) as {
+    id: string;
+  }[];
+  const first = accounts[0];
+  if (!first) throw new Error("the mirror has no source accounts");
+  // The account must exist: an unknown id answers 404 before the read-only check.
+  const res = await page.request.put(`/api/companies/${mirror.id}/source-accounts/${first.id}`, {
+    data: { name: "x" },
+  });
+  expect(res.status()).toBe(409);
+  expect(((await res.json()) as { error: { code: string } }).error.code).toBe("READ_ONLY_COMPANY");
 });
 
 /** Presses Tab until a Transactions grid row has focus (the page starts with nothing focused). */

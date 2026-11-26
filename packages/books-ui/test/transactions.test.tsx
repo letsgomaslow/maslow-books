@@ -194,9 +194,18 @@ function entryDetail(id: string, opts: DetailOptions): EntryDetail {
 
 const co = `/api/companies/${WORKING.id}`;
 
+/** A second working business, for the tests that switch company (the mirror is never offered in the picker). */
+const OTHER = { ...WORKING, id: "co-other", name: "Other books" };
+
 function screenRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     ...defaultRoutes(),
+    "GET /api/companies": [WORKING, OTHER, MIRROR],
+    [`GET /api/companies/${OTHER.id}/transactions`]: { rows: ROWS, total: ROWS.length },
+    [`GET /api/companies/${OTHER.id}/ledgers`]: LEDGERS,
+    [`GET /api/companies/${OTHER.id}/tasks`]: [],
+    [`GET /api/companies/${OTHER.id}/receipts`]: [],
+    [`GET /api/companies/${OTHER.id}/tags`]: { groups: [] },
     [`GET ${co}/transactions`]: { rows: ROWS, total: ROWS.length },
     [`GET ${co}/ledgers`]: LEDGERS,
     [`GET /api/companies/${MIRROR.id}/transactions`]: { rows: ROWS, total: ROWS.length },
@@ -477,10 +486,10 @@ describe("Transactions screen", () => {
   test("pending edits ask before switching company", async () => {
     renderAt(`/transactions?${PERIOD}`);
     await stageCategory("E9 Owner deposit", "Sales");
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Company" }), MIRROR.id);
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Company" }), OTHER.id);
     const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved changes?" });
     await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
-    expect(localStorage.getItem(COMPANY_STORAGE_KEY)).not.toBe(MIRROR.id);
+    expect(localStorage.getItem(COMPANY_STORAGE_KEY)).not.toBe(OTHER.id);
     expect(screen.getByRole("combobox", { name: "Company" })).toHaveValue(WORKING.id);
   });
 
@@ -607,7 +616,7 @@ describe("Transactions screen", () => {
       [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
     });
     await screen.findByRole("dialog", { name: "Entry e10" });
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Company" }), MIRROR.id);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Company" }), OTHER.id);
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(
         `/transactions?${PERIOD}&review=unreviewed&method=auto`,

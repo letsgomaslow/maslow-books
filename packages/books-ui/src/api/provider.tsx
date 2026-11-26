@@ -75,7 +75,8 @@ function store(key: string, value: string | null): void {
 /**
  * The company the app shows. In demo mode: the stored company if it is a demo, else the first demo. Otherwise
  * (or with no demo at all): the stored company if it exists and is not a demo, else the first non-demo working
- * company, else the first non-demo company. A demo is never the default; null (no real business) means
+ * company, else the first non-demo company. A stored Mercury mirror is ignored while any other non-demo business
+ * exists; it is picked only when it is the only one. A demo is never the default; null (no real business) means
  * `/welcome`.
  */
 export function pickCompany(companies: Company[], storedId: string | null, demoMode: boolean): Company | null {
@@ -85,8 +86,9 @@ export function pickCompany(companies: Company[], storedId: string | null, demoM
     if (demo) return demo;
   }
   const real = companies.filter((c) => !c.isDemo);
-  if (stored && !stored.isDemo) return stored;
-  return real.find((c) => c.kind === "working") ?? real[0] ?? null;
+  const working = real.filter((c) => c.kind !== "mirror");
+  if (stored && !stored.isDemo && (stored.kind !== "mirror" || working.length === 0)) return stored;
+  return working.find((c) => c.kind === "working") ?? working[0] ?? real[0] ?? null;
 }
 
 function CompanyProvider({ children }: { children: ReactNode }) {

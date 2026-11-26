@@ -12,8 +12,8 @@ import {
   InvoicesScreen,
   JournalEntriesScreen,
   MercuryComparisonScreen,
+  NotFoundScreen,
   OnboardingFlow,
-  PlaceholderScreen,
   PriorPeriodCorrectionsScreen,
   ReceiptsScreen,
   ReceiptUpload,
@@ -81,7 +81,7 @@ const shellRoutes: RouteObject[] = [
   { path: "onboarding/:step", element: <OnboardingFlow /> },
   { path: "reports", element: <Navigate to="/reports/balance-sheet" replace /> },
   { path: "taxes", element: <Navigate to="/taxes/summary" replace /> },
-  { path: "*", element: <PlaceholderScreen title="Page not found" /> },
+  { path: "*", element: <NotFoundScreen /> },
 ];
 
 export const routes: RouteObject[] = [

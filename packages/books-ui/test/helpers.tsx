@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createMemoryRouter, MemoryRouter, Outlet, type RouteObject, RouterProvider, useLocation } from "react-router";
 import { vi } from "vitest";
-import { AppShell, BOOKS_NAV, BooksApiProvider, type LedgerNode } from "../src/index";
+import { AppShell, BOOKS_NAV, BooksApiProvider, COMPANY_STORAGE_KEY, type LedgerNode } from "../src/index";
 
 export const WORKING = {
   id: "co-working",
@@ -111,6 +111,16 @@ function toResponse(value: unknown, call: Call): Response {
 }
 
 /**
+ * The app never picks the Mercury mirror while another non-demo business exists. A test that stores the mirror's id
+ * to see its read-only screens is the mirror being the only business: the company list answers with it alone.
+ */
+function onlyStoredMirror(key: string, answer: unknown): unknown {
+  if (key !== "GET /api/companies" || !Array.isArray(answer)) return answer;
+  if (localStorage.getItem(COMPANY_STORAGE_KEY) !== MIRROR.id) return answer;
+  return answer.filter((c: { id?: string }) => c.id === MIRROR.id);
+}
+
+/**
  * A `fetch` that answers by `METHOD /path?query` when that exact key is given, else by `METHOD /path` (query string
  * ignored), and records every call. A route's value is
  * the JSON of a 200, a `MockReply`, a `Response` (a file download), or a function of the call returning one of those,
@@ -131,7 +141,7 @@ export function mockFetch(routes: Record<string, unknown>) {
     // A route function may answer later (a Promise), to hold a request in flight.
     const route = routes[key];
     const answer = typeof route === "function" ? await (route as (c: Call) => unknown)(call) : route;
-    return toResponse(answer, call);
+    return toResponse(onlyStoredMirror(key, answer), call);
   });
   return { fetch: fn as unknown as typeof fetch, calls };
 }

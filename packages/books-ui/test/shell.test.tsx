@@ -1,11 +1,13 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { Route, Routes } from "react-router";
 import { describe, expect, test } from "vitest";
 import {
   AppShell,
   BOOKS_NAV,
   COMPANY_STORAGE_KEY,
+  NotFoundScreen,
   pickCompany,
   useCompany,
   useSetReview,
@@ -63,7 +65,7 @@ describe("AppShell and company selection", () => {
 
   test("mirror banner and disabled writes", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
-    const { fetch, calls } = mockFetch(defaultRoutes());
+    const { fetch, calls } = mockFetch({ ...defaultRoutes(), "GET /api/companies": [MIRROR] });
     renderShell(fetch);
     expect(await screen.findByText(BANNER)).toBeInTheDocument();
     expect(screen.getByText("company:Mercury mirror readOnly:true")).toBeInTheDocument();
@@ -73,13 +75,22 @@ describe("AppShell and company selection", () => {
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  test("switching company in the header persists the choice and shows the banner", async () => {
+  test('an unknown path shows "We can\'t find that page" and Back to Home', async () => {
     const { fetch } = mockFetch(defaultRoutes());
-    renderShell(fetch);
-    await screen.findByText("company:Working books readOnly:false");
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Company" }), MIRROR.id);
-    expect(await screen.findByText(BANNER)).toBeInTheDocument();
-    expect(localStorage.getItem(COMPANY_STORAGE_KEY)).toBe(MIRROR.id);
+    render(
+      <TestProviders fetch={fetch} initialPath="/no/such/page">
+        <AppShell nav={BOOKS_NAV}>
+          <Routes>
+            <Route path="*" element={<NotFoundScreen />} />
+          </Routes>
+        </AppShell>
+      </TestProviders>,
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "We can't find that page" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByText("The link may be old, or the page may have moved.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", "/");
+    expect(screen.queryByText(/not built yet/)).not.toBeInTheDocument();
   });
 
   test("nav links keep the selected period", async () => {
@@ -125,8 +136,15 @@ describe("pickCompany", () => {
   const acme = { ...WORKING, id: "acme", name: "Acme" };
   const demo = { ...WORKING, id: "demo", name: "Demo", isDemo: true };
   test("a stored real business wins; a stored demo outside demo mode does not", () => {
-    expect(pickCompany([acme, MIRROR, demo], MIRROR.id, false)?.id).toBe(MIRROR.id);
+    expect(pickCompany([acme, MIRROR, demo], "acme", false)?.id).toBe("acme");
     expect(pickCompany([demo, acme], "demo", false)?.id).toBe("acme");
+  });
+  test("a stored mirror falls back to the working business", () => {
+    expect(pickCompany([acme, MIRROR], MIRROR.id, false)?.id).toBe("acme");
+  });
+  test("the mirror alone is still picked", () => {
+    expect(pickCompany([MIRROR], MIRROR.id, false)?.id).toBe(MIRROR.id);
+    expect(pickCompany([MIRROR, demo], MIRROR.id, false)?.id).toBe(MIRROR.id);
   });
   test("demo mode opens the stored demo, else the first demo, else falls back to real books", () => {
     expect(pickCompany([acme, demo], "acme", true)?.id).toBe("demo");

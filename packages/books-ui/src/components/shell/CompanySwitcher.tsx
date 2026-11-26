@@ -17,12 +17,14 @@ export function companyLabel(c: Company): string {
 
 const byName = (a: Company, b: Company) => a.name.localeCompare(b.name);
 
-/** Real businesses by name, then the mirror, then demos; in demo mode, demos only. */
-function listed(companies: Company[], demoMode: boolean): Company[] {
+/**
+ * Real working businesses by name, then demos; in demo mode, demos only. The Mercury mirror is listed only while it
+ * is the current company, so a select never shows a value it lacks.
+ */
+function listed(companies: Company[], demoMode: boolean, currentId: string): Company[] {
   if (demoMode) return companies.filter((c) => c.isDemo).sort(byName);
-  const real = companies.filter((c) => !c.isDemo && c.kind !== "mirror").sort(byName);
-  const mirror = companies.filter((c) => c.kind === "mirror").sort(byName);
-  return [...real, ...mirror, ...companies.filter((c) => c.isDemo).sort(byName)];
+  const real = companies.filter((c) => !c.isDemo && (c.kind !== "mirror" || c.id === currentId)).sort(byName);
+  return [...real, ...companies.filter((c) => c.isDemo).sort(byName)];
 }
 
 /**
@@ -38,7 +40,7 @@ export function CompanySwitcher() {
   const [resetting, setResetting] = useState(false);
   const opener = useDemoOpener();
   if (!company) return null;
-  const options = listed(companies, demo.on);
+  const options = listed(companies, demo.on, company.id);
   const menu = {
     onCreate: () => setCreating(true),
     onOpenDemo: () => void opener.run(),
