@@ -1,7 +1,7 @@
 // The starting-balance offer (design §4 A1): when the books differ from the bank by the same amount in every statement
 // from a date on, a missing or wrong starting balance is the likely cause, and changing it is offered as one click (the
 // existing `PUT /source-accounts/:id` with `openingBalance`). Every surface asks this one engine rule.
-import { and, desc, eq, min, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, lte, min, ne, notInArray, sql } from "drizzle-orm";
 import { localToday } from "../dates.ts";
 import { importBatches, journalEntries, journalLines } from "../db/schema.ts";
 import { ledgerBalanceBefore } from "../import/gate.ts";
@@ -16,7 +16,7 @@ import {
 } from "../reconcile/periods.ts";
 import { loadReconcileAccount, type ReconcileAccount, reconcileAccounts } from "../reconcile/statements.ts";
 import { addDays } from "../reports/periods.ts";
-import { type AccountClass, loadSourceAccountView } from "./source-accounts.ts";
+import { type AccountClass, loadSourceAccountView, openingEntryIds } from "./source-accounts.ts";
 
 export interface StartingBalanceFix {
   sourceAccountId: string;
@@ -101,17 +101,63 @@ interface GapReach {
   today: string;
 }
 
+/** Whether the ledger has a line inside `period`, dated after `after`, outside the entries `exclude`. */
+async function lineAfter(
+  db: DbOrTx,
+  companyId: string,
+  ledgerId: string,
+  period: PeriodWithActivity,
+  after: string,
+  exclude: string[],
+): Promise<boolean> {
+  const [hit] = await db
+    .select({ id: journalLines.id })
+    .from(journalLines)
+    .innerJoin(journalEntries, eq(journalEntries.id, journalLines.journalEntryId))
+    .where(
+      and(
+        eq(journalLines.ledgerId, ledgerId),
+        eq(journalEntries.companyId, companyId),
+        gte(journalEntries.entryDate, period.startDate),
+        lte(journalEntries.entryDate, period.endDate),
+        gt(journalEntries.entryDate, after),
+        exclude.length > 0 ? notInArray(journalEntries.id, exclude) : undefined,
+      ),
+    )
+    .limit(1);
+  return hit !== undefined;
+}
+
+/** An existing starting balance: its date, on the account's ledger. */
+interface Opening {
+  ledgerId: string;
+  date: string;
+}
+
 /**
  * On import, a gap above an existing starting balance is as likely a missed month as a wrong opening, so changing the
  * opening needs evidence: it is dated the day before the file starts (no room for a missed month), or a stored
- * statement period ending on or after it, with lines of its own in the books, is off by the same amount. A statement
- * for a month with no lines (a typed balance, say) is no evidence: that empty month may be the missed month itself.
+ * statement period ending on or after it is off by the same amount AND has a line of the account's own after the
+ * opening's date that isn't the opening entry. A statement for a stretch with no such line (a typed balance, say, or
+ * a month whose only line is the opening itself) is no evidence: that stretch may be the missed activity itself.
  * With neither, nothing is offered.
  */
-function openingExplainsGap(openingDate: string, gap: BalanceGap, periods: readonly PeriodWithActivity[]): boolean {
-  if (openingDate === gap.on) return true;
+async function openingExplainsGap(
+  db: DbOrTx,
+  companyId: string,
+  opening: Opening,
+  gap: BalanceGap,
+  periods: readonly PeriodWithActivity[],
+): Promise<boolean> {
+  if (opening.date === gap.on) return true;
   const same = (p: PeriodWithActivity) => p.differenceCents === gap.booksMinusStatementCents;
-  return periods.some((p) => p.activity && p.endDate >= openingDate && same(p));
+  const candidates = periods.filter((p) => p.activity && p.endDate >= opening.date && same(p));
+  if (candidates.length === 0) return false;
+  const exclude = await openingEntryIds(db, companyId, opening.ledgerId);
+  for (const p of candidates) {
+    if (await lineAfter(db, companyId, opening.ledgerId, p, opening.date, exclude)) return true;
+  }
+  return false;
 }
 
 async function fixFor(
@@ -132,7 +178,10 @@ async function fixFor(
   const facts = await companyFacts(db, companyId);
   const periods = await statementPeriods(db, companyId, account, facts, reach.today);
   if (periods.some((p) => p.endDate >= date && p.differenceCents !== difference)) return null;
-  if (current && reach.changeNeedsEvidence && !openingExplainsGap(current.date, gap, periods)) return null;
+  if (current && reach.changeNeedsEvidence) {
+    const opening = { ledgerId: account.ledgerId, date: current.date };
+    if (!(await openingExplainsGap(db, companyId, opening, gap, periods))) return null;
+  }
   return {
     sourceAccountId: account.id,
     accountName: view.name,

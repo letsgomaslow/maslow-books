@@ -6,7 +6,6 @@ import {
   addRow,
   createCompany,
   createSourceAccount,
-  discardBatch,
   dismissHeldRow,
   editRow,
   getBatchReview,
@@ -236,7 +235,7 @@ describe("review: continuity and the starting-balance offer (A1)", () => {
     expect(before.startingBalanceFix).toBeNull();
 
     // A starting balance dated the day before February starts: on its own that would allow "Change" (nothing between
-    // it and the file), but January's rows are still staged, so February offers nothing until January goes.
+    // it and the file), but January's rows are still staged, so February offers nothing while January waits.
     await updateSourceAccount(
       db,
       books.companyId,
@@ -248,12 +247,13 @@ describe("review: continuity and the starting-balance offer (A1)", () => {
     expect(after.continuity).toEqual({ status: "gap", ledgerBalanceCents: 90000n });
     expect(after.startingBalanceFix).toBeNull();
 
-    await discardBatch(db, books.companyId, jan, "test");
-    expect((await getBatchReview(db, books.companyId, feb)).startingBalanceFix).toMatchObject({
-      date: "2026-02-01",
-      amountCents: 104000n,
-      currentCents: 90000n,
-    });
+    // January's own offer applied and January posted: February starts where the books leave off.
+    const opening = { date: "2026-01-01", amountCents: 100000n };
+    await updateSourceAccount(db, books.companyId, checking.id, { openingBalance: opening }, "test");
+    await postBatch(db, books.companyId, jan, "test");
+    const posted = await getBatchReview(db, books.companyId, feb);
+    expect(posted.continuity).toEqual({ status: "connected", ledgerBalanceCents: 104000n });
+    expect(posted.startingBalanceFix).toBeNull();
   });
 
   it("a staged CSV without statement balances blocks a later file's offer", async () => {

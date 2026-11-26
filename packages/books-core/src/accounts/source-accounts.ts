@@ -324,8 +324,8 @@ async function openingLines(db: DbOrTx, companyId: string): Promise<OpeningLine[
 }
 
 /** The account's own opening entries (see `openingLines`). */
-async function openingEntryIds(tx: Tx, companyId: string, ledgerId: string): Promise<string[]> {
-  const lines = await openingLines(tx, companyId);
+export async function openingEntryIds(db: DbOrTx, companyId: string, ledgerId: string): Promise<string[]> {
+  const lines = await openingLines(db, companyId);
   return lines.filter((l) => l.own && l.ledgerId === ledgerId).map((l) => l.entryId);
 }
 

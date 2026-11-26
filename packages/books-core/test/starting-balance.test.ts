@@ -208,6 +208,39 @@ describe("import review: changing an existing starting balance needs evidence (m
     expect(review.startingBalanceFix).toBeNull();
   });
 
+  it("an opening inside January whose own line is January's only activity is no evidence: no offer", async () => {
+    const b = await setup();
+    const checking = await account(b, "Checking", "checking", { date: "2026-01-10", amountCents: 90000n });
+    // Jan 11–31 may be the missed stretch: the typed balance is off by 100.00, and only the opening is in January.
+    await typed(b, checking.id, "2026-01-31", 100000n);
+    const batchId = await b.stage(checking.id, FEB, { beginningCents: 100000n });
+    const review = await getBatchReview(b.db, b.companyId, batchId);
+    expect(review.continuity).toEqual({ status: "gap", ledgerBalanceCents: 90000n });
+    expect(review.startingBalanceFix).toBeNull();
+  });
+
+  it("the same opening plus a real January transaction after it is evidence: Change", async () => {
+    const b = await setup();
+    const checking = await account(b, "Checking", "checking", { date: "2026-01-10", amountCents: 90000n });
+    const lines = [
+      { ledgerId: checking.ledgerId ?? "", amountCents: 5000n },
+      { ledgerId: await b.ledger("41000"), amountCents: -5000n },
+    ];
+    const sale = { date: "2026-01-15", description: "Sale", creationSource: "manual" as const, lines };
+    await postEntry(b.db, b.companyId, sale, "t");
+    // The books end January at 950.00, the typed statement at 1,050.00: off by the same 100.00 as February's file.
+    await typed(b, checking.id, "2026-01-31", 105000n);
+    const batchId = await b.stage(checking.id, FEB, { beginningCents: 105000n });
+    const review = await getBatchReview(b.db, b.companyId, batchId);
+    expect(review.continuity).toEqual({ status: "gap", ledgerBalanceCents: 95000n });
+    expect(review.startingBalanceFix).toMatchObject({
+      date: "2026-01-10",
+      amountCents: 100000n,
+      currentCents: 90000n,
+      differenceCents: -10000n,
+    });
+  });
+
   it("an opening on Jan 31, the day before the February file starts, offers Change", async () => {
     const b = await setup();
     const checking = await account(b, "Checking", "checking", { date: "2026-01-31", amountCents: 90000n });
