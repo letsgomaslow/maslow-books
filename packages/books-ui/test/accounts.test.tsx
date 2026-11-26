@@ -102,7 +102,7 @@ describe("Accounts screen", () => {
     expect(within(row).getByText("Credit card")).toBeInTheDocument();
   });
 
-  test("an opening balance is sent in cents; a bad last 4 is refused before sending", async () => {
+  test("a starting balance is sent in cents; a bad last 4 is refused before sending", async () => {
     const { calls } = renderAccounts({
       [`GET ${co}/source-accounts`]: [],
       [`POST ${co}/source-accounts`]: account({}),
@@ -116,8 +116,9 @@ describe("Accounts screen", () => {
     expect(await within(panel).findByText("Enter exactly 4 digits")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
     await userEvent.clear(within(panel).getByLabelText("Last 4 digits"));
-    await userEvent.type(within(panel).getByLabelText("Opening balance"), "2,500.00");
-    await userEvent.type(within(panel).getByLabelText("Opening balance date"), "2026-01-01");
+    // The glossary word, as in Edit and the offers.
+    await userEvent.type(within(panel).getByLabelText("Starting balance"), "2,500.00");
+    await userEvent.type(within(panel).getByLabelText("Starting balance date"), "2026-01-01");
     await userEvent.click(within(panel).getByRole("button", { name: "Save account" }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === "POST")?.body).toEqual({

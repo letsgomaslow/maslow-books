@@ -1140,7 +1140,10 @@ export function useRevealTin(): (payeeId: string) => Promise<{ tin: string }> {
 
 // ---------- Reconciliation ----------
 
-/** The bank and card accounts to reconcile (archived last), each with its open unreconciled count. */
+/**
+ * The bank and card accounts to reconcile (archived last), each with its open periods (after the close date, through
+ * last month) that don't match the bank (`mismatchedOpen`) and that have no statement yet (`noStatementOpen`).
+ */
 export function useReconciliationAccounts() {
   const client = useBooksApi();
   const c = useCompanyId();

@@ -40,7 +40,7 @@ export type Problems = Partial<Record<"name" | "last4" | "openingAmount" | "open
 /** The fields both account forms validate. */
 export type AccountFields = Pick<Draft, "name" | "last4" | "openingAmount" | "openingDate">;
 
-/** What is wrong with the name, last 4 and opening balance; shared by the add and edit forms. */
+/** What is wrong with the name, last 4 and starting balance; shared by the add and edit forms. */
 export function problemsOf(d: AccountFields): Problems {
   const p: Problems = {};
   const name = d.name.trim();
@@ -49,7 +49,7 @@ export function problemsOf(d: AccountFields): Problems {
   if (d.last4.trim() !== "" && !/^\d{4}$/.test(d.last4.trim())) p.last4 = "Enter exactly 4 digits";
   const hasOpening = d.openingAmount.trim() !== "" || d.openingDate !== "";
   if (hasOpening && parseDecimalCents(d.openingAmount) === null) p.openingAmount = "Enter an amount, e.g. 2,500.00";
-  if (hasOpening && !isIsoDate(d.openingDate)) p.openingDate = "Choose the date of the opening balance";
+  if (hasOpening && !isIsoDate(d.openingDate)) p.openingDate = "Choose the date of the starting balance";
   return p;
 }
 
@@ -101,7 +101,7 @@ function FixedKind({ kind }: { kind: SourceAccountKind }) {
   );
 }
 
-/** Add an account: type, name, institution, last 4 and an optional opening balance (statement terms). */
+/** Add an account: type, name, institution, last 4 and an optional starting balance (statement terms). */
 export function AccountForm({ onDone, initialKind, kindFixed = false }: AccountFormProps) {
   const [draft, setDraft] = useState<Draft>({ ...EMPTY, kind: initialKind ?? EMPTY.kind });
   const [tried, setTried] = useState(false);
@@ -150,7 +150,7 @@ export function AccountForm({ onDone, initialKind, kindFixed = false }: AccountF
         onChange={(last4) => set({ last4 })}
       />
       <TextField
-        label="Opening balance"
+        label="Starting balance"
         value={draft.openingAmount}
         disabled={false}
         hint={owed ? "Optional: the amount owed on that date" : "Optional: the account balance on that date"}
@@ -158,7 +158,7 @@ export function AccountForm({ onDone, initialKind, kindFixed = false }: AccountF
         onChange={(openingAmount) => set({ openingAmount })}
       />
       <DateField
-        label="Opening balance date"
+        label="Starting balance date"
         value={draft.openingDate}
         problem={problems.openingDate}
         onChange={(openingDate) => set({ openingDate })}

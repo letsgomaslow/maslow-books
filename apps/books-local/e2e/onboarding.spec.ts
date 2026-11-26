@@ -27,8 +27,8 @@ async function setUpBusiness(page: Page): Promise<void> {
 async function addAccount(page: Page, kind: "Checking" | "Credit card", name: string, openingCents: bigint) {
   await page.getByRole("button", { name: kind, exact: true }).click();
   await page.getByLabel("Account name").fill(name);
-  await page.getByLabel("Opening balance", { exact: true }).fill(money(openingCents));
-  await page.getByLabel("Opening balance date").fill("2025-12-31");
+  await page.getByLabel("Starting balance", { exact: true }).fill(money(openingCents));
+  await page.getByLabel("Starting balance date").fill("2025-12-31");
   await page.getByRole("button", { name: "Save account" }).click();
   await expect(page.getByRole("list", { name: "Added accounts" })).toContainText(name);
 }
