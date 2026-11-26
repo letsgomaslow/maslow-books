@@ -826,11 +826,12 @@ export const useReadImportWithAi = () =>
 export const useSuggestImportCategories = () =>
   useCompanyWrite((api, c, v: { batchId: string }) => api.suggestImportCategories(c, v.batchId), [], { runsAi: true });
 
+/** Settings and Home list the staged Mercury batches (the sync status): posting or discarding one changes that list. */
 export const usePostImport = () =>
-  useCompanyWrite((api, c, v: { batchId: string }) => api.postImport(c, v.batchId), IMPORT_BOOKS_WRITE);
+  useCompanyWrite((api, c, v: { batchId: string }) => api.postImport(c, v.batchId), [...IMPORT_BOOKS_WRITE, "mercury"]);
 
 export const useDiscardImport = () =>
-  useCompanyWrite((api, c, v: { batchId: string }) => api.discardImport(c, v.batchId), IMPORT_WRITE);
+  useCompanyWrite((api, c, v: { batchId: string }) => api.discardImport(c, v.batchId), [...IMPORT_WRITE, "mercury"]);
 
 export const useUndoImport = () =>
   useCompanyWrite((api, c, v: { batchId: string }) => api.undoImport(c, v.batchId), IMPORT_BOOKS_WRITE);

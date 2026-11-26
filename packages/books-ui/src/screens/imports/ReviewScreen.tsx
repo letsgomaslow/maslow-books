@@ -295,9 +295,11 @@ function Review({ batchId }: { batchId: string }) {
   const sync = r?.batch.format === "mercuryApi";
   const meta = r && !sync ? (r.batch.fileName ?? "Mercury sync") : null;
   const title = r && sync ? `Mercury sync for ${r.batch.sourceAccountName}: check and post` : "Review import";
-  // A Mercury batch goes back to its Settings list. One that needs follow-up (a correction to post) stays to show it.
+  // A Mercury batch goes back to its Settings list. One with more to show (a correction to post, a warning, a held
+  // row's explanation) stays on the page.
   const onPosted = (result: ImportPostResult) => {
-    if (r && sync && result.needsCorrection.length === 0) {
+    const clean = result.needsCorrection.length === 0 && result.warnings.length === 0 && result.held === 0;
+    if (r && sync && clean) {
       toast.show(postSummary(result), { tone: "success" });
       navigate(MERCURY_REVIEW);
     } else setPosted(result);

@@ -630,6 +630,69 @@ describe("A Mercury sync batch's review", () => {
     expect(writes(calls).map((c) => c.path)).toEqual([`${B}/post`]);
   });
 
+  test("posting a Mercury batch refetches the sync status, so Settings no longer lists it", async () => {
+    const statusCalls = (calls: Call[]) =>
+      calls.filter((c) => c.method === "GET" && c.path.endsWith("/mercury/sync/status"));
+    const { calls } = renderMercury(mercury(), {
+      [`GET ${co}/mercury/connection`]: {
+        connected: true,
+        tokenLast4: "3456",
+        org: null,
+        syncStart: "2026-11-22",
+        status: "connected",
+        statusMessage: null,
+        envFileExists: false,
+        hasComparison: false,
+      },
+      [`GET ${co}/mercury/sync/status`]: {
+        lastRun: null,
+        lastOkAt: null,
+        nextRunAfter: null,
+        accounts: [],
+        pendingReviewBatches: 0,
+        reviewBatches: [],
+        lastInvoiceSync: null,
+      },
+      [`POST ${B}/post`]: {
+        posted: 2,
+        skipped: 0,
+        held: 0,
+        transfersMatched: 0,
+        entriesRepointed: 0,
+        needsCorrection: [],
+        warnings: [],
+      },
+    });
+    await waitFor(() => expect(statusCalls(calls)).toHaveLength(1));
+    await userEvent.click(await screen.findByRole("button", { name: "Post 2 transactions" }));
+    await waitFor(() => expect(statusCalls(calls).length).toBeGreaterThan(1));
+  });
+
+  test("Mercury post with a held row stays on the page and shows the warning", async () => {
+    let posted = false;
+    renderMercury(
+      () => (posted ? { ...mercury(), batch: { ...mercury().batch, status: "posted" }, canPost: false } : mercury()),
+      {
+        [`POST ${B}/post`]: () => {
+          posted = true;
+          return {
+            posted: 1,
+            skipped: 0,
+            held: 1,
+            transfersMatched: 0,
+            entriesRepointed: 0,
+            needsCorrection: [],
+            warnings: ["1 transaction is in a closed period and was held."],
+          };
+        },
+      },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Post 2 transactions" }));
+    expect(await screen.findByText("1 transaction is in a closed period and was held.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View these transactions" })).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/import\/b-1$/);
+  });
+
   test("a file import's page and Post are unchanged", async () => {
     renderReview(review());
     expect(await screen.findByRole("heading", { level: 1, name: "Review import" })).toBeInTheDocument();
