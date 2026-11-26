@@ -9,11 +9,13 @@ import {
   invoices,
   journalEntries,
   journalLines,
+  ledgers,
 } from "../src/db/schema.ts";
 import {
   type AiProvider,
   type AiRegistry,
   type AiRequest,
+  type AiRunResult,
   aiFailure,
   autoCategorizePrompt,
   categorizeWaiting,
@@ -53,14 +55,27 @@ afterEach(async () => {
 
 type Answer = { group: string; ledgerName: string | null; sure: boolean; why: string };
 
+/** A fake provider answering category suggestions with `answerFor(prompt)`. */
+const fakeAnswering = (answerFor: (prompt: string) => Answer[]): AiProvider =>
+  createFakeAiProvider({
+    answers: (req: AiRequest<unknown>) =>
+      req.task === "categorySuggestion" ? { suggestions: answerFor(req.prompt) } : undefined,
+  });
+
+/** `fake` that first does `meanwhile` (the owner acting while the AI call is out), then answers. */
+function whileAsking(fake: AiProvider, meanwhile: () => Promise<void>): AiProvider {
+  return {
+    ...fake,
+    async run<T>(req: AiRequest<T>): Promise<AiRunResult<T>> {
+      await meanwhile();
+      return fake.run(req);
+    },
+  };
+}
+
 /** A fake provider answering category suggestions with `answerFor(prompt)`, turned on as the default. */
 async function aiWith(answerFor: (prompt: string) => Answer[], provider?: AiProvider): Promise<AiRegistry> {
-  const fake =
-    provider ??
-    createFakeAiProvider({
-      answers: (req: AiRequest<unknown>) =>
-        req.task === "categorySuggestion" ? { suggestions: answerFor(req.prompt) } : undefined,
-    });
+  const fake = provider ?? fakeAnswering(answerFor);
   await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake" }, "test");
   return createAiRegistry([fake]);
 }
@@ -136,6 +151,49 @@ describe("same as last time", () => {
     await ownerPicks(charge as string, software, -4500n);
     expect((await categorizeWaiting(db, null, companyId, { today }, "sync")).left).toBe(1);
     expect(await methodOf(refund as string)).toBeNull();
+  });
+
+  it("a newer split pick gives no history, even with an older single-line pick", async () => {
+    const [older, split, waitingId] = await post([
+      ["2026-01-05", "GOOGLE *WORKSPACE 1111 CA", -4500n],
+      ["2026-02-03", "GOOGLE *WORKSPACE 2222 CA", -4500n],
+      ["2026-03-03", "GOOGLE *WORKSPACE 1234 CA", -4500n],
+    ]);
+    await ownerPicks(older as string, software, -4500n);
+    const splits = [
+      { ledgerId: software, amountCents: 2000n },
+      { ledgerId: travel, amountCents: 2500n },
+    ];
+    await recategorizeEntry(db, companyId, split as string, splits, "owner", { reviewed: true });
+    expect(await categorizeWaiting(db, null, companyId, { today }, "sync")).toEqual({
+      status: "aiOff",
+      sameAsLast: 0,
+      left: 1,
+    });
+    expect(await methodOf(waitingId as string)).toBeNull();
+  });
+
+  it("a latest pick on a balance-sheet or archived ledger gives no history", async () => {
+    const [olderG, latestG, waitingG, olderF, latestF, waitingF] = await post([
+      ["2026-01-05", "GOOGLE *WORKSPACE 1111 CA", -4500n],
+      ["2026-02-03", "GOOGLE *WORKSPACE 2222 CA", -4500n],
+      ["2026-03-03", "GOOGLE *WORKSPACE 1234 CA", -4500n],
+      ["2026-01-06", "FIGMA MONTHLY", -1500n],
+      ["2026-02-06", "FIGMA MONTHLY", -1500n],
+      ["2026-03-06", "FIGMA MONTHLY", -1500n],
+    ]);
+    await ownerPicks(olderG as string, software, -4500n);
+    await ownerPicks(latestG as string, await books.ledger("24200"), -4500n);
+    await ownerPicks(olderF as string, software, -1500n);
+    await ownerPicks(latestF as string, travel, -1500n);
+    await db.update(ledgers).set({ archived: true }).where(eq(ledgers.id, travel));
+    expect(await categorizeWaiting(db, null, companyId, { today }, "sync")).toEqual({
+      status: "aiOff",
+      sameAsLast: 0,
+      left: 2,
+    });
+    expect(await methodOf(waitingG as string)).toBeNull();
+    expect(await methodOf(waitingF as string)).toBeNull();
   });
 });
 
@@ -214,6 +272,53 @@ describe("AI", () => {
     expect(prompt).not.toContain("GOOGLE");
     expect(await methodOf(waiting as string)).toBe("payee");
     expect(await methodOf(figma as string)).toBe("auto-ai");
+  });
+
+  it("a row the owner categorizes during the AI call keeps the owner's pick and is not counted", async () => {
+    const [figmaId, deltaId] = await post([
+      ["2026-03-02", "FIGMA MONTHLY", -1500n],
+      ["2026-03-04", "DELTA AIR 0062", -32000n],
+    ]);
+    const fake = fakeAnswering(() => [
+      { group: "FIGMA MONTHLY (out)", ledgerName: "Software and Subscriptions", sure: true, why: "SaaS" },
+      { group: "DELTA AIR (out)", ledgerName: "Travel", sure: true, why: "Airline" },
+    ]);
+    const registry = await aiWith(
+      () => [],
+      whileAsking(fake, () => ownerPicks(figmaId as string, travel, -1500n)),
+    );
+    expect(await categorizeWaiting(db, registry, companyId, { today }, "sync")).toEqual({
+      status: "done",
+      sameAsLast: 0,
+      ai: 1,
+      left: 0,
+    });
+    expect(await lineOf(figmaId as string)).toEqual({ ledgerId: travel, method: "user", reviewStatus: "reviewed" });
+    expect(await lineOf(deltaId as string)).toMatchObject({ ledgerId: travel, method: "auto-ai" });
+  });
+
+  it("a row whose month is locked during the run is skipped and later rows are still written", async () => {
+    const [figmaId, deltaId] = await post([
+      ["2026-03-02", "FIGMA MONTHLY", -1500n],
+      ["2026-03-04", "DELTA AIR 0062", -32000n],
+    ]);
+    // FIGMA is answered first, so its (refused) write comes before DELTA's.
+    const fake = fakeAnswering(() => [
+      { group: "FIGMA MONTHLY (out)", ledgerName: "Software and Subscriptions", sure: true, why: "SaaS" },
+      { group: "DELTA AIR (out)", ledgerName: "Travel", sure: true, why: "Airline" },
+    ]);
+    const registry = await aiWith(
+      () => [],
+      whileAsking(fake, () => setCloseDate(db, companyId, "2026-03-02", "owner")),
+    );
+    expect(await categorizeWaiting(db, registry, companyId, { today }, "sync")).toEqual({
+      status: "done",
+      sameAsLast: 0,
+      ai: 1,
+      left: 0,
+    });
+    expect(await methodOf(figmaId as string)).toBeNull();
+    expect(await lineOf(deltaId as string)).toMatchObject({ ledgerId: travel, method: "auto-ai" });
   });
 
   it("loose or invalid AI answers leave rows uncategorized", async () => {
@@ -341,14 +446,16 @@ describe("AI", () => {
 });
 
 describe("what it never touches", () => {
-  it("never touches locked months, reviewed rows, owner picks, or deposits waiting for an invoice match", async () => {
-    const [history, locked, approved, ownerPick, deposit, depositHistory] = await post([
+  it("never touches locked months, reviewed rows, owner picks, corrections, or deposits waiting for an invoice match", async () => {
+    const [history, locked, approved, ownerPick, deposit, depositHistory, reversal, correction] = await post([
       ["2026-01-20", "GOOGLE *WORKSPACE 2222 CA", -4500n],
       ["2026-01-25", "GOOGLE *WORKSPACE 3333 CA", -4500n],
       ["2026-03-01", "GOOGLE *WORKSPACE 1234 CA", -4500n],
       ["2026-03-02", "GOOGLE *WORKSPACE 5678 CA", -4500n],
       ["2026-03-05", "BRIGHT CO PAYMENT", 50000n],
       ["2026-02-05", "BRIGHT CO PAYMENT", 20000n],
+      ["2026-03-03", "GOOGLE *WORKSPACE 7777 CA", -4500n],
+      ["2026-03-04", "GOOGLE *WORKSPACE 8888 CA", -4500n],
     ]);
     await ownerPicks(history as string, software, -4500n);
     await ownerPicks(depositHistory as string, await books.ledger("41000"), 20000n);
@@ -358,6 +465,15 @@ describe("what it never touches", () => {
       .update(journalEntries)
       .set({ categorizationMethod: "user" })
       .where(eq(journalEntries.id, ownerPick as string));
+    // A Mercury reversal points back at the entry it reverses; a correction entry says so in its source.
+    await db
+      .update(journalEntries)
+      .set({ correctsEntryId: approved as string })
+      .where(eq(journalEntries.id, reversal as string));
+    await db
+      .update(journalEntries)
+      .set({ creationSource: "correction" })
+      .where(eq(journalEntries.id, correction as string));
     const customerId = crypto.randomUUID();
     await db.insert(customers).values({ id: customerId, companyId, name: "Bright Co" });
     await db.insert(invoices).values({
@@ -371,7 +487,9 @@ describe("what it never touches", () => {
       grossCents: 50000n,
       remainingCents: 50000n,
     });
-    const before = await Promise.all([locked, approved, ownerPick, deposit].map((id) => lineOf(id as string)));
+    const before = await Promise.all(
+      [locked, approved, ownerPick, deposit, reversal, correction].map((id) => lineOf(id as string)),
+    );
 
     expect(await waitingUncategorized(db, companyId, today)).toEqual([]);
     expect(await categorizeWaiting(db, null, companyId, { today }, "sync")).toEqual({
@@ -379,7 +497,9 @@ describe("what it never touches", () => {
       sameAsLast: 0,
       left: 0,
     });
-    const after = await Promise.all([locked, approved, ownerPick, deposit].map((id) => lineOf(id as string)));
+    const after = await Promise.all(
+      [locked, approved, ownerPick, deposit, reversal, correction].map((id) => lineOf(id as string)),
+    );
     expect(after).toEqual(before);
   });
 

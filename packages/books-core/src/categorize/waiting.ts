@@ -43,27 +43,60 @@ interface WaitingRaw extends Record<string, unknown> {
 }
 
 /**
- * Posted entries of a working (not mirror, not demo) business, after the close date, still `unreviewed`, not the
- * owner's pick (`user`, `ai`), with one bank line and every other line (at least one) on an Uncategorized ledger.
+ * Entry `e` (company `c`, bank line `bl`) waits for the app: a working (not mirror, not demo) business, after the close
+ * date, still `unreviewed`, not the owner's pick (`user`, `ai`), not a correction or reversal, with one bank line and
+ * every other line (at least one) on an Uncategorized ledger.
  */
+const WAITING_ENTRY_SQL = sql`c.kind = 'working' and not c.is_demo
+  and e.review_status = 'unreviewed'
+  and coalesce(e.categorization_method, '') not in ('user', 'ai')
+  and e.corrects_entry_id is null and e.creation_source <> 'correction'
+  and (c.close_date is null or e.entry_date > c.close_date)
+  and not exists (select 1 from journal_lines ob
+    where ob.journal_entry_id = e.id and ob.bank_transaction_id is not null and ob.id <> bl.id)
+  and exists (select 1 from journal_lines o where o.journal_entry_id = e.id and o.bank_transaction_id is null)
+  and not exists (select 1 from journal_lines o join ledgers lg on lg.id = o.ledger_id
+    where o.journal_entry_id = e.id and o.bank_transaction_id is null and ${CATEGORIZED_LEDGER_SQL})`;
+
+const WAITING_FROM_SQL = sql`journal_entries e
+  join companies c on c.id = e.company_id
+  join journal_lines bl on bl.journal_entry_id = e.id and bl.bank_transaction_id is not null`;
+
+/** The company's entries that wait for the app (`WAITING_ENTRY_SQL`), with their bank description and amount. */
 async function uncategorizedBankEntries(db: DbOrTx, companyId: string): Promise<WaitingRaw[]> {
   const res = await db.execute<WaitingRaw>(sql`
     select e.id as entry_id, coalesce(bt.description, e.description, '') as description, bl.amount_cents::text as cents
-    from journal_entries e
-    join companies c on c.id = e.company_id
-    join journal_lines bl on bl.journal_entry_id = e.id and bl.bank_transaction_id is not null
+    from ${WAITING_FROM_SQL}
     join bank_transactions bt on bt.id = bl.bank_transaction_id
-    where e.company_id = ${companyId} and c.kind = 'working' and not c.is_demo
-      and e.review_status = 'unreviewed'
-      and coalesce(e.categorization_method, '') not in ('user', 'ai')
-      and (c.close_date is null or e.entry_date > c.close_date)
-      and not exists (select 1 from journal_lines ob
-        where ob.journal_entry_id = e.id and ob.bank_transaction_id is not null and ob.id <> bl.id)
-      and exists (select 1 from journal_lines o where o.journal_entry_id = e.id and o.bank_transaction_id is null)
-      and not exists (select 1 from journal_lines o join ledgers lg on lg.id = o.ledger_id
-        where o.journal_entry_id = e.id and o.bank_transaction_id is null and ${CATEGORIZED_LEDGER_SQL})
+    where e.company_id = ${companyId} and ${WAITING_ENTRY_SQL}
     order by e.entry_date, e.id`);
   return res.rows;
+}
+
+/**
+ * Whether the entry still waits for the app with the same bank amount, re-read (and locked) inside the write's
+ * transaction: the owner may have picked a category, approved it or locked its month since it was selected.
+ */
+export async function stillWaiting(tx: DbOrTx, companyId: string, entryId: string, bankCents: Cents): Promise<boolean> {
+  const res = await tx.execute(sql`
+    select e.id from ${WAITING_FROM_SQL}
+    where e.company_id = ${companyId} and e.id = ${entryId} and ${WAITING_ENTRY_SQL}
+      and bl.amount_cents = ${bankCents.toString()}::bigint
+    for update of e`);
+  return res.rows.length > 0;
+}
+
+/** How many of `entryIds` still wait for the app (`WAITING_ENTRY_SQL`). */
+export async function countStillWaiting(db: DbOrTx, companyId: string, entryIds: readonly string[]): Promise<number> {
+  if (entryIds.length === 0) return 0;
+  const res = await db.execute<{ n: number }>(sql`
+    select count(*)::int as n from ${WAITING_FROM_SQL}
+    where e.company_id = ${companyId} and ${WAITING_ENTRY_SQL}
+      and e.id in (${sql.join(
+        entryIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})`);
+  return Number(res.rows[0]?.n ?? 0);
 }
 
 /**

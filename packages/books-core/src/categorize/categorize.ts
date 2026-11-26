@@ -9,14 +9,17 @@ import type { AiErrorCode } from "../ai/types.ts";
 import type { BooksDb } from "../db/client.ts";
 import { suggestableLedgers } from "../import/ai/suggest.ts";
 import { recategorizeEntry } from "../ledger/edit.ts";
+import { EntryValidationError, NotFoundError } from "../ledger/errors.ts";
 import { formatCents } from "../money.ts";
 import { groupKey } from "../rules/suggest.ts";
 import { getAiSettings } from "../settings/app-settings.ts";
 import {
   CATEGORIZED_LEDGER_SQL,
+  countStillWaiting,
   directionOf,
   groupLabel,
   groupWaiting,
+  stillWaiting,
   type WaitingEntry,
   type WaitingGroup,
   waitingEntries,
@@ -59,7 +62,38 @@ export function autoCategorizePrompt(groups: readonly WaitingGroup[], ledgerName
 
 type Write = { ledgerId: string; method: string };
 
-/** One audited `recategorizeEntry` per entry of the group, the whole bank amount on the ledger; returns the count. */
+/** Refusals that skip one entry (its month was locked, an invoice payment was applied, it was deleted). */
+const isSkippable = (e: unknown): boolean =>
+  e instanceof NotFoundError ||
+  (e instanceof EntryValidationError && (e.code === "CLOSED_PERIOD" || e.code === "MATCHED_TO_INVOICE"));
+
+/**
+ * One entry's write, in its own transaction: re-read against the selection rules (`stillWaiting`) and skipped when the
+ * owner has since chosen, approved or locked it; else one audited `recategorizeEntry`, the whole bank amount on the
+ * ledger, review status left alone. A skippable refusal skips it too. Returns whether it was written.
+ */
+async function writeEntry(
+  db: BooksDb,
+  companyId: string,
+  entryId: string,
+  bankCents: bigint,
+  write: Write,
+  actor: string,
+): Promise<boolean> {
+  const splits = [{ ledgerId: write.ledgerId, amountCents: -bankCents }];
+  try {
+    return await db.transaction(async (tx) => {
+      if (!(await stillWaiting(tx, companyId, entryId, bankCents))) return false;
+      await recategorizeEntry(tx, companyId, entryId, splits, actor, { method: write.method });
+      return true;
+    });
+  } catch (e) {
+    if (isSkippable(e)) return false;
+    throw e;
+  }
+}
+
+/** Writes each entry of the group (`writeEntry`); returns how many were written. */
 async function writeGroup(
   db: BooksDb,
   companyId: string,
@@ -68,42 +102,48 @@ async function writeGroup(
   write: Write,
   actor: string,
 ): Promise<number> {
+  let written = 0;
   for (const entryId of group.entryIds) {
-    const amountCents = -(bankCents.get(entryId) ?? 0n);
-    await recategorizeEntry(db, companyId, entryId, [{ ledgerId: write.ledgerId, amountCents }], actor, {
-      method: write.method,
-    });
+    if (await writeEntry(db, companyId, entryId, bankCents.get(entryId) ?? 0n, write, actor)) written += 1;
   }
-  return group.entryIds.length;
+  return written;
 }
 
 interface HistoryRaw extends Record<string, unknown> {
   description: string;
   cents: string;
+  categories: number;
   ledger_id: string;
 }
 
 /**
- * The ledger of the latest approved entry (by date, then its timestamp) per group key, from approved bank entries with
- * one bank line and one category line on an open, categorized ledger.
+ * Per group key, the category of the latest approved bank entry (by date, then its timestamp) whose category lines are
+ * all categorized: its ledger when it has one category line on an income or expense ledger the AI may also choose
+ * (`suggestableLedgers`), else null (a split, a balance-sheet or an archived ledger gives no "Same as last time").
  */
-async function latestApprovedCategories(db: BooksDb, companyId: string): Promise<Map<string, string>> {
+async function latestApprovedCategories(db: BooksDb, companyId: string): Promise<Map<string, string | null>> {
   const res = await db.execute<HistoryRaw>(sql`
     select coalesce(bt.description, e.description, '') as description, bl.amount_cents::text as cents,
-      o.ledger_id
+      (select count(*) from journal_lines o
+        where o.journal_entry_id = e.id and o.bank_transaction_id is null)::int as categories,
+      (select min(o.ledger_id) from journal_lines o
+        where o.journal_entry_id = e.id and o.bank_transaction_id is null) as ledger_id
     from journal_entries e
     join journal_lines bl on bl.journal_entry_id = e.id and bl.bank_transaction_id is not null
     join bank_transactions bt on bt.id = bl.bank_transaction_id
-    join journal_lines o on o.journal_entry_id = e.id and o.bank_transaction_id is null
-    join ledgers lg on lg.id = o.ledger_id
     where e.company_id = ${companyId} and e.review_status = 'reviewed'
-      and not lg.archived and ${CATEGORIZED_LEDGER_SQL}
-      and (select count(*) from journal_lines x where x.journal_entry_id = e.id) = 2
+      and not exists (select 1 from journal_lines ob
+        where ob.journal_entry_id = e.id and ob.bank_transaction_id is not null and ob.id <> bl.id)
+      and exists (select 1 from journal_lines o where o.journal_entry_id = e.id and o.bank_transaction_id is null)
+      and not exists (select 1 from journal_lines o join ledgers lg on lg.id = o.ledger_id
+        where o.journal_entry_id = e.id and o.bank_transaction_id is null and not (${CATEGORIZED_LEDGER_SQL}))
     order by e.entry_date desc, e.entry_at desc nulls last, e.id desc`);
-  const latest = new Map<string, string>();
+  const allowed = new Set((await suggestableLedgers(db, companyId)).map((l) => l.id));
+  const latest = new Map<string, string | null>();
   for (const r of res.rows) {
     const key = groupLabel(groupKey(r.description), directionOf(BigInt(r.cents)));
-    if (!latest.has(key)) latest.set(key, r.ledger_id);
+    if (latest.has(key)) continue;
+    latest.set(key, Number(r.categories) === 1 && allowed.has(r.ledger_id) ? r.ledger_id : null);
   }
   return latest;
 }
@@ -120,8 +160,8 @@ async function sameAsLastTime(
   const rest: WaitingGroup[] = [];
   let written = 0;
   for (const g of groups) {
-    const ledgerId = latest.get(g.key);
-    if (ledgerId === undefined) rest.push(g);
+    const ledgerId = latest.get(g.key) ?? null;
+    if (ledgerId === null) rest.push(g);
     else written += await writeGroup(db, companyId, g, bankCents, { ledgerId, method: AUTO_METHODS.sameAsLast }, actor);
   }
   return { written, rest };
@@ -186,9 +226,9 @@ async function categorizeByAi(
 
 /**
  * The sync's categorize step over every row waiting in Uncategorized (`waitingUncategorized`): "Same as last time"
- * first, then AI when it is allowed. Counts are entries; `left` is what is still Uncategorized. AI off is `aiOff` (no
- * `ai_runs` row); a failed call is `aiFailed` with its code. Each write is an audited `recategorizeEntry` that leaves
- * the entry `unreviewed`.
+ * first, then AI when it is allowed. Counts are entries actually written; `left` is how many of the selected entries
+ * still wait in Uncategorized afterwards. AI off is `aiOff` (no `ai_runs` row); a failed call is `aiFailed` with its
+ * code. Each write re-checks its entry first and leaves it `unreviewed`.
  */
 export async function categorizeWaiting(
   db: BooksDb,
@@ -199,13 +239,14 @@ export async function categorizeWaiting(
 ): Promise<CategorizeOutcome> {
   const entries: WaitingEntry[] = await waitingEntries(db, companyId);
   const bankCents = new Map(entries.map((e) => [e.entryId, e.bankCents]));
+  const ids = entries.map((e) => e.entryId);
   const same = await sameAsLastTime(db, companyId, groupWaiting(entries), bankCents, actor);
   const sameAsLast = same.written;
   if (registry === null || !(await aiAllowed(db, registry))) {
-    return { status: "aiOff", sameAsLast, left: entries.length - sameAsLast };
+    return { status: "aiOff", sameAsLast, left: await countStillWaiting(db, companyId, ids) };
   }
   const ai = await categorizeByAi(db, registry, companyId, same.rest, bankCents, actor);
-  const left = entries.length - sameAsLast - ai.written;
+  const left = await countStillWaiting(db, companyId, ids);
   return ai.failed === null
     ? { status: "done", sameAsLast, ai: ai.written, left }
     : { status: "aiFailed", code: ai.failed, sameAsLast, left };
