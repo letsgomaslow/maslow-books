@@ -44,16 +44,35 @@ export interface CloseChecklist {
 /** An item that stops the close: failing and blocking. */
 const blocking = (i: ChecklistItem): boolean => !i.ok && i.blocks;
 
+const plural = (n: number, word: string): string => `${n} ${n === 1 ? word : `${word}s`}`;
+
+/**
+ * What a failing item counts, in plain words: `2 months don't match your bank`. Never the item's label, which names
+ * the check and so reads as the opposite after "Cannot close:".
+ */
+function problemText(item: ChecklistItem): string {
+  const n = item.count;
+  switch (item.key) {
+    case "unreviewed":
+      return `${plural(n, "transaction")} to review`;
+    case "openTasks":
+      return plural(n, "open cleanup task");
+    case "uncategorized":
+      return "uncategorized balance isn't zero";
+    case "clearing":
+      return "transfer clearing balance isn't zero";
+    case "bankMatch":
+      return `${plural(n, "month")} ${n === 1 ? "doesn't" : "don't"} match your bank`;
+    case "noStatement":
+      return `${plural(n, "month")} with no statement`;
+  }
+}
+
 export class CloseBlockedError extends Error {
   readonly code = "CLOSE_BLOCKED";
   readonly items: ChecklistItem[];
   constructor(items: ChecklistItem[]) {
-    super(
-      `Cannot close: ${items
-        .filter(blocking)
-        .map((i) => i.label)
-        .join(", ")}`,
-    );
+    super(`Cannot close: ${items.filter(blocking).map(problemText).join(", ")}`);
     this.name = "CloseBlockedError";
     this.items = items;
   }

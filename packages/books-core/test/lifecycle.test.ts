@@ -227,7 +227,10 @@ describe("task lifecycle and month close", () => {
     ]);
     expect(item(jan.items, "unreviewed")).toMatchObject({ count: 1, ok: false });
     await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toBeInstanceOf(CloseBlockedError);
-    await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toMatchObject({ code: "CLOSE_BLOCKED" });
+    await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toMatchObject({
+      code: "CLOSE_BLOCKED",
+      message: "Cannot close: 1 transaction to review",
+    });
     expect(await getCloseDate(db, cid)).toBe("2025-12-31");
 
     await setReviewStatus(db, cid, [await entryId(cid, "E6")], "reviewed", "me");
@@ -302,7 +305,8 @@ describe("task lifecycle and month close", () => {
     expect(jan.canClose).toBe(false);
     const refusal = await closeBooks(db, cid, "2026-01-31", "me", TODAY).catch((e: unknown) => e);
     expect(refusal).toMatchObject({ code: "CLOSE_BLOCKED" });
-    expect((refusal as Error).message).toBe("Cannot close: Bank statements match");
+    // The refusal says what is wrong, never the item's label ("Cannot close: Bank statements match" reads backwards).
+    expect((refusal as Error).message).toBe("Cannot close: 1 month doesn't match your bank");
     expect(await getCloseDate(db, cid)).toBe("2025-12-31");
   });
 
@@ -463,5 +467,34 @@ describe("task lifecycle and month close", () => {
     await expect(reopenBooks(db, cid, "2025-12-31", "me")).rejects.toMatchObject({ code: "CLOSE_NOT_BACKWARD" });
     await expect(reopenBooks(db, cid, "2026-06-30", "me")).rejects.toMatchObject({ code: "CLOSE_NOT_BACKWARD" });
     await expect(closeBooks(db, cid, "nonsense", "me")).rejects.toMatchObject({ code: "INVALID_DATE" });
+  });
+});
+
+describe("CloseBlockedError", () => {
+  const failing = (key: ChecklistItem["key"], count: number, blocks = true): ChecklistItem => ({
+    key,
+    label: `label of ${key}`,
+    count,
+    amountCents: null,
+    carryOverCents: null,
+    ledgerId: null,
+    ok: false,
+    blocks,
+  });
+
+  it("says what each blocking item counts in plain words, never its label, and leaves out what doesn't block", () => {
+    const items = [
+      failing("unreviewed", 2),
+      failing("openTasks", 1),
+      failing("uncategorized", 1),
+      failing("clearing", 2),
+      failing("bankMatch", 2),
+      failing("noStatement", 3, false),
+      { ...failing("openTasks", 0), ok: true },
+    ];
+    expect(new CloseBlockedError(items).message).toBe(
+      "Cannot close: 2 transactions to review, 1 open cleanup task, uncategorized balance isn't zero, " +
+        "transfer clearing balance isn't zero, 2 months don't match your bank",
+    );
   });
 });
