@@ -1495,6 +1495,8 @@ export interface AiSettings {
   defaultProvider: AiProviderId | null;
   overrides: Partial<Record<AiTask, AiProviderId>>;
   models: Partial<Record<AiProviderId, string>>;
+  /** "Categorize new transactions with AI" (on by default). */
+  autoCategorize: boolean;
 }
 
 export type AiSettingsPatch = Partial<AiSettings>;

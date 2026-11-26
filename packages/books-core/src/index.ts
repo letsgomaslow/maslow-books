@@ -33,6 +33,8 @@ export * from "./ai/run.ts";
 export * from "./ai/schema.ts";
 export * from "./ai/types.ts";
 export * from "./ai/usage.ts";
+export * from "./categorize/categorize.ts";
+export { type WaitingGroup, waitingUncategorized } from "./categorize/waiting.ts";
 export { STARTER_CHART, type StarterLedger } from "./chart/starter.ts";
 export { TAX_CATEGORIES, type TaxCategory } from "./chart/tax-categories.ts";
 export * from "./cleanup/card-payments.ts";

@@ -33,7 +33,7 @@ export interface CategorySuggestions {
 type Ledger = { id: string; name: string };
 
 /** The ledgers a suggestion may name: the company's own income and expense ledgers, never a balance-sheet one. */
-async function suggestableLedgers(db: DbOrTx, companyId: string): Promise<Ledger[]> {
+export async function suggestableLedgers(db: DbOrTx, companyId: string): Promise<Ledger[]> {
   return db
     .select({ id: ledgers.id, name: ledgers.name })
     .from(ledgers)

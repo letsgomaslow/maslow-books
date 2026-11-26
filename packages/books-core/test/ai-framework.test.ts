@@ -297,7 +297,13 @@ describe("AI settings and keys", () => {
       code: "NO_BUSINESS",
     });
     expect(await secrets.get(aiKeyAccount("anthropic"))).toBeNull();
-    expect(await getAiSettings(empty)).toEqual({ enabled: [], defaultProvider: null, overrides: {}, models: {} });
+    expect(await getAiSettings(empty)).toEqual({
+      enabled: [],
+      defaultProvider: null,
+      overrides: {},
+      models: {},
+      autoCategorize: true,
+    });
   });
 });
 

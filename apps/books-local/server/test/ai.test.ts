@@ -68,7 +68,13 @@ describe("AI routes", () => {
         keyLast4: null,
       }),
     ]);
-    expect(r.body.settings).toEqual({ enabled: [], defaultProvider: null, overrides: {}, models: {} });
+    expect(r.body.settings).toEqual({
+      enabled: [],
+      defaultProvider: null,
+      overrides: {},
+      models: {},
+      autoCategorize: true,
+    });
   });
 
   it("PUT /api/ai/settings turns the fake on; unknown provider ids are refused", async () => {

@@ -13,22 +13,37 @@ export type AiSettings = {
   defaultProvider: ProviderId | null;
   overrides: Partial<Record<AiTask, ProviderId>>;
   models: Partial<Record<ProviderId, string>>;
+  /** "Categorize new transactions with AI": the sync's categorize step may ask the category-suggestion provider. */
+  autoCategorize: boolean;
 };
 
 const providerId = z.enum(PROVIDER_IDS);
 
-export const aiSettingsSchema = z.strictObject({
+const aiSettingsFields = {
   enabled: z.array(providerId),
   defaultProvider: providerId.nullable(),
   overrides: z.partialRecord(z.enum(AI_TASKS), providerId),
   models: z.partialRecord(providerId, z.string().trim().min(1).max(200)),
-});
+  autoCategorize: z.boolean(),
+};
 
-/** `PUT /api/ai/settings`: any of the four fields; provider ids must be known. */
-export const aiSettingsPatchSchema = aiSettingsSchema.partial();
+/** The stored settings; settings saved before `autoCategorize` existed read it as on. */
+export const aiSettingsSchema = z.strictObject({ ...aiSettingsFields, autoCategorize: z.boolean().default(true) });
+
+/**
+ * `PUT /api/ai/settings`: any of the fields; provider ids must be known. Built without the read default, so a patch
+ * that leaves out `autoCategorize` never turns it back on.
+ */
+export const aiSettingsPatchSchema = z.strictObject(aiSettingsFields).partial();
 export type AiSettingsPatch = z.infer<typeof aiSettingsPatchSchema>;
 
-export const DEFAULT_AI_SETTINGS: AiSettings = { enabled: [], defaultProvider: null, overrides: {}, models: {} };
+export const DEFAULT_AI_SETTINGS: AiSettings = {
+  enabled: [],
+  defaultProvider: null,
+  overrides: {},
+  models: {},
+  autoCategorize: true,
+};
 
 const AI_KEY = "ai";
 

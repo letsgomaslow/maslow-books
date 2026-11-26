@@ -122,7 +122,7 @@ function listing(id: AiProviderId, over: Over = {}): AiProviderListing {
   };
 }
 
-const SETTINGS: AiSettings = { enabled: [], defaultProvider: null, overrides: {}, models: {} };
+const SETTINGS: AiSettings = { enabled: [], defaultProvider: null, overrides: {}, models: {}, autoCategorize: true };
 
 function body(providers: AiProviderListing[], settings: Partial<AiSettings> = {}): AiProviders {
   const merged = { ...SETTINGS, ...settings };
