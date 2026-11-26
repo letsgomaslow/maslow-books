@@ -132,7 +132,7 @@ function MonthPills(props: {
 
 /** What the status line announces after a mark or an unmark. */
 const MARKED_TEXT = "Marked reconciled.";
-const UNMARKED_TEXT = "Unmarked: this period counts as unreconciled again.";
+const UNMARKED_TEXT = "Unmarked: this period is no longer marked as matching your bank.";
 
 /**
  * Mark reconciled (only at a zero difference), or Unmark for a marked period; none on the mirror. One button whose

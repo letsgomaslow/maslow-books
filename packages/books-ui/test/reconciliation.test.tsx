@@ -312,7 +312,9 @@ describe("Reconciliation screen", () => {
     const unmark = await within(summary).findByRole("button", { name: "Unmark" });
     expect(document.activeElement).toBe(unmark);
     await userEvent.click(unmark);
-    await waitFor(() => expect(status).toHaveTextContent("Unmarked: this period counts as unreconciled again."));
+    await waitFor(() =>
+      expect(status).toHaveTextContent("Unmarked: this period is no longer marked as matching your bank."),
+    );
     await waitFor(() =>
       expect(document.activeElement).toBe(within(summary).getByRole("button", { name: "Mark reconciled" })),
     );

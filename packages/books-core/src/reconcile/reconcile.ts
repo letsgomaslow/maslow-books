@@ -1,7 +1,7 @@
-// Reconciliation: the accounts list, the unreconciled count, and the owner's writes (a typed statement balance, the
+// Reconciliation: the accounts list and the owner's writes (a typed statement balance, the
 // reconciled mark). Reconciling is metadata: allowed in closed periods, refused on the Mercury mirror, always audited.
 import { and, eq, sql } from "drizzle-orm";
-import { isIsoDate, lastMonthEnd, localToday, nextDate } from "../dates.ts";
+import { isIsoDate, lastMonthEnd, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { reconciliations } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
@@ -9,18 +9,7 @@ import { loadWritableCompany } from "../ledger/company-state.ts";
 import type { Cents } from "../money.ts";
 import { bankMatch } from "./bank-match.ts";
 import { ReconcileError } from "./errors.ts";
-import {
-  type CompanyFacts,
-  clipToBooks,
-  companyFacts,
-  ledgerAt,
-  type PeriodStatus,
-  type PeriodWithActivity,
-  periodsBetween,
-  type ReconciliationRow,
-  reconciliationRows,
-  statementOf,
-} from "./periods.ts";
+import { companyFacts, ledgerAt, type ReconciliationRow, reconciliationRows, statementOf } from "./periods.ts";
 import {
   ledgersWithMercuryStatements,
   loadReconcileAccount,
@@ -40,54 +29,6 @@ export interface ReconciliationAccount {
   mismatchedOpen: number;
   /** Periods in that window with no statement yet. */
   noStatementOpen: number;
-}
-
-const UNRECONCILED: ReadonlySet<PeriodStatus> = new Set(["stale", "different", "noStatement", "ready"]);
-
-/**
- * Whether a period counts as still to reconcile. P5-6 counts accounts "with activity or a non-zero balance", so a
- * `ready` period with no lines and a zero ledger (a $0 statement on an idle, empty account) is left out. A `stale` or
- * `different` period always counts, even at zero: an undone reconciled batch, or a statement the books don't match.
- */
-function countsAsUnreconciled(p: PeriodWithActivity): boolean {
-  if (!UNRECONCILED.has(p.status)) return false;
-  return !(p.status === "ready" && !p.activity && p.ledgerCents === 0n);
-}
-
-/** The account's unreconciled periods ending after `after` (if any) and on or before `through`. */
-async function unreconciledIn(
-  db: DbOrTx,
-  companyId: string,
-  account: ReconcileAccount,
-  facts: CompanyFacts,
-  window: { after: string | null; through: string },
-): Promise<number> {
-  const from = window.after === null ? facts.booksStartDate : nextDate(window.after);
-  const months = clipToBooks(facts, from.slice(0, 7), window.through.slice(0, 7));
-  if (!months) return 0;
-  const periods = await periodsBetween(db, companyId, account, { ...months, closeDate: facts.closeDate });
-  return periods.filter(
-    (p) =>
-      (window.after === null || p.endDate > window.after) && p.endDate <= window.through && countsAsUnreconciled(p),
-  ).length;
-}
-
-/**
- * Periods still to reconcile (changed since reconciled, different, without a statement, or ready to mark) that end
- * after `after` (the close date) and on or before `through`, over the non-archived accounts. An idle $0 period that is
- * ready to mark is not counted (P5-6).
- */
-export async function countUnreconciled(
-  db: DbOrTx,
-  companyId: string,
-  opts: { after: string | null; through: string },
-): Promise<number> {
-  const facts = await companyFacts(db, companyId);
-  let total = 0;
-  for (const account of await reconcileAccounts(db, companyId)) {
-    if (!account.archived) total += await unreconciledIn(db, companyId, account, facts, opts);
-  }
-  return total;
 }
 
 /** The bank and card accounts to reconcile (archived last), each with its open bank-match counts as of `today`. */

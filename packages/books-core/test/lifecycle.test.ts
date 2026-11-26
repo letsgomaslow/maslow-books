@@ -8,19 +8,21 @@ import {
   CloseBlockedError,
   closeBooks,
   closeChecklist,
-  countUnreconciled,
   createCompany,
   detectCleanupTasks,
   getCloseDate,
   importMercuryExport,
+  listSourceAccounts,
   listTasks,
   postEntry,
   postPriorPeriodCorrection,
   recategorizeEntry,
+  reconciliationPeriods,
   reopenBooks,
   setCloseDate,
   setReviewStatus,
   setTaskStatus,
+  setTypedStatementBalance,
   type TaskView,
   updateManualEntry,
 } from "../src/index.ts";
@@ -220,7 +222,8 @@ describe("task lifecycle and month close", () => {
       "Open cleanup tasks",
       "Uncategorized balance",
       "Transfer clearing balance",
-      "Accounts reconciled",
+      "Bank statements match",
+      "Months with no statement",
     ]);
     expect(item(jan.items, "unreviewed")).toMatchObject({ count: 1, ok: false });
     await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toBeInstanceOf(CloseBlockedError);
@@ -269,41 +272,82 @@ describe("task lifecycle and month close", () => {
     expect(detailOf(e8)).toMatchObject({ autoResolved: true });
   });
 
-  it("an unreconciled period in the window shows on the checklist but does not block", async () => {
-    const cid = await make();
+  /** Types a statement ending for the account at each `ends` date, `gap` cents below what the books show. */
+  async function statementsOffBy(cid: string, name: string, ends: string[], gap: bigint): Promise<string> {
+    const account = (await listSourceAccounts(db, cid)).find((a) => a.name === name);
+    if (!account) throw new Error(`no source account ${name}`);
+    const periods = await reconciliationPeriods(db, cid, account.id, 2026, TODAY.today);
+    for (const endDate of ends) {
+      const books = periods.find((p) => p.endDate === endDate)?.ledgerCents ?? 0n;
+      await setTypedStatementBalance(db, cid, { sourceAccountId: account.id, endDate, endingCents: books - gap }, "me");
+    }
+    return account.id;
+  }
+  const reviewed = async (cid: string): Promise<void> => {
     await setReviewStatus(db, cid, [await entryId(cid, "E6")], "reviewed", "me");
+  };
+
+  it("a month with a statement that doesn't match blocks the close", async () => {
+    const cid = await make();
+    await reviewed(cid);
+    await statementsOffBy(cid, "Mercury Checking", ["2026-01-31"], 5000n);
     const jan = await closeChecklist(db, cid, "2026-01-31", TODAY);
-    const expected = await countUnreconciled(db, cid, { after: "2025-12-31", through: "2026-01-31" });
-    expect(expected).toBeGreaterThan(0);
-    expect(item(jan.items, "unreconciled")).toMatchObject({
-      label: "Accounts reconciled",
-      count: expected,
+    expect(item(jan.items, "bankMatch")).toMatchObject({
+      label: "Bank statements match",
+      count: 1,
       amountCents: null,
+      ok: false,
+      blocks: true,
+    });
+    expect(jan.canClose).toBe(false);
+    const refusal = await closeBooks(db, cid, "2026-01-31", "me", TODAY).catch((e: unknown) => e);
+    expect(refusal).toMatchObject({ code: "CLOSE_BLOCKED" });
+    expect((refusal as Error).message).toBe("Cannot close: Bank statements match");
+    expect(await getCloseDate(db, cid)).toBe("2025-12-31");
+  });
+
+  it("a month with no statement doesn't block closing", async () => {
+    const cid = await make();
+    await reviewed(cid);
+    await statementsOffBy(cid, "Mercury Credit", ["2026-01-31"], 0n); // matches, so only Checking has no statement
+    const jan = await closeChecklist(db, cid, "2026-01-31", TODAY);
+    expect(item(jan.items, "bankMatch")).toMatchObject({ count: 0, ok: true, blocks: true });
+    expect(item(jan.items, "noStatement")).toMatchObject({
+      label: "Months with no statement",
+      count: 1,
       ok: false,
       blocks: false,
     });
-    expect(jan.items.filter((i) => !i.ok).map((i) => i.key)).toEqual(["unreconciled"]);
+    expect(jan.canClose).toBe(true);
+    await closeBooks(db, cid, "2026-01-31", "me", TODAY);
+    expect(await getCloseDate(db, cid)).toBe("2026-01-31");
+  });
+
+  it("a mismatch on or before the current close date doesn't block", async () => {
+    const cid = await make();
+    await statementsOffBy(cid, "Mercury Checking", ["2025-12-31"], 5000n);
+    await reviewed(cid);
+    const jan = await closeChecklist(db, cid, "2026-01-31", TODAY);
+    expect(item(jan.items, "bankMatch")).toMatchObject({ count: 0, ok: true });
     expect(jan.canClose).toBe(true);
   });
 
-  it("existing blocking items still block, and the refusal never names Accounts reconciled", async () => {
+  it("the checklist offers the starting-balance fix for an account off by the same amount every month", async () => {
     const cid = await make();
-    const jan = await closeChecklist(db, cid, "2026-01-31", TODAY);
-    expect(jan.items.filter((i) => i.key !== "unreconciled").every((i) => i.blocks)).toBe(true);
-    expect(item(jan.items, "unreviewed")).toMatchObject({ ok: false, blocks: true });
-    expect(jan.canClose).toBe(false);
-    const refusal = await closeBooks(db, cid, "2026-01-31", "me", TODAY).catch((e: unknown) => e);
-    expect(refusal).toBeInstanceOf(CloseBlockedError);
-    expect((refusal as Error).message).toBe("Cannot close: Transactions to review");
-    expect((refusal as Error).message).not.toContain("Accounts reconciled");
+    await reviewed(cid);
+    const id = await statementsOffBy(cid, "Mercury Checking", ["2026-01-31", "2026-02-28"], 5000n);
+    const feb = await closeChecklist(db, cid, "2026-02-28", TODAY);
+    expect(item(feb.items, "bankMatch")).toMatchObject({ count: 2, ok: false });
+    expect(feb.startingBalanceFixes.map((f) => f.sourceAccountId)).toEqual([id]);
+    expect(feb.startingBalanceFixes[0]).toMatchObject({ accountName: "Mercury Checking", differenceCents: 5000n });
   });
 
-  it('closing succeeds when only "Accounts reconciled" fails', async () => {
+  it("a one-month mismatch offers no fix", async () => {
     const cid = await make();
-    await setReviewStatus(db, cid, [await entryId(cid, "E6")], "reviewed", "me");
-    expect(item((await closeChecklist(db, cid, "2026-01-31", TODAY)).items, "unreconciled").ok).toBe(false);
-    await closeBooks(db, cid, "2026-01-31", "me", TODAY);
-    expect(await getCloseDate(db, cid)).toBe("2026-01-31");
+    await statementsOffBy(cid, "Mercury Checking", ["2026-01-31"], 5000n);
+    const jan = await closeChecklist(db, cid, "2026-01-31", TODAY);
+    expect(item(jan.items, "bankMatch").count).toBe(1);
+    expect(jan.startingBalanceFixes).toEqual([]);
   });
 
   it("judges prior period from the current close date: after a reopen, a 2025 task blocks the 2025 close", async () => {
@@ -332,7 +376,7 @@ describe("task lifecycle and month close", () => {
     const before = await db.execute(sql`select count(*)::int as n from tasks where company_id = ${mirrorId}`);
     const audit = await db.execute(sql`select count(*)::int as n from audit_log where company_id = ${mirrorId}`);
     const list = await closeChecklist(db, mirrorId, "2026-02-28", TODAY);
-    expect(list.items).toHaveLength(5);
+    expect(list.items).toHaveLength(6);
     expect((await db.execute(sql`select count(*)::int as n from tasks where company_id = ${mirrorId}`)).rows).toEqual(
       before.rows,
     );
@@ -407,7 +451,8 @@ describe("task lifecycle and month close", () => {
       ["openTasks", null],
       ["uncategorized", 0n],
       ["clearing", 0n],
-      ["unreconciled", null],
+      ["bankMatch", null],
+      ["noStatement", null],
     ]);
   });
 

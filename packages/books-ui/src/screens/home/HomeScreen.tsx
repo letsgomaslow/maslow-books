@@ -122,9 +122,6 @@ function useMercuryAttention(): AttentionItem[] {
   return items;
 }
 
-/** `1 unreconciled month`, `53 unreconciled months`. */
-export const unreconciledText = (n: number): string => `${n} unreconciled ${n === 1 ? "month" : "months"}`;
-
 function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
   const mercury = useMercuryAttention();
   const { company } = useCompany();

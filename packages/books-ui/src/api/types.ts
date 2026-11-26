@@ -968,7 +968,7 @@ export type CardPaymentErrorCode =
 // ---- Month close ----
 
 export interface ChecklistItem {
-  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing" | "unreconciled";
+  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing" | "bankMatch" | "noStatement";
   label: string;
   count: number;
   /** Balance items: Σ |activity| in the window being closed (this is what blocks). */
@@ -978,7 +978,7 @@ export interface ChecklistItem {
   /** Balance items: the one ledger with activity in the window (null when none or several, and for the counts). */
   ledgerId: string | null;
   ok: boolean;
-  /** A failing item stops the close only when it blocks; "Accounts reconciled" is shown and never blocks. */
+  /** A failing item stops the close only when it blocks; "Months with no statement" is shown and never blocks. */
   blocks: boolean;
 }
 
@@ -986,6 +986,8 @@ export interface CloseChecklist {
   date: IsoDate;
   currentCloseDate: IsoDate | null;
   items: ChecklistItem[];
+  /** The one-click starting-balance offer for each account whose statements are all off by the same amount. */
+  startingBalanceFixes: StartingBalanceFix[];
   canClose: boolean;
 }
 

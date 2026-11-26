@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { constantGapFix, type StartingBalanceFix } from "../accounts/starting-balance.ts";
 import { CLEARING_LEDGER_SQL, detectInTransaction, UNCATEGORIZED_LEDGER_SQL } from "../cleanup/detectors.ts";
 import { localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
@@ -8,10 +9,10 @@ import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { validateDate } from "../ledger/entry-validation.ts";
 import { EntryValidationError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
-import { countUnreconciled } from "../reconcile/reconcile.ts";
+import { type BankMatch, bankMatch } from "../reconcile/bank-match.ts";
 
 export interface ChecklistItem {
-  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing" | "unreconciled";
+  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing" | "bankMatch" | "noStatement";
   label: string;
   count: number;
   amountCents: Cents | null;
@@ -24,8 +25,8 @@ export interface ChecklistItem {
   ledgerId: string | null;
   ok: boolean;
   /**
-   * Whether a failing item stops the close. "Accounts reconciled" is shown but never blocks (owner, P5-6); the
-   * other four do.
+   * Whether a failing item stops the close. "Months with no statement" is shown but never blocks (a missing
+   * statement is a to-do, not a mismatch); the other five do.
    */
   blocks: boolean;
 }
@@ -34,6 +35,8 @@ export interface CloseChecklist {
   date: string;
   currentCloseDate: string | null;
   items: ChecklistItem[];
+  /** The one-click starting-balance offer for each account whose statements are all off by the same amount. */
+  startingBalanceFixes: StartingBalanceFix[];
   /** Every blocking item passes; a failing non-blocking item doesn't stop the close. */
   canClose: boolean;
 }
@@ -164,33 +167,39 @@ function countOpenTasks(db: DbOrTx, companyId: string, after: string, to: string
   );
 }
 
+/** The checklist without the fixes, and the bank match it counted (for the fixes). */
+type StoredChecklist = Omit<CloseChecklist, "startingBalanceFixes"> & { match: BankMatch };
+
 /** The checklist from the stored state, with no detection. */
 async function computeChecklist(
   db: DbOrTx,
   companyId: string,
   date: string,
   current: string | null,
-): Promise<CloseChecklist> {
+): Promise<StoredChecklist> {
   const from = current ?? "0001-01-01";
   const unreviewed = await countUnreviewed(db, companyId, from, date);
   const openTasks = await countOpenTasks(db, companyId, from, date);
   const uncat = await windowBalances(db, companyId, from, date, UNCATEGORIZED_LEDGER_SQL);
   const clearing = await windowBalances(db, companyId, from, date, CLEARING_LEDGER_SQL);
-  // Reconciliation periods ending in the window; shown, never blocking (owner, 2026-11-24).
-  const unreconciled = await countUnreconciled(db, companyId, { after: current, through: date });
+  // Statement months ending in the window: one that doesn't match the bank blocks; one with no statement doesn't.
+  const match = await bankMatch(db, companyId, { after: current, through: date });
   const items: ChecklistItem[] = [
     countItem("unreviewed", "Transactions to review", unreviewed, true),
     countItem("openTasks", "Open cleanup tasks", openTasks, true),
     balanceItem("uncategorized", "Uncategorized balance", uncat),
     balanceItem("clearing", "Transfer clearing balance", clearing),
-    countItem("unreconciled", "Accounts reconciled", unreconciled, false),
+    countItem("bankMatch", "Bank statements match", match.mismatched, true),
+    countItem("noStatement", "Months with no statement", match.noStatement, false),
   ];
-  return { date, currentCloseDate: current, items, canClose: !items.some(blocking) };
+  return { date, currentCloseDate: current, items, canClose: !items.some(blocking), match };
 }
 
 /**
- * The readiness checks for closing the books through `date` (the window is after the current close): four that
- * block, and "Accounts reconciled", which is shown but never blocks.
+ * The readiness checks for closing the books through `date` (the window is after the current close): five that
+ * block (the fifth, "Bank statements match", on any month with a statement the books don't match), and "Months with
+ * no statement", which is shown but never blocks. Alongside, the starting-balance fix for each account whose
+ * statements are all off by the same amount.
  * For a working company, cleanup tasks are re-detected (as of `opts.today`) in the same transaction first, so the
  * count reflects every edit so far. The read-only mirror is never written: its checklist uses the stored tasks.
  */
@@ -204,7 +213,14 @@ export async function closeChecklist(
   return db.transaction(async (tx) => {
     const company = await loadCompany(tx, companyId);
     if (company.kind === "working") await detectInTransaction(tx, companyId, opts.today ?? localToday());
-    return computeChecklist(tx, companyId, date, company.closeDate);
+    const { match, ...checklist } = await computeChecklist(tx, companyId, date, company.closeDate);
+    const today = opts.today ?? localToday();
+    const fixes: StartingBalanceFix[] = [];
+    for (const account of match.accounts.filter((a) => a.mismatchedEnds.length > 0)) {
+      const fix = await constantGapFix(tx, companyId, account.sourceAccountId, today);
+      if (fix) fixes.push(fix);
+    }
+    return { ...checklist, startingBalanceFixes: fixes };
   });
 }
 

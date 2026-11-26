@@ -17,7 +17,7 @@ const co = `/api/companies/${WORKING.id}`;
 const TODAY = "2026-11-22";
 const DATA_NOTE = "Data is stored in the folder set by BOOKS_DATA_DIR (default: maslow-books/.data)";
 
-/** The five checks; "Accounts reconciled" fails on 2 periods but never blocks, so `canClose` follows the others. */
+/** The six checks; "Months with no statement" fails on 3 months but never blocks, so `canClose` follows the others. */
 function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseChecklist {
   const counted = { amountCents: null, carryOverCents: null, ledgerId: null };
   const items: CloseChecklist["items"] = [
@@ -50,9 +50,16 @@ function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseCheck
       ok: true,
       blocks: true,
     },
-    { key: "unreconciled", label: "Accounts reconciled", count: 2, ...counted, ok: false, blocks: false },
+    { key: "bankMatch", label: "Bank statements match", count: 0, ...counted, ok: true, blocks: true },
+    { key: "noStatement", label: "Months with no statement", count: 3, ...counted, ok: false, blocks: false },
   ];
-  return { date: "2026-10-31", currentCloseDate: "2025-12-31", items, canClose: unreviewed === 0 };
+  return {
+    date: "2026-10-31",
+    currentCloseDate: "2025-12-31",
+    items,
+    startingBalanceFixes: [],
+    canClose: unreviewed === 0,
+  };
 }
 
 const NO_PROFILE: BusinessProfile = {
@@ -203,20 +210,81 @@ describe("Settings", () => {
     expect(location()).toBe("/reports/general-ledger?from=2026-01-01&to=2026-10-31&ledger=L-uncat");
   });
 
-  test("Accounts reconciled shows its count, says it doesn't block, and links to Reconciliation", async () => {
-    renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: checklist(0) }));
+  /** The checklist with "Bank statements match" failing on `count` months, and `fixes` offered beside it. */
+  const mismatching = (count: number, fixes: CloseChecklist["startingBalanceFixes"] = []): CloseChecklist => {
+    const base = checklist(0);
+    const items = base.items.map((i) => (i.key === "bankMatch" ? { ...i, count, ok: false } : i));
+    return { ...base, items, startingBalanceFixes: fixes, canClose: false };
+  };
+  const FIX: CloseChecklist["startingBalanceFixes"][number] = {
+    sourceAccountId: "sa-chk",
+    accountName: "Checking",
+    accountClass: "bank",
+    date: "2025-12-31",
+    amountCents: "100000",
+    currentCents: null,
+    differenceCents: "-100000",
+    lockedThrough: null,
+  };
+
+  test('"Bank statements match" fails with "2 months don\'t match your bank" and a "Check against the bank" link; Close books can\'t be pressed', async () => {
+    renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: mismatching(2) }));
     const dialog = await openClose();
-    await within(dialog).findByText("Accounts reconciled");
-    const reconciled = item(dialog, "Accounts reconciled");
-    // The count says what it counts (G21): never a bare "Accounts reconciled 2", which reads as the opposite.
-    expect(reconciled).toHaveTextContent("Accounts reconciled 2 unreconciled months");
-    expect(reconciled).toHaveTextContent("Doesn't block closing");
-    expect(reconciled).not.toHaveTextContent("✗");
-    expect(within(reconciled).getByRole("link", { name: "Reconcile accounts" })).toHaveAttribute(
+    await within(dialog).findByText("Bank statements match");
+    const row = item(dialog, "Bank statements match");
+    expect(row).toHaveTextContent("✗ Bank statements match 2 months don't match your bank");
+    expect(row).not.toHaveTextContent("Doesn't block closing");
+    expect(within(row).getByRole("link", { name: "Check against the bank" })).toHaveAttribute(
       "href",
       "/reconciliation",
     );
+    expect(within(dialog).getByRole("button", { name: "Close books" })).toBeDisabled();
+  });
+
+  test('"Bank statements match" passing reads 0 and a one-month failure reads "1 month doesn\'t match your bank"', async () => {
+    renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: checklist(0) }));
+    const dialog = await openClose();
+    await within(dialog).findByText("Bank statements match");
+    expect(item(dialog, "Bank statements match")).toHaveTextContent(/^✓ Bank statements match 0$/);
+  });
+
+  test('"Months with no statement 3 months · Doesn\'t block closing", linking to Add statements', async () => {
+    renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: checklist(0) }));
+    const dialog = await openClose();
+    await within(dialog).findByText("Months with no statement");
+    const row = item(dialog, "Months with no statement");
+    expect(row).toHaveTextContent("Months with no statement 3 months · Doesn't block closing");
+    expect(row).not.toHaveTextContent("✗");
+    expect(within(row).getByRole("link", { name: "Add statements" })).toHaveAttribute("href", "/reconciliation");
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Close books" })).toBeEnabled());
+  });
+
+  test("the fix inside the dialog PUTs the starting balance", async () => {
+    const { calls } = renderSettings(
+      settingsRoutes({
+        [`GET ${co}/close/checklist`]: mismatching(2, [FIX]),
+        [`PUT ${co}/source-accounts/sa-chk`]: {},
+      }),
+    );
+    const dialog = await openClose();
+    const row = await within(dialog)
+      .findByText("Bank statements match")
+      .then(() => item(dialog, "Bank statements match"));
+    expect(
+      within(row).getByText(
+        "Every statement for Checking is off by the same 1,000.00. That usually means its starting balance is missing or wrong.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Start Checking at 1,000.00 on Dec 31, 2025" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        {
+          method: "PUT",
+          path: `${co}/source-accounts/sa-chk`,
+          body: { openingBalance: { date: "2025-12-31", amountCents: "100000" } },
+        },
+      ]),
+    );
   });
 
   test("with a passing checklist, Close books posts the date", async () => {

@@ -4,7 +4,6 @@ import { localToday } from "../src/dates.ts";
 import { closeDatabase } from "../src/db/client.ts";
 import { auditLog, companies, ledgers, mercuryStatements, sourceAccounts } from "../src/db/schema.ts";
 import {
-  countUnreconciled,
   createCompany,
   listReconciliationAccounts,
   markReconciled,
@@ -339,16 +338,13 @@ describe("marking reconciled", () => {
     await deposit(f, "2026-03-05", 100_000n);
     await mercury(f, f.checking.ledgerId, "2026-03-31", 100_000n);
     await markReconciled(f.books.db, f.companyId, { sourceAccountId: f.checking.id, endDate: "2026-03-31" }, "t");
-    const window = { after: "2026-02-28", through: "2026-03-31" };
     expect(period(await periods(f, f.checking.id), "2026-03-31").status).toBe("reconciled");
-    expect(await countUnreconciled(f.books.db, f.companyId, window)).toBe(0);
     await deposit(f, "2026-03-20", 1_000n);
     expect(period(await periods(f, f.checking.id), "2026-03-31")).toMatchObject({
       status: "stale",
       ledgerCents: 101_000n,
       differenceCents: 1_000n,
     });
-    expect(await countUnreconciled(f.books.db, f.companyId, window)).toBe(1);
   });
 
   it("an undone file batch leaves its reconciled period stale, not gone", async () => {
@@ -358,7 +354,6 @@ describe("marking reconciled", () => {
     await undoBatch(f.books.db, f.companyId, batchId, "t");
     const june = (await periods(f, f.checking.id)).filter((p) => p.month === "2026-06");
     expect(june).toMatchObject([{ endDate: "2026-06-20", statement: null, ledgerCents: 0n, status: "stale" }]);
-    expect(await countUnreconciled(f.books.db, f.companyId, { after: null, through: "2026-06-30" })).toBe(1);
   });
 
   it("a new typed balance after reconciling makes the period stale", async () => {
@@ -424,23 +419,7 @@ describe("marking reconciled", () => {
   });
 });
 
-describe("unreconciled counts", () => {
-  it("countUnreconciled counts only periods after the close date for non-archived accounts", async () => {
-    const f = await setup();
-    await deposit(f, "2025-11-05", 1_000n);
-    await deposit(f, "2026-01-05", 1_000n);
-    await charge(f, "2026-02-03", 500n);
-    await mercury(f, f.card.ledgerId, "2026-02-14", -500n);
-    const db = f.books.db;
-    // Checking: Jan and Feb have no statement; the card's Feb statement agrees (ready, so still unreconciled).
-    expect(await countUnreconciled(db, f.companyId, { after: "2025-12-31", through: "2026-02-28" })).toBe(3);
-    // March adds checking's month and the card's Feb 15 to Mar 31 period (no activity, but it owes 5.00).
-    expect(await countUnreconciled(db, f.companyId, { after: "2025-12-31", through: "2026-03-31" })).toBe(5);
-    expect(await countUnreconciled(db, f.companyId, { after: null, through: "2026-02-28" })).toBe(5);
-    await db.update(sourceAccounts).set({ archived: true }).where(eq(sourceAccounts.id, f.checking.id));
-    expect(await countUnreconciled(db, f.companyId, { after: "2025-12-31", through: "2026-02-28" })).toBe(1);
-  });
-
+describe("the accounts list", () => {
   it("the accounts list names each account's kind, Mercury statements and open bank-match counts", async () => {
     const f = await setup();
     await deposit(f, "2026-01-05", 1_000n);
@@ -483,32 +462,5 @@ describe("unreconciled counts", () => {
       mismatchedOpen: 0,
       noStatementOpen: 0,
     });
-  });
-
-  it("an idle card with a $0 statement is not counted as unreconciled", async () => {
-    const f = await setup();
-    await mercury(f, f.card.ledgerId, "2026-02-14", 0n);
-    expect(period(await periods(f, f.card.id), "2026-02-14")).toMatchObject({ status: "ready", ledgerCents: 0n });
-    expect(await countUnreconciled(f.books.db, f.companyId, { after: "2025-12-31", through: "2026-02-28" })).toBe(0);
-  });
-
-  it("an undone reconciled batch with a zero ledger and no activity still counts (stale)", async () => {
-    const f = await setup();
-    const batchId = await postedBatch(f, [row("2026-06-03", "DEPOSIT", 20_000n), row("2026-06-20", "FEE", -5_000n)]);
-    await markReconciled(f.books.db, f.companyId, { sourceAccountId: f.checking.id, endDate: "2026-06-20" }, "t");
-    await undoBatch(f.books.db, f.companyId, batchId, "t");
-    expect(period(await periods(f, f.checking.id), "2026-06-20")).toMatchObject({ status: "stale", ledgerCents: 0n });
-    expect(await countUnreconciled(f.books.db, f.companyId, { after: "2026-05-31", through: "2026-06-30" })).toBe(1);
-  });
-
-  it("a different period with a zero ledger still counts", async () => {
-    const f = await setup();
-    const at = { sourceAccountId: f.checking.id, endDate: "2026-01-31" };
-    await setTypedStatementBalance(f.books.db, f.companyId, { ...at, endingCents: 5_000n }, "t");
-    expect(period(await periods(f, f.checking.id), "2026-01-31")).toMatchObject({
-      status: "different",
-      ledgerCents: 0n,
-    });
-    expect(await countUnreconciled(f.books.db, f.companyId, { after: "2025-12-31", through: "2026-01-31" })).toBe(1);
   });
 });

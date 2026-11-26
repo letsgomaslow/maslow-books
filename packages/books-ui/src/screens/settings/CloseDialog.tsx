@@ -2,14 +2,14 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useChecklist, useCloseBooks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
-import type { ChecklistItem, IsoDate } from "../../api/types";
+import type { ChecklistItem, IsoDate, StartingBalanceFix } from "../../api/types";
 import { Button } from "../../components/Button";
 import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
-import { unreconciledText } from "../home/HomeScreen";
+import { StartingBalanceFixOffer } from "../accounts/StartingBalanceFixOffer";
 import { useCloseDateWrite } from "./closeShared";
 
 export interface CloseDialogProps {
@@ -28,7 +28,8 @@ function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string
   const range = `from=${from}&to=${to}`;
   if (item.key === "unreviewed")
     return { to: `/transactions?review=unreviewed&${range}`, label: "Review transactions" };
-  if (item.key === "unreconciled") return { to: "/reconciliation", label: "Reconcile accounts" };
+  if (item.key === "bankMatch") return { to: "/reconciliation", label: "Check against the bank" };
+  if (item.key === "noStatement") return { to: "/reconciliation", label: "Add statements" };
   if (item.key === "uncategorized") {
     // The General ledger shows journal-only lines too (the Transactions filter shows bank rows only).
     const only = item.ledgerId ? `&ledger=${item.ledgerId}` : "";
@@ -38,8 +39,9 @@ function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string
 }
 
 /**
- * Close the books through a chosen date: the readiness checks with ✓ / ✗ (or ! for "Accounts reconciled", which is
- * shown but never blocks), counts, amounts and links to fix them. "Close books" is enabled only when the server says
+ * Close the books through a chosen date: the readiness checks with ✓ / ✗ (or ! for "Months with no statement", which
+ * is shown but never blocks), counts, amounts and links to fix them, and, under a failing "Bank statements match", the
+ * starting-balance fix for each account that is off by the same amount every month. "Close books" is enabled only when the server says
  * `canClose`; a refusal shows the server's message.
  */
 export function CloseDialog({ today, readOnly, onClose }: CloseDialogProps) {
@@ -80,7 +82,14 @@ export function CloseDialog({ today, readOnly, onClose }: CloseDialogProps) {
           close.clearError();
         }}
       />
-      <ChecklistBody query={checklist} items={data?.items} valid={valid} from={from} to={date} />
+      <ChecklistBody
+        query={checklist}
+        items={data?.items}
+        fixes={data?.startingBalanceFixes ?? []}
+        valid={valid}
+        from={from}
+        to={date}
+      />
       <ErrorAlert message={close.error} />
     </Dialog>
   );
@@ -89,12 +98,13 @@ export function CloseDialog({ today, readOnly, onClose }: CloseDialogProps) {
 interface ChecklistBodyProps {
   query: ReturnType<typeof useChecklist>;
   items: ChecklistItem[] | undefined;
+  fixes: StartingBalanceFix[];
   valid: boolean;
   from: IsoDate;
   to: IsoDate;
 }
 
-function ChecklistBody({ query, items, valid, from, to }: ChecklistBodyProps) {
+function ChecklistBody({ query, items, fixes, valid, from, to }: ChecklistBodyProps) {
   if (!valid) return <p className="mb-report__note">Choose a date to see the checklist.</p>;
   if (query.error) {
     return <ErrorAlert message={`Could not load the checklist: ${query.error.message}`} />;
@@ -103,10 +113,19 @@ function ChecklistBody({ query, items, valid, from, to }: ChecklistBodyProps) {
   return (
     <ul className="mb-close__items" aria-label="Close checklist">
       {items.map((item) => (
-        <ChecklistRow key={item.key} item={item} from={from} to={to} />
+        <ChecklistRow key={item.key} item={item} fixes={fixes} from={from} to={to} />
       ))}
     </ul>
   );
+}
+
+const months = (n: number): string => `${n} ${n === 1 ? "month" : "months"}`;
+
+/** The count as words where a bare number would read as the opposite (G21): `2 months don't match your bank`. */
+function countText(item: ChecklistItem): string {
+  if (item.key === "noStatement") return months(item.count);
+  if (item.key !== "bankMatch" || item.count === 0) return String(item.count);
+  return `${months(item.count)} ${item.count === 1 ? "doesn't" : "don't"} match your bank`;
 }
 
 /** ✓ passing, ✗ blocking, ! shown only (a failing item that doesn't block closing). */
@@ -114,16 +133,25 @@ const markOf = (item: ChecklistItem): string => (item.ok ? "✓" : item.blocks ?
 
 /**
  * `✓ Open cleanup tasks 0`, or `✗ Transactions to review 1` with a link to fix it; a failing item that doesn't block
- * (`! Accounts reconciled 3 unreconciled months`) says so in words, its count saying what it counts (G21).
+ * (`! Months with no statement 3 months`) says so in words, and a failing bank match says what it counts
+ * (`✗ Bank statements match 2 months don't match your bank`, G21).
  */
-function ChecklistRow({ item, from, to }: { item: ChecklistItem; from: IsoDate; to: IsoDate }) {
+function ChecklistRow({
+  item,
+  fixes,
+  from,
+  to,
+}: {
+  item: ChecklistItem;
+  fixes: StartingBalanceFix[];
+  from: IsoDate;
+  to: IsoDate;
+}) {
   const link = item.ok ? null : itemLink(item, from, to);
   return (
     <li className="mb-close__item" data-ok={item.ok || undefined}>
       <span className="mb-close__mark">{markOf(item)}</span> <span className="mb-close__label">{item.label}</span>{" "}
-      <span className="mb-close__count mb-num">
-        {item.key === "unreconciled" ? unreconciledText(item.count) : item.count}
-      </span>
+      <span className="mb-close__count mb-num">{countText(item)}</span>
       {item.amountCents !== null && item.count > 0 ? (
         <span className="mb-close__amount mb-num">{` · ${formatCents(item.amountCents)}`}</span>
       ) : null}
@@ -134,6 +162,9 @@ function ChecklistRow({ item, from, to }: { item: ChecklistItem; from: IsoDate; 
         </Link>
       ) : null}
       <CarryOver cents={item.carryOverCents} />
+      {item.key === "bankMatch"
+        ? fixes.map((fix) => <StartingBalanceFixOffer key={fix.sourceAccountId} fix={fix} explain />)
+        : null}
     </li>
   );
 }
