@@ -82,6 +82,9 @@ reconciliation marking.
    (`stale`) goes on the list.
 7. **Seed Mercury starting balances.** An account created from Mercury with no starting balance gets one from
    Mercury's statement at the sync start date, so its rows never wait forever at the sign check (`sign-gate.ts:28-41`).
+   Seeding happens **only once the account's sign is confirmed** (a card's sign by the owner's one-question choice in
+   "Needs you", goal 8). A balance seeded under an unconfirmed sign would make the tie-out pass whichever sign is right
+   and empty the C2-4 safeguard (`mercury/statements-check.ts:106-109`).
 8. **Failures with their fix.** Each sync failure is its own "Needs you" item with the fix button inside it:
    - token revoked or expired: Replace token;
    - Mercury didn't answer: Try again;
@@ -141,6 +144,16 @@ reconciliation marking.
   - the Sync steps and removed buttons in §5.1;
   - the first sync after the update runs the categorize step over the existing waiting rows.
 - **Approach B (2026-11-26):** post first, then categorize. See §4.
+- **Decision 3 applied to rows already posted (controller ruling, from the builder check).** Today every imported row
+  posts `unreviewed`, including categories the owner chose in import review: method `user`, or `ai` when the owner
+  applied a "Suggest categories" answer (`import/post.ts:67-72`). Those were the owner's picks, so under decision 3 the
+  first Wave 1 sync marks them `reviewed`, audited with actor `wave-1-backfill`. They do not go on the owner's list.
+  Rows still waiting are those categorized by a rule (`rule`), a match (`matched`), with no method, or in Uncategorized.
+  To keep one meaning per stored value, categories the app chooses use new method values: `auto-ai` for AI and `payee`
+  for "Same as last time". `ai` keeps meaning "the owner applied a suggestion".
+- **Invoice auto-match (C8) was approved in the Sync playback.** It overrides, for the case in §5.6 only, the code's
+  stated rule that "the owner confirms every match" (`invoices/suggest.ts:2`, `mercury/invoices-sync.ts:3`). The
+  matched entry still waits for the owner's OK, like any other app choice.
 
 ## 4. Approaches considered
 
@@ -180,17 +193,23 @@ The words follow the glossary: "Category", "Waiting for your OK", "Lock the mont
   - The button is `aria-disabled` while syncing, following the Wave 0 pattern.
   - A failed run says "Sync stopped. See Needs you".
   - The header shows "Needs you · N", linking to Home's list.
-- **Order inside one run** (one `syncMercury`, extended; `singleFlight` unchanged):
+- **Order inside one press** (one `singleFlight`; the owner sees one Sync). This order is binding. The playback listed
+  categorize as part of "pull transactions"; it was moved last after the builder check, because a categorized deposit
+  can no longer be matched to an invoice, and a slow AI must not hold up the bank part.
   1. accounts and signs (as today);
   2. **new statements:** `loadMercuryStatementHistory`, made incremental. It fetches only statements ending after the
      latest one stored per account, so a sync never re-downloads history;
-  3. transactions are staged, rules applied, and auto-posted (as today);
-  4. **seed starting balances** for Mercury-created accounts that have none (goal 7), before the sign gate decides;
-  5. **categorize** (§5.2), outside the bank transactions;
-  6. **auto-mark** `ready` periods reconciled, with actor `sync`;
-  7. invoices: certain matches applied (§5.6);
-  8. cleanup detectors (as today), without the per-row uncategorized task.
-- **The scheduler** (`server/mercury-scheduler.ts`) gets the AI registry, so steps 5–8 run in scheduled runs too.
+  3. **seed starting balances** for Mercury-created accounts that have none and whose sign is confirmed (goal 7). This
+     runs before the sign gate (`mercury/sync.ts:263`), so seeded accounts post in the same sync;
+  4. transactions are staged, rules applied, signs gated and auto-posted (as today);
+  5. **auto-mark** `ready` periods reconciled, with actor `sync`;
+  6. invoices: certain matches applied (§5.6);
+  7. cleanup detectors (as today), without the per-row uncategorized task;
+  8. the run is recorded ("Synced"). The header now shows "Categorizing…";
+  9. **categorize** (§5.2), outside every sync transaction. When it ends, the cleanup detectors run once more and the
+     header returns to "Synced {time}". A categorize failure never marks the sync failed.
+- **The scheduler** (`server/mercury-scheduler.ts`) gets the AI registry, so step 9 runs in scheduled runs too. Steps
+  1–8 already run there.
 - **Removed controls:**
   - Refresh accounts (Settings and Reconciliation);
   - Check signs;
@@ -215,35 +234,44 @@ The words follow the glossary: "Category", "Waiting for your OK", "Lock the mont
   - they are `unreviewed`;
   - their category is Uncategorized Cash Inflow or Outflow;
   - their date is after the close date;
-  - they belong to a real (non-mirror, non-demo) company.
+  - they belong to a real (non-mirror, non-demo) company;
+  - they are not a deposit with an open invoice-match proposal. Those stay in Uncategorized Cash Inflow so the matcher
+    can still find them (`invoices/suggest.ts`, `DEPOSIT_SHAPE`), and they show under "To fix" as "Match a payment to
+    an invoice".
 
-  Rows the owner categorized (method `user`) or approved are never touched.
+  Rows the owner categorized (method `user` or `ai`) or approved are never touched.
 - **"Same as last time".**
   - For the row's `groupKey` (the Wave 0 key, bank prefixes stripped), take the category of the most recent
     `reviewed` entry with the same key and the same direction (money in or money out).
   - Apply it with method `payee`.
+  - The backfill marks the owner's earlier import picks `reviewed` first (§3), so they become this history.
   - With no reviewed history, fall through to AI.
 - **AI.**
   - The remaining rows are grouped by `groupKey` and direction. One call carries up to 100 groups.
   - The prompt and its privacy limits are as in `suggestionPrompt` today.
   - The schema gains `sure: boolean`. "Not sure" rows sort first.
-  - A suggestion is applied with method `ai`; a null or unknown ledger leaves the row Uncategorized.
+  - A suggestion is applied with method `auto-ai`; a null or unknown ledger leaves the row Uncategorized.
   - Each call is recorded in `ai_runs` (cost visible as today).
   - The provider is `overrides.categorySuggestion ?? defaultProvider` (`ai/run.ts`).
 - **When AI runs:** only if AI is enabled with a provider, and the new setting "Categorize new transactions with AI" is
   on.
   - The setting defaults to on when a provider is enabled. It is a switch in Settings → Mercury and in Settings → AI.
   - With AI off or failing (`NO_PROVIDER`, `DISABLED`, `NOT_SIGNED_IN`, `RATE_LIMITED`, `TIMEOUT`, or a parse error),
-    rows stay Uncategorized and the run logs the error code only. The sync itself succeeds.
+    rows stay Uncategorized and the run logs the error code only. The sync itself succeeds. The outcome (done, skipped
+    because AI is off, or failed with its code) is stored with the sync run, so `needsYou` can read it. Refusals before
+    a call (`NO_PROVIDER`, `DISABLED`) may never reach `ai_runs`.
   - One quiet line goes in the list: "AI couldn't categorize this time ({reason}). These are below as 'Needs a
     category'." It has a button to the AI settings when the reason is sign-in.
 - **Writing.** Every write is an audited `recategorizeEntry(..., { method })`, one entry at a time or in one
   transaction per group. Review status stays `unreviewed`; the owner approves.
-  - `RecategorizeOptions.method` gains `ai` and `payee`. The column `categorization_method` is free text, so no
-    migration is expected.
-- **Backfill.** The first sync after the update runs the same step over every qualifying row. Most of the owner's
-  current 611 waiting rows may already have a category from their import. Those are not touched; they appear in
-  "check and approve" as they are.
+  - `RecategorizeOptions.method` is already `string | null` and `categorization_method` is plain text
+    (`ledger/edit.ts:220`, `db/schema.ts:182`), so the new values `auto-ai` and `payee` need no migration.
+- **Backfill.** The first sync after the update does two things, in this order:
+  1. it marks the owner's earlier import picks (`user`, `ai`) `reviewed` (§3);
+  2. it runs the categorize step over every remaining qualifying row.
+
+  Rows that are still waiting with a category (`rule`, `matched`, or no method) are not touched. They appear in "check
+  and approve" as they are.
 - **Approving.**
   - Choosing or changing a category on a waiting row, anywhere (the list, Transactions, the entry panel), sets it
     `reviewed` in the same write. This changes `recategorizeEntry`'s documented "review status is unchanged" for user
@@ -251,9 +279,10 @@ The words follow the glossary: "Category", "Waiting for your OK", "Lock the mont
   - "Approve" (one row) and "Approve all {N}" (one group) set `reviewed` without a change.
   - Each pick saves at once and shows an Undo toast (C3).
 - **Teaching.** A change stores nothing new: the next "Same as last time" reads the latest reviewed entry. The change
-  has an "Always do this" box. Ticked, it saves a rule from the row (`ruleFromCategorization`). The rule includes the
-  money direction (in or out), from the Wave 0 backlog item "rule direction", so a rule made from a refund never
-  catches the vendor's charges.
+  has an "Always do this" box. Ticked, it saves a rule from the row (`ruleFromCategorization`). Rules already carry the
+  money direction (`rules/suggest.ts:124-128`, honoured in `rules/apply.ts:43-44`), so a rule made from a refund never
+  catches the vendor's charges. The list groups by payee key and direction together, so a client who is also a vendor
+  shows as two groups.
 - **Locked months:** never categorized or recategorized by the app. A waiting row in a locked month is shown read-only
   in the list as "In a locked month. Unlock to change".
 
@@ -270,8 +299,12 @@ Order:
    appears there when it applies.
 4. **To fix.** Open cleanup tasks, excluding uncategorized, each with its real button (§5.5).
 5. **Check and approve.** "{N} categorized for you: check and approve", grouped by payee:
-   - one line per group: payee, count, total, category, and a source label ("AI · not sure", "AI", "Same as last time",
-     "Your rule", "Imported");
+   - one line per group: payee, count, total, category, and a source label:
+     - "AI · not sure" or "AI" (`auto-ai`);
+     - "Same as last time" (`payee`);
+     - "Your rule" (`rule`);
+     - "Matched" (`matched`, including invoice auto-matches, "Matched to invoice {number}");
+     - "Imported" (no method);
    - buttons per group: [Approve {count}] and [Change];
    - groups ordered by source as listed, then by total size;
    - [Approve all {N}] at the top;
@@ -294,7 +327,10 @@ replaced by the list.
 - After each sync, each period with status `ready` is marked reconciled through `markReconciled`, actor `sync`. The
   `NOT_BALANCED` guard is unchanged, so only an exact match is marked.
 - The Reconciliation screen shows "Matches the bank ✓ (marked by Sync)" with Unmark.
-- A period the owner unmarked is not re-marked by the app until its numbers change.
+- A period the owner unmarked is not re-marked by the app until its numbers change. `unmarkReconciled` keeps nothing
+  today (`reconcile/reconcile.ts:201-216`). The builder either reads the unmark from the audit log (period and the
+  ending balance it had) or adds an additive column. Either way the "until its numbers change" test compares the
+  balance at unmark with the balance now.
 
 ### 5.5 Real fixes per cleanup task kind (D3)
 
@@ -310,11 +346,20 @@ Each kind's button and destination:
 
 ### 5.6 Invoices (C8)
 
-- A payment matches automatically when exactly one open invoice has the same customer and exact amount, and no other
-  deposit in the sync is a candidate for it. That is the matcher's top tier; the builder confirms it against the
-  invoice-match code.
+- The matcher has no tiers; it scores each pair (`scoreFor`, `invoices/suggest.ts:169-179`). The scores are:
+  - 1.0 for Mercury's own payment link;
+  - 0.6 for an amount equal to `remainingCents`;
+  - 0.3 for a fuzzy name match;
+  - 0.1 for a date near the due date.
+- A deposit is matched automatically only when all of these hold:
+  - Mercury links it to the invoice (`mercuryMatched`);
+  - its amount equals that invoice's `remainingCents` exactly;
+  - no other open invoice or deposit is a candidate for the pair.
+
+  A fuzzy name match is never enough.
+- The match books through `matchInvoicePayment`, as an owner match does, and its entry stays `unreviewed`. It shows in
+  "check and approve" as "Matched to invoice {number}", and the owner's Undo is the existing unmatch.
 - Every other proposal goes to "To fix" as "Match a payment to an invoice".
-- An automatic match can be undone where matches are undone today.
 
 ## 6. Constraints
 
@@ -324,7 +369,8 @@ Each kind's button and destination:
 - Tests:
   - use `BOOKS_AI_PROVIDERS=fake` and `ai/fake.ts` answers;
   - the scheduler stays off under `VITEST`;
-  - with no provider, a sync behaves exactly as it does today;
+  - with no provider, or AI off, the categorize step is skipped. Every other step runs, and every row it would have
+    touched stays Uncategorized and shows under "Needs a category";
   - the contract test (`apps/books-local/contract/api-contract.ts`) covers new and changed routes.
 - Core:
   - money is bigint cents;
