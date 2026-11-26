@@ -1,6 +1,5 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { isIsoDate, localToday } from "../dates.ts";
-import type { BooksDb } from "../db/client.ts";
 import { importBatches, journalEntries, journalLines, ledgers, sourceAccounts } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
@@ -387,7 +386,7 @@ function accountChanges(row: AccountRow, patch: SourceAccountPatch): Partial<Acc
  * and so the ledger's account type, is not editable. Audited `source_account.update`.
  */
 export async function updateSourceAccount(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   id: string,
   patch: SourceAccountPatch,

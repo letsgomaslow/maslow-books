@@ -118,6 +118,11 @@ export interface FetchInput {
   accounts: ReadyAccount[];
   cards: MercuryAccountRow[];
   windows: Map<string, string>;
+  /**
+   * Per seeded account, the first day it books (the day after its seeded opening): an earlier row is already in the
+   * opening, wherever Mercury listed it (a card row under checking reads in checking's window).
+   */
+  floors?: Map<string, string>;
   /** Per account Mercury listed them under: transactions the last run saw pending. */
   waiting: Map<string, Waiting[]>;
   today: string;
@@ -148,7 +153,8 @@ export async function fetchSnapshots(client: MercuryClient, input: FetchInput): 
       }
       const target = routing.ready.get(place);
       const snap = target && snapshotOf(t, { fetchedFrom: a.row.mercuryAccountId, bookTo: place, sign: target.sign });
-      if (snap) byId.set(t.id, snap);
+      const floor = input.floors?.get(place);
+      if (snap && !(floor && snap.postedDate && snap.postedDate < floor)) byId.set(t.id, snap);
     }
   }
   const snapshots = linkTransfers([...byId.values()], input.accounts);

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { mercuryAccounts, mercuryTransactions } from "../src/db/schema.ts";
+import { auditLog, mercuryAccounts, mercuryTransactions } from "../src/db/schema.ts";
 import {
   confirmMapping,
   createFileStore,
@@ -11,6 +11,7 @@ import {
   refreshMercuryAccounts,
   type SourceAccountKind,
   seedStartingBalances,
+  setCloseDate,
   syncMercury,
   updateSourceAccount,
 } from "../src/index.ts";
@@ -59,6 +60,16 @@ async function addAccount(id: string, name: string, kind: SourceAccountKind): Pr
 
 const loadStatements = () => loadNewStatements(s.db, s.client(), s.companyId, { today: TODAY }, "test");
 const seed = () => seedStartingBalances(s.db, s.companyId, { syncStart: SYNC_START }, "mercury-sync");
+const sync = (today = TODAY) =>
+  syncMercury(s.db, { client: s.client(), store: createFileStore("/nonexistent-books-files", s.db) }, s.companyId, {
+    today,
+  });
+const auditCount = async () => s.db.$count(auditLog, eq(auditLog.companyId, s.companyId));
+const mercuryRows = async (id: string) =>
+  s.db
+    .select({ id: mercuryTransactions.mercuryId, state: mercuryTransactions.state })
+    .from(mercuryTransactions)
+    .where(and(eq(mercuryTransactions.companyId, s.companyId), eq(mercuryTransactions.mercuryAccountId, id)));
 const view = async (id: string) => (await listSourceAccounts(s.db, s.companyId)).find((a) => a.id === id);
 
 describe("seedStartingBalances", () => {
@@ -207,5 +218,61 @@ describe("seedStartingBalances", () => {
       .filter((d) => d !== null);
     expect(nextStarts).toEqual(["2026-03-01"]);
     expect((await view(savingsId))?.balanceCents).toBe(102500n);
+  });
+  it("a zero seed is recorded once, and the account is still read from the day after it", async () => {
+    const savingsId = await addAccount("mx-savings", "Mercury Savings", "savings");
+    await detectCardSign(s.db, s.client(), s.companyId, "mx-savings");
+    // Feb 10 +1000 and Feb 25 -1000 end February at 0.00; March adds 25.00.
+    s.world.statements["mx-savings"] = [FEB(0), statement("2026-03-01", "2026-03-31", 25)];
+    s.world.txns.push(
+      sent("sv-in", "mx-savings", "2026-02-10", 1000),
+      sent("sv-out", "mx-savings", "2026-02-25", -1000),
+      sent("sv-old", "mx-savings", "2026-02-20", 40),
+      sent("sv-1", "mx-savings", "2026-03-01", 25),
+    );
+    await loadStatements();
+    expect(await seed()).toEqual([{ sourceAccountId: savingsId, date: "2026-02-28", amountCents: 0n }]);
+    const audits = await auditCount();
+    expect(await seed()).toEqual([]);
+    expect(await auditCount()).toBe(audits);
+
+    const r = await sync();
+    expect(r.accounts.find((a) => a.mercuryAccountId === "mx-savings")).toMatchObject({ status: "synced", posted: 1 });
+    expect(await mercuryRows("mx-savings")).toEqual([{ id: "sv-1", state: "posted" }]);
+    expect((await view(savingsId))?.balanceCents).toBe(2500n);
+  });
+
+  it("a card row Mercury lists under checking is not booked to a seeded card before its opening", async () => {
+    // The only mapped card is a new one: the export's card is set to "Don't sync".
+    await confirmMapping(s.db, s.companyId, CARD, { ignore: true }, "test");
+    const cardId = await addAccount("mx-card-2", "Second Card", "creditCard");
+    await s.setSign("mx-card-2", "asIs");
+    s.world.statements["mx-card-2"] = [FEB(-500)];
+    const card = { kind: "creditCardTransaction" };
+    s.world.txns.push(
+      sent("c-old", CHECKING, "2026-02-20", -40, card),
+      sent("c-1", "mx-card-2", "2026-03-05", -25, card),
+    );
+    await loadStatements();
+    expect(await seed()).toEqual([{ sourceAccountId: cardId, date: "2026-02-28", amountCents: 50000n }]);
+
+    const r = await sync();
+    expect(r.accounts.find((a) => a.mercuryAccountId === "mx-card-2")).toMatchObject({ status: "synced", posted: 1 });
+    expect(await mercuryRows("mx-card-2")).toEqual([{ id: "c-1", state: "posted" }]);
+    // Owed: 500.00 at the opening plus the March charge; the Feb 20 charge is already in the opening.
+    expect((await view(cardId))?.balanceCents).toBe(52500n);
+  });
+
+  it("skips an account whose statement date is in a locked period and seeds the rest", async () => {
+    const lockedId = await addAccount("mx-alpha", "Alpha Savings", "savings");
+    const openId = await addAccount("mx-beta", "Beta Savings", "savings");
+    await s.setSign("mx-alpha", "asIs");
+    await s.setSign("mx-beta", "asIs");
+    s.world.statements["mx-alpha"] = [statement("2026-01-01", "2026-01-31", 300)];
+    s.world.statements["mx-beta"] = [FEB(700)];
+    await loadStatements();
+    await setCloseDate(s.db, s.companyId, "2026-01-31", "test");
+    expect(await seed()).toEqual([{ sourceAccountId: openId, date: "2026-02-28", amountCents: 70000n }]);
+    expect((await view(lockedId))?.startingBalance).toBeNull();
   });
 });

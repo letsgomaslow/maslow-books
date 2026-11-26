@@ -244,27 +244,28 @@ interface RunContext {
 }
 
 /**
- * Where each ready account's read starts (`windowStart`). An account whose books start from a Mercury statement ending
- * E (`seededOpenings`) is read from E + 1 day, even before the sync start: earlier rows are in its starting balance,
- * and every later one is needed for the next statement to tie out.
+ * Where each ready account's read starts (`windowStart`). An account seeded from a Mercury statement ending E
+ * (`seededOpenings`) is read from E + 1 day, even before the sync start: earlier rows are in its starting balance, and
+ * every later one is needed for the next statement to tie out. `floors` keeps those earlier rows out wherever they are
+ * listed (`FetchInput.floors`).
  */
-async function accountWindows(db: BooksDb, companyId: string, c: RunContext): Promise<Map<string, string>> {
-  const seeded = await seededOpenings(db, companyId);
+async function accountWindows(db: BooksDb, companyId: string, c: RunContext) {
+  const floors = new Map<string, string>();
+  for (const [id, opening] of await seededOpenings(db, companyId)) floors.set(id, addDays(opening, 1));
   const windows = new Map<string, string>();
   for (const a of c.plan.ready) {
     const id = a.row.mercuryAccountId;
-    const opening = seeded.get(id);
-    windows.set(id, await windowStart(db, companyId, id, c.syncStart, opening && addDays(opening, 1)));
+    windows.set(id, await windowStart(db, companyId, id, c.syncStart, floors.get(id)));
   }
-  return windows;
+  return { windows, floors };
 }
 
 /** Fetch, stage and record, auto-post, settle; then read the closed statements for the check. */
 async function syncAccounts(db: BooksDb, deps: SyncDeps, companyId: string, c: RunContext): Promise<StatementCheck[]> {
   await reconcile(db, companyId);
-  const windows = await accountWindows(db, companyId, c);
+  const { windows, floors } = await accountWindows(db, companyId, c);
   const waiting = await waitingTxns(db, companyId);
-  const input = { accounts: c.plan.ready, cards: c.plan.cards, windows, waiting, today: c.today };
+  const input = { accounts: c.plan.ready, cards: c.plan.cards, windows, floors, waiting, today: c.today };
   const fetched = await fetchSnapshots(deps.client, input);
   for (const [id, n] of fetched.fetched) {
     const r = c.plan.results.get(id);

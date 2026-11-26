@@ -1,11 +1,13 @@
 // Spec goal 7: a Mercury account new to the books (no starting balance, nothing posted) gets its starting balance from
 // Mercury's own statement before the sync start, so its rows never wait forever at the sign gate (sign-gate.ts). The
-// sync then reads its transactions from the day after that statement (`seededOpenings`), so none is counted twice.
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+// sync then reads its transactions from the day after that statement (`seededOpenings`, from the seed's audit mark), so
+// none is counted twice.
+import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { listSourceAccounts, type SourceAccountView, updateSourceAccount } from "../accounts/source-accounts.ts";
 import type { BooksDb } from "../db/client.ts";
-import { journalLines, mercuryStatements } from "../db/schema.ts";
-import type { DbOrTx } from "../ledger/audit.ts";
+import { auditLog, journalLines, mercuryStatements } from "../db/schema.ts";
+import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
+import { EntryValidationError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { type MercuryAccountRow, selectMercuryAccountRows } from "./accounts.ts";
 import { loadMercuryCompany } from "./errors.ts";
@@ -57,13 +59,71 @@ async function statementBefore(db: DbOrTx, companyId: string, mercuryAccountId: 
   return hit;
 }
 
+/** The audit row that records a seed: the durable mark `seededOpenings` reads (a zero seed posts no entry). */
+const SEED_ACTION = "mercury.seed_opening";
+
+interface SeedMark {
+  sourceAccountId: string;
+  date: string;
+}
+
+function markOf(after: unknown): SeedMark | null {
+  if (typeof after !== "object" || after === null) return null;
+  const { sourceAccountId, date } = after as Record<string, unknown>;
+  return typeof sourceAccountId === "string" && typeof date === "string" ? { sourceAccountId, date } : null;
+}
+
+/** Per Mercury account, its latest seed mark. */
+async function seedMarks(db: DbOrTx, companyId: string): Promise<Map<string, SeedMark>> {
+  const rows = await db
+    .select({ id: auditLog.entityId, after: auditLog.after })
+    .from(auditLog)
+    .where(and(eq(auditLog.companyId, companyId), eq(auditLog.action, SEED_ACTION)))
+    .orderBy(asc(auditLog.id));
+  const out = new Map<string, SeedMark>();
+  for (const r of rows) {
+    const mark = markOf(r.after);
+    if (r.id && mark) out.set(r.id, mark);
+  }
+  return out;
+}
+
+const markedFor = (marks: Map<string, SeedMark>, { row, account }: Synced): SeedMark | null => {
+  const mark = marks.get(row.mercuryAccountId);
+  return mark?.sourceAccountId === account.id ? mark : null;
+};
+
+/**
+ * Seeds one account in one transaction: the opening through `updateSourceAccount` (audited `source_account.update`)
+ * and the seed mark. A statement date in a locked period is refused (CLOSED_PERIOD): the account is skipped.
+ */
+async function seedOne(db: BooksDb, companyId: string, a: Synced, seed: SeededBalance, actor: string) {
+  const opening = { date: seed.date, amountCents: seed.amountCents };
+  try {
+    await db.transaction(async (tx) => {
+      await updateSourceAccount(tx, companyId, a.account.id, { openingBalance: opening }, actor);
+      await writeAudit(tx, companyId, {
+        actor,
+        action: SEED_ACTION,
+        entityType: "mercury_account",
+        entityId: a.row.mercuryAccountId,
+        after: { sourceAccountId: a.account.id, date: seed.date, amountCents: seed.amountCents.toString() },
+      });
+    });
+    return true;
+  } catch (e) {
+    if (e instanceof EntryValidationError && e.code === "CLOSED_PERIOD") return false;
+    throw e;
+  }
+}
+
 /**
  * Seeds the starting balance of each mapped Mercury account whose source account is live, has none, has no journal
- * line at all, and whose sign is set: dated the end of the latest stored statement before `syncStart`, for the balance
- * Mercury states. A checking or savings balance is taken as Mercury signs it (owner decision 2026-11-26: no sign
- * question); a card's, which Mercury states as negative when owed, becomes the positive amount owed. A zero balance is
- * seeded too and posts nothing. Each through `updateSourceAccount` (audited `source_account.update`), which refuses a
- * statement date in a locked period. Accounts without such a statement are left for a later sync.
+ * line at all, was never seeded, and whose sign is set: dated the end of the latest stored statement before
+ * `syncStart`, for the balance Mercury states. A checking or savings balance is taken as Mercury signs it (owner
+ * decision 2026-11-26: no sign question); a card's, which Mercury states as negative when owed, becomes the positive
+ * amount owed. A zero balance is seeded too (once) and posts nothing. An account without such a statement is left for
+ * a later sync; one whose statement date is locked is skipped (controller ruling), and the rest are still seeded.
  */
 export async function seedStartingBalances(
   db: BooksDb,
@@ -72,36 +132,33 @@ export async function seedStartingBalances(
   actor: string,
 ): Promise<SeededBalance[]> {
   await loadMercuryCompany(db, companyId);
+  const marks = await seedMarks(db, companyId);
   const out: SeededBalance[] = [];
-  for (const { row, account } of await syncedAccounts(db, companyId)) {
-    if (account.startingBalance !== null || !account.ledgerId || (await hasLines(db, account.ledgerId))) continue;
+  for (const a of await syncedAccounts(db, companyId)) {
+    const { row, account } = a;
+    if (account.startingBalance !== null || markedFor(marks, a) || !account.ledgerId) continue;
+    if (await hasLines(db, account.ledgerId)) continue;
     const statement = await statementBefore(db, companyId, row.mercuryAccountId, opts.syncStart);
     if (!statement) continue;
-    const { endingCents } = statement;
-    const opening = { date: statement.endDate, amountCents: row.source === "credit" ? -endingCents : endingCents };
-    await updateSourceAccount(db, companyId, account.id, { openingBalance: opening }, actor);
-    out.push({ sourceAccountId: account.id, ...opening });
+    const amountCents = row.source === "credit" ? -statement.endingCents : statement.endingCents;
+    const seed = { sourceAccountId: account.id, date: statement.endDate, amountCents };
+    if (await seedOne(db, companyId, a, seed, actor)) out.push(seed);
   }
   return out;
 }
 
 /**
- * Per Mercury account, the date its books start from a Mercury statement: the source account's own starting balance
- * is dated the end of a statement stored for that account (as `seedStartingBalances` leaves it). The balance already
- * holds every transaction to that day, so the sync reads the account from the day after.
+ * Per Mercury account, the date `seedStartingBalances` seeded it at (its mark, for the source account it maps to now),
+ * while the account's starting balance is still that one (or none: a zero seed). The balance already holds every
+ * transaction to that day, so the sync reads the account from the day after.
  */
 export async function seededOpenings(db: DbOrTx, companyId: string): Promise<Map<string, string>> {
-  const ends = await db
-    .select({ id: mercuryStatements.mercuryAccountId, endDate: mercuryStatements.endDate })
-    .from(mercuryStatements)
-    .where(eq(mercuryStatements.companyId, companyId));
-  const stored = new Set(ends.map((e) => `${e.id}|${e.endDate}`));
+  const marks = await seedMarks(db, companyId);
   const out = new Map<string, string>();
-  for (const { row, account } of await syncedAccounts(db, companyId)) {
-    const opening = account.startingBalance;
-    if (opening && !opening.shared && stored.has(`${row.mercuryAccountId}|${opening.date}`)) {
-      out.set(row.mercuryAccountId, opening.date);
-    }
+  for (const a of await syncedAccounts(db, companyId)) {
+    const mark = markedFor(marks, a);
+    const opening = a.account.startingBalance;
+    if (mark && (opening === null || opening.date === mark.date)) out.set(a.row.mercuryAccountId, mark.date);
   }
   return out;
 }
