@@ -86,12 +86,10 @@ reconciliation marking.
    - **Cards: seed at once.** A card statement's balance is taken as Mercury states it, independent of the
      transaction sign (`expectedOf`, `mercury/statements-check.ts:106-109`). The next statement's tie-out therefore
      still tests the sign. Seeding keeps the C2-4 safeguard intact.
-   - **Checking and savings: PENDING OWNER ANSWER.** Their statement balance follows the account's assumed sign. So an
-     opening seeded from it would let the next tie-out pass whichever sign is right: the check would only confirm that
-     no rows are missing. Today a flipped depository account is paused, so in practice Mercury's sign is always used
-     as-is (same comment). Recommended: trust Mercury's sign for checking and savings, and seed at once. The
-     alternative is a one-question "Money in shows as + / −?" choice in "Needs you" for each new account before
-     seeding.
+   - **Checking and savings: trust Mercury's sign and seed at once. Owner decision, 2026-11-26: "Yes, trust it".**
+     Their statement balance follows the account's assumed sign, so after seeding, the next tie-out confirms only that
+     no rows are missing, not the sign. Today a flipped depository account is paused, so in practice Mercury's sign is
+     always used as-is (same comment). No per-account sign question is asked.
 8. **Failures with their fix.** Each sync failure is its own "Needs you" item with the fix button inside it:
    - token revoked or expired: Replace token;
    - Mercury didn't answer: Try again;
