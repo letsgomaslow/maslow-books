@@ -5,12 +5,14 @@ import type {
   BatchReview,
   CategorySuggestion,
   CategorySuggestions,
+  GroupCategorizeInput,
   ImportReviewGroup,
   LedgerNode,
 } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { LedgerPicker } from "../../components/LedgerPicker";
+import { useToast } from "../../components/Toast";
 import { formatCents } from "../../format/money";
 
 /** A category-suggestion provider is chosen and turned on (read from the settings alone: nothing is probed). */
@@ -28,9 +30,28 @@ interface GroupRowProps {
   editable: boolean;
 }
 
+/**
+ * Applies a category to a payee group. A rule the server skips (a key of bank prefixes only, like `WIRE IN`) is said
+ * in a toast; a failure shows through the mutation's `error`.
+ */
+function useApplyGroup() {
+  const categorize = useCategorizeImportGroup();
+  const toast = useToast();
+  const apply = (batchId: string, input: GroupCategorizeInput) =>
+    categorize.mutateAsync({ batchId, input }).then(
+      (r) => {
+        if (r.ruleSkipped !== "tooGeneral") return;
+        const message = `Not saved as a rule: "${input.payeeKey}" would match too many different payments.`;
+        toast.show(message, { durationMs: 10_000 });
+      },
+      () => {},
+    );
+  return { apply, isPending: categorize.isPending, error: categorize.error };
+}
+
 /** One payee group: its count and total, a category (prefilled by a suggestion), "Save as a rule", Apply. */
 function GroupRow({ group, batchId, ledgers, suggestion, suggestedBy, editable }: GroupRowProps) {
-  const categorize = useCategorizeImportGroup();
+  const categorize = useApplyGroup();
   const [picked, setPicked] = useState<string | null>(null);
   const [saveRule, setSaveRule] = useState(false);
   const ledgerId = picked ?? suggestion?.ledgerId ?? group.ledgerId;
@@ -38,7 +59,7 @@ function GroupRow({ group, batchId, ledgers, suggestion, suggestedBy, editable }
   const apply = () => {
     if (!ledgerId) return;
     const input = { payeeKey: group.payeeKey, ledgerId, saveRule, ...(asSuggested ? { source: "ai" as const } : {}) };
-    categorize.mutate({ batchId, input });
+    categorize.apply(batchId, input);
   };
   return (
     <li className="mb-import__group">

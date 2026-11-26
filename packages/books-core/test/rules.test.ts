@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import {
+  auditLog,
   autocatResults,
   customers,
   invoices,
@@ -11,6 +12,7 @@ import {
 } from "../src/db/schema.ts";
 import {
   applyRuleToExisting,
+  BANK_PREFIX_WORDS,
   categorizeGroup,
   createCompany,
   deleteRule,
@@ -18,8 +20,10 @@ import {
   firstMatchingRule,
   getBatchReview,
   getEntryDetail,
+  groupKey,
   listRules,
   listTransactions,
+  payeeKey,
   postBatch,
   postEntry,
   previewRule,
@@ -369,5 +373,97 @@ describe("existing transactions", () => {
       .from(autocatResults)
       .where(and(eq(autocatResults.companyId, books.companyId)));
     expect(stored).toEqual([]);
+  });
+});
+
+describe("import groups and saved rules skip bank prefixes (A4)", () => {
+  const keysOf = async (descriptions: string[]) => {
+    const rows = descriptions.map((d, i) => row(`2026-03-${String(i + 2).padStart(2, "0")}`, d, -1000n - BigInt(i)));
+    const batchId = await books.stage(checking.id, rows);
+    return { batchId, keys: (await review(batchId)).groups.map((g) => g.payeeKey).sort() };
+  };
+
+  it("two different wires land in different groups; CHECKCARD and RECURRING PAYMENT prefixes are skipped", async () => {
+    const { keys } = await keysOf([
+      "WIRE IN ACME CORP 0412",
+      "WIRE IN BETA LOANS LLC",
+      "CHECKCARD 1104 BLUE BOTTLE COFFEE",
+      "CHECKCARD 110 HARBOR TAXI",
+      "RECURRING PAYMENT NETFLIX COM",
+    ]);
+    expect(keys).toEqual(["ACME CORP", "BETA LOANS", "BLUE BOTTLE", "HARBOR TAXI", "NETFLIX COM"]);
+  });
+
+  it("an accented name keeps its letters: Café Rouge groups as CAFE ROUGE", async () => {
+    const { batchId, keys } = await keysOf(["Café Rouge", "CAFÉ ROUGE #2"]);
+    expect(keys).toEqual(["CAFE ROUGE"]);
+    expect((await review(batchId)).groups[0]).toMatchObject({ label: "Cafe Rouge", count: 2 });
+  });
+
+  it("guard: ACH DEBIT and POS PURCHASE already group past their prefixes", async () => {
+    const { keys } = await keysOf(["ACH DEBIT GUSTO PAYROLL", "POS PURCHASE BLUE BOTTLE"]);
+    expect(keys).toEqual(["BLUE BOTTLE", "GUSTO PAYROLL"]);
+  });
+
+  it("groupKey skips bank prefixes, keeps accented letters, and falls back to the old key for prefixes only", () => {
+    expect(groupKey("WIRE IN ACME CORP 0412")).toBe("ACME CORP");
+    expect(groupKey("ACH DEBIT GUSTO PAYROLL")).toBe("GUSTO PAYROLL");
+    expect(groupKey("POS PURCHASE BLUE BOTTLE")).toBe("BLUE BOTTLE");
+    expect(groupKey("Café Rouge")).toBe("CAFE ROUGE");
+    expect(groupKey("Online Transfer to Prairie Savings")).toBe("PRAIRIE SAVINGS");
+    expect(groupKey("WIRE IN")).toBe("WIRE IN");
+    expect(groupKey("MOBILE DEPOSIT 123456")).toBe(payeeKey("MOBILE DEPOSIT 123456"));
+    const brief = "WIRE IN OUT ACH DEBIT CREDIT POS PURCHASE DEPOSIT ONLINE TRANSFER CHECKCARD CARD RECURRING";
+    for (const w of `${brief} PAYMENT CLIENT REFUND MOBILE EXTERNAL INCOMING OUTGOING FROM TO`.split(" ")) {
+      expect(BANK_PREFIX_WORDS.has(w)).toBe(true);
+    }
+  });
+
+  it("guard: the 1099 payee key is unchanged for a prefixed or accented description", () => {
+    expect(payeeKey("WIRE IN ACME CORP")).toBe("WIRE IN");
+    expect(payeeKey("Café Rouge")).toBe("CAF ROUGE");
+  });
+
+  it("a rule saved from a wire's group names the payer, not WIRE IN", async () => {
+    const { batchId } = await keysOf(["WIRE IN ACME CORP 0412", "WIRE IN ACME CORP 0519"]);
+    const [group] = (await review(batchId)).groups;
+    const sales = await books.ledger("41200");
+    const input = { payeeKey: group?.payeeKey ?? "", ledgerId: sales, saveRule: true };
+    const result = await categorizeGroup(db, books.companyId, batchId, input, "test");
+    expect(result).toMatchObject({ updated: 2, ruleSkipped: null });
+    expect(result.rule?.match.descriptionContains).toEqual(["ACME CORP"]);
+    const rules = await listRules(db, books.companyId);
+    const wire = (description: string) => firstMatchingRule(rules, { description, amountCents: 1n });
+    expect(wire("WIRE IN BETA LOANS LLC")).toBeNull();
+    expect(wire("WIRE IN ACME CORP 0612")?.id).toBe(result.rule?.id);
+  });
+
+  it("saving a rule from a prefix-only key is skipped and says why, and the rows are still categorized", async () => {
+    const { batchId, keys } = await keysOf(["WIRE IN", "WIRE IN"]);
+    expect(keys).toEqual(["WIRE IN"]);
+    const sales = await books.ledger("41200");
+    const input = { payeeKey: "WIRE IN", ledgerId: sales, saveRule: true };
+    const result = await categorizeGroup(db, books.companyId, batchId, input, "test");
+    expect(result).toEqual({ updated: 2, rule: null, ruleSkipped: "tooGeneral" });
+    expect((await review(batchId)).rows.map((r) => r.category.ledgerId)).toEqual([sales, sales]);
+    expect(await listRules(db, books.companyId)).toEqual([]);
+    expect(await books.auditCount("rule.save")).toBe(0);
+    const [audit] = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, books.companyId), eq(auditLog.action, "import.categorize_group")));
+    expect(audit?.after).toMatchObject({ payeeKey: "WIRE IN", rows: 2, ruleId: null, ruleSkipped: "tooGeneral" });
+  });
+
+  it('a new CAFE ROUGE rule matches "Café Rouge"', async () => {
+    await rule("Cafe Rouge", ["CAFE ROUGE"], "55500");
+    const rules = await listRules(db, books.companyId);
+    expect(firstMatchingRule(rules, { description: "Café Rouge", amountCents: -1n })?.name).toBe("Cafe Rouge");
+  });
+
+  it('guard: an existing rule saved as CAF ROUGE still matches "Café Rouge"', async () => {
+    await rule("Caf Rouge", ["CAF ROUGE"], "55500");
+    const rules = await listRules(db, books.companyId);
+    expect(firstMatchingRule(rules, { description: "Café Rouge", amountCents: -1n })?.name).toBe("Caf Rouge");
   });
 });

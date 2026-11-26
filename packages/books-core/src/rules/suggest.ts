@@ -4,7 +4,7 @@ import { bankTransactions, journalEntries, journalLines } from "../db/schema.ts"
 import { normalizeDescription } from "../import/dedupe.ts";
 import { EntryValidationError, NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
-import { firstMatchingRule, matchRule } from "./apply.ts";
+import { firstMatchingRule, foldAccents, matchRule } from "./apply.ts";
 import type { RuleMatch, RuleView } from "./rules.ts";
 
 const STOP_WORDS = new Set([
@@ -30,9 +30,52 @@ const STOP_WORDS = new Set([
 /** `CORNER BISTRO` → `Corner Bistro`. */
 export const titleCase = (s: string): string => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
-/** How the import review groups payees: the first two words of the normalized description. */
+/**
+ * The 1099 payee key (saved payee aliases, contractor totals, card-payment grouping): the first two words of the
+ * normalized description. Import groups use `groupKey`; this one never changes, or saved aliases would re-key.
+ */
 export const payeeKey = (description: string): string =>
   normalizeDescription(description).split(" ").filter(Boolean).slice(0, 2).join(" ");
+
+/** Words a bank puts before the payee's name (`WIRE IN`, `ACH DEBIT`, `CHECKCARD`, `RECURRING PAYMENT`…). */
+export const BANK_PREFIX_WORDS: ReadonlySet<string> = new Set([
+  "WIRE",
+  "IN",
+  "OUT",
+  "ACH",
+  "DEBIT",
+  "CREDIT",
+  "POS",
+  "PURCHASE",
+  "DEPOSIT",
+  "ONLINE",
+  "TRANSFER",
+  "CHECKCARD",
+  "CARD",
+  "RECURRING",
+  "PAYMENT",
+  "CLIENT",
+  "REFUND",
+  "MOBILE",
+  "EXTERNAL",
+  "INCOMING",
+  "OUTGOING",
+  "FROM",
+  "TO",
+]);
+
+/** A bank-prefix word or a run of digits (`CHECKCARD 110`). */
+export const isPrefixWord = (w: string): boolean => BANK_PREFIX_WORDS.has(w) || /^\d+$/.test(w);
+
+/**
+ * How the import review groups payees and names a saved rule: accents folded, leading bank-prefix words and digit runs
+ * skipped, then the first two words (`WIRE IN ACME CORP 0412` → `ACME CORP`). Only prefixes left: `payeeKey`.
+ */
+export function groupKey(description: string): string {
+  const words = normalizeDescription(foldAccents(description)).split(" ").filter(Boolean);
+  const start = words.findIndex((w) => !isPrefixWord(w));
+  return start === -1 ? payeeKey(description) : words.slice(start, start + 2).join(" ");
+}
 
 /** The longest run of distinctive words (letters only, 3+ long, not a stop word), at least 4 characters. */
 export function distinctiveRun(description: string): string {

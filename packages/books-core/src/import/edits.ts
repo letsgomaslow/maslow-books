@@ -6,7 +6,7 @@ import { loadWritableCompany } from "../ledger/company-state.ts";
 import { assertLedgersExist, validateDate } from "../ledger/entry-validation.ts";
 import type { Cents } from "../money.ts";
 import { type RuleView, saveRule } from "../rules/rules.ts";
-import { payeeKey, titleCase } from "../rules/suggest.ts";
+import { groupKey, isPrefixWord, titleCase } from "../rules/suggest.ts";
 import { analyzeBatch } from "./analyses.ts";
 import { type BatchRecord, loadRow, loadRows, loadStagedBatch, type RowRecord } from "./batch-data.ts";
 import { assertRowCategory } from "./category-target.ts";
@@ -258,17 +258,39 @@ async function chosenTransfer(
 }
 
 export interface GroupCategorizeInput {
+  /** The review group's key (`groupKey` of its rows' descriptions). */
   payeeKey: string;
   ledgerId: string;
-  /** Also save a rule `descriptionContains [payeeKey]` for future imports. */
+  /** Also save a rule `descriptionContains [payeeKey]` for future imports (skipped for a key of bank prefixes only). */
   saveRule: boolean;
   /** `ai` when the user applied an AI suggestion as it was offered (the comparison then counts it as AI); default `user`. */
   source?: "user" | "ai";
 }
 
+export interface GroupCategorizeResult {
+  updated: number;
+  rule: RuleView | null;
+  /** `tooGeneral`: "Save as a rule" was asked, but the key is only bank prefixes (`WIRE IN`), so no rule was saved. */
+  ruleSkipped: "tooGeneral" | null;
+}
+
+/** The group's rule, when asked for and the key names a payee; a key of bank prefixes only is `tooGeneral`. */
+async function groupRule(
+  tx: Tx,
+  companyId: string,
+  input: GroupCategorizeInput,
+  actor: string,
+): Promise<Pick<GroupCategorizeResult, "rule" | "ruleSkipped">> {
+  if (!input.saveRule) return { rule: null, ruleSkipped: null };
+  if (input.payeeKey.split(" ").filter(Boolean).every(isPrefixWord)) return { rule: null, ruleSkipped: "tooGeneral" };
+  const draft = { name: titleCase(input.payeeKey), match: { descriptionContains: [input.payeeKey] } };
+  return { rule: await saveRule(tx, companyId, { ...draft, ledgerId: input.ledgerId }, actor), ruleSkipped: null };
+}
+
 /**
  * Categorizes every uncategorized new row of a payee group (`category_source 'user'`, or `'ai'` for an applied AI
- * suggestion), and with `saveRule` saves the matching rule. Audited `import.categorize_group` (and `rule.save`).
+ * suggestion), and with `saveRule` saves the matching rule unless its key is only bank prefixes. Audited
+ * `import.categorize_group` (and `rule.save`).
  */
 export async function categorizeGroup(
   db: BooksDb,
@@ -276,12 +298,12 @@ export async function categorizeGroup(
   batchId: string,
   input: GroupCategorizeInput,
   actor: string,
-): Promise<{ updated: number; rule: RuleView | null }> {
+): Promise<GroupCategorizeResult> {
   return editing(db, companyId, batchId, async (tx, batch) => {
     await assertLedgersExist(tx, companyId, [input.ledgerId]);
     await assertRowCategory(tx, companyId, batch.sourceAccountId, input.ledgerId);
     const rows = (await loadRows(tx, batch.id)).filter(
-      (r) => groupable(r) && payeeKey(r.description) === input.payeeKey,
+      (r) => groupable(r) && groupKey(r.description) === input.payeeKey,
     );
     if (rows.length > 0) {
       await tx
@@ -294,10 +316,7 @@ export async function categorizeGroup(
           ),
         );
     }
-    const match = { descriptionContains: [input.payeeKey] };
-    const rule = input.saveRule
-      ? await saveRule(tx, companyId, { name: titleCase(input.payeeKey), match, ledgerId: input.ledgerId }, actor)
-      : null;
+    const { rule, ruleSkipped } = await groupRule(tx, companyId, input, actor);
     await writeAudit(tx, companyId, {
       actor,
       action: "import.categorize_group",
@@ -309,8 +328,9 @@ export async function categorizeGroup(
         source: input.source ?? "user",
         rows: rows.length,
         ruleId: rule?.id ?? null,
+        ruleSkipped,
       },
     });
-    return { updated: rows.length, rule };
+    return { updated: rows.length, rule, ruleSkipped };
   });
 }

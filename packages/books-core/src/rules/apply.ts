@@ -18,6 +18,24 @@ export interface RuleSubject {
   sourceAccountId?: string;
 }
 
+/** `Café` → `Cafe`: accents dropped, the letters kept. */
+export const foldAccents = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "");
+
+/** A description's text two ways: normalized as saved rules always were, and with accents folded first. */
+const textsOf = (description: string): [string, string] => [
+  ` ${normalizeDescription(description)} `,
+  ` ${normalizeDescription(foldAccents(description))} `,
+];
+
+/**
+ * Whether `term` is in the text as whole words, under the old normalization (`CAF ROUGE` still matches "Café Rouge")
+ * or with accents folded on both sides (`CAFE ROUGE` matches it too).
+ */
+function containsTerm([plain, folded]: [string, string], term: string): boolean {
+  const has = (text: string, t: string) => t !== "" && text.includes(` ${t} `);
+  return has(plain, normalizeDescription(term)) || has(folded, normalizeDescription(foldAccents(term)));
+}
+
 /** The term of `rule` that `row` matches, or null (a disabled rule never matches). */
 export function matchRule(rule: Pick<RuleView, "enabled" | "match">, row: RuleSubject): string | null {
   const m = rule.match;
@@ -27,13 +45,8 @@ export function matchRule(rule: Pick<RuleView, "enabled" | "match">, row: RuleSu
   if (m.sourceAccountId && m.sourceAccountId !== row.sourceAccountId) return null;
   const abs = row.amountCents < 0n ? -row.amountCents : row.amountCents;
   if ((m.minCents !== undefined && abs < m.minCents) || (m.maxCents !== undefined && abs > m.maxCents)) return null;
-  const text = ` ${normalizeDescription(row.description)} `;
-  return (
-    m.descriptionContains.find((t) => {
-      const term = normalizeDescription(t);
-      return term !== "" && text.includes(` ${term} `);
-    }) ?? null
-  );
+  const texts = textsOf(row.description);
+  return m.descriptionContains.find((t) => containsTerm(texts, t)) ?? null;
 }
 
 const byPriority = (a: RuleView, b: RuleView): number =>

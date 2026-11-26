@@ -374,6 +374,8 @@ describe("row edits, mapping and groups", () => {
     const batchId = await staged("groups");
     const review = await call<Review>(h, "GET", `${co}/imports/${batchId}`);
     const payeeKey = review.body.groups[0]?.payeeKey;
+    // "Purchase 1 Old Mill Hardware …" through "Purchase 6 …": the run number is skipped, so one group of six (A4).
+    expect(review.body.groups.map((g) => g.payeeKey)).toEqual(["OLD MILL"]);
     const suggest = await call<{ providerLabel: string; suggestions: { payeeKey: string; ledgerId: string }[] }>(
       h,
       "POST",
@@ -390,12 +392,12 @@ describe("row edits, mapping and groups", () => {
       source: "ai",
     });
     expect(r.status).toBe(200);
-    expect(r.body.updated).toBe(1);
+    expect(r.body.updated).toBe(6);
     const rows = await h.db
       .select({ source: schema.importRows.categorySource })
       .from(schema.importRows)
       .where(eq(schema.importRows.batchId, batchId));
-    expect(rows.filter((x) => x.source === "ai")).toHaveLength(1);
+    expect(rows.filter((x) => x.source === "ai")).toHaveLength(6);
     await call(h, "POST", `${co}/imports/${batchId}/discard`);
     await call(h, "PUT", "/api/ai/settings", { enabled: [], defaultProvider: null });
   });

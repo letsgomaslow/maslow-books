@@ -1334,6 +1334,8 @@ export interface RuleSuggestion {
 export interface GroupCategorizeResult {
   updated: number;
   rule: Rule | null;
+  /** `tooGeneral`: a rule was asked for, but the group's key is only bank prefixes (`WIRE IN`), so none was saved. */
+  ruleSkipped: "tooGeneral" | null;
 }
 
 // ---- Receipts ----

@@ -7,7 +7,7 @@ import { localPdfExtract } from "../import/pdf/registry.ts";
 import { postBatch } from "../import/post.ts";
 import { type BatchReview, getBatchReview } from "../import/review.ts";
 import { stageStatement } from "../import/stage.ts";
-import { payeeKey } from "../rules/suggest.ts";
+import { groupKey } from "../rules/suggest.ts";
 import { SUMMIT } from "../synth/banks.ts";
 import { renderCsv } from "../synth/csv.ts";
 import type { SynthStatement } from "../synth/ledger.ts";
@@ -118,7 +118,7 @@ async function confirmTransfers(ctx: DemoContext, batchId: string): Promise<void
 async function categorize(ctx: DemoContext, batchId: string, lastMonth: boolean): Promise<void> {
   const r = await review(ctx, batchId);
   for (const group of r.groups) {
-    const row = r.rows.find((x) => x.category.ledgerId === null && payeeKey(x.description) === group.payeeKey);
+    const row = r.rows.find((x) => x.category.ledgerId === null && groupKey(x.description) === group.payeeKey);
     const code = row ? payeeCode(row.description) : null;
     const left = lastMonth && LEFT_FOR_REVIEW.some((p) => row?.description.toLowerCase().startsWith(p));
     if (code === null || left) continue;

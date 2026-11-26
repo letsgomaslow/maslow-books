@@ -1053,3 +1053,30 @@ describe("Import history: waiting imports", () => {
     expect(within(line).queryByRole("button", { name: /Discard/ })).toBeNull();
   });
 });
+
+describe("Save as a rule skips a group named only by bank prefixes (A4)", () => {
+  const SKIPPED = 'Not saved as a rule: "WIRE IN" would match too many different payments.';
+  const wires = () =>
+    review({ groups: [{ payeeKey: "WIRE IN", label: "Wire In", count: 2, totalCents: "300", ledgerId: null }] });
+
+  async function applyWithRule(answer: unknown) {
+    const { calls } = renderReview(wires(), { [`POST ${B}/groups`]: answer });
+    const groups = await screen.findByRole("region", { name: "Categorize" });
+    await userEvent.type(within(groups).getByRole("combobox", { name: "Category for Wire In" }), "Software");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(within(groups).getByRole("checkbox", { name: "Save as a rule" }));
+    await userEvent.click(within(groups).getByRole("button", { name: "Apply to Wire In" }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+  }
+
+  test("a skipped rule says why, as text in a status message", async () => {
+    await applyWithRule({ updated: 2, rule: null, ruleSkipped: "tooGeneral" });
+    const message = await screen.findByText(SKIPPED);
+    expect(message.closest('[role="status"]')).not.toBeNull();
+  });
+
+  test("a rule that was not skipped shows no such message", async () => {
+    await applyWithRule({ updated: 2, rule: null, ruleSkipped: null });
+    await waitFor(() => expect(screen.queryByText(/Not saved as a rule/)).toBeNull());
+  });
+});

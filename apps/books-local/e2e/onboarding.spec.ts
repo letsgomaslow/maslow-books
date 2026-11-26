@@ -47,9 +47,10 @@ async function importChecking(page: Page, files: StatementFiles): Promise<void> 
   await page.getByRole("link", { name: "Upload a bank statement" }).click();
   await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.checkingCsv);
   await expect(tieOut(page)).toContainText("✓ Matches your statement");
-  await page.getByRole("combobox", { name: /^Category for Payment/ }).fill("Credit Card Payments in Transit");
+  // "Payment to Summit Rewards Card" groups past its bank prefix words (A4).
+  await page.getByRole("combobox", { name: "Category for Summit Rewards" }).fill("Credit Card Payments in Transit");
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: /^Apply to Payment/ }).click();
+  await page.getByRole("button", { name: "Apply to Summit Rewards" }).click();
   await expect(reviewRows(page).filter({ hasText: "Payment to Summit Rewards Card" })).toContainText(
     "Credit Card Payments in Transit",
   );

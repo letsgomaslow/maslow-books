@@ -7,7 +7,7 @@ import { bankTransactions, files, importBatches, importRows, ledgers, sourceAcco
 import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
-import { payeeKey, titleCase } from "../rules/suggest.ts";
+import { groupKey, titleCase } from "../rules/suggest.ts";
 import { getAiSettings } from "../settings/app-settings.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
 import { bookedCentsSql } from "./booked-cents.ts";
@@ -69,6 +69,7 @@ export interface ReviewRow {
 }
 
 export interface ReviewGroup {
+  /** `groupKey` of the group's descriptions; the field keeps its name, as Apply and the AI suggestions send it back. */
   payeeKey: string;
   label: string;
   count: number;
@@ -246,11 +247,11 @@ function toReviewRow(r: RowRecord, l: Lookups): ReviewRow {
 export const groupable = (r: RowRecord): boolean =>
   !r.excluded && r.status === "new" && r.decision === "post" && r.ledgerId === null;
 
-/** Uncategorized new rows grouped by payee (the first two words of the normalized description), largest first. */
+/** Uncategorized new rows grouped by payee (`groupKey`: past bank prefixes like `WIRE IN`), largest first. */
 function groupsOf(rows: readonly RowRecord[]): ReviewGroup[] {
   const groups = new Map<string, ReviewGroup>();
   for (const r of rows.filter(groupable)) {
-    const key = payeeKey(r.description);
+    const key = groupKey(r.description);
     if (key === "") continue;
     const g = groups.get(key) ?? { payeeKey: key, label: titleCase(key), count: 0, totalCents: 0n, ledgerId: null };
     g.count++;

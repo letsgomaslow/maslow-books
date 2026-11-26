@@ -160,7 +160,7 @@ describe("import groups", () => {
       saveRule: true,
     });
     expect(r.status).toBe(200);
-    expect(r.body.updated).toBe(2);
+    expect(r.body).toMatchObject({ updated: 2, ruleSkipped: null });
     expect(r.body.rule).toMatchObject({ name: "Corner Bistro", match: { descriptionContains: ["CORNER BISTRO"] } });
     const missing = await call<ErrorBody>(h, "POST", w("/imports/no-such-batch/groups"), {
       payeeKey: "X",
