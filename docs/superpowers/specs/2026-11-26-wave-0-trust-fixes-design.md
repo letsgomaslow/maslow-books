@@ -46,10 +46,12 @@ Also:
 6. **D1 (stuck file).** Discard on the column-mapping step and for waiting file imports in Import history.
 7. **B1.** A real 404 page. **B4 (part).** The mirror is out of the business picker.
 8. **H4 (part).** A copy of the database before any pending migration runs.
+9. **A4 (controller-added, from the review's Wave 0 list).** Import groups and "Save as a rule" skip leading bank
+   prefixes (`WIRE IN`, `ACH DEBIT`, `CHECKCARD 1104`…) and fold accents, so one tick never sends every wire to one
+   category. The 1099 payee key is unchanged.
 
 **Non-goals (later waves or dated work):**
 - everything decided for Wave 1: category counts as reviewed, one-button Sync, the "Needs you" list, navigation;
-- A4 (payee and rule grouping skips bank prefixes): in the review's Wave 0 list, not in this brief;
 - seeding starting balances for Mercury-created accounts from Mercury's statements (one-button Sync design);
 - auto-marking zero-difference months reconciled (C6);
 - the glossary pass beyond the strings this wave touches; the "Tie-out" heading keeps its name until Wave 2;
@@ -252,6 +254,16 @@ Money as the app formats it (`1,000.00`). `{date}` is "Feb 28, 2026"; `{day}` is
     shown;
   - an up-to-date folder, a new folder and the in-memory database get no copy. Old copies are never deleted.
   - **Restore,** stop the app and put the copy in the folder's place. This goes in the README.
+
+### A4: import groups and saved rules
+- Import review groups use a separate group key that skips leading bank-prefix words and folds accents
+  (`WIRE IN ACME CORP` → `ACME CORP`, `Café Rouge` → `CAFE ROUGE`). The 1099 payee key (`payeeKey`, which keys saved
+  payee aliases, contractor totals and card-payment grouping) does not change.
+- A saved rule's terms match a description under either the old normalization or the accent-folded one, so rules the
+  owner already saved keep firing.
+- Saving a rule from a group whose key is only bank-prefix words is skipped: the rows are still categorized, the result
+  and its audit row carry `ruleSkipped: "tooGeneral"`, and the UI says
+  `Not saved as a rule: "{key}" would match too many different payments.`
 
 ## 6. Constraints
 
