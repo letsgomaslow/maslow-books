@@ -1,7 +1,6 @@
 # Maslow Books: Wave 1, one Sync and "Needs you" (design)
 
-Date: 2026-11-26 · Status: scope and decisions owner-approved in conversation on 2026-11-26. The design doc is awaiting
-the owner's approval.
+Date: 2026-11-26 · Status: design APPROVED by the owner on 2026-11-26 ("Approve it"), including every decision in §3.
 
 Sources:
 - the ease-of-use review (`docs/ux-review/2026-11-26-ease-of-use-review.md`: "The one-button Sync design must absorb
