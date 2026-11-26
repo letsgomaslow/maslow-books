@@ -3,9 +3,12 @@
 // picks the card. When that card has a counterpart row for the payment, where the counterpart's other side is booked
 // decides (final-review ruling, so the pair nets to zero): on Credit Card Payments in Transit (19300) the payment moves
 // there; on the payment's own liability ledger the pair already nets, so it is only resolved; anywhere else it is
-// refused. With no counterpart, the payment moves to 19300 when the card has no rows in the books yet; else, when the
-// card's stored Mercury statements already cover the payment's date (so the payment was never on this card) it is
-// refused; else it goes to the card's own ledger. A closed entry gets a prior-period correction, an open one is recategorized in place, and one
+// refused. With no counterpart, the payment moves to 19300 when the card has no rows in the books yet. Otherwise it
+// would land on the card's own ledger, and that is checked against the card's Mercury statements first: a statement
+// ending on or after the date the payment would post on already includes the posting (a closed entry posts on the
+// correction date, an open one on its own date), so the card's statements already balance without it (it was paid
+// to a card at another issuer): refused; a card linked to Mercury with no statements stored cannot be checked:
+// refused. A closed entry gets a prior-period correction, an open one is recategorized in place, and one
 // already on the target is only resolved (ruling G7). Amounts are the books' (`bookedCentsSql`), never a bank row's
 // stored `amount_cents`.
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -44,10 +47,15 @@ export type CardPaymentErrorCode =
    */
   | "COUNTERPART_BOOKED_ELSEWHERE"
   /**
-   * The chosen card has no counterpart for the payment, and a stored Mercury statement of the card covers the payment's
-   * date without it: the payment went to a card at another issuer, and posting it here would break the card's statements.
+   * The chosen card has no counterpart for the payment, and a stored Mercury statement of the card ends on or after the
+   * date the payment would post on: the statement already balances without it, so it went to another card.
    */
-  | "CARD_STATEMENTS_ALREADY_BALANCE";
+  | "CARD_STATEMENTS_ALREADY_BALANCE"
+  /**
+   * The chosen card is linked to a Mercury account but none of its statements are stored, so the books can't tell
+   * whether the payment belongs to it: its statements must be loaded first.
+   */
+  | "CARD_STATEMENTS_NOT_LOADED";
 
 export class CardPaymentError extends Error {
   readonly code: CardPaymentErrorCode;
@@ -445,39 +453,56 @@ async function ledgerName(tx: DbOrTx, ledgerId: string): Promise<string> {
   return row?.name ?? "";
 }
 
-/**
- * Whether a stored Mercury statement of the card's ledger covers `date`: its period runs from the day after the prior
- * month's end (or after an earlier statement ending in this month) through its end date, as reconciliation's do.
- */
-async function statementsCover(tx: DbOrTx, companyId: string, ledgerId: string, date: string): Promise<boolean> {
-  const res = await tx.execute<{ covered: boolean }>(sql`
-    select exists (
-      select 1 from mercury_statements ms
-      where ms.company_id = ${companyId} and ms.ledger_id = ${ledgerId} and ms.end_date >= ${date}::date
-        and ${date}::date > coalesce(
-          (select max(p.end_date) from mercury_statements p
-            where p.company_id = ms.company_id and p.ledger_id = ms.ledger_id and p.end_date < ms.end_date
-              and p.end_date >= date_trunc('month', ms.end_date)::date - 1),
-          date_trunc('month', ms.end_date)::date - 1)) as covered`);
-  return res.rows[0]?.covered === true;
+/** Whether `card` has a stored Mercury statement ending on or after `postingDate` and whether it has any at all. */
+async function statementState(tx: DbOrTx, companyId: string, card: Card, postingDate: string) {
+  const res = await tx.execute<{ any: boolean; late: boolean; linked: boolean }>(sql`
+    select exists (select 1 from mercury_statements ms
+        where ms.company_id = ${companyId} and ms.ledger_id = ${card.ledgerId}) as any,
+      exists (select 1 from mercury_statements ms
+        where ms.company_id = ${companyId} and ms.ledger_id = ${card.ledgerId}
+          and ms.end_date >= ${postingDate}::date) as late,
+      exists (select 1 from mercury_accounts ma
+        where ma.company_id = ${companyId} and ma.source_account_id = ${card.sourceAccountId}
+          and ma.mapping is not null) as linked`);
+  const r = res.rows[0];
+  return { any: r?.any === true, late: r?.late === true, linked: r?.linked === true };
+}
+
+/** Posting on the card's own ledger on `postingDate` is allowed only if its Mercury statements don't already cover it. */
+async function assertStatementsAllow(tx: DbOrTx, companyId: string, card: Card, postingDate: string): Promise<void> {
+  const state = await statementState(tx, companyId, card, postingDate);
+  if (state.late) {
+    throw new CardPaymentError(
+      "CARD_STATEMENTS_ALREADY_BALANCE",
+      "This card's Mercury statements already balance on and after that date without this payment, so it was paid to a different card",
+    );
+  }
+  if (state.linked && !state.any) {
+    throw new CardPaymentError(
+      "CARD_STATEMENTS_NOT_LOADED",
+      "Load this card's statements from Mercury on the Reconciliation screen first, so the app can check whether this payment belongs to it",
+    );
+  }
 }
 
 /**
- * Where the payment goes. With counterparts on the chosen card, the ledger their other side is booked to, when they
- * all agree on it and it is the clearing ledger (they net there) or the payment's own (already netted: resolve only);
- * else COUNTERPART_BOOKED_ELSEWHERE. With none: 19300 when the card has no rows in the books yet; else
- * CARD_STATEMENTS_ALREADY_BALANCE when the card's stored Mercury statements cover the payment's date; else its own ledger.
+ * Where the payment goes (`postingDate` is the date the plan posts on). With counterparts on the chosen card, the
+ * ledger their other side is booked to, when they all agree on it and it is the clearing ledger (they net there) or
+ * the payment's own (already netted: resolve only); else COUNTERPART_BOOKED_ELSEWHERE. With none: 19300 when the card
+ * has no rows in the books yet; else the card's own ledger, unless its Mercury statements forbid it
+ * (CARD_STATEMENTS_ALREADY_BALANCE, CARD_STATEMENTS_NOT_LOADED).
  */
-async function targetFor(tx: DbOrTx, companyId: string, card: Card, p: CardPaymentRow): Promise<CardPaymentTarget> {
+async function targetFor(
+  tx: DbOrTx,
+  companyId: string,
+  card: Card,
+  p: CardPaymentRow,
+  postingDate: string,
+): Promise<CardPaymentTarget> {
   const pairs = p.counterparts.filter((c) => c.sourceAccountId === card.sourceAccountId);
   const [first] = pairs;
   if (!first) {
-    if (card.rowsInBooks > 0 && (await statementsCover(tx, companyId, card.ledgerId, p.date))) {
-      throw new CardPaymentError(
-        "CARD_STATEMENTS_ALREADY_BALANCE",
-        "This card's Mercury statements already cover that date without this payment, so it was paid to a different card",
-      );
-    }
+    if (card.rowsInBooks > 0) await assertStatementsAllow(tx, companyId, card, postingDate);
     const ledgerId = card.rowsInBooks === 0 ? await findClearingLedger(tx, companyId, "cardPayment") : card.ledgerId;
     return { ledgerId, name: await ledgerName(tx, ledgerId) };
   }
@@ -558,11 +583,13 @@ async function planPayment(
   p: CardPaymentRow,
   dates: { closeDate: string | null; correctionDate: string | null },
 ): Promise<PlannedPayment> {
-  const target = await targetFor(tx, companyId, card, p);
+  // A closed entry posts on the correction date; an open one stays on its own date.
+  const postingDate = p.locked ? (dates.correctionDate ?? p.date) : p.date;
+  const target = await targetFor(tx, companyId, card, p, postingDate);
   const lines = await entryLines(tx, p.entryId);
   const moved = lines.filter((l) => moves(l, target));
   const action: CardPaidAction = moved.length === 0 ? "resolveOnly" : p.locked ? "correct" : "recategorize";
-  const date = action === "correct" ? (dates.correctionDate ?? p.date) : p.date;
+  const date = action === "correct" ? postingDate : p.date;
   if (action === "correct") {
     validateDate(date);
     assertDateOpen(date, dates.closeDate);

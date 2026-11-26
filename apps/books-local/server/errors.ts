@@ -186,7 +186,12 @@ export const CARD_PAYMENT_ERRORS: Record<CardPaymentErrorCode, { status: number;
   CARD_STATEMENTS_ALREADY_BALANCE: {
     status: 409,
     message:
-      "This card's Mercury statements already cover that date without this payment, so it was paid to a different card.",
+      "This card's Mercury statements already balance on and after that date without this payment, so it was paid to a different card.",
+  },
+  CARD_STATEMENTS_NOT_LOADED: {
+    status: 409,
+    message:
+      "Load this card's statements from Mercury on the Reconciliation screen first, so the app can check whether this payment belongs to it.",
   },
 };
 

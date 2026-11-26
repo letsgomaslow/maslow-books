@@ -266,4 +266,31 @@ describe("a counterpart booked elsewhere (final fix wave C-I2)", () => {
     }
     expect((await worksheet()).rows.map((r) => r.taskId)).toContain(row.taskId);
   });
+  it("a Mercury-linked card with no stored statements is 409 in plain words on preview and record", async () => {
+    const { rows, cards } = await worksheet();
+    const row = rows.find((r) => r.date === "2026-02-20");
+    const card = cards.find((c) => c.name === "Mercury Credit");
+    if (!row || !card) throw new Error("no open payment row or card");
+    const { mercuryAccounts, mercuryStatements } = schema;
+    await h.db.delete(mercuryStatements).where(eq(mercuryStatements.companyId, h.workingId));
+    await h.db.insert(mercuryAccounts).values({
+      companyId: h.workingId,
+      mercuryAccountId: "m-card",
+      source: "credit",
+      name: "Mercury Credit",
+      sourceAccountId: card.sourceAccountId,
+      mapping: "user",
+    });
+    const input = { taskIds: [row.taskId], cardSourceAccountId: card.sourceAccountId };
+    const expected = {
+      code: "CARD_STATEMENTS_NOT_LOADED",
+      message: CARD_PAYMENT_ERRORS.CARD_STATEMENTS_NOT_LOADED.message,
+    };
+    for (const path of ["/card-payments/preview", "/card-payments/paid"]) {
+      const r = await call<ErrorBody>(h, "POST", w(path), input);
+      expect(r.status).toBe(409);
+      expect(r.body.error).toEqual(expected);
+    }
+    expect((await worksheet()).rows.map((r) => r.taskId)).toContain(row.taskId);
+  });
 });
