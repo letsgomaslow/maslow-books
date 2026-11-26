@@ -7,6 +7,7 @@ import {
   invoiceLines,
   invoices,
   journalEntries,
+  journalLines,
   paymentApplications,
 } from "../src/db/schema.ts";
 import { uncategorizedLedger } from "../src/import/uncategorized.ts";
@@ -99,11 +100,19 @@ async function addInvoice(s: Scene, spec: InvoiceSpec): Promise<string> {
   return id;
 }
 
-/** A bank-feed deposit on Checking, booked to Uncategorized Cash Inflow; returns its bank transaction and entry. */
-async function addDeposit(
-  s: Scene,
-  d: { date: string; cents: bigint; extBankId?: string; counterparty?: string },
-): Promise<{ bankTransactionId: string; entryId: string }> {
+interface DepositSpec {
+  date: string;
+  cents: bigint;
+  extBankId?: string;
+  counterparty?: string;
+  /** The category ledger; default Uncategorized Cash Inflow. */
+  ledgerId?: string;
+  method?: string;
+  reviewStatus?: "reviewed" | "unreviewed";
+}
+
+/** A bank-feed deposit on Checking (default: on Uncategorized Cash Inflow); returns its bank transaction and entry. */
+async function addDeposit(s: Scene, d: DepositSpec): Promise<{ bankTransactionId: string; entryId: string }> {
   const bankTransactionId = crypto.randomUUID();
   await s.db.insert(bankTransactions).values({
     id: bankTransactionId,
@@ -122,9 +131,11 @@ async function addDeposit(
       date: d.date,
       description: d.counterparty ?? "Deposit",
       creationSource: "transaction",
+      ...(d.method ? { categorizationMethod: d.method } : {}),
+      ...(d.reviewStatus ? { reviewStatus: d.reviewStatus } : {}),
       lines: [
         { ledgerId: s.checking.ledgerId, amountCents: d.cents, bankTransactionId },
-        { ledgerId: s.uncat, amountCents: -d.cents },
+        { ledgerId: d.ledgerId ?? s.uncat, amountCents: -d.cents },
       ],
     },
     "test",
@@ -138,6 +149,14 @@ async function entryOf(db: BooksDb, entryId: string) {
     .from(journalEntries)
     .where(eq(journalEntries.id, entryId));
   return e;
+}
+
+async function categoryLedgers(db: BooksDb, entryId: string): Promise<string[]> {
+  const rows = await db
+    .select({ ledgerId: journalLines.ledgerId, bank: journalLines.bankTransactionId })
+    .from(journalLines)
+    .where(eq(journalLines.journalEntryId, entryId));
+  return rows.filter((r) => r.bank === null).map((r) => r.ledgerId);
 }
 
 async function invoiceOf(db: BooksDb, id: string) {
@@ -193,6 +212,27 @@ describe("autoMatchInvoices", () => {
     await addDeposit(s, { date: "2026-02-12", cents: 40_000n });
     expect(await autoMatchInvoices(s.db, s.companyId, "mercury-sync")).toEqual({ matched: 0 });
     expect(await applications(s.db)).toEqual([]);
+  });
+
+  it("never rebooks a deposit the owner reviewed or categorized", async () => {
+    const owners: { why: string; spec: Partial<DepositSpec>; reviewStatus: "reviewed" | "unreviewed" }[] = [
+      // The owner approved a rule's pick of Sales.
+      { why: "reviewed", spec: { method: "rule", reviewStatus: "reviewed" }, reviewStatus: "reviewed" },
+      // The owner picked the category in import review, not yet marked reviewed.
+      { why: "user", spec: { method: "user" }, reviewStatus: "unreviewed" },
+      // The owner applied a "Suggest categories" answer.
+      { why: "ai", spec: { method: "ai" }, reviewStatus: "unreviewed" },
+    ];
+    for (const { why, spec, reviewStatus } of owners) {
+      const s = await scene();
+      await addInvoice(s, { cents: 120_000n, number: "INV-1", paidBy: "mx-1" });
+      const d = { date: "2026-02-10", cents: 120_000n, extBankId: "mx-1", ledgerId: s.sales, ...spec };
+      const own = await addDeposit(s, d);
+      expect(await autoMatchInvoices(s.db, s.companyId, "mercury-sync"), why).toEqual({ matched: 0 });
+      expect(await entryOf(s.db, own.entryId), why).toEqual({ method: spec.method, reviewStatus });
+      expect(await categoryLedgers(s.db, own.entryId), why).toEqual([s.sales]);
+      expect(await applications(s.db), why).toEqual([]);
+    }
   });
 
   it("skips a pair the matcher refuses without failing", async () => {
