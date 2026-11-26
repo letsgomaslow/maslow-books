@@ -6,4 +6,5 @@ export * from "./close.ts";
 export * from "./company.ts";
 export * from "./corrections.ts";
 export * from "./edit.ts";
+export * from "./owner-picks.ts";
 export * from "./post.ts";

@@ -2,11 +2,13 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import {
+  approveEarlierOwnerPicks,
   type BooksDb,
   closeDatabase,
   createKeychainSecretStore,
   createMemorySecretStore,
   DatabaseLockedError,
+  listCompanies,
   mercuryBaseUrlFromEnv,
   openDatabase,
   recoverInterruptedReceipts,
@@ -90,6 +92,19 @@ async function recoverReceipts(db: BooksDb): Promise<void> {
   console.log(`${what} being read when Books last stopped: ${n === 1 ? "it is" : "they are"} back in the inbox`);
 }
 
+/** Approves the owner's earlier import picks once per working company; a failure is logged, never fatal. */
+async function backfillOwnerPicks(db: BooksDb): Promise<void> {
+  for (const c of await listCompanies(db)) {
+    if (c.kind !== "working" || c.isDemo) continue;
+    try {
+      await approveEarlierOwnerPicks(db, c.id);
+    } catch (e) {
+      const code = e instanceof Error && "code" in e ? String(e.code) : "UNKNOWN";
+      console.error(`owner-picks backfill failed: ${code}`);
+    }
+  }
+}
+
 /** Open the database (taking its lock), serve the API on 127.0.0.1, close cleanly on SIGINT/SIGTERM. */
 export async function main(): Promise<void> {
   const opts = appOptions();
@@ -106,6 +121,7 @@ export async function main(): Promise<void> {
   }
   try {
     await recoverReceipts(db);
+    await backfillOwnerPicks(db);
     const syncDeps = mercurySyncDeps(db, opts);
     const runner = createMercurySync(syncDeps);
     const server = await listen(db, portFromEnv(), { ...opts, mercury: { ...opts.mercury, sync: runner } });

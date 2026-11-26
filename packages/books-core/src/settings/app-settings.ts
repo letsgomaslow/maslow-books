@@ -140,3 +140,40 @@ export async function providerKeyLast4(db: DbOrTx): Promise<Map<string, string>>
   const rows = await db.select().from(aiProviderKeys);
   return new Map(rows.map((r) => [r.providerId, r.last4]));
 }
+
+const OWNER_PICKS_KEY = "backfill.ownerPicksReviewed";
+
+/** The companies whose earlier owner picks were approved once (see `approveEarlierOwnerPicks`). */
+export async function getOwnerPicksBackfilled(db: DbOrTx): Promise<string[]> {
+  const [row] = await db
+    .select({ value: appSettings.value })
+    .from(appSettings)
+    .where(eq(appSettings.key, OWNER_PICKS_KEY));
+  const parsed = z.array(z.string()).safeParse(row?.value);
+  return parsed.success ? parsed.data : [];
+}
+
+/** Records that `companyId`'s earlier owner picks were approved, audited in that company as `settings.backfill`. */
+export async function markOwnerPicksBackfilled(
+  db: DbOrTx,
+  companyId: string,
+  actor: string,
+  updated: number,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const before = await getOwnerPicksBackfilled(tx);
+    if (before.includes(companyId)) return;
+    const after = [...before, companyId];
+    await tx
+      .insert(appSettings)
+      .values({ key: OWNER_PICKS_KEY, value: after })
+      .onConflictDoUpdate({ target: appSettings.key, set: { value: after, updatedAt: sql`now()` } });
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "settings.backfill",
+      entityType: "app_settings",
+      entityId: OWNER_PICKS_KEY,
+      after: { updated },
+    });
+  });
+}
