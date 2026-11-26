@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { type StartingBalanceFix, startingBalanceFix } from "../accounts/starting-balance.ts";
 import type { AiRegistry } from "../ai/registry.ts";
 import { chosenProvider } from "../ai/run.ts";
@@ -352,8 +352,9 @@ const parseOf = (batch: BatchRecord): BatchReview["parse"] =>
     : { ok: true };
 
 /**
- * Another staged statement file for the account that starts earlier. Its rows aren't in the books yet, so the gap this
- * file shows includes them, and a starting balance set from this file would double-count them once that one posts.
+ * Another staged statement file for the account that starts earlier, or whose start isn't known (a CSV without
+ * statement balances). Its rows aren't in the books yet, so the gap this file shows may include them, and a starting
+ * balance set from this file would double-count them once that one posts.
  */
 async function earlierStagedFile(db: DbOrTx, companyId: string, batch: BatchRecord, periodStart: string) {
   const [hit] = await db
@@ -366,7 +367,7 @@ async function earlierStagedFile(db: DbOrTx, companyId: string, batch: BatchReco
         eq(importBatches.status, "staged"),
         ne(importBatches.format, "mercuryApi"),
         ne(importBatches.id, batch.id),
-        lt(importBatches.periodStart, periodStart),
+        or(isNull(importBatches.periodStart), lt(importBatches.periodStart, periodStart)),
       ),
     )
     .limit(1);

@@ -197,6 +197,17 @@ describe("import review: changing an existing starting balance needs evidence (m
     expect(review.startingBalanceFix).toBeNull();
   });
 
+  it("a typed balance for the missed month itself is no evidence: no offer", async () => {
+    const b = await setup();
+    const checking = await account(b, "Checking", "checking", { date: "2025-12-31", amountCents: 90000n });
+    // January was never imported: its typed balance is off by the same 100.00 only because its activity is missing.
+    await typed(b, checking.id, "2026-01-31", 100000n);
+    const batchId = await b.stage(checking.id, FEB, { beginningCents: 100000n });
+    const review = await getBatchReview(b.db, b.companyId, batchId);
+    expect(review.continuity).toEqual({ status: "gap", ledgerBalanceCents: 90000n });
+    expect(review.startingBalanceFix).toBeNull();
+  });
+
   it("an opening on Jan 31, the day before the February file starts, offers Change", async () => {
     const b = await setup();
     const checking = await account(b, "Checking", "checking", { date: "2026-01-31", amountCents: 90000n });

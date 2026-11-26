@@ -104,11 +104,14 @@ interface GapReach {
 /**
  * On import, a gap above an existing starting balance is as likely a missed month as a wrong opening, so changing the
  * opening needs evidence: it is dated the day before the file starts (no room for a missed month), or a stored
- * statement period ending on or after it is off by the same amount. With neither, nothing is offered.
+ * statement period ending on or after it, with lines of its own in the books, is off by the same amount. A statement
+ * for a month with no lines (a typed balance, say) is no evidence: that empty month may be the missed month itself.
+ * With neither, nothing is offered.
  */
 function openingExplainsGap(openingDate: string, gap: BalanceGap, periods: readonly PeriodWithActivity[]): boolean {
   if (openingDate === gap.on) return true;
-  return periods.some((p) => p.endDate >= openingDate && p.differenceCents === gap.booksMinusStatementCents);
+  const same = (p: PeriodWithActivity) => p.differenceCents === gap.booksMinusStatementCents;
+  return periods.some((p) => p.activity && p.endDate >= openingDate && same(p));
 }
 
 async function fixFor(

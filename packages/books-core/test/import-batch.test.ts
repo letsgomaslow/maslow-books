@@ -6,6 +6,7 @@ import {
   addRow,
   createCompany,
   createSourceAccount,
+  discardBatch,
   dismissHeldRow,
   editRow,
   getBatchReview,
@@ -221,7 +222,7 @@ describe("review: continuity and the starting-balance offer (A1)", () => {
     expect(review.startingBalanceFix).toBeNull();
   });
 
-  it("two staged files for a new account: only the earlier one carries the fix, before and after it is applied", async () => {
+  it('two staged files for a new account: only the earlier one carries the fix, even once an opening would allow "Change"', async () => {
     const jan = await books.stage(checking.id, [row("2026-01-02", "SALE", 5000n), row("2026-01-30", "FEE", -1000n)], {
       beginningCents: 100000n,
     });
@@ -234,20 +235,40 @@ describe("review: continuity and the starting-balance offer (A1)", () => {
     expect(before.continuity).toEqual({ status: "gap", ledgerBalanceCents: 0n });
     expect(before.startingBalanceFix).toBeNull();
 
-    // January's offer applied: February still waits on January's rows, so it offers no "Change".
+    // A starting balance dated the day before February starts: on its own that would allow "Change" (nothing between
+    // it and the file), but January's rows are still staged, so February offers nothing until January goes.
     await updateSourceAccount(
       db,
       books.companyId,
       checking.id,
-      { openingBalance: { date: "2026-01-01", amountCents: 100000n } },
+      { openingBalance: { date: "2026-02-01", amountCents: 90000n } },
       "test",
     );
     const after = await getBatchReview(db, books.companyId, feb);
-    expect(after.continuity).toEqual({ status: "gap", ledgerBalanceCents: 100000n });
+    expect(after.continuity).toEqual({ status: "gap", ledgerBalanceCents: 90000n });
     expect(after.startingBalanceFix).toBeNull();
 
-    await postBatch(db, books.companyId, jan, "test");
-    expect((await getBatchReview(db, books.companyId, feb)).continuity.status).toBe("connected");
+    await discardBatch(db, books.companyId, jan, "test");
+    expect((await getBatchReview(db, books.companyId, feb)).startingBalanceFix).toMatchObject({
+      date: "2026-02-01",
+      amountCents: 104000n,
+      currentCents: 90000n,
+    });
+  });
+
+  it("a staged CSV without statement balances blocks a later file's offer", async () => {
+    const rows = [row("2026-01-05", "SALE", 5000n), row("2026-01-20", "FEE", -1000n)].map((r, index) => ({
+      ...r,
+      index,
+    }));
+    const input = { sourceAccountId: checking.id, statementKind: "bank" as const, format: "csv" as const };
+    await stageRows(db, books.companyId, { ...input, extractor: "csv", rows, balances: emptyBalances }, "test");
+    const feb = await books.stage(checking.id, [row("2026-02-02", "SALE", 3000n), row("2026-02-27", "FEE", -500n)], {
+      beginningCents: 104000n,
+    });
+    const review = await getBatchReview(db, books.companyId, feb);
+    expect(review.continuity).toEqual({ status: "gap", ledgerBalanceCents: 0n });
+    expect(review.startingBalanceFix).toBeNull();
   });
 
   it("a Mercury sync batch is unknown and carries none", async () => {
