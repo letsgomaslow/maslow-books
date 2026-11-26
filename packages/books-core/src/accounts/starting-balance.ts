@@ -74,7 +74,8 @@ async function newStartDate(db: DbOrTx, companyId: string, ledgerId: string, on:
 /**
  * The starting balance that would close `gap`, or null when it isn't offered: no gap; not a bank or card account with
  * a ledger; a shared starting balance; a gap before the existing starting balance's date (changing it can't reach
- * there); or a statement period ending on or after the fix's date that is off by a different amount.
+ * there); or a statement period ending on or after the fix's date that is off by a different amount. `gap` is measured
+ * before `gap.on`'s next day (an import's continuity: the books before the statement's period start).
  */
 export async function startingBalanceFix(
   db: DbOrTx,
@@ -83,16 +84,37 @@ export async function startingBalanceFix(
   gap: BalanceGap,
   today: string = localToday(),
 ): Promise<StartingBalanceFix | null> {
+  return fixFor(db, companyId, sourceAccountId, gap, { latestOpening: gap.on, today });
+}
+
+/**
+ * Where the gap was measured decides which existing starting balance can still close it: one dated on or before
+ * `latestOpening`. A gap measured before a period start (`startingBalanceFix`) can't be reached by an opening dated on
+ * that start; one measured at a statement period's end (`constantGapFix`) can, as the ledger there counts lines dated on
+ * or before the end.
+ */
+interface GapReach {
+  latestOpening: string;
+  today: string;
+}
+
+async function fixFor(
+  db: DbOrTx,
+  companyId: string,
+  sourceAccountId: string,
+  gap: BalanceGap,
+  reach: GapReach,
+): Promise<StartingBalanceFix | null> {
   const difference = gap.booksMinusStatementCents;
   if (difference === 0n) return null;
   const [account] = await reconcileAccounts(db, companyId, sourceAccountId);
   if (!account) return null;
   const view = await loadSourceAccountView(db, companyId, account.id);
   const current = view.startingBalance;
-  if (current?.shared || (current && gap.on < current.date)) return null;
+  if (current?.shared || (current && current.date > reach.latestOpening)) return null;
   const date = current?.date ?? (await newStartDate(db, companyId, account.ledgerId, gap.on));
   const facts = await companyFacts(db, companyId);
-  const periods = await statementPeriods(db, companyId, account, facts, today);
+  const periods = await statementPeriods(db, companyId, account, facts, reach.today);
   if (periods.some((p) => p.endDate >= date && p.differenceCents !== difference)) return null;
   return {
     sourceAccountId: account.id,
@@ -168,5 +190,6 @@ export async function constantGapFix(
   if (!first || difference === 0n || periods.some((p) => p.differenceCents !== difference)) return null;
   if (periods.length === 1 && !(await fileShowsGap(db, companyId, account, first, difference))) return null;
   const gap = { on: addDays(first.startDate, -1), booksMinusStatementCents: difference };
-  return startingBalanceFix(db, companyId, account.id, gap, today);
+  // Measured at the first period's end: an existing starting balance dated inside that period still closes it.
+  return fixFor(db, companyId, account.id, gap, { latestOpening: first.endDate, today });
 }

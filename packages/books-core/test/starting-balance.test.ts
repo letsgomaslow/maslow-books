@@ -8,10 +8,13 @@ import {
   type OpeningBalance,
   postBatch,
   postEntry,
+  reconciliationPeriods,
   type SourceAccountKind,
+  type StatementKind,
   setCloseDate,
   setTypedStatementBalance,
   startingBalanceFix,
+  updateSourceAccount,
 } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
@@ -38,8 +41,14 @@ async function account(b: Books, name: string, kind: SourceAccountKind, openingB
 }
 
 /** Stages `rows` as a tied-out statement file starting at `beginningCents` and posts it. */
-async function postStatement(b: Books, accountId: string, rows: NormalizedRow[], beginningCents: bigint) {
-  const batchId = await b.stage(accountId, rows, { beginningCents });
+async function postStatement(
+  b: Books,
+  accountId: string,
+  rows: NormalizedRow[],
+  beginningCents: bigint,
+  kind: StatementKind = "bank",
+) {
+  const batchId = await b.stage(accountId, rows, { beginningCents, kind });
   await postBatch(b.db, b.companyId, batchId, "t");
 }
 
@@ -216,5 +225,56 @@ describe("constantGapFix", () => {
     const savings = await account(b, "Savings", "savings");
     await typed(b, savings.id, "2026-02-28", 100000n);
     expect(await constantGapFix(b.db, b.companyId, savings.id, TODAY)).toBeNull();
+  });
+
+  it("an opening dated on the first statement's first day is changed on that day", async () => {
+    const b = await setup();
+    const checking = await account(b, "Checking", "checking", { date: "2026-01-01", amountCents: 50000n });
+    await postStatement(b, checking.id, [row("2026-01-01", "Sale", 10000n), row("2026-01-31", "Fee", -2000n)], 150000n);
+    await postStatement(b, checking.id, [row("2026-02-02", "Sale", 3000n), row("2026-02-28", "Fee", -1000n)], 158000n);
+    expect(await constantGapFix(b.db, b.companyId, checking.id, TODAY)).toMatchObject({
+      date: "2026-01-01",
+      amountCents: 150000n,
+      currentCents: 50000n,
+      differenceCents: -100000n,
+    });
+    // The import path measures the books before the period start, which an opening on that day doesn't reach (F7).
+    expect(await startingBalanceFix(b.db, b.companyId, checking.id, gap("2025-12-31", -100000n), TODAY)).toBeNull();
+  });
+
+  it("applying the offer makes every statement match, bank and card, and leaves no offer", async () => {
+    const b = await setup();
+    const checking = await account(b, "Checking", "checking", { date: "2026-01-01", amountCents: 50000n });
+    await postStatement(b, checking.id, [row("2026-01-01", "Sale", 10000n), row("2026-01-31", "Fee", -2000n)], 150000n);
+    await postStatement(b, checking.id, [row("2026-02-02", "Sale", 3000n), row("2026-02-28", "Fee", -1000n)], 158000n);
+    // A card: the statements owe 250.00 more than the books.
+    const card = await account(b, "Card", "creditCard", { date: "2025-12-31", amountCents: 20000n });
+    await postStatement(
+      b,
+      card.id,
+      [row("2026-01-05", "Shop", -5000n), row("2026-01-31", "Pay", 2000n)],
+      45000n,
+      "card",
+    );
+    await postStatement(
+      b,
+      card.id,
+      [row("2026-02-03", "Shop", -1000n), row("2026-02-28", "Pay", 500n)],
+      48000n,
+      "card",
+    );
+    for (const [id, amountCents] of [
+      [checking.id, 150000n],
+      [card.id, 45000n],
+    ] as const) {
+      const fix = await constantGapFix(b.db, b.companyId, id, TODAY);
+      expect(fix?.amountCents).toBe(amountCents);
+      if (!fix) continue;
+      await updateSourceAccount(b.db, b.companyId, id, { openingBalance: { date: fix.date, amountCents } }, "t");
+      const periods = await reconciliationPeriods(b.db, b.companyId, id, 2026, TODAY);
+      const withStatement = periods.filter((p) => p.statement !== null);
+      expect(withStatement.map((p) => p.differenceCents)).toEqual([0n, 0n]);
+      expect(await constantGapFix(b.db, b.companyId, id, TODAY)).toBeNull();
+    }
   });
 });
