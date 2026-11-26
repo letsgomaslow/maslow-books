@@ -852,6 +852,31 @@ describe("Discard", () => {
     expect(await screen.findByText("Discarded february.csv.")).toBeInTheDocument();
   });
 
+  test("while discarding, Discard is aria-disabled and a second press sends nothing", async () => {
+    let settle: (answer: unknown) => void = () => {};
+    const held = new Promise<unknown>((resolve) => {
+      settle = resolve;
+    });
+    const { calls } = renderReview(review(), {
+      [`POST ${B}/discard`]: () => held,
+      [`GET ${co}/source-accounts`]: ACCOUNTS,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    const confirm = await screen.findByRole("dialog", { name: "Discard february.csv?" });
+    const discard = within(confirm).getByRole("button", { name: "Discard" });
+    expect(discard).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(discard);
+    await waitFor(() => expect(discard).toHaveAttribute("aria-disabled", "true"));
+    expect(discard).not.toBeDisabled();
+    discard.focus();
+    expect(discard).toHaveFocus();
+    await userEvent.click(discard);
+    await userEvent.keyboard("{Enter}");
+    expect(writes(calls).map((c) => c.path)).toEqual([`${B}/discard`]);
+    settle(undefined);
+    expect(await screen.findByText("Discarded february.csv.")).toBeInTheDocument();
+  });
+
   test("Cancel keeps the import and sends nothing", async () => {
     const { calls } = renderReview(review(), { [`GET ${co}/source-accounts`]: ACCOUNTS });
     await userEvent.click(await screen.findByRole("button", { name: "Discard" }));

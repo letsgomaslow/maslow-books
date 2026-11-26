@@ -23,14 +23,16 @@ export function DiscardFileDialog(props: {
   const discard = useDiscardImport();
   const toast = useToast();
   // The promise, not a per-call `onSuccess`: the refetched (discarded) review can unmount this dialog first.
-  const run = () =>
-    discard.mutateAsync({ batchId }).then(
+  const run = () => {
+    if (discard.isPending) return;
+    void discard.mutateAsync({ batchId }).then(
       () => {
         toast.show(`Discarded ${fileName}.`, { tone: "success" });
         onDiscarded();
       },
       () => {},
     );
+  };
   return (
     <Dialog
       open
@@ -41,7 +43,7 @@ export function DiscardFileDialog(props: {
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={run} disabled={discard.isPending}>
+          <Button variant="primary" onClick={run} aria-disabled={discard.isPending || undefined}>
             Discard
           </Button>
         </>

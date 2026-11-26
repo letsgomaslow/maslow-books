@@ -41,8 +41,9 @@ function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string
 /**
  * Close the books through a chosen date: the readiness checks with ✓ / ✗ (or ! for "Months with no statement", which
  * is shown but never blocks), counts, amounts and links to fix them, and, under a failing "Bank statements match", the
- * starting-balance fix for each account that is off by the same amount every month. "Close books" is enabled only when the server says
- * `canClose`; a refusal shows the server's message.
+ * starting-balance fix for each account that is off by the same amount every month. "Close books" can be pressed only
+ * when the server says `canClose` (until then, and while closing, it is `aria-disabled` and a press does nothing); a
+ * refusal shows the server's message.
  */
 export function CloseDialog({ today, readOnly, onClose }: CloseDialogProps) {
   const company = useCompany().company;
@@ -53,11 +54,13 @@ export function CloseDialog({ today, readOnly, onClose }: CloseDialogProps) {
   const data = checklist.data?.date === date ? checklist.data : undefined;
   const current = data?.currentCloseDate ?? company?.closeDate ?? null;
   const from = current ? nextDay(current) : (company?.booksStartDate ?? date);
+  // Held down (`aria-disabled`, still focusable) until the server says `canClose`, and while closing.
+  const held = !data?.canClose || close.pending;
   const footer = (
     <>
       <Button onClick={onClose}>{readOnly ? "Done" : "Cancel"}</Button>
       {readOnly ? null : (
-        <Button variant="primary" disabled={!data?.canClose || close.pending} onClick={() => close.run(date)}>
+        <Button variant="primary" aria-disabled={held || undefined} onClick={held ? undefined : () => close.run(date)}>
           {close.pending ? "Closing…" : "Close books"}
         </Button>
       )}

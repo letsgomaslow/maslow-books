@@ -123,6 +123,25 @@ const renderSettings = (routes = settingsRoutes()) =>
 const withTaxes = (taxes: string | null, extra: Record<string, unknown> = {}) =>
   settingsRoutes({ "GET /api/companies": [{ ...WORKING, taxesFiledThrough: taxes }, MIRROR], ...extra });
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
+/** A button that can't be pressed yet: focusable, `aria-disabled="true"` (never natively disabled), and a click or
+ * Enter sends nothing. */
+async function expectHeldDown(button: HTMLElement, calls: Call[]) {
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(button).not.toBeDisabled();
+  button.focus();
+  expect(button).toHaveFocus();
+  await userEvent.click(button);
+  await userEvent.keyboard("{Enter}");
+  expect(writes(calls)).toEqual([]);
+}
+/** A promise the test settles: a route answering with it holds the request in flight until `settle`. */
+function held(): { promise: Promise<unknown>; settle: (answer: unknown) => void } {
+  let settle: (answer: unknown) => void = () => {};
+  const promise = new Promise<unknown>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+}
 const location = () => screen.getByTestId("location").textContent ?? "";
 
 async function openClose() {
@@ -168,8 +187,8 @@ describe("Settings", () => {
     expect(sales).toHaveTextContent("In use");
   });
 
-  test("CloseDialog defaults to last month's end; a failing checklist shows ✗ and keeps Close disabled", async () => {
-    renderSettings();
+  test("CloseDialog defaults to last month's end; a failing checklist shows ✗ and Close books can't be pressed", async () => {
+    const { calls } = renderSettings();
     const dialog = await openClose();
     expect(within(dialog).getByLabelText("Close books through")).toHaveValue("2026-10-31");
     await within(dialog).findByText("Transactions to review");
@@ -177,7 +196,7 @@ describe("Settings", () => {
     expect(unreviewed).toHaveTextContent("✗");
     expect(unreviewed).toHaveTextContent("Transactions to review 1");
     expect(item(dialog, "Open cleanup tasks")).toHaveTextContent("✓");
-    expect(within(dialog).getByRole("button", { name: "Close books" })).toBeDisabled();
+    await expectHeldDown(within(dialog).getByRole("button", { name: "Close books" }), calls);
     await userEvent.click(within(unreviewed).getByRole("link", { name: "Review transactions" }));
     expect(await screen.findByText("Transactions screen")).toBeInTheDocument();
     expect(location()).toBe("/transactions?review=unreviewed&from=2026-01-01&to=2026-10-31");
@@ -228,7 +247,7 @@ describe("Settings", () => {
   };
 
   test('"Bank statements match" fails with "2 months don\'t match your bank" and a "Check against the bank" link; Close books can\'t be pressed', async () => {
-    renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: mismatching(2) }));
+    const { calls } = renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: mismatching(2) }));
     const dialog = await openClose();
     await within(dialog).findByText("Bank statements match");
     const row = item(dialog, "Bank statements match");
@@ -238,7 +257,8 @@ describe("Settings", () => {
       "href",
       "/reconciliation",
     );
-    expect(within(dialog).getByRole("button", { name: "Close books" })).toBeDisabled();
+    // Held down by the bank-match block: focusable, aria-disabled, and a press sends no close.
+    await expectHeldDown(within(dialog).getByRole("button", { name: "Close books" }), calls);
   });
 
   test('"Bank statements match" passing reads 0 and a one-month failure reads "1 month doesn\'t match your bank"', async () => {
@@ -256,7 +276,9 @@ describe("Settings", () => {
     expect(row).toHaveTextContent("Months with no statement 3 months · Doesn't block closing");
     expect(row).not.toHaveTextContent("✗");
     expect(within(row).getByRole("link", { name: "Add statements" })).toHaveAttribute("href", "/reconciliation");
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Close books" })).toBeEnabled());
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Close books" })).not.toHaveAttribute("aria-disabled"),
+    );
   });
 
   test("the fix inside the dialog PUTs the starting balance", async () => {
@@ -291,13 +313,31 @@ describe("Settings", () => {
     const { calls } = renderSettings(settingsRoutes({ [`GET ${co}/close/checklist`]: checklist(0) }));
     const dialog = await openClose();
     const close = within(dialog).getByRole("button", { name: "Close books" });
-    await waitFor(() => expect(close).toBeEnabled());
+    await waitFor(() => expect(close).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(close);
     await waitFor(() =>
       expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/close`, body: { date: "2026-10-31" } }]),
     );
     expect(await screen.findByText("Books closed through Oct 31, 2026")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("while closing, the button reads Closing…, is aria-disabled, and a second press sends nothing", async () => {
+    const post = held();
+    const { calls } = renderSettings(
+      settingsRoutes({ [`GET ${co}/close/checklist`]: checklist(0), [`POST ${co}/close`]: () => post.promise }),
+    );
+    const dialog = await openClose();
+    const close = within(dialog).getByRole("button", { name: "Close books" });
+    await waitFor(() => expect(close).not.toHaveAttribute("aria-disabled"));
+    await userEvent.click(close);
+    const closing = await within(dialog).findByRole("button", { name: "Closing…" });
+    expect(closing).toHaveAttribute("aria-disabled", "true");
+    expect(closing).not.toBeDisabled();
+    await userEvent.click(closing);
+    expect(writes(calls)).toHaveLength(1);
+    post.settle({ closeDate: "2026-10-31" });
+    expect(await screen.findByText("Books closed through Oct 31, 2026")).toBeInTheDocument();
   });
 
   test("a carry-over from closed periods is shown on its own line, links to Cleanup tasks and does not block", async () => {
@@ -311,7 +351,9 @@ describe("Settings", () => {
     expect(within(uncategorized).queryByRole("link", { name: "View in General ledger" })).not.toBeInTheDocument();
     // A zero carry-over shows nothing.
     expect(item(dialog, "Transfer clearing balance")).not.toHaveTextContent("Carried over");
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Close books" })).toBeEnabled());
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Close books" })).not.toHaveAttribute("aria-disabled"),
+    );
     await userEvent.click(within(uncategorized).getByRole("link", { name: "View cleanup tasks" }));
     expect(await screen.findByText("Cleanup tasks screen")).toBeInTheDocument();
     expect(location()).toBe("/cleanup-tasks");
@@ -326,7 +368,7 @@ describe("Settings", () => {
     );
     const dialog = await openClose();
     const close = within(dialog).getByRole("button", { name: "Close books" });
-    await waitFor(() => expect(close).toBeEnabled());
+    await waitFor(() => expect(close).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(close);
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "2025-06-30 is not after the close date 2025-12-31",

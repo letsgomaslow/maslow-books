@@ -73,8 +73,11 @@ export function EditAccountForm({ account, onDone }: { account: SourceAccount; o
   const update = useUpdateSourceAccount();
   const toast = useToast();
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  // While a save or archive is in flight, both are `aria-disabled` (still focusable) and a press does nothing.
+  const busy = update.isPending || undefined;
   const problems = tried ? problemsOf(reason ? { ...draft, openingAmount: "", openingDate: "" } : draft) : {};
   const send = async (input: SourceAccountUpdateInput, message: string | null) => {
+    if (update.isPending) return;
     const saved = await update.mutateAsync({ id: account.id, input }).catch(() => null);
     if (!saved) return;
     if (message) toast.show(message, { tone: "success" });
@@ -82,6 +85,7 @@ export function EditAccountForm({ account, onDone }: { account: SourceAccount; o
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (update.isPending) return;
     setTried(true);
     if (Object.keys(problemsOf(reason ? { ...draft, openingAmount: "", openingDate: "" } : draft)).length > 0) return;
     const input = changesOf(account, draft, reason === null);
@@ -136,11 +140,11 @@ export function EditAccountForm({ account, onDone }: { account: SourceAccount; o
       )}
       <ErrorAlert message={update.error ? `Could not save the account: ${update.error.message}` : null} />
       <div className="mb-settings__actions">
-        <Button onClick={() => void send({ archived: !account.archived }, null)}>
+        <Button aria-disabled={busy} onClick={() => void send({ archived: !account.archived }, null)}>
           {account.archived ? "Unarchive account" : "Archive account"}
         </Button>
         <Button onClick={onDone}>Cancel</Button>
-        <Button type="submit" variant="primary" disabled={update.isPending}>
+        <Button type="submit" variant="primary" aria-disabled={busy}>
           {update.isPending ? "Saving…" : "Save account"}
         </Button>
       </div>

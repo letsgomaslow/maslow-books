@@ -246,6 +246,33 @@ describe("Edit account", () => {
     expect(puts(calls)[1]?.body).toEqual({ archived: false });
   });
 
+  test("while a save is in flight, Save and Archive are aria-disabled and pressing them (or Enter) sends nothing more", async () => {
+    let settle: (answer: unknown) => void = () => {};
+    const held = new Promise<unknown>((resolve) => {
+      settle = resolve;
+    });
+    const { calls } = renderAccounts({ [`GET ${co}/source-accounts`]: [account({})], [putPath]: () => held });
+    const panel = await openEdit();
+    const name = within(panel).getByLabelText("Account name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Ops Checking");
+    expect(within(panel).getByRole("button", { name: "Save account" })).not.toHaveAttribute("aria-disabled");
+    expect(within(panel).getByRole("button", { name: "Archive account" })).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save account" }));
+    const saving = await within(panel).findByRole("button", { name: "Saving…" });
+    const archive = within(panel).getByRole("button", { name: "Archive account" });
+    for (const button of [saving, archive]) {
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toBeDisabled();
+      await userEvent.click(button);
+    }
+    await userEvent.type(name, "{Enter}");
+    expect(puts(calls)).toHaveLength(1);
+    settle(account({ name: "Ops Checking" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit account" })).not.toBeInTheDocument());
+    expect(puts(calls)).toHaveLength(1);
+  });
+
   test("the mirror shows no Edit", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderAccounts({ [`GET /api/companies/${MIRROR.id}/source-accounts`]: [account({})] });
