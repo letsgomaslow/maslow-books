@@ -176,19 +176,18 @@ organizes the books for the tax professional; it doesn't prepare returns or calc
   TIN is stored in its own column, shown masked (`•••-••-1234`, an EIN `••-•••1234`), and revealed only by **Show
   TIN** in the payee panel (audited).
 - **Year end** checks a tax year: everything reviewed, no uncategorized balance (the link opens the General ledger
-  for that account), transfer clearing at zero, contractors complete, business details complete, the books closed
+  for that account), transfer clearing at zero, bank accounts match statements through Dec 31, contractors complete, business details complete, the books closed
   through Dec 31, and every account with activity on a tax line. Each check says what it found and links to where
   it's fixed. For an S corporation it also lists the year's officer salary and distributions from the books, as
   facts and questions for the tax professional (no advice).
-- **CPA package** (Year end or Tax summary): one zip with `README.txt` (the disclaimer, the checklist, for an S
+- **CPA package** (Year end; Tax summary links there): one zip with `README.txt` (the disclaimer, the checklist, for an S
   corporation the year's officer salary and distributions as facts and questions with no advice, and what each file
   is), `business-details.txt`, the year's profit & loss, balance sheet and trial balance,
   `tax/tax-summary-<form>-<year>.csv`, the general ledger, the 1099 contractors, the prior-period corrections and,
-  unless you untick it, the receipts with an index. **Tax IDs are always masked in the files Maslow Books writes**,
+  if you choose "Include receipts", the receipts with an index (the download asks each time: "Leave receipts out" or "Include receipts"). **Tax IDs are always masked in the files Maslow Books writes**,
   the EIN and every TIN alike; there is no option to include them, and your tax professional will ask you for the
-  full numbers directly. Receipt files are copied as you uploaded them and are not masked: a W-9 or a payment
-  confirmation may show a full TIN or EIN, so check the receipts before you share the package, or download it
-  without receipts.
+  full numbers directly. Receipts are copied exactly as you uploaded them: check them for full card, account or tax ID
+  numbers before you send the package, or choose "Leave receipts out".
   It downloads whether or not the year is ready ("Download anyway (not ready)").
 - **Tax money on Home.** The **Estimated tax dates** card shows the year's due dates (Form 1040-ES dates for the
   owners of a sole proprietorship, partnership or S corporation; the corporation's own installments for a C

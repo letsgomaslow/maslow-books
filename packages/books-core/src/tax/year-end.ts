@@ -168,7 +168,11 @@ async function bankMatchItem(db: BooksDb, companyId: string, y: number, today: s
   }
   // The window already ends at Dec 31, so "through the earlier of Dec 31 and last month" is just last month.
   const last = lastMonthEnd(today);
-  const missing = match.accounts.reduce((n, a) => n + a.noStatementEnds.filter((e) => e <= last).length, 0);
+  // Distinct calendar months across all accounts, so 18 accounts missing October read as 1 month.
+  const months = new Set(
+    match.accounts.flatMap((a) => a.noStatementEnds.filter((e) => e <= last).map((e) => e.slice(0, 7))),
+  );
+  const missing = months.size;
   const note = missing === 0 ? "" : ` · No statement yet for ${plural(missing, "month")}`;
   return {
     ...base,

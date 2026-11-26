@@ -266,6 +266,32 @@ describe("year-end checklist", () => {
     });
   });
 
+  it("accounts missing the same month count it once; a mid-month card cycle shares its month", async () => {
+    const savings = await createSourceAccount(db, companyId, { name: "Savings", kind: "checking" }, "test");
+    const card = await createSourceAccount(db, companyId, { name: "Card", kind: "creditCard" }, "test");
+    if (!savings.ledgerId || !card.ledgerId) throw new Error("no ledger");
+    const lines = (ledgerId: string) => [
+      { ledgerId, amountCents: 1_000n },
+      { ledgerId: ledger("41000"), amountCents: -1_000n },
+    ];
+    const entry = (date: string, ledgerId: string) =>
+      postEntry(
+        db,
+        companyId,
+        { date, description: "Activity", creationSource: "manual", lines: lines(ledgerId) },
+        "test",
+      );
+    await bank("2026-01-05", "Deposit", 1_000n, "41000");
+    await entry("2026-01-06", savings.ledgerId);
+    const c = await yearEndChecklist(db, companyId, { taxYear: 2026, today: "2026-02-15" });
+    expect(item(c, "bankMatch").detail).toBe("Every 2026 statement matches your bank · No statement yet for 1 month");
+    await entry("2026-01-03", card.ledgerId);
+    const again = await yearEndChecklist(db, companyId, { taxYear: 2026, today: "2026-02-15" });
+    expect(item(again, "bankMatch").detail).toBe(
+      "Every 2026 statement matches your bank · No statement yet for 1 month",
+    );
+  });
+
   it("the bank item passes plainly when nothing is missing", async () => {
     const found = item(await yearEndChecklist(db, companyId, { taxYear: 2026, today: "2026-03-15" }), "bankMatch");
     expect(found).toMatchObject({ ok: true, detail: "Every 2026 statement matches your bank" });
