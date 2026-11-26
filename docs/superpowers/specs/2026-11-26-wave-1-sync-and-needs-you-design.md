@@ -54,14 +54,15 @@ reconciliation marking.
 1. **One Sync.**
    - One "Sync" control in the header. It also runs on its own at start-up and every 20 h while the app is open; that
      part already ships.
-   - Each run, in order:
+   - Each run, in the binding order of §5.1:
      1. accounts and signs;
      2. new statements;
-     3. transactions, posted;
-     4. categorize;
+     3. starting balances seeded;
+     4. transactions, posted;
      5. auto-mark matching months;
      6. invoices, with certain matches applied;
-     7. cleanup checks.
+     7. cleanup checks;
+     8. "Synced", then categorize.
    - The separate buttons go (§5.1).
 2. **Categorize for you.** Every posted bank row still in Uncategorized is categorized automatically, in this order:
    1. the owner's rules (already applied at staging);
@@ -82,9 +83,15 @@ reconciliation marking.
    (`stale`) goes on the list.
 7. **Seed Mercury starting balances.** An account created from Mercury with no starting balance gets one from
    Mercury's statement at the sync start date, so its rows never wait forever at the sign check (`sign-gate.ts:28-41`).
-   Seeding happens **only once the account's sign is confirmed** (a card's sign by the owner's one-question choice in
-   "Needs you", goal 8). A balance seeded under an unconfirmed sign would make the tie-out pass whichever sign is right
-   and empty the C2-4 safeguard (`mercury/statements-check.ts:106-109`).
+   - **Cards: seed at once.** A card statement's balance is taken as Mercury states it, independent of the
+     transaction sign (`expectedOf`, `mercury/statements-check.ts:106-109`). The next statement's tie-out therefore
+     still tests the sign. Seeding keeps the C2-4 safeguard intact.
+   - **Checking and savings: PENDING OWNER ANSWER.** Their statement balance follows the account's assumed sign. So an
+     opening seeded from it would let the next tie-out pass whichever sign is right: the check would only confirm that
+     no rows are missing. Today a flipped depository account is paused, so in practice Mercury's sign is always used
+     as-is (same comment). Recommended: trust Mercury's sign for checking and savings, and seed at once. The
+     alternative is a one-question "Money in shows as + / −?" choice in "Needs you" for each new account before
+     seeding.
 8. **Failures with their fix.** Each sync failure is its own "Needs you" item with the fix button inside it:
    - token revoked or expired: Replace token;
    - Mercury didn't answer: Try again;
@@ -110,7 +117,9 @@ reconciliation marking.
 **Anti-goals (must not happen):**
 - AI, "Same as last time" or a rule changes a row in a locked (closed) period, or a row the owner already approved or
   categorized themself;
-- a row is approved without the owner's click;
+- a row the app categorized (rule, match, "Same as last time", AI, import) is approved without the owner's click. The
+  one-time backfill in §3 is not an exception: it applies decision 3 to categories the owner picked themself in import
+  review;
 - AI receives anything beyond what it gets today: payee key, count, total and the ledger names. No descriptions, dates,
   account names or amounts per row;
 - a slow, signed-out or rate-limited AI delays, fails or rolls back the bank part of a sync;
@@ -199,7 +208,7 @@ The words follow the glossary: "Category", "Waiting for your OK", "Lock the mont
   1. accounts and signs (as today);
   2. **new statements:** `loadMercuryStatementHistory`, made incremental. It fetches only statements ending after the
      latest one stored per account, so a sync never re-downloads history;
-  3. **seed starting balances** for Mercury-created accounts that have none and whose sign is confirmed (goal 7). This
+  3. **seed starting balances** for Mercury-created accounts that have none, under goal 7's per-type rule. This
      runs before the sign gate (`mercury/sync.ts:263`), so seeded accounts post in the same sync;
   4. transactions are staged, rules applied, signs gated and auto-posted (as today);
   5. **auto-mark** `ready` periods reconciled, with actor `sync`;
