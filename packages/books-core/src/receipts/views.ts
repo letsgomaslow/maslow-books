@@ -2,6 +2,7 @@
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { ProviderId } from "../ai/types.ts";
 import { files, ledgers, receipts } from "../db/schema.ts";
+import { bookedCentsSql } from "../import/booked-cents.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
@@ -82,7 +83,7 @@ type StoredLineItem = { description: string; amountCents: string };
 async function entrySummary(db: DbOrTx, companyId: string, entryId: string): Promise<ReceiptView["matchedEntry"]> {
   const res = await db.execute<{ id: string; date: string; description: string; amount_cents: string }>(sql`
     select e.id, e.entry_date::text as date, coalesce(min(bt.description), e.description, '') as description,
-      coalesce(sum(bt.amount_cents), 0)::text as amount_cents
+      coalesce(sum(${bookedCentsSql(sql.raw("bt"))}), 0)::text as amount_cents
     from journal_entries e
       left join journal_lines l on l.journal_entry_id = e.id and l.bank_transaction_id is not null
       left join bank_transactions bt on bt.id = l.bank_transaction_id

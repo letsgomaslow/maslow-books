@@ -58,6 +58,7 @@ export function draftOf(p: BusinessProfile): Draft {
     legalStructure: p.legalStructure ?? "",
     taxClassification: p.taxClassification ?? "",
     ein: p.ein ?? "",
+    duns: p.duns ?? "",
     formationState: p.formationState ?? "",
     dateFormed: p.dateFormed ?? "",
     registeredStates: p.registeredStates,
@@ -71,6 +72,8 @@ export function draftOf(p: BusinessProfile): Draft {
 
 const MAX_TEXT = 200;
 const EIN = /^(\d{2})-?(\d{7})$/;
+/** Spaces, hyphens, Unicode dashes U+2010–U+2015 and minus U+2212: what a pasted D-U-N-S may carry (as the engine). */
+const stripDunsSeparators = (v: string) => v.replace(/[\s\-\u2010-\u2015\u2212]/g, "");
 const tooLong = (v: string) => (v.trim().length > MAX_TEXT ? `Must be ${MAX_TEXT} characters or fewer` : null);
 
 /** The same format rules the engine applies, so a bad value is caught before Save. Blank is always fine. */
@@ -80,6 +83,7 @@ const CHECKS: Partial<Record<DraftField, (v: string) => string | null>> = {
   addressStreet: tooLong,
   addressCity: tooLong,
   ein: (v) => (EIN.test(v) ? null : "EIN must be 9 digits, written NN-NNNNNNN"),
+  duns: (v) => (/^\d{9}$/.test(stripDunsSeparators(v)) ? null : "D-U-N-S Number must be 9 digits"),
   naicsCode: (v) => (/^\d{6}$/.test(v) ? null : "Business activity code must be 6 digits"),
   addressZip: (v) => (/^\d{5}(-\d{4})?$/.test(v) ? null : "ZIP code must be NNNNN or NNNNN-NNNN"),
   dateFormed: (v) => (isIsoDate(v) ? null : "Enter a real date as YYYY-MM-DD"),
@@ -97,10 +101,11 @@ export function draftErrors(d: Draft): FieldErrors {
   return errors;
 }
 
-/** A text value as the engine would store it: trimmed, blank → null, an EIN dashed. */
+/** A text value as the engine would store it: trimmed, blank → null, an EIN dashed, a D-U-N-S bare digits. */
 function normalized(field: DraftField, v: string): string | null {
   const t = v.trim();
   if (t === "") return null;
+  if (field === "duns") return stripDunsSeparators(t) || null;
   const m = field === "ein" ? EIN.exec(t) : null;
   return m ? `${m[1]}-${m[2]}` : t;
 }

@@ -15,6 +15,10 @@ export const CLEARING_LEDGER_SQL = sql`(lg.sub_type = 'transfersBetweenAccounts'
 /** Ledger aliased `lg` that is a credit card liability: a card's own ledger or Credit Cards Payable (21000). */
 export const CARD_PAYABLE_LEDGER_SQL = sql`(lg.financial_account_type = 'creditCard' or lg.sort_code = '21000')`;
 
+/** The source account's ledger, aliased `sg` (left-joined), is not a card's: the side a card payment is paid from. */
+export const NON_CARD_SOURCE_SQL = sql`not (coalesce(sg.financial_account_type, '') = 'creditCard'
+  or coalesce(sg.sort_code, '') in ('21000', '21990'))`;
+
 /** Ledger aliased `lg` that is an uncategorized inflow/outflow ledger. */
 export const UNCATEGORIZED_LEDGER_SQL = sql`lg.required_purpose in ('uncatInflow', 'uncatOutflow')`;
 
@@ -88,8 +92,7 @@ function cardPaymentToCardPayable(ctx: Ctx): Promise<Pass> {
         join bank_transactions bt on bt.id = sl.bank_transaction_id
         join source_accounts sa on sa.id = bt.source_account_id
         left join ledgers sg on sg.id = sa.ledger_id
-        where sl.journal_entry_id = e.id
-          and not (coalesce(sg.financial_account_type, '') = 'creditCard' or coalesce(sg.sort_code, '') in ('21000', '21990')))
+        where sl.journal_entry_id = e.id and ${NON_CARD_SOURCE_SQL})
     group by e.id, e.entry_date, e.description`,
   );
 }
@@ -204,7 +207,9 @@ function mercuryChangedAfterPost(ctx: Ctx): Promise<Pass> {
 
 /**
  * A synced account whose ledger, at a closed Mercury statement's end, disagrees with the statement's ending balance
- * (both in the ledger's natural terms). One task per account ledger: the latest statement that disagrees.
+ * (both in the ledger's natural terms). One task per account ledger: the latest statement that disagrees. Only the
+ * months the sync owns count (ending on or after the connection's sync start; none without one): a history statement
+ * that disagrees is a reconciliation finding, not a cleanup task (P5-2, Review Focus 3).
  */
 function mercuryStatementMismatch(ctx: Ctx): Promise<Pass> {
   return insertTasks(
@@ -223,6 +228,7 @@ function mercuryStatementMismatch(ctx: Ctx): Promise<Pass> {
       from journal_lines l join journal_entries e on e.id = l.journal_entry_id
       where l.ledger_id = ms.ledger_id and e.company_id = ${ctx.companyId} and e.entry_date <= ms.end_date) bal
     where ms.company_id = ${ctx.companyId} and ms.end_date <= ${ctx.asOf}::date and bal.total <> ms.expected_cents
+      and ms.end_date >= (select mc.sync_start from mercury_connections mc where mc.company_id = ${ctx.companyId})
     order by ms.ledger_id, ms.end_date desc`,
   );
 }

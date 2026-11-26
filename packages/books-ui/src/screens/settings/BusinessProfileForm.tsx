@@ -203,6 +203,7 @@ function TaxFields(p: FieldsProps) {
         onChange={(v) => p.set("taxClassification", v)}
       />
       <Text {...p} field="ein" label="EIN" hint="9 digits, as NN-NNNNNNN" numeric />
+      <Text {...p} field="duns" label="D-U-N-S Number (optional)" hint="9 digits; dashes and spaces are fine" numeric />
       <Text {...p} field="naicsCode" label="Business activity code (NAICS)" hint={NAICS_HINT} numeric />
     </Group>
   );

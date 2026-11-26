@@ -2,13 +2,17 @@
 import { and, eq, sql } from "drizzle-orm";
 import { daysBetween } from "../dates.ts";
 import { receipts } from "../db/schema.ts";
+import { bookedCentsSql } from "../import/booked-cents.ts";
 import { similarity } from "../import/dedupe.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
 
-/** A transaction the receipt may belong to. `amountCents` is the bank line as stored (negative: money out). */
+/**
+ * A transaction the receipt may belong to. `amountCents` is the books' amount (`bookedCentsSql`, negative: money
+ * out), never the stored `amount_cents` (an exported card row keeps the opposite sign there).
+ */
 export interface ReceiptMatch {
   entryId: string;
   date: string;
@@ -79,16 +83,17 @@ type CandidateRow = {
   account_name: string;
 };
 
-/** Money-out bank lines dated in the window, on entries that hold no other receipt. */
+/** Money-out bank lines (books' terms, `bookedCentsSql`) dated in the window, on entries holding no other receipt. */
 async function candidateRows(db: DbOrTx, companyId: string, r: ReceiptFacts & { date: string }) {
   const res = await db.execute<CandidateRow>(sql`
     select e.id as entry_id, e.entry_date::text as date, coalesce(bt.description, e.description, '') as description,
-      bt.counterparty, bt.amount_cents::text as amount_cents, sa.name as account_name
+      bt.counterparty, b.cents::text as amount_cents, sa.name as account_name
     from bank_transactions bt
+      cross join lateral (select ${bookedCentsSql(sql.raw("bt"))} as cents) b
       join journal_lines l on l.bank_transaction_id = bt.id
       join journal_entries e on e.id = l.journal_entry_id
       join source_accounts sa on sa.id = bt.source_account_id
-    where bt.company_id = ${companyId} and bt.amount_cents < 0
+    where bt.company_id = ${companyId} and b.cents < 0
       and e.entry_date between ${r.date}::date and ${addDays(r.date, 5)}::date
       and not exists (select 1 from entry_attachments a
         where a.entry_id = e.id and a.receipt_id is not null and a.receipt_id <> ${r.id})

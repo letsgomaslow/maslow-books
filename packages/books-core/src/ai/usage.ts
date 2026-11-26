@@ -1,8 +1,8 @@
-import { gte, sql } from "drizzle-orm";
+import { desc, gte, sql } from "drizzle-orm";
 import { aiRuns } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { assertIsoDate } from "../reports/periods.ts";
-import { isProviderId, type ProviderId } from "./types.ts";
+import { type AiErrorCode, isAiErrorCode, isProviderId, type ProviderId } from "./types.ts";
 
 export type ProviderUsageSummary = {
   providerId: ProviderId;
@@ -64,3 +64,27 @@ export const emptyUsage = (providerId: ProviderId): ProviderUsageSummary => ({
   runsWithoutCost: 0,
   estimatedCostRuns: 0,
 });
+
+/** A provider's latest `ai_runs` row (any business, any task): its outcome, and when, as an ISO timestamp. */
+export type LastRun = { ok: boolean; errorCode: AiErrorCode | null; at: string };
+
+/** Each provider's latest run, by provider id; a provider that never ran is absent. */
+export async function lastRuns(db: DbOrTx): Promise<Map<ProviderId, LastRun>> {
+  const rows = await db
+    .selectDistinctOn([aiRuns.providerId], {
+      providerId: aiRuns.providerId,
+      ok: aiRuns.ok,
+      errorCode: aiRuns.errorCode,
+      createdAt: aiRuns.createdAt,
+    })
+    .from(aiRuns)
+    .orderBy(aiRuns.providerId, desc(aiRuns.createdAt), desc(aiRuns.id));
+  const out = new Map<ProviderId, LastRun>();
+  for (const r of rows) {
+    if (!isProviderId(r.providerId)) continue;
+    // A failure whose code this version doesn't know still shows as failed, as the generic provider error.
+    const errorCode = r.ok ? null : r.errorCode && isAiErrorCode(r.errorCode) ? r.errorCode : "PROVIDER_ERROR";
+    out.set(r.providerId, { ok: r.ok, errorCode, at: r.createdAt.toISOString() });
+  }
+  return out;
+}

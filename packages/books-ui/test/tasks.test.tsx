@@ -137,6 +137,8 @@ function entryDetail(id: string, over: Partial<EntryDetail["entry"]>, lines: Ent
     autocat: null,
     history: [],
     attachments: [],
+    invoicePayments: [],
+    tags: [],
   };
 }
 const line = (id: string, ledgerId: string, code: string, name: string, cents: string, bank: string | null) => ({
@@ -196,6 +198,7 @@ function renderAt(path: string, routes: Record<string, unknown> = tasksRoutes())
         ),
         children: [
           { path: "cleanup-tasks", element: <TasksScreen /> },
+          { path: "cleanup-tasks/card-payments", element: <p>Card payment worksheet screen</p> },
           { path: "transactions", element: <p>Transactions screen</p> },
           { path: "reports/general-ledger", element: <p>General ledger screen</p> },
         ],
@@ -241,6 +244,16 @@ describe("Cleanup tasks", () => {
     // The dismissed debt task is on its own tab.
     expect(screen.queryByRole("region", { name: "Debt with no recorded borrowing" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /^Open/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("the card-payment group links to the worksheet with its open count", async () => {
+    renderAt("/cleanup-tasks");
+    const card = await group("Card payments posted to the card liability");
+    const link = within(card).getByRole("link", { name: "Card payment worksheet (1 open)" });
+    expect(link).toHaveAttribute("href", "/cleanup-tasks/card-payments");
+    await userEvent.click(link);
+    expect(await screen.findByText("Card payment worksheet screen")).toBeInTheDocument();
+    expect(location()).toBe("/cleanup-tasks/card-payments");
   });
 
   test("rows show date, amount and the Prior period badge only for prior-period tasks", async () => {

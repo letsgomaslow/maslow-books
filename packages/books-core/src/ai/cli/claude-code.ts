@@ -2,7 +2,7 @@
 // given, in a fresh directory, with no MCP servers, skills or saved session, and answers through `--json-schema`.
 import { z } from "zod";
 import type { CommandRunner } from "../../secret-store/run-command.ts";
-import { toStrictJsonSchema } from "../schema.ts";
+import { toStrictJsonSchema, withoutDialect } from "../schema.ts";
 import {
   type AiProvider,
   type AiRequest,
@@ -19,13 +19,38 @@ import { envWithout, notFound, runCli } from "./run-cli.ts";
 /** The first version with `--permission-prompts`. */
 export const CLAUDE_CODE_MIN_VERSION = "2.1.259";
 /** Env that would move Claude Code off the subscription (an API key, a token, or a cloud provider). */
-const STRIP_ENV = [
+const STRIP_ENV = new Set([
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
   "CLAUDE_CODE_USE_BEDROCK",
   "CLAUDE_CODE_USE_VERTEX",
   "CLAUDE_CODE_USE_FOUNDRY",
+  "ANTHROPIC_CUSTOM_HEADERS",
+]);
+/**
+ * Every Anthropic base URL, auth token or API key, by name pattern: `ANTHROPIC_BASE_URL` and the Bedrock, Bedrock
+ * Mantle, Vertex, Google Cloud, AWS and Foundry `*_BASE_URL`s (code.claude.com/docs/en/env-vars), and every
+ * `CLAUDE_CODE_USE_*` switch. A gateway URL in the owner's shell would otherwise receive the files (live check
+ * 2026-11-24, row 5).
+ */
+const STRIP_PATTERNS = [
+  /^ANTHROPIC_(.*_)?BASE_URL$/,
+  /^ANTHROPIC_(.*_)?AUTH_TOKEN$/,
+  /^ANTHROPIC_(.*_)?API_KEY$/,
+  /^CLAUDE_CODE_USE_/,
 ];
+
+/**
+ * True for a variable Claude Code must not see: it could send the run (and the file) somewhere other than the
+ * owner's subscription. Proxy and CA variables (`HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`) are kept: they are
+ * the owner's network setup and don't change the destination.
+ */
+export function stripEnv(name: string): boolean {
+  return STRIP_ENV.has(name) || STRIP_PATTERNS.some((p) => p.test(name));
+}
+
+/** The names `stripEnv` drops from this process's env, read at call time. */
+const strippedNames = (): string[] => Object.keys(process.env).filter(stripEnv);
 const RUN_TIMEOUT_MS = 120_000;
 const NO_HOOKS = JSON.stringify({ disableAllHooks: true });
 const STATUS_TIMEOUT_MS = 15_000;
@@ -121,7 +146,7 @@ type AuthState = "subscription" | "apiKey" | "signedOut";
 
 /** `claude auth status` (JSON by default): exit 0 is signed in; `authMethod` says with what. */
 async function authState(run: CommandRunner): Promise<AuthState> {
-  const r = await run("claude", ["auth", "status"], { env: envWithout(STRIP_ENV), timeoutMs: STATUS_TIMEOUT_MS });
+  const r = await run("claude", ["auth", "status"], { env: envWithout(strippedNames()), timeoutMs: STATUS_TIMEOUT_MS });
   if (r.code !== 0) return "signedOut";
   let raw: unknown;
   try {
@@ -161,11 +186,11 @@ export function createClaudeCodeProvider(opts: { run?: CommandRunner } = {}): Ai
     descriptor: DESCRIPTOR,
     status: (o) => status(run, o),
     async run<T>(req: AiRequest<T>): Promise<AiRunResult<T>> {
-      const schemaJson = JSON.stringify(toStrictJsonSchema(req.schema));
+      const schemaJson = JSON.stringify(withoutDialect(toStrictJsonSchema(req.schema)));
       const { result } = await runCli(run, "claude", ({ base }) => claudeArgs(req, schemaJson, base), {
         file: req.file,
         timeoutMs: req.timeoutMs ?? RUN_TIMEOUT_MS,
-        stripEnv: STRIP_ENV,
+        stripEnv: strippedNames(),
       });
       if (result.timedOut) return aiFailure("TIMEOUT", { phrase: LABEL, model: req.model ?? null });
       if (notFound(result)) return aiFailure("NOT_INSTALLED", { phrase: LABEL, model: req.model ?? null });

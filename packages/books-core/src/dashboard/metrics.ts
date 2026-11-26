@@ -1,8 +1,11 @@
 import { sql } from "drizzle-orm";
 import { UNCATEGORIZED_LEDGER_SQL } from "../cleanup/detectors.ts";
 import { countUnreviewed, ledgerBalances } from "../close/checklist.ts";
+import { localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
+import { getCloseDate } from "../ledger/close.ts";
 import type { Cents } from "../money.ts";
+import { countUnreconciled } from "../reconcile/reconcile.ts";
 import { type LedgerRecord, ledgerActivity, loadLedgers } from "../reports/activity.ts";
 import { counterLedgerFlows } from "../reports/cash-flow.ts";
 import { addDays, assertIsoDate } from "../reports/periods.ts";
@@ -48,7 +51,13 @@ export interface Dashboard {
     weekly: { weekStart: string; cents: Cents }[];
     byLedger: LedgerShare[];
   };
-  attention: { unreviewed: number; openTasks: number; uncategorizedCents: Cents };
+  attention: {
+    unreviewed: number;
+    openTasks: number;
+    uncategorizedCents: Cents;
+    /** Account periods still to reconcile after the close date through the end of last month (P5-6). */
+    unreconciled: number;
+  };
 }
 
 const TOP_LEDGERS = 15;
@@ -176,8 +185,16 @@ async function cashSection(db: BooksDb, companyId: string, range: DateRange, pri
   };
 }
 
-/** Everything the Home screen shows for `range` (inclusive ISO dates), versus the equal-length period before it. */
-export async function dashboardMetrics(db: BooksDb, companyId: string, range: DateRange): Promise<Dashboard> {
+/**
+ * Everything the Home screen shows for `range` (inclusive ISO dates), versus the equal-length period before it.
+ * `today` (default `localToday()`) sets the unreconciled count's window: through the end of the month before it.
+ */
+export async function dashboardMetrics(
+  db: BooksDb,
+  companyId: string,
+  range: DateRange,
+  today: string = localToday(),
+): Promise<Dashboard> {
   assertIsoDate(range.from);
   assertIsoDate(range.to);
   const period = { from: range.from, to: range.to };
@@ -200,10 +217,6 @@ export async function dashboardMetrics(db: BooksDb, companyId: string, range: Da
   const revTotal = sum(rev.map((r) => r.cents));
   const priorExp = sum(naturalActivity(all, activity, "expense", 1).map((r) => r.cents));
   const priorRev = sum(naturalActivity(all, activity, "revenue", 1).map((r) => r.cents));
-  const openTasks = await db.execute<{ n: string }>(
-    sql`select count(*) as n from tasks where company_id = ${companyId} and status = 'open'`,
-  );
-  const uncat = await ledgerBalances(db, companyId, period.to, UNCATEGORIZED_LEDGER_SQL);
   return {
     period,
     prior,
@@ -224,10 +237,29 @@ export async function dashboardMetrics(db: BooksDb, companyId: string, range: Da
       })),
       byLedger: topLedgers(rev, revTotal),
     },
-    attention: {
-      unreviewed: await countUnreviewed(db, companyId, addDays(period.from, -1), period.to),
-      openTasks: Number(openTasks.rows[0]?.n ?? 0),
-      uncategorizedCents: uncat.amount,
-    },
+    attention: await attentionOf(db, companyId, period, today),
+  };
+}
+
+/**
+ * Needs attention: unreviewed bank entries in the period, open tasks, the uncategorized balance at its end, and the
+ * reconciliation periods still to reconcile after the close date through the end of the month before `today` (P5-6).
+ */
+async function attentionOf(
+  db: BooksDb,
+  companyId: string,
+  period: DateRange,
+  today: string,
+): Promise<Dashboard["attention"]> {
+  const openTasks = await db.execute<{ n: string }>(
+    sql`select count(*) as n from tasks where company_id = ${companyId} and status = 'open'`,
+  );
+  const uncat = await ledgerBalances(db, companyId, period.to, UNCATEGORIZED_LEDGER_SQL);
+  const through = addDays(`${today.slice(0, 7)}-01`, -1);
+  return {
+    unreviewed: await countUnreviewed(db, companyId, addDays(period.from, -1), period.to),
+    openTasks: Number(openTasks.rows[0]?.n ?? 0),
+    uncategorizedCents: uncat.amount,
+    unreconciled: await countUnreconciled(db, companyId, { after: await getCloseDate(db, companyId), through }),
   };
 }

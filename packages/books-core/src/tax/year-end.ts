@@ -281,8 +281,8 @@ function ownerPayLines(f: Omit<OwnerPayFacts, "title" | "lines" | "questions">):
     const names = f.uncounted.map((u) => u.name).join(", ");
     lines.push(
       n === 1
-        ? `1 account with activity in ${y} has no tax category, so it isn't counted: ${names}.`
-        : `${n} accounts with activity in ${y} have no tax category, so they aren't counted: ${names}.`,
+        ? `1 account with activity in ${y} has no tax line, so it isn't counted: ${names}.`
+        : `${n} accounts with activity in ${y} have no tax line, so they aren't counted: ${names}.`,
     );
   }
   return lines;

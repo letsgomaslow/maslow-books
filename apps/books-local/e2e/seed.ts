@@ -6,6 +6,7 @@ import {
   type ImportMode,
   importMercuryExport,
   openDatabase,
+  schema,
 } from "@maslow/books-core";
 import { assertUnderTemp } from "./temp-dir.ts";
 
@@ -28,6 +29,44 @@ const BOOKS_START = "2025-01-01";
 async function importInto(db: BooksDb, name: string, kind: ImportMode): Promise<void> {
   const { id } = await createCompany(db, { name, booksStartDate: BOOKS_START, kind, mercuryRole: kind }, "e2e");
   await importMercuryExport(db, { exportDir: FIXTURE, companyId: id, mode: kind, actor: "e2e" });
+  if (kind === "working") await addOpenInvoice(db, id);
+}
+
+/**
+ * INV-0002: an open April 2026 invoice (stored `open`, the export's word: ruling G8) to INV-0001's customer, due
+ * Apr 30 (so the app shows it Overdue), one line on Sales Revenue, for the invoice-matching workflow. A test seed's
+ * direct insert, as the export would bring an invoice: no journal entry, so no report changes.
+ */
+async function addOpenInvoice(db: BooksDb, companyId: string): Promise<void> {
+  const customer = (await db.select().from(schema.customers)).find(
+    (c) => c.companyId === companyId && c.name === "Example Customer LLC",
+  );
+  const sales = (await db.select().from(schema.ledgers)).find(
+    (l) => l.companyId === companyId && l.name === "Sales Revenue",
+  );
+  if (!customer || !sales) throw new Error("the fixture has no Example Customer LLC or no Sales Revenue ledger");
+  const [invoice] = await db
+    .insert(schema.invoices)
+    .values({
+      companyId,
+      referenceNumber: "INV-0002",
+      customerId: customer.id,
+      effectiveDate: "2026-04-01",
+      dueDate: "2026-04-30",
+      status: "open",
+      grossCents: 125_000n,
+      remainingCents: 125_000n,
+    })
+    .returning({ id: schema.invoices.id });
+  if (!invoice) throw new Error("INV-0002 was not inserted");
+  await db.insert(schema.invoiceLines).values({
+    companyId,
+    invoiceId: invoice.id,
+    ledgerId: sales.id,
+    description: "Design services",
+    amountCents: 125_000n,
+    sortOrder: 0,
+  });
 }
 
 /**

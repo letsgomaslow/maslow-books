@@ -49,8 +49,11 @@ export type ProviderStatus = { state: ProviderState; version: string | null; det
  */
 export type StatusOptions = { probe?: boolean };
 
+/** "Test a run" in Settings: one tiny text-only request, recorded in `ai_runs` like a task (never a per-task choice). */
+export const CONNECTION_TEST = "connectionTest";
+
 export type AiRequest<T> = {
-  task: AiTask;
+  task: AiTask | typeof CONNECTION_TEST;
   file: { path: string; mediaType: string } | null;
   prompt: string;
   schema: z.ZodType<T>;
@@ -66,20 +69,24 @@ export type AiUsage = {
   costSource: "provider" | "estimate" | null;
 };
 
-export type AiErrorCode =
-  | "DISABLED"
-  | "NO_PROVIDER"
-  | "UNSUPPORTED_INPUT"
-  | "NOT_INSTALLED"
-  | "NOT_SIGNED_IN"
-  | "KEY_MISSING"
-  | "AUTH_FAILED"
-  | "RATE_LIMITED"
-  | "TIMEOUT"
-  | "REFUSED"
-  | "NO_STRUCTURED_OUTPUT"
-  | "INVALID_OUTPUT"
-  | "PROVIDER_ERROR";
+export const AI_ERROR_CODES = [
+  "DISABLED",
+  "NO_PROVIDER",
+  "UNSUPPORTED_INPUT",
+  "NOT_INSTALLED",
+  "NOT_SIGNED_IN",
+  "KEY_MISSING",
+  "AUTH_FAILED",
+  "RATE_LIMITED",
+  "TIMEOUT",
+  "REFUSED",
+  "NO_STRUCTURED_OUTPUT",
+  "INVALID_OUTPUT",
+  "PROVIDER_ERROR",
+] as const;
+export type AiErrorCode = (typeof AI_ERROR_CODES)[number];
+
+export const isAiErrorCode = (s: string): s is AiErrorCode => (AI_ERROR_CODES as readonly string[]).includes(s);
 
 export type AiRunResult<T> =
   | { ok: true; value: T; usage: AiUsage | null; model: string | null }

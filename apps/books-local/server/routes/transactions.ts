@@ -7,7 +7,9 @@ import { companyOf } from "../scope.ts";
 export function transactionRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
   router.get("/transactions", async (req, res) => {
-    sendJson(res, await listTransactions(db, companyOf(res).id, parse(transactionQuery, req.query)));
+    // The URL's `tags` is books-core's `tagIds`.
+    const { tags, ...filter } = parse(transactionQuery, req.query);
+    sendJson(res, await listTransactions(db, companyOf(res).id, { ...filter, tagIds: tags }));
   });
   return router;
 }

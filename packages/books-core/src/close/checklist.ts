@@ -8,9 +8,10 @@ import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { validateDate } from "../ledger/entry-validation.ts";
 import { EntryValidationError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
+import { countUnreconciled } from "../reconcile/reconcile.ts";
 
 export interface ChecklistItem {
-  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing";
+  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing" | "unreconciled";
   label: string;
   count: number;
   amountCents: Cents | null;
@@ -19,15 +20,26 @@ export interface ChecklistItem {
    * prior-period corrections since. Shown, but never blocks: it is fixed with a correcting entry.
    */
   carryOverCents: Cents | null;
+  /** Balance items: the one ledger with activity in the window (null when none, or several, or for the counts). */
+  ledgerId: string | null;
   ok: boolean;
+  /**
+   * Whether a failing item stops the close. "Accounts reconciled" is shown but never blocks (owner, P5-6); the
+   * other four do.
+   */
+  blocks: boolean;
 }
 
 export interface CloseChecklist {
   date: string;
   currentCloseDate: string | null;
   items: ChecklistItem[];
+  /** Every blocking item passes; a failing non-blocking item doesn't stop the close. */
   canClose: boolean;
 }
+
+/** An item that stops the close: failing and blocking. */
+const blocking = (i: ChecklistItem): boolean => !i.ok && i.blocks;
 
 export class CloseBlockedError extends Error {
   readonly code = "CLOSE_BLOCKED";
@@ -35,7 +47,7 @@ export class CloseBlockedError extends Error {
   constructor(items: ChecklistItem[]) {
     super(
       `Cannot close: ${items
-        .filter((i) => !i.ok)
+        .filter(blocking)
         .map((i) => i.label)
         .join(", ")}`,
     );
@@ -89,9 +101,9 @@ async function windowBalances(
   after: string,
   date: string,
   where: SQL,
-): Promise<{ count: number; amount: Cents; carryOver: Cents }> {
-  const r = await db.execute<{ n: string; total: string; carry: string }>(sql`
-    select count(*) filter (where b.win <> 0) as n, coalesce(sum(abs(b.win)), 0)::text as total,
+): Promise<{ count: number; amount: Cents; carryOver: Cents; ledgerId: string | null }> {
+  const r = await db.execute<{ n: string; total: string; carry: string; one: string | null }>(sql`
+    select count(*) filter (where b.win <> 0) as n, (array_agg(lg.id::text) filter (where b.win <> 0))[1] as one, coalesce(sum(abs(b.win)), 0)::text as total,
       coalesce(sum(abs(b.bal - b.win)), 0)::text as carry
     from ledgers lg
     cross join lateral (
@@ -106,15 +118,30 @@ async function windowBalances(
     count: Number(row?.n ?? 0),
     amount: BigInt(row?.total ?? "0"),
     carryOver: BigInt(row?.carry ?? "0"),
+    ledgerId: Number(row?.n ?? 0) === 1 ? (row?.one ?? null) : null,
   };
 }
 
 function balanceItem(
   key: "uncategorized" | "clearing",
   label: string,
-  b: { count: number; amount: Cents; carryOver: Cents },
+  b: { count: number; amount: Cents; carryOver: Cents; ledgerId: string | null },
 ): ChecklistItem {
-  return { key, label, count: b.count, amountCents: b.amount, carryOverCents: b.carryOver, ok: b.count === 0 };
+  return {
+    key,
+    label,
+    count: b.count,
+    amountCents: b.amount,
+    carryOverCents: b.carryOver,
+    ledgerId: b.ledgerId,
+    ok: b.count === 0,
+    blocks: true,
+  };
+}
+
+/** A count item: `ok` at zero, no amounts. */
+function countItem(key: ChecklistItem["key"], label: string, n: number, blocks: boolean): ChecklistItem {
+  return { key, label, count: n, amountCents: null, carryOverCents: null, ledgerId: null, ok: n === 0, blocks };
 }
 
 /** Options for the checklist and close: `today` is the date detection runs as of (default: `localToday()`). */
@@ -149,18 +176,21 @@ async function computeChecklist(
   const openTasks = await countOpenTasks(db, companyId, from, date);
   const uncat = await windowBalances(db, companyId, from, date, UNCATEGORIZED_LEDGER_SQL);
   const clearing = await windowBalances(db, companyId, from, date, CLEARING_LEDGER_SQL);
-  const counted = { amountCents: null, carryOverCents: null };
+  // Reconciliation periods ending in the window; shown, never blocking (owner, 2026-11-24).
+  const unreconciled = await countUnreconciled(db, companyId, { after: current, through: date });
   const items: ChecklistItem[] = [
-    { key: "unreviewed", label: "Transactions to review", count: unreviewed, ...counted, ok: unreviewed === 0 },
-    { key: "openTasks", label: "Open cleanup tasks", count: openTasks, ...counted, ok: openTasks === 0 },
+    countItem("unreviewed", "Transactions to review", unreviewed, true),
+    countItem("openTasks", "Open cleanup tasks", openTasks, true),
     balanceItem("uncategorized", "Uncategorized balance", uncat),
     balanceItem("clearing", "Transfer clearing balance", clearing),
+    countItem("unreconciled", "Accounts reconciled", unreconciled, false),
   ];
-  return { date, currentCloseDate: current, items, canClose: items.every((i) => i.ok) };
+  return { date, currentCloseDate: current, items, canClose: !items.some(blocking) };
 }
 
 /**
- * The four readiness checks for closing the books through `date` (the window is after the current close).
+ * The readiness checks for closing the books through `date` (the window is after the current close): four that
+ * block, and "Accounts reconciled", which is shown but never blocks.
  * For a working company, cleanup tasks are re-detected (as of `opts.today`) in the same transaction first, so the
  * count reflects every edit so far. The read-only mirror is never written: its checklist uses the stored tasks.
  */

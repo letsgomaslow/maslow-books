@@ -1,6 +1,14 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
-import { autocatResults, journalEntries, journalLines, lineTags, tags, tasks } from "../db/schema.ts";
+import {
+  autocatResults,
+  journalEntries,
+  journalLines,
+  lineTags,
+  paymentApplications,
+  tags,
+  tasks,
+} from "../db/schema.ts";
 import type { Cents } from "../money.ts";
 import { releaseEntryReceipts } from "../receipts/release.ts";
 import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
@@ -88,13 +96,20 @@ async function assertTagsExist(tx: DbOrTx, companyId: string, tagIds: readonly s
   }
 }
 
-/** Explicit `tagIds` win; otherwise inherit from the first not-yet-used old line on the same ledger. */
+/**
+ * Each new line's tags. Tags are the entry's (as `setEntryTags` writes them), so a category change keeps them:
+ * explicit `tagIds` win; else the first not-yet-used old line on the same ledger passes on its own tags; else a
+ * non-bank line takes every tag the replaced non-bank lines carried. A bank line never gains tags.
+ */
 function resolveTags(old: readonly LineRow[], oldTags: Map<string, string[]>, next: readonly NewLine[]): string[][] {
   const used = new Set<string>();
+  const replaced = old.filter((o) => o.bankTransactionId === null).flatMap((o) => oldTags.get(o.id) ?? []);
+  const inherited = [...new Set(replaced)].sort();
   return next.map((n) => {
     if (n.tagIds) return [...new Set(n.tagIds)].sort();
+    if (n.bankTransactionId) return [];
     const match = old.find((o) => o.ledgerId === n.ledgerId && !used.has(o.id));
-    if (!match) return [];
+    if (!match) return inherited;
     used.add(match.id);
     return oldTags.get(match.id) ?? [];
   });
@@ -189,6 +204,17 @@ function validateSplits(bankLines: LineRow[], splits: readonly Split[]): void {
   }
 }
 
+/** MATCHED_TO_INVOICE when an invoice payment is applied to any of these (deposit) lines: unmatch it first. */
+export async function assertNoInvoicePayment(tx: DbOrTx, lineIds: readonly string[]): Promise<void> {
+  if (lineIds.length === 0) return;
+  const [hit] = await tx
+    .select({ id: paymentApplications.id })
+    .from(paymentApplications)
+    .where(inArray(paymentApplications.journalLineId, [...lineIds]))
+    .limit(1);
+  if (hit) throw new EntryValidationError("MATCHED_TO_INVOICE", "This deposit pays an invoice: unmatch it first");
+}
+
 export interface RecategorizeOptions {
   /** The entry's new `categorization_method`: `user` (default) for the user's choice; `matched` or `rule` otherwise. */
   method?: string | null;
@@ -196,7 +222,10 @@ export interface RecategorizeOptions {
   reason?: string;
 }
 
-/** The entry's bank lines and the rest, after the entry guards (NOT_A_BANK_ENTRY when it has no bank line). */
+/**
+ * The entry's bank lines and the rest, after the entry guards: NOT_A_BANK_ENTRY when it has no bank line,
+ * MATCHED_TO_INVOICE when an invoice payment is applied to one.
+ */
 async function bankAndOtherLines(tx: Tx, companyId: string, entryId: string) {
   const entry = await loadEntryRow(tx, companyId, entryId);
   await guardEditable(tx, companyId, entry);
@@ -205,6 +234,10 @@ async function bankAndOtherLines(tx: Tx, companyId: string, entryId: string) {
   if (bank.length === 0) {
     throw new EntryValidationError("NOT_A_BANK_ENTRY", "Only entries with a bank transaction can be recategorized");
   }
+  await assertNoInvoicePayment(
+    tx,
+    bank.map((l) => l.id),
+  );
   return { entry, bank, old: lines.filter((l) => l.bankTransactionId === null) };
 }
 
@@ -212,7 +245,8 @@ async function bankAndOtherLines(tx: Tx, companyId: string, entryId: string) {
  * Replace an entry's non-bank lines with `splits` (signed, debit-positive; they must sum to the negative of the
  * bank lines). Bank lines are untouched. Marks the entry `user`-categorized unless `opts.method` says otherwise; the
  * review status is unchanged. Runs as a savepoint inside a transaction it is given.
- * Checks, in order: NOT_FOUND, READ_ONLY_COMPANY, CLOSED_PERIOD, NOT_A_BANK_ENTRY, line validation, UNKNOWN_LEDGER.
+ * Checks, in order: NOT_FOUND, READ_ONLY_COMPANY, CLOSED_PERIOD, NOT_A_BANK_ENTRY, MATCHED_TO_INVOICE, line
+ * validation, UNKNOWN_LEDGER.
  */
 export async function recategorizeEntry(
   db: DbOrTx,
@@ -305,14 +339,22 @@ export async function setReviewStatus(
   );
 }
 
-/** Shared by update and delete: NOT_FOUND, READ_ONLY_COMPANY, CLOSED_PERIOD (current date), then NOT_MANUAL. */
+/**
+ * Shared by update and delete: NOT_FOUND, READ_ONLY_COMPANY, CLOSED_PERIOD (current date), NOT_MANUAL, then
+ * MATCHED_TO_INVOICE (a typed-in deposit that pays an invoice).
+ */
 async function loadManualEntry(tx: Tx, companyId: string, entryId: string) {
   const entry = await loadEntryRow(tx, companyId, entryId);
   const closeDate = await guardEditable(tx, companyId, entry);
   if (entry.creationSource !== "manual") {
     throw new EntryValidationError("NOT_MANUAL", "Only manual journal entries can be edited or deleted");
   }
-  return { entry, closeDate, lines: await loadLineRows(tx, entryId) };
+  const lines = await loadLineRows(tx, entryId);
+  await assertNoInvoicePayment(
+    tx,
+    lines.map((l) => l.id),
+  );
+  return { entry, closeDate, lines };
 }
 
 function entrySnapshot(entry: EntryRow) {

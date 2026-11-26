@@ -1,12 +1,13 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router";
-import { useLedgers, useSetReview, useTransactionPages } from "../../api/hooks";
+import { Link, useNavigate } from "react-router";
+import { useLedgers, useSetReview, useTags, useTransactionPages } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type {
   Badge as BadgeKind,
   LedgerNode,
   ReviewStatus,
+  TagGroup,
   TransactionCategory,
   TransactionFilter,
   TransactionRow,
@@ -24,8 +25,10 @@ import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { RuleForm } from "../rules/RuleForm";
+import { categoryName } from "./category";
 import { EntryPanel } from "./EntryPanel";
 import { type RuleOffer, ruleOfferLabel } from "./ruleOffer";
+import { BulkTagDialog, TagsCell, TagsLoadFailure } from "./TagPicker";
 import { BADGE_LABEL, type TransactionSort, TransactionsFilters, useTransactionFilters } from "./TransactionsFilters";
 import { type PendingEdit, usePendingEdits } from "./usePendingEdits";
 
@@ -42,12 +45,20 @@ export interface TransactionsScreenProps {
 
 type Pending = ReturnType<typeof usePendingEdits>;
 const NO_LEDGERS: LedgerNode[] = [];
+const NO_TAGS: TagGroup[] = [];
+type ScreenDialog = "shortcuts" | "bulkCategory" | "addTag" | "removeTag";
 const rowId = (r: TransactionRow): string => r.bankTransactionId;
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Splits and closed-period rows are edited in the panel (or by correction), never inline. */
+/**
+ * Splits and closed-period rows are edited in the panel (or by correction), never inline. A deposit that pays an
+ * invoice can't be recategorized at all until it is unmatched on Invoices (MATCHED_TO_INVOICE).
+ */
 const canRecategorize = (row: TransactionRow, readOnly: boolean): boolean =>
-  !readOnly && !row.locked && row.categories.length <= 1;
+  !readOnly && !row.locked && row.paidInvoice === null && row.categories.length <= 1;
+
+/** Why a paying deposit's category is locked (the server's refusal says the same). */
+const PAYS_INVOICE_TEXT = "This deposit pays an invoice: unmatch it first.";
 
 /**
  * Transactions (Mercury's §2): tabs and filters in the URL, an infinitely paged grid with inline staged
@@ -58,13 +69,17 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   const filters = useTransactionFilters();
   const data = useTransactionData(filters.filter);
   const ledgers = useLedgers().data ?? NO_LEDGERS;
+  const tags = useTags();
+  const tagGroups = tags.data?.groups ?? NO_TAGS;
   const accounts = useSeenAccounts(data.rows, company?.id ?? null);
   const pending = usePendingEdits();
   const gridApi = useRef<DataGridApi>(null);
   const nav = useEntryNavigation(data.rows, gridApi);
   const selection = useRowSelection(data.rows, JSON.stringify(filters.filter), company?.id ?? null);
   const picker = useCategoryPicker(ledgers, pending, gridApi);
-  const [dialog, setDialog] = useState<"shortcuts" | "bulkCategory" | null>(null);
+  const [dialog, setDialog] = useState<ScreenDialog | null>(null);
+  // A bulk tag change clears the selection, and its trigger with the action bar: focus goes to the heading.
+  useFocusHeadingOnClose(dialog);
   const onRowKeyDown = useRowKeys({ readOnly, picker, selection, onHelp: () => setDialog("shortcuts") });
   const columns = useColumns(pending.edits, readOnly, picker.open);
   const postCorrection = useCorrectionHandler(onPostCorrection);
@@ -78,7 +93,9 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
         accounts={accounts}
         ledgers={ledgers}
         categoryLabel={filterCategoryLabel(data.rows, filters.values.category)}
+        tagGroups={tagGroups}
       />
+      <TagsLoadFailure tags={tags} />
       <GridSection
         data={data}
         columns={columns}
@@ -95,7 +112,9 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
           selectedRows={selection.rows}
           pending={pending}
           onClearSelection={() => selection.set([])}
-          onSetCategory={() => setDialog("bulkCategory")}
+          onDialog={setDialog}
+          tagsKnown={tags.data !== undefined}
+          canAddTag={tagGroups.some((g) => g.tags.some((t) => t.enabled))}
           onCreateRule={rules.create}
         />
       )}
@@ -106,6 +125,7 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
         selectedRows={selection.rows}
         ledgers={ledgers}
         onStage={pending.stage}
+        onClearSelection={() => selection.set([])}
       />
       <EntryPanel
         {...nav.panelProps}
@@ -466,6 +486,7 @@ function useColumns(
         width: "minmax(200px, 1.4fr)",
         cell: (r) => <DescriptionCell row={r} />,
       },
+      { id: "tags", header: "Tags", width: "minmax(120px, 0.7fr)", cell: (r) => <TagsCell tags={r.tags} /> },
       {
         id: "amount",
         header: "Amount",
@@ -483,12 +504,6 @@ function useColumns(
 const categoryLabel = (c: TransactionCategory | undefined): string | undefined =>
   c ? `${c.ledgerCode} ${c.ledgerName}` : undefined;
 
-/** The category as the row reports it (not via LedgerPicker, so an archived ledger still shows its name). */
-function categoryName(row: TransactionRow): string {
-  if (row.categories.length > 1) return `Split (${row.categories.length})`;
-  return row.categories[0]?.ledgerName ?? "Uncategorized";
-}
-
 interface CategoryCellProps {
   row: TransactionRow;
   edit: PendingEdit | undefined;
@@ -502,12 +517,15 @@ function CategoryCell({ row, edit, editable, onPick }: CategoryCellProps) {
   const body = (
     <>
       <span className="mb-tx-cat__name">{name}</span>
-      <Badge
-        tone={edit ? (edit.error ? "negative" : "warning") : BADGE_TONE[row.badge]}
-        title={edit?.error ?? `Categorization method: ${status}`}
-      >
-        {status}
-      </Badge>
+      {/* A paying deposit's "Pays INV-…" says how it was categorized; the method badge would only crowd the name. */}
+      {row.paidInvoice && !edit ? null : (
+        <Badge
+          tone={edit ? (edit.error ? "negative" : "warning") : BADGE_TONE[row.badge]}
+          title={edit?.error ?? `Categorization method: ${status}`}
+        >
+          {status}
+        </Badge>
+      )}
     </>
   );
   return (
@@ -528,6 +546,7 @@ function CategoryCell({ row, edit, editable, onPick }: CategoryCellProps) {
           {body}
         </span>
       )}
+      {row.paidInvoice ? <PaidInvoiceNote invoice={row.paidInvoice} /> : null}
       <span className={`mb-tx-review${row.reviewStatus === "unreviewed" ? " mb-tx-review--todo" : ""}`}>
         {row.reviewStatus === "unreviewed" ? "To review" : "Reviewed"}
       </span>
@@ -537,6 +556,23 @@ function CategoryCell({ row, edit, editable, onPick }: CategoryCellProps) {
           <span className="mb-sr-only">Locked</span>
         </span>
       ) : null}
+    </span>
+  );
+}
+
+/**
+ * Why the category is locked, short enough to read at the column's minimum width: a lock and "Pays INV-…" (a link to
+ * the invoice). The full reason is in the DOM for screen readers and in the title. Keyboard: the entry panel links it.
+ */
+function PaidInvoiceNote({ invoice }: { invoice: NonNullable<TransactionRow["paidInvoice"]> }) {
+  const number = invoice.number ?? "the invoice";
+  return (
+    <span className="mb-tx-paid" title={`${PAYS_INVOICE_TEXT} It pays ${number}.`}>
+      <Icon name="lock" size={12} />
+      <span className="mb-sr-only">{PAYS_INVOICE_TEXT}</span>
+      <Link tabIndex={-1} to={`/invoices?invoice=${encodeURIComponent(invoice.invoiceId)}`}>
+        {`Pays ${number}`}
+      </Link>
     </span>
   );
 }
@@ -594,17 +630,21 @@ interface ActionBarProps {
   selectedRows: TransactionRow[];
   pending: Pending;
   onClearSelection: () => void;
-  onSetCategory: () => void;
+  onDialog: (dialog: ScreenDialog) => void;
+  /** The tag list loaded: until then "Remove tag" has nothing to offer. */
+  tagsKnown: boolean;
+  /** An enabled tag exists to add. */
+  canAddTag: boolean;
   onCreateRule: (entryId: string) => void;
 }
 
 /** Bottom bar: bulk actions for the selection, and "N pending · Save · Discard" for staged edits. */
-function ActionBar({ selectedRows, pending, onClearSelection, onSetCategory, onCreateRule }: ActionBarProps) {
+function ActionBar({ selectedRows, pending, onClearSelection, onDialog, onCreateRule, ...tags }: ActionBarProps) {
   if (selectedRows.length === 0 && pending.count === 0) return null;
   return (
     <div className="mb-tx-actionbar">
       {selectedRows.length > 0 ? (
-        <BulkActions rows={selectedRows} onClear={onClearSelection} onSetCategory={onSetCategory} />
+        <BulkActions rows={selectedRows} onClear={onClearSelection} onDialog={onDialog} {...tags} />
       ) : null}
       {pending.count > 0 ? <PendingActions pending={pending} onCreateRule={onCreateRule} /> : null}
     </div>
@@ -614,11 +654,17 @@ function ActionBar({ selectedRows, pending, onClearSelection, onSetCategory, onC
 interface BulkActionsProps {
   rows: TransactionRow[];
   onClear: () => void;
-  onSetCategory: () => void;
+  onDialog: (dialog: ScreenDialog) => void;
+  tagsKnown: boolean;
+  canAddTag: boolean;
 }
 
-/** Review is all-or-nothing on the server, so closed-period rows are left out (and counted). */
-function BulkActions({ rows, onClear, onSetCategory }: BulkActionsProps) {
+/**
+ * Review is all-or-nothing on the server, so closed-period rows are left out (and counted). Tags are labels, so "Add
+ * tag" and "Remove tag" take every selected row, closed ones too; "Remove tag" only when a selected row has a tag, and
+ * disabled until the tag list has loaded (its dialog offers tags from that list).
+ */
+function BulkActions({ rows, onClear, onDialog, tagsKnown, canAddTag }: BulkActionsProps) {
   const toast = useToast();
   const setReview = useSetReview();
   const bulkReview = async (status: ReviewStatus) => {
@@ -644,9 +690,19 @@ function BulkActions({ rows, onClear, onSetCategory }: BulkActionsProps) {
       <Button size="sm" disabled={setReview.isPending} onClick={() => bulkReview("unreviewed")}>
         Mark to review
       </Button>
-      <Button size="sm" onClick={onSetCategory}>
+      <Button size="sm" onClick={() => onDialog("bulkCategory")}>
         Set category…
       </Button>
+      {canAddTag ? (
+        <Button size="sm" onClick={() => onDialog("addTag")}>
+          Add tag
+        </Button>
+      ) : null}
+      {rows.some((r) => r.tags.length > 0) ? (
+        <Button size="sm" disabled={!tagsKnown} onClick={() => onDialog("removeTag")}>
+          Remove tag
+        </Button>
+      ) : null}
       <Button size="sm" variant="ghost" onClick={onClear}>
         Clear selection
       </Button>
@@ -689,19 +745,24 @@ function PendingActions({ pending, onCreateRule }: { pending: Pending; onCreateR
 }
 
 interface ScreenDialogsProps {
-  dialog: "shortcuts" | "bulkCategory" | null;
+  dialog: ScreenDialog | null;
   onClose: () => void;
   selectedRows: TransactionRow[];
   ledgers: LedgerNode[];
   onStage: (edits: PendingEdit[]) => void;
+  onClearSelection: () => void;
 }
 
-function ScreenDialogs({ dialog, onClose, selectedRows, ledgers, onStage }: ScreenDialogsProps) {
+function ScreenDialogs({ dialog, onClose, selectedRows, ledgers, onStage, onClearSelection }: ScreenDialogsProps) {
+  const tagMode = dialog === "addTag" ? "add" : dialog === "removeTag" ? "remove" : null;
   return (
     <>
       <ShortcutsDialog open={dialog === "shortcuts"} onClose={onClose} />
       {dialog === "bulkCategory" ? (
         <BulkCategoryDialog rows={selectedRows} ledgers={ledgers} onApply={onStage} onClose={onClose} />
+      ) : null}
+      {tagMode ? (
+        <BulkTagDialog mode={tagMode} rows={selectedRows} onClose={onClose} onDone={onClearSelection} />
       ) : null}
     </>
   );
@@ -714,6 +775,20 @@ interface BulkCategoryDialogProps {
   onClose: () => void;
 }
 
+const rowsWord = (n: number): string => `${n} split or closed-period ${n === 1 ? "row" : "rows"}`;
+
+/** What "Set category…" left out and why: deposits that pay an invoice first, then split or closed-period rows. */
+function skippedText(rows: TransactionRow[], eligible: number): string | null {
+  const paying = rows.filter((r) => r.paidInvoice !== null).length;
+  const other = rows.length - eligible - paying;
+  const parts = [
+    paying === 1 ? "1 row pays an invoice and was left as it is" : null,
+    paying > 1 ? `${paying} rows pay an invoice and were left as they are` : null,
+    other > 0 ? `${rowsWord(other)} skipped` : null,
+  ].filter((p): p is string => p !== null);
+  return parts.length > 0 ? `${parts.join("; ")}.` : null;
+}
+
 /** "Set category…" for the selection: stages one pending edit per eligible row. */
 function BulkCategoryDialog({ rows, ledgers, onApply, onClose }: BulkCategoryDialogProps) {
   const toast = useToast();
@@ -724,8 +799,8 @@ function BulkCategoryDialog({ rows, ledgers, onApply, onClose }: BulkCategoryDia
     const ledger = ledgerId ? findLedger(ledgers, ledgerId) : undefined;
     if (!ledger) return;
     onApply(eligible.map((r) => stagedEdit(r, ledger)));
-    const skipped = rows.length - eligible.length;
-    if (skipped > 0) toast.show(`${skipped} split or closed-period ${skipped === 1 ? "row" : "rows"} skipped`);
+    const skipped = skippedText(rows, eligible.length);
+    if (skipped) toast.show(skipped);
     onClose();
   };
   return (

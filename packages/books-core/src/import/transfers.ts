@@ -9,6 +9,7 @@ import { isLocked } from "../ledger/entry-validation.ts";
 import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
 import type { BatchRecord, RowRecord } from "./batch-data.ts";
+import { bookedCentsSql } from "./booked-cents.ts";
 import { ImportBatchError } from "./errors.ts";
 import { chosenByUser, type TransferCounterpart, type TransferKind, type TransferProposal } from "./types.ts";
 
@@ -51,7 +52,7 @@ async function ledgerWhere(tx: DbOrTx, companyId: string, where: ReturnType<type
 }
 
 /** cardPayment: Credit Card Payments in Transit (purpose, else 19300), else the own-transfer ledger; ownTransfer: 19000. */
-async function clearingLedger(tx: DbOrTx, companyId: string, kind: TransferKind): Promise<Ledger | null> {
+export async function clearingLedger(tx: DbOrTx, companyId: string, kind: TransferKind): Promise<Ledger | null> {
   const own = async () =>
     (await ledgerWhere(tx, companyId, eq(ledgers.requiredPurpose, "accountTransfers"))) ??
     (await ledgerWhere(tx, companyId, eq(ledgers.sortCode, "19000")));
@@ -261,10 +262,14 @@ const NETTED_SQL = sql`exists (
     and not exists (select 1 from transfer_matches m2
       where m2.from_bank_transaction_id = bt2.id or m2.to_bank_transaction_id = bt2.id))`;
 
-/** Booked bank transactions in the window whose entry's other line is on `ledgerSql` and that no match holds yet. */
+/**
+ * Booked bank transactions in the window whose entry's other line is on `ledgerSql` and that no match holds yet, at
+ * their books' amount (`bookedCentsSql`: an exported card row's stored amount has the opposite sign).
+ */
 async function booked(tx: Tx, companyId: string, w: Window, ledgerSql: ReturnType<typeof sql>, onlyFeed: boolean) {
   const res = await tx.execute<BookedRow>(sql`
-    select distinct on (bt.id) bt.id as bt_id, bt.source_account_id as account_id, bt.amount_cents::text as cents,
+    select distinct on (bt.id) bt.id as bt_id, bt.source_account_id as account_id,
+      ${bookedCentsSql(sql.raw("bt"))}::text as cents,
       coalesce(e.description, bt.description) as description, e.entry_date::text as date, e.id as entry_id,
       lg.id as ledger_id, lg.name as ledger_name, bt.import_batch_id as batch_id, ${NETTED_SQL} as netted,
       bt.ext_bank_id as bank_ref, (select mt.related from mercury_transactions mt

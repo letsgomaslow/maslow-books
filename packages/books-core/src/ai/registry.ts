@@ -1,7 +1,7 @@
 import type { DbOrTx } from "../ledger/audit.ts";
 import { getAiSettings, providerKeyLast4 } from "../settings/app-settings.ts";
 import type { AiProvider, ProviderDescriptor, ProviderId, ProviderStatus } from "./types.ts";
-import { aiUsageSummary, emptyUsage, type ProviderUsageSummary } from "./usage.ts";
+import { aiUsageSummary, emptyUsage, type LastRun, lastRuns, type ProviderUsageSummary } from "./usage.ts";
 
 export type ProviderListing = {
   descriptor: ProviderDescriptor;
@@ -16,6 +16,11 @@ export type ProviderListing = {
   keyLast4: string | null;
   /** All runs so far. */
   usage: ProviderUsageSummary;
+  /**
+   * The latest run (`ai_runs`), or null before the first. "Connected" is only a sign-in or key check, so Settings
+   * shows a failed last run beside it (P5-16).
+   */
+  lastRun: LastRun | null;
 };
 
 export interface AiRegistry {
@@ -45,7 +50,12 @@ export function createAiRegistry(providers: AiProvider[]): AiRegistry {
     providers,
     get: (id) => byId.get(id),
     async listProviders(db) {
-      const [settings, keys, usage] = await Promise.all([getAiSettings(db), providerKeyLast4(db), aiUsageSummary(db)]);
+      const [settings, keys, usage, last] = await Promise.all([
+        getAiSettings(db),
+        providerKeyLast4(db),
+        aiUsageSummary(db),
+        lastRuns(db),
+      ]);
       return Promise.all(
         providers.map(async (p) => {
           const { id } = p.descriptor;
@@ -58,6 +68,7 @@ export function createAiRegistry(providers: AiProvider[]): AiRegistry {
             hasKey: keyLast4 !== null,
             keyLast4,
             usage: usage.find((u) => u.providerId === id) ?? emptyUsage(id),
+            lastRun: last.get(id) ?? null,
           };
         }),
       );

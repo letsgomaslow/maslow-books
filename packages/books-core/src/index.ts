@@ -28,6 +28,7 @@ export * from "./ai/types.ts";
 export * from "./ai/usage.ts";
 export { STARTER_CHART, type StarterLedger } from "./chart/starter.ts";
 export { TAX_CATEGORIES, type TaxCategory } from "./chart/tax-categories.ts";
+export * from "./cleanup/card-payments.ts";
 export * from "./cleanup/detectors.ts";
 export * from "./cleanup/lifecycle.ts";
 export * from "./close/checklist.ts";
@@ -100,9 +101,29 @@ export type { Repoint, Settled } from "./import/transfer-post.ts";
 export * from "./import/transfers.ts";
 export * from "./import/types.ts";
 export * from "./import/undo.ts";
+export {
+  type InvoiceDetail,
+  type InvoiceDetailLine,
+  type InvoicePayment,
+  invoiceDetail,
+  type MercuryInvoicePayment,
+  type UnmatchBlock,
+} from "./invoices/detail.ts";
+export * from "./invoices/errors.ts";
+export { type MatchInput, matchInvoicePayment, unmatchInvoicePayment } from "./invoices/match.ts";
+export { type MatchPreview, previewInvoiceMatch } from "./invoices/preview.ts";
+export { allocatePayment, type PlannedLine, planSplit, type SplitPlan } from "./invoices/split.ts";
+export {
+  type CandidateReason,
+  type DepositCandidate,
+  suggestDeposits,
+  type UnmatchedDeposit,
+  unmatchedDeposits,
+} from "./invoices/suggest.ts";
 export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/errors.ts";
 export * from "./ledger/index.ts";
 export * from "./mercury/accounts.ts";
+export * from "./mercury/attachments.ts";
 export {
   backfillFromMirror,
   MERCURY_BOOKS_END,
@@ -112,6 +133,14 @@ export * from "./mercury/card-sign.ts";
 export { applyMercuryChange } from "./mercury/changes.ts";
 export * from "./mercury/client.ts";
 export * from "./mercury/errors.ts";
+export {
+  INVOICES_FORBIDDEN_MESSAGE,
+  INVOICES_NOT_FOUND_MESSAGE,
+  type InvoiceSkipReason,
+  type InvoiceSyncCounts,
+  type InvoiceSyncResult,
+  syncMercuryInvoices,
+} from "./mercury/invoices-sync.ts";
 export * from "./mercury/org.ts";
 export {
   BOOKS_FORBIDDEN_MESSAGE,
@@ -125,6 +154,7 @@ export {
   useMercuryCategorization,
 } from "./mercury/shadow.ts";
 export { snapshotOf, type TxnSnapshot } from "./mercury/snapshots.ts";
+export * from "./mercury/statement-history.ts";
 export {
   isSyncRunning,
   SYNC_RUNNING_MESSAGE,
@@ -136,7 +166,7 @@ export {
   type SyncStep,
   syncMercury,
 } from "./mercury/sync.ts";
-export { getSyncStatus, type MercurySyncStatus, syncCandidates } from "./mercury/sync-status.ts";
+export { getSyncStatus, type LastInvoiceSync, type MercurySyncStatus, syncCandidates } from "./mercury/sync-status.ts";
 export * from "./mercury/token.ts";
 export {
   type KnownTxn,
@@ -161,6 +191,18 @@ export {
   type ReceiptUpload,
   type ReceiptView,
 } from "./receipts/views.ts";
+export {
+  type Differences,
+  type Divergence,
+  findDifferences,
+  type Suspect,
+  type SuspectKind,
+} from "./reconcile/differences.ts";
+export * from "./reconcile/errors.ts";
+export { type PeriodStatus, type ReconciliationPeriod, reconciliationPeriods } from "./reconcile/periods.ts";
+export * from "./reconcile/reconcile.ts";
+export { accountRegister, type Register, type RegisterLine } from "./reconcile/register.ts";
+export type { StatementBalance, StatementSource } from "./reconcile/statements.ts";
 export * from "./reports/index.ts";
 export * from "./rules/apply.ts";
 export * from "./rules/rules.ts";
@@ -170,6 +212,8 @@ export * from "./secret-store/memory.ts";
 export * from "./secret-store/run-command.ts";
 export * from "./secret-store/store.ts";
 export * from "./settings/app-settings.ts";
+export * from "./tags/errors.ts";
+export * from "./tags/tags.ts";
 export * from "./tax/catalog/index.ts";
 export * from "./tax/contractors.ts";
 export * from "./tax/corrections-report.ts";
@@ -178,6 +222,7 @@ export {
   centsToDecimal,
   columnLabel,
   csvField,
+  formulaSafe,
   profitAndLossCsv,
   taxSummaryCsv,
   trialBalanceCsv,

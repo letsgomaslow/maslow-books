@@ -52,6 +52,8 @@ export const transactionQuery = z.object({
   minCents: cents.optional(),
   maxCents: cents.optional(),
   sort: z.enum(["dateDesc", "dateAsc", "amountDesc", "amountAsc"]).optional(),
+  /** `tags=<id,id>`: rows carrying any of these tags (books-core's `tagIds`). */
+  tags: csv(z.string().min(1)).optional(),
   ...paging,
 });
 
@@ -95,6 +97,7 @@ export const businessProfileBody = z.object({
   legalStructure: profileText,
   taxClassification: profileText,
   ein: profileText,
+  duns: profileText,
   formationState: profileText,
   dateFormed: profileText,
   registeredStates: z.array(z.string()).optional(),
@@ -167,7 +170,28 @@ export const refreshBody = z.object({ asOf: isoDate.optional() }).default({});
 export const invoiceQuery = z.object({
   status: z.string().min(1).optional(),
   customerId: z.string().min(1).optional(),
+  /** `true`: only invoices open for a payment (the invoice picker when matching a deposit). */
+  open: bool.optional(),
 });
+/** `GET /invoices/unmatched-deposits`: the deposit dates to look at. */
+export const unmatchedDepositsQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() });
+/** `GET /invoices/:invoiceId/match-preview`: the deposit whose match is previewed. */
+export const matchPreviewQuery = z.object({ bankTransactionId: z.string().min(1) });
+/** `POST /invoices/:invoiceId/payments`: the deposit, and a revenue ledger for invoice lines that have none. */
+export const invoiceMatchBody = z
+  .object({ bankTransactionId: z.string().min(1), ledgerForUnmapped: z.string().min(1).optional() })
+  .strict();
+
+/** `GET /card-payments` and its CSV: open tasks only (the default), or every status. */
+export const cardPaymentsQuery = z.object({ status: z.enum(["open", "all"]).optional() });
+/** `POST /card-payments/preview` and `/paid`: the tasks, the card they paid, and a correction date for closed ones. */
+export const cardPaidBody = z
+  .object({
+    taskIds: z.array(z.string().min(1)).min(1),
+    cardSourceAccountId: z.string().min(1),
+    correctionDate: isoDate.optional(),
+  })
+  .strict();
 
 const split = z.object({
   ledgerId: z.string().min(1),
@@ -176,6 +200,30 @@ const split = z.object({
   tagIds: z.array(z.string().min(1)).optional(),
 });
 export const categorizationBody = z.object({ splits: z.array(split).min(1) });
+
+/** `POST /tag-groups` and `PATCH /tag-groups/:id`. */
+export const tagGroupBody = z.object({ name: z.string() }).strict();
+
+/** A tag's group: an id, or `null` for none (the list's "ungrouped" bucket is never a group id). */
+const tagGroupId = z.string().min(1).nullable();
+
+export const tagCreateBody = z.object({ name: z.string(), groupId: tagGroupId }).strict();
+
+export const tagPatchBody = z
+  .object({ name: z.string().optional(), groupId: tagGroupId.optional(), enabled: z.boolean().optional() })
+  .strict();
+
+/** The most tags one `POST /entries/tags` may add (and, separately, remove). */
+export const MAX_TAGS_PER_CHANGE = 10;
+
+/** `POST /entries/tags`: tags only. Any other key (a ledger, splits, an amount) is refused, never ignored. */
+export const entryTagsBody = z
+  .object({
+    entryIds: z.array(z.string().min(1)).min(1),
+    add: z.array(z.string().min(1)).max(MAX_TAGS_PER_CHANGE).optional(),
+    remove: z.array(z.string().min(1)).max(MAX_TAGS_PER_CHANGE).optional(),
+  })
+  .strict();
 
 export const reviewBody = z.object({
   entryIds: z.array(z.string().min(1)).min(1),
@@ -256,8 +304,29 @@ export const comparisonQuery = z.object({
 /** `POST /mercury/books-pull`: the window, by default the synced one (sync start − 14 days to today). */
 export const booksPullBody = z.object({ from: isoDate.optional(), to: isoDate.optional() }).default({});
 
+/** `POST /mercury/statements/load`: the first day whose statements load, by default the books start date. */
+export const statementsLoadBody = z.object({ since: isoDate.optional() }).default({});
+
+/**
+ * Reconciliation dates are plain text here: books-core refuses one that isn't a real date, or that no period of the
+ * account ends on, with `INVALID_DATE` (400), in its own words for each case.
+ */
+const reconcileDate = z.string().min(1).max(32);
+
+/** `GET /reconciliation/:sourceAccountId?year=`. */
+export const reconcileYearQuery = z.object({ year: z.coerce.number().int().min(1).max(9999) });
+/** `GET …/register?end=`, `GET …/differences?end=` and `DELETE …/reconciled?end=`. */
+export const reconcileEndQuery = z.object({ end: reconcileDate });
+/** `PUT /reconciliation/:sourceAccountId/statement`: a typed balance in natural terms; null clears it. */
+export const reconcileStatementBody = z.object({ endDate: reconcileDate, endingCents: cents.nullable() }).strict();
+/** `POST /reconciliation/:sourceAccountId/reconciled`. */
+export const reconcileMarkBody = z.object({ endDate: reconcileDate }).strict();
+
 /** The pasted AI provider key; checked (and never echoed) by books-core. */
 export const aiKeyBody = z.object({ key: z.string().max(2000) });
+
+/** `POST /api/ai/providers/:id/test`: the business the test run is recorded against (the UI's current one). */
+export const aiTestRunBody = z.object({ companyId: z.string().min(1) });
 
 /** `GET /api/ai/usage`. */
 export const aiUsageQuery = z.object({ since: isoDate.optional() });

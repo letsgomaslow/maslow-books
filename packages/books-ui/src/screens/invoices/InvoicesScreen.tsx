@@ -1,17 +1,23 @@
 import { useId, useState } from "react";
-import { useInvoices } from "../../api/hooks";
+import { useInvoices, useSyncInvoices } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
 import type { InvoiceRow, IsoDate } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { formatDate, todayIso } from "../../format/date";
 import { formatCents, sumCents } from "../../format/money";
+import { InvoicePanel } from "./InvoicePanel";
 import { type InvoiceStatus, inTab, invoiceStatus } from "./invoiceStatus";
+import { SyncInvoicesButton, SyncInvoicesResult, useInvoiceSyncAccess } from "./SyncInvoices";
+import { UnmatchedDeposits } from "./UnmatchedDeposits";
 
-type TabId = "all" | "open" | "paid" | "overdue";
-const TABS: { id: TabId; label: string }[] = [
+type StatusTab = "all" | "open" | "paid" | "overdue";
+type TabId = StatusTab | "unmatched";
+const TABS: { id: StatusTab; label: string }[] = [
   { id: "all", label: "All" },
   { id: "open", label: "Open" },
   { id: "paid", label: "Paid" },
@@ -24,45 +30,87 @@ interface Row {
   status: InvoiceStatus;
 }
 
-/** Imported invoices (read-only; editing is Plan 3) by status tab, with a per-customer summary. */
+/**
+ * Invoices from the Mercury Books export and Mercury Invoicing, by status tab, with a per-customer summary. A row
+ * opens its panel (`?invoice=`), where deposits are matched to it. Working books also get "Unmatched deposits" and,
+ * with a Mercury connection, "Sync invoices from Mercury".
+ */
 export function InvoicesScreen({ today }: { today?: IsoDate }) {
   const now = today ?? todayIso();
   const invoices = useInvoices();
-  const [tab, setTab] = useState<TabId>("all");
+  const { readOnly } = useCompany();
+  const panel = useSidePanelParam("invoice");
+  const sync = useSyncInvoices();
+  const access = useInvoiceSyncAccess();
   const all = invoices.data ?? NO_INVOICES;
-  const withStatus: Row[] = all.map((inv) => ({ inv, status: invoiceStatus(inv, now) }));
-  const content = () => {
-    if (invoices.error) {
-      return <ErrorAlert message={`Could not load invoices: ${invoices.error.message}`} />;
-    }
-    if (invoices.isPending) return <p className="mb-report__loading">Loading invoices…</p>;
-    const rows = withStatus.filter((r) => inTab(tab, r.status.kind));
-    if (rows.length === 0) return <EmptyState title="No invoices here" />;
-    return <InvoiceTable rows={rows} />;
-  };
+  const rows: Row[] = all.map((inv) => ({ inv, status: invoiceStatus(inv, now) }));
+  const header = (
+    <>
+      <PageHeader
+        title="Invoices"
+        meta={readOnly ? "Read-only: imported from Mercury" : undefined}
+        actions={access.canSync ? <SyncInvoicesButton sync={sync} /> : undefined}
+      />
+      <SyncInvoicesResult sync={sync} access={access} />
+    </>
+  );
   if (invoices.data && all.length === 0) {
     return (
       <div className="mb-report">
-        <PageHeader title="Invoices" meta="Read-only: imported from Mercury" />
-        <EmptyState title="No invoices" description="Invoices imported from Mercury Books appear here." />
+        {header}
+        <EmptyState
+          title="No invoices"
+          description="Invoices from the Mercury Books export and from Mercury Invoicing appear here."
+        />
       </div>
     );
   }
   return (
     <div className="mb-report">
-      <PageHeader title="Invoices" meta="Read-only: imported from Mercury" />
-      <Tabs
-        label="Invoice status"
-        value={tab}
-        onChange={(id) => setTab(id as TabId)}
-        tabs={TABS.map((t) => ({
-          ...t,
-          count: invoices.data ? withStatus.filter((r) => inTab(t.id, r.status.kind)).length : undefined,
-          content: t.id === tab ? content() : null,
-        }))}
-      />
-      {all.length > 0 ? <CustomerSummary rows={withStatus} /> : null}
+      {header}
+      <InvoiceTabs invoices={invoices} rows={rows} onOpen={panel.open} />
+      {all.length > 0 ? <CustomerSummary rows={rows} /> : null}
+      <InvoicePanel key={panel.value ?? "closed"} invoiceId={panel.value} onClose={panel.close} today={now} />
     </div>
+  );
+}
+
+interface InvoiceTabsProps {
+  invoices: ReturnType<typeof useInvoices>;
+  rows: Row[];
+  onOpen: (invoiceId: string) => void;
+}
+
+/** The status tabs over the invoice table, then (working books only) "Unmatched deposits". */
+function InvoiceTabs({ invoices, rows, onOpen }: InvoiceTabsProps) {
+  const { readOnly } = useCompany();
+  const [tab, setTab] = useState<TabId>("all");
+  const content = (id: StatusTab) => {
+    if (invoices.error) {
+      return <ErrorAlert message={`Could not load invoices: ${invoices.error.message}`} />;
+    }
+    if (invoices.isPending) return <p className="mb-report__loading">Loading invoices…</p>;
+    const shown = rows.filter((r) => inTab(id, r.status.kind));
+    if (shown.length === 0) return <EmptyState title="No invoices here" />;
+    return <InvoiceTable rows={shown} onOpen={onOpen} />;
+  };
+  const statusTabs = TABS.map((t) => ({
+    ...t,
+    count: invoices.data ? rows.filter((r) => inTab(t.id, r.status.kind)).length : undefined,
+    content: t.id === tab ? content(t.id) : null,
+  }));
+  const unmatched = {
+    id: "unmatched",
+    label: "Unmatched deposits",
+    content: tab === "unmatched" ? <UnmatchedDeposits /> : null,
+  };
+  return (
+    <Tabs
+      label="Invoices by status, and unmatched deposits"
+      value={tab}
+      onChange={(id) => setTab(id as TabId)}
+      tabs={readOnly ? statusTabs : [...statusTabs, unmatched]}
+    />
   );
 }
 
@@ -79,7 +127,12 @@ const HEADERS = [
 
 const dateCell = (iso: string | null): string => (iso ? formatDate(iso, "grid") : "—");
 
-function InvoiceTable({ rows }: { rows: Row[] }) {
+/** Mercury Invoicing's status beside the books' badge, unless it says the same. */
+function mercuryBeside(inv: InvoiceRow, label: string): string | null {
+  return inv.mercuryStatus && inv.mercuryStatus !== label ? `Mercury: ${inv.mercuryStatus}` : null;
+}
+
+function InvoiceTable({ rows, onOpen }: { rows: Row[]; onOpen: (invoiceId: string) => void }) {
   return (
     <table className="mb-journal" aria-label="Invoices">
       <thead>
@@ -94,7 +147,11 @@ function InvoiceTable({ rows }: { rows: Row[] }) {
       <tbody>
         {rows.map(({ inv, status }) => (
           <tr key={inv.id}>
-            <th scope="row">{inv.number ?? "—"}</th>
+            <th scope="row">
+              <button type="button" className="mb-invoices__open" onClick={() => onOpen(inv.id)}>
+                {inv.number ?? "No number"}
+              </button>
+            </th>
             <td>{inv.customerName ?? "—"}</td>
             <td className="mb-journal__date">{dateCell(inv.issueDate)}</td>
             <td className="mb-journal__date">{dateCell(inv.dueDate)}</td>
@@ -103,6 +160,9 @@ function InvoiceTable({ rows }: { rows: Row[] }) {
             <td className="mb-num">{formatCents(inv.balanceCents)}</td>
             <td>
               <Badge tone={status.tone}>{status.label}</Badge>
+              {mercuryBeside(inv, status.label) ? (
+                <span className="mb-invoices__mercury">{mercuryBeside(inv, status.label)}</span>
+              ) : null}
             </td>
           </tr>
         ))}

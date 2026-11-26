@@ -8,6 +8,7 @@ import type { Cents } from "../money.ts";
 import { payeeKey, titleCase } from "../rules/suggest.ts";
 import { getAiSettings } from "../settings/app-settings.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
+import { bookedCentsSql } from "./booked-cents.ts";
 import type { ImportBlocker } from "./errors.ts";
 import { type Continuity, continuity, type TieOut, tieOut } from "./gate.ts";
 import { lockedThrough, newlyHeldWarnings, rowsAsOfNow } from "./held.ts";
@@ -149,7 +150,8 @@ async function bankDuplicates(db: DbOrTx, ids: string[]): Promise<Map<string, Du
     .select({
       id: bankTransactions.id,
       description: bankTransactions.description,
-      amountCents: bankTransactions.amountCents,
+      // The books' amount: an exported card row's stored amount has the opposite sign (`bookedCentsSql`).
+      amountCents: sql<string>`${bookedCentsSql(sql.raw(`"bank_transactions"`))}::text`,
       batchId: bankTransactions.importBatchId,
       date: sql<string>`coalesce((select e.entry_date::text from journal_lines l join journal_entries e
         on e.id = l.journal_entry_id where l.bank_transaction_id = "bank_transactions"."id" limit 1),
@@ -165,7 +167,7 @@ async function bankDuplicates(db: DbOrTx, ids: string[]): Promise<Map<string, Du
         importRowId: null,
         date: r.date,
         description: r.description ?? "",
-        amountCents: r.amountCents,
+        amountCents: BigInt(r.amountCents),
         batchId: r.batchId,
         correctionEntryId: null,
       },

@@ -2,6 +2,8 @@ import {
   type AiErrorCode,
   AiSettingsError,
   AiTaskError,
+  CardPaymentError,
+  type CardPaymentErrorCode,
   CategoryFieldError,
   CloseBlockedError,
   CompanyEditError,
@@ -11,6 +13,8 @@ import {
   FORBIDDEN_MESSAGE,
   ImportBatchError,
   ImportGateError,
+  type InvoiceMatchCode,
+  InvoiceMatchError,
   LedgerEditError,
   MercuryApiError,
   MercuryError,
@@ -20,9 +24,13 @@ import {
   ProfileFieldError,
   ReceiptError,
   type ReceiptErrorCode,
+  ReconcileError,
+  type ReconcileErrorCode,
   RuleError,
   SecretStoreError,
   SourceAccountFieldError,
+  TagError,
+  type TagErrorCode,
   TaxError,
   type TaxErrorCode,
   TaxMoneyFieldError,
@@ -67,6 +75,8 @@ const CONFLICT_CODES = new Set([
   "TAXES_FILED",
   "TAXES_FILED_AFTER_CLOSE",
   "MISSING_OPENING_LEDGER",
+  // The deposit pays an invoice: unmatch it first (ruling G18).
+  "MATCHED_TO_INVOICE",
 ]);
 
 const MERCURY_STATUS: Record<MercuryErrorCode, number> = {
@@ -118,12 +128,98 @@ const RECEIPT_STATUS: Record<ReceiptErrorCode, number> = {
   UNSUPPORTED_FILE: 415,
 };
 
+/**
+ * Reconciliation: the books' state refuses (409); an account that isn't the company's reconcilable one is 404; a date
+ * that isn't a real date, or that no statement period of the account ends on, is 400 (books-core words each case).
+ */
+const RECONCILE_STATUS: Record<ReconcileErrorCode, number> = {
+  NOT_BALANCED: 409,
+  NO_STATEMENT: 409,
+  STATEMENT_FROM_SOURCE: 409,
+  UNKNOWN_ACCOUNT: 404,
+  INVALID_DATE: 400,
+};
+
+/** Invoice matching: every refusal is the books' state (the invoice, the deposit or Mercury's split), never bad input. */
+const INVOICE_MATCH_STATUS: Record<InvoiceMatchCode, number> = {
+  INVOICE_NOT_OPEN: 409,
+  NOT_A_DEPOSIT: 409,
+  DEPOSIT_REVERSED: 409,
+  ALREADY_MATCHED: 409,
+  AMOUNT_EXCEEDS_REMAINING: 409,
+  PARTIAL_NEEDS_POSITIVE_LINES: 409,
+  LINE_NEEDS_LEDGER: 409,
+  SHARED_DEPOSIT: 409,
+};
+
 /** No catalog or no such line is a bad request (422); no tax classification is the profile's state (409). */
 const TAX_STATUS: Record<TaxErrorCode, number> = {
   TAX_YEAR_UNSUPPORTED: 422,
   UNKNOWN_TAX_LINE: 422,
   NO_TAX_CLASSIFICATION: 409,
 };
+
+/**
+ * The card-payment worksheet's refusals, in the owner's words (ruling G21: never the code or an id). A wrong task kind
+ * or an account that isn't a card is a bad choice (422); a settled task, a lost bank line or a card row booked where
+ * the pair can't net is the books' state (409).
+ */
+export const CARD_PAYMENT_ERRORS: Record<CardPaymentErrorCode, { status: number; message: string }> = {
+  WRONG_TASK_KIND: { status: 422, message: "Only card payments can be recorded on the card payment worksheet." },
+  TASK_NOT_OPEN: {
+    status: 409,
+    message: "This card payment is already done. Reload the worksheet to see where it stands.",
+  },
+  NOT_A_CARD: {
+    status: 422,
+    message: "Choose a credit card. That account isn't a card, or has no ledger in your chart of accounts.",
+  },
+  NO_PAYMENT_LINE: {
+    status: 409,
+    message: "This payment is no longer linked to its bank transaction. Open it from Cleanup tasks to fix it there.",
+  },
+  COUNTERPART_BOOKED_ELSEWHERE: {
+    status: 409,
+    message:
+      "The card's own record of this payment is booked to another account, so recording it here would leave a balance behind. Nothing was recorded. The worksheet row says where that card row is booked.",
+  },
+  CARD_STATEMENTS_ALREADY_BALANCE: {
+    status: 409,
+    message:
+      "This card's Mercury statements already balance on and after that date without this payment, so it was paid to a different card.",
+  },
+  CARD_STATEMENTS_NOT_LOADED: {
+    status: 409,
+    message:
+      "Refresh accounts and load this card's statements from Mercury on the Reconciliation screen first, so the app can check whether this payment belongs to it.",
+  },
+};
+
+/**
+ * Tag and tag-group refusals, in the owner's words (ruling G21: never a name or id). A taken name, a tag still in use,
+ * a group that still has tags and a disabled tag are the books' state (409); a tag that isn't the company's is 422
+ * (as the ledger's UNKNOWN_TAG); a name that is empty or too long is bad input (400).
+ */
+export const TAG_ERRORS: Record<TagErrorCode, { status: number; message: string }> = {
+  TAG_EXISTS: { status: 409, message: "That name is already taken. Choose a different name." },
+  TAG_IN_USE: {
+    status: 409,
+    message: "This tag is in use, so it can't be deleted. Clear Enabled to stop offering it instead.",
+  },
+  TAG_GROUP_NOT_EMPTY: { status: 409, message: "This group still has tags. Delete its tags first." },
+  TAG_DISABLED: { status: 409, message: "A disabled tag can't be added. Enable it in Settings first." },
+  UNKNOWN_TAG: { status: 422, message: "One of those tags is no longer in your books. Reload and try again." },
+  INVALID_NAME: { status: 400, message: "Enter a name of 1 to 60 characters." },
+};
+
+/** books-core's READ_ONLY_COMPANY message names the company id; the owner reads this instead (G21). */
+export const READ_ONLY_MESSAGE = "The Mercury mirror is read-only. Make changes in your working books.";
+
+/** A ledger refusal: the books' state (409) or bad input (422); READ_ONLY_COMPANY in plain words. */
+function entryValidationBody(e: EntryValidationError): ErrorBody {
+  const message = e.code === "READ_ONLY_COMPANY" ? READ_ONLY_MESSAGE : e.message;
+  return { status: CONFLICT_CODES.has(e.code) ? 409 : 422, error: { code: e.code, message } };
+}
 
 export interface ErrorBody {
   status: number;
@@ -135,58 +231,80 @@ function bodyParserStatus(e: unknown): number | undefined {
   return e.status >= 400 && e.status < 500 ? e.status : undefined;
 }
 
+/** A core refusal passed through with its own code and words. */
+const plain = (status: number, e: { code: string; message: string }): ErrorBody => ({
+  status,
+  error: { code: e.code, message: e.message },
+});
+
+/** A field the owner must fix: the same shape as a zod failure, so the client reads field errors one way. */
+const fieldIssue = (path: string, message: string): ErrorBody => ({
+  status: 400,
+  error: { code: "VALIDATION_ERROR", message, details: { issues: [{ path, message }] } },
+});
+
+/** A refusal answered in the server's own words (ruling G21), never core's. */
+function copyBody<C extends string>(code: C, table: Record<C, { status: number; message: string }>): ErrorBody {
+  const { status, message } = table[code];
+  return { status, error: { code, message } };
+}
+
+function zodBody(e: ZodError): ErrorBody {
+  const issues = e.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+  return { status: 400, error: { code: "VALIDATION_ERROR", message: "Invalid request", details: { issues } } };
+}
+
+/** One thrown class and how it is answered. */
+interface ErrorRule {
+  body(e: unknown): ErrorBody | undefined;
+}
+
+function on<T>(cls: abstract new (...args: never[]) => T, body: (e: T) => ErrorBody): ErrorRule {
+  return { body: (e) => (e instanceof cls ? body(e) : undefined) };
+}
+
+/** Every class the server maps, in the order they are tried (none extends another). */
+const ERROR_RULES: ErrorRule[] = [
+  on(ApiError, (e) => ({ status: e.status, error: { code: e.code, message: e.message, details: e.details } })),
+  on(ZodError, zodBody),
+  on(ProfileFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(SourceAccountFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(CategoryFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(PayeeFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(TaxMoneyFieldError, (e) => fieldIssue(e.field, e.message)),
+  on(CompanyNameError, (e) => fieldIssue("name", e.message)),
+  on(NotFoundError, (e) => plain(404, e)),
+  on(DemoError, (e) => plain(409, e)),
+  on(CompanyEditError, (e) => plain(409, e)),
+  on(CloseBlockedError, (e) => ({
+    status: 409,
+    error: { code: e.code, message: e.message, details: { items: e.items } },
+  })),
+  on(LedgerEditError, (e) => plain(409, e)),
+  on(ImportGateError, (e) => ({ status: 409, error: { code: e.code, message: e.message, details: e.details } })),
+  on(ImportBatchError, (e) => plain(409, e)),
+  on(RuleError, (e) => plain(422, e)),
+  on(TaxError, (e) => plain(TAX_STATUS[e.code], e)),
+  on(ReceiptError, (e) => plain(RECEIPT_STATUS[e.code], e)),
+  on(ReconcileError, (e) => plain(RECONCILE_STATUS[e.code], e)),
+  on(InvoiceMatchError, (e) => plain(INVOICE_MATCH_STATUS[e.code], e)),
+  on(CardPaymentError, (e) => copyBody(e.code, CARD_PAYMENT_ERRORS)),
+  on(TagError, (e) => copyBody(e.code, TAG_ERRORS)),
+  on(MercuryApiError, (e) => ({ status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } })),
+  on(MercuryError, (e) => plain(MERCURY_STATUS[e.code], e)),
+  on(AiSettingsError, (e) => plain(409, e)),
+  on(AiTaskError, aiTaskBody),
+  on(SecretStoreError, (e) => plain(e.code === "SECRET_STORE_FAILED" ? 503 : 422, e)),
+  on(EntryValidationError, entryValidationBody),
+];
+
 /** Maps anything thrown below the routes to an HTTP status and the `{ error }` payload. */
 export function toErrorBody(e: unknown): ErrorBody {
-  if (e instanceof ApiError)
-    return { status: e.status, error: { code: e.code, message: e.message, details: e.details } };
-  if (e instanceof ZodError) {
-    const issues = e.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
-    return { status: 400, error: { code: "VALIDATION_ERROR", message: "Invalid request", details: { issues } } };
+  for (const rule of ERROR_RULES) {
+    const body = rule.body(e);
+    if (body) return body;
   }
-  if (
-    e instanceof ProfileFieldError ||
-    e instanceof SourceAccountFieldError ||
-    e instanceof CategoryFieldError ||
-    e instanceof PayeeFieldError ||
-    e instanceof TaxMoneyFieldError
-  ) {
-    // Same shape as a zod failure, so the client reads field errors one way.
-    const issues = [{ path: e.field, message: e.message }];
-    return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };
-  }
-  if (e instanceof CompanyNameError) {
-    const issues = [{ path: "name", message: e.message }];
-    return { status: 400, error: { code: "VALIDATION_ERROR", message: e.message, details: { issues } } };
-  }
-  if (e instanceof NotFoundError) return { status: 404, error: { code: e.code, message: e.message } };
-  if (e instanceof DemoError || e instanceof CompanyEditError) {
-    return { status: 409, error: { code: e.code, message: e.message } };
-  }
-  if (e instanceof CloseBlockedError) {
-    return { status: 409, error: { code: e.code, message: e.message, details: { items: e.items } } };
-  }
-  if (e instanceof LedgerEditError) return { status: 409, error: { code: e.code, message: e.message } };
-  if (e instanceof ImportGateError) {
-    return { status: 409, error: { code: e.code, message: e.message, details: e.details } };
-  }
-  if (e instanceof ImportBatchError) return { status: 409, error: { code: e.code, message: e.message } };
-  if (e instanceof RuleError) return { status: 422, error: { code: e.code, message: e.message } };
-  if (e instanceof TaxError) return { status: TAX_STATUS[e.code], error: { code: e.code, message: e.message } };
-  if (e instanceof ReceiptError) return { status: RECEIPT_STATUS[e.code], error: { code: e.code, message: e.message } };
-  if (e instanceof MercuryApiError) {
-    return { status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } };
-  }
-  if (e instanceof MercuryError) return { status: MERCURY_STATUS[e.code], error: { code: e.code, message: e.message } };
-  if (e instanceof AiSettingsError) return { status: 409, error: { code: e.code, message: e.message } };
-  if (e instanceof AiTaskError) return aiTaskBody(e);
-  if (e instanceof SecretStoreError) {
-    return { status: e.code === "SECRET_STORE_FAILED" ? 503 : 422, error: { code: e.code, message: e.message } };
-  }
-  if (e instanceof EntryValidationError) {
-    return { status: CONFLICT_CODES.has(e.code) ? 409 : 422, error: { code: e.code, message: e.message } };
-  }
-  const status = bodyParserStatus(e);
-  if (status !== undefined) {
+  if (bodyParserStatus(e) !== undefined) {
     return { status: 400, error: { code: "VALIDATION_ERROR", message: "Request body could not be read" } };
   }
   return { status: 500, error: { code: "INTERNAL_ERROR", message: "Internal server error" } };

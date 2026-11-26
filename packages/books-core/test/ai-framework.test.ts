@@ -8,9 +8,9 @@ import { z } from "zod";
 import { createFakeAiProvider } from "../src/ai/fake.ts";
 import { estimateCostMicroUsd } from "../src/ai/prices.ts";
 import { createAiRegistry } from "../src/ai/registry.ts";
-import { runAiTask } from "../src/ai/run.ts";
+import { runAiTask, testProviderRun } from "../src/ai/run.ts";
 import { toStrictJsonSchema } from "../src/ai/schema.ts";
-import type { AiProvider, AiRequest, ProviderStatus } from "../src/ai/types.ts";
+import type { AiProvider, AiRequest, AiTask, ProviderStatus } from "../src/ai/types.ts";
 import { aiUsageSummary } from "../src/ai/usage.ts";
 import type { BooksDb } from "../src/db/client.ts";
 import { statementJsonSchema } from "../src/import/ai/statement.ts";
@@ -38,7 +38,7 @@ const ANSWER = { merchant: "OUTPUT-TEXT-never-stored-91bc", total: "12.34" };
 const answerSchema = z.object({ merchant: z.string(), total: z.string() });
 const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 
-function request(over: Partial<AiRequest<z.infer<typeof answerSchema>>> = {}) {
+function request(over: Partial<Omit<AiRequest<z.infer<typeof answerSchema>>, "task">> & { task?: AiTask } = {}) {
   return { task: "receipt" as const, file: null, prompt: PROMPT, schema: answerSchema, schemaName: "receipt", ...over };
 }
 
@@ -346,5 +346,92 @@ describe("AI registry", () => {
       ["claude-code", true],
     ]);
     expect(status).toHaveBeenCalledWith({ probe: false });
+  });
+});
+
+describe("Last run and Test a run (P5-16)", () => {
+  it("listProviders shows the last run's failure", async () => {
+    await db.execute(sql`delete from ai_runs`);
+    const failing = createFakeAiProvider({ id: "claude-code", answers: () => undefined });
+    const fine = createFakeAiProvider({ id: "anthropic", answers: () => ANSWER });
+    await updateAiSettings(db, { enabled: ["claude-code", "anthropic"], defaultProvider: "anthropic" }, "test");
+    const registry = createAiRegistry([failing, fine]);
+    const ctx = { db, registry, companyId, fileId: null };
+    expect((await registry.listProviders(db)).map((p) => p.lastRun)).toEqual([null, null]);
+    await runAiTask(ctx, request());
+    await updateAiSettings(db, { defaultProvider: "claude-code" }, "test");
+    await runAiTask(ctx, request());
+    await runAiTask(ctx, request());
+    const [claude, anthropic] = await registry.listProviders(db);
+    expect(claude?.lastRun).toEqual({ ok: false, errorCode: "NO_STRUCTURED_OUTPUT", at: expect.any(String) });
+    expect(anthropic?.lastRun).toEqual({ ok: true, errorCode: null, at: expect.any(String) });
+    expect(new Date(claude?.lastRun?.at ?? "").toISOString()).toBe(claude?.lastRun?.at);
+    expect(claude?.status.state).toBe("connected");
+  });
+
+  it("Test a run records a connectionTest run and returns its outcome", async () => {
+    await db.execute(sql`delete from ai_runs`);
+    const seen: AiRequest<unknown>[] = [];
+    const fake = createFakeAiProvider({
+      id: "claude-code",
+      answers: (req) => {
+        seen.push(req);
+        return { ok: true };
+      },
+    });
+    await updateAiSettings(db, { enabled: ["claude-code"], defaultProvider: null, overrides: {} }, "test");
+    const registry = createAiRegistry([fake]);
+    const r = await testProviderRun({ db, registry, companyId, fileId: null }, "claude-code");
+    expect(r).toMatchObject({ ok: true, value: { ok: true } });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ task: "connectionTest", file: null });
+    expect(toStrictJsonSchema(seen[0]?.schema ?? z.never())).toMatchObject({ additionalProperties: false });
+    const rows = await db.execute<Record<string, unknown>>(sql`select * from ai_runs`);
+    expect(rows.rows).toEqual([
+      expect.objectContaining({ company_id: companyId, provider_id: "claude-code", task: "connectionTest", ok: true }),
+    ]);
+    const [usage] = await aiUsageSummary(db);
+    expect(usage).toMatchObject({ providerId: "claude-code", runs: 1 });
+    expect((await registry.listProviders(db))[0]?.lastRun).toMatchObject({ ok: true, errorCode: null });
+  });
+
+  it("Test a run refuses a provider that is off, or isn't connected, and records nothing", async () => {
+    await db.execute(sql`delete from ai_runs`);
+    const off = createFakeAiProvider({ id: "anthropic", answers: () => ({ ok: true }) });
+    const signedOut = createFakeAiProvider({
+      id: "claude-code",
+      answers: () => ({ ok: true }),
+      status: { state: "installedNotSignedIn" },
+    });
+    const offRun = vi.spyOn(off, "run");
+    await updateAiSettings(db, { enabled: ["claude-code"] }, "test");
+    const ctx = { db, registry: createAiRegistry([off, signedOut]), companyId, fileId: null };
+    expect(await testProviderRun(ctx, "anthropic")).toMatchObject({ ok: false, code: "DISABLED" });
+    expect(await testProviderRun(ctx, "claude-code")).toMatchObject({ ok: false, code: "NOT_SIGNED_IN" });
+    expect(await testProviderRun(ctx, "openai")).toMatchObject({ ok: false, code: "NO_PROVIDER" });
+    expect(offRun).not.toHaveBeenCalled();
+    expect((await db.execute(sql`select * from ai_runs`)).rows).toHaveLength(0);
+  });
+
+  it("Test a run on the Mercury mirror is refused (READ_ONLY_COMPANY) and sends nothing", async () => {
+    await db.execute(sql`delete from ai_runs`);
+    const mirror = await db.execute<{ id: string }>(sql`select id from companies where kind = 'mirror'`);
+    const fake = createFakeAiProvider({ id: "claude-code", answers: () => ({ ok: true }) });
+    const run = vi.spyOn(fake, "run");
+    await updateAiSettings(db, { enabled: ["claude-code"] }, "test");
+    const ctx = { db, registry: createAiRegistry([fake]), companyId: mirror.rows[0]?.id ?? "", fileId: null };
+    await expect(testProviderRun(ctx, "claude-code")).rejects.toMatchObject({ code: "READ_ONLY_COMPANY" });
+    expect(run).not.toHaveBeenCalled();
+    expect((await db.execute(sql`select * from ai_runs`)).rows).toHaveLength(0);
+  });
+
+  it("a failed test run is recorded with its code and shows as the last run", async () => {
+    await db.execute(sql`delete from ai_runs`);
+    const wrong = createFakeAiProvider({ id: "codex", answers: () => ({ ok: "yes" }) });
+    await updateAiSettings(db, { enabled: ["codex"] }, "test");
+    const registry = createAiRegistry([wrong]);
+    const r = await testProviderRun({ db, registry, companyId, fileId: null }, "codex");
+    expect(r).toMatchObject({ ok: false, code: "INVALID_OUTPUT" });
+    expect((await registry.listProviders(db))[0]?.lastRun).toMatchObject({ ok: false, errorCode: "INVALID_OUTPUT" });
   });
 });

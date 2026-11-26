@@ -72,6 +72,7 @@ function BusinessFacts({ profile: p }: { profile: BusinessProfile }) {
     ["Legal structure", p.legalStructure && LEGAL_STRUCTURE_LABELS[p.legalStructure]],
     ["Tax classification", <TaxClassificationValue key="tax" profile={p} />],
     ["EIN", p.ein ? <MaskedEin key="ein" ein={p.ein} /> : null],
+    ["D-U-N-S Number", p.duns ?? "Not on file"],
     ["State of formation", p.formationState && US_STATE_NAMES[p.formationState]],
     ["Date formed", p.dateFormed && formatDate(p.dateFormed, "long")],
     ["Registered to do business in", p.registeredStates.map((s) => US_STATE_NAMES[s]).join(", ") || null],

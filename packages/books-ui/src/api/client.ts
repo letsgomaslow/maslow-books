@@ -4,6 +4,7 @@ import type {
   AiProviders,
   AiSettings,
   AiSettingsPatch,
+  AiTestRun,
   AiUsageSummary,
   ApiErrorBody,
   BatchReview,
@@ -11,6 +12,10 @@ import type {
   BooksStartDateStatus,
   BusinessProfile,
   BusinessProfilePatch,
+  CardPaidInput,
+  CardPaidPreview,
+  CardPaidResult,
+  CardPaymentWorksheet,
   CategorySuggestions,
   CloseChecklist,
   Company,
@@ -23,7 +28,9 @@ import type {
   Dashboard,
   DateRange,
   DemoOpenInput,
+  DepositCandidate,
   EntryDetail,
+  EntryTagsInput,
   EstimatedTaxDates,
   GroupCategorizeInput,
   GroupCategorizeResult,
@@ -41,8 +48,12 @@ import type {
   ImportTransferChoice,
   ImportUndoResult,
   ImportUploadResult,
+  InvoiceDetail,
   InvoiceFilter,
+  InvoiceMatchInput,
+  InvoiceMatchPreview,
   InvoiceRow,
+  InvoiceSyncResult,
   IsoDate,
   JournalFilter,
   JournalRow,
@@ -55,6 +66,7 @@ import type {
   ManualEntryInput,
   MappingApplied,
   MercuryAccount,
+  MercuryAttachmentsResult,
   MercuryChangeApplied,
   MercuryConnection,
   MercuryMappingChoice,
@@ -71,6 +83,13 @@ import type {
   ReceiptFieldsInput,
   ReceiptStatus,
   ReceiptUploadResult,
+  ReconcileDifferences,
+  ReconcileEndQuery,
+  ReconcileRegister,
+  ReconcileStatementInput,
+  ReconcileYearQuery,
+  ReconciliationAccount,
+  ReconciliationPeriod,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -88,7 +107,11 @@ import type {
   SourceAccountCreateInput,
   SourceAccountUpdateInput,
   SplitInput,
+  StatementHistoryResult,
+  StatementsLoadInput,
+  TagCreateInput,
   TagGroupList,
+  TagPatch,
   Task,
   TaskRefreshResult,
   TaskStatus,
@@ -103,6 +126,8 @@ import type {
   TaxSummaryQuery,
   TransactionFilter,
   TransactionRow,
+  UnmatchedDeposit,
+  UnmatchedDepositsRange,
   YearEndChecklist,
 } from "./types";
 
@@ -267,6 +292,7 @@ export function createBooksClient(opts: ClientOptions) {
     ...receiptCalls(call, uploader(opts), co),
     ...taxCalls(call, co, base),
     ...packageCalls(call, downloader(opts), co, base),
+    ...reconcileCalls(call, co),
     /** Where a stored file (a statement or receipt) is served, for links, images and `<object>`. */
     fileUrl: (c: string, fileId: string) => `${base}${co(c, `/files/${id(fileId)}`)}`,
     companies: (signal?: AbortSignal) => get<Company[]>("/companies", signal),
@@ -316,9 +342,9 @@ export function createBooksClient(opts: ClientOptions) {
     reopenBooks: (c: string, date: IsoDate) => call<{ closeDate: IsoDate }>("POST", co(c, "/close/reopen"), { date }),
     setTaxesFiledThrough: (c: string, date: IsoDate | null) =>
       call<{ taxesFiledThrough: IsoDate | null }>("PUT", co(c, "/taxes-filed-through"), { date }),
-    invoices: (c: string, filter: InvoiceFilter = {}, signal?: AbortSignal) =>
-      get<InvoiceRow[]>(co(c, `/invoices${toQuery(filter)}`), signal),
-    tags: (c: string, signal?: AbortSignal) => get<TagGroupList>(co(c, "/tags"), signal),
+    ...invoiceCalls(call, co),
+    ...cardPaymentCalls(call, co, base),
+    ...tagCalls(call, co),
     businessProfile: (c: string, signal?: AbortSignal) => get<BusinessProfile>(co(c, "/business-profile"), signal),
     updateBusinessProfile: (c: string, patch: BusinessProfilePatch) =>
       call<BusinessProfile>("PUT", co(c, "/business-profile"), patch),
@@ -370,6 +396,9 @@ export function createBooksClient(opts: ClientOptions) {
       call<MercuryChangeApplied>("POST", co(c, `/mercury/changes/${id(mercuryId)}/apply`)),
     applyMercuryProfile: (c: string, input: MercuryProfileApplyInput) =>
       call<MercuryProfileApplyResult>("POST", co(c, "/mercury/profile-suggestion/apply"), input),
+    /** Reads Mercury (one call per bank line): only sent when "Receipts in Mercury" is opened. */
+    mercuryAttachments: (c: string, entryId: string, signal?: AbortSignal) =>
+      get<MercuryAttachmentsResult>(co(c, `/entries/${id(entryId)}/mercury-attachments`), signal),
     aiProviders: (signal?: AbortSignal) => get<AiProviders>("/ai/providers", signal),
     /** The owner's AI choices alone: no provider is probed for them. */
     aiSettings: (signal?: AbortSignal) => get<AiSettings>("/ai/settings", signal),
@@ -379,6 +408,9 @@ export function createBooksClient(opts: ClientOptions) {
     removeAiProviderKey: (providerId: AiProviderId) => call<undefined>("DELETE", `/ai/providers/${id(providerId)}/key`),
     checkAiProvider: (providerId: AiProviderId) =>
       call<AiProviderStatus>("POST", `/ai/providers/${id(providerId)}/check`),
+    /** "Test a run": one tiny request through the real path, recorded against business `companyId`. */
+    testAiProvider: (providerId: AiProviderId, companyId: string) =>
+      call<AiTestRun>("POST", `/ai/providers/${id(providerId)}/test`, { companyId }),
     aiUsage: (params: { since?: IsoDate } = {}, signal?: AbortSignal) =>
       get<AiUsageSummary[]>(`/ai/usage${toQuery(params)}`, signal),
   };
@@ -525,6 +557,103 @@ function payeeCalls(call: Call, co: (companyId: string, path: string) => string)
     revealTin: (c: string, payeeId: string) => call<{ tin: string }>("POST", p(c, payeeId, "/reveal-tin")),
     contractors: (c: string, year: number, signal?: AbortSignal) =>
       get<ContractorSummary>(co(c, `/contractors${toQuery({ year })}`), signal),
+  };
+}
+
+/**
+ * Reconciliation (`/companies/:id/reconciliation…`) and loading Mercury's statement history for it. Every write
+ * answers with the account's periods for the year of the end date.
+ */
+function reconcileCalls(call: Call, co: (companyId: string, path: string) => string) {
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
+  const a = (c: string, sourceAccountId: string, rest = "") =>
+    co(c, `/reconciliation/${encodeURIComponent(sourceAccountId)}${rest}`);
+  return {
+    reconciliationAccounts: (c: string, signal?: AbortSignal) =>
+      get<ReconciliationAccount[]>(co(c, "/reconciliation/accounts"), signal),
+    reconciliationPeriods: (c: string, sourceAccountId: string, year: number, signal?: AbortSignal) =>
+      get<ReconciliationPeriod[]>(a(c, sourceAccountId, toQuery({ year } satisfies ReconcileYearQuery)), signal),
+    reconciliationRegister: (c: string, sourceAccountId: string, end: IsoDate, signal?: AbortSignal) =>
+      get<ReconcileRegister>(a(c, sourceAccountId, `/register${toQuery({ end } satisfies ReconcileEndQuery)}`), signal),
+    reconciliationDifferences: (c: string, sourceAccountId: string, end: IsoDate, signal?: AbortSignal) =>
+      get<ReconcileDifferences>(
+        a(c, sourceAccountId, `/differences${toQuery({ end } satisfies ReconcileEndQuery)}`),
+        signal,
+      ),
+    setStatementBalance: (c: string, sourceAccountId: string, input: ReconcileStatementInput) =>
+      call<ReconciliationPeriod[]>("PUT", a(c, sourceAccountId, "/statement"), input),
+    markReconciled: (c: string, sourceAccountId: string, endDate: IsoDate) =>
+      call<ReconciliationPeriod[]>("POST", a(c, sourceAccountId, "/reconciled"), { endDate }),
+    unmarkReconciled: (c: string, sourceAccountId: string, endDate: IsoDate) =>
+      call<ReconciliationPeriod[]>(
+        "DELETE",
+        a(c, sourceAccountId, `/reconciled${toQuery({ end: endDate } satisfies ReconcileEndQuery)}`),
+      ),
+    /** Reads Mercury: only ever sent when the owner presses "Load statements from Mercury". */
+    loadMercuryStatements: (c: string) =>
+      call<StatementHistoryResult>("POST", co(c, "/mercury/statements/load"), {} satisfies StatementsLoadInput),
+  };
+}
+
+/**
+ * Invoices (`/companies/:id/invoices…`): the list, one invoice, the deposits that could pay it, matching and
+ * unmatching a payment, and the sync from Mercury Invoicing.
+ */
+function invoiceCalls(call: Call, co: (companyId: string, path: string) => string) {
+  const get = <T>(path: string, signal?: AbortSignal) => call<T>("GET", path, undefined, signal);
+  const one = (c: string, invoiceId: string, rest = "") => co(c, `/invoices/${encodeURIComponent(invoiceId)}${rest}`);
+  return {
+    invoices: (c: string, filter: InvoiceFilter = {}, signal?: AbortSignal) =>
+      get<InvoiceRow[]>(co(c, `/invoices${toQuery(filter)}`), signal),
+    invoice: (c: string, invoiceId: string, signal?: AbortSignal) => get<InvoiceDetail>(one(c, invoiceId), signal),
+    invoiceSuggestions: (c: string, invoiceId: string, signal?: AbortSignal) =>
+      get<DepositCandidate[]>(one(c, invoiceId, "/suggestions"), signal),
+    unmatchedDeposits: (c: string, range: UnmatchedDepositsRange = {}, signal?: AbortSignal) =>
+      get<UnmatchedDeposit[]>(co(c, `/invoices/unmatched-deposits${toQuery(range)}`), signal),
+    matchPreview: (c: string, invoiceId: string, bankTransactionId: string, signal?: AbortSignal) =>
+      get<InvoiceMatchPreview>(one(c, invoiceId, `/match-preview${toQuery({ bankTransactionId })}`), signal),
+    matchInvoicePayment: (c: string, invoiceId: string, input: InvoiceMatchInput) =>
+      call<{ applicationId: string }>("POST", one(c, invoiceId, "/payments"), input),
+    unmatchInvoicePayment: (c: string, invoiceId: string, applicationId: string) =>
+      call<undefined>("DELETE", one(c, invoiceId, `/payments/${encodeURIComponent(applicationId)}`)),
+    /** Reads Mercury Invoicing: only ever sent when the owner presses "Sync invoices from Mercury". */
+    syncInvoices: (c: string) => call<InvoiceSyncResult>("POST", co(c, "/invoices/sync"), {}),
+  };
+}
+
+/**
+ * The card-payment worksheet (`/companies/:id/card-payments…`): its rows and cards, the CSV's URL, what recording a
+ * card would post, and recording it.
+ */
+function cardPaymentCalls(call: Call, co: (companyId: string, path: string) => string, base: string) {
+  return {
+    cardPayments: (c: string, status: "open" | "all", signal?: AbortSignal) =>
+      call<CardPaymentWorksheet>("GET", co(c, `/card-payments${toQuery({ status })}`), undefined, signal),
+    cardPaymentsCsvUrl: (c: string, status: "open" | "all") =>
+      `${base}${co(c, `/card-payments.csv${toQuery({ status })}`)}`,
+    /** A POST that writes nothing: the body is a selection of task ids, too long for a query string. */
+    previewCardPaid: (c: string, input: CardPaidInput, signal?: AbortSignal) =>
+      call<CardPaidPreview[]>("POST", co(c, "/card-payments/preview"), input, signal),
+    recordCardPaid: (c: string, input: CardPaidInput) =>
+      call<CardPaidResult>("POST", co(c, "/card-payments/paid"), input),
+  };
+}
+
+/** Tag groups and tags (`/companies/:id/tag-groups`, `/tags`) and tagging transactions (`/entries/tags`). */
+function tagCalls(call: Call, co: (companyId: string, path: string) => string) {
+  const id = encodeURIComponent;
+  return {
+    tags: (c: string, signal?: AbortSignal) => call<TagGroupList>("GET", co(c, "/tags"), undefined, signal),
+    createTagGroup: (c: string, name: string) => call<{ id: string }>("POST", co(c, "/tag-groups"), { name }),
+    renameTagGroup: (c: string, groupId: string, name: string) =>
+      call<undefined>("PATCH", co(c, `/tag-groups/${id(groupId)}`), { name }),
+    deleteTagGroup: (c: string, groupId: string) => call<undefined>("DELETE", co(c, `/tag-groups/${id(groupId)}`)),
+    createTag: (c: string, input: TagCreateInput) => call<{ id: string }>("POST", co(c, "/tags"), input),
+    updateTag: (c: string, tagId: string, patch: TagPatch) =>
+      call<undefined>("PATCH", co(c, `/tags/${id(tagId)}`), patch),
+    deleteTag: (c: string, tagId: string) => call<undefined>("DELETE", co(c, `/tags/${id(tagId)}`)),
+    setEntryTags: (c: string, input: EntryTagsInput) =>
+      call<{ updated: number }>("POST", co(c, "/entries/tags"), input),
   };
 }
 

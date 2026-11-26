@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import {
   type AiProviderDescriptor,
   type AiProviderId,
@@ -9,6 +9,7 @@ import {
   type AiProviders,
   type AiSettings,
   type AiUsageSummary,
+  COMPANY_STORAGE_KEY,
   SettingsScreen,
 } from "../src/index";
 import { type Call, MIRROR, renderInShell, requestedUrls, WORKING } from "./helpers";
@@ -116,6 +117,7 @@ function listing(id: AiProviderId, over: Over = {}): AiProviderListing {
     hasKey: false,
     keyLast4: null,
     usage: noUsage(id),
+    lastRun: null,
     ...rest,
   };
 }
@@ -394,5 +396,70 @@ describe("Settings → AI providers", () => {
     expect(cells("OpenAI API (your key)")).toEqual(["2", "0", "900", "90", "not reported"]);
     expect(cells("Test provider")).toEqual(["1", "0", "10", "1", "$0.42"]);
     expect(requestedUrls(fetch).some((u) => u.endsWith("/api/ai/usage?since=2026-10-23"))).toBe(true);
+  });
+
+  describe("last run and Test a run (P5-16)", () => {
+    afterEach(() => {
+      localStorage.clear();
+    });
+
+    test("a provider whose last run failed says so beside Connected", async () => {
+      // 04:30 UTC on Nov 25 is the evening of Nov 24 on this machine (TZ=America/Los_Angeles).
+      const lastRun = { ok: false, errorCode: "AUTH_FAILED" as const, at: "2026-11-25T04:30:00.000Z" };
+      const providers = [
+        listing("claude-code", { lastRun }),
+        listing("codex", { lastRun: { ok: true, errorCode: null, at: "2026-11-25T04:30:00.000Z" } }),
+      ];
+      renderSettings(routes(body(providers)));
+      const claude = await row("Claude Code (your Claude subscription)");
+      expect(within(claude).getByText(/^Connected/)).toHaveTextContent(
+        "Connected · last run failed (The AI provider didn't accept the sign-in or key) on Nov 24, 2026",
+      );
+      expect(claude).not.toHaveTextContent("AUTH_FAILED");
+      const codex = await row("Codex (your ChatGPT plan)");
+      expect(codex).toHaveTextContent("Connected");
+      expect(codex).not.toHaveTextContent("last run failed");
+    });
+
+    test("Test a run shows the outcome", async () => {
+      let ok = false;
+      const { calls } = renderSettings(
+        routes(body([listing("claude-code")], { enabled: ["claude-code"] }), {
+          "POST /api/ai/providers/claude-code/test": () =>
+            ok
+              ? { ok: true }
+              : { ok: false, code: "PROVIDER_ERROR", message: "The AI provider failed to answer. (Claude Code)" },
+        }),
+      );
+      const claude = await row("Claude Code (your Claude subscription)");
+      await userEvent.click(within(claude).getByRole("button", { name: "Test a run" }));
+      expect(
+        await within(claude).findByText("Test run failed: The AI provider failed to answer. (Claude Code)"),
+      ).toBeVisible();
+      const posts = calls.filter((c) => c.method === "POST");
+      expect(posts).toEqual([
+        { method: "POST", path: "/api/ai/providers/claude-code/test", body: { companyId: WORKING.id } },
+      ]);
+      ok = true;
+      await userEvent.click(within(claude).getByRole("button", { name: "Test a run" }));
+      expect(await within(claude).findByText("Test run worked.")).toBeVisible();
+      expect(within(claude).queryByText(/Test run failed/)).toBeNull();
+    });
+
+    test("Test a run is offered only for a provider that is on", async () => {
+      const providers = [listing("claude-code"), listing("codex")];
+      renderSettings(routes(body(providers, { enabled: ["claude-code"] })));
+      const codex = await row("Codex (your ChatGPT plan)");
+      expect(within(codex).getByRole("button", { name: "Test a run" })).toBeDisabled();
+      const claude = await row("Claude Code (your Claude subscription)");
+      expect(within(claude).getByRole("button", { name: "Test a run" })).toBeEnabled();
+    });
+
+    test("on the Mercury mirror, Test a run is disabled", async () => {
+      localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+      renderSettings(routes(body([listing("claude-code")], { enabled: ["claude-code"] })));
+      const claude = await row("Claude Code (your Claude subscription)");
+      await waitFor(() => expect(within(claude).getByRole("button", { name: "Test a run" })).toBeDisabled());
+    });
   });
 });

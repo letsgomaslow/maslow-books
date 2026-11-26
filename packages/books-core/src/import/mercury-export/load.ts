@@ -14,6 +14,7 @@ import {
   tagGroups,
   tags,
 } from "../../db/schema.ts";
+import { inInvoiceOrder } from "../../invoices/line-order.ts";
 import { type Tx, writeAudit } from "../../ledger/audit.ts";
 import type { LedgerInput } from "../../ledger/chart.ts";
 import { loadCompany, writeCloseDate } from "../../ledger/company-state.ts";
@@ -631,18 +632,16 @@ async function insertInvoiceChildren(
   lineFor: (a: InvoiceApplication) => string | undefined,
 ): Promise<void> {
   ctx.skipped.invoiceLines += (inv.lines ?? []).filter((l) => l.amount == null).length;
-  const lines = (inv.lines ?? []).flatMap((l) =>
-    l.amount == null
-      ? []
-      : [
-          {
-            companyId: ctx.companyId,
-            invoiceId,
-            ledgerId: l.ledgerId ? (ledgerIds.get(l.ledgerId) ?? null) : null,
-            description: l.description ?? null,
-            amountCents: toCents(l.amount),
-          },
-        ],
+  const lines = inInvoiceOrder(
+    (inv.lines ?? [])
+      .filter((l) => l.amount != null)
+      .map((l) => ({
+        companyId: ctx.companyId,
+        invoiceId,
+        ledgerId: l.ledgerId ? (ledgerIds.get(l.ledgerId) ?? null) : null,
+        description: l.description ?? null,
+        amountCents: toCents(l.amount ?? 0),
+      })),
   );
   const apps = (inv.paymentApplications ?? []).flatMap((a) => {
     const journalLineId = lineFor(a);

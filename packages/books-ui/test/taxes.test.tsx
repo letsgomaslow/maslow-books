@@ -483,6 +483,20 @@ describe("Tax mapping", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
+  test("a failed tax-mapping load offers Try again and refetches", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    renderAt("/taxes/mapping", {
+      [`GET ${co}/tax/mapping`]: () => (fail ? apiError(500, "INTERNAL_ERROR", "Database unavailable") : MAPPING),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the tax mapping: Database unavailable");
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("combobox", { name: "Tax line for 55500 Meals" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
   test("Cancel drops the change without a request", async () => {
     const user = userEvent.setup();
     const { calls } = renderAt("/taxes/mapping");

@@ -58,6 +58,7 @@ describe("Codex provider", () => {
     expect(call.cmd).toBe("codex");
     expect(call.args).toEqual([
       "exec",
+      "--ignore-user-config",
       "--json",
       "--output-schema",
       "schema.json",
@@ -79,6 +80,16 @@ describe("Codex provider", () => {
     });
     expect(call.options.env?.CODEX_API_KEY).toBeUndefined();
     expect(call.options.env?.OPENAI_API_KEY).toBeUndefined();
+  });
+
+  it("codex exec argv carries --ignore-user-config once, before the prompt", async () => {
+    for (const over of [{}, { model: "gpt-6.2-astra" }, { file: null }]) {
+      const { calls } = await runWith("codex/ok.jsonl", over);
+      const args = calls[0]?.args ?? [];
+      expect(args.filter((a) => a === "--ignore-user-config")).toHaveLength(1);
+      expect(args.indexOf("--ignore-user-config")).toBe(1);
+      expect(args.indexOf("--ignore-user-config")).toBeLessThan(args.indexOf(PROMPT));
+    }
   });
 
   it("for a PNG with no model, the argument after the image path is not the prompt (ruling E-3)", async () => {

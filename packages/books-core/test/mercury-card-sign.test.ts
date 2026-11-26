@@ -24,7 +24,10 @@ const PAUSED =
 let db: BooksDb;
 let mock: MercuryMock;
 let companyId: string;
-/** The card's banking ids already in the books, with their stored cents (Mercury Books' sign: charges negative). */
+/**
+ * The card's banking ids already in the books, with their cents as posted: the card line's sign (charges negative),
+ * so `amount_cents` and the books' amount agree here (a real export stores card charges positive instead).
+ */
 let cardRows: { id: string; cents: bigint }[];
 let checkingRows: { id: string; cents: bigint }[];
 

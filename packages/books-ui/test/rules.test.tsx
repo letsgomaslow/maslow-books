@@ -25,6 +25,8 @@ const ROW: TransactionRow = {
   badge: "uncategorized",
   reviewStatus: "unreviewed",
   locked: false,
+  paidInvoice: null,
+  tags: [],
 };
 
 function rule(over: Partial<Rule>): Rule {
@@ -254,6 +256,8 @@ describe("Rules", () => {
       },
       history: [],
       attachments: [],
+      invoicePayments: [],
+      tags: [],
     };
     renderInShell(
       "/transactions?entry=e-1",
@@ -313,6 +317,8 @@ describe("Rules", () => {
       autocat: null,
       history: [],
       attachments: [],
+      invoicePayments: [],
+      tags: [],
     };
     renderInShell(
       "/transactions?entry=e-1",

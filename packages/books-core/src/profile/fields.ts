@@ -38,6 +38,8 @@ export interface BusinessProfile {
   taxClassification: TaxClassification | null;
   /** `NN-NNNNNNN`. */
   ein: string | null;
+  /** 9 digits, in full: a business identifier, not a tax ID. */
+  duns: string | null;
   formationState: UsState | null;
   dateFormed: string | null;
   /** Sorted, no duplicates. */
@@ -64,6 +66,7 @@ export const EMPTY_BUSINESS_PROFILE: Readonly<BusinessProfile> = Object.freeze({
   legalStructure: null,
   taxClassification: null,
   ein: null,
+  duns: null,
   formationState: null,
   dateFormed: null,
   registeredStates: [],
@@ -124,6 +127,17 @@ function ein(v: string | null): string | null {
   return m ? `${m[1]}-${m[2]}` : null;
 }
 
+/** Spaces and dashes are dropped; empty → null. The message never repeats the input. */
+/** What a D-U-N-S may be typed or pasted with: spaces, ASCII hyphens, Unicode dashes U+2010–U+2015 and minus U+2212. */
+const DUNS_SEPARATORS = /[\s\-\u2010-\u2015\u2212]/g;
+
+function duns(v: string | null): string | null {
+  const digits = v === null ? "" : v.replace(DUNS_SEPARATORS, "");
+  if (digits === "") return null;
+  if (!/^\d{9}$/.test(digits)) throw new ProfileFieldError("duns", "D-U-N-S Number must be 9 digits");
+  return digits;
+}
+
 function states(list: readonly string[]): UsState[] {
   const out = new Set<UsState>();
   for (const raw of list) {
@@ -143,6 +157,7 @@ const NORMALIZE: Normalizers = {
   taxClassification: (v) =>
     oneOf("taxClassification", TAX_CLASSIFICATIONS, v, "Choose one of the listed tax classifications"),
   ein,
+  duns,
   formationState: (v) => state("formationState", v),
   dateFormed: isoDate,
   naicsCode: (v) => pattern("naicsCode", v, /^\d{6}$/, "Business activity code must be 6 digits"),

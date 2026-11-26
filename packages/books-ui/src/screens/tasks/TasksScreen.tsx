@@ -1,5 +1,5 @@
 import { useCallback, useId } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useApplyMercuryChange, useRefreshTasks, useSetTaskStatus, useTasks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Task, TaskStatus } from "../../api/types";
@@ -62,7 +62,8 @@ export function TasksScreen() {
     if (tasks.isPending) return <p className="mb-report__loading">Loading tasks…</p>;
     const rows = all.filter((t) => t.status === status);
     if (rows.length === 0) return <EmptyState title={`No ${label.toLowerCase()} tasks`} />;
-    return <TaskGroups tasks={rows} onCorrect={correction.open} />;
+    const cardPaymentsOpen = all.filter((t) => t.kind === CARD_PAYMENT_KIND && t.status === "open").length;
+    return <TaskGroups tasks={rows} onCorrect={correction.open} cardPaymentsOpen={cardPaymentsOpen} />;
   };
   return (
     <div className="mb-tasks">
@@ -104,17 +105,41 @@ function RecheckButton() {
   );
 }
 
-function TaskGroups({ tasks, onCorrect }: { tasks: Task[]; onCorrect: (entryId: string) => void }) {
+/** Card-payment tasks are worked through on their own worksheet (`/cleanup-tasks/card-payments`). */
+const CARD_PAYMENT_KIND = "cardPaymentToCardPayable";
+
+interface TaskGroupsProps {
+  tasks: Task[];
+  onCorrect: (entryId: string) => void;
+  /** Open card-payment tasks, whatever the tab: the worksheet link's count. */
+  cardPaymentsOpen: number;
+}
+
+function TaskGroups({ tasks, onCorrect, cardPaymentsOpen }: TaskGroupsProps) {
   return (
     <div className="mb-tasks__groups">
       {kindsOf(tasks).map((kind) => (
-        <TaskGroup key={kind} kind={kind} tasks={tasks.filter((t) => t.kind === kind)} onCorrect={onCorrect} />
+        <TaskGroup
+          key={kind}
+          kind={kind}
+          tasks={tasks.filter((t) => t.kind === kind)}
+          onCorrect={onCorrect}
+          worksheetOpen={kind === CARD_PAYMENT_KIND ? cardPaymentsOpen : null}
+        />
       ))}
     </div>
   );
 }
 
-function TaskGroup(props: { kind: string; tasks: Task[]; onCorrect: (entryId: string) => void }) {
+interface TaskGroupProps {
+  kind: string;
+  tasks: Task[];
+  onCorrect: (entryId: string) => void;
+  /** The card-payment group's worksheet link count; null for other kinds. */
+  worksheetOpen: number | null;
+}
+
+function TaskGroup(props: TaskGroupProps) {
   const copy = taskKindCopy(props.kind);
   const id = useId();
   return (
@@ -123,6 +148,11 @@ function TaskGroup(props: { kind: string; tasks: Task[]; onCorrect: (entryId: st
         {copy.title}
       </h2>
       {copy.explanation ? <p className="mb-tasks-group__explanation">{copy.explanation}</p> : null}
+      {props.worksheetOpen === null ? null : (
+        <Link className="mb-tasks-group__link" to="/cleanup-tasks/card-payments">
+          {`Card payment worksheet (${props.worksheetOpen} open)`}
+        </Link>
+      )}
       <table className="mb-tasks-table">
         <thead>
           <tr>

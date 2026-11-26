@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { autocatResults, journalEntries, ledgers } from "../db/schema.ts";
 import type { BatchRecord, RowRecord } from "../import/batch-data.ts";
@@ -92,16 +92,30 @@ async function uncategorizedLedgerIds(db: DbOrTx, companyId: string): Promise<Se
   return new Set(rows.map((r) => r.id));
 }
 
-/** Unreviewed, open-period bank entries whose every category line is uncategorized, matching `match`. */
+/** Entries of the company that another entry corrects (a Mercury reversal points back at its original). */
+async function correctedEntryIds(db: DbOrTx, companyId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: journalEntries.correctsEntryId })
+    .from(journalEntries)
+    .where(and(eq(journalEntries.companyId, companyId), isNotNull(journalEntries.correctsEntryId)));
+  return new Set(rows.flatMap((r) => (r.id ? [r.id] : [])));
+}
+
+/**
+ * Unreviewed, open-period bank entries whose every category line is uncategorized, matching `match`. A deposit that
+ * pays an invoice (unmatch it first) and an entry another entry corrects (a reversal) are never offered.
+ */
 async function matchingExisting(db: BooksDb, companyId: string, match: RuleMatch): Promise<TransactionRow[]> {
   const uncategorized = await uncategorizedLedgerIds(db, companyId);
+  const corrected = await correctedEntryIds(db, companyId);
   const rule = { enabled: true, match };
   const out: TransactionRow[] = [];
   for (let offset = 0; ; offset += 500) {
     const filter = { review: "unreviewed" as const, badges: ["uncategorized" as const], limit: 500, offset };
     const { rows } = await listTransactions(db, companyId, { ...filter, sourceAccountId: match.sourceAccountId });
     for (const t of rows) {
-      if (t.locked || !t.categories.every((c) => uncategorized.has(c.ledgerId))) continue;
+      if (t.locked || t.paidInvoice || corrected.has(t.entryId)) continue;
+      if (!t.categories.every((c) => uncategorized.has(c.ledgerId))) continue;
       const subject = { amountCents: t.amountCents, sourceAccountId: t.sourceAccountId };
       if (
         matchRule(rule, { ...subject, description: t.description }) ??

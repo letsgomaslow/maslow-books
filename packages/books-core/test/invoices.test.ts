@@ -53,6 +53,8 @@ describe("listInvoices and listTags", () => {
         issueDate: "2025-06-01",
         dueDate: "2025-06-30",
         status: "paid",
+        // The sync hasn't seen it: no Mercury Invoicing status.
+        mercuryStatus: null,
         amountCents: 50000n,
         balanceCents: 0n,
         paidCents: 50000n,

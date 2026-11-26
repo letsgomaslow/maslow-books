@@ -53,6 +53,7 @@ const NO_PROFILE = {
   legalStructure: null,
   taxClassification: null,
   ein: null,
+  duns: null,
   formationState: null,
   dateFormed: null,
   registeredStates: [],
@@ -122,7 +123,7 @@ function emptyDashboard() {
     },
     expenses: { totalCents: "0", changePct: null, netMarginPct: null, expenseRatioPct: null, byLedger: [] },
     revenue: { totalCents: "0", changePct: null, weekly: [], byLedger: [] },
-    attention: { unreviewed: 0, openTasks: 0, uncategorizedCents: "0" },
+    attention: { unreviewed: 0, openTasks: 0, uncategorizedCents: "0", unreconciled: 0 },
   };
 }
 

@@ -1,11 +1,13 @@
 import {
   confirmMapping,
+  createFileStore,
   createMemorySecretStore,
   createMercuryClient,
   listSourceAccounts,
   refreshMercuryAccounts,
   saveMercuryToken,
   schema,
+  syncMercury,
 } from "@maslow/books-core";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -37,6 +39,8 @@ afterAll(async () => {
 });
 
 const w = (path: string) => `/api/companies/${h.workingId}${path}`;
+/** The scene's date (m-2 is Mar 4), well before Mercury Books ends: the tests read the same on any real date. */
+const TODAY = "2026-03-10";
 
 async function booksLedger(code: string): Promise<string> {
   const res = await h.db.execute<{ ext: string }>(
@@ -89,7 +93,7 @@ beforeEach(async () => {
     .set({ cardSign: "asIs", cardSignEvidence: [{ method: "overlap", matches: 4, agreeing: 4, detail: "test" }] })
     .where(eq(schema.mercuryAccounts.companyId, h.workingId));
   await serveBooks();
-  await call(h, "POST", w("/mercury/sync"));
+  await syncMercury(h.db, { client, store: createFileStore(h.filesDir, h.db) }, h.workingId, { today: TODAY });
 });
 
 afterEach(async () => {
@@ -129,10 +133,11 @@ describe("Mercury comparison routes", () => {
   });
 
   it("POST /mercury/books-pull pulls on demand; a 404 before Dec 31 only pauses", async () => {
-    const ok = await call<{ fetched: number; stopped: string | null }>(h, "POST", w("/mercury/books-pull"), {});
+    const window = { from: "2026-02-16", to: TODAY };
+    const ok = await call<{ fetched: number; stopped: string | null }>(h, "POST", w("/mercury/books-pull"), window);
     expect(ok.body).toEqual({ fetched: 1, stopped: null });
     mock.on("GET", "/books/journal-entries", answer(404));
-    const ended = await call<{ stopped: string }>(h, "POST", w("/mercury/books-pull"), {});
+    const ended = await call<{ stopped: string }>(h, "POST", w("/mercury/books-pull"), window);
     expect(ended.body.stopped).toBe("notFound");
   });
 

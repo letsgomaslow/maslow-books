@@ -52,6 +52,22 @@ export interface ReportModel {
   footer?: ModelRow;
 }
 
+/** One exported line of a report: its row and how deep it sits in the tree (the footer starts at depth 0). */
+export interface ReportLine {
+  row: ModelRow;
+  depth: number;
+}
+
+/** Every row depth-first (each parent before its children), then the footer (and any children) last: the order both exports print. */
+export function reportLines(model: ReportModel): ReportLine[] {
+  const walk = (rows: ModelRow[], depth: number): ReportLine[] =>
+    rows.flatMap((row) => [{ row, depth }, ...walk(row.children, depth + 1)]);
+  return [...walk(model.rows, 0), ...walk(model.footer ? [model.footer] : [], 0)];
+}
+
+/** A line's name indented two spaces per level, as the CSV and XLSX exports print it. */
+export const indentedName = (line: ReportLine): string => `${"  ".repeat(line.depth)}${line.row.name}`;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** API label → display: `2026-01` → `Jan 2026`, `2026-Q1` → `Q1 2026`; `2026` and `Total` unchanged. */

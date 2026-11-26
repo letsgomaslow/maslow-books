@@ -8,6 +8,7 @@ import {
   CloseBlockedError,
   closeBooks,
   closeChecklist,
+  countUnreconciled,
   createCompany,
   detectCleanupTasks,
   getCloseDate,
@@ -219,6 +220,7 @@ describe("task lifecycle and month close", () => {
       "Open cleanup tasks",
       "Uncategorized balance",
       "Transfer clearing balance",
+      "Accounts reconciled",
     ]);
     expect(item(jan.items, "unreviewed")).toMatchObject({ count: 1, ok: false });
     await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toBeInstanceOf(CloseBlockedError);
@@ -267,6 +269,43 @@ describe("task lifecycle and month close", () => {
     expect(detailOf(e8)).toMatchObject({ autoResolved: true });
   });
 
+  it("an unreconciled period in the window shows on the checklist but does not block", async () => {
+    const cid = await make();
+    await setReviewStatus(db, cid, [await entryId(cid, "E6")], "reviewed", "me");
+    const jan = await closeChecklist(db, cid, "2026-01-31", TODAY);
+    const expected = await countUnreconciled(db, cid, { after: "2025-12-31", through: "2026-01-31" });
+    expect(expected).toBeGreaterThan(0);
+    expect(item(jan.items, "unreconciled")).toMatchObject({
+      label: "Accounts reconciled",
+      count: expected,
+      amountCents: null,
+      ok: false,
+      blocks: false,
+    });
+    expect(jan.items.filter((i) => !i.ok).map((i) => i.key)).toEqual(["unreconciled"]);
+    expect(jan.canClose).toBe(true);
+  });
+
+  it("existing blocking items still block, and the refusal never names Accounts reconciled", async () => {
+    const cid = await make();
+    const jan = await closeChecklist(db, cid, "2026-01-31", TODAY);
+    expect(jan.items.filter((i) => i.key !== "unreconciled").every((i) => i.blocks)).toBe(true);
+    expect(item(jan.items, "unreviewed")).toMatchObject({ ok: false, blocks: true });
+    expect(jan.canClose).toBe(false);
+    const refusal = await closeBooks(db, cid, "2026-01-31", "me", TODAY).catch((e: unknown) => e);
+    expect(refusal).toBeInstanceOf(CloseBlockedError);
+    expect((refusal as Error).message).toBe("Cannot close: Transactions to review");
+    expect((refusal as Error).message).not.toContain("Accounts reconciled");
+  });
+
+  it('closing succeeds when only "Accounts reconciled" fails', async () => {
+    const cid = await make();
+    await setReviewStatus(db, cid, [await entryId(cid, "E6")], "reviewed", "me");
+    expect(item((await closeChecklist(db, cid, "2026-01-31", TODAY)).items, "unreconciled").ok).toBe(false);
+    await closeBooks(db, cid, "2026-01-31", "me", TODAY);
+    expect(await getCloseDate(db, cid)).toBe("2026-01-31");
+  });
+
   it("judges prior period from the current close date: after a reopen, a 2025 task blocks the 2025 close", async () => {
     const cid = await make();
     await detectCleanupTasks(db, cid, ASOF);
@@ -293,7 +332,7 @@ describe("task lifecycle and month close", () => {
     const before = await db.execute(sql`select count(*)::int as n from tasks where company_id = ${mirrorId}`);
     const audit = await db.execute(sql`select count(*)::int as n from audit_log where company_id = ${mirrorId}`);
     const list = await closeChecklist(db, mirrorId, "2026-02-28", TODAY);
-    expect(list.items).toHaveLength(4);
+    expect(list.items).toHaveLength(5);
     expect((await db.execute(sql`select count(*)::int as n from tasks where company_id = ${mirrorId}`)).rows).toEqual(
       before.rows,
     );
@@ -328,9 +367,11 @@ describe("task lifecycle and month close", () => {
     await withUncategorizedCarryOver(cid);
     const before = item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "uncategorized");
     expect(before).toMatchObject({ count: 1, amountCents: 750n, carryOverCents: 500n, ok: false });
+    // One ledger with activity: its id, so a link can open the General ledger on it.
+    expect(before.ledgerId).toBe(await ledgerId(cid, "Uncategorized Cash Outflow"));
     await recat(cid, "E8", "Meals", 750n);
     const after = item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "uncategorized");
-    expect(after).toMatchObject({ count: 0, amountCents: 0n, carryOverCents: 500n, ok: true });
+    expect(after).toMatchObject({ count: 0, amountCents: 0n, carryOverCents: 500n, ledgerId: null, ok: true });
     expect(item((await closeChecklist(db, cid, "2026-01-31", TODAY)).items, "uncategorized")).toMatchObject({
       ok: true,
       carryOverCents: 500n,
@@ -366,6 +407,7 @@ describe("task lifecycle and month close", () => {
       ["openTasks", null],
       ["uncategorized", 0n],
       ["clearing", 0n],
+      ["unreconciled", null],
     ]);
   });
 

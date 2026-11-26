@@ -2,8 +2,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
-import { AppShell, BOOKS_NAV, BooksApiProvider, type Dashboard, HomeScreen } from "../src/index";
-import { defaultRoutes, ESTIMATED_2026, LocationProbe, mockFetch, WORKING } from "./helpers";
+import { AppShell, BOOKS_NAV, BooksApiProvider, COMPANY_STORAGE_KEY, type Dashboard, HomeScreen } from "../src/index";
+import { defaultRoutes, ESTIMATED_2026, LocationProbe, MIRROR, mockFetch, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -53,7 +53,7 @@ const DASHBOARD: Dashboard = {
     ],
     byLedger: [{ ledgerId: "sales", name: "Sales Revenue", cents: "123450", sharePct: 100 }],
   },
-  attention: { unreviewed: 3, openTasks: 2, uncategorizedCents: "750" },
+  attention: { unreviewed: 3, openTasks: 2, uncategorizedCents: "750", unreconciled: 53 },
 };
 
 function renderHome(
@@ -187,6 +187,33 @@ describe("Home dashboard", () => {
     expect(within(attention).getByRole("link", { name: /^Uncategorized balance/ })).toHaveTextContent("7.50");
   });
 
+  test("Home shows the unreconciled count with a link", async () => {
+    renderHome(`/?${JAN}`);
+    const attention = await card("Needs attention");
+    const link = await within(attention).findByRole("link", { name: /^Reconciliation\s*53 unreconciled months$/ });
+    expect(link).toHaveAttribute("href", "/reconciliation");
+  });
+
+  test("one unreconciled month is singular", async () => {
+    renderHome(`/?${JAN}`, { ...DASHBOARD, attention: { ...DASHBOARD.attention, unreconciled: 1 } });
+    const attention = await card("Needs attention");
+    expect(
+      await within(attention).findByRole("link", { name: /^Reconciliation\s*1 unreconciled month$/ }),
+    ).toBeInTheDocument();
+  });
+
+  test("the read-only mirror shows no unreconciled count", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", {
+      [`GET /api/companies/${MIRROR.id}/dashboard`]: DASHBOARD,
+      [`GET /api/companies/${MIRROR.id}/tax/money`]: () => new Promise(() => {}),
+    });
+    const attention = await card("Needs attention");
+    await within(attention).findByRole("link", { name: /^Transactions to review/ });
+    expect(within(attention).queryByRole("link", { name: /^Reconciliation/ })).toBeNull();
+    localStorage.clear();
+  });
+
   test("each top expense category links to its general-ledger drill-down for the same period", async () => {
     renderHome(`/?${JAN}`);
     const expenses = await card("Expenses");
@@ -233,6 +260,7 @@ describe("Home → Needs attention → Mercury sync", () => {
     nextRunAfter: null,
     accounts: [paused],
     pendingReviewBatches: 1,
+    lastInvoiceSync: null,
   };
 
   test("a connected business gets Mercury sync lines that link to Settings", async () => {

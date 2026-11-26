@@ -49,6 +49,7 @@ describe("business profile", () => {
         legalStructure: "llc_single_member",
         taxClassification: "s_corp_1120s",
         ein: "123456789",
+        duns: "04-123-4567",
         formationState: "de",
         dateFormed: "2024-02-29",
         registeredStates: ["CA", "DE", "CA"],
@@ -66,6 +67,7 @@ describe("business profile", () => {
       legalStructure: "llc_single_member",
       taxClassification: "s_corp_1120s",
       ein: "12-3456789",
+      duns: "041234567",
       formationState: "DE",
       dateFormed: "2024-02-29",
       registeredStates: ["CA", "DE"],
@@ -100,6 +102,57 @@ describe("business profile", () => {
       { actor: "me", before: { ein: "••-•••6789" }, after: { ein: "••-•••4321" } },
     ]);
     expect(JSON.stringify(rows)).not.toMatch(/3456789|987654321|98-7654321/);
+  });
+
+  it("a D-U-N-S typed with dashes is stored as 9 digits", async () => {
+    const cid = await fresh();
+    const saved = await updateBusinessProfile(db, cid, { duns: "04-123-4567" }, "me");
+    expect(saved.duns).toBe("041234567");
+    expect((await getBusinessProfile(db, cid)).duns).toBe("041234567");
+    expect((await updateBusinessProfile(db, cid, { duns: " 12 345 6789 " }, "me")).duns).toBe("123456789");
+  });
+
+  it("a D-U-N-S pasted with Unicode dashes (en, em, minus, non-breaking hyphen) is stored as 9 digits", async () => {
+    const cid = await fresh();
+    expect((await updateBusinessProfile(db, cid, { duns: "04\u2013123\u20134567" }, "me")).duns).toBe("041234567");
+    for (const dash of ["\u2010", "\u2011", "\u2012", "\u2014", "\u2015", "\u2212"]) {
+      const saved = await updateBusinessProfile(db, cid, { duns: `12${dash}345${dash}6789` }, "me");
+      expect(saved.duns).toBe("123456789");
+    }
+  });
+
+  it("a leading zero is kept", async () => {
+    const cid = await fresh();
+    await updateBusinessProfile(db, cid, { duns: "000000001" }, "me");
+    expect((await getBusinessProfile(db, cid)).duns).toBe("000000001");
+  });
+
+  it("8 digits or letters are refused, and the error doesn't contain the input", async () => {
+    const cid = await fresh();
+    for (const bad of ["12345678", "1234567890", "12345678X", "ZQXW-9173-5"]) {
+      const err = await updateBusinessProfile(db, cid, { duns: bad }, "me").catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ProfileFieldError);
+      expect(err).toMatchObject({ field: "duns", message: "D-U-N-S Number must be 9 digits" });
+      expect(JSON.stringify([(err as Error).message, (err as Error).stack])).not.toMatch(/12345678|ZQXW|9173/);
+    }
+    expect(await getBusinessProfile(db, cid)).toEqual(EMPTY_BUSINESS_PROFILE);
+    expect(await audits(cid)).toEqual([]);
+  });
+
+  it("an empty value clears it", async () => {
+    const cid = await fresh();
+    await updateBusinessProfile(db, cid, { duns: "041234567" }, "me");
+    expect((await updateBusinessProfile(db, cid, { duns: "  " }, "me")).duns).toBeNull();
+    await updateBusinessProfile(db, cid, { duns: "041234567" }, "me");
+    expect((await updateBusinessProfile(db, cid, { duns: null }, "me")).duns).toBeNull();
+    await updateBusinessProfile(db, cid, { duns: "041234567" }, "me");
+    expect((await updateBusinessProfile(db, cid, { duns: "- -" }, "me")).duns).toBeNull();
+  });
+
+  it("audits the D-U-N-S in full: it is not a tax ID", async () => {
+    const cid = await fresh();
+    await updateBusinessProfile(db, cid, { duns: "04-123-4567" }, "me");
+    expect(await audits(cid)).toEqual([{ actor: "me", before: { duns: null }, after: { duns: "041234567" } }]);
   });
 
   it("writes nothing when nothing changes (after normalizing)", async () => {

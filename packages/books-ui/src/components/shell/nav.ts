@@ -25,6 +25,7 @@ export const BOOKS_NAV: NavItem[] = [
     when: "mercuryComparison",
   },
   { label: "Accounts", to: "/accounts", icon: "bank" },
+  { label: "Reconciliation", to: "/reconciliation", icon: "bank" },
   { label: "Import", to: "/import", icon: "upload" },
   { label: "Receipts", to: "/receipts", icon: "receipt", badge: "receiptsInbox" },
   { label: "Cleanup tasks", to: "/cleanup-tasks", icon: "tasks", badge: "openTasks" },

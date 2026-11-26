@@ -218,6 +218,8 @@ export const journalLines = pgTable(
     uniqueIndex("journal_lines_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
     index("journal_lines_entry_idx").on(t.journalEntryId),
     index("journal_lines_ledger_idx").on(t.ledgerId),
+    /** Per-row lookups by bank transaction (`bookedCentsSql`, invoice matching). */
+    index("journal_lines_bank_transaction_idx").on(t.bankTransactionId),
     // A line belongs to the same company as its entry and its ledger.
     foreignKey({
       name: "journal_lines_entry_same_company_fk",
@@ -292,9 +294,26 @@ export const customers = pgTable(
     name: text("name").notNull(),
     email: text("email"),
     extBooksId: text("ext_books_id"),
+    /** Mercury Invoicing's customer id (the invoice sync); null for a customer it hasn't seen. */
+    extArId: text("ext_ar_id"),
   },
-  (t) => [uniqueIndex("customers_company_ext_books_id_uq").on(t.companyId, t.extBooksId)],
+  (t) => [
+    uniqueIndex("customers_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
+    uniqueIndex("customers_company_ext_ar_id_uq").on(t.companyId, t.extArId),
+  ],
 );
+
+/** A payment Mercury Invoicing lists for an invoice (kept beside it; it never lowers `remaining_cents`). */
+export interface ArPayment {
+  id: string;
+  /** Integer cents as a string (JSON). */
+  amountCents: string;
+  appliedDate: string;
+  /** `transaction`, `cardCharge` or `manual`. */
+  type: string;
+  /** The Mercury transaction id for a `transaction` payment, else null. */
+  transactionId: string | null;
+}
 
 export const invoices = pgTable(
   "invoices",
@@ -309,8 +328,18 @@ export const invoices = pgTable(
     grossCents: cents("gross_cents").notNull().default(sql`0`),
     remainingCents: cents("remaining_cents").notNull().default(sql`0`),
     extBooksId: text("ext_books_id"),
+    /** Mercury Invoicing's invoice id (the invoice sync); null for an invoice it hasn't seen. */
+    extArId: text("ext_ar_id"),
+    /** Mercury's own status (`Unpaid`, `Paid`, `Cancelled`, `Processing`), as last synced. */
+    arStatus: text("ar_status"),
+    arPayments: jsonb("ar_payments").$type<ArPayment[]>(),
+    /** Mercury's `updatedAt` as last synced: an unchanged one isn't re-read once Paid or Cancelled. */
+    arUpdatedAt: timestamp("ar_updated_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("invoices_company_ext_books_id_uq").on(t.companyId, t.extBooksId)],
+  (t) => [
+    uniqueIndex("invoices_company_ext_books_id_uq").on(t.companyId, t.extBooksId),
+    uniqueIndex("invoices_company_ext_ar_id_uq").on(t.companyId, t.extArId),
+  ],
 );
 
 export const invoiceLines = pgTable("invoice_lines", {
@@ -322,20 +351,49 @@ export const invoiceLines = pgTable("invoice_lines", {
   ledgerId: text("ledger_id").references(() => ledgers.id),
   description: text("description"),
   amountCents: cents("amount_cents").notNull(),
+  /** The line's place on the invoice (0-based); rows from before 0030 are all 0 and fall back to id order. */
+  sortOrder: integer("sort_order").notNull().default(0),
 });
 
-export const paymentApplications = pgTable("payment_applications", {
-  id: id(),
-  companyId: companyId(),
-  invoiceId: text("invoice_id")
-    .notNull()
-    .references(() => invoices.id),
-  journalLineId: text("journal_line_id")
-    .notNull()
-    .references(() => journalLines.id),
-  matchedCents: cents("matched_cents").notNull(),
-  status: text("status"),
-});
+/** A replaced category line of a matched deposit, kept to restore on unmatch (JSON: cents as a string). */
+export interface PriorLine {
+  ledgerId: string;
+  amountCents: string;
+  memo: string | null;
+  tagIds: string[];
+}
+
+export const paymentApplications = pgTable(
+  "payment_applications",
+  {
+    id: id(),
+    companyId: companyId(),
+    invoiceId: text("invoice_id")
+      .notNull()
+      .references(() => invoices.id),
+    /** The deposit's bank line. */
+    journalLineId: text("journal_line_id")
+      .notNull()
+      .references(() => journalLines.id),
+    matchedCents: cents("matched_cents").notNull(),
+    status: text("status"),
+    /** `import` (Mercury's, from the export) or `user` (the owner's match). */
+    method: text("method", { enum: ["import", "user"] })
+      .notNull()
+      .default("import"),
+    /** The deposit's entry, for a `user` match; null for imported applications (read through the line). */
+    journalEntryId: text("journal_entry_id").references(() => journalEntries.id),
+    /** The deposit's category lines the match replaced; null for imported applications. */
+    priorLines: jsonb("prior_lines").$type<PriorLine[]>(),
+    priorMethod: text("prior_method"),
+    priorStatus: text("prior_status"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    /** One owner match per deposit line (imported data may carry several applications on one line). */
+    uniqueIndex("payment_applications_user_line_uq").on(t.journalLineId).where(sql`${t.method} = 'user'`),
+  ],
+);
 
 export const tasks = pgTable(
   "tasks",
@@ -367,26 +425,32 @@ export const tasks = pgTable(
  * The owner's business details, one row per company (created on first save; no row means nothing is filled in).
  * Formats and allowed values are checked by `updateBusinessProfile`, which owns writes to this table.
  */
-export const businessProfiles = pgTable("business_profiles", {
-  companyId: text("company_id")
-    .primaryKey()
-    .references(() => companies.id),
-  legalName: text("legal_name"),
-  tradeName: text("trade_name"),
-  legalStructure: text("legal_structure").$type<LegalStructure>(),
-  taxClassification: text("tax_classification").$type<TaxClassification>(),
-  /** Stored in full as `NN-NNNNNNN`; audit rows only ever hold it masked. */
-  ein: text("ein"),
-  formationState: text("formation_state").$type<UsState>(),
-  dateFormed: date("date_formed", { mode: "string" }),
-  registeredStates: text("registered_states").array().$type<UsState[]>().notNull().default(sql`'{}'::text[]`),
-  naicsCode: text("naics_code"),
-  addressStreet: text("address_street"),
-  addressCity: text("address_city"),
-  addressState: text("address_state").$type<UsState>(),
-  addressZip: text("address_zip"),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const businessProfiles = pgTable(
+  "business_profiles",
+  {
+    companyId: text("company_id")
+      .primaryKey()
+      .references(() => companies.id),
+    legalName: text("legal_name"),
+    tradeName: text("trade_name"),
+    legalStructure: text("legal_structure").$type<LegalStructure>(),
+    taxClassification: text("tax_classification").$type<TaxClassification>(),
+    /** Stored in full as `NN-NNNNNNN`; audit rows only ever hold it masked. */
+    ein: text("ein"),
+    /** The 9-digit D-U-N-S Number, in full: a business identifier, not a tax ID, so it is never masked. */
+    duns: text("duns"),
+    formationState: text("formation_state").$type<UsState>(),
+    dateFormed: date("date_formed", { mode: "string" }),
+    registeredStates: text("registered_states").array().$type<UsState[]>().notNull().default(sql`'{}'::text[]`),
+    naicsCode: text("naics_code"),
+    addressStreet: text("address_street"),
+    addressCity: text("address_city"),
+    addressState: text("address_state").$type<UsState>(),
+    addressZip: text("address_zip"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("business_profiles_duns_format", sql`${t.duns} ~ '^[0-9]{9}$'`)],
+);
 
 export const auditLog = pgTable("audit_log", {
   id: bigserial("id", { mode: "bigint" }).primaryKey(),
@@ -706,7 +770,7 @@ export const mercurySyncState = pgTable("mercury_sync_state", {
 
 /**
  * A closed Mercury statement of a synced account, as the statement check last read it: the account ledger's
- * debit-positive balance Mercury implies at `end_date` (`expected_cents`, sign already applied).
+ * debit-positive balance Mercury implies at `end_date` (`expected_cents`; `expectedOf` in statements-check.ts).
  */
 export const mercuryStatements = pgTable(
   "mercury_statements",
@@ -961,4 +1025,28 @@ export const estimatedTaxAmounts = pgTable(
     check("estimated_tax_amounts_installment", sql`${t.installment} between 1 and 4`),
     check("estimated_tax_amounts_positive", sql`${t.amountCents} > 0`),
   ],
+);
+
+/**
+ * One reconciliation period of a source account, keyed by its statement end date: a balance the owner typed (when
+ * neither Mercury nor a statement file gives one) and/or the reconciled mark. The mark keeps the ledger and statement
+ * balances it was made with (natural terms), so a later change shows the period as changed since reconciled.
+ */
+export const reconciliations = pgTable(
+  "reconciliations",
+  {
+    companyId: companyId(),
+    sourceAccountId: text("source_account_id")
+      .notNull()
+      .references(() => sourceAccounts.id),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    typedEndingCents: cents("typed_ending_cents"),
+    reconciledAt: timestamp("reconciled_at", { withTimezone: true }),
+    reconciledBy: text("reconciled_by"),
+    reconciledLedgerCents: cents("reconciled_ledger_cents"),
+    reconciledStatementCents: cents("reconciled_statement_cents"),
+    reconciledSource: text("reconciled_source", { enum: ["mercury", "file", "typed"] }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.sourceAccountId, t.endDate] })],
 );

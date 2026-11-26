@@ -202,9 +202,10 @@ async function decisionsOf(db: DbOrTx, companyId: string): Promise<Map<string, S
   return new Map(rows.map((r) => [r.entryId, r.decision]));
 }
 
-async function frozenState(db: DbOrTx, companyId: string) {
+/** Frozen once Books has ended: on the day a pull saw it end, or on `MERCURY_BOOKS_END` once `today` is past it. */
+async function frozenState(db: DbOrTx, companyId: string, today: string) {
   const [state] = await db.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, companyId));
-  const frozenOn = state?.booksEndedOn ?? (localToday() > MERCURY_BOOKS_END ? MERCURY_BOOKS_END : null);
+  const frozenOn = state?.booksEndedOn ?? (today > MERCURY_BOOKS_END ? MERCURY_BOOKS_END : null);
   return { frozenOn, pausedMessage: frozenOn ? null : pausedMessageOf(state) };
 }
 
@@ -215,11 +216,12 @@ const FILTERS: Record<ShadowFilter, (r: ShadowRow) => boolean> = {
   mercuryOnly: (r) => r.entryId === null,
 };
 
-/** Our categories against Mercury Books' for synced transactions. Reads only the database. */
+/** Our categories against Mercury Books' for synced transactions. Reads only the database. `today` defaults to
+ * `localToday()` (a test seam: the route never passes it). */
 export async function shadowComparison(
   db: DbOrTx,
   companyId: string,
-  opts: { from?: string; to?: string; filter?: ShadowFilter },
+  opts: { from?: string; to?: string; filter?: ShadowFilter; today?: string },
 ): Promise<ShadowReport> {
   const compared = await comparedRows(db, companyId, opts);
   const entryIds = compared.flatMap((c) => c.entry_id ?? []);
@@ -237,7 +239,7 @@ export async function shadowComparison(
     agree,
     disagree: booked.length - agree,
     agreementPct: booked.length === 0 ? null : Math.round((agree / booked.length) * 1000) / 10,
-    ...(await frozenState(db, companyId)),
+    ...(await frozenState(db, companyId, opts.today ?? localToday())),
     byMethod: byMethodOf(booked),
     rows: all.filter(FILTERS[opts.filter ?? "all"]),
   };

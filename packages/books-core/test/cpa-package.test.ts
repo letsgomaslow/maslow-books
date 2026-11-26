@@ -171,6 +171,15 @@ describe("the CPA package", () => {
     expect(JSON.stringify(audits.map((a) => [a.before, a.after]))).not.toMatch(/0000123|00-1234/);
   }, 120_000);
 
+  it("business-details.txt lists the D-U-N-S Number in full, after the EIN", async () => {
+    await updateBusinessProfile(db, demo, { duns: "04-123-4567" }, "t");
+    const text = (await unzipped()).get("business-details.txt") ?? "";
+    expect(text).toContain("D-U-N-S Number: 041234567");
+    expect(text.indexOf("D-U-N-S Number")).toBeGreaterThan(text.indexOf("EIN (masked)"));
+    await updateBusinessProfile(db, demo, { duns: null }, "t");
+    expect((await unzipped()).get("business-details.txt")).toContain("D-U-N-S Number: Not on file");
+  }, 120_000);
+
   it("a business with no tax classification still gets its package, and the README says why there's no tax summary", async () => {
     const { id } = await createCompany(db, { name: "Plain Co", booksStartDate: "2026-01-01", chart: "starter" }, "t");
     const files = await unzipped(false, id);

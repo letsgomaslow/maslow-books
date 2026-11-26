@@ -22,6 +22,7 @@ const PROFILE: BusinessProfile = {
   legalStructure: null,
   taxClassification: "s_corp_1120s",
   ein: null,
+  duns: null,
   formationState: null,
   dateFormed: null,
   registeredStates: [],

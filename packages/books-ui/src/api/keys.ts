@@ -1,13 +1,4 @@
-import type {
-  DateRange,
-  InvoiceFilter,
-  IsoDate,
-  JournalFilter,
-  LineFilter,
-  ReportKind,
-  TaskStatus,
-  TransactionFilter,
-} from "./types";
+import type { DateRange, IsoDate, JournalFilter, LineFilter, ReportKind, TaskStatus, TransactionFilter } from "./types";
 
 /**
  * Stable TanStack Query keys. Every company-scoped key starts `['books', 'company', id, <scope>]`, so
@@ -32,8 +23,44 @@ export const queryKeys = {
     kind === undefined ? [...company(companyId), "reports"] : [...company(companyId), "reports", kind, params ?? {}],
   dashboard: scoped<DateRange>("dashboard"),
   tasks: scoped<{ status?: TaskStatus }>("tasks"),
+  /** The card-payment worksheet (rows and cards): in the `tasks` scope, so every write that touches tasks refreshes it. */
+  cardPayments: (companyId: string, params: object): readonly unknown[] => [
+    ...company(companyId),
+    "tasks",
+    "cardPayments",
+    params,
+  ],
+  /**
+   * What recording a selection would post: in no write scope. Recording invalidates `tasks` while the confirm dialog
+   * is still open; a preview there would be asked again for the tasks just recorded and show their refusal.
+   */
+  cardPaidPreview: (companyId: string, input: object | null): readonly unknown[] => [
+    ...company(companyId),
+    "cardPaidPreview",
+    input,
+  ],
+  /**
+   * The Match dialog's split for one invoice and deposit: in no write scope. A match invalidates `invoices` while the
+   * dialog is still open; a preview there would be asked again for the deposit just matched and show its refusal.
+   */
+  invoiceMatchPreview: (companyId: string, invoiceId: string | null, bankTransactionId: string | null) => [
+    ...company(companyId),
+    "invoiceMatchPreview",
+    invoiceId,
+    bankTransactionId,
+  ],
+  /**
+   * An entry's files in Mercury: in no write scope, so no edit or sync refetches it from Mercury while it is open (it
+   * reads Mercury once per bank line).
+   */
+  mercuryAttachments: (companyId: string, entryId: string): readonly unknown[] => [
+    ...company(companyId),
+    "mercuryAttachments",
+    entryId,
+  ],
   checklist: scoped<IsoDate>("checklist"),
-  invoices: scoped<InvoiceFilter>("invoices"),
+  /** Invoices: the list by filter, one invoice's detail and suggestions, and the unmatched deposits. */
+  invoices: scoped<object>("invoices"),
   tags: scoped<never>("tags"),
   businessProfile: scoped<never>("businessProfile"),
   booksStart: scoped<never>("booksStart"),
@@ -47,6 +74,8 @@ export const queryKeys = {
   rules: scoped<object>("rules"),
   /** Tax lines: a form's catalog, the ledger mapping and the summary, by form and year. */
   tax: scoped<object>("tax"),
+  /** Reconciliation: the accounts, an account's year of periods, a period's register and its differences. */
+  reconciliation: scoped<object>("reconciliation"),
   /** App-wide, not per company: the AI providers and their usage. `ai()` is the prefix that invalidates both. */
   ai: (part?: "providers" | "usage" | "settings", params?: object): readonly unknown[] =>
     part === undefined ? ["books", "ai"] : params === undefined ? ["books", "ai", part] : ["books", "ai", part, params],
@@ -72,4 +101,5 @@ export type Scope =
   | "imports"
   | "receipts"
   | "rules"
-  | "tax";
+  | "tax"
+  | "reconciliation";

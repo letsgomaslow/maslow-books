@@ -66,7 +66,10 @@ async function loadBusiness(db: BooksDb, companyId: string): Promise<Business> {
   return { name, booksStartDate, accountingBasis, closeDate, taxesFiledThrough, profile };
 }
 
-/** `business-details.txt`: the profile as the tax professional reads it; the EIN is always masked (decision O2). */
+/**
+ * `business-details.txt`: the profile as the tax professional reads it; the EIN is always masked (decision O2).
+ * The D-U-N-S Number is not a tax ID, so it is shown in full.
+ */
 function businessDetails(b: Business): string {
   const p = b.profile;
   const address = [p.addressStreet, p.addressCity, [p.addressState, p.addressZip].filter(Boolean).join(" ")]
@@ -78,6 +81,7 @@ function businessDetails(b: Business): string {
     ["Legal structure", p.legalStructure],
     ["Tax classification", p.taxClassification],
     ["EIN (masked)", maskEin(p.ein)],
+    ["D-U-N-S Number", p.duns],
     ["Formation state", p.formationState],
     ["Date formed", p.dateFormed],
     ["Registered states", p.registeredStates.join(", ") || null],

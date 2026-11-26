@@ -27,6 +27,7 @@ import { loopbackOnly } from "./host-guard.ts";
 import { createMercurySync, type MercurySchedulerDeps, type MercurySyncRunner } from "./mercury-scheduler.ts";
 import { aiRoutes } from "./routes/ai.ts";
 import { businessProfileRoutes } from "./routes/business-profile.ts";
+import { cardPaymentRoutes } from "./routes/card-payments.ts";
 import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
 import { cpaPackageRoutes } from "./routes/cpa-package.ts";
@@ -41,6 +42,7 @@ import { lineRoutes } from "./routes/lines.ts";
 import { type MercuryDeps, mercuryRoutes } from "./routes/mercury.ts";
 import { payeeRoutes } from "./routes/payees.ts";
 import { receiptRoutes } from "./routes/receipts.ts";
+import { reconciliationRoutes } from "./routes/reconciliation.ts";
 import { reportRoutes } from "./routes/reports.ts";
 import { ruleRoutes } from "./routes/rules.ts";
 import { sourceAccountRoutes } from "./routes/source-accounts.ts";
@@ -135,6 +137,7 @@ function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Ro
     lineRoutes,
     dashboardRoutes,
     taskRoutes,
+    cardPaymentRoutes,
     closeRoutes,
     invoiceRoutes,
     tagRoutes,
@@ -143,6 +146,7 @@ function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Ro
     ruleRoutes,
     taxRoutes,
     payeeRoutes,
+    reconciliationRoutes,
   ]) {
     router.use(routes(db));
   }

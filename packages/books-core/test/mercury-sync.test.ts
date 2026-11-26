@@ -151,6 +151,21 @@ describe("syncMercury", () => {
     expect(queries[0]?.query.get("postedEnd")).toBe(TODAY);
   });
 
+  it("asks for statements from the 1st of the month of the later of sync start and today − 89 days (G11)", async () => {
+    const windows = () =>
+      mock.requests
+        .filter((q) => q.path === `/account/${CHECKING}/statements`)
+        .map((q) => [q.query.get("start"), q.query.get("end")]);
+    await run();
+    expect(windows()).toEqual([["2026-03-01", TODAY]]);
+    mock.requests.length = 0;
+    await run({ today: "2026-09-10" });
+    expect(windows()).toEqual([
+      ["2026-06-01", "2026-08-31"],
+      ["2026-09-01", "2026-09-10"],
+    ]);
+  });
+
   it("re-running the same sync changes nothing", async () => {
     s.world.txns.push(...threeChecking());
     await run();
@@ -594,7 +609,7 @@ describe("syncMercury", () => {
     });
   });
 
-  it("a flipped card's statement is read with the card's sign", async () => {
+  it("a flipped card's statement balance is read as Mercury states it, not with the card's sign (Task 7b)", async () => {
     await s.setSign(CARD, "flipped");
     s.world.txns.push(sent("c-1", CARD, "2026-03-03", 30));
     await run();
@@ -603,12 +618,12 @@ describe("syncMercury", () => {
       from journal_lines l join journal_entries e on e.id = l.journal_entry_id
       where l.ledger_id = ${ledger} and e.entry_date <= '2026-03-05'`);
     const debit = Number(res.rows[0]?.total ?? "0") / 100;
-    // Mercury's balance follows its own (flipped) amount sign: the books' debit balance negated.
-    s.world.statements[CARD] = [{ id: "cs-ok", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: -debit }];
+    // Owed is negative (https://docs.mercury.com/reference/getcreditaccountstatements): the books' debit balance.
+    s.world.statements[CARD] = [{ id: "cs-ok", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: debit }];
     await run();
     expect(await openTasks("mercuryStatementMismatch")).toHaveLength(0);
     s.world.statements[CARD] = [
-      { id: "cs-off", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: -debit + 1 },
+      { id: "cs-off", startDate: "2026-03-01", endDate: "2026-03-05", endingBalance: debit + 1 },
     ];
     await run();
     expect((await openTasks("mercuryStatementMismatch"))[0]?.ledgerId).toBe(ledger);
@@ -1007,7 +1022,13 @@ describe("sync status", () => {
   it("before any run: every reported account, no run, nothing scheduled", async () => {
     const { getSyncStatus } = await import("../src/index.ts");
     const status = await getSyncStatus(s.db, s.companyId);
-    expect(status).toMatchObject({ lastRun: null, lastOkAt: null, nextRunAfter: null, pendingReviewBatches: 0 });
+    expect(status).toMatchObject({
+      lastRun: null,
+      lastOkAt: null,
+      nextRunAfter: null,
+      pendingReviewBatches: 0,
+      lastInvoiceSync: null,
+    });
     expect(status.accounts.map((a) => [a.mercuryAccountId, a.status])).toEqual([
       [CHECKING, "synced"],
       [CARD, "synced"],

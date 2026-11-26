@@ -115,9 +115,18 @@ function useMercuryAttention(): AttentionItem[] {
   return items;
 }
 
+/** `1 unreconciled month`, `53 unreconciled months`. */
+export const unreconciledText = (n: number): string => `${n} unreconciled ${n === 1 ? "month" : "months"}`;
+
 function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
   const mercury = useMercuryAttention();
-  const booksStart = useCompany().company?.booksStartDate ?? period.from;
+  const { company } = useCompany();
+  const booksStart = company?.booksStartDate ?? period.from;
+  // The read-only mirror has no close date and can't be reconciled from here: its whole-history count isn't actionable.
+  const reconciliation =
+    company?.kind === "working"
+      ? [{ label: "Reconciliation", value: unreconciledText(data.attention.unreconciled), to: "/reconciliation" }]
+      : [];
   const { unreviewed, openTasks, uncategorizedCents } = data.attention;
   const items = [
     {
@@ -132,6 +141,8 @@ function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
       // A balance to date: every uncategorized transaction from the start of the books.
       to: withPeriod("/transactions", { method: "uncategorized" }, { from: booksStart, to: period.to }),
     },
+    // After the close date through the end of last month, whatever period Home shows.
+    ...reconciliation,
     ...mercury,
   ];
   return (

@@ -5,6 +5,7 @@ import type { BooksDb } from "../db/client.ts";
 import { importBatches, importRows, mercuryTransactions } from "../db/schema.ts";
 import { analyzeBatch } from "../import/analyses.ts";
 import { loadBatch } from "../import/batch-data.ts";
+import { bookedCentsSql } from "../import/booked-cents.ts";
 import { ImportGateError } from "../import/errors.ts";
 import { postBatch } from "../import/post.ts";
 import { getBatchReview } from "../import/review.ts";
@@ -34,7 +35,7 @@ async function knownTxns(tx: Tx, companyId: string, ids: string[]): Promise<Map<
     review: ReviewNote | null;
   }>(sql`
     select mt.mercury_id as id, mt.state, mt.content_hash as hash, mt.import_row_id as row,
-      bt.amount_cents::text as cents, mt.review,
+      ${bookedCentsSql(sql.raw("bt"))}::text as cents, mt.review,
       (select e.entry_date::text from journal_lines l join journal_entries e on e.id = l.journal_entry_id
         where l.bank_transaction_id = bt.id limit 1) as date
     from mercury_transactions mt left join bank_transactions bt on bt.id = mt.bank_transaction_id

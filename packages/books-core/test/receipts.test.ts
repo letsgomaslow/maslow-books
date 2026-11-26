@@ -399,6 +399,16 @@ describe("receipts", () => {
     expect(await matchReceipt(db, books.companyId, twin.id)).toEqual([]);
   });
 
+  it("a card charge a Mercury export stored charge-positive still matches, shown in the books' terms (Task 7b)", async () => {
+    const [entryId] = await postCharges([["2026-03-04", "CORNER BISTRO", -4218n]]);
+    // What a Mercury export stores for a card row: the opposite sign of its card line.
+    await db.execute(
+      sql`update bank_transactions set amount_cents = -amount_cents where source_account_id = ${card.id}`,
+    );
+    const view = await upload(await aiOn(() => receiptJson(BISTRO)), (await receiptFile(BISTRO)).file);
+    expect(view.matchedEntry).toMatchObject({ id: entryId, amountCents: -4218n });
+  });
+
   it("the receipt schema is strict, as the CLI and API providers require", () => {
     expect(() => toStrictJsonSchema(receiptJsonSchema)).not.toThrow();
   });

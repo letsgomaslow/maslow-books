@@ -143,6 +143,9 @@ export const defaultRoutes = (): Record<string, unknown> => ({
   // The nav's Receipts count (the inbox).
   [`GET /api/companies/${WORKING.id}/receipts`]: [],
   [`GET /api/companies/${MIRROR.id}/receipts`]: [],
+  // No tags yet: the tag list loads (a failed load is shown with Try again).
+  [`GET /api/companies/${WORKING.id}/tags`]: { groups: [] },
+  [`GET /api/companies/${MIRROR.id}/tags`]: { groups: [] },
 });
 
 /**
@@ -161,6 +164,30 @@ export function stubLayout(size: { clientHeight: number; clientWidth: number; sc
   return () => {
     for (const u of undo) u();
   };
+}
+
+/**
+ * jsdom can't save a file: records each `<a download>` click (its file name) and the Blob behind it instead.
+ * Call `vi.restoreAllMocks()` after the test.
+ */
+export function captureDownloads(): { names: string[]; blobs: Blob[] } {
+  const saved = { names: [] as string[], blobs: [] as Blob[] };
+  const urls = new Map<string, Blob>();
+  // Spies (not assignments), so `vi.restoreAllMocks()` puts the real ones back.
+  vi.spyOn(URL, "createObjectURL").mockImplementation((obj: Blob | MediaSource) => {
+    if (!(obj instanceof Blob)) throw new Error("only Blobs are saved");
+    const url = `blob:test-${urls.size}`;
+    urls.set(url, obj);
+    return url;
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    const blob = urls.get(this.href);
+    if (!blob) throw new Error(`no Blob behind ${this.href}`);
+    saved.names.push(this.download);
+    saved.blobs.push(blob);
+  });
+  return saved;
 }
 
 export function LocationProbe() {

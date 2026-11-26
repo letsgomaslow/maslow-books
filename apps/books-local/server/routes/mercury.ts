@@ -9,15 +9,20 @@ import {
   getBusinessProfile,
   getMercuryConnection,
   getSyncStatus,
+  type InvoiceSyncResult,
   importTokenFromEnvFile,
   keepOurs,
   listMercuryAccounts,
+  loadMercuryCompany,
+  loadMercuryStatementHistory,
   localToday,
   type MercuryAccountView,
+  type MercuryAttachmentsResult,
   type MercuryClient,
   MercuryError,
   type MercuryProfileSuggestion,
   maskEin,
+  mercuryAttachments,
   mercuryClientFor,
   mercuryProfileSuggestion,
   mercuryTokenAccount,
@@ -29,6 +34,7 @@ import {
   type ShadowDecision,
   saveMercuryToken,
   shadowComparison,
+  syncMercuryInvoices,
   testMercuryConnection,
   useMercuryCategorization,
 } from "@maslow/books-core";
@@ -44,6 +50,7 @@ import {
   mercuryMappingBody,
   mercuryTokenBody,
   parse,
+  statementsLoadBody,
 } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
@@ -184,6 +191,22 @@ function comparisonRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
   });
 }
 
+/**
+ * `POST /mercury/statements/load` (Plan 5 Task 7): Mercury's closed statements back to `since` (default the books
+ * start), stored for reconciliation. The mirror and a demo are refused before the token is looked up; a Mercury
+ * failure maps as the sync's do (502 `MERCURY_*`, a fixed message).
+ */
+function statementRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
+  router.post("/mercury/statements/load", async (req, res) => {
+    const company = companyOf(res);
+    const body = parse(statementsLoadBody, req.body ?? {});
+    await loadMercuryCompany(db, company.id);
+    const client = await clientFor(company.id);
+    const opts = { since: body.since ?? company.booksStartDate, today: localToday() };
+    sendJson(res, await loadMercuryStatementHistory(db, client, company.id, opts, ACTOR));
+  });
+}
+
 /** `POST /mercury/changes/:mercuryId/apply`. */
 export interface MercuryChangeAppliedBody {
   applied: boolean;
@@ -200,6 +223,50 @@ function syncRoutes(router: Router, db: BooksDb, deps: MercuryDeps) {
   router.post("/mercury/changes/:mercuryId/apply", async (req, res) => {
     await applyMercuryChange(db, companyOf(res).id, req.params.mercuryId, ACTOR);
     const body: MercuryChangeAppliedBody = { applied: true };
+    sendJson(res, body);
+  });
+}
+
+/** The company's client, or null when no token is saved (nothing is sent to Mercury either way). */
+const clientOrNull = (clientFor: ClientFor, companyId: string): Promise<MercuryClient | null> =>
+  clientFor(companyId).catch((e: unknown) => {
+    if (e instanceof MercuryError && e.code === "NOT_CONNECTED") return null;
+    throw e;
+  });
+
+/** `POST /invoices/sync`: what the invoice sync did, or `notConnected` when no token is saved (ruling G4). */
+export type InvoiceSyncBody = InvoiceSyncResult | { status: "notConnected" };
+
+/**
+ * The Invoices "Sync invoices" button (Task 5; the button itself is Task 11). Mounted here because this router holds
+ * the Mercury client. The mirror and a demo are refused before the token is looked up.
+ */
+function invoiceSyncRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
+  router.post("/invoices/sync", async (_req, res) => {
+    const { id } = companyOf(res);
+    await loadMercuryCompany(db, id);
+    const client = await clientOrNull(clientFor, id);
+    const body: InvoiceSyncBody = client
+      ? await syncMercuryInvoices(db, client, id, ACTOR)
+      : { status: "notConnected" };
+    sendJson(res, body);
+  });
+}
+
+/** `GET /entries/:entryId/mercury-attachments`. */
+export type MercuryAttachmentsBody = MercuryAttachmentsResult;
+
+/**
+ * The entry panel's "Receipts in Mercury" (Task 17), mounted here (ruling G4) because this router holds the Mercury
+ * client. A read: nothing is stored or audited, and any company may ask (the demo and the mirror have no token, so
+ * they read `notConnected`). Each item's `url` is a time-limited file link: `no-store`, and never logged.
+ */
+function attachmentRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
+  router.get("/entries/:entryId/mercury-attachments", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const { id } = companyOf(res);
+    const client = await clientOrNull(clientFor, id);
+    const body: MercuryAttachmentsBody = await mercuryAttachments(db, client, id, req.params.entryId);
     sendJson(res, body);
   });
 }
@@ -236,5 +303,8 @@ export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
   accountRoutes(router, db, deps, clientFor);
   syncRoutes(router, db, deps);
   comparisonRoutes(router, db, clientFor);
+  statementRoutes(router, db, clientFor);
+  invoiceSyncRoutes(router, db, clientFor);
+  attachmentRoutes(router, db, clientFor);
   return router;
 }

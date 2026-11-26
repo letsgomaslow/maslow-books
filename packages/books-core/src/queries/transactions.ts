@@ -15,6 +15,8 @@ export interface TransactionFilter {
   sourceAccountId?: string;
   /** Only the transactions one import batch posted ("View the imported transactions"). */
   batchId?: string;
+  /** Rows with any of these tags on a non-bank line; empty means no filter. */
+  tagIds?: string[];
   /** Case-insensitive over description and counterparty. */
   search?: string;
   /** Compared against the absolute amount. */
@@ -48,6 +50,13 @@ export interface TransactionRow {
   badge: Badge;
   reviewStatus: "reviewed" | "unreviewed";
   locked: boolean;
+  /**
+   * The invoice this deposit pays (an application on one of the entry's lines), first by number; null when none. A
+   * paying deposit can't be recategorized until it is unmatched (MATCHED_TO_INVOICE).
+   */
+  paidInvoice: { invoiceId: string; number: string | null } | null;
+  /** The distinct tags on the entry's non-bank lines, by name. */
+  tags: { id: string; name: string }[];
 }
 
 const ORDER: Record<NonNullable<TransactionFilter["sort"]>, SQL> = {
@@ -89,6 +98,10 @@ function conditions(f: TransactionFilter): SQL {
     w.push(sql`exists (select 1 from journal_lines cl where cl.journal_entry_id = entry_id
       and cl.id <> own_line_id and cl.ledger_id = ${f.ledgerId})`);
   }
+  if (f.tagIds && f.tagIds.length > 0) {
+    w.push(sql`exists (select 1 from journal_lines tl join line_tags lt on lt.journal_line_id = tl.id
+      where tl.journal_entry_id = entry_id and tl.bank_transaction_id is null and lt.tag_id in ${inList(f.tagIds)})`);
+  }
   if (f.search) {
     w.push(sql`(position(lower(${f.search}) in lower(description)) > 0
       or position(lower(${f.search}) in lower(coalesce(counterparty, ''))) > 0)`);
@@ -112,6 +125,8 @@ type RawRow = {
   badge: Badge;
   review_status: "reviewed" | "unreviewed";
   locked: boolean;
+  paid_invoice: string | null;
+  tags: string;
 };
 
 interface RawCategory {
@@ -140,6 +155,8 @@ function toRow(r: RawRow): TransactionRow {
     badge: r.badge,
     reviewStatus: r.review_status,
     locked: r.locked,
+    paidInvoice: r.paid_invoice ? (JSON.parse(r.paid_invoice) as TransactionRow["paidInvoice"]) : null,
+    tags: JSON.parse(r.tags) as TransactionRow["tags"],
   };
 }
 
@@ -160,7 +177,16 @@ export async function listTransactions(
       (select coalesce(json_agg(json_build_object('ledgerId', lg.id, 'ledgerName', lg.name,
           'ledgerCode', lg.sort_code, 'amountCents', l.amount_cents::text) order by l.sort_order, l.id), '[]')
         from journal_lines l join ledgers lg on lg.id = l.ledger_id
-        where l.journal_entry_id = b.entry_id and l.id <> b.own_line_id)::text as categories
+        where l.journal_entry_id = b.entry_id and l.id <> b.own_line_id)::text as categories,
+      (select json_build_object('invoiceId', i.id, 'number', i.reference_number)
+        from payment_applications pa join journal_lines pl on pl.id = pa.journal_line_id
+        join invoices i on i.id = pa.invoice_id
+        where pl.journal_entry_id = b.entry_id
+        order by i.reference_number nulls last, i.id limit 1)::text as paid_invoice,
+      (select coalesce(json_agg(json_build_object('id', d.id, 'name', d.name) order by d.name, d.id), '[]')
+        from (select distinct t.id, t.name from journal_lines tl join line_tags lt on lt.journal_line_id = tl.id
+          join tags t on t.id = lt.tag_id
+          where tl.journal_entry_id = b.entry_id and tl.bank_transaction_id is null) d)::text as tags
     from (select * from base where ${where} order by ${order} limit ${limit} offset ${offset}) b
     order by ${sql.raw(orderOuter(filter.sort ?? "dateDesc"))}`);
   const count = await db.execute<{ n: string }>(sql`

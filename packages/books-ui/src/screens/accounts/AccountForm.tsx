@@ -78,10 +78,22 @@ export interface AccountFormProps {
   onDone: (saved?: SourceAccount) => void;
   /** The type the form starts on (the import chooser's card flow starts on Credit card). */
   initialKind?: SourceAccountKind;
+  /** Keep `initialKind` with no choice of type (the card-payment worksheet adds only cards). */
+  kindFixed?: boolean;
+}
+
+/** The type, shown as text when it can't be changed. */
+function FixedKind({ kind }: { kind: SourceAccountKind }) {
+  return (
+    <div className="mb-field">
+      <span className="mb-field__label">Account type</span>
+      <span>{KIND_LABELS[kind]}</span>
+    </div>
+  );
 }
 
 /** Add an account: type, name, institution, last 4 and an optional opening balance (statement terms). */
-export function AccountForm({ onDone, initialKind }: AccountFormProps) {
+export function AccountForm({ onDone, initialKind, kindFixed = false }: AccountFormProps) {
   const [draft, setDraft] = useState<Draft>({ ...EMPTY, kind: initialKind ?? EMPTY.kind });
   const [tried, setTried] = useState(false);
   const create = useCreateSourceAccount();
@@ -100,7 +112,11 @@ export function AccountForm({ onDone, initialKind }: AccountFormProps) {
   };
   return (
     <form className="mb-accounts__form" onSubmit={(e) => void submit(e)}>
-      <KindField value={draft.kind} onChange={(kind) => set({ kind })} />
+      {kindFixed ? (
+        <FixedKind kind={draft.kind} />
+      ) : (
+        <KindField value={draft.kind} onChange={(kind) => set({ kind })} />
+      )}
       <TextField
         label="Account name"
         value={draft.name}

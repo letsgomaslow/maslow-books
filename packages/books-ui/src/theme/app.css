@@ -348,6 +348,18 @@ fieldset {
   margin-left: auto;
 }
 
+/* Export XLSX's status ("Exporting…") and failure, beside the button. */
+.mb-export__status,
+.mb-export__error {
+  align-self: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mb-export__error {
+  color: var(--tone-negative);
+}
+
 .mb-company {
   display: flex;
   align-items: center;
@@ -1164,6 +1176,26 @@ fieldset {
 
 .mb-tx-search .mb-input {
   width: 300px;
+  max-width: 100%;
+}
+
+/* Search and Export XLSX, at the toolbar's end; the search box gives way first when the row is narrow. */
+.mb-tx-toolbar__end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.mb-tx-toolbar__top > .mb-tabs {
+  flex: none;
+}
+
+.mb-tx-toolbar__end .mb-tx-search {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-bottom: 0;
 }
 
 .mb-tx-filters {
@@ -1314,6 +1346,7 @@ fieldset {
 
 .mb-tx-actionbar__group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1323,6 +1356,7 @@ fieldset {
 }
 
 .mb-tx-actionbar__count {
+  white-space: nowrap;
   font-weight: 700;
   color: var(--text-heading);
   font-variant-numeric: tabular-nums;
@@ -1585,6 +1619,19 @@ kbd {
   display: flex;
   gap: 4px;
   margin-left: auto;
+}
+
+/* Export CSV / Export XLSX at the end of a report's controls row (after Expand all / Collapse all if shown). */
+.mb-report__export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.mb-report__expand + .mb-report__export {
+  margin-left: 0;
 }
 
 .mb-report__note,
@@ -2153,6 +2200,139 @@ kbd {
 .mb-correction__amount {
   width: 120px;
   text-align: right;
+}
+
+.mb-tasks-group__link {
+  align-self: flex-start;
+}
+
+/* ---------- Card-payment worksheet ---------- */
+
+.mb-card-payments__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 72ch;
+  color: var(--text-secondary);
+}
+
+.mb-card-payments__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.mb-card-payments__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.mb-card-payments__group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mb-card-payments__group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.mb-card-payments__group-head .mb-button {
+  margin-left: auto;
+}
+
+/* Nine columns don't fit a narrow window: the table scrolls sideways inside its group, never the page. */
+.mb-card-payments__scroll {
+  /* Positioned, so the visually hidden column label is clipped here too and never widens the page. */
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.mb-card-payments__table {
+  min-width: 880px;
+  table-layout: auto;
+}
+
+.mb-card-payments__table tbody td {
+  vertical-align: top;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.mb-card-payments__date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.mb-card-payments__table .mb-num {
+  white-space: nowrap;
+}
+
+.mb-card-payments__text {
+  display: block;
+}
+
+.mb-card-payments__action {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mb-card-paid__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.mb-card-paid__card {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.mb-card-paid__card-rows {
+  flex-basis: 100%;
+  padding-left: 24px;
+  font-size: 12px;
+}
+
+.mb-card-paid__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mb-card-paid__preview {
+  margin-top: 16px;
+  padding: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+}
+
+.mb-card-paid__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-heading);
+}
+
+.mb-card-paid__each {
+  margin-top: 8px;
+  color: var(--text-secondary);
+}
+
+.mb-card-paid__each ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
 }
 
 .mb-correction__original {
@@ -3519,4 +3699,441 @@ a.mb-button {
   margin: 0;
   padding-left: 20px;
   font-size: 13px;
+}
+
+/* Reconciliation: pills with a status dot (the status is always the word beside it), the period's figures, the
+   typed-balance form, the register and the diff finder's findings. Existing tokens only. */
+.mb-recon {
+  overflow: auto;
+}
+
+.mb-recon__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mb-recon__months {
+  margin: 4px 0 8px;
+}
+
+.mb-recon__month {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+}
+
+.mb-recon__month-label {
+  font-weight: 600;
+}
+
+.mb-recon__month-status {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.mb-recon__dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone-neutral);
+}
+
+[data-status="reconciled"] .mb-recon__dot,
+[data-status="ready"] .mb-recon__dot {
+  background: var(--tone-positive);
+}
+
+[data-status="stale"] .mb-recon__dot,
+[data-status="different"] .mb-recon__dot {
+  background: var(--tone-negative);
+}
+
+[data-status="noStatement"] .mb-recon__dot {
+  background: var(--tone-warning);
+}
+
+.mb-recon__summary,
+.mb-recon__mercury,
+.mb-recon__form,
+.mb-recon__register {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.mb-recon__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.mb-recon__detail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.mb-recon__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  margin: 0;
+}
+
+.mb-recon__figures dt {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mb-recon__figures dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.mb-recon__figures dd.mb-recon__source {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.mb-recon__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mb-recon__form {
+  max-width: 360px;
+}
+
+.mb-recon__preview {
+  min-height: 1em;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-heading);
+}
+
+.mb-recon__steps {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.mb-recon__steps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 0;
+}
+
+.mb-recon__step-status {
+  color: var(--text-secondary);
+}
+
+.mb-recon__result,
+.mb-recon__findings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.mb-recon__result p,
+.mb-recon__findings p {
+  margin: 0;
+}
+
+.mb-recon__group ul,
+.mb-recon__suspects {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.mb-recon__suspect {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-recon__suspect-kind,
+.mb-recon__finding {
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.mb-recon__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A register line's description opens its entry: a text button that reads as a link. */
+.mb-recon__link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.mb-close__note {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* ---------- Invoices: the row's number opens its panel; sync result; matching (Plan 5 Task 11) ---------- */
+
+/* The invoice number is a text button that reads as a link. */
+.mb-invoices__open {
+  padding: 0;
+  font: inherit;
+  color: var(--action-link);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.mb-invoices__open:hover {
+  text-decoration: underline;
+}
+
+/* Mercury Invoicing's status, beside the books' badge. */
+.mb-invoices__mercury {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mb-invoices__sync,
+.mb-invoice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mb-invoices__sync {
+  margin-bottom: 16px;
+}
+
+.mb-invoices__sync ul,
+.mb-invoice__list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+/* Why a payment can't be unmatched: the label, then the reason in words. */
+.mb-invoice__block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.mb-entry__invoices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A deposit that pays an invoice: why its category is locked, on the row, and the invoice it pays. */
+.mb-tx-paid {
+  display: inline-flex;
+  /* Never shrinks: the category name gives way first, so "Pays INV-…" always reads in full. */
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.mb-tx-paid a {
+  flex: none;
+  color: var(--action-link);
+  white-space: nowrap;
+}
+
+/* ---------- Tags (Plan 5 Task 15): the grid's column, the filter, the entry panel and Settings ---------- */
+
+.mb-tx-tags {
+  display: flex;
+  min-width: 0;
+  color: var(--text-body);
+}
+
+.mb-tx-tags__names {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mb-tx-tags__more {
+  flex: none;
+  padding-left: 4px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.mb-tx-tag-filter {
+  position: relative;
+}
+
+.mb-tx-tag-filter__toggle {
+  min-width: 140px;
+  text-align: left;
+}
+
+.mb-tx-tag-filter__panel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 220px;
+  max-height: 320px;
+  margin: 2px 0 0;
+  padding: 12px;
+  overflow-y: auto;
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--app-shadow-popup);
+}
+
+.mb-tx-tag-filter__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mb-entry-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mb-entry-tags .mb-section-title,
+.mb-entry-tags p {
+  margin: 0;
+}
+
+.mb-entry-tags__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-entry-tags__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  padding: 0 2px 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-body);
+  background: var(--surface-alt);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--app-control-radius);
+}
+
+.mb-entry-tags__tag:not(:has(button)) {
+  padding-right: 10px;
+}
+
+.mb-entry-tags__add {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.mb-entry-tags__add .mb-field {
+  flex: 1;
+  max-width: 280px;
+}
+
+.mb-settings__tag-head,
+.mb-settings__tag-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.mb-settings__tag-head .mb-section-title {
+  margin: 0;
+}
+
+.mb-settings__tags:has(.mb-settings__tag) {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mb-settings__tag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 32px;
+}
+
+.mb-settings__tag-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mb-settings__tag-form .mb-input {
+  width: min(200px, 100%);
+}
+
+/* Renaming a tag: the field and its buttons on a line of their own. */
+.mb-settings__tag > .mb-settings__tag-form {
+  flex-basis: 100%;
+}
+
+.mb-settings__tag-form .mb-report__error {
+  flex-basis: 100%;
+}
+
+.mb-entry-tags > legend {
+  padding: 0;
+  margin-bottom: 8px;
 }

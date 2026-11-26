@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { and, eq, isNotNull } from "drizzle-orm";
 import {
   type BooksDb,
+  backfillFromMirror,
   closeDatabase,
   compareWithMercury,
   createCompany,
@@ -41,6 +42,7 @@ const USAGE = `Usage:
   books parity --export <dir>
   books changes --export <dir> [--data-dir <dir>]
   books tasks [--as-of YYYY-MM-DD] [--data-dir <dir>]
+  books backfill [--data-dir <dir>]
 Global: --verbose (print stack traces)`;
 
 const OPTIONS = {
@@ -233,6 +235,20 @@ async function cmdChanges(values: { export?: string; "data-dir"?: string }): Pro
   }
 }
 
+/** After the Dec 28 mirror refresh: fills the Mercury comparison rows a daily pull missed from the mirror. */
+async function cmdBackfill(values: { "data-dir"?: string }): Promise<string> {
+  const db = await openDatabase({ dataDir: resolve(values["data-dir"] ?? DEFAULT_DATA_DIR) });
+  try {
+    const companyId = await workingCompanyId(db);
+    const mirrorId = await findMercuryCompany(db, "mirror");
+    if (!mirrorId) throw new Error("no Mercury mirror in this data folder");
+    const { filled } = await backfillFromMirror(db, companyId, mirrorId);
+    return `Filled ${filled} Mercury categorizations from the mirror`;
+  } finally {
+    await closeDatabase(db);
+  }
+}
+
 /** Runs the CLI; returns the process exit code. */
 export async function main(argv: string[]): Promise<number> {
   let verbose = argv.includes("--verbose");
@@ -253,6 +269,9 @@ export async function main(argv: string[]): Promise<number> {
         return 0;
       case "changes":
         console.log(await cmdChanges(values));
+        return 0;
+      case "backfill":
+        console.log(await cmdBackfill(values));
         return 0;
       default:
         throw new UsageError(positionals[0] ? `unknown command "${positionals[0]}"` : "missing command");

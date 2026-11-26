@@ -1,7 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { autocatResults, journalEntries } from "../src/db/schema.ts";
+import {
+  autocatResults,
+  customers,
+  invoices,
+  journalEntries,
+  journalLines,
+  paymentApplications,
+} from "../src/db/schema.ts";
 import {
   applyRuleToExisting,
   categorizeGroup,
@@ -14,6 +21,7 @@ import {
   listRules,
   listTransactions,
   postBatch,
+  postEntry,
   previewRule,
   reorderRules,
   ruleFromCategorization,
@@ -298,6 +306,48 @@ describe("existing transactions", () => {
     expect(entry?.categorizationMethod).toBe("rule");
     expect((await listRules(db, books.companyId))[0]?.hitCount).toBe(1);
     expect(await books.auditCount("rule.apply")).toBe(1);
+  });
+
+  it("apply to existing skips a deposit that pays an invoice and one Mercury reversed; preview counts the same", async () => {
+    const batchId = await books.stage(checking.id, [
+      row("2026-03-02", "ACME PAYMENT", 5000n),
+      row("2026-03-03", "ACME PAYMENT", 6000n),
+      row("2026-03-04", "ACME PAYMENT", 7000n),
+    ]);
+    await postBatch(db, books.companyId, batchId, "test");
+    const acme = await transactionsOf("ACME PAYMENT");
+    const on = (d: string) => acme.find((t) => t.date === d)?.entryId ?? "";
+    // 03-02 carries an imported invoice application while still on Uncategorized Cash Inflow.
+    const customerId = crypto.randomUUID();
+    await db.insert(customers).values({ id: customerId, companyId: books.companyId, name: "Acme" });
+    const [inv] = await db
+      .insert(invoices)
+      .values({ companyId: books.companyId, customerId, status: "paid", grossCents: 5000n, remainingCents: 0n })
+      .returning({ id: invoices.id });
+    const lines = (entryId: string) => db.select().from(journalLines).where(eq(journalLines.journalEntryId, entryId));
+    const bank = (await lines(on("2026-03-02"))).find((l) => l.bankTransactionId !== null);
+    await db.insert(paymentApplications).values({
+      companyId: books.companyId,
+      invoiceId: inv?.id ?? "",
+      journalLineId: bank?.id ?? "",
+      matchedCents: 5000n,
+    });
+    // 03-03 was reversed by Mercury: a correcting entry negates every line.
+    const reversed = on("2026-03-03");
+    const negated = (await lines(reversed)).map((l) => ({ ledgerId: l.ledgerId, amountCents: -l.amountCents }));
+    const reversal = { date: "2026-03-05", description: "Reversal", creationSource: "correction", lines: negated };
+    await postEntry(db, books.companyId, { ...reversal, correctsEntryId: reversed }, "test");
+
+    const r = await rule("Acme", ["ACME PAYMENT"], "41000");
+    const preview = await previewRule(db, books.companyId, r.match);
+    expect(preview.sample.map((s) => s.date)).toEqual(["2026-03-04"]);
+    expect(preview.count).toBe(1);
+    expect(await applyRuleToExisting(db, books.companyId, r.id, "test")).toEqual({ updated: 1 });
+    const category = async (d: string) =>
+      (await transactionsOf("ACME PAYMENT")).find((t) => t.date === d)?.categories.map((c) => c.ledgerName);
+    expect(await category("2026-03-02")).toEqual(["Uncategorized Cash Inflow"]);
+    expect(await category("2026-03-03")).toEqual(["Uncategorized Cash Inflow"]);
+    expect(await category("2026-03-04")).not.toEqual(["Uncategorized Cash Inflow"]);
   });
 
   it("rule from a categorization", async () => {

@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, describe, expect, it } from "vitest";
 import * as schema from "../src/db/schema.ts";
+import { inInvoiceOrder } from "../src/invoices/line-order.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const dirs: string[] = [];
@@ -81,7 +82,210 @@ async function seedWithBankFeed(db: ReturnType<typeof drizzle>): Promise<void> {
   await db.execute(sql`update companies set close_date = '2025-12-31' where id = 'w'`);
 }
 
+/** Plan 2 books plus an exported customer, its invoice with a line and the payment application on `j2`. */
+async function seedExportedInvoice(db: ReturnType<typeof drizzle>): Promise<void> {
+  await seedWithBankFeed(db);
+  await db.execute(sql`insert into ledgers (id, company_id, sort_code, name, type, normal_side)
+    values ('l-sales', 'w', '41000', 'Sales Revenue', 'revenue', 'credit')`);
+  await db.execute(sql`insert into customers (id, company_id, name, email, ext_books_id)
+    values ('c1', 'w', 'Example Customer LLC', 'billing@example.com', 'books-c1')`);
+  await db.execute(sql`insert into invoices (id, company_id, reference_number, customer_id, effective_date, due_date,
+      status, gross_cents, remaining_cents, ext_books_id)
+    values ('i1', 'w', 'INV-0001', 'c1', '2025-06-01', '2025-06-30', 'paid', 5000, 0, 'books-i1')`);
+  await db.execute(sql`insert into invoice_lines (id, company_id, invoice_id, ledger_id, description, amount_cents)
+    values ('il1', 'w', 'i1', 'l-sales', 'Design services', 5000)`);
+  await db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents, status)
+    values ('pa1', 'w', 'i1', 'j2', 5000, 'applied')`);
+}
+
+/** The exported invoice with five more lines, inserted in an order that is neither the line order nor id order. */
+async function seedMultiLineInvoice(db: ReturnType<typeof drizzle>): Promise<void> {
+  await seedExportedInvoice(db);
+  await db.execute(sql`insert into invoice_lines (id, company_id, invoice_id, ledger_id, description, amount_cents) values
+    ('il-y', 'w', 'i1', 'l-sales', 'Hosting', 1000),
+    ('il-0', 'w', 'i1', null, 'Design services', 5000),
+    ('il-x', 'w', 'i1', 'l-sales', null, 5000),
+    ('il-z', 'w', 'i1', 'l-sales', 'Retainer', 20000),
+    ('il-w', 'w', 'i1', 'l-sales', 'Additional work', 5000)`);
+}
+
 describe("migrations upgrade a database that already holds books", () => {
+  it("business_profile_duns: 0031 applies over 0030 with a profile row", async () => {
+    const { db, close } = await upgradeFrom(31, async (old) => {
+      await seedExportedInvoice(old);
+      await old.execute(sql`insert into business_profiles (company_id, legal_name) values ('w', 'Acme')`);
+    });
+    try {
+      const rows = await db.execute(sql`select legal_name, duns from business_profiles`);
+      expect(rows.rows).toEqual([{ legal_name: "Acme", duns: null }]);
+      await db.execute(sql`update business_profiles set duns = '041234567' where company_id = 'w'`);
+      for (const bad of ["12345678", "1234567890", "04-123-4567", "12345678X"]) {
+        await expect(
+          db.execute(sql`update business_profiles set duns = ${bad} where company_id = 'w'`),
+        ).rejects.toThrow();
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it("payment_application_matches: 0030 orders a multi-line exported invoice's lines by the one line order", async () => {
+    const { db, close } = await upgradeFrom(30, seedMultiLineInvoice);
+    try {
+      const res = await db.execute<{
+        id: string;
+        sort_order: number;
+        description: string | null;
+        ledger_id: string | null;
+        cents: string;
+      }>(
+        sql`select id, sort_order, description, ledger_id, amount_cents::text as cents from invoice_lines order by sort_order`,
+      );
+      // Amount descending, then description (none last), then ledger (none last): never id or insertion order.
+      expect(res.rows.map((r) => [r.id, r.sort_order])).toEqual([
+        ["il-z", 0],
+        ["il-w", 1],
+        ["il1", 2],
+        ["il-0", 3],
+        ["il-x", 4],
+        ["il-y", 5],
+      ]);
+      // The importer and the sync order new lines with the same rule.
+      const lines = res.rows.map((r) => ({
+        id: r.id,
+        description: r.description,
+        ledgerId: r.ledger_id,
+        amountCents: BigInt(r.cents),
+      }));
+      const shuffled = [...lines].reverse();
+      expect(inInvoiceOrder(shuffled).map((l) => [l.id, l.sortOrder])).toEqual(
+        res.rows.map((r) => [r.id, r.sort_order]),
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("payment_application_matches: 0030 applies over 0029 with the mini import's applications", async () => {
+    const { db, close } = await upgradeFrom(30, seedExportedInvoice);
+    try {
+      const apps = await db.execute(sql`select id, matched_cents::text as cents, status, method, journal_entry_id,
+        prior_lines, prior_method, prior_status, created_at is not null as stamped from payment_applications`);
+      expect(apps.rows).toEqual([
+        {
+          id: "pa1",
+          cents: "5000",
+          status: "applied",
+          method: "import",
+          journal_entry_id: null,
+          prior_lines: null,
+          prior_method: null,
+          prior_status: null,
+          stamped: true,
+        },
+      ]);
+      const lines = await db.execute(sql`select id, sort_order from invoice_lines`);
+      expect(lines.rows).toEqual([{ id: "il1", sort_order: 0 }]);
+      // Imported data may carry several applications on one bank line; the owner matches a line only once.
+      await db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents)
+        values ('pa2', 'w', 'i1', 'j2', 1)`);
+      await db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents,
+          method, journal_entry_id, prior_lines) values ('pa3', 'w', 'i1', 'j2', 1, 'user', 'e1', '[]'::jsonb)`);
+      await expect(
+        db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents, method)
+          values ('pa4', 'w', 'i1', 'j2', 1, 'user')`),
+      ).rejects.toThrow();
+      await expect(
+        db.execute(sql`insert into payment_applications (id, company_id, invoice_id, journal_line_id, matched_cents,
+            journal_entry_id) values ('pa5', 'w', 'i1', 'j1', 1, 'no-such-entry')`),
+      ).rejects.toThrow();
+      const index = await db.execute(sql`select indexdef from pg_indexes
+        where tablename = 'journal_lines' and indexname = 'journal_lines_bank_transaction_idx'`);
+      expect(index.rows).toEqual([{ indexdef: expect.stringContaining("(bank_transaction_id)") }]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("reconciliations: 0029 applies over 0028 with rows; one row per account and end date", async () => {
+    const { db, close } = await upgradeFrom(29, seedExportedInvoice);
+    try {
+      expect((await db.execute(sql`select count(*)::int as n from reconciliations`)).rows).toEqual([{ n: 0 }]);
+      expect((await db.execute(sql`select count(*)::int as n from invoices`)).rows).toEqual([{ n: 1 }]);
+      // Allowed on or before the close date: a reconciliation is metadata, not an entry.
+      await db.execute(sql`insert into reconciliations (company_id, source_account_id, end_date, typed_ending_cents)
+        values ('w', 'sa-1', '2025-06-30', 123456)`);
+      const row = await db.execute(sql`select typed_ending_cents::text as typed, reconciled_at, reconciled_by,
+        reconciled_ledger_cents, reconciled_statement_cents, reconciled_source, updated_at is not null as stamped
+        from reconciliations`);
+      expect(row.rows).toEqual([
+        {
+          typed: "123456",
+          reconciled_at: null,
+          reconciled_by: null,
+          reconciled_ledger_cents: null,
+          reconciled_statement_cents: null,
+          reconciled_source: null,
+          stamped: true,
+        },
+      ]);
+      await expect(
+        db.execute(sql`insert into reconciliations (company_id, source_account_id, end_date)
+          values ('w', 'sa-1', '2025-06-30')`),
+      ).rejects.toThrow();
+      await expect(
+        db.execute(sql`insert into reconciliations (company_id, source_account_id, end_date)
+          values ('w', 'no-such-account', '2025-07-31')`),
+      ).rejects.toThrow();
+    } finally {
+      await close();
+    }
+  });
+
+  it("invoice_sync: 0028 applies over 0027 with exported invoices; one Mercury id per company", async () => {
+    const { db, close } = await upgradeFrom(28, seedExportedInvoice);
+    try {
+      const inv = await db.execute(sql`select reference_number, status, gross_cents::text as gross,
+        remaining_cents::text as remaining, ext_books_id, ext_ar_id, ar_status, ar_payments, ar_updated_at from invoices`);
+      expect(inv.rows).toEqual([
+        {
+          reference_number: "INV-0001",
+          status: "paid",
+          gross: "5000",
+          remaining: "0",
+          ext_books_id: "books-i1",
+          ext_ar_id: null,
+          ar_status: null,
+          ar_payments: null,
+          ar_updated_at: null,
+        },
+      ]);
+      const cust = await db.execute(sql`select name, ext_books_id, ext_ar_id from customers`);
+      expect(cust.rows).toEqual([{ name: "Example Customer LLC", ext_books_id: "books-c1", ext_ar_id: null }]);
+      const kids = await db.execute<{ n: number }>(
+        sql`select (select count(*) from invoice_lines)::int + (select count(*) from payment_applications)::int as n`,
+      );
+      expect(kids.rows[0]?.n).toBe(2);
+      // Many unsynced rows (null) may coexist; a Mercury id is unique within a company, not across companies.
+      await db.execute(sql`insert into customers (id, company_id, name) values ('c2', 'w', 'Typed in')`);
+      await db.execute(sql`update invoices set ext_ar_id = 'ar-1', ar_payments = '[]'::jsonb where id = 'i1'`);
+      await db.execute(sql`update customers set ext_ar_id = 'ar-c1' where id = 'c1'`);
+      await expect(
+        db.execute(sql`insert into invoices (id, company_id, ext_ar_id) values ('i2', 'w', 'ar-1')`),
+      ).rejects.toThrow();
+      await expect(
+        db.execute(sql`insert into customers (id, company_id, name, ext_ar_id) values ('c3', 'w', 'Dup', 'ar-c1')`),
+      ).rejects.toThrow();
+      await db.execute(sql`insert into companies (id, name, books_start_date) values ('o', 'Other', '2025-01-01')`);
+      await db.execute(sql`insert into invoices (id, company_id, ext_ar_id) values ('i3', 'o', 'ar-1')`);
+      await db.execute(
+        sql`insert into customers (id, company_id, name, ext_ar_id) values ('c4', 'o', 'Same', 'ar-c1')`,
+      );
+    } finally {
+      await close();
+    }
+  });
+
   it("payees: empty tables on books at 0025; one alias per key, same-company payee, a TIN needs its type", async () => {
     const { db, close } = await upgradeFrom(26, async (old) => {
       await seedWithBankFeed(old);

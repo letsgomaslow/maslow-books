@@ -76,6 +76,8 @@ export interface BusinessProfile {
   taxClassification: TaxClassification | null;
   /** `NN-NNNNNNN`, in full: mask it for display. */
   ein: string | null;
+  /** 9 digits, in full (not a tax ID, so never masked). */
+  duns: string | null;
   formationState: UsState | null;
   dateFormed: IsoDate | null;
   /** Sorted. */
@@ -143,6 +145,47 @@ export interface MercurySyncResult {
   message: string | null;
 }
 
+/**
+ * `POST /invoices/sync` (Plan 5 Task 5): the invoice sync from Mercury Invoicing. `unavailable` carries a fixed
+ * message safe to show; `notConnected` means no Mercury token is saved.
+ */
+export type InvoiceSyncResult =
+  | {
+      status: "ok";
+      customers: { created: number; updated: number };
+      invoices: {
+        created: number;
+        updated: number;
+        adopted: number;
+        unchanged: number;
+        skipped: { invoiceNumber: string; reason: "currency" | "numberConflict" | "notFound" | "malformed" }[];
+      };
+    }
+  | { status: "unavailable"; reason: "forbidden" | "notFound"; message: string }
+  | { status: "notConnected" };
+
+/** An invoice sync that ran: what it did, or why Mercury said no. */
+export type InvoiceSyncOutcome = Exclude<InvoiceSyncResult, { status: "notConnected" }>;
+
+/**
+ * `POST /mercury/statements/load` (Plan 5 Task 7): Mercury's statement history, loaded for reconciliation. `stored`
+ * counts the account's closed statements now held; `skipped` says why an account wasn't read.
+ */
+/** `POST /mercury/statements/load`: the app sends `{}`, so statements load from the books start date. */
+export interface StatementsLoadInput {
+  since?: IsoDate;
+}
+
+export interface StatementHistoryResult {
+  statements: number;
+  accounts: {
+    sourceAccountId: string | null;
+    name: string;
+    stored: number;
+    skipped: null | "notMapped" | "signUnconfirmed" | "notListed";
+  }[];
+}
+
 /** `GET /mercury/sync/status`. Timestamps are ISO strings; `lastRun.ok` is null while a run is in progress. */
 export interface MercurySyncStatus {
   lastRun: { startedAt: string; finishedAt: string | null; ok: boolean | null; message: string | null } | null;
@@ -150,12 +193,31 @@ export interface MercurySyncStatus {
   nextRunAfter: string | null;
   accounts: MercurySyncAccount[];
   pendingReviewBatches: number;
+  /**
+   * What the latest daily run's invoice sync did (Invoices shows it): the counts and skipped invoices, Mercury's
+   * refusal, or `error` (no detail is sent). Null before a run that synced invoices.
+   */
+  lastInvoiceSync: { at: IsoTimestamp; outcome: InvoiceSyncOutcome | { status: "error" } } | null;
 }
 
 /** `POST /mercury/changes/:mercuryId/apply`. */
 export interface MercuryChangeApplied {
   applied: boolean;
 }
+
+/** A file Mercury holds for one of an entry's bank lines. `url` is a time-limited link: never stored or logged. */
+export interface MercuryAttachment {
+  /** The bank line's id (as `EntryLine.bankTransactionId`). */
+  bankTransactionId: string;
+  fileName: string;
+  kind: "receipt" | "checkImage" | "other";
+  url: string;
+}
+
+/** `GET /entries/:entryId/mercury-attachments`: `notMercury` when no bank line came from Mercury. */
+export type MercuryAttachmentsResult =
+  | { status: "ok"; items: MercuryAttachment[] }
+  | { status: "notConnected" | "notMercury" };
 
 // ---- Shadow comparison with Mercury Books ----
 
@@ -358,6 +420,8 @@ export interface TransactionFilter {
   minCents?: CentsString;
   maxCents?: CentsString;
   sort?: "dateDesc" | "dateAsc" | "amountDesc" | "amountAsc";
+  /** Tag ids (`?tags=a,b`): rows carrying any of them on a category line. */
+  tags?: string[];
   /** Server default 100, max 500. */
   limit?: number;
   offset?: number;
@@ -385,6 +449,10 @@ export interface TransactionRow {
   badge: Badge;
   reviewStatus: ReviewStatus;
   locked: boolean;
+  /** The invoice this deposit pays; it can't be recategorized until unmatched on Invoices. */
+  paidInvoice: { invoiceId: string; number: string | null } | null;
+  /** The distinct tags on the entry's non-bank lines, by name. */
+  tags: { id: string; name: string }[];
 }
 
 // ---- Entry detail ----
@@ -444,6 +512,10 @@ export interface EntryDetail {
   history: { at: IsoTimestamp; actor: string; action: string; before: unknown; after: unknown }[];
   /** Files attached to the entry (receipts), oldest first; served at `GET /files/:fileId`. */
   attachments: EntryAttachment[];
+  /** The invoices this deposit pays: it can't be recategorized until it is unmatched on Invoices. */
+  invoicePayments: { invoiceId: string; number: string | null }[];
+  /** The distinct tags on the entry's non-bank lines, by name (what tagging adds to and removes from). */
+  tags: { id: string; name: string }[];
 }
 
 export interface EntryAttachment {
@@ -713,7 +785,13 @@ export interface Dashboard {
     weekly: { weekStart: IsoDate; cents: CentsString }[];
     byLedger: LedgerShare[];
   };
-  attention: { unreviewed: number; openTasks: number; uncategorizedCents: CentsString };
+  attention: {
+    unreviewed: number;
+    openTasks: number;
+    uncategorizedCents: CentsString;
+    /** Account periods still to reconcile after the close date through the end of last month. */
+    unreconciled: number;
+  };
 }
 
 // ---- Cleanup tasks ----
@@ -748,17 +826,124 @@ export interface TaskRefreshResult {
   open: Omit<Task, "entryDescription" | "ledgerName" | "priorPeriod">[];
 }
 
+// ---- Card-payment worksheet ----
+
+/**
+ * One `cardPaymentToCardPayable` task: a payment from a bank account booked straight to a card liability, with the
+ * payment's bank row (books' amount: negative for money out) and Mercury's fields.
+ */
+export interface CardPaymentRow {
+  taskId: string;
+  status: TaskStatus;
+  entryId: string;
+  date: IsoDate;
+  amountCents: CentsString;
+  description: string;
+  sourceAccountName: string;
+  counterparty: string | null;
+  methodKind: string | null;
+  mercuryCategory: string | null;
+  cardLast4: string | null;
+  /** The card liability Mercury Books booked it to. */
+  liabilityLedgerName: string;
+  /** In a closed period: recorded by a correction, and "Something else…" opens the correction dialog. */
+  locked: boolean;
+  /** Rows sharing it are grouped (one issuer's autopay, month after month). */
+  payeeGroup: string;
+  paidCard: { sourceAccountId: string; name: string } | null;
+  /** Where a recorded payment's liability lines went. */
+  movedTo: { ledgerId: string; name: string } | null;
+  /**
+   * The card's own "payment received" rows: the opposite, equal amount within 5 business days, each with where its
+   * other side is booked and what recording the payment to that card does.
+   */
+  counterparts: CardCounterpart[];
+}
+
+/**
+ * How a counterpart pairs with the payment, by where its other side is booked: on Credit Card Payments in Transit
+ * (the payment moves there), on the payment's own card liability (already nets: only marked done), or anywhere else
+ * (recording to that card is refused).
+ */
+export type CounterpartPairing = "clearing" | "sameLedger" | "elsewhere";
+
+export interface CardCounterpart {
+  sourceAccountId: string;
+  bankTransactionId: string;
+  date: IsoDate;
+  /** The one ledger its other side sits on; null when it is split or reversed. */
+  bookedTo: { ledgerId: string; name: string } | null;
+  pairing: CounterpartPairing;
+}
+
+/** A card the picker offers. */
+export interface CardAccount {
+  sourceAccountId: string;
+  name: string;
+  last4: string | null;
+  rowsInBooks: number;
+}
+
+/** `GET /card-payments?status=open|all`. */
+export interface CardPaymentWorksheet {
+  rows: CardPaymentRow[];
+  cards: CardAccount[];
+}
+
+/** `POST /card-payments/preview` and `/paid`. */
+export interface CardPaidInput {
+  taskIds: string[];
+  cardSourceAccountId: string;
+  /** Closed rows' correction date; the server's default is the day after the close date. */
+  correctionDate?: IsoDate;
+}
+
+export interface CardPaidResult {
+  corrected: number;
+  recategorized: number;
+  /** Already on the target: marked done, nothing posted. */
+  unchanged: number;
+}
+
+/** How one task is recorded: a correction (closed period), a recategorize (open period) or only marked done. */
+export type CardPaidAction = "correct" | "recategorize" | "resolveOnly";
+
+/** What recording one task would post, from the server's own plan (the confirm dialog's text). */
+export interface CardPaidPreview {
+  taskId: string;
+  action: CardPaidAction;
+  /** The correction's date; else the entry's own. */
+  date: IsoDate;
+  targetLedger: { id: string; name: string };
+  /** The card-liability lines that move, signed as on the original entry (debit positive). */
+  liabilityLines: { ledgerName: string; amountCents: CentsString }[];
+}
+
+/** Why recording was refused (books-core `CardPaymentErrorCode`); the owner reads the server's plain message. */
+export type CardPaymentErrorCode =
+  | "WRONG_TASK_KIND"
+  | "TASK_NOT_OPEN"
+  | "NOT_A_CARD"
+  | "NO_PAYMENT_LINE"
+  | "COUNTERPART_BOOKED_ELSEWHERE"
+  | "CARD_STATEMENTS_ALREADY_BALANCE"
+  | "CARD_STATEMENTS_NOT_LOADED";
+
 // ---- Month close ----
 
 export interface ChecklistItem {
-  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing";
+  key: "unreviewed" | "openTasks" | "uncategorized" | "clearing" | "unreconciled";
   label: string;
   count: number;
   /** Balance items: Σ |activity| in the window being closed (this is what blocks). */
   amountCents: CentsString | null;
   /** Balance items: what closed periods left on these ledgers; shown, never blocking. Null for the counts. */
   carryOverCents: CentsString | null;
+  /** Balance items: the one ledger with activity in the window (null when none or several, and for the counts). */
+  ledgerId: string | null;
   ok: boolean;
+  /** A failing item stops the close only when it blocks; "Accounts reconciled" is shown and never blocks. */
+  blocks: boolean;
 }
 
 export interface CloseChecklist {
@@ -768,12 +953,136 @@ export interface CloseChecklist {
   canClose: boolean;
 }
 
-// ---- Invoices (read-only) ----
+// ---- Reconciliation ----
+
+/**
+ * A period's state. `stale`: marked reconciled, but the books or the statement changed since ("Changed since
+ * reconciled"). `ready`: the statement and the books agree, waiting for the mark. `nothingToReconcile`: no lines,
+ * a zero balance and no statement.
+ */
+export type ReconcilePeriodStatus =
+  | "reconciled"
+  | "stale"
+  | "ready"
+  | "different"
+  | "noStatement"
+  | "nothingToReconcile";
+
+/** Where a statement balance came from, in precedence: Mercury, a posted statement file, else typed by the owner. */
+export type ReconcileStatementSource = "mercury" | "file" | "typed";
+
+export interface ReconcileStatement {
+  endDate: IsoDate;
+  /** Natural terms: a bank account's balance, a card's amount owed. */
+  endingCents: CentsString;
+  source: ReconcileStatementSource;
+}
+
+/** `GET /reconciliation/accounts`: the bank and card accounts (archived last). */
+export interface ReconciliationAccount {
+  sourceAccountId: string;
+  name: string;
+  kind: "bank" | "card";
+  ledgerId: string;
+  archived: boolean;
+  /** Any Mercury statement is stored for it (loaded from Mercury or by the daily sync). */
+  hasMercuryStatements: boolean;
+  /** Unreconciled periods after the close date through the end of last month (as Home counts them). */
+  unreconciledOpen: number;
+}
+
+/** `GET /reconciliation/:sourceAccountId?year=` (and every reconciliation write's answer): one period. */
+export interface ReconciliationPeriod {
+  /** `YYYY-MM` of `endDate`. */
+  month: string;
+  startDate: IsoDate;
+  /** The statement's end date, else the month's last day. A card month can hold two periods. */
+  endDate: IsoDate;
+  statement: ReconcileStatement | null;
+  /** The account's books balance at `endDate`, in natural terms. */
+  ledgerCents: CentsString;
+  /** Books minus statement; null without a statement. */
+  differenceCents: CentsString | null;
+  status: ReconcilePeriodStatus;
+  reconciledAt: string | null;
+  /** On or before the close date (reconciling is still allowed). */
+  locked: boolean;
+}
+
+export interface ReconcileRegisterLine {
+  date: IsoDate;
+  entryId: string;
+  bankTransactionId: string | null;
+  description: string;
+  /** Natural terms: money into a bank account is positive, a card charge is positive. */
+  amountCents: CentsString;
+  runningCents: CentsString;
+}
+
+/** `GET /reconciliation/:sourceAccountId/register?end=`. */
+export interface ReconcileRegister {
+  startDate: IsoDate;
+  endDate: IsoDate;
+  openingCents: CentsString;
+  closingCents: CentsString;
+  lines: ReconcileRegisterLine[];
+  /** More lines than the server lists: only the first ones are here. */
+  truncated: boolean;
+}
+
+export type ReconcileSuspectKind = "duplicate" | "signFlip" | "equalsDifference";
+
+/** A row of the period that could explain the difference (evidence, not a verdict). */
+export interface ReconcileSuspect {
+  kind: ReconcileSuspectKind;
+  date: IsoDate;
+  amountCents: CentsString;
+  entryIds: string[];
+  bankTransactionIds: string[];
+  description: string;
+}
+
+/** Where the books and the statement part ways: a statement file's day, or a whole statement period. */
+export interface ReconcileDivergence {
+  date: IsoDate;
+  booksCents: CentsString;
+  statementCents: CentsString;
+  basis: "runningBalance" | "statementPeriod";
+}
+
+/** `GET /reconciliation/:sourceAccountId/differences?end=`: the diff finder. */
+export interface ReconcileDifferences {
+  differenceCents: CentsString | null;
+  /** The statement is the books' balance with the opposite sign, which accounts for the whole difference. */
+  signReversed: boolean;
+  firstDivergence: ReconcileDivergence | null;
+  suspects: ReconcileSuspect[];
+}
+
+/** `GET /reconciliation/:sourceAccountId?year=`: the year of periods asked for. */
+export interface ReconcileYearQuery {
+  year: number;
+}
+
+/** `?end=` on a period's register, its differences and Unmark: the period's end date. */
+export interface ReconcileEndQuery {
+  end: IsoDate;
+}
+
+/** `PUT /reconciliation/:sourceAccountId/statement`: a typed balance in natural terms; null clears it. */
+export interface ReconcileStatementInput {
+  endDate: IsoDate;
+  endingCents: CentsString | null;
+}
+
+// ---- Invoices ----
 
 export interface InvoiceFilter {
   /** The stored (Mercury) status, e.g. `paid`. */
   status?: string;
   customerId?: string;
+  /** Only invoices open for a payment (the invoice picker when matching a deposit). */
+  open?: boolean;
 }
 
 export interface InvoiceRow {
@@ -784,6 +1093,8 @@ export interface InvoiceRow {
   issueDate: IsoDate | null;
   dueDate: IsoDate | null;
   status: string | null;
+  /** Mercury Invoicing's own status (`Unpaid`, `Paid`, `Cancelled`, `Processing`); null when the sync hasn't seen it. */
+  mercuryStatus: string | null;
   /** Gross amount. */
   amountCents: CentsString;
   /** Amount still owed. */
@@ -791,17 +1102,151 @@ export interface InvoiceRow {
   paidCents: CentsString;
 }
 
-// ---- Tags (read-only) ----
+/** Why Unmatch is refused: the deposit is in a closed period, or Mercury applied it to several invoices. */
+export type UnmatchBlock = "closedPeriod" | "sharedDeposit";
+
+/** `GET /invoices/:invoiceId`: the invoice, its lines, the payments booked to it, and Mercury's own view. */
+export interface InvoiceDetail {
+  invoice: InvoiceRow;
+  /** In invoice order (synced invoices: largest amount first). */
+  lines: { description: string | null; ledgerId: string | null; ledgerName: string | null; amountCents: CentsString }[];
+  /** Oldest deposit first. */
+  payments: {
+    applicationId: string;
+    /** `import`: Mercury's, from the export; `user`: matched here. */
+    method: "import" | "user";
+    date: IsoDate;
+    entryId: string;
+    amountCents: CentsString;
+    locked: boolean;
+    unmatchable: { reason: UnmatchBlock } | null;
+  }[];
+  /** Null for an invoice the sync hasn't seen. Mercury's payments are shown only: they never book anything. */
+  mercury: {
+    status: string | null;
+    payments: { amountCents: CentsString; appliedDate: IsoDate; type: string; transactionId: string | null }[];
+  } | null;
+}
+
+export type CandidateReason =
+  | "mercuryMatched"
+  | "amountEqualsRemaining"
+  | "amountWithinRemaining"
+  | "nameMatches"
+  | "nearDueDate";
+
+/** `GET /invoices/:invoiceId/suggestions`: a deposit that could pay the invoice, with why. */
+export interface DepositCandidate {
+  bankTransactionId: string;
+  entryId: string;
+  date: IsoDate;
+  accountName: string;
+  description: string;
+  counterparty: string | null;
+  amountCents: CentsString;
+  score: number;
+  reasons: CandidateReason[];
+}
+
+/** `GET /invoices/unmatched-deposits?from=&to=`: the deposit dates listed (both optional). */
+export interface UnmatchedDepositsRange {
+  from?: IsoDate;
+  to?: IsoDate;
+}
+
+/** `GET /invoices/unmatched-deposits`: an open-period deposit with nothing applied, and the invoice it fits best. */
+export interface UnmatchedDeposit extends DepositCandidate {
+  bestInvoice: { invoiceId: string; number: string | null; score: number } | null;
+}
+
+/**
+ * `GET /invoices/:invoiceId/match-preview?bankTransactionId=`: the category lines the match would book (computed by
+ * the server's own match code, zero shares dropped) and whether a revenue ledger must be picked for them.
+ */
+export interface InvoiceMatchPreview {
+  /** Null `ledgerId`: the line goes to the revenue ledger the owner picks. */
+  lines: { description: string | null; ledgerId: string | null; ledgerName: string | null; amountCents: CentsString }[];
+  needsLedger: boolean;
+  depositCents: CentsString;
+  /** What the invoice owes before the match. */
+  remainingCents: CentsString;
+}
+
+/** `POST /invoices/:invoiceId/payments`. */
+export interface InvoiceMatchInput {
+  bankTransactionId: string;
+  /** A revenue ledger for invoice lines that have none (a synced invoice's sales-tax line). */
+  ledgerForUnmapped?: string;
+}
+
+/**
+ * Why a match or its preview was refused (books-core `InvoiceMatchCode`). The owner reads the server's plain message
+ * (a reversed deposit: "Mercury reversed this deposit, so the money came back and it can't pay an invoice").
+ */
+export type InvoiceMatchCode =
+  | "INVOICE_NOT_OPEN"
+  | "NOT_A_DEPOSIT"
+  | "DEPOSIT_REVERSED"
+  | "ALREADY_MATCHED"
+  | "AMOUNT_EXCEEDS_REMAINING"
+  | "PARTIAL_NEEDS_POSITIVE_LINES"
+  | "LINE_NEEDS_LEDGER"
+  | "SHARED_DEPOSIT";
+
+// ---- Tags ----
+
+/**
+ * The id of the list's last bucket, for tags without a group (listed only when it has tags). It is not a group:
+ * writes take `groupId: null` for it, and it can't be renamed or deleted.
+ */
+export type UngroupedTagGroupId = "ungrouped";
+
+export interface TagItem {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Entries that use the tag (on any line, or kept by a matched invoice deposit); 0 exactly when it can be deleted. */
+  usageCount: number;
+}
 
 export interface TagGroup {
   id: string;
   name: string;
-  tags: { id: string; name: string; enabled: boolean }[];
+  tags: TagItem[];
 }
 
 export interface TagGroupList {
   groups: TagGroup[];
 }
+
+/** `POST /tags`: `groupId: null` for no group (never "ungrouped"). */
+export interface TagCreateInput {
+  name: string;
+  groupId: string | null;
+}
+
+/** `PATCH /tags/:id`: rename, move (`null`: no group), enable or disable. */
+export interface TagPatch {
+  name?: string;
+  groupId?: string | null;
+  enabled?: boolean;
+}
+
+/** `POST /entries/tags`: tags only; any other key is refused (400). */
+export interface EntryTagsInput {
+  entryIds: string[];
+  add?: string[];
+  remove?: string[];
+}
+
+/** Why a tag write was refused (books-core `TagErrorCode`); the owner reads the server's plain message. */
+export type TagErrorCode =
+  | "TAG_EXISTS"
+  | "TAG_IN_USE"
+  | "TAG_GROUP_NOT_EMPTY"
+  | "TAG_DISABLED"
+  | "UNKNOWN_TAG"
+  | "INVALID_NAME";
 
 // ---- Categorization rules ----
 
@@ -962,6 +1407,23 @@ export interface AiUsageSummary {
   estimatedCostRuns: number;
 }
 
+/** Why an AI run failed or was refused (books-core `AiErrorCode`); shown to the owner as plain words, never the code. */
+// biome-ignore format: a grid of codes reads better than one per line
+export type AiErrorCode =
+  | "DISABLED" | "NO_PROVIDER" | "UNSUPPORTED_INPUT" | "NOT_INSTALLED" | "NOT_SIGNED_IN" | "KEY_MISSING"
+  | "AUTH_FAILED" | "RATE_LIMITED" | "TIMEOUT" | "REFUSED" | "NO_STRUCTURED_OUTPUT" | "INVALID_OUTPUT"
+  | "PROVIDER_ERROR";
+
+/** A provider's latest run (any business, any task); `at` is an ISO timestamp. */
+export interface AiLastRun {
+  ok: boolean;
+  errorCode: AiErrorCode | null;
+  at: string;
+}
+
+/** `POST /ai/providers/:id/test`: "Test a run"'s outcome; `message` is fixed text, never the provider's own. */
+export type AiTestRun = { ok: true } | { ok: false; code: AiErrorCode; message: string };
+
 /** One provider in `GET /ai/providers`. The key itself never reaches the browser, only its last 4. */
 export interface AiProviderListing {
   descriptor: AiProviderDescriptor;
@@ -972,6 +1434,8 @@ export interface AiProviderListing {
   hasKey: boolean;
   keyLast4: string | null;
   usage: AiUsageSummary;
+  /** Null before the first run. "Connected" is only a sign-in or key check; a failed last run is shown beside it. */
+  lastRun: AiLastRun | null;
 }
 
 /** The owner's AI choices (`PUT /ai/settings` takes any of the fields and answers with all of them). */

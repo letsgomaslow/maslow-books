@@ -1,19 +1,29 @@
 import { QueryClient } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   AppShell,
   BOOKS_NAV,
   BooksApiProvider,
   COMPANY_STORAGE_KEY,
+  DEMO_MODE_STORAGE_KEY,
   type EntryDetail,
   type LedgerNode,
   type TransactionRow,
   TransactionsScreen,
 } from "../src/index";
-import { type Call, defaultRoutes, LocationProbe, MIRROR, mockFetch, stubLayout, WORKING } from "./helpers";
+import {
+  type Call,
+  captureDownloads,
+  defaultRoutes,
+  LocationProbe,
+  MIRROR,
+  mockFetch,
+  stubLayout,
+  WORKING,
+} from "./helpers";
 
 // ---- Fixture-shaped API responses (cents are integer strings, debit-positive) ----
 
@@ -68,6 +78,8 @@ function txRow(over: Partial<TransactionRow> & Pick<TransactionRow, "entryId" | 
     badge: "auto",
     reviewStatus: "unreviewed",
     locked: false,
+    paidInvoice: null,
+    tags: [],
     ...over,
   };
 }
@@ -175,6 +187,8 @@ function entryDetail(id: string, opts: DetailOptions): EntryDetail {
     },
     history: [],
     attachments: [],
+    invoicePayments: [],
+    tags: [],
   };
 }
 
@@ -366,6 +380,65 @@ describe("Transactions screen", () => {
       path: `${co}/entries/review`,
       body: { entryIds: ["e9", "e6"], status: "reviewed" },
     });
+  });
+
+  /** Two deposits that pay invoices (Task 11 fix round 1: the grid locks their category). */
+  const PAYING: TransactionRow[] = [
+    txRow({
+      entryId: "p1",
+      description: "P1 Acme payment",
+      amountCents: "50000",
+      categories: [{ ledgerId: "sales", ledgerName: "Sales Revenue", ledgerCode: "41000", amountCents: "-50000" }],
+      badge: "matched",
+      paidInvoice: { invoiceId: "inv-2", number: "INV-0002" },
+    }),
+    txRow({
+      entryId: "p2",
+      description: "P2 Globex payment",
+      amountCents: "30000",
+      categories: [{ ledgerId: "sales", ledgerName: "Sales Revenue", ledgerCode: "41000", amountCents: "-30000" }],
+      badge: "matched",
+      paidInvoice: { invoiceId: "inv-3", number: "INV-0003" },
+    }),
+  ];
+  const payingRoutes = () => {
+    const rows = [...ROWS, ...PAYING];
+    return { ...screenRoutes(), [`GET ${co}/transactions`]: { rows, total: rows.length } };
+  };
+
+  test("a deposit that pays an invoice shows its category locked, says why on the row, and links the invoice", async () => {
+    renderAt(`/transactions?${PERIOD}`, payingRoutes());
+    const row = await findRow("P1 Acme payment");
+    // Short enough to read at the column's minimum width; the full reason is for screen readers and in the title.
+    const link = within(row).getByRole("link", { name: "Pays INV-0002" });
+    expect(link).toHaveAttribute("href", "/invoices?invoice=inv-2");
+    const note = link.closest(".mb-tx-paid") as HTMLElement;
+    expect(within(note).getByText("This deposit pays an invoice: unmatch it first.")).toHaveClass("mb-sr-only");
+    expect(note).toHaveAttribute("title", "This deposit pays an invoice: unmatch it first. It pays INV-0002.");
+    expect(within(row).queryByRole("button", { name: /^Change category for/ })).not.toBeInTheDocument();
+    // "Pays INV-…" stands in for the method badge, so the category name keeps its room.
+    expect(within(row).queryByText("Matched")).not.toBeInTheDocument();
+    // An ordinary deposit stays editable.
+    expect(
+      within(await findRow("E9 Owner deposit")).getByRole("button", { name: /^Change category for/ }),
+    ).toBeInTheDocument();
+  });
+
+  test("bulk Set category leaves deposits that pay an invoice as they are and says how many", async () => {
+    const { calls } = renderAt(`/transactions?${PERIOD}`, payingRoutes());
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select E9 Owner deposit" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select P1 Acme payment" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select P2 Globex payment" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set category…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Set category" });
+    expect(dialog).toHaveTextContent("Stages a category for 1 of 3 selected.");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: "Category" }), "Sales");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Set category" }));
+    expect(await screen.findByText("2 rows pay an invoice and were left as they are.")).toBeInTheDocument();
+    expect(await screen.findByText("1 pending")).toBeInTheDocument();
+    expect(within(await findRow("P1 Acme payment")).queryByText("Pending")).not.toBeInTheDocument();
+    expect(writes(calls)).toEqual([]);
   });
 
   test("locked entry panel offers only correction", async () => {
@@ -665,5 +738,177 @@ describe("Transactions screen", () => {
     await findRow("E9 Owner deposit");
     expect(screen.queryByRole("checkbox", { name: /^Select/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Change category/ })).not.toBeInTheDocument();
+    // Exporting is a read: the mirror may export.
+    expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
+  });
+});
+
+describe("Transactions XLSX export", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Answers the export's 500-row pages from `answer`; the grid's own pages go to the stubbed routes. */
+  const exportPages =
+    (seen: URLSearchParams[], answer: (q: URLSearchParams) => Promise<Response>) =>
+    (fallback: typeof fetch): typeof fetch =>
+      (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname !== `${co}/transactions` || url.searchParams.get("limit") !== "500") {
+          return fallback(input, init);
+        }
+        seen.push(url.searchParams);
+        return answer(url.searchParams);
+      }) as typeof fetch;
+  const page = (rows: TransactionRow[]) => Response.json({ rows, total: rows.length });
+
+  test("Transactions Export XLSX uses the current filters", async () => {
+    const saved = captureDownloads();
+    const seen: URLSearchParams[] = [];
+    const filters = "tab=card&review=reviewed&q=bistro&tags=t1,t2&sort=amountAsc";
+    renderAt(
+      `/transactions?${PERIOD}&${filters}`,
+      screenRoutes(),
+      exportPages(seen, async () => page(ROWS)),
+    );
+    await findRow("E9 Owner deposit");
+    // In the toolbar (beside search), not in the one-row shell header.
+    expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Export XLSX" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export XLSX" }).closest(".mb-tx-toolbar")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    await waitFor(() => expect(saved.names).toEqual(["transactions_2025-01-01_2026-12-31.xlsx"]));
+    expect(seen).toHaveLength(1);
+    const q = Object.fromEntries(seen[0] ?? []);
+    expect(q).toEqual({
+      from: "2025-01-01",
+      to: "2026-12-31",
+      tab: "card",
+      review: "reviewed",
+      search: "bistro",
+      sort: "amountAsc",
+      tags: "t1,t2",
+      limit: "500",
+      offset: "0",
+    });
+  });
+
+  test("while exporting the button is disabled and says so; a failure says why in plain words", async () => {
+    captureDownloads();
+    const seen: URLSearchParams[] = [];
+    let fail: (r: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      fail = resolve;
+    });
+    renderAt(
+      `/transactions?${PERIOD}`,
+      screenRoutes(),
+      exportPages(seen, () => held),
+    );
+    await findRow("E9 Owner deposit");
+    await userEvent.click(screen.getByRole("button", { name: "Export XLSX" }));
+    expect(await screen.findByRole("status", { name: "Transactions export" })).toHaveTextContent("Exporting…");
+    expect(screen.getByRole("button", { name: "Export XLSX" })).toBeDisabled();
+    act(() => fail(Response.json({ error: { code: "INTERNAL", message: "The server stopped" } }, { status: 500 })));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not export: The server stopped");
+    expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
+    expect(screen.getByRole("status", { name: "Transactions export" })).toHaveTextContent("");
+  });
+});
+
+describe("Receipts in Mercury", () => {
+  const attachmentsPath = `${co}/entries/e10/mercury-attachments`;
+  const SIGNED = "https://files.mercury.example/receipt.pdf?X-Amz-Signature=sig";
+  const panelRoutes = (answer: unknown) => ({
+    ...screenRoutes(),
+    [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    [`GET ${attachmentsPath}`]: answer,
+  });
+  const fetched = (calls: Call[]) => calls.filter((c) => c.path === attachmentsPath);
+
+  async function openDisclosure(): Promise<HTMLElement> {
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    const toggle = await within(panel).findByRole("button", { name: "Receipts in Mercury" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    return panel;
+  }
+
+  test("the disclosure fetches on open and shows the links", async () => {
+    const items = [
+      { bankTransactionId: "bt-e10", fileName: "receipt.pdf", kind: "receipt", url: SIGNED },
+      { bankTransactionId: "bt-e10", fileName: "check-front.png", kind: "checkImage", url: "https://files.example/c" },
+    ];
+    const { calls } = renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "ok", items }));
+    await screen.findByRole("dialog", { name: "Entry e10" });
+    expect(fetched(calls)).toEqual([]);
+    const panel = await openDisclosure();
+    const link = await within(panel).findByRole("link", { name: "Open receipt.pdf (opens in a new tab)" });
+    expect(link).toHaveAttribute("href", SIGNED);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(panel).getByRole("link", { name: "Open check-front.png (opens in a new tab)" })).toBeInTheDocument();
+    expect(within(panel).getByText("Check image")).toBeInTheDocument();
+    expect(fetched(calls)).toHaveLength(1);
+  });
+
+  test("two files with the same link are both listed, and React logs nothing (the link is never a key)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const items = [
+        { bankTransactionId: "bt-e10", fileName: "receipt.pdf", kind: "receipt", url: SIGNED },
+        { bankTransactionId: "bt-e10", fileName: "receipt copy.pdf", kind: "receipt", url: SIGNED },
+      ];
+      renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "ok", items }));
+      const panel = await openDisclosure();
+      expect(
+        await within(panel).findByRole("link", { name: "Open receipt copy.pdf (opens in a new tab)" }),
+      ).toBeVisible();
+      expect(within(panel).getByRole("link", { name: "Open receipt.pdf (opens in a new tab)" })).toBeVisible();
+      const logged = error.mock.calls.map((args) => args.map(String).join(" "));
+      expect(logged.filter((l) => l.includes("X-Amz-Signature"))).toEqual([]);
+      expect(logged.filter((l) => l.includes("same key"))).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("the not-connected state links to Settings", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "notConnected" }));
+    const panel = await openDisclosure();
+    const link = await within(panel).findByRole("link", { name: "Connect Mercury in Settings to see its receipts" });
+    expect(link).toHaveAttribute("href", "/settings");
+  });
+
+  test("no files reads No receipts in Mercury; an entry not from Mercury says so quietly", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "ok", items: [] }));
+    expect(await within(await openDisclosure()).findByText("No receipts in Mercury")).toBeInTheDocument();
+    cleanup();
+    renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "notMercury" }));
+    expect(await within(await openDisclosure()).findByText("This transaction isn't from Mercury.")).toBeInTheDocument();
+  });
+
+  // Neither can ever hold a Mercury token: "Connect Mercury in Settings" would be a dead end there.
+  test("the Mercury mirror and a demo show no Mercury receipts", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    const mirror = renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...panelRoutes({ status: "notConnected" }),
+      [`GET /api/companies/${MIRROR.id}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    });
+    expect(
+      await within(await screen.findByRole("dialog", { name: "Entry e10" })).findByText("Money out"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Receipts in Mercury" })).not.toBeInTheDocument();
+    expect(mirror.calls.filter((c) => c.path.endsWith("/mercury-attachments"))).toEqual([]);
+    cleanup();
+    localStorage.clear();
+    localStorage.setItem(DEMO_MODE_STORAGE_KEY, "on");
+    const demo = renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...panelRoutes({ status: "notConnected" }),
+      "GET /api/companies": [{ ...WORKING, isDemo: true }],
+    });
+    expect(
+      await within(await screen.findByRole("dialog", { name: "Entry e10" })).findByText("Money out"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Receipts in Mercury" })).not.toBeInTheDocument();
+    expect(fetched(demo.calls)).toEqual([]);
   });
 });

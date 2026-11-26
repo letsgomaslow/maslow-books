@@ -14,6 +14,7 @@ import type {
   AiProviderId,
   AiSettingsPatch,
   BusinessProfilePatch,
+  CardPaidInput,
   CompanyCreateInput,
   CorrectionInput,
   CorrectionsQuery,
@@ -21,6 +22,7 @@ import type {
   CsvMapping,
   DateRange,
   DemoOpenInput,
+  EntryTagsInput,
   GroupCategorizeInput,
   HeldCorrectionInput,
   ImportBalancesPatch,
@@ -28,6 +30,7 @@ import type {
   ImportRowPatch,
   ImportStatementKind,
   InvoiceFilter,
+  InvoiceMatchInput,
   IsoDate,
   JournalFilter,
   LedgerCreateInput,
@@ -39,6 +42,7 @@ import type {
   PayeeInput,
   ReceiptFieldsInput,
   ReceiptStatus,
+  ReconcileStatementInput,
   ReportKind,
   Reports,
   ReviewStatus,
@@ -49,6 +53,8 @@ import type {
   SourceAccountCreateInput,
   SourceAccountUpdateInput,
   SplitInput,
+  TagCreateInput,
+  TagPatch,
   TaskStatus,
   TaxLineChoice,
   TaxMoneySettingsBody,
@@ -189,6 +195,39 @@ export function useTasks(filter: { status?: TaskStatus } = {}) {
   });
 }
 
+/** The card-payment worksheet: open rows (or every status) and the cards the picker offers. */
+export function useCardPayments(status: "open" | "all") {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.cardPayments(c ?? "", { status }),
+    queryFn: c ? ({ signal }) => client.cardPayments(c, status, signal) : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/**
+ * What recording `input` would post, from the server's own plan; idle while `input` is null. Each selection is its
+ * own query (never a previous one's answer), not kept once unused, and asked again whenever it is shown. Its key is
+ * in no write scope (`queryKeys.cardPaidPreview`): the record's own refresh must not ask it again.
+ */
+export function useCardPaidPreview(input: CardPaidInput | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.cardPaidPreview(c ?? "", input),
+    queryFn: c && input ? ({ signal }) => client.previewCardPaid(c, input, signal) : skipToken,
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
+export function useCardPaymentsCsvUrl(): (status: "open" | "all") => string | null {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return (status) => (c ? client.cardPaymentsCsvUrl(c, status) : null);
+}
+
 /** Month-close checklist for closing through `date`; idle when `date` is null. */
 export function useChecklist(date: IsoDate | null) {
   const client = useBooksApi();
@@ -199,7 +238,7 @@ export function useChecklist(date: IsoDate | null) {
   });
 }
 
-/** Imported invoices (read-only until Plan 3). */
+/** Imported and synced invoices; `{ open: true }` lists only those open for a payment (the invoice picker). */
 export function useInvoices(filter: InvoiceFilter = {}) {
   const client = useBooksApi();
   const c = useCompanyId();
@@ -209,7 +248,7 @@ export function useInvoices(filter: InvoiceFilter = {}) {
   });
 }
 
-/** Tag groups and their tags (read-only). */
+/** Tag groups and their tags, each with how many entries use it. */
 export function useTags() {
   const client = useBooksApi();
   const c = useCompanyId();
@@ -266,6 +305,20 @@ export function useMercuryComparison(params: { filter?: ShadowFilter }) {
   return useQuery({
     queryKey: queryKeys.mercury(c ?? "", `comparison:${params.filter ?? "all"}`),
     queryFn: c ? ({ signal }) => client.mercuryComparison(c, params, signal) : skipToken,
+  });
+}
+
+/**
+ * The files Mercury holds for an entry; idle until `enabled` (the owner opened "Receipts in Mercury"). The links are
+ * time-limited, so an answer is reused for 10 minutes at most; nothing in the app persists queries.
+ */
+export function useMercuryAttachments(entryId: string, enabled: boolean) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.mercuryAttachments(c ?? "", entryId),
+    queryFn: c && enabled ? ({ signal }) => client.mercuryAttachments(c, entryId, signal) : skipToken,
+    staleTime: 10 * 60_000,
   });
 }
 
@@ -327,6 +380,8 @@ const LEDGER_WRITE: Scope[] = [
   "tasks",
   "checklist",
   "tax",
+  // A posting, undo or correction dated inside a reconciled period makes it "Changed since reconciled".
+  "reconciliation",
 ];
 // Review status is a year-end check (`tax` scope).
 const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "checklist", "tax"];
@@ -413,6 +468,39 @@ export const useSetTaskStatus = () =>
     (api, c, v: { taskId: string; status: TaskStatus }) => api.setTaskStatus(c, v.taskId, v.status),
     TASK_WRITE,
   );
+
+/** Records the card each payment paid: corrections and recategorizes move ledger balances, and tasks resolve. */
+export const useRecordCardPaid = () =>
+  useCompanyWrite((api, c, v: CardPaidInput) => api.recordCardPaid(c, v), LEDGER_WRITE);
+
+/**
+ * Tag writes: the tag list (names, groups, usage counts) and every row or entry that shows a tag's name. No preview
+ * query sits in these scopes, so a dialog open over a write never re-asks one.
+ */
+const TAG_WRITE: Scope[] = ["tags", "transactions", "entry"];
+
+/** Adds and removes tags on entries (closed-period ones too: tags are labels). Resolves with the entries changed. */
+export const useSetEntryTags = () => useCompanyWrite((api, c, v: EntryTagsInput) => api.setEntryTags(c, v), TAG_WRITE);
+
+export const useCreateTagGroup = () =>
+  useCompanyWrite((api, c, v: { name: string }) => api.createTagGroup(c, v.name), TAG_WRITE);
+
+export const useRenameTagGroup = () =>
+  useCompanyWrite(
+    (api, c, v: { groupId: string; name: string }) => api.renameTagGroup(c, v.groupId, v.name),
+    TAG_WRITE,
+  );
+
+export const useDeleteTagGroup = () =>
+  useCompanyWrite((api, c, v: { groupId: string }) => api.deleteTagGroup(c, v.groupId), TAG_WRITE);
+
+export const useCreateTag = () => useCompanyWrite((api, c, v: TagCreateInput) => api.createTag(c, v), TAG_WRITE);
+
+export const useUpdateTag = () =>
+  useCompanyWrite((api, c, v: { tagId: string; patch: TagPatch }) => api.updateTag(c, v.tagId, v.patch), TAG_WRITE);
+
+export const useDeleteTag = () =>
+  useCompanyWrite((api, c, v: { tagId: string }) => api.deleteTag(c, v.tagId), TAG_WRITE);
 
 export const useRefreshTasks = () =>
   useCompanyWrite((api, c, v: { asOf?: IsoDate } | undefined) => api.refreshTasks(c, v ?? {}), TASK_WRITE);
@@ -612,6 +700,12 @@ export const useRemoveProviderKey = () =>
 /** "Check again": the server may contact the provider (the owner asked); the list then shows the result. */
 export const useCheckProvider = () =>
   useAiWrite((api, v: { providerId: AiProviderId }) => api.checkAiProvider(v.providerId));
+
+/** "Test a run": one tiny request on the owner's demand; the list then shows it as the provider's last run. */
+export const useTestProviderRun = () =>
+  useAiWrite((api, v: { providerId: AiProviderId; companyId: string }) =>
+    api.testAiProvider(v.providerId, v.companyId),
+  );
 
 // ---------- Statement import ----------
 
@@ -1031,3 +1125,155 @@ export function useRevealTin(): (payeeId: string) => Promise<{ tin: string }> {
     return client.revealTin(c, payeeId);
   };
 }
+
+// ---------- Reconciliation ----------
+
+/** The bank and card accounts to reconcile (archived last), each with its open unreconciled count. */
+export function useReconciliationAccounts() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.reconciliation(c ?? "", { part: "accounts" }),
+    queryFn: c ? ({ signal }) => client.reconciliationAccounts(c, signal) : skipToken,
+  });
+}
+
+/** An account's periods for `year`; idle until both are known. */
+export function useReconciliationPeriods(sourceAccountId: string | null, year: number | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.reconciliation(c ?? "", { part: "periods", sourceAccountId, year }),
+    queryFn:
+      c && sourceAccountId && year !== null
+        ? ({ signal }) => client.reconciliationPeriods(c, sourceAccountId, year, signal)
+        : skipToken,
+    placeholderData: keepWithinCompany(c),
+  });
+}
+
+/** The register of the account's period ending `end`; idle while either is null. */
+export function useReconciliationRegister(sourceAccountId: string | null, end: IsoDate | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.reconciliation(c ?? "", { part: "register", sourceAccountId, end }),
+    queryFn:
+      c && sourceAccountId && end
+        ? ({ signal }) => client.reconciliationRegister(c, sourceAccountId, end, signal)
+        : skipToken,
+  });
+}
+
+/** The diff finder for the period ending `end`; idle while either is null (it runs only when asked for). */
+export function useReconciliationDifferences(sourceAccountId: string | null, end: IsoDate | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.reconciliation(c ?? "", { part: "differences", sourceAccountId, end }),
+    queryFn:
+      c && sourceAccountId && end
+        ? ({ signal }) => client.reconciliationDifferences(c, sourceAccountId, end, signal)
+        : skipToken,
+  });
+}
+
+/** A reconciliation write changes the periods, Home's count and the close checklist's line. */
+const RECONCILE_WRITE: Scope[] = ["reconciliation", "dashboard", "checklist"];
+
+export const useSetStatementBalance = () =>
+  useCompanyWrite(
+    (api, c, v: { sourceAccountId: string } & ReconcileStatementInput) =>
+      api.setStatementBalance(c, v.sourceAccountId, { endDate: v.endDate, endingCents: v.endingCents }),
+    RECONCILE_WRITE,
+  );
+
+export const useMarkReconciled = () =>
+  useCompanyWrite(
+    (api, c, v: { sourceAccountId: string; endDate: IsoDate }) => api.markReconciled(c, v.sourceAccountId, v.endDate),
+    RECONCILE_WRITE,
+  );
+
+export const useUnmarkReconciled = () =>
+  useCompanyWrite(
+    (api, c, v: { sourceAccountId: string; endDate: IsoDate }) => api.unmarkReconciled(c, v.sourceAccountId, v.endDate),
+    RECONCILE_WRITE,
+  );
+
+/** "Load statements from Mercury": reads Mercury once, on the owner's press; stored statements change the periods. */
+export const useLoadMercuryStatements = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.loadMercuryStatements(c), [...RECONCILE_WRITE, "mercury"]);
+
+// ---------- Invoices ----------
+
+/** One invoice with its lines, payments and Mercury's view; idle while `invoiceId` is null. */
+export function useInvoice(invoiceId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoices(c ?? "", { part: "detail", invoiceId }),
+    queryFn: c && invoiceId ? ({ signal }) => client.invoice(c, invoiceId, signal) : skipToken,
+  });
+}
+
+/** The deposits that could pay the invoice, best first; idle while `invoiceId` is null. */
+export function useInvoiceSuggestions(invoiceId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoices(c ?? "", { part: "suggestions", invoiceId }),
+    queryFn: c && invoiceId ? ({ signal }) => client.invoiceSuggestions(c, invoiceId, signal) : skipToken,
+  });
+}
+
+/** Open-period deposits nothing is applied to, each with the open invoice it fits best. */
+export function useUnmatchedDeposits() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoices(c ?? "", { part: "unmatched" }),
+    queryFn: c ? ({ signal }) => client.unmatchedDeposits(c, {}, signal) : skipToken,
+  });
+}
+
+/**
+ * What matching the deposit to the invoice would book, worked out by the server's match code; idle while either is
+ * null. Refused (409) as the match itself would be. In no write scope (`queryKeys.invoiceMatchPreview`): the match's
+ * own refresh must not ask it again for the deposit it just matched.
+ */
+export function useMatchPreview(invoiceId: string | null, bankTransactionId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.invoiceMatchPreview(c ?? "", invoiceId, bankTransactionId),
+    queryFn:
+      c && invoiceId && bankTransactionId
+        ? ({ signal }) => client.matchPreview(c, invoiceId, bankTransactionId, signal)
+        : skipToken,
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
+/** A match or unmatch recategorizes the deposit (every figure may move) and changes what the invoice owes. */
+const INVOICE_PAYMENT_WRITE: Scope[] = [...LEDGER_WRITE, "invoices"];
+
+export const useMatchInvoicePayment = () =>
+  useCompanyWrite(
+    (api, c, v: { invoiceId: string } & InvoiceMatchInput) =>
+      api.matchInvoicePayment(c, v.invoiceId, {
+        bankTransactionId: v.bankTransactionId,
+        ...(v.ledgerForUnmapped ? { ledgerForUnmapped: v.ledgerForUnmapped } : {}),
+      }),
+    INVOICE_PAYMENT_WRITE,
+  );
+
+export const useUnmatchInvoicePayment = () =>
+  useCompanyWrite(
+    (api, c, v: { invoiceId: string; applicationId: string }) =>
+      api.unmatchInvoicePayment(c, v.invoiceId, v.applicationId),
+    INVOICE_PAYMENT_WRITE,
+  );
+
+/** "Sync invoices from Mercury": reads Mercury Invoicing once, on the owner's press. */
+export const useSyncInvoices = () => useCompanyWrite((api, c, _v: undefined) => api.syncInvoices(c), ["invoices"]);

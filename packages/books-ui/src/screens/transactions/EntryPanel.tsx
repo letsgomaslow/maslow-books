@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useCallback, useState } from "react";
+import { Link } from "react-router";
 import { useEntry, useLedgers, useSetReview } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { EntryDetail, LedgerNode, SplitInput } from "../../api/types";
@@ -14,8 +15,10 @@ import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, sumCents, toBigCents } from "../../format/money";
 import { EntryReceipts } from "../receipts/EntryReceipts";
+import { MercuryReceipts } from "./MercuryReceipts";
 import { ledgerNameOf, type RuleOffer, ruleOfferLabel } from "./ruleOffer";
 import { SplitEditor } from "./SplitEditor";
+import { TagPicker } from "./TagPicker";
 
 export interface EntryPanelProps {
   /** The open entry (`?entry=`); null keeps the panel closed. */
@@ -45,7 +48,8 @@ const isTextField = (target: EventTarget): boolean =>
 
 /**
  * The entry side panel (Mercury's transaction detail): tabs Transaction / Journal entry / Why. Prev/Next
- * buttons and `j`/`k` step through the grid's order. Locked entries and the read-only mirror show no edits.
+ * buttons and `j`/`k` step through the grid's order. Locked entries show no edits but their tags; the read-only mirror
+ * shows none at all.
  */
 export function EntryPanel(props: EntryPanelProps) {
   const { entryId, onPostCorrection } = props;
@@ -232,7 +236,9 @@ function TransactionTab(props: TransactionTabProps) {
   const onSplitSaved = useSplitSaved(detail, ledgers, props);
   const total = bankTotal(detail);
   const { locked } = detail.entry;
-  const editable = !locked && !readOnly && detail.bankTransactions.length > 0;
+  // A deposit that pays an invoice can't be recategorized until it is unmatched (the server refuses: 409).
+  const paysInvoice = detail.invoicePayments.length > 0;
+  const editable = !locked && !readOnly && !paysInvoice && detail.bankTransactions.length > 0;
   return (
     <div className="mb-entry">
       <div className="mb-entry__amount">
@@ -250,6 +256,7 @@ function TransactionTab(props: TransactionTabProps) {
         </div>
       ) : null}
       <TransactionFacts detail={detail} />
+      {paysInvoice ? <PaidInvoices detail={detail} /> : null}
       {editable ? (
         <SplitEditor
           key={detail.entry.id}
@@ -261,9 +268,30 @@ function TransactionTab(props: TransactionTabProps) {
       ) : (
         <CategoryLines detail={detail} />
       )}
+      {/* Tags are labels: they change on a closed-period entry too (only on the mirror they don't). */}
+      <TagPicker entryId={detail.entry.id} tags={detail.tags} readOnly={readOnly} locked={locked} />
       {readOnly ? null : <RuleOfferButton detail={detail} rules={props.rules} />}
       {!locked && !readOnly ? <ReviewToggle detail={detail} /> : null}
       <EntryReceipts detail={detail} />
+      {/* Keyed by entry: stepping to the next one closes it (no Mercury read per step). */}
+      <MercuryReceipts key={`mercury-${detail.entry.id}`} detail={detail} />
+    </div>
+  );
+}
+
+/** "Paid invoice INV-…": the invoices this deposit pays, each a link to its panel on Invoices. */
+function PaidInvoices({ detail }: { detail: EntryDetail }) {
+  const { readOnly } = useCompany();
+  return (
+    <div className="mb-entry__invoices">
+      {detail.invoicePayments.map((p) => (
+        <Link key={p.invoiceId} to={`/invoices?invoice=${encodeURIComponent(p.invoiceId)}`}>
+          {`Paid invoice ${p.number ?? "without a number"}`}
+        </Link>
+      ))}
+      {readOnly || detail.entry.locked ? null : (
+        <p className="mb-muted">To change its category, unmatch it from the invoice first.</p>
+      )}
     </div>
   );
 }
@@ -397,6 +425,7 @@ const ACTIONS: Record<string, string> = {
   "entry.post": "Entry posted",
   "entry.update": "Entry edited",
   "entry.delete": "Entry deleted",
+  "entry.tags": "Tags changed",
 };
 
 /** `Mercury · llmClassifier · 97%`, or who categorized it. */

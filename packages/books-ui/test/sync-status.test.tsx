@@ -45,6 +45,7 @@ const STATUS: MercurySyncStatus = {
     account({ mercuryAccountId: "mx-credit", name: "Mercury Credit", status: "paused", fetched: 0, posted: 0 }),
   ],
   pendingReviewBatches: 0,
+  lastInvoiceSync: null,
 };
 
 function routes(status: MercurySyncStatus, extra: Record<string, unknown> = {}): Record<string, unknown> {
