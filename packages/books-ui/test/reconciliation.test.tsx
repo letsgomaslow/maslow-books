@@ -69,6 +69,7 @@ function period(
     differenceCents: difference,
     status,
     reconciledAt: status === "reconciled" || status === "stale" ? "2026-03-02T10:00:00.000Z" : null,
+    reconciledBy: status === "reconciled" || status === "stale" ? "owner" : null,
     locked: false,
   };
 }

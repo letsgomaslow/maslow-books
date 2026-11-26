@@ -110,6 +110,7 @@ export type { Repoint, Settled } from "./import/transfer-post.ts";
 export * from "./import/transfers.ts";
 export * from "./import/types.ts";
 export * from "./import/undo.ts";
+export { autoMatchInvoices } from "./invoices/auto-match.ts";
 export {
   type InvoiceDetail,
   type InvoiceDetailLine,
@@ -207,6 +208,7 @@ export {
   type ReceiptUpload,
   type ReceiptView,
 } from "./receipts/views.ts";
+export { AUTO_MARK_ACTOR, autoMarkReady } from "./reconcile/auto-mark.ts";
 export * from "./reconcile/bank-match.ts";
 export {
   type Differences,

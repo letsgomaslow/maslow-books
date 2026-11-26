@@ -376,7 +376,8 @@ export type ApiContract = [
   Expect<Same<Served<typeof closeChecklist>["items"][number], ChecklistItem>>,
   Expect<Same<Served<typeof closeChecklist>["startingBalanceFixes"][number], StartingBalanceFix>>,
   // Reconciliation (Plan 5 Task 9): the accounts, a year of periods (also every write's answer), a period's register
-  // and its differences; and what the UI sends for a typed balance and a mark.
+  // and its differences; and what the UI sends for a typed balance and a mark. Wave 1 Task 5: a period's `reconciledBy`
+  // ("sync" when the app marked it).
   Expect<Same<Served<typeof listReconciliationAccounts>[number], ReconciliationAccount>>,
   Expect<Same<Served<typeof reconciliationPeriods>[number], ReconciliationPeriod>>,
   Expect<Same<Served<typeof accountRegister>, ReconcileRegister>>,

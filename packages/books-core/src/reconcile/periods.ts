@@ -32,6 +32,8 @@ export interface ReconciliationPeriod {
   differenceCents: Cents | null;
   status: PeriodStatus;
   reconciledAt: string | null;
+  /** Who marked it: `sync` when the app marked a period that matches the bank; null when unmarked. */
+  reconciledBy: string | null;
   /** On or before the close date (display only: reconciling is allowed there). */
   locked: boolean;
 }
@@ -44,6 +46,7 @@ export interface ReconciliationRow {
   endDate: string;
   typedEndingCents: Cents | null;
   reconciledAt: Date | null;
+  reconciledBy: string | null;
   reconciledLedgerCents: Cents | null;
   reconciledStatementCents: Cents | null;
   reconciledSource: StatementSource | null;
@@ -78,6 +81,7 @@ export async function reconciliationRows(
       endDate: reconciliations.endDate,
       typedEndingCents: reconciliations.typedEndingCents,
       reconciledAt: reconciliations.reconciledAt,
+      reconciledBy: reconciliations.reconciledBy,
       reconciledLedgerCents: reconciliations.reconciledLedgerCents,
       reconciledStatementCents: reconciliations.reconciledStatementCents,
       reconciledSource: reconciliations.reconciledSource,
@@ -197,6 +201,7 @@ export async function periodsBetween(
       differenceCents: statement ? ledgerCents - statement.endingCents : null,
       status: statusOf(row, statement, ledgerCents, activity),
       reconciledAt: row?.reconciledAt?.toISOString() ?? null,
+      reconciledBy: row?.reconciledAt ? row.reconciledBy : null,
       locked: months.closeDate !== null && span.endDate <= months.closeDate,
       activity,
     };

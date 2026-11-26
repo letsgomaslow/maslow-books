@@ -1053,6 +1053,8 @@ export interface ReconciliationPeriod {
   differenceCents: CentsString | null;
   status: ReconcilePeriodStatus;
   reconciledAt: string | null;
+  /** Who marked it: `sync` when the app marked a period that matches the bank; null when unmarked. */
+  reconciledBy: string | null;
   /** On or before the close date (reconciling is still allowed). */
   locked: boolean;
 }
