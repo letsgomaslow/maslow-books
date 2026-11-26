@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { UNCATEGORIZED_LEDGER_SQL } from "../cleanup/detectors.ts";
 import { countUnreviewed, ledgerBalances } from "../close/checklist.ts";
-import { localToday } from "../dates.ts";
+import { lastMonthEnd, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { getCloseDate } from "../ledger/close.ts";
 import type { Cents } from "../money.ts";
-import { countUnreconciled } from "../reconcile/reconcile.ts";
+import { bankMatch } from "../reconcile/bank-match.ts";
 import { type LedgerRecord, ledgerActivity, loadLedgers } from "../reports/activity.ts";
 import { counterLedgerFlows } from "../reports/cash-flow.ts";
 import { addDays, assertIsoDate } from "../reports/periods.ts";
@@ -55,8 +55,10 @@ export interface Dashboard {
     unreviewed: number;
     openTasks: number;
     uncategorizedCents: Cents;
-    /** Account periods still to reconcile after the close date through the end of last month (P5-6). */
-    unreconciled: number;
+    /** Periods with a statement the books don't match, after the close date through the end of last month. */
+    bankMismatch: number;
+    /** Periods in that window with no statement yet: a quiet line, not a problem. */
+    noStatement: number;
   };
 }
 
@@ -187,7 +189,7 @@ async function cashSection(db: BooksDb, companyId: string, range: DateRange, pri
 
 /**
  * Everything the Home screen shows for `range` (inclusive ISO dates), versus the equal-length period before it.
- * `today` (default `localToday()`) sets the unreconciled count's window: through the end of the month before it.
+ * `today` (default `localToday()`) sets the bank-match window: through the end of the month before it.
  */
 export async function dashboardMetrics(
   db: BooksDb,
@@ -243,7 +245,7 @@ export async function dashboardMetrics(
 
 /**
  * Needs attention: unreviewed bank entries in the period, open tasks, the uncategorized balance at its end, and the
- * reconciliation periods still to reconcile after the close date through the end of the month before `today` (P5-6).
+ * bank-match counts over the periods after the close date through the end of the month before `today`.
  */
 async function attentionOf(
   db: BooksDb,
@@ -255,11 +257,15 @@ async function attentionOf(
     sql`select count(*) as n from tasks where company_id = ${companyId} and status = 'open'`,
   );
   const uncat = await ledgerBalances(db, companyId, period.to, UNCATEGORIZED_LEDGER_SQL);
-  const through = addDays(`${today.slice(0, 7)}-01`, -1);
+  const match = await bankMatch(db, companyId, {
+    after: await getCloseDate(db, companyId),
+    through: lastMonthEnd(today),
+  });
   return {
     unreviewed: await countUnreviewed(db, companyId, addDays(period.from, -1), period.to),
     openTasks: Number(openTasks.rows[0]?.n ?? 0),
     uncategorizedCents: uncat.amount,
-    unreconciled: await countUnreconciled(db, companyId, { after: await getCloseDate(db, companyId), through }),
+    bankMismatch: match.mismatched,
+    noStatement: match.noStatement,
   };
 }

@@ -365,7 +365,7 @@ export type ApiContract = [
   Expect<Assignable<Served<typeof listTasks>, Task[]>>,
   Expect<Assignable<Served<typeof detectCleanupTasks>, TaskRefreshResult>>,
   Expect<Assignable<Served<typeof closeChecklist>, CloseChecklist>>,
-  // Plan 5 Task 9: Home's unreconciled count and the close checklist's non-blocking "Accounts reconciled" line.
+  // Plan 5 Task 9 (counts reshaped in Wave 0): Home's bank-match counts and the close checklist's non-blocking "Accounts reconciled" line.
   Expect<Same<Served<typeof dashboardMetrics>["attention"], Dashboard["attention"]>>,
   Expect<Same<Served<typeof closeChecklist>["items"][number], ChecklistItem>>,
   // Reconciliation (Plan 5 Task 9): the accounts, a year of periods (also every write's answer), a period's register

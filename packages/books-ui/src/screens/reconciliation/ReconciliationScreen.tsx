@@ -5,6 +5,7 @@ import {
   useMercuryConnection,
   useReconciliationAccounts,
   useReconciliationPeriods,
+  useStartingBalanceFix,
   useUnmarkReconciled,
 } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -14,6 +15,7 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, lastDay, monthOf, todayIso } from "../../format/date";
+import { StartingBalanceFixOffer } from "../accounts/StartingBalanceFixOffer";
 import { DifferencesPanel } from "./DifferencesPanel";
 import { MercuryStatements } from "./MercuryStatements";
 import { PeriodSummary } from "./PeriodSummary";
@@ -223,15 +225,15 @@ function PeriodView({ account, period, readOnly, onSelect }: PeriodViewProps) {
 }
 
 /**
- * Why Home counts so many months before any statement is in: expected, not a fault. Working books only: the mirror
- * hides Home's count and can't take a typed balance or a statement file.
+ * Why most months show "No statement yet" before any statement is in: expected, not a fault. Working books only: the
+ * mirror can't take a typed balance or a statement file.
  */
 function NoStatementsNote({ connected }: { connected: boolean }) {
   return (
     <div className="mb-tax-note">
       <p>
-        A month with no statement counts as unreconciled, so until statements are in, most months show "No statement
-        yet" and Home counts them. That's expected; nothing is wrong with the books.
+        A month with no statement isn't counted as a problem; it just can't be checked yet. Until statements are in,
+        most months show "No statement yet". That's expected; nothing is wrong with the books.
       </p>
       <p>
         {connected
@@ -240,6 +242,12 @@ function NoStatementsNote({ connected }: { connected: boolean }) {
       </p>
     </div>
   );
+}
+
+/** The engine's starting-balance offer for the shown account, when it has one (working books only). */
+function AccountFix({ accountId }: { accountId: string }) {
+  const fix = useStartingBalanceFix(accountId).data;
+  return fix ? <StartingBalanceFixOffer fix={fix} explain /> : null;
 }
 
 /**
@@ -284,6 +292,7 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
           <YearPills years={years} value={year} onChange={(y) => select({ year: y, end: null })} />
         </div>
       ) : null}
+      {account && working ? <AccountFix accountId={account.sourceAccountId} /> : null}
       <ErrorAlert message={periods.error ? `Could not load the periods: ${periods.error.message}` : null} />
       <PeriodPills periods={periods} value={period?.endDate} onChange={(e) => select({ end: e })} />
       {account && period ? (

@@ -123,7 +123,7 @@ function emptyDashboard() {
     },
     expenses: { totalCents: "0", changePct: null, netMarginPct: null, expenseRatioPct: null, byLedger: [] },
     revenue: { totalCents: "0", changePct: null, weekly: [], byLedger: [] },
-    attention: { unreviewed: 0, openTasks: 0, uncategorizedCents: "0", unreconciled: 0 },
+    attention: { unreviewed: 0, openTasks: 0, uncategorizedCents: "0", bankMismatch: 0, noStatement: 0 },
   };
 }
 

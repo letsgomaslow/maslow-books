@@ -40,7 +40,7 @@ export * from "./cleanup/detectors.ts";
 export * from "./cleanup/lifecycle.ts";
 export * from "./close/checklist.ts";
 export * from "./dashboard/metrics.ts";
-export { addBusinessDays, businessDaysBetween, daysBetween, isIsoDate, localToday } from "./dates.ts";
+export { addBusinessDays, businessDaysBetween, daysBetween, isIsoDate, lastMonthEnd, localToday } from "./dates.ts";
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
 export * as schema from "./db/schema.ts";
 export { DEMO_COMPANY_TABLES, DemoError, type DemoErrorCode, findDemoCompany, resetDemo } from "./demo/reset.ts";
@@ -198,6 +198,7 @@ export {
   type ReceiptUpload,
   type ReceiptView,
 } from "./receipts/views.ts";
+export * from "./reconcile/bank-match.ts";
 export {
   type Differences,
   type Divergence,

@@ -53,7 +53,7 @@ const DASHBOARD: Dashboard = {
     ],
     byLedger: [{ ledgerId: "sales", name: "Sales Revenue", cents: "123450", sharePct: 100 }],
   },
-  attention: { unreviewed: 3, openTasks: 2, uncategorizedCents: "750", unreconciled: 53 },
+  attention: { unreviewed: 3, openTasks: 2, uncategorizedCents: "750", bankMismatch: 1, noStatement: 3 },
 };
 
 function renderHome(
@@ -187,22 +187,29 @@ describe("Home dashboard", () => {
     expect(within(attention).getByRole("link", { name: /^Uncategorized balance/ })).toHaveTextContent("7.50");
   });
 
-  test("Home shows the unreconciled count with a link", async () => {
+  test('Home shows "Doesn\'t match your bank 1" linking to /reconciliation', async () => {
     renderHome(`/?${JAN}`);
     const attention = await card("Needs attention");
-    const link = await within(attention).findByRole("link", { name: /^Reconciliation\s*53 unreconciled months$/ });
+    const link = await within(attention).findByRole("link", { name: /^Doesn't match your bank\s*1$/ });
     expect(link).toHaveAttribute("href", "/reconciliation");
   });
 
-  test("one unreconciled month is singular", async () => {
-    renderHome(`/?${JAN}`, { ...DASHBOARD, attention: { ...DASHBOARD.attention, unreconciled: 1 } });
+  test('the no-statement line shows "No statement yet for 3 months" only when there are some', async () => {
+    renderHome(`/?${JAN}`);
     const attention = await card("Needs attention");
-    expect(
-      await within(attention).findByRole("link", { name: /^Reconciliation\s*1 unreconciled month$/ }),
-    ).toBeInTheDocument();
+    const line = await within(attention).findByText(/^No statement yet for 3 months/);
+    expect(line).toHaveClass("mb-muted");
+    expect(within(line).getByRole("link", { name: "Add statements" })).toHaveAttribute("href", "/reconciliation");
+    cleanup();
+    renderHome(`/?${JAN}`, { ...DASHBOARD, attention: { ...DASHBOARD.attention, noStatement: 1 } });
+    expect(await screen.findByText(/^No statement yet for 1 month ·/)).toBeInTheDocument();
+    cleanup();
+    renderHome(`/?${JAN}`, { ...DASHBOARD, attention: { ...DASHBOARD.attention, noStatement: 0 } });
+    await within(await card("Needs attention")).findByRole("link", { name: /^Doesn't match your bank/ });
+    expect(screen.queryByText(/No statement yet/)).toBeNull();
   });
 
-  test("the read-only mirror shows no unreconciled count", async () => {
+  test("the mirror shows neither", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", {
       [`GET /api/companies/${MIRROR.id}/dashboard`]: DASHBOARD,
@@ -210,7 +217,8 @@ describe("Home dashboard", () => {
     });
     const attention = await card("Needs attention");
     await within(attention).findByRole("link", { name: /^Transactions to review/ });
-    expect(within(attention).queryByRole("link", { name: /^Reconciliation/ })).toBeNull();
+    expect(within(attention).queryByRole("link", { name: /^Doesn't match your bank/ })).toBeNull();
+    expect(screen.queryByText(/No statement yet/)).toBeNull();
     localStorage.clear();
   });
 

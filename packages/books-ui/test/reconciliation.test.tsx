@@ -27,14 +27,29 @@ const account = (over: Partial<ReconciliationAccount>): ReconciliationAccount =>
   ledgerId: "l-chk",
   archived: false,
   hasMercuryStatements: false,
-  unreconciledOpen: 4,
+  mismatchedOpen: 1,
+  noStatementOpen: 3,
   ...over,
 });
 
 const ACCOUNTS: ReconciliationAccount[] = [
   account({}),
-  account({ sourceAccountId: "sa-card", name: "Card", kind: "card", ledgerId: "l-card", unreconciledOpen: 0 }),
-  account({ sourceAccountId: "sa-old", name: "Old savings", ledgerId: "l-old", archived: true, unreconciledOpen: 0 }),
+  account({
+    sourceAccountId: "sa-card",
+    name: "Card",
+    kind: "card",
+    ledgerId: "l-card",
+    mismatchedOpen: 0,
+    noStatementOpen: 0,
+  }),
+  account({
+    sourceAccountId: "sa-old",
+    name: "Old savings",
+    ledgerId: "l-old",
+    archived: true,
+    mismatchedOpen: 0,
+    noStatementOpen: 0,
+  }),
 ];
 
 function period(
@@ -169,6 +184,7 @@ function routes(base: string, extra: Record<string, unknown> = {}): Record<strin
     [`GET ${base}/mercury/accounts`]: [],
     [`GET ${base}/reconciliation/accounts`]: ACCOUNTS,
     [`GET ${base}/reconciliation/sa-chk`]: PERIODS,
+    [`GET ${base}/source-accounts/sa-chk/starting-balance-fix`]: null,
     [`GET ${base}/reconciliation/sa-chk/register`]: REGISTER,
     [`GET ${base}/reconciliation/sa-chk/differences`]: DIFFS,
     [`GET ${base}/entries/e-1`]: { bankTransactions: [{ id: "bt-1" }] },
@@ -189,6 +205,36 @@ const monthPill = async (name: RegExp) =>
 const location = () => screen.getByTestId("location").textContent;
 
 describe("Reconciliation screen", () => {
+  test('ready reads "Matches your statement" and different "Doesn\'t match your bank"', async () => {
+    renderScreen();
+    const months = await screen.findByRole("group", { name: "Statement period" });
+    expect((await within(months).findByRole("button", { name: /^Mar/ })).textContent).toBe("MarMatches your statement");
+    expect(within(months).getByRole("button", { name: /^Apr/ }).textContent).toBe("AprDoesn't match your bank");
+    await userEvent.click(within(months).getByRole("button", { name: /^Apr/ }));
+    const summary = await screen.findByRole("region", { name: "Period ending Apr 30, 2026" });
+    expect(within(summary).getByText("Doesn't match your bank")).toBeInTheDocument();
+  });
+
+  test("an account off by the same amount every statement shows the explanation and the fix", async () => {
+    const fix = {
+      sourceAccountId: "sa-chk",
+      accountName: "Checking",
+      accountClass: "bank",
+      date: "2026-01-01",
+      amountCents: "100000",
+      currentCents: null,
+      differenceCents: "-100000",
+      lockedThrough: null,
+    };
+    renderScreen({ [`GET ${co}/source-accounts/sa-chk/starting-balance-fix`]: fix });
+    expect(
+      await screen.findByText(
+        "Every statement for Checking is off by the same 1,000.00. That usually means its starting balance is missing or wrong.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start Checking at 1,000.00 on Jan 1, 2026" })).toBeInTheDocument();
+  });
+
   test("month pills show each period's status as text", async () => {
     renderScreen();
     expect(await screen.findByRole("heading", { level: 1, name: "Reconciliation" })).toBeInTheDocument();
@@ -201,8 +247,8 @@ describe("Reconciliation screen", () => {
     ).toEqual([
       "JanReconciled",
       "FebChanged since reconciled",
-      "MarReady to mark",
-      "AprBooks and statement differ",
+      "MarMatches your statement",
+      "AprDoesn't match your bank",
       "MayNo statement yet",
       "JunNothing to reconcile",
     ]);
@@ -350,7 +396,7 @@ describe("Reconciliation screen", () => {
     renderScreen({ [`GET ${co}/reconciliation/sa-card`]: card });
     await userEvent.selectOptions(await screen.findByLabelText("Account"), "Card");
     const july = await monthPill(/^Jul 14/);
-    expect(july).toHaveTextContent("Jul 14Ready to mark");
+    expect(july).toHaveTextContent("Jul 14Matches your statement");
     await userEvent.click(july);
     const summary = await screen.findByRole("region", { name: "Period ending Jul 14, 2026" });
     expect(within(summary).getByText("On Jul 14, 2026")).toBeInTheDocument();

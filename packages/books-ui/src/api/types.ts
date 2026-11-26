@@ -823,8 +823,10 @@ export interface Dashboard {
     unreviewed: number;
     openTasks: number;
     uncategorizedCents: CentsString;
-    /** Account periods still to reconcile after the close date through the end of last month. */
-    unreconciled: number;
+    /** Periods with a statement the books don't match, after the close date through the end of last month. */
+    bankMismatch: number;
+    /** Periods in that window with no statement yet. */
+    noStatement: number;
   };
 }
 
@@ -1021,8 +1023,10 @@ export interface ReconciliationAccount {
   archived: boolean;
   /** Any Mercury statement is stored for it (loaded from Mercury or by the daily sync). */
   hasMercuryStatements: boolean;
-  /** Unreconciled periods after the close date through the end of last month (as Home counts them). */
-  unreconciledOpen: number;
+  /** Periods after the close date through the end of last month with a statement the books don't match. */
+  mismatchedOpen: number;
+  /** Periods in that window with no statement yet. */
+  noStatementOpen: number;
 }
 
 /** `GET /reconciliation/:sourceAccountId?year=` (and every reconciliation write's answer): one period. */

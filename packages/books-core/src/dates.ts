@@ -55,3 +55,9 @@ export function businessDaysBetween(a: string, b: string): number {
 export function nextDate(date: string): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 }
+
+/** The last day of the month before `today`'s (`2026-11-26` → `2026-10-31`): "through last month" everywhere. */
+export function lastMonthEnd(today: string): string {
+  const firstOfMonth = `${today.slice(0, 7)}-01`;
+  return new Date(Date.parse(`${firstOfMonth}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+}

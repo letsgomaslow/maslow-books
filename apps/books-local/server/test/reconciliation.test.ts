@@ -2,7 +2,14 @@ import { schema } from "@maslow/books-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
-type Account = { sourceAccountId: string; name: string; ledgerId: string; kind: string; unreconciledOpen: number };
+type Account = {
+  sourceAccountId: string;
+  name: string;
+  ledgerId: string;
+  kind: string;
+  mismatchedOpen: number;
+  noStatementOpen: number;
+};
 type Period = {
   month: string;
   endDate: string;
@@ -44,10 +51,11 @@ const periodEnding = (list: Period[], endDate: string): Period => {
 };
 
 describe("reconciliation routes", () => {
-  it("lists the reconcilable accounts with their open unreconciled count", async () => {
+  it("lists accounts with mismatchedOpen and noStatementOpen", async () => {
     const account = await checking(w);
     expect(account).toMatchObject({ kind: "bank" });
-    expect(typeof account.unreconciledOpen).toBe("number");
+    expect(typeof account.mismatchedOpen).toBe("number");
+    expect(typeof account.noStatementOpen).toBe("number");
   });
 
   it("GET periods returns string cents", async () => {
@@ -173,13 +181,14 @@ describe("reconciliation routes", () => {
     expect((await call(h, "GET", `${base}?year=2026`)).status).toBe(200);
   });
 
-  it("the dashboard's attention carries the unreconciled count", async () => {
-    const r = await call<{ attention: { unreconciled: number } }>(
+  it("the dashboard's attention carries bankMismatch and noStatement", async () => {
+    const r = await call<{ attention: { bankMismatch: number; noStatement: number } }>(
       h,
       "GET",
       w("/dashboard?from=2026-01-01&to=2026-01-31"),
     );
     expect(r.status).toBe(200);
-    expect(typeof r.body.attention.unreconciled).toBe("number");
+    expect(typeof r.body.attention.bankMismatch).toBe("number");
+    expect(typeof r.body.attention.noStatement).toBe("number");
   });
 });

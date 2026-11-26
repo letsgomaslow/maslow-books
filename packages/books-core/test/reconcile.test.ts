@@ -441,7 +441,7 @@ describe("unreconciled counts", () => {
     expect(await countUnreconciled(db, f.companyId, { after: "2025-12-31", through: "2026-02-28" })).toBe(1);
   });
 
-  it("the accounts list names each account's kind, Mercury statements and open unreconciled months", async () => {
+  it("the accounts list names each account's kind, Mercury statements and open bank-match counts", async () => {
     const f = await setup();
     await deposit(f, "2026-01-05", 1_000n);
     await mercury(f, f.card.ledgerId, "2026-02-14", 0n);
@@ -455,7 +455,8 @@ describe("unreconciled counts", () => {
         ledgerId: f.checking.ledgerId,
         archived: false,
         hasMercuryStatements: false,
-        unreconciledOpen: 2,
+        mismatchedOpen: 0,
+        noStatementOpen: 2,
       },
       {
         sourceAccountId: f.card.id,
@@ -464,11 +465,24 @@ describe("unreconciled counts", () => {
         ledgerId: f.card.ledgerId,
         archived: false,
         hasMercuryStatements: true,
-        // P5-6: the card's $0 statement on an idle, empty account is ready but not counted.
-        unreconciledOpen: 0,
+        // The card's $0 statement on an idle, empty account is ready: neither.
+        mismatchedOpen: 0,
+        noStatementOpen: 0,
       },
     ]);
     expect(period(await periods(f, f.card.id, 2026, "2026-03-10"), "2026-02-14").status).toBe("ready");
+  });
+
+  it("archived accounts have no open bank-match counts in the accounts list", async () => {
+    const f = await setup();
+    await deposit(f, "2026-01-05", 1_000n);
+    await f.books.db.update(sourceAccounts).set({ archived: true }).where(eq(sourceAccounts.id, f.checking.id));
+    const list = await listReconciliationAccounts(f.books.db, f.companyId, "2026-03-10");
+    expect(list.find((a) => a.sourceAccountId === f.checking.id)).toMatchObject({
+      archived: true,
+      mismatchedOpen: 0,
+      noStatementOpen: 0,
+    });
   });
 
   it("an idle card with a $0 statement is not counted as unreconciled", async () => {

@@ -12,8 +12,8 @@ import { formatCents, toBigCents } from "../../format/money";
 export const STATUS_TEXT: Record<ReconcilePeriodStatus, string> = {
   reconciled: "Reconciled",
   stale: "Changed since reconciled",
-  ready: "Ready to mark",
-  different: "Books and statement differ",
+  ready: "Matches your statement",
+  different: "Doesn't match your bank",
   noStatement: "No statement yet",
   nothingToReconcile: "Nothing to reconcile",
 };

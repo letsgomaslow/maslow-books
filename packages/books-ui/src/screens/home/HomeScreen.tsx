@@ -8,6 +8,7 @@ import { type Period, useUrlPeriod } from "../../components/shell/period";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { GettingStartedCard } from "../onboarding/GettingStartedCard";
+import { plural } from "../reconciliation/reconcileText";
 import { attentionText } from "../settings/mercury/syncText";
 import { LineChart } from "./charts";
 import { EstimatedTaxCard } from "./EstimatedTaxCard";
@@ -131,7 +132,7 @@ function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
   // The read-only mirror has no close date and can't be reconciled from here: its whole-history count isn't actionable.
   const reconciliation =
     company?.kind === "working"
-      ? [{ label: "Reconciliation", value: unreconciledText(data.attention.unreconciled), to: "/reconciliation" }]
+      ? [{ label: "Doesn't match your bank", value: String(data.attention.bankMismatch), to: "/reconciliation" }]
       : [];
   const { unreviewed, openTasks, uncategorizedCents } = data.attention;
   const items = [
@@ -163,6 +164,12 @@ function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
           </li>
         ))}
       </ul>
+      {company?.kind === "working" && data.attention.noStatement > 0 ? (
+        <p className="mb-muted">
+          No statement yet for {plural(data.attention.noStatement, "month")} ·{" "}
+          <Link to="/reconciliation">Add statements</Link>
+        </p>
+      ) : null}
     </Card>
   );
 }

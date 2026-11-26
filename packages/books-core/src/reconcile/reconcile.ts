@@ -1,13 +1,13 @@
 // Reconciliation: the accounts list, the unreconciled count, and the owner's writes (a typed statement balance, the
 // reconciled mark). Reconciling is metadata: allowed in closed periods, refused on the Mercury mirror, always audited.
 import { and, eq, sql } from "drizzle-orm";
-import { isIsoDate, localToday, nextDate } from "../dates.ts";
+import { isIsoDate, lastMonthEnd, localToday, nextDate } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { reconciliations } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import type { Cents } from "../money.ts";
-import { addDays } from "../reports/periods.ts";
+import { bankMatch } from "./bank-match.ts";
 import { ReconcileError } from "./errors.ts";
 import {
   type CompanyFacts,
@@ -36,8 +36,10 @@ export interface ReconciliationAccount {
   ledgerId: string;
   archived: boolean;
   hasMercuryStatements: boolean;
-  /** Unreconciled periods after the close date through the end of last month (as Home counts them). */
-  unreconciledOpen: number;
+  /** Periods after the close date through the end of last month with a statement the books don't match. */
+  mismatchedOpen: number;
+  /** Periods in that window with no statement yet. */
+  noStatementOpen: number;
 }
 
 const UNRECONCILED: ReadonlySet<PeriodStatus> = new Set(["stale", "different", "noStatement", "ready"]);
@@ -88,7 +90,7 @@ export async function countUnreconciled(
   return total;
 }
 
-/** The bank and card accounts to reconcile (archived last), each with its open unreconciled count as of `today`. */
+/** The bank and card accounts to reconcile (archived last), each with its open bank-match counts as of `today`. */
 export async function listReconciliationAccounts(
   db: DbOrTx,
   companyId: string,
@@ -96,9 +98,10 @@ export async function listReconciliationAccounts(
 ): Promise<ReconciliationAccount[]> {
   const facts = await companyFacts(db, companyId);
   const withStatements = await ledgersWithMercuryStatements(db, companyId);
-  const window = { after: facts.closeDate, through: addDays(`${today.slice(0, 7)}-01`, -1) };
+  const match = await bankMatch(db, companyId, { after: facts.closeDate, through: lastMonthEnd(today) });
   const out: ReconciliationAccount[] = [];
   for (const a of await reconcileAccounts(db, companyId)) {
+    const found = match.accounts.find((m) => m.sourceAccountId === a.id);
     out.push({
       sourceAccountId: a.id,
       name: a.name,
@@ -106,7 +109,8 @@ export async function listReconciliationAccounts(
       ledgerId: a.ledgerId,
       archived: a.archived,
       hasMercuryStatements: withStatements.has(a.ledgerId),
-      unreconciledOpen: await unreconciledIn(db, companyId, a, facts, window),
+      mismatchedOpen: found?.mismatchedEnds.length ?? 0,
+      noStatementOpen: found?.noStatementEnds.length ?? 0,
     });
   }
   return out;

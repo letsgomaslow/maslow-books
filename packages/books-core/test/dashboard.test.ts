@@ -1,7 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { countUnreconciled, createCompany, dashboardMetrics, getCloseDate, importMercuryExport } from "../src/index.ts";
+import {
+  bankMatch,
+  createCompany,
+  dashboardMetrics,
+  getCloseDate,
+  importMercuryExport,
+  listReconciliationAccounts,
+  setTypedStatementBalance,
+} from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
@@ -58,15 +66,31 @@ describe("dashboardMetrics (mini fixture, February 2026)", () => {
     expect(d.attention.uncategorizedCents).toBe(750n);
   });
 
-  it("dashboard attention counts unreconciled periods after the close date", async () => {
+  it("attention splits doesn't match from no statement", async () => {
     // Through the end of the month before "today", and only after the close date (2025-12-31 in the fixture).
     expect(await getCloseDate(db, companyId)).toBe("2025-12-31");
+    const window = { after: "2025-12-31", through: "2026-02-28" };
+    const before = await bankMatch(db, companyId, window);
+    expect(before.noStatement).toBeGreaterThan(0);
     const march = await dashboardMetrics(db, companyId, FEB, "2026-03-15");
-    const expected = await countUnreconciled(db, companyId, { after: "2025-12-31", through: "2026-02-28" });
-    expect(expected).toBeGreaterThan(0);
-    expect(march.attention.unreconciled).toBe(expected);
+    expect(march.attention).toMatchObject({ bankMismatch: before.mismatched, noStatement: before.noStatement });
+    // A typed balance the books don't match is a mismatch; the month it covers stops being "no statement".
+    const account = (await listReconciliationAccounts(db, companyId, "2026-03-15")).find((a) => a.noStatementOpen > 0);
+    if (!account) throw new Error("the fixture has no account with a month lacking a statement");
+    const at = { sourceAccountId: account.sourceAccountId, endDate: "2026-02-28" };
+    await setTypedStatementBalance(db, companyId, { ...at, endingCents: 123_456_789n }, "t");
+    try {
+      const after = (await dashboardMetrics(db, companyId, FEB, "2026-03-15")).attention;
+      expect(after.bankMismatch).toBe(before.mismatched + 1);
+      expect(after.noStatement).toBe(before.noStatement - 1);
+    } finally {
+      await setTypedStatementBalance(db, companyId, { ...at, endingCents: null }, "t");
+    }
     // In January nothing after the close date has ended yet.
-    expect((await dashboardMetrics(db, companyId, FEB, "2026-01-15")).attention.unreconciled).toBe(0);
+    expect((await dashboardMetrics(db, companyId, FEB, "2026-01-15")).attention).toMatchObject({
+      bankMismatch: 0,
+      noStatement: 0,
+    });
   });
 
   it("builds Monday-based weekly series covering every overlapping week", async () => {

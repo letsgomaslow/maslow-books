@@ -337,19 +337,17 @@ test("10. open the demo business: built offline, in demo mode, with real books b
 /** The fixture's checking account (Mercury's name for it, as the pickers list it). */
 const CHECKING = "Mercury Checking";
 
-/** Home → Needs attention → the Reconciliation link, `N unreconciled months`. */
-const unreconciledLink = (page: Page): Locator =>
-  page
-    .getByRole("region", { name: "Needs attention" })
-    .getByRole("link", { name: /^Reconciliation \d+ unreconciled months?$/ });
+/** Home → Needs attention → the `Doesn't match your bank` link with its count. */
+const mismatchLink = (page: Page): Locator =>
+  page.getByRole("region", { name: "Needs attention" }).getByRole("link", { name: /^Doesn't match your bank\s*\d+$/ });
 
-/** Home's unreconciled-months count, once the dashboard has loaded. */
-async function unreconciledCount(page: Page): Promise<number> {
+/** Home's `Doesn't match your bank` count, once the dashboard has loaded. */
+async function mismatchCount(page: Page): Promise<number> {
   await page.goto("/");
-  const link = unreconciledLink(page);
+  const link = mismatchLink(page);
   await expect(link).toBeVisible();
-  const n = /(\d+) unreconciled/.exec((await link.textContent()) ?? "")?.[1];
-  if (n === undefined) throw new Error("Home shows no unreconciled-months count");
+  const n = /(\d+)$/.exec(((await link.textContent()) ?? "").trim())?.[1];
+  if (n === undefined) throw new Error("Home shows no Doesn't match your bank count");
   return Number(n);
 }
 
@@ -365,12 +363,12 @@ async function saveStatementBalance(page: Page, amount: string): Promise<void> {
   await expect(form.getByRole("button", { name: "Save balance" })).toBeEnabled();
 }
 
-test("11. reconcile a month: a wrong statement balance is found by the diff finder, the right one reconciles, and Home's count drops", async ({
+test("11. reconcile a month: a wrong statement balance shows on Home as doesn't match, the diff finder finds it, and the right one clears it", async ({
   page,
 }) => {
   // February 2026 (ruling G1): E8 Unknown Merchant 7.50 is dated 2026-02-10. The books end February at 942.50:
   // E1 1,000.00 + E2 500.00 − E4 300.00 − E5 100.00 − E7 150.00 − E8 7.50 (E9 is March's).
-  const before = await unreconciledCount(page);
+  const before = await mismatchCount(page);
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Reconciliation" }).click();
   await page.getByLabel("Account").selectOption({ label: CHECKING });
   await page.getByRole("group", { name: "Year" }).getByRole("button", { name: "2026" }).click();
@@ -391,14 +389,18 @@ test("11. reconcile a month: a wrong statement balance is found by the diff find
   await finder.getByRole("button", { name: "Close panel" }).click();
   await expect(finder).toHaveCount(0);
 
+  // The wrong balance is a month that doesn't match its statement: Home counts it. The period's URL is the way back.
+  const periodUrl = page.url();
+  expect(await mismatchCount(page)).toBe(before + 1);
+  await page.goto(periodUrl);
+
   await saveStatementBalance(page, "942.50");
   await expect(figure(summary, "Difference")).toHaveText("0.00");
   await summary.getByRole("button", { name: "Mark reconciled" }).click();
   await expect(summary.getByText("Reconciled", { exact: true })).toBeVisible();
 
   // The period's URL (`?account=&year=&end=`), loaded afresh after Home: the mark is stored, not screen state.
-  const periodUrl = page.url();
-  expect(await unreconciledCount(page)).toBe(before - 1);
+  expect(await mismatchCount(page)).toBe(before);
   await page.goto(periodUrl);
   await expect(summary.getByText("Reconciled", { exact: true })).toBeVisible();
   await expect(figure(summary, "Difference")).toHaveText("0.00");
