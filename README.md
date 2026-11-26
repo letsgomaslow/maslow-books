@@ -271,3 +271,12 @@ One process at a time per data directory: opening a database takes a lock file (
 second process gets a "database in use" error (naming the holder's pid) until the first one closes. A lock
 left by a process that has exited is taken over; a lock file with no readable pid is treated as held. If no
 books process is running and the error persists, delete `<data dir>/.books.lock` by hand.
+
+### Copies before updates
+
+When an update brings changes to how the books are stored, the app saves a copy first. On start, if the data folder
+already holds books and has changes still to apply, it copies the whole folder to
+`<parent of the data folder>/backups/<folder name>-before-<change name>-<date>-<time>` (for the default,
+`.data/backups/books.db-before-…`) and prints where, then updates the books. If the copy fails, nothing is updated and
+the app does not start. To go back to a copy: stop the app, move the current data folder aside, and put the copy
+in its place under the data folder's name (e.g. `.data/books.db`). A start with nothing to apply makes no copy.

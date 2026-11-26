@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import { backupPath, copyDataDir, pendingMigrations } from "./backup.ts";
 import * as schema from "./schema.ts";
 
 export type BooksDb = ReturnType<typeof drizzle<typeof schema, PGlite>>;
@@ -148,12 +149,16 @@ function claim(dataDir: string, file: string): boolean {
 /**
  * Open (and migrate) the books database. No `dataDir` means in-memory. A data directory is locked to
  * this process until the database is closed (`closeDatabase`, or `db.$client.close()`); opening it while
- * another live process holds it throws `DatabaseLockedError`.
+ * another live process holds it throws `DatabaseLockedError`. When an existing data directory has migrations
+ * to apply, a copy of it is saved next to it (under `backups/`) first; if that copy fails nothing is migrated.
  */
-export async function openDatabase(opts: { dataDir?: string } = {}): Promise<BooksDb> {
-  const release = opts.dataDir === undefined ? () => {} : acquireLock(opts.dataDir);
+export async function openDatabase(
+  opts: { dataDir?: string; migrationsFolder?: string; now?: () => Date; log?: (line: string) => void } = {},
+): Promise<BooksDb> {
+  const { dataDir, migrationsFolder: folder = migrationsFolder, now = () => new Date(), log = console.log } = opts;
+  const release = dataDir === undefined ? () => {} : acquireLock(dataDir);
   try {
-    const client = new PGlite(opts.dataDir);
+    const client = await openClient(dataDir, folder, now, log);
     const close = client.close.bind(client);
     client.close = async () => {
       try {
@@ -163,13 +168,38 @@ export async function openDatabase(opts: { dataDir?: string } = {}): Promise<Boo
       }
     };
     const db = drizzle(client, { schema });
-    await migrate(db, { migrationsFolder }).catch(async (e: unknown) => {
+    await migrate(db, { migrationsFolder: folder }).catch(async (e: unknown) => {
       await client.close();
       throw e;
     });
     return db;
   } catch (e) {
     release();
+    throw e;
+  }
+}
+
+/** The raw PGlite client; for an existing data directory with pending migrations, copy it first and reopen. */
+async function openClient(
+  dataDir: string | undefined,
+  folder: string,
+  now: () => Date,
+  log: (line: string) => void,
+): Promise<PGlite> {
+  let client = new PGlite(dataDir);
+  if (dataDir === undefined) return client;
+  try {
+    const { applied, pending } = await pendingMigrations(client, folder);
+    const [firstPending] = pending;
+    if (applied === 0 || firstPending === undefined) return client;
+    await client.close();
+    const to = backupPath(dataDir, firstPending, now());
+    copyDataDir(dataDir, to);
+    log(`books: saved a copy of your books at ${to} before updating them`);
+    client = new PGlite(dataDir);
+    return client;
+  } catch (e) {
+    await client.close().catch(() => {});
     throw e;
   }
 }
