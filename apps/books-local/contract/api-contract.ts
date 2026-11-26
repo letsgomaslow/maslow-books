@@ -47,6 +47,7 @@ import type {
   categorizeGroup,
   closeChecklist,
   confirmMapping,
+  constantGapFix,
   contractorSummary,
   createTag,
   createTagGroup,
@@ -227,6 +228,7 @@ import type {
   SourceAccountCreateInput,
   SourceAccountKind,
   SourceAccountUpdateInput,
+  StartingBalanceFix,
   StatementHistoryResult,
   StatementsLoadInput,
   TagCreateInput,
@@ -351,6 +353,8 @@ export type ApiContract = [
   Expect<Assignable<Served<typeof updateSourceAccount>, SourceAccount>>,
   Expect<Same<Served<typeof listSourceAccounts>[number], SourceAccount>>,
   Expect<Same<CoreSourceAccountKind, SourceAccountKind>>,
+  // Wave 0 Task 4: GET /source-accounts/:id/starting-balance-fix (the list's `Same` above covers `startingBalance`).
+  Expect<Same<Served<typeof constantGapFix>, StartingBalanceFix | null>>,
   Expect<Assignable<Served<typeof listTransactions>, ListResult<TransactionRow>>>,
   // Fix round 1 (Task 11): the grid locks a deposit that pays an invoice and links that invoice.
   Expect<Same<Served<typeof listTransactions>["rows"][number]["paidInvoice"], TransactionRow["paidInvoice"]>>,

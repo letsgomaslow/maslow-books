@@ -10,8 +10,15 @@ export {
   type SourceAccountKind,
   type SourceAccountPatch,
   type SourceAccountView,
+  type StartingBalance,
   updateSourceAccount,
 } from "./accounts/source-accounts.ts";
+export {
+  type BalanceGap,
+  constantGapFix,
+  type StartingBalanceFix,
+  startingBalanceFix,
+} from "./accounts/starting-balance.ts";
 export * from "./ai/api/anthropic.ts";
 export * from "./ai/api/gemini.ts";
 export * from "./ai/api/openai.ts";

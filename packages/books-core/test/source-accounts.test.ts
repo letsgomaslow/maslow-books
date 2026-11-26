@@ -215,6 +215,26 @@ describe("updateSourceAccount", () => {
     expect(cleared).toMatchObject({ balanceCents: 0n, archived: true });
   });
 
+  it("creating and updating an account with a starting balance writes both audit rows", async () => {
+    const opening = { date: "2026-01-01", amountCents: 100000n };
+    const a = await createSourceAccount(
+      db,
+      companyId,
+      { name: "Checking", kind: "checking", openingBalance: opening },
+      "t",
+    );
+    await updateSourceAccount(db, companyId, a.id, { openingBalance: { ...opening, amountCents: 120000n } }, "t");
+    const rows = await db.select().from(auditLog).where(eq(auditLog.entityId, a.id));
+    const byAction = Object.fromEntries(rows.map((r) => [r.action, r]));
+    expect(byAction["source_account.create"]?.after).toMatchObject({
+      startingBalance: { date: "2026-01-01", amountCents: "100000", shared: false },
+    });
+    expect(byAction["source_account.update"]).toMatchObject({
+      before: { startingBalance: { amountCents: "100000" } },
+      after: { startingBalance: { amountCents: "120000" } },
+    });
+  });
+
   it("a locked opening entry is not replaced", async () => {
     const a = await createSourceAccount(
       db,

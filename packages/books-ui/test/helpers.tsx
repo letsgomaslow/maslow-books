@@ -3,7 +3,14 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createMemoryRouter, MemoryRouter, Outlet, type RouteObject, RouterProvider, useLocation } from "react-router";
 import { vi } from "vitest";
-import { AppShell, BOOKS_NAV, BooksApiProvider, COMPANY_STORAGE_KEY, type LedgerNode } from "../src/index";
+import {
+  AppShell,
+  BOOKS_NAV,
+  BooksApiProvider,
+  COMPANY_STORAGE_KEY,
+  type LedgerNode,
+  type SourceAccount,
+} from "../src/index";
 
 export const WORKING = {
   id: "co-working",
@@ -71,6 +78,24 @@ export const noTaxMoneyRoutes = (companyId: string): Record<string, unknown> => 
   },
   [`GET /api/companies/${companyId}/tax/estimated`]: ESTIMATED_2026,
   [`GET /api/companies/${companyId}/source-accounts`]: [],
+});
+
+/** A `SourceAccount` as `GET /source-accounts` lists it: a manual checking account, no imports, no starting balance. */
+export const sourceAccount = (over: Partial<SourceAccount> = {}): SourceAccount => ({
+  id: "sa-chk",
+  name: "Checking",
+  kind: "checking",
+  accountClass: "bank",
+  origin: "manual",
+  institution: null,
+  last4: null,
+  ledgerId: "l-chk",
+  ledgerCode: "1101",
+  balanceCents: "0",
+  lastImport: null,
+  startingBalance: null,
+  archived: false,
+  ...over,
 });
 
 export interface Call {

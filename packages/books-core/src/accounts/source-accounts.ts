@@ -94,6 +94,17 @@ export interface SourceAccountPatch {
   openingBalance?: OpeningBalance | null;
 }
 
+/**
+ * The account's starting balance, from the opening-balance entries with a line on its ledger: the earliest one's date
+ * and the lines' sum in statement terms. `shared` when any of them isn't the account's own two-line entry (a combined
+ * opening across accounts, as the Mercury export can load), which can't be replaced here.
+ */
+export interface StartingBalance {
+  date: string;
+  amountCents: Cents;
+  shared: boolean;
+}
+
 export interface SourceAccountView {
   id: string;
   name: string;
@@ -109,6 +120,8 @@ export interface SourceAccountView {
   balanceCents: Cents;
   /** The latest posted import batch: its id, the local day it posted and the statement's period end; null if none. */
   lastImport: { batchId: string; date: string; periodEnd: string | null } | null;
+  /** Null when no opening-balance entry touches the account's ledger. */
+  startingBalance: StartingBalance | null;
   archived: boolean;
 }
 
@@ -153,7 +166,7 @@ async function ledgerIdByCode(tx: Tx, companyId: string, code: string): Promise<
   return row?.id ?? null;
 }
 
-async function findOpeningLedgerId(tx: Tx, companyId: string): Promise<string | null> {
+async function findOpeningLedgerId(tx: DbOrTx, companyId: string): Promise<string | null> {
   const [row] = await tx
     .select({ id: ledgers.id })
     .from(ledgers)
@@ -251,7 +264,7 @@ export async function createSourceAccount(
       ...values,
     });
     if (input.openingBalance) await postOpening(tx, companyId, { ledgerId, name, cls }, input.openingBalance, actor);
-    const view = await loadView(tx, companyId, id);
+    const view = await loadSourceAccountView(tx, companyId, id);
     await writeAudit(tx, companyId, {
       actor,
       action: "source_account.create",
@@ -265,32 +278,75 @@ export async function createSourceAccount(
 
 const openingJson = (o: OpeningBalance) => ({ date: o.date, amountCents: o.amountCents.toString() });
 
+/** The view as audit JSON: cents as strings (jsonb has no bigint); the last import is not the account's own state. */
 function auditable(v: SourceAccountView) {
-  const { balanceCents, lastImport: _lastImport, ...rest } = v;
-  return { ...rest, balanceCents: balanceCents.toString() };
+  const { balanceCents, lastImport: _lastImport, startingBalance: sb, ...rest } = v;
+  return {
+    ...rest,
+    balanceCents: balanceCents.toString(),
+    startingBalance: sb ? { ...sb, amountCents: sb.amountCents.toString() } : null,
+  };
+}
+
+/** One opening-balance entry's lines on one ledger. */
+interface OpeningLine {
+  entryId: string;
+  ledgerId: string;
+  date: string;
+  /** The entry's lines on this ledger, debit-positive. */
+  debitCents: Cents;
+  /** The ledger's own opening entry: two lines, one on this ledger and one on the opening-balances ledger (80100). */
+  own: boolean;
 }
 
 /**
- * The account's own opening entries: two lines, one on the account's ledger and one on the opening-balances ledger
- * (80100). A combined opening entry that touches several accounts is never replaced here.
+ * The company's opening-balance entries, per ledger each touches (one grouped query), and which are a ledger's own: the
+ * one rule for what `replaceOpening` may replace and what the view calls shared. A combined opening entry that touches
+ * several accounts is never an account's own.
  */
-async function openingEntryIds(tx: Tx, companyId: string, ledgerId: string): Promise<string[]> {
-  const openingLedger = await findOpeningLedgerId(tx, companyId);
-  if (!openingLedger) return [];
-  const rows = await tx
-    .select({ id: journalEntries.id })
+async function openingLines(db: DbOrTx, companyId: string): Promise<OpeningLine[]> {
+  const openingLedger = await findOpeningLedgerId(db, companyId);
+  const byEntry = sql`over (partition by ${journalEntries.id})`;
+  const rows = await db
+    .select({
+      entryId: journalEntries.id,
+      ledgerId: journalLines.ledgerId,
+      date: journalEntries.entryDate,
+      cents: sql<string>`sum(${journalLines.amountCents})::text`,
+      own: sql<boolean>`sum(count(*)) ${byEntry} = 2
+        and coalesce(bool_or(bool_or(${journalLines.ledgerId} = ${openingLedger})) ${byEntry}, false)`,
+    })
     .from(journalEntries)
     .innerJoin(journalLines, eq(journalLines.journalEntryId, journalEntries.id))
     .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.isOpeningBalance, true)))
-    .groupBy(journalEntries.id)
-    .having(
-      and(
-        sql`count(*) = 2`,
-        sql`bool_or(${journalLines.ledgerId} = ${ledgerId})`,
-        sql`bool_or(${journalLines.ledgerId} = ${openingLedger})`,
-      ),
-    );
-  return rows.map((r) => r.id);
+    .groupBy(journalEntries.id, journalLines.ledgerId);
+  return rows.map((r) => ({ ...r, debitCents: BigInt(r.cents), own: r.own === true }));
+}
+
+/** The account's own opening entries (see `openingLines`). */
+async function openingEntryIds(tx: Tx, companyId: string, ledgerId: string): Promise<string[]> {
+  const lines = await openingLines(tx, companyId);
+  return lines.filter((l) => l.own && l.ledgerId === ledgerId).map((l) => l.entryId);
+}
+
+/** Each ledger's starting balance, debit-positive: the earliest opening date, the lines' sum, and whether shared. */
+function startingBalances(lines: OpeningLine[]): Map<string, StartingBalance> {
+  const out = new Map<string, StartingBalance>();
+  for (const l of lines) {
+    const prev = out.get(l.ledgerId);
+    out.set(l.ledgerId, {
+      date: prev && prev.date < l.date ? prev.date : l.date,
+      amountCents: (prev?.amountCents ?? 0n) + l.debitCents,
+      shared: (prev?.shared ?? false) || !l.own,
+    });
+  }
+  return out;
+}
+
+/** A debit-positive starting balance in statement terms: a bank's as is, a card's or loan's as the amount owed. */
+function inStatementTerms(sb: StartingBalance | undefined, cls: AccountClass): StartingBalance | null {
+  if (!sb) return null;
+  return cls === "bank" ? sb : { ...sb, amountCents: -sb.amountCents };
 }
 
 /** Removes the account's opening entries (each refused when locked) and posts `next`, if any. */
@@ -344,7 +400,7 @@ export async function updateSourceAccount(
       .where(and(eq(sourceAccounts.companyId, companyId), eq(sourceAccounts.id, id)));
     if (!row) throw new NotFoundError(`Account ${id} not found`);
     await loadWritableCompany(tx, companyId);
-    const before = await loadView(tx, companyId, id);
+    const before = await loadSourceAccountView(tx, companyId, id);
     const changes = accountChanges(row, patch);
     if (Object.keys(changes).length > 0) {
       await tx.update(sourceAccounts).set(changes).where(eq(sourceAccounts.id, id));
@@ -357,7 +413,7 @@ export async function updateSourceAccount(
       const target = { companyId, ledgerId: row.ledgerId, name: changes.name ?? row.name, cls: before.accountClass };
       await replaceOpening(tx, target, patch.openingBalance, actor);
     }
-    const after = await loadView(tx, companyId, id);
+    const after = await loadSourceAccountView(tx, companyId, id);
     await writeAudit(tx, companyId, {
       actor,
       action: "source_account.update",
@@ -418,6 +474,7 @@ async function selectViews(db: DbOrTx, companyId: string, onlyId?: string): Prom
     .where(and(eq(sourceAccounts.companyId, companyId), onlyId ? inArray(sourceAccounts.id, [onlyId]) : undefined))
     .orderBy(asc(sourceAccounts.archived), asc(ledgers.sortCode), asc(sourceAccounts.name));
   const imports = await lastImports(db, companyId);
+  const openings = startingBalances(await openingLines(db, companyId));
   return rows.map(({ account: a, code, fat, total }) => {
     const cls = classOf(a.kind, fat);
     const debitPositive = BigInt(total ?? "0");
@@ -433,12 +490,14 @@ async function selectViews(db: DbOrTx, companyId: string, onlyId?: string): Prom
       ledgerCode: code,
       balanceCents: cls === "bank" ? debitPositive : -debitPositive,
       lastImport: imports.get(a.id) ?? null,
+      startingBalance: inStatementTerms(a.ledgerId ? openings.get(a.ledgerId) : undefined, cls),
       archived: a.archived,
     };
   });
 }
 
-async function loadView(db: DbOrTx, companyId: string, id: string): Promise<SourceAccountView> {
+/** One of the company's accounts (`NotFoundError` otherwise). */
+export async function loadSourceAccountView(db: DbOrTx, companyId: string, id: string): Promise<SourceAccountView> {
   const [view] = await selectViews(db, companyId, id);
   if (!view) throw new NotFoundError(`Account ${id} not found`);
   return view;

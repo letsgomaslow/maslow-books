@@ -382,7 +382,31 @@ export interface SourceAccount {
   balanceCents: CentsString;
   /** The latest import batch; null until the account has one. */
   lastImport: { batchId: string; date: IsoDate; periodEnd: IsoDate | null } | null;
+  /**
+   * From the opening-balance entries on the account's ledger, in statement terms: the earliest date and their sum.
+   * `shared` when one of them also opens other accounts (it can't be changed here). Null when there is none.
+   */
+  startingBalance: { date: IsoDate; amountCents: CentsString; shared: boolean } | null;
   archived: boolean;
+}
+
+/**
+ * A starting balance the engine offers when every statement is off by the same amount (`GET …/starting-balance-fix`).
+ * Amounts are in statement terms (a card's or loan's amount owed).
+ */
+export interface StartingBalanceFix {
+  sourceAccountId: string;
+  accountName: string;
+  accountClass: AccountClass;
+  date: IsoDate;
+  /** The starting balance that closes the gap. */
+  amountCents: CentsString;
+  /** The starting balance today; null when there is none. */
+  currentCents: CentsString | null;
+  /** Books minus statement. */
+  differenceCents: CentsString;
+  /** The close date when `date` is inside locked months (no button then), else null. */
+  lockedThrough: IsoDate | null;
 }
 
 /** An opening balance in statement terms, on `date`. */

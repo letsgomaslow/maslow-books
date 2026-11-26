@@ -76,6 +76,13 @@ export const queryKeys = {
   tax: scoped<object>("tax"),
   /** Reconciliation: the accounts, an account's year of periods, a period's register and its differences. */
   reconciliation: scoped<object>("reconciliation"),
+  /** An account's starting-balance fix: in the `reconciliation` scope, so ledger and reconciliation writes refresh it. */
+  startingBalanceFix: (companyId: string, sourceAccountId: string | null): readonly unknown[] => [
+    ...company(companyId),
+    "reconciliation",
+    "startingBalanceFix",
+    sourceAccountId,
+  ],
   /** App-wide, not per company: the AI providers and their usage. `ai()` is the prefix that invalidates both. */
   ai: (part?: "providers" | "usage" | "settings", params?: object): readonly unknown[] =>
     part === undefined ? ["books", "ai"] : params === undefined ? ["books", "ai", part] : ["books", "ai", part, params],

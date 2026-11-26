@@ -16,7 +16,7 @@ import {
   type SourceAccount,
   WelcomeScreen,
 } from "../src/index";
-import { type Call, LocationProbe, MockReply, mockFetch, NOT_CONNECTED } from "./helpers";
+import { type Call, LocationProbe, MockReply, mockFetch, NOT_CONNECTED, sourceAccount } from "./helpers";
 
 const NEW_ID = "co-new";
 const co = `/api/companies/${NEW_ID}`;
@@ -50,21 +50,16 @@ const NO_PROFILE: BusinessProfile = {
   addressZip: null,
 };
 
-const account = (over: Partial<SourceAccount> = {}): SourceAccount => ({
-  id: "acct-card",
-  name: "Summit Card",
-  kind: "creditCard",
-  accountClass: "card",
-  origin: "manual",
-  institution: null,
-  last4: null,
-  ledgerId: "ledger-card",
-  ledgerCode: "2101",
-  balanceCents: "0",
-  lastImport: null,
-  archived: false,
-  ...over,
-});
+const account = (over: Partial<SourceAccount> = {}): SourceAccount =>
+  sourceAccount({
+    id: "acct-card",
+    name: "Summit Card",
+    kind: "creditCard",
+    accountClass: "card",
+    ledgerId: "ledger-card",
+    ledgerCode: "2101",
+    ...over,
+  });
 
 /** The app's routes (apps/books-local/src/routes.tsx): `/welcome` outside the shell, the rest inside it. */
 function renderApp(path: string, routes: Record<string, unknown>) {

@@ -2,25 +2,20 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test } from "vitest";
 import { AccountsScreen, COMPANY_STORAGE_KEY, type SourceAccount } from "../src/index";
-import { type Call, defaultRoutes, MIRROR, renderInShell, WORKING } from "./helpers";
+import { type Call, defaultRoutes, MIRROR, renderInShell, sourceAccount, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
-const account = (over: Partial<SourceAccount>): SourceAccount => ({
-  id: "sa-1",
-  name: "Mercury Checking",
-  kind: null,
-  accountClass: "bank",
-  origin: "mercury",
-  institution: null,
-  last4: null,
-  ledgerId: "l-1101",
-  ledgerCode: "1101",
-  balanceCents: "123456",
-  lastImport: null,
-  archived: false,
-  ...over,
-});
+const account = (over: Partial<SourceAccount>): SourceAccount =>
+  sourceAccount({
+    id: "sa-1",
+    name: "Mercury Checking",
+    kind: null,
+    origin: "mercury",
+    ledgerId: "l-1101",
+    balanceCents: "123456",
+    ...over,
+  });
 
 function renderAccounts(routes: Record<string, unknown>) {
   return renderInShell("/accounts", { ...defaultRoutes(), ...routes }, [

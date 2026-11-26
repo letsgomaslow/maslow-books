@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { type MercuryAccount, SettingsScreen, type SourceAccount } from "../src/index";
-import { type Call, MIRROR, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
+import { type Call, MIRROR, NOT_CONNECTED, renderInShell, sourceAccount, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const base: MercuryAccount = {
@@ -64,20 +64,8 @@ const SAVINGS: MercuryAccount = {
   syncState: "unmapped",
   statusText: "Not mapped yet",
 };
-const account = (id: string, name: string, accountClass: SourceAccount["accountClass"]): SourceAccount => ({
-  id,
-  name,
-  kind: null,
-  accountClass,
-  origin: "mercury",
-  institution: null,
-  last4: null,
-  ledgerId: null,
-  ledgerCode: null,
-  balanceCents: "0",
-  lastImport: null,
-  archived: false,
-});
+const account = (id: string, name: string, accountClass: SourceAccount["accountClass"]): SourceAccount =>
+  sourceAccount({ id, name, kind: null, accountClass, origin: "mercury", ledgerId: null, ledgerCode: null });
 
 function routes(): Record<string, unknown> {
   return {

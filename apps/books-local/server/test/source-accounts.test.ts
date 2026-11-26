@@ -25,6 +25,7 @@ interface AccountJson {
   balanceCents: string;
   last4: string | null;
   lastImport: null;
+  startingBalance: { date: string; amountCents: string; shared: boolean } | null;
 }
 
 const a = (path: string) => `/api/companies/${acme}${path}`;
@@ -46,6 +47,7 @@ describe("source accounts", () => {
       balanceCents: "80000",
       last4: "4242",
       lastImport: null,
+      startingBalance: { date: "2026-01-01", amountCents: "80000", shared: false },
     });
     const list = await call<AccountJson[]>(h, "GET", a("/source-accounts"));
     expect(list.body.map((x) => x.name)).toEqual(["Amex"]);
@@ -111,5 +113,41 @@ describe("source accounts", () => {
     });
     expect(bare.status).toBe(409);
     expect(bare.body.error.code).toBe("MISSING_OPENING_LEDGER");
+  });
+
+  it("GET …/starting-balance-fix answers the fix with string cents, or null", async () => {
+    const created = await call<AccountJson>(h, "POST", a("/source-accounts"), { name: "Savings", kind: "savings" });
+    const fixUrl = a(`/source-accounts/${created.body.id}/starting-balance-fix`);
+    const none = await call<null>(h, "GET", fixUrl);
+    expect(none.status).toBe(200);
+    expect(none.body).toBeNull();
+    for (const endDate of ["2026-01-31", "2026-02-28"]) {
+      const typed = await call(h, "PUT", a(`/reconciliation/${created.body.id}/statement`), {
+        endDate,
+        endingCents: "100000",
+      });
+      expect(typed.status).toBe(200);
+    }
+    const fix = await call(h, "GET", fixUrl);
+    expect(fix.status).toBe(200);
+    expect(fix.body).toEqual({
+      sourceAccountId: created.body.id,
+      accountName: "Savings",
+      accountClass: "bank",
+      date: "2025-12-31",
+      amountCents: "100000",
+      currentCents: null,
+      differenceCents: "-100000",
+      lockedThrough: null,
+    });
+  });
+
+  it("an unknown account is 404, and so is any account that can't be reconciled (a loan)", async () => {
+    const loan = await call<AccountJson>(h, "POST", a("/source-accounts"), { name: "Loan", kind: "loan" });
+    for (const id of ["nope", loan.body.id]) {
+      const r = await call<ErrorBody>(h, "GET", a(`/source-accounts/${id}/starting-balance-fix`));
+      expect(r.status).toBe(404);
+      expect(r.body.error.code).toBe("UNKNOWN_ACCOUNT");
+    }
   });
 });

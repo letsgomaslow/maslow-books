@@ -11,7 +11,17 @@ import {
   type TaxMoneySettings,
 } from "../src/index";
 import { EstimatedTaxCard } from "../src/screens/home/EstimatedTaxCard";
-import { apiError, type Call, MIRROR, MockReply, NO_AI_ROUTES, NOT_CONNECTED, renderInShell, WORKING } from "./helpers";
+import {
+  apiError,
+  type Call,
+  MIRROR,
+  MockReply,
+  NO_AI_ROUTES,
+  NOT_CONNECTED,
+  renderInShell,
+  sourceAccount,
+  WORKING,
+} from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const mi = `/api/companies/${MIRROR.id}`;
@@ -74,21 +84,7 @@ const SETTINGS: TaxMoneySettings = {
 };
 
 function account(id: string, name: string, over: Partial<SourceAccount> = {}): SourceAccount {
-  return {
-    id,
-    name,
-    kind: "savings",
-    accountClass: "bank",
-    origin: "manual",
-    institution: null,
-    last4: null,
-    ledgerId: `l-${id}`,
-    ledgerCode: "1101",
-    balanceCents: "0",
-    lastImport: null,
-    archived: false,
-    ...over,
-  };
+  return sourceAccount({ id, name, kind: "savings", ledgerId: `l-${id}`, ...over });
 }
 
 const ACCOUNTS = [

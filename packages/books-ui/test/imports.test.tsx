@@ -19,6 +19,7 @@ import {
   NO_AI_ROUTES,
   renderInShell,
   requestedUrls,
+  sourceAccount,
   stubLayout,
   WORKING,
 } from "./helpers";
@@ -26,21 +27,7 @@ import {
 const co = `/api/companies/${WORKING.id}`;
 const B = `${co}/imports/b-1`;
 
-const account = (over: Partial<SourceAccount>): SourceAccount => ({
-  id: "sa-chk",
-  name: "Checking",
-  kind: "checking",
-  accountClass: "bank",
-  origin: "manual",
-  institution: null,
-  last4: null,
-  ledgerId: "l-chk",
-  ledgerCode: "10100",
-  balanceCents: "0",
-  lastImport: null,
-  archived: false,
-  ...over,
-});
+const account = (over: Partial<SourceAccount>): SourceAccount => sourceAccount({ ledgerCode: "10100", ...over });
 const ACCOUNTS = [
   account({}),
   account({ id: "sa-card", name: "Summit card", kind: "creditCard", accountClass: "card", ledgerCode: "20100" }),

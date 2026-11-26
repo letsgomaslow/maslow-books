@@ -60,6 +60,12 @@ export * from "./format/date";
 export { type CentsInput, formatCents, parseDecimalCents, sumCents, toBigCents } from "./format/money";
 export { AccountForm, type AccountFormProps, KIND_LABELS } from "./screens/accounts/AccountForm";
 export { AccountsScreen, accountType } from "./screens/accounts/AccountsScreen";
+export {
+  fixButtonText,
+  fixLockedText,
+  StartingBalanceFixOffer,
+  type StartingBalanceFixOfferProps,
+} from "./screens/accounts/StartingBalanceFixOffer";
 export { ChartOfAccountsScreen } from "./screens/chart/ChartOfAccountsScreen";
 export { HomeScreen } from "./screens/home/HomeScreen";
 export { ImportChooser } from "./screens/imports/ImportChooser";

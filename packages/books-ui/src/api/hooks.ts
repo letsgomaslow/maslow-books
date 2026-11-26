@@ -575,11 +575,22 @@ const ACCOUNT_WRITE: Scope[] = [...LEDGER_WRITE, "sourceAccounts"];
 export const useCreateSourceAccount = () =>
   useCompanyWrite((api, c, v: SourceAccountCreateInput) => api.createSourceAccount(c, v), ACCOUNT_WRITE);
 
+/** Also `imports`: a changed starting balance changes an open import review's continuity line and offer. */
 export const useUpdateSourceAccount = () =>
   useCompanyWrite(
     (api, c, v: { id: string; input: SourceAccountUpdateInput }) => api.updateSourceAccount(c, v.id, v.input),
-    ACCOUNT_WRITE,
+    [...ACCOUNT_WRITE, "imports"],
   );
+
+/** The starting-balance fix the engine offers for the account (null when none); idle without an account. */
+export function useStartingBalanceFix(sourceAccountId: string | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.startingBalanceFix(c ?? "", sourceAccountId),
+    queryFn: c && sourceAccountId ? ({ signal }) => client.startingBalanceFix(c, sourceAccountId, signal) : skipToken,
+  });
+}
 
 /**
  * Its variables are the pasted token: `gcTime: 0` drops the finished mutation from the cache at once, and the caller

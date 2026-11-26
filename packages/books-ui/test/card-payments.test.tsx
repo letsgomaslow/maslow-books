@@ -10,7 +10,7 @@ import {
   type EntryDetail,
   type SourceAccount,
 } from "../src/index";
-import { apiError, type Call, ledgerNode, MIRROR, renderInShell, WORKING } from "./helpers";
+import { apiError, type Call, ledgerNode, MIRROR, renderInShell, sourceAccount, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -328,20 +328,15 @@ describe("CardPaymentsScreen", () => {
 
   test("Add a card… creates the card and selects it", async () => {
     const { state, routes } = world();
-    const created: SourceAccount = {
+    const created: SourceAccount = sourceAccount({
       id: "card-9",
       name: "Chase Ink",
       kind: "creditCard",
       accountClass: "card",
-      origin: "manual",
-      institution: null,
       last4: "4242",
       ledgerId: "l-chase",
       ledgerCode: "2102",
-      balanceCents: "0",
-      lastImport: null,
-      archived: false,
-    };
+    });
     routes[`POST ${co}/source-accounts`] = () => {
       state.cards = [...state.cards, { sourceAccountId: "card-9", name: "Chase Ink", last4: "4242", rowsInBooks: 0 }];
       return created;

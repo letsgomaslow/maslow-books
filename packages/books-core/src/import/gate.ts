@@ -60,6 +60,35 @@ export interface Continuity {
   ledgerBalanceCents: Cents;
 }
 
+/** The ledger's lines dated before `date`: their debit-positive sum and how many there are. One query for both uses. */
+async function linesBefore(db: DbOrTx, companyId: string, ledgerId: string, date: string) {
+  const [row] = await db
+    .select({ total: sql<string | null>`sum(${journalLines.amountCents})`, n: sql<number>`count(*)::int` })
+    .from(journalLines)
+    .innerJoin(journalEntries, eq(journalEntries.id, journalLines.journalEntryId))
+    .where(
+      and(
+        eq(journalLines.ledgerId, ledgerId),
+        eq(journalEntries.companyId, companyId),
+        lt(journalEntries.entryDate, date),
+      ),
+    );
+  return { debit: BigInt(row?.total ?? "0"), lines: row?.n ?? 0 };
+}
+
+const statementTerms = (debit: Cents, kind: StatementKind): Cents => (kind === "bank" ? debit : -debit);
+
+/** The ledger's balance in statement terms from every line dated before `date`; 0 with none. */
+export async function ledgerBalanceBefore(
+  db: DbOrTx,
+  companyId: string,
+  ledgerId: string,
+  date: string,
+  kind: StatementKind,
+): Promise<Cents> {
+  return statementTerms((await linesBefore(db, companyId, ledgerId, date)).debit, kind);
+}
+
 /**
  * Whether this statement picks up where the books leave off: the account ledger's balance (statement terms) the day
  * before `periodStart` against the statement's beginning balance. Shown in the review, never blocking.
@@ -77,19 +106,8 @@ export async function continuity(
     .where(and(eq(sourceAccounts.companyId, companyId), eq(sourceAccounts.id, sourceAccountId)));
   if (!account) throw new NotFoundError(`Account ${sourceAccountId} not found`);
   if (!account.ledgerId || balances.periodStart === null) return { status: "firstImport", ledgerBalanceCents: 0n };
-  const [row] = await db
-    .select({ total: sql<string | null>`sum(${journalLines.amountCents})`, n: sql<number>`count(*)::int` })
-    .from(journalLines)
-    .innerJoin(journalEntries, eq(journalEntries.id, journalLines.journalEntryId))
-    .where(
-      and(
-        eq(journalLines.ledgerId, account.ledgerId),
-        eq(journalEntries.companyId, companyId),
-        lt(journalEntries.entryDate, balances.periodStart),
-      ),
-    );
-  if (!row || row.n === 0) return { status: "firstImport", ledgerBalanceCents: 0n };
-  const debit = BigInt(row.total ?? "0");
-  const ledgerBalanceCents = kind === "bank" ? debit : -debit;
+  const { debit, lines } = await linesBefore(db, companyId, account.ledgerId, balances.periodStart);
+  if (lines === 0) return { status: "firstImport", ledgerBalanceCents: 0n };
+  const ledgerBalanceCents = statementTerms(debit, kind);
   return { status: balances.beginningCents === ledgerBalanceCents ? "connected" : "gap", ledgerBalanceCents };
 }
