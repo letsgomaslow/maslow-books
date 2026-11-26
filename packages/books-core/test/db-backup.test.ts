@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { closeDatabase, LOCK_FILE, openDatabase } from "../src/db/client.ts";
+import { LOCK_FILE } from "../src/db/backup.ts";
+import { closeDatabase, openDatabase } from "../src/db/client.ts";
 
 const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
 const N = 20;
@@ -120,6 +121,20 @@ describe("copy before pending migrations", () => {
     await oldLevelDir(dataDir, N);
     writeFileSync(join(root, "backups"), "not a folder");
     await expect(openDatabase({ dataDir, now: () => NOW, log: vi.fn() })).rejects.toThrow();
+    expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
+    expect((await applied(dataDir)).n).toBe(N);
+  });
+
+  it("a copy that fails partway leaves no half folder under backups/, and nothing is migrated", async () => {
+    const root = await tmp();
+    const dataDir = join(root, "books.db");
+    await oldLevelDir(dataDir, N);
+    // An unreadable file: `cpSync` has already created the copy's folder (and copied files) when it reaches it.
+    const unreadable = join(dataDir, "zz-unreadable");
+    writeFileSync(unreadable, "x");
+    chmodSync(unreadable, 0o000);
+    await expect(openDatabase({ dataDir, now: () => NOW, log: vi.fn() })).rejects.toThrow();
+    expect(readdirSync(join(root, "backups"))).toEqual([]);
     expect(existsSync(join(dataDir, LOCK_FILE))).toBe(false);
     expect((await applied(dataDir)).n).toBe(N);
   });

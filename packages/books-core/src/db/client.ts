@@ -4,15 +4,12 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { backupPath, copyDataDir, pendingMigrations } from "./backup.ts";
+import { backupPath, copyDataDir, LOCK_FILE, pendingMigrations } from "./backup.ts";
 import * as schema from "./schema.ts";
 
 export type BooksDb = ReturnType<typeof drizzle<typeof schema, PGlite>>;
 
 const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
-
-/** Lock file inside a data directory; holds the pid of the process that has the database open. */
-export const LOCK_FILE = ".books.lock";
 
 /** The data directory is open in another live process (PGlite is single-process; writes would be lost). */
 export class DatabaseLockedError extends Error {

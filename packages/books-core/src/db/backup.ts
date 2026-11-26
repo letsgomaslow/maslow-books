@@ -1,11 +1,14 @@
-import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { localToday } from "../dates.ts";
 
-/** Lock file inside a data directory (not copied: a copy is not held by any process). */
-const LOCK_FILE = ".books.lock";
+/**
+ * Lock file inside a data directory; holds the pid of the process that has the database open. A backup leaves it out:
+ * a copy is not held by any process.
+ */
+export const LOCK_FILE = ".books.lock";
 
 /**
  * Which journal migrations the database has not applied yet. A journal entry is pending when its `when` is
@@ -45,15 +48,23 @@ export function backupPath(dataDir: string, firstPendingTag: string, now: Date):
   return path;
 }
 
-/** Recursive copy of a data directory, leaving out the lock file and any `*.takeover` entry. Creates `backups/`. */
+/**
+ * Recursive copy of a data directory, leaving out the lock file and any `*.takeover` entry. Creates `backups/`. A copy
+ * that fails partway is removed before the error is rethrown, so a half copy never sits under a normal backup name.
+ */
 export function copyDataDir(dataDir: string, to: string): void {
   mkdirSync(dirname(to), { recursive: true });
-  cpSync(dataDir, to, {
-    recursive: true,
-    errorOnExist: true,
-    filter: (src) => {
-      const name = basename(src);
-      return name !== LOCK_FILE && !name.endsWith(".takeover");
-    },
-  });
+  try {
+    cpSync(dataDir, to, {
+      recursive: true,
+      errorOnExist: true,
+      filter: (src) => {
+        const name = basename(src);
+        return name !== LOCK_FILE && !name.endsWith(".takeover");
+      },
+    });
+  } catch (e) {
+    rmSync(to, { recursive: true, force: true });
+    throw e;
+  }
 }
