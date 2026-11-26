@@ -1,4 +1,4 @@
-// Bank match: how many statement months don't match the bank, and how many have no statement yet. Only a month with
+// Bank match: how many calendar months don't match the bank, and how many have no statement yet. Only a month with
 // a statement and a non-zero difference is a problem; a month without a statement is a quiet to-do, never a mismatch.
 import { nextDate } from "../dates.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
@@ -15,7 +15,12 @@ export interface AccountBankMatch {
 }
 
 export interface BankMatch {
+  /**
+   * Distinct calendar months (`YYYY-MM` of the end dates, across accounts) with a statement the books don't match: 18
+   * accounts off in October are 1 month.
+   */
   mismatched: number;
+  /** Distinct calendar months with a period that has no statement yet, counted the same way. */
   noStatement: number;
   /** Accounts with at least one end date, in `reconcileAccounts` order. */
   accounts: AccountBankMatch[];
@@ -27,6 +32,9 @@ export interface BankMatchWindow {
 }
 
 const doesntMatch = (p: PeriodWithActivity): boolean => p.statement !== null && p.differenceCents !== 0n;
+
+/** How many distinct calendar months (`YYYY-MM`) the end dates fall in. */
+const distinctMonths = (ends: string[]): number => new Set(ends.map((e) => e.slice(0, 7))).size;
 
 /** The account's periods ending after `after` (if any) and on or before `through`. */
 async function periodsIn(
@@ -46,7 +54,8 @@ async function periodsIn(
 /**
  * The non-archived accounts' periods ending after `window.after` and on or before `window.through`, split into those
  * that don't match their statement and those with no statement yet. Ready, reconciled, idle $0 and a stale mark whose
- * books and statement are level count as neither.
+ * books and statement are level count as neither. The two counts are distinct calendar months; `accounts` keeps each
+ * account's own end dates.
  */
 export async function bankMatch(db: DbOrTx, companyId: string, window: BankMatchWindow): Promise<BankMatch> {
   const facts = await companyFacts(db, companyId);
@@ -60,8 +69,8 @@ export async function bankMatch(db: DbOrTx, companyId: string, window: BankMatch
     accounts.push({ sourceAccountId: account.id, name: account.name, mismatchedEnds, noStatementEnds });
   }
   return {
-    mismatched: accounts.reduce((n, a) => n + a.mismatchedEnds.length, 0),
-    noStatement: accounts.reduce((n, a) => n + a.noStatementEnds.length, 0),
+    mismatched: distinctMonths(accounts.flatMap((a) => a.mismatchedEnds)),
+    noStatement: distinctMonths(accounts.flatMap((a) => a.noStatementEnds)),
     accounts,
   };
 }

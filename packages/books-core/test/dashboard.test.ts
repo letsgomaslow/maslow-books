@@ -81,8 +81,13 @@ describe("dashboardMetrics (mini fixture, February 2026)", () => {
     await setTypedStatementBalance(db, companyId, { ...at, endingCents: 123_456_789n }, "t");
     try {
       const after = (await dashboardMetrics(db, companyId, FEB, "2026-03-15")).attention;
-      expect(after.bankMismatch).toBe(before.mismatched + 1);
-      expect(after.noStatement).toBe(before.noStatement - 1);
+      const match = await bankMatch(db, companyId, window);
+      // Home shows bankMatch's counts: distinct calendar months, so February now doesn't match.
+      expect(after).toMatchObject({ bankMismatch: match.mismatched, noStatement: match.noStatement });
+      expect(after.bankMismatch).toBe(1);
+      const moved = match.accounts.find((a) => a.sourceAccountId === account.sourceAccountId);
+      expect(moved?.mismatchedEnds).toEqual(["2026-02-28"]);
+      expect(moved?.noStatementEnds).not.toContain("2026-02-28");
     } finally {
       await setTypedStatementBalance(db, companyId, { ...at, endingCents: null }, "t");
     }

@@ -167,7 +167,8 @@ describe("bankMatch", () => {
     await deposit(f, "2026-01-05", 1_000n);
     await charge(f, "2026-02-03", 500n);
     const window = { after: "2025-12-31", through: "2026-02-28" };
-    expect((await bankMatch(f.books.db, f.companyId, window)).noStatement).toBe(3);
+    // Checking misses Jan and Feb; the card misses a February period, the same calendar month: 2 months.
+    expect((await bankMatch(f.books.db, f.companyId, window)).noStatement).toBe(2);
     await f.books.db.update(sourceAccounts).set({ archived: true }).where(eq(sourceAccounts.id, f.checking.id));
     const { match, checking } = await checkingMatch(f, window);
     expect(match.noStatement).toBe(1);
@@ -193,9 +194,28 @@ describe("bankMatch", () => {
       (await bankMatch(f.books.db, f.companyId, w)).noStatement;
     // Checking: Jan and Feb have no statement; the card's Feb 14 statement agrees (ready: neither).
     expect(await count({ after: "2025-12-31", through: "2026-02-28" })).toBe(2);
-    // March adds checking's month and the card's Feb 15 to Mar 31 period (no activity, but it owes 5.00).
-    expect(await count({ after: "2025-12-31", through: "2026-03-31" })).toBe(4);
+    // March adds checking's month and the card's Feb 15 to Mar 31 period (no activity, but it owes 5.00): both are
+    // March, one calendar month.
+    expect(await count({ after: "2025-12-31", through: "2026-03-31" })).toBe(3);
+    // From the books start, Nov 2025 and Dec 2025 (checking's 5.00 since November) join Jan and Feb.
     expect(await count({ after: null, through: "2026-02-28" })).toBe(4);
+  });
+
+  it("months are distinct calendar months across accounts: two accounts off in the same month count as 1", async () => {
+    const f = await setup();
+    await deposit(f, "2026-03-05", 100_000n);
+    await charge(f, "2026-03-03", 500n);
+    await typed(f, "2026-03-31", 95_000n);
+    await typed(f, "2026-03-14", -900n, f.card.id);
+    const off = await bankMatch(f.books.db, f.companyId, { after: "2026-02-28", through: "2026-03-31" });
+    expect(off.mismatched).toBe(1);
+    // Each account still lists its own end dates.
+    expect(off.accounts.flatMap((a) => a.mismatchedEnds).sort()).toEqual(["2026-03-14", "2026-03-31"]);
+    await deposit(f, "2026-04-05", 1_000n);
+    await charge(f, "2026-04-03", 500n);
+    const missing = await bankMatch(f.books.db, f.companyId, { after: "2026-03-31", through: "2026-04-30" });
+    expect(missing.noStatement).toBe(1);
+    expect(missing.accounts.filter((a) => a.noStatementEnds.length > 0)).toHaveLength(2);
   });
 
   it("a different period with a zero ledger counts as doesn't match", async () => {

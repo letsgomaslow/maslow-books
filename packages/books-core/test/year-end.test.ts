@@ -245,12 +245,12 @@ describe("year-end checklist", () => {
     expect(c.ready).toBe(false);
   });
 
-  it("two mismatched periods in one month name the month once", async () => {
+  it("two mismatched periods in one month name the month once and count it once", async () => {
     await bank("2026-03-05", "Deposit", 100_000n, "41000");
     await typed("2026-03-14", 95_000n);
     await typed("2026-03-31", 95_000n);
     const found = item(await check(), "bankMatch");
-    expect(found.count).toBe(2);
+    expect(found.count).toBe(1);
     expect(found.detail).toBe("Doesn't match your bank: Checking (Mar 2026)");
   });
 

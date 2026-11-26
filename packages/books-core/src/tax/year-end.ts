@@ -166,13 +166,11 @@ async function bankMatchItem(db: BooksDb, companyId: string, y: number, today: s
       link: `/reconciliation?account=${failing[0]?.sourceAccountId}&year=${y}`,
     };
   }
-  // The window already ends at Dec 31, so "through the earlier of Dec 31 and last month" is just last month.
+  // The note counts through the earlier of Dec 31 and last month's end, in `bankMatch`'s distinct calendar months (18
+  // accounts missing October read as 1 month). A window ending before the year starts (a future year) counts 0.
   const last = lastMonthEnd(today);
-  // Distinct calendar months across all accounts, so 18 accounts missing October read as 1 month.
-  const months = new Set(
-    match.accounts.flatMap((a) => a.noStatementEnds.filter((e) => e <= last).map((e) => e.slice(0, 7))),
-  );
-  const missing = months.size;
+  const noted = last >= to ? match : await bankMatch(db, companyId, { after: `${y - 1}-12-31`, through: last });
+  const missing = noted.noStatement;
   const note = missing === 0 ? "" : ` · No statement yet for ${plural(missing, "month")}`;
   return {
     ...base,
