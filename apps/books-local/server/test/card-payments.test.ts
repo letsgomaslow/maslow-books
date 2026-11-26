@@ -7,6 +7,12 @@ import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 let h: Harness;
 beforeAll(async () => {
   h = await startHarness();
+  // The fixture's card is Mercury-origin, so the statement guard would refuse it (nothing loaded). These tests are about
+  // the worksheet's routes, so the card starts as a file-imported one; the guard's own tests map it to Mercury.
+  await h.db
+    .update(schema.sourceAccounts)
+    .set({ origin: "csv" })
+    .where(eq(schema.sourceAccounts.companyId, h.workingId));
   // Detection raises E4's card-payment task (a closed 2025 payment booked to Credit Cards Payable).
   await call(h, "POST", `/api/companies/${h.workingId}/tasks/refresh`, { asOf: "2026-03-31" });
 });

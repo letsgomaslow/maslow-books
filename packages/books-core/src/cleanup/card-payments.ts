@@ -7,9 +7,9 @@
 // would land on the card's own ledger, and that is checked against the card's Mercury statements first: a statement
 // ending on or after the date the payment would post on already includes the posting (a closed entry posts on the
 // correction date, an open one on its own date), so the card's statements already balance without it (it was paid
-// to a card at another issuer): refused; a card linked to Mercury with no statements stored cannot be checked:
-// refused. A closed entry gets a prior-period correction, an open one is recategorized in place, and one
-// already on the target is only resolved (ruling G7). Amounts are the books' (`bookedCentsSql`), never a bank row's
+// to a card at another issuer): refused; a card linked to Mercury (mapped to a Mercury account, or of Mercury
+// origin) with no statements stored cannot be checked: refused. A closed entry gets a prior-period correction, an
+// open one is recategorized in place, and one already on the target is only resolved (ruling G7). Amounts are the books' (`bookedCentsSql`), never a bank row's
 // stored `amount_cents`.
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { classOf, type SourceAccountKind } from "../accounts/source-accounts.ts";
@@ -52,7 +52,7 @@ export type CardPaymentErrorCode =
    */
   | "CARD_STATEMENTS_ALREADY_BALANCE"
   /**
-   * The chosen card is linked to a Mercury account but none of its statements are stored, so the books can't tell
+   * The chosen card is linked to Mercury (mapped, or of Mercury origin) but none of its statements are stored, so the books can't tell
    * whether the payment belongs to it: its statements must be loaded first.
    */
   | "CARD_STATEMENTS_NOT_LOADED";
@@ -461,9 +461,11 @@ async function statementState(tx: DbOrTx, companyId: string, card: Card, posting
       exists (select 1 from mercury_statements ms
         where ms.company_id = ${companyId} and ms.ledger_id = ${card.ledgerId}
           and ms.end_date >= ${postingDate}::date) as late,
-      exists (select 1 from mercury_accounts ma
+      (exists (select 1 from mercury_accounts ma
         where ma.company_id = ${companyId} and ma.source_account_id = ${card.sourceAccountId}
-          and ma.mapping is not null) as linked`);
+          and ma.mapping is not null)
+        or exists (select 1 from source_accounts sa
+          where sa.id = ${card.sourceAccountId} and sa.origin = 'mercury')) as linked`);
   const r = res.rows[0];
   return { any: r?.any === true, late: r?.late === true, linked: r?.linked === true };
 }
@@ -480,7 +482,7 @@ async function assertStatementsAllow(tx: DbOrTx, companyId: string, card: Card, 
   if (state.linked && !state.any) {
     throw new CardPaymentError(
       "CARD_STATEMENTS_NOT_LOADED",
-      "Load this card's statements from Mercury on the Reconciliation screen first, so the app can check whether this payment belongs to it",
+      "Refresh accounts and load this card's statements from Mercury on the Reconciliation screen first, so the app can check whether this payment belongs to it",
     );
   }
 }

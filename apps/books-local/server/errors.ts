@@ -191,7 +191,7 @@ export const CARD_PAYMENT_ERRORS: Record<CardPaymentErrorCode, { status: number;
   CARD_STATEMENTS_NOT_LOADED: {
     status: 409,
     message:
-      "Load this card's statements from Mercury on the Reconciliation screen first, so the app can check whether this payment belongs to it.",
+      "Refresh accounts and load this card's statements from Mercury on the Reconciliation screen first, so the app can check whether this payment belongs to it.",
   },
 };
 

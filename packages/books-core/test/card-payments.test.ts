@@ -61,6 +61,12 @@ describe("card-payment worksheet", () => {
         requiredPurpose: "cardPaymentsInTransit",
       },
     ]);
+    // The mini import makes the card Mercury-origin, which the statement guard treats as linked to Mercury. These
+    // tests are about the worksheet, so the card starts as a file-imported one; the guard's tests set the origin.
+    await db
+      .update(sourceAccounts)
+      .set({ origin: "csv" })
+      .where(and(eq(sourceAccounts.companyId, id), eq(sourceAccounts.ledgerId, await ledgerId(id, "2101"))));
     return id;
   }
   async function ledgerId(companyId: string, sortCode: string): Promise<string> {
@@ -405,6 +411,12 @@ describe("card-payment worksheet", () => {
         mapping: "user",
       });
     }
+    /** Sets how the card (a source account) came into the books. */
+    const setOrigin = (companyId: string, id: string, origin: "mercury" | "csv") =>
+      db
+        .update(sourceAccounts)
+        .set({ origin })
+        .where(and(eq(sourceAccounts.companyId, companyId), eq(sourceAccounts.id, id)));
     const counts = async (companyId: string) => ({
       audit: (await db.select().from(auditLog).where(eq(auditLog.companyId, companyId))).length,
       entries: (await db.select().from(journalEntries).where(eq(journalEntries.companyId, companyId))).length,
@@ -456,12 +468,49 @@ describe("card-payment worksheet", () => {
       expect(await counts(companyId)).toEqual(before);
     });
 
-    it("a card not linked to Mercury with no statements still goes to its own ledger", async () => {
+    it("a Mercury-origin card with no Mercury mapping and no statements refuses with CARD_STATEMENTS_NOT_LOADED", async () => {
       const companyId = await fresh();
       await detect(companyId);
       const row = await e4(companyId);
       const card = await accountOf(companyId, "2101");
+      await setOrigin(companyId, card, "mercury");
+      const input = { taskIds: [row.taskId], cardSourceAccountId: card };
+      await expect(previewCardPaid(db, companyId, input)).rejects.toMatchObject({ code: "CARD_STATEMENTS_NOT_LOADED" });
+      await expect(recordCardPaid(db, companyId, input, "me")).rejects.toMatchObject({
+        code: "CARD_STATEMENTS_NOT_LOADED",
+      });
+    });
+
+    it("a card that is neither Mercury-origin nor mapped, with no statements, still goes to its own ledger", async () => {
+      const companyId = await fresh();
+      await detect(companyId);
+      const row = await e4(companyId);
+      const card = await accountOf(companyId, "2101");
+      await setOrigin(companyId, card, "csv");
       expect((await plan(companyId, row.taskId, card))?.targetLedger.name).toBe("Card");
+    });
+
+    it("a statement ending exactly on the posting date refuses", async () => {
+      const companyId = await fresh();
+      await detect(companyId);
+      const row = await e4(companyId);
+      const card = await accountOf(companyId, "2101");
+      await statementEnding(companyId, "2026-01-01");
+      await expect(
+        previewCardPaid(db, companyId, { taskIds: [row.taskId], cardSourceAccountId: card }),
+      ).rejects.toMatchObject({ code: "CARD_STATEMENTS_ALREADY_BALANCE" });
+    });
+
+    it("an explicit correctionDate after the card's last statement goes to the card's own ledger", async () => {
+      const companyId = await fresh();
+      await detect(companyId);
+      const row = await e4(companyId);
+      const card = await accountOf(companyId, "2101");
+      await statementEnding(companyId, "2026-01-31");
+      const input = { taskIds: [row.taskId], cardSourceAccountId: card, correctionDate: "2026-02-01" };
+      const [p] = await previewCardPaid(db, companyId, input);
+      expect(p?.targetLedger.name).toBe("Card");
+      expect(p?.date).toBe("2026-02-01");
     });
 
     it("a card with no rows still takes the payment to 19300", async () => {
