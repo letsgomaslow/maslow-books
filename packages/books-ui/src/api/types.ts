@@ -925,7 +925,8 @@ export type CardPaymentErrorCode =
   | "TASK_NOT_OPEN"
   | "NOT_A_CARD"
   | "NO_PAYMENT_LINE"
-  | "COUNTERPART_BOOKED_ELSEWHERE";
+  | "COUNTERPART_BOOKED_ELSEWHERE"
+  | "CARD_STATEMENTS_ALREADY_BALANCE";
 
 // ---- Month close ----
 

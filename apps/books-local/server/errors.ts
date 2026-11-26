@@ -183,6 +183,11 @@ export const CARD_PAYMENT_ERRORS: Record<CardPaymentErrorCode, { status: number;
     message:
       "The card's own record of this payment is booked to another account, so recording it here would leave a balance behind. Nothing was recorded. The worksheet row says where that card row is booked.",
   },
+  CARD_STATEMENTS_ALREADY_BALANCE: {
+    status: 409,
+    message:
+      "This card's Mercury statements already cover that date without this payment, so it was paid to a different card.",
+  },
 };
 
 /**

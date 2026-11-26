@@ -232,4 +232,38 @@ describe("a counterpart booked elsewhere (final fix wave C-I2)", () => {
     }
     expect((await worksheet()).rows.map((r) => r.taskId)).toContain(row.taskId);
   });
+  it("a card whose Mercury statements cover the payment's date is 409 in plain words on preview and record", async () => {
+    const entryId = await bankEntry("1101", "21000", "2026-02-20", -9100n);
+    await call(h, "POST", w("/tasks/refresh"), { asOf: "2026-03-31" });
+    const { rows, cards } = await worksheet();
+    const row = rows.find((r) => r.date === "2026-02-20");
+    const card = cards.find((c) => c.name === "Mercury Credit");
+    if (!row || !card) throw new Error("no open payment row or card");
+    const { ledgers, mercuryStatements } = schema;
+    const [cardLedger] = await h.db
+      .select({ id: ledgers.id })
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, h.workingId), eq(ledgers.sortCode, "2101")));
+    await h.db.insert(mercuryStatements).values({
+      companyId: h.workingId,
+      mercuryAccountId: "m-card",
+      endDate: "2026-02-28",
+      ledgerId: cardLedger?.id ?? "",
+      endingCents: 0n,
+      expectedCents: 0n,
+    });
+    const input = { taskIds: [row.taskId], cardSourceAccountId: card.sourceAccountId };
+    const expected = {
+      code: "CARD_STATEMENTS_ALREADY_BALANCE",
+      message: CARD_PAYMENT_ERRORS.CARD_STATEMENTS_ALREADY_BALANCE.message,
+    };
+    for (const path of ["/card-payments/preview", "/card-payments/paid"]) {
+      const r = await call<ErrorBody>(h, "POST", w(path), input);
+      expect(r.status).toBe(409);
+      expect(r.body.error).toEqual(expected);
+      expect(r.body.error.message).not.toContain(row.taskId);
+      expect(r.body.error.message).not.toContain(entryId);
+    }
+    expect((await worksheet()).rows.map((r) => r.taskId)).toContain(row.taskId);
+  });
 });

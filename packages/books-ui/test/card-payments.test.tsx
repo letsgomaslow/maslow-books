@@ -254,6 +254,21 @@ describe("CardPaymentsScreen", () => {
     await waitFor(() => expect(confirmButton(dialog)).toBeEnabled());
   });
 
+  test("a card whose statements already cover the date shows that reason and can't be confirmed", async () => {
+    const REASON =
+      "This card's Mercury statements already cover that date without this payment, so it was paid to a different card.";
+    const { routes } = world({
+      [`POST ${co}/card-payments/preview`]: () => apiError(409, "CARD_STATEMENTS_ALREADY_BALANCE", REASON),
+    });
+    renderWorksheet(routes);
+    const aug = await rowOf("Mercury Credit", "08/01/2025");
+    await userEvent.click(within(aug).getByRole("button", { name: /^Paid card…/ }));
+    const dialog = await pickerDialog();
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Mercury Credit/ }));
+    expect(await within(dialog).findByText(REASON)).toBeInTheDocument();
+    expect(confirmButton(dialog)).toBeDisabled();
+  });
+
   test("after Confirm the preview is not asked again, and its refusal never shows while the record settles", async () => {
     const REFUSAL = "This card payment is already done. Reload the worksheet to see where it stands.";
     let release: () => void = () => {};

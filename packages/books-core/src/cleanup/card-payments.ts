@@ -3,8 +3,9 @@
 // picks the card. When that card has a counterpart row for the payment, where the counterpart's other side is booked
 // decides (final-review ruling, so the pair nets to zero): on Credit Card Payments in Transit (19300) the payment moves
 // there; on the payment's own liability ledger the pair already nets, so it is only resolved; anywhere else it is
-// refused. With no counterpart, the payment moves to 19300 when the card has no rows in the books yet, else to the
-// card's own ledger. A closed entry gets a prior-period correction, an open one is recategorized in place, and one
+// refused. With no counterpart, the payment moves to 19300 when the card has no rows in the books yet; else, when the
+// card's stored Mercury statements already cover the payment's date (so the payment was never on this card) it is
+// refused; else it goes to the card's own ledger. A closed entry gets a prior-period correction, an open one is recategorized in place, and one
 // already on the target is only resolved (ruling G7). Amounts are the books' (`bookedCentsSql`), never a bank row's
 // stored `amount_cents`.
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -41,7 +42,12 @@ export type CardPaymentErrorCode =
    * The chosen card's counterpart row is booked neither to the card-payment clearing ledger nor to the payment's own
    * liability ledger (or its counterparts disagree): any posting would leave a stray balance, so nothing is recorded.
    */
-  | "COUNTERPART_BOOKED_ELSEWHERE";
+  | "COUNTERPART_BOOKED_ELSEWHERE"
+  /**
+   * The chosen card has no counterpart for the payment, and a stored Mercury statement of the card covers the payment's
+   * date without it: the payment went to a card at another issuer, and posting it here would break the card's statements.
+   */
+  | "CARD_STATEMENTS_ALREADY_BALANCE";
 
 export class CardPaymentError extends Error {
   readonly code: CardPaymentErrorCode;
@@ -440,14 +446,38 @@ async function ledgerName(tx: DbOrTx, ledgerId: string): Promise<string> {
 }
 
 /**
+ * Whether a stored Mercury statement of the card's ledger covers `date`: its period runs from the day after the prior
+ * month's end (or after an earlier statement ending in this month) through its end date, as reconciliation's do.
+ */
+async function statementsCover(tx: DbOrTx, companyId: string, ledgerId: string, date: string): Promise<boolean> {
+  const res = await tx.execute<{ covered: boolean }>(sql`
+    select exists (
+      select 1 from mercury_statements ms
+      where ms.company_id = ${companyId} and ms.ledger_id = ${ledgerId} and ms.end_date >= ${date}::date
+        and ${date}::date > coalesce(
+          (select max(p.end_date) from mercury_statements p
+            where p.company_id = ms.company_id and p.ledger_id = ms.ledger_id and p.end_date < ms.end_date
+              and p.end_date >= date_trunc('month', ms.end_date)::date - 1),
+          date_trunc('month', ms.end_date)::date - 1)) as covered`);
+  return res.rows[0]?.covered === true;
+}
+
+/**
  * Where the payment goes. With counterparts on the chosen card, the ledger their other side is booked to, when they
  * all agree on it and it is the clearing ledger (they net there) or the payment's own (already netted: resolve only);
- * else COUNTERPART_BOOKED_ELSEWHERE. With none: 19300 when the card has no rows in the books yet, else its own ledger.
+ * else COUNTERPART_BOOKED_ELSEWHERE. With none: 19300 when the card has no rows in the books yet; else
+ * CARD_STATEMENTS_ALREADY_BALANCE when the card's stored Mercury statements cover the payment's date; else its own ledger.
  */
 async function targetFor(tx: DbOrTx, companyId: string, card: Card, p: CardPaymentRow): Promise<CardPaymentTarget> {
   const pairs = p.counterparts.filter((c) => c.sourceAccountId === card.sourceAccountId);
   const [first] = pairs;
   if (!first) {
+    if (card.rowsInBooks > 0 && (await statementsCover(tx, companyId, card.ledgerId, p.date))) {
+      throw new CardPaymentError(
+        "CARD_STATEMENTS_ALREADY_BALANCE",
+        "This card's Mercury statements already cover that date without this payment, so it was paid to a different card",
+      );
+    }
     const ledgerId = card.rowsInBooks === 0 ? await findClearingLedger(tx, companyId, "cardPayment") : card.ledgerId;
     return { ledgerId, name: await ledgerName(tx, ledgerId) };
   }

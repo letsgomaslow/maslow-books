@@ -201,6 +201,7 @@ const CARD_PAYMENT: Record<CardPaymentErrorCode, number> = {
   NOT_A_CARD: 422,
   NO_PAYMENT_LINE: 409,
   COUNTERPART_BOOKED_ELSEWHERE: 409,
+  CARD_STATEMENTS_ALREADY_BALANCE: 409,
 };
 const TAG: Record<TagErrorCode, number> = {
   TAG_EXISTS: 409,

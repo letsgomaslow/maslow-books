@@ -10,6 +10,7 @@ import {
   journalLines,
   ledgers,
   lineTags,
+  mercuryStatements,
   paymentApplications,
   sourceAccounts,
   tags,
@@ -377,6 +378,86 @@ describe("card-payment worksheet", () => {
     expect((await correctionOf(companyId, row.entryId)).lines).toEqual({ "21000": -30000n, "19300": 30000n });
     expect((await taskFor(companyId, row.entryId)).detail).toMatchObject({
       paidCard: { sourceAccountId: card.id, name: "Brand New Card" },
+    });
+  });
+
+  describe("a card whose Mercury statements already cover the date", () => {
+    /** A stored Mercury statement of the card (2101) ending `endDate`: its period starts the day after the prior month end. */
+    async function statementEnding(companyId: string, endDate: string) {
+      await db.insert(mercuryStatements).values({
+        companyId,
+        mercuryAccountId: "m-card",
+        endDate,
+        ledgerId: await ledgerId(companyId, "2101"),
+        endingCents: 0n,
+        expectedCents: 0n,
+      });
+    }
+    const counts = async (companyId: string) => ({
+      audit: (await db.select().from(auditLog).where(eq(auditLog.companyId, companyId))).length,
+      entries: (await db.select().from(journalEntries).where(eq(journalEntries.companyId, companyId))).length,
+    });
+
+    it("a payment with no counterpart on a card whose statements cover its date is refused", async () => {
+      const companyId = await fresh();
+      await detect(companyId);
+      const row = await e4(companyId);
+      const card = await accountOf(companyId, "2101");
+      await statementEnding(companyId, "2025-08-31");
+      const before = await counts(companyId);
+      const input = { taskIds: [row.taskId], cardSourceAccountId: card, correctionDate: "2026-01-05" };
+      await expect(previewCardPaid(db, companyId, input)).rejects.toMatchObject({
+        code: "CARD_STATEMENTS_ALREADY_BALANCE",
+      });
+      await expect(recordCardPaid(db, companyId, input, "me")).rejects.toMatchObject({
+        code: "CARD_STATEMENTS_ALREADY_BALANCE",
+      });
+      expect(await counts(companyId)).toEqual(before);
+      expect((await taskFor(companyId, row.entryId)).status).toBe("open");
+    });
+
+    it("a payment dated outside the card's statement coverage still goes to the card's own ledger", async () => {
+      const companyId = await fresh();
+      await detect(companyId);
+      const row = await e4(companyId);
+      const card = await accountOf(companyId, "2101");
+      // Only September's statement is stored: 2025-08-01 is before its period (it starts 2025-09-01).
+      await statementEnding(companyId, "2025-09-30");
+      const [plan] = await previewCardPaid(db, companyId, { taskIds: [row.taskId], cardSourceAccountId: card });
+      expect(plan?.targetLedger.name).toBe("Card");
+    });
+
+    it("a card with no rows still takes the payment to 19300", async () => {
+      const companyId = await fresh();
+      await detect(companyId);
+      const row = await e4(companyId);
+      await statementEnding(companyId, "2025-08-31");
+      const card = await newCard(companyId);
+      const [plan] = await previewCardPaid(db, companyId, { taskIds: [row.taskId], cardSourceAccountId: card.id });
+      expect(plan?.targetLedger.name).toBe("Credit Card Payments in Transit");
+    });
+
+    it("Mark all with one covered row refuses the batch and writes nothing", async () => {
+      const companyId = await fresh();
+      const pay = await openPayment(companyId);
+      await detect(companyId);
+      const row = await e4(companyId);
+      const open = await taskFor(companyId, pay.entryId);
+      const card = await accountOf(companyId, "2101");
+      await statementEnding(companyId, "2025-08-31");
+      const before = await counts(companyId);
+      const all = { taskIds: [open.id, row.taskId], cardSourceAccountId: card };
+      await expect(previewCardPaid(db, companyId, all)).rejects.toMatchObject({
+        code: "CARD_STATEMENTS_ALREADY_BALANCE",
+      });
+      await expect(recordCardPaid(db, companyId, all, "me")).rejects.toMatchObject({
+        code: "CARD_STATEMENTS_ALREADY_BALANCE",
+      });
+      expect(await counts(companyId)).toEqual(before);
+      expect((await taskFor(companyId, pay.entryId)).status).toBe("open");
+      // The uncovered row alone previews as before.
+      const [plan] = await previewCardPaid(db, companyId, { taskIds: [open.id], cardSourceAccountId: card });
+      expect(plan?.targetLedger.name).toBe("Card");
     });
   });
 
