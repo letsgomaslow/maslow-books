@@ -482,6 +482,8 @@ describe("CloseBlockedError", () => {
     blocks,
   });
 
+  // Balance items count ledgers with activity in the window; their balance at the date may still be zero (window
+  // activity offsetting a carry-over), so the words say what to clear, never "isn't zero".
   it("says what each blocking item counts in plain words, never its label, and leaves out what doesn't block", () => {
     const items = [
       failing("unreviewed", 2),
@@ -493,8 +495,8 @@ describe("CloseBlockedError", () => {
       { ...failing("openTasks", 0), ok: true },
     ];
     expect(new CloseBlockedError(items).message).toBe(
-      "Cannot close: 2 transactions to review, 1 open cleanup task, uncategorized balance isn't zero, " +
-        "transfer clearing balance isn't zero, 2 months don't match your bank",
+      "Cannot close: 2 transactions to review, 1 open cleanup task, 1 uncategorized account to clear, " +
+        "2 transfer clearing accounts to clear, 2 months don't match your bank",
     );
   });
 });

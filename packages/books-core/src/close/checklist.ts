@@ -48,7 +48,8 @@ const plural = (n: number, word: string): string => `${n} ${n === 1 ? word : `${
 
 /**
  * What a failing item counts, in plain words: `2 months don't match your bank`. Never the item's label, which names
- * the check and so reads as the opposite after "Cannot close:".
+ * the check and so reads as the opposite after "Cannot close:". A balance item counts ledgers with activity in the
+ * window, whose balance at the date can still be zero, so it says what to clear rather than "isn't zero".
  */
 function problemText(item: ChecklistItem): string {
   const n = item.count;
@@ -58,9 +59,9 @@ function problemText(item: ChecklistItem): string {
     case "openTasks":
       return plural(n, "open cleanup task");
     case "uncategorized":
-      return "uncategorized balance isn't zero";
+      return `${plural(n, "uncategorized account")} to clear`;
     case "clearing":
-      return "transfer clearing balance isn't zero";
+      return `${plural(n, "transfer clearing account")} to clear`;
     case "bankMatch":
       return `${plural(n, "month")} ${n === 1 ? "doesn't" : "don't"} match your bank`;
     case "noStatement":
