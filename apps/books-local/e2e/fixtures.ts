@@ -55,7 +55,7 @@ async function startServer(dirs: TestDirs, port: number, mercuryBaseUrl: string)
       BOOKS_MERCURY_ENV_FILE: join(dataDir, "..", "no-env-file.env"),
       // A local mock when the spec asks for one (`mercury: true`); otherwise a closed port.
       BOOKS_MERCURY_BASE_URL: mercuryBaseUrl,
-      // The daily sync never runs in e2e (it is off unless set to "on"; said explicitly here).
+      // The daily sync is on by default; off here, so e2e never syncs on its own.
       BOOKS_MERCURY_SCHEDULER: "off",
       // Only the fake AI provider: no real CLI, API or key is ever used.
       BOOKS_AI_PROVIDERS: "fake",

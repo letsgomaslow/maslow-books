@@ -1,6 +1,7 @@
-// The daily Mercury sync: once when the server starts, then an hourly check that runs any connected working business
-// whose last good sync is 24 hours old (a Mac that slept catches up the same day). "Sync now" shares the same runner;
-// books-core allows one run per business at a time (`SYNC_RUNNING`).
+// The daily Mercury sync (on by default while the app is open): at start, and at each hourly check, it runs any
+// connected working business that has never synced OK or whose last good sync is 20 hours old (a Mac that slept
+// catches up the same day). "Sync now" shares the same runner; books-core allows one run per business at a time
+// (`SYNC_RUNNING`).
 import {
   type BooksDb,
   type FileStore,
@@ -15,7 +16,8 @@ import {
 } from "@maslow/books-core";
 
 const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
+/** A business is due when it has never synced OK, or its last good sync is this old or older. */
+const DUE_MS = 20 * HOUR_MS;
 const JITTER_MS = 5 * 60_000;
 
 export interface MercurySchedulerDeps {
@@ -45,9 +47,9 @@ export interface MercuryScheduler extends MercurySyncRunner {
   stop(): void;
 }
 
-/** The daily schedule runs only when `BOOKS_MERCURY_SCHEDULER=on`, and never under tests. */
+/** The daily schedule runs unless `BOOKS_MERCURY_SCHEDULER=off`, and never under tests. */
 export function schedulerEnabled(env: NodeJS.ProcessEnv): boolean {
-  return env.BOOKS_MERCURY_SCHEDULER === "on" && !env.VITEST;
+  return env.BOOKS_MERCURY_SCHEDULER !== "off" && !env.VITEST;
 }
 
 /** A sync runner with no timers: what "Sync now" uses when the schedule is off. */
@@ -110,27 +112,27 @@ async function runLogged(runner: MercurySyncRunner, companyId: string, log: (lin
   }
 }
 
-/** Starts the schedule: a run per connected working business right away, then the hourly check. */
+/** Starts the schedule: a run per due, connected working business right away, then the hourly check. */
 export function startMercuryScheduler(deps: MercurySchedulerDeps): MercuryScheduler {
   const runner = createMercurySync(deps);
   const random = deps.random ?? Math.random;
   const log = deps.log ?? ((line: string) => console.warn(line));
   const t = trackedTimers(deps);
   const hourly = () => HOUR_MS + Math.round((random() * 2 - 1) * JITTER_MS);
-  const runDue = async (all: boolean) => {
+  const runDue = async () => {
     const now = deps.now().getTime();
     for (const c of await syncCandidates(deps.db)) {
       if (t.state.stopped) return;
-      if (all || !c.lastOkAt || now - c.lastOkAt.getTime() >= DAY_MS) await runLogged(runner, c.companyId, log);
+      if (!c.lastOkAt || now - c.lastOkAt.getTime() >= DUE_MS) await runLogged(runner, c.companyId, log);
     }
   };
   const tick = async () => {
-    await runDue(false);
+    await runDue();
     if (!t.state.stopped) t.later(tick, hourly());
   };
-  // The start-up run first; the hourly check is armed once it is done.
+  // The start-up run (the same due rule) first; the hourly check is armed once it is done.
   t.later(async () => {
-    await runDue(true);
+    await runDue();
     if (!t.state.stopped) t.later(tick, hourly());
   }, 0);
   return {

@@ -78,7 +78,7 @@ function MercuryCard() {
   return (
     <DataCard
       title="Connect Mercury"
-      line="If you bank with Mercury, connect it to bring transactions in every day."
+      line="If you bank with Mercury, connect it to bring transactions in every day while Maslow Books is open."
       status={c ? connectionText(c) : undefined}
       more={c?.connected ? <MercuryNext sync={sync} /> : null}
     >

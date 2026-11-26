@@ -17,7 +17,8 @@ export function TokenSteps() {
         <li>Paste it here.</li>
       </ol>
       <p className="mb-settings__text">
-        Mercury deletes a token that goes unused for 45 days. The daily sync keeps it in use.
+        Mercury deletes a token that goes unused for 45 days. Maslow Books syncs every day while it's open, which keeps
+        the token in use.
       </p>
     </div>
   );

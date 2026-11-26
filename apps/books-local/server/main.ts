@@ -109,7 +109,6 @@ export async function main(): Promise<void> {
     const syncDeps = mercurySyncDeps(db, opts);
     const runner = createMercurySync(syncDeps);
     const server = await listen(db, portFromEnv(), { ...opts, mercury: { ...opts.mercury, sync: runner } });
-    // Off unless BOOKS_MERCURY_SCHEDULER=on: nothing syncs on its own until the owner has seen a dry run.
     const scheduler = schedulerEnabled(process.env) ? startMercuryScheduler(syncDeps) : null;
     shutdownOnSignal(server, db, async () => {
       scheduler?.stop();
@@ -117,7 +116,7 @@ export async function main(): Promise<void> {
       await runner.idle();
     });
     console.log(`Maslow Books API listening on http://${HOST}:${(server.address() as AddressInfo).port}`);
-    if (scheduler) console.log("Mercury daily sync: on");
+    console.log(scheduler ? "Mercury daily sync: on" : "Mercury daily sync: off (BOOKS_MERCURY_SCHEDULER=off)");
   } catch (e) {
     await closeDatabase(db);
     throw e;

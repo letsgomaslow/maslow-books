@@ -79,6 +79,7 @@ export function SyncStatus({ now = new Date() }: { now?: Date }) {
       <h3 id={id} className="mb-section-title">
         Daily sync
       </h3>
+      <p className="mb-settings__text">Syncs every day while Maslow Books is open.</p>
       {s ? <Headline status={s} now={now} /> : <p className="mb-report__loading">Loading the sync status…</p>}
       {s && s.accounts.length > 0 ? (
         <ul className="mb-mercury__sync-accounts">

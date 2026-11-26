@@ -140,8 +140,8 @@ transactions from the day after the working import's latest export entry; transa
 are recognized by their banking id and never booked twice. Transactions → **Mercury comparison** compares our
 categories with Mercury Books' until Dec 31, 2026.
 
-The daily sync is **off by default** until the owner approves it after a dry run on a copy of the data: start the
-app with `BOOKS_MERCURY_SCHEDULER=on` to sync at start and daily while it runs. "Sync now" works either way.
+Sync is on once a token is saved: at start when it's due, and daily while the app is running. Start the app with
+`BOOKS_MERCURY_SCHEDULER=off` to turn it off for development. "Sync now" works either way.
 
 ## Tax-ready books
 

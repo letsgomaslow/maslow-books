@@ -347,7 +347,11 @@ describe("onboarding wizard", () => {
     const routes = blankSlate({ "GET /api/companies": [business()], [`GET ${co}/source-accounts`]: [account()] });
     const { calls } = renderApp("/onboarding/data", routes);
     const card = await screen.findByRole("region", { name: "Connect Mercury" });
-    expect(within(card).getByText(/connect it to bring transactions in every day/)).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        "If you bank with Mercury, connect it to bring transactions in every day while Maslow Books is open.",
+      ),
+    ).toBeInTheDocument();
     expect(await within(card).findByText("Not connected")).toBeInTheDocument();
     await userEvent.click(within(card).getByRole("button", { name: "Connect Mercury" }));
     const dialog = await screen.findByRole("dialog", { name: "Connect Mercury" });

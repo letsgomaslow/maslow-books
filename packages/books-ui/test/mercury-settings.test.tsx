@@ -61,7 +61,7 @@ describe("Settings → Mercury connection", () => {
     expect(steps[3]).toContain("secret-token:");
     expect(steps[4]).toContain("Paste it here");
     expect(dialog).toHaveTextContent(
-      "Mercury deletes a token that goes unused for 45 days. The daily sync keeps it in use.",
+      "Mercury deletes a token that goes unused for 45 days. Maslow Books syncs every day while it's open, which keeps the token in use.",
     );
   });
 

@@ -80,6 +80,12 @@ describe("Settings → Mercury connection → Daily sync", () => {
     expect(items).toEqual(["Mercury Checking: Synced", "Mercury Credit: Paused: card sign"]);
   });
 
+  test("Daily sync says it syncs while Maslow Books is open", async () => {
+    renderSettings(routes(STATUS));
+    const region = await syncRegion();
+    expect(within(region).getByText("Syncs every day while Maslow Books is open.")).toBeInTheDocument();
+  });
+
   test("an account waiting for its first statement check says how many rows to review (ruling C2-4)", async () => {
     const waiting = { ...STATUS, accounts: [account({ status: "awaitingStatement", posted: 0, needsReview: 3 })] };
     renderSettings(routes(waiting));

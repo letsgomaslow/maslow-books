@@ -16,6 +16,7 @@ function start(dir: string): ChildProcess {
       BOOKS_PORT: "0",
       BOOKS_SECRET_STORE: "memory",
       BOOKS_AI_PROVIDERS: "fake",
+      BOOKS_MERCURY_SCHEDULER: "off",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

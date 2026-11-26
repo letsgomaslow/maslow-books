@@ -122,7 +122,22 @@ describe("startMercuryScheduler", () => {
     expect(await runs(h.mirrorId)).toBe(0);
   });
 
-  it("the hourly check runs a business whose last good sync is 24 h old: 23 h no, 25 h yes", async () => {
+  it("at start it runs only the businesses that are due: never synced yes, 19 h no, 21 h yes", async () => {
+    const t0 = new Date("2026-03-10T09:00:00Z");
+    const startUpRun = async (clock: { now: Date }) => {
+      const timers = new FakeTimers();
+      const s = start(clock, timers);
+      timers.fire();
+      await s.idle();
+      s.stop();
+      return runs(h.workingId);
+    };
+    expect(await startUpRun({ now: t0 })).toBe(1);
+    expect(await startUpRun({ now: new Date(t0.getTime() + 19 * HOUR) })).toBe(1);
+    expect(await startUpRun({ now: new Date(t0.getTime() + 21 * HOUR) })).toBe(2);
+  });
+
+  it("the hourly check runs a business 20 h after its last good sync: 19 h no, 21 h yes", async () => {
     const clock = { now: new Date("2026-03-10T09:00:00Z") };
     const timers = new FakeTimers();
     const s = start(clock, timers);
@@ -131,7 +146,7 @@ describe("startMercuryScheduler", () => {
     expect(await runs(h.workingId)).toBe(1);
     const [tick] = [...timers.pending.values()];
     expect(tick?.ms).toBe(HOUR);
-    clock.now = new Date(clock.now.getTime() + 23 * HOUR);
+    clock.now = new Date(clock.now.getTime() + 19 * HOUR);
     timers.fire();
     await s.idle();
     expect(await runs(h.workingId)).toBe(1);
@@ -166,11 +181,10 @@ describe("startMercuryScheduler", () => {
     expect(await runs(h.workingId)).toBe(0);
   });
 
-  it("is off unless BOOKS_MERCURY_SCHEDULER=on (never in tests or e2e by default)", () => {
-    expect(schedulerEnabled({})).toBe(false);
+  it("is on by default, off with BOOKS_MERCURY_SCHEDULER=off, never under Vitest", () => {
+    expect(schedulerEnabled({})).toBe(true);
     expect(schedulerEnabled({ BOOKS_MERCURY_SCHEDULER: "off" })).toBe(false);
-    expect(schedulerEnabled({ BOOKS_MERCURY_SCHEDULER: "on" })).toBe(true);
-    expect(schedulerEnabled({ BOOKS_MERCURY_SCHEDULER: "on", VITEST: "true" })).toBe(false);
+    expect(schedulerEnabled({ VITEST: "true" })).toBe(false);
   });
 });
 
