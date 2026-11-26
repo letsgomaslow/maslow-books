@@ -187,6 +187,47 @@ describe("post", () => {
   });
 });
 
+describe("review: continuity and the starting-balance offer (A1)", () => {
+  it("a staged first import with no starting balance carries the fix", async () => {
+    // THREE starts on 2026-03-02: the fix is dated the day before, at the statement's beginning balance.
+    const batchId = await books.stage(checking.id, THREE, { beginningCents: 100000n });
+    const review = await getBatchReview(db, books.companyId, batchId);
+    expect(review.continuity).toEqual({ status: "gap", ledgerBalanceCents: 0n });
+    expect(review.startingBalanceFix).toMatchObject({
+      sourceAccountId: checking.id,
+      accountName: "Checking",
+      date: "2026-03-01",
+      amountCents: 100000n,
+      currentCents: null,
+      differenceCents: -100000n,
+      lockedThrough: null,
+    });
+    expect(review.canPost).toBe(true);
+  });
+
+  it("a posted batch carries none", async () => {
+    const batchId = await books.stage(checking.id, THREE, { beginningCents: 100000n });
+    await postBatch(db, books.companyId, batchId, "test");
+    const review = await getBatchReview(db, books.companyId, batchId);
+    expect(review.continuity.status).toBe("gap");
+    expect(review.startingBalanceFix).toBeNull();
+  });
+
+  it("a connected import carries none", async () => {
+    const batchId = await books.stage(checking.id, THREE);
+    const review = await getBatchReview(db, books.companyId, batchId);
+    expect(review.continuity).toEqual({ status: "connected", ledgerBalanceCents: 0n });
+    expect(review.startingBalanceFix).toBeNull();
+  });
+
+  it("a Mercury sync batch is unknown and carries none", async () => {
+    const batchId = await books.stage(checking.id, THREE, { format: "mercuryApi", beginningCents: 100000n });
+    const review = await getBatchReview(db, books.companyId, batchId);
+    expect(review.continuity).toEqual({ status: "unknown", ledgerBalanceCents: 0n });
+    expect(review.startingBalanceFix).toBeNull();
+  });
+});
+
 describe("closed-period hold", () => {
   const STRADDLE = [
     row("2026-01-20", "JANUARY RENT", -150000n),

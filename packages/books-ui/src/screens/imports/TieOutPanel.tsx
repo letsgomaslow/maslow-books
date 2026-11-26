@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { addDays, formatDate } from "../../format/date";
 import { formatCents, parseDecimalCents, toBigCents } from "../../format/money";
+import { StartingBalanceFixOffer } from "../accounts/StartingBalanceFixOffer";
 import { TextField } from "../chart/fields";
 import { AiOfferAction } from "./AiOfferAction";
 
@@ -34,14 +35,30 @@ function offBy(r: BatchReview): string {
   return `✗ Off by ${formatCents(diff)} — first difference at row ${brk.index + 1}${date}`;
 }
 
-function continuityText(r: BatchReview): string | null {
-  const { status, ledgerBalanceCents } = r.continuity;
+/** "Your books show 0.00 on Feb 28; this statement starts at 1,000.00" (card: amounts owed); null with no gap. */
+function gapText(r: BatchReview): string | null {
   const { periodStart, beginningCents } = r.balances;
-  if (status === "connected") return "Connects to your last statement";
-  if (status === "firstImport" || periodStart === null || beginningCents === null) return null;
+  if (r.continuity.status !== "gap" || periodStart === null || beginningCents === null) return null;
   const owed = r.batch.statementKind === "card" ? " owed" : "";
   const day = shortDate(addDays(periodStart, -1));
-  return `Your books show ${formatCents(ledgerBalanceCents)}${owed} on ${day}; this statement starts at ${formatCents(beginningCents)}${owed}`;
+  return `Your books show ${formatCents(r.continuity.ledgerBalanceCents)}${owed} on ${day}; this statement starts at ${formatCents(beginningCents)}${owed}`;
+}
+
+/** Whether the statement starts where the books leave off, on every import; nothing when there's nothing to compare. */
+function ContinuityLine({ review, editable }: { review: BatchReview; editable: boolean }) {
+  if (review.continuity.status === "connected") return <p className="mb-muted">Starts where your books leave off</p>;
+  const gap = gapText(review);
+  if (gap === null) return null;
+  const fix = editable ? review.startingBalanceFix : null;
+  return (
+    <>
+      <p className="mb-report__warning">{gap}</p>
+      {fix ? <StartingBalanceFixOffer fix={fix} explain={false} /> : null}
+      {fix && fix.lockedThrough === null ? (
+        <p className="mb-muted">You can change it later under Accounts → Edit.</p>
+      ) : null}
+    </>
+  );
 }
 
 const asTyped = (c: string | null): string => (c === null ? "" : formatCents(c));
@@ -90,7 +107,7 @@ function statusLine(r: BatchReview) {
       return (
         <p>
           {equation(r)}
-          <strong className="mb-import__ok">✓ Ties out</strong>
+          <strong className="mb-import__ok">✓ Matches your statement</strong>
         </p>
       );
     case "difference":
@@ -106,19 +123,21 @@ function statusLine(r: BatchReview) {
   }
 }
 
-/** The accuracy gate, top of the review: the tie-out in words, the continuity line, and balances to fix. */
+/**
+ * The accuracy gate, top of the review: the tie-out in words, the continuity line with the engine's starting-balance
+ * offer under a gap, and balances to fix.
+ */
 export function TieOutPanel({ review, editable }: { review: BatchReview; editable: boolean }) {
   const headingId = useId();
   const status = review.tieOut.status;
   const fixable = editable && review.parse.ok && (status === "difference" || status === "needsBalances");
-  const continuity = continuityText(review);
   return (
     <section className="mb-import__panel" aria-labelledby={headingId}>
       <h2 id={headingId} className="mb-section-title">
         Tie-out
       </h2>
       {statusLine(review)}
-      {continuity ? <p className="mb-muted">{continuity}</p> : null}
+      <ContinuityLine review={review} editable={editable} />
       {fixable ? (
         <BalancesForm key={`${review.balances.beginningCents}:${review.balances.endingCents}`} review={review} />
       ) : null}

@@ -19,23 +19,26 @@ async function postJson<T>(request: APIRequestContext, path: string, data: unkno
 /** The day before the books start: each account's opening balance is dated there, so the first statement connects. */
 const OPENING_DATE = "2025-12-31";
 
-/** "Acme Design LLC" with Everyday Checking and Summit Card, opened at the statements' beginning balances. */
+/**
+ * "Acme Design LLC" with Everyday Checking and Summit Card, opened at the statements' beginning balances; with `null`,
+ * both accounts have no starting balance.
+ */
 export async function createBooks(
   request: APIRequestContext,
-  opening: { checkingCents: bigint; cardCents: bigint },
+  opening: { checkingCents: bigint; cardCents: bigint } | null,
 ): Promise<Books> {
   const company = await postJson<{ id: string }>(request, "/api/companies", {
     name: "Acme Design LLC",
     booksStartDate: BOOKS_START,
   });
-  const account = (kind: string, name: string, cents: bigint) =>
+  const account = (kind: string, name: string, cents: bigint | null) =>
     postJson<{ id: string }>(request, `/api/companies/${company.id}/source-accounts`, {
       kind,
       name,
-      openingBalance: { date: OPENING_DATE, amountCents: cents.toString() },
+      ...(cents === null ? {} : { openingBalance: { date: OPENING_DATE, amountCents: cents.toString() } }),
     });
-  const checking = await account("checking", CHECKING_NAME, opening.checkingCents);
-  const card = await account("creditCard", CARD_NAME, opening.cardCents);
+  const checking = await account("checking", CHECKING_NAME, opening?.checkingCents ?? null);
+  const card = await account("creditCard", CARD_NAME, opening?.cardCents ?? null);
   return { companyId: company.id, checkingId: checking.id, cardId: card.id };
 }
 

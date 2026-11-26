@@ -1,21 +1,25 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import {
   AccountsScreen,
   type BatchReview,
+  COMPANY_STORAGE_KEY,
   ImportChooser,
   type ImportReviewRow,
+  MIRROR_BANNER,
   queryKeys,
   ReviewScreen,
   type SourceAccount,
+  type StartingBalanceFix,
 } from "../src/index";
 import {
   apiError,
   type Call,
   defaultRoutes,
   ledgerNode,
+  MIRROR,
   NO_AI_ROUTES,
   renderInShell,
   requestedUrls,
@@ -88,6 +92,7 @@ function review(over: Partial<BatchReview> = {}): BatchReview {
     },
     tieOut: { status: "tiesOut", expectedEndingCents: "120975", differenceCents: "0", firstBreak: null },
     continuity: { status: "connected", ledgerBalanceCents: "100000" },
+    startingBalanceFix: null,
     rows: [row({}), row({ id: "r-2", index: 1, description: "CLIENT PAYMENT", amountCents: "21375" })],
     groups: [],
     counts: { total: 2, toPost: 2, duplicates: 0, probable: 0, held: 0, transfers: 0, undecided: 0 },
@@ -248,9 +253,9 @@ describe("Statement review", () => {
   test("a statement that ties out says so in text; a difference disables Post and says by how much", async () => {
     renderReview(review());
     const tie = await screen.findByRole("region", { name: "Tie-out" });
-    expect(within(tie).getByText(/Ties out/)).toBeInTheDocument();
+    expect(within(tie).getByText("✓ Matches your statement")).toBeInTheDocument();
     expect(within(tie).getByText(/Beginning 1,000\.00 \+ transactions 209\.75 = 1,209\.75/)).toBeInTheDocument();
-    expect(within(tie).getByText("Connects to your last statement")).toBeInTheDocument();
+    expect(within(tie).getByText("Starts where your books leave off")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Post 2 transactions" })).toBeEnabled();
   });
 
@@ -550,6 +555,113 @@ describe("Statement review", () => {
       "/transactions?batch=b-1",
     );
     expect(screen.getByText("Post correcting entries (1)")).toBeInTheDocument();
+  });
+});
+
+describe("Tie-out: continuity on every import and the starting-balance offer (A1)", () => {
+  afterEach(() => localStorage.clear());
+
+  const FIX: StartingBalanceFix = {
+    sourceAccountId: "sa-chk",
+    accountName: "Checking",
+    accountClass: "bank",
+    date: "2026-02-28",
+    amountCents: "100000",
+    currentCents: null,
+    differenceCents: "-100000",
+    lockedThrough: null,
+  };
+  const MARCH = { ...review().balances, periodStart: "2026-03-01", periodEnd: "2026-03-31" };
+  /** A first import into Checking with no starting balance: the books are at 0.00 the day before. */
+  const firstImportGap = (over: Partial<BatchReview> = {}): BatchReview =>
+    review({
+      balances: MARCH,
+      continuity: { status: "gap", ledgerBalanceCents: "0" },
+      startingBalanceFix: FIX,
+      ...over,
+    });
+  const GAP_LINE = "Your books show 0.00 on Feb 28; this statement starts at 1,000.00";
+  const BUTTON = "Start Checking at 1,000.00 on Feb 28, 2026";
+
+  test('a first-import gap shows "Your books show 0.00 on Feb 28; this statement starts at 1,000.00" and "Start Checking at 1,000.00 on Feb 28, 2026"', async () => {
+    renderReview(firstImportGap());
+    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    expect(within(tie).getByText(GAP_LINE)).toHaveClass("mb-report__warning");
+    expect(within(tie).getByRole("button", { name: BUTTON })).toBeInTheDocument();
+    expect(within(tie).getByText("You can change it later under Accounts → Edit.")).toBeInTheDocument();
+    expect(within(tie).queryByText("Starts where your books leave off")).toBeNull();
+    // A gap never blocks posting.
+    expect(screen.getByRole("button", { name: "Post 2 transactions" })).toBeEnabled();
+  });
+
+  test("pressing it PUTs the starting balance and refetches the review", async () => {
+    let applied = false;
+    const connected = review({ balances: MARCH, continuity: { status: "connected", ledgerBalanceCents: "100000" } });
+    const { calls } = renderReview(() => (applied ? connected : firstImportGap()), {
+      [`PUT ${co}/source-accounts/sa-chk`]: () => {
+        applied = true;
+        return sourceAccount();
+      },
+    });
+    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    await userEvent.click(within(tie).getByRole("button", { name: BUTTON }));
+    expect(await within(tie).findByText("Starts where your books leave off")).toBeInTheDocument();
+    expect(within(tie).queryByText(GAP_LINE)).toBeNull();
+    expect(within(tie).queryByRole("button", { name: BUTTON })).toBeNull();
+    expect(screen.getByText("Checking now starts at 1,000.00 on Feb 28, 2026.")).toBeInTheDocument();
+    expect(writes(calls)).toEqual([
+      {
+        method: "PUT",
+        path: `${co}/source-accounts/sa-chk`,
+        body: { openingBalance: { date: "2026-02-28", amountCents: "100000" } },
+      },
+    ]);
+    expect(calls.filter((c) => c.method === "GET" && c.path === B).length).toBeGreaterThanOrEqual(2);
+  });
+
+  test('a tied-out file reads "✓ Matches your statement"', async () => {
+    renderReview(review());
+    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    expect(within(tie).getByText("✓ Matches your statement")).toBeInTheDocument();
+    expect(within(tie).queryByText(/Ties out/)).toBeNull();
+  });
+
+  test("nothing to compare shows no continuity line", async () => {
+    renderReview(review({ continuity: { status: "unknown", ledgerBalanceCents: "0" } }));
+    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    expect(within(tie).queryByText(/Starts where your books leave off|Your books show/)).toBeNull();
+  });
+
+  test("no offer on a posted batch or the mirror", async () => {
+    const posted = firstImportGap({
+      batch: { ...review().batch, status: "posted", postedAt: "2026-03-02T10:00:00.000Z" },
+      canPost: false,
+    });
+    renderReview(posted);
+    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    expect(within(tie).getByText(GAP_LINE)).toBeInTheDocument();
+    expect(within(tie).queryByRole("button", { name: BUTTON })).toBeNull();
+    expect(within(tie).queryByText(/You can change it later/)).toBeNull();
+    cleanup();
+
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    const mirror = `/api/companies/${MIRROR.id}`;
+    renderInShell(
+      "/import/b-1",
+      {
+        ...defaultRoutes(),
+        ...NO_AI_ROUTES,
+        "GET /api/ai/settings": { enabled: [], defaultProvider: null, overrides: {}, models: {} },
+        [`GET ${mirror}/ledgers`]: LEDGERS,
+        [`GET ${mirror}/imports/b-1`]: firstImportGap(),
+      },
+      IMPORT_SCREENS,
+    );
+    expect(await screen.findByText(MIRROR_BANNER)).toBeInTheDocument();
+    const mirrored = await screen.findByRole("region", { name: "Tie-out" });
+    expect(within(mirrored).getByText(GAP_LINE)).toBeInTheDocument();
+    expect(within(mirrored).queryByRole("button", { name: BUTTON })).toBeNull();
+    expect(within(mirrored).queryByText(/You can change it later/)).toBeNull();
   });
 });
 

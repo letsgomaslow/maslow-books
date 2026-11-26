@@ -1,6 +1,6 @@
 // JSON types of the statement import routes (`/companies/:id/imports…`, Plan 3 Task 22). Cents are integer strings
 // and timestamps ISO strings, as the server sends them; `apps/books-local/contract` keeps them matching the server.
-import type { AiProviderId, CentsString, IsoDate, IsoTimestamp } from "./types";
+import type { AiProviderId, CentsString, IsoDate, IsoTimestamp, StartingBalanceFix } from "./types";
 
 /** What the user said the file is (the import chooser): a bank account or a credit card statement. */
 export type ImportStatementKind = "bank" | "card";
@@ -84,8 +84,9 @@ export interface TieOut {
 
 /** Whether the statement starts where the books leave off (never blocking). */
 export interface Continuity {
-  status: "connected" | "gap" | "firstImport";
-  /** The account's balance in the books (statement terms) the day before the statement starts. */
+  /** `unknown`: nothing to compare (no period start or beginning balance, no ledger, or a Mercury sync). */
+  status: "connected" | "gap" | "unknown";
+  /** The account's balance in the books (statement terms) the day before the statement starts; 0 when `unknown`. */
   ledgerBalanceCents: CentsString;
 }
 
@@ -187,6 +188,8 @@ export interface BatchReview {
   balances: StatementBalances;
   tieOut: TieOut;
   continuity: Continuity;
+  /** The starting balance that would connect a staged statement file with a gap; null otherwise. */
+  startingBalanceFix: StartingBalanceFix | null;
   rows: ImportReviewRow[];
   groups: ImportReviewGroup[];
   counts: {

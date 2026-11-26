@@ -55,15 +55,18 @@ export function tieOut(rows: readonly TieOutRow[], balances: StatementBalances, 
 }
 
 export interface Continuity {
-  status: "connected" | "gap" | "firstImport";
-  /** The account ledger's balance in statement terms the day before the statement starts. */
+  /** `unknown`: nothing to compare (no period start, no beginning balance, no ledger, or a Mercury sync batch). */
+  status: "connected" | "gap" | "unknown";
+  /** The account ledger's balance in statement terms the day before the statement starts; 0 when `unknown`. */
   ledgerBalanceCents: Cents;
 }
 
-/** The ledger's lines dated before `date`: their debit-positive sum and how many there are. One query for both uses. */
-async function linesBefore(db: DbOrTx, companyId: string, ledgerId: string, date: string) {
+export const UNKNOWN_CONTINUITY: Continuity = { status: "unknown", ledgerBalanceCents: 0n };
+
+/** The debit-positive sum of the ledger's lines dated before `date`; 0 with none. */
+async function linesBefore(db: DbOrTx, companyId: string, ledgerId: string, date: string): Promise<Cents> {
   const [row] = await db
-    .select({ total: sql<string | null>`sum(${journalLines.amountCents})`, n: sql<number>`count(*)::int` })
+    .select({ total: sql<string | null>`sum(${journalLines.amountCents})` })
     .from(journalLines)
     .innerJoin(journalEntries, eq(journalEntries.id, journalLines.journalEntryId))
     .where(
@@ -73,7 +76,7 @@ async function linesBefore(db: DbOrTx, companyId: string, ledgerId: string, date
         lt(journalEntries.entryDate, date),
       ),
     );
-  return { debit: BigInt(row?.total ?? "0"), lines: row?.n ?? 0 };
+  return BigInt(row?.total ?? "0");
 }
 
 const statementTerms = (debit: Cents, kind: StatementKind): Cents => (kind === "bank" ? debit : -debit);
@@ -86,12 +89,13 @@ export async function ledgerBalanceBefore(
   date: string,
   kind: StatementKind,
 ): Promise<Cents> {
-  return statementTerms((await linesBefore(db, companyId, ledgerId, date)).debit, kind);
+  return statementTerms(await linesBefore(db, companyId, ledgerId, date), kind);
 }
 
 /**
  * Whether this statement picks up where the books leave off: the account ledger's balance (statement terms) the day
- * before `periodStart` against the statement's beginning balance. Shown in the review, never blocking.
+ * before `periodStart` against the statement's beginning balance, on every import including the first (an account
+ * with no lines is at 0.00). Shown in the review, never blocking.
  */
 export async function continuity(
   db: DbOrTx,
@@ -105,9 +109,8 @@ export async function continuity(
     .from(sourceAccounts)
     .where(and(eq(sourceAccounts.companyId, companyId), eq(sourceAccounts.id, sourceAccountId)));
   if (!account) throw new NotFoundError(`Account ${sourceAccountId} not found`);
-  if (!account.ledgerId || balances.periodStart === null) return { status: "firstImport", ledgerBalanceCents: 0n };
-  const { debit, lines } = await linesBefore(db, companyId, account.ledgerId, balances.periodStart);
-  if (lines === 0) return { status: "firstImport", ledgerBalanceCents: 0n };
-  const ledgerBalanceCents = statementTerms(debit, kind);
-  return { status: balances.beginningCents === ledgerBalanceCents ? "connected" : "gap", ledgerBalanceCents };
+  const { periodStart, beginningCents } = balances;
+  if (!account.ledgerId || periodStart === null || beginningCents === null) return UNKNOWN_CONTINUITY;
+  const ledgerBalanceCents = await ledgerBalanceBefore(db, companyId, account.ledgerId, periodStart, kind);
+  return { status: beginningCents === ledgerBalanceCents ? "connected" : "gap", ledgerBalanceCents };
 }

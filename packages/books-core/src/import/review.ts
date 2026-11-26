@@ -1,16 +1,18 @@
 import { and, desc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { type StartingBalanceFix, startingBalanceFix } from "../accounts/starting-balance.ts";
 import type { AiRegistry } from "../ai/registry.ts";
 import { chosenProvider } from "../ai/run.ts";
 import type { ProviderId } from "../ai/types.ts";
 import { bankTransactions, files, importBatches, importRows, ledgers, sourceAccounts } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
+import { addDays } from "../reports/periods.ts";
 import { payeeKey, titleCase } from "../rules/suggest.ts";
 import { getAiSettings } from "../settings/app-settings.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
 import { bookedCentsSql } from "./booked-cents.ts";
 import type { ImportBlocker } from "./errors.ts";
-import { type Continuity, continuity, type TieOut, tieOut } from "./gate.ts";
+import { type Continuity, continuity, type TieOut, tieOut, UNKNOWN_CONTINUITY } from "./gate.ts";
 import { lockedThrough, newlyHeldWarnings, rowsAsOfNow } from "./held.ts";
 import { takenTransfers } from "./transfer-post.ts";
 import { proposalOf } from "./transfers.ts";
@@ -97,6 +99,8 @@ export interface BatchReview {
   balances: StatementBalances;
   tieOut: TieOut;
   continuity: Continuity;
+  /** The starting balance that would connect a staged statement file with a gap to the books (design §4 A1). */
+  startingBalanceFix: StartingBalanceFix | null;
   rows: ReviewRow[];
   groups: ReviewGroup[];
   counts: {
@@ -348,6 +352,27 @@ const parseOf = (batch: BatchRecord): BatchReview["parse"] =>
     : { ok: true };
 
 /**
+ * The statement against the books before it, and for a staged statement file with a gap the starting balance that
+ * would close it (`startingBalanceFix`, measured the day before the period start). A Mercury sync batch is `unknown`
+ * and is never offered one.
+ */
+async function linkOf(
+  db: DbOrTx,
+  companyId: string,
+  batch: BatchRecord,
+): Promise<Pick<BatchReview, "continuity" | "startingBalanceFix">> {
+  if (batch.format === "mercuryApi") return { continuity: UNKNOWN_CONTINUITY, startingBalanceFix: null };
+  const balances = balancesOf(batch);
+  const link = await continuity(db, companyId, batch.sourceAccountId, balances, batch.statementKind);
+  const { periodStart, beginningCents } = balances;
+  if (batch.status !== "staged" || link.status !== "gap" || periodStart === null || beginningCents === null) {
+    return { continuity: link, startingBalanceFix: null };
+  }
+  const gap = { on: addDays(periodStart, -1), booksMinusStatementCents: link.ledgerBalanceCents - beginningCents };
+  return { continuity: link, startingBalanceFix: await startingBalanceFix(db, companyId, batch.sourceAccountId, gap) };
+}
+
+/**
  * Everything the review screen shows for a batch, and whether it may post (`canPost`, `blockers`). Give it the
  * server's AI registry (`opts.ai`) so the review can offer "Read with <provider>"; without one no provider can be
  * named, and a batch that needs a reading gets the Settings hint.
@@ -386,7 +411,7 @@ export async function getBatchReview(
     csv: (batch.csvMapping as { preview?: CsvPreview } | null)?.preview ?? null,
     balances,
     tieOut: tie,
-    continuity: await continuity(db, companyId, batch.sourceAccountId, balances, batch.statementKind),
+    ...(await linkOf(db, companyId, batch)),
     rows,
     groups: groupsOf(records),
     counts,

@@ -46,7 +46,7 @@ const tieOut = (page: Page): Locator => page.getByRole("region", { name: "Tie-ou
 async function importChecking(page: Page, files: StatementFiles): Promise<void> {
   await page.getByRole("link", { name: "Upload a bank statement" }).click();
   await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.checkingCsv);
-  await expect(tieOut(page)).toContainText("✓ Ties out");
+  await expect(tieOut(page)).toContainText("✓ Matches your statement");
   await page.getByRole("combobox", { name: /^Category for Payment/ }).fill("Credit Card Payments in Transit");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /^Apply to Payment/ }).click();
@@ -60,7 +60,7 @@ async function importChecking(page: Page, files: StatementFiles): Promise<void> 
 async function importCard(page: Page, files: StatementFiles): Promise<void> {
   await page.getByRole("link", { name: "Upload a card statement" }).click();
   await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.cardPdf);
-  await expect(tieOut(page)).toContainText("✓ Ties out");
+  await expect(tieOut(page)).toContainText("✓ Matches your statement");
   await expect(reviewRows(page).filter({ hasText: "PAYMENT - THANK YOU" })).toContainText(
     `Transfer ↔ ${CHECKING_NAME}`,
   );
@@ -113,7 +113,7 @@ async function booksWithChecking(page: Page, files: StatementFiles): Promise<voi
   await createBooks(page.request, opening);
   await page.goto("/");
   await uploadStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
-  await expect(tieOut(page)).toContainText("✓ Ties out");
+  await expect(tieOut(page)).toContainText("✓ Matches your statement");
   await postImport(page, files.truth.checking.rows.length);
 }
 
@@ -166,4 +166,29 @@ test("3. rule: one Corner Bistro saved as Meals becomes a rule that categorizes 
   // The month's column and the total: both the generator's Corner Bistro spend on the two statements.
   const total = money(files.coffee.bothCents).replace(".", "\\.");
   await expect(meals).toHaveText(new RegExp(`^Meals(\\s*${total}){2}$`));
+});
+
+test('4. a first statement into an account with no starting balance: one press on "Start … at …" connects it', async ({
+  page,
+}) => {
+  const files = await statementFiles();
+  const { beginningCents, endingCents, rows } = files.truth.checking;
+  await createBooks(page.request, null);
+  await page.goto("/");
+  await uploadStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
+  const region = tieOut(page);
+  await expect(region).toContainText("✓ Matches your statement");
+  const starts = money(beginningCents).replace(".", "\\.");
+  await expect(region).toContainText(
+    new RegExp(`Your books show 0\\.00 on [A-Z][a-z]{2} \\d{1,2}; this statement starts at ${starts}`),
+  );
+  const start = region.getByRole("button", { name: new RegExp(`^Start ${CHECKING_NAME} at ${starts} on `) });
+  await start.click();
+  await expect(region).toContainText("Starts where your books leave off");
+  await expect(start).toHaveCount(0);
+  await postImport(page, rows.length);
+
+  await page.goto("/reports/balance-sheet?from=2026-01-01&to=2026-01-31");
+  const sheet = page.getByRole("table", { name: "Balance sheet" });
+  await expect(sheet.getByRole("row").filter({ hasText: CHECKING_NAME })).toContainText(money(endingCents));
 });
