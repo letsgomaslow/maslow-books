@@ -673,6 +673,47 @@ and the demo are never synced (`syncCandidates` already excludes them).
 - [ ] **Step 4:** books-ui tests, typecheck, lint pass. Run `npm run e2e`; grep e2e for `In review` first: none today.
 - [ ] **Step 5:** Commit `feat(import): discard a file stuck at column mapping or waiting in Import history`.
 
+### Task 11: Payee groups and saved rules skip bank prefixes (A4, controller-added)
+
+**Real data:**
+- Mercury and bank descriptions that start with a bank prefix: `WIRE IN ACME CORP`, `WIRE OUT …`, `ACH DEBIT GUSTO`, `POS PURCHASE BLUE BOTTLE`, `DEPOSIT …`, `ONLINE TRANSFER …`, `CHECKCARD 1104 …`, `RECURRING PAYMENT …`, `CLIENT PAYMENT …`, `REFUND …`.
+- Accented names: `Café Rouge`.
+- Rules the owner already saved, whose `descriptionContains` keys were built the old way.
+
+**Why:** today `payeeKey` (`packages/books-core/src/rules/suggest.ts`) takes the first two normalized words. So every incoming wire groups as `WIRE IN`, and "Save as a rule" stores `descriptionContains ["WIRE IN"]` (`import/edits.ts:297-299`). One tick then sends every future wire (revenue, a loan, an owner contribution) to one category. `normalizeDescription` also drops accented letters (`Caf Rouge`).
+
+**Files:**
+- Modify `packages/books-core/src/rules/suggest.ts`, `src/import/edits.ts`, and the rule matcher if it normalizes descriptions (find it: grep `descriptionContains`).
+- Tests: `packages/books-core/test/` (the existing rules-suggest and import-edits tests).
+- books-ui only if it shows the group key or a rule-saved message.
+
+**Interfaces:**
+- `BANK_PREFIX_WORDS` (exported set) holds at least: WIRE, IN, OUT, ACH, DEBIT, CREDIT, POS, PURCHASE, DEPOSIT, ONLINE, TRANSFER, CHECKCARD, CARD, RECURRING, PAYMENT, CLIENT, REFUND, MOBILE, EXTERNAL, INCOMING, OUTGOING, FROM, TO.
+- `payeeKey(description)`:
+  - fold diacritics first (`normalize("NFD")`, drop combining marks), so `Café` → `CAFE`;
+  - skip **leading** words that are in `BANK_PREFIX_WORDS` or all digits;
+  - then take the first two remaining words;
+  - if nothing remains, fall back to today's key.
+- **Do not change `normalizeDescription`.** It drives duplicate detection (`import/dedupe.ts`). Fold diacritics only in `payeeKey` and in the rule matcher's comparison, so an existing saved key like `CAF ROUGE` still matches.
+- **Saving a rule** from a group whose key is made only of `BANK_PREFIX_WORDS` is skipped:
+  - the group's rows are still categorized;
+  - the result carries `ruleSkipped: "tooGeneral"`;
+  - the UI says "Not saved as a rule: "{key}" would match too many different payments."
+- Wire the new field through the contract if it is served.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `payeeKey skips bank prefixes`: `WIRE IN ACME CORP 0412` → `ACME CORP`; `ACH DEBIT GUSTO PAYROLL` → `GUSTO PAYROLL`; `POS PURCHASE BLUE BOTTLE` → `BLUE BOTTLE`;
+  - `payeeKey keeps accented letters`: `Café Rouge` → `CAFE ROUGE`;
+  - `a description made only of prefixes falls back to the old key`;
+  - `two different wires land in different groups`;
+  - `saving a rule from a prefix-only key is skipped and says why, and the rows are still categorized`;
+  - `an existing rule saved as CAF ROUGE still matches "Café Rouge"`;
+  - `duplicate detection is unchanged` (an existing dedupe test still passes untouched).
+- [ ] **Step 2:** Run → FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** All workspaces' tests, typecheck and lint pass.
+- [ ] **Step 5:** Commit `fix(rules): group payees and save rules past bank prefixes like WIRE IN`.
+
 ## Done when
 
 - `npm test`, `npm run typecheck`, `npm run lint` and `npm run e2e` pass, with 25 e2e workflows (24 plus onboarding
