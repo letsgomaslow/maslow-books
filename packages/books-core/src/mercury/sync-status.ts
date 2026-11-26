@@ -35,7 +35,7 @@ export interface MercurySyncStatus {
   /** The latest run; `ok` null while it runs (or if it was interrupted), `message` its failure in words. */
   lastRun: { startedAt: Date; finishedAt: Date | null; ok: boolean | null; message: string | null } | null;
   lastOkAt: Date | null;
-  /** When the daily schedule runs again: 24 hours after the last successful sync; null before the first. */
+  /** When the daily schedule runs again: `SYNC_DUE_MS` (20 h) after the last good sync; null before the first. */
   nextRunAfter: Date | null;
   /** Every synced or reported account: its current status, with the last run's counts. */
   accounts: SyncAccountResult[];
@@ -46,7 +46,11 @@ export interface MercurySyncStatus {
   lastInvoiceSync: LastInvoiceSync | null;
 }
 
-const DAY_MS = 86_400_000;
+/**
+ * A business is due for the daily sync when it has never synced OK, or its last good sync is this old or older (20
+ * hours, so a Mac that slept catches up the same day). The scheduler and `nextRunAfter` share it.
+ */
+export const SYNC_DUE_MS = 20 * 3_600_000;
 
 const statusNow = (a: MercuryAccountView): SyncAccountStatus | null => {
   if (a.syncState === "ignored") return null;
@@ -136,7 +140,7 @@ export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<Merc
       ? { startedAt: run.startedAt, finishedAt: run.finishedAt, ok: run.ok, message: run.errorMessage }
       : null,
     lastOkAt,
-    nextRunAfter: lastOkAt ? new Date(lastOkAt.getTime() + DAY_MS) : null,
+    nextRunAfter: lastOkAt ? new Date(lastOkAt.getTime() + SYNC_DUE_MS) : null,
     accounts: accountsOf(await listMercuryAccounts(db, companyId), last),
     pendingReviewBatches: reviewBatches.length,
     reviewBatches,

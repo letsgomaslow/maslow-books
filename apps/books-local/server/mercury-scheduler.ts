@@ -10,14 +10,13 @@ import {
   type MercuryClient,
   MercuryError,
   type SecretStore,
+  SYNC_DUE_MS,
   type SyncResult,
   syncCandidates,
   syncMercury,
 } from "@maslow/books-core";
 
 const HOUR_MS = 3_600_000;
-/** A business is due when it has never synced OK, or its last good sync is this old or older. */
-const DUE_MS = 20 * HOUR_MS;
 const JITTER_MS = 5 * 60_000;
 
 export interface MercurySchedulerDeps {
@@ -123,7 +122,7 @@ export function startMercuryScheduler(deps: MercurySchedulerDeps): MercurySchedu
     const now = deps.now().getTime();
     for (const c of await syncCandidates(deps.db)) {
       if (t.state.stopped) return;
-      if (!c.lastOkAt || now - c.lastOkAt.getTime() >= DUE_MS) await runLogged(runner, c.companyId, log);
+      if (!c.lastOkAt || now - c.lastOkAt.getTime() >= SYNC_DUE_MS) await runLogged(runner, c.companyId, log);
     }
   };
   const tick = async () => {

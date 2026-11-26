@@ -208,7 +208,7 @@ describe("sync routes", () => {
     );
     expect(status.status).toBe(200);
     expect(status.body.lastRun.ok).toBe(true);
-    expect(Date.parse(status.body.nextRunAfter) - Date.parse(status.body.lastOkAt)).toBe(24 * HOUR);
+    expect(Date.parse(status.body.nextRunAfter) - Date.parse(status.body.lastOkAt)).toBe(20 * HOUR);
   });
 
   it("GET /mercury/sync/status lists the batches waiting for review, with their account and row count", async () => {

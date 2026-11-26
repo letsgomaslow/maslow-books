@@ -173,7 +173,13 @@ export {
   type SyncStep,
   syncMercury,
 } from "./mercury/sync.ts";
-export { getSyncStatus, type LastInvoiceSync, type MercurySyncStatus, syncCandidates } from "./mercury/sync-status.ts";
+export {
+  getSyncStatus,
+  type LastInvoiceSync,
+  type MercurySyncStatus,
+  SYNC_DUE_MS,
+  syncCandidates,
+} from "./mercury/sync-status.ts";
 export * from "./mercury/token.ts";
 export {
   type KnownTxn,

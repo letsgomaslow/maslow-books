@@ -1036,14 +1036,14 @@ describe("sync status", () => {
     ]);
   });
 
-  it("after a run: the run, its counts, the next run 24 h later, and a paused account at once", async () => {
+  it("after a run: the run, its counts, the next run 20 h later (when the scheduler finds it due), and a paused account at once", async () => {
     const { getSyncStatus, syncCandidates } = await import("../src/index.ts");
     s.world.txns.push(...threeChecking());
     await run();
     await s.setSign(CARD, null);
     const status = await getSyncStatus(s.db, s.companyId);
     expect(status.lastRun).toMatchObject({ ok: true, message: null });
-    expect(status.nextRunAfter?.getTime()).toBe((status.lastOkAt?.getTime() ?? 0) + 86_400_000);
+    expect(status.nextRunAfter?.getTime()).toBe((status.lastOkAt?.getTime() ?? 0) + 20 * 3_600_000);
     expect(status.accounts.find((a) => a.mercuryAccountId === CHECKING)).toMatchObject({ posted: 3, status: "synced" });
     expect(status.accounts.find((a) => a.mercuryAccountId === CARD)?.status).toBe("paused");
     expect(await syncCandidates(s.db)).toEqual([{ companyId: s.companyId, lastOkAt: status.lastOkAt }]);
