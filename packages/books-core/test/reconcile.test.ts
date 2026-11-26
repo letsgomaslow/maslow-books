@@ -379,7 +379,7 @@ describe("marking reconciled", () => {
     const mark = { ledgerCents: "10000", statementCents: "10000", source: "typed" };
     expect(audits.slice(-2).map((r) => [r.action, r.before, r.after])).toEqual([
       ["reconcile.statement", { typedEndingCents: "12000" }, { typedEndingCents: null }],
-      ["reconcile.unmark", mark, null],
+      ["reconcile.unmark", { ...mark, ledgerAtUnmarkCents: "10000" }, null],
     ]);
   });
 
@@ -414,7 +414,13 @@ describe("marking reconciled", () => {
     expect(rows.map((r) => [r.action, r.actor, r.entityId, r.before, r.after])).toEqual([
       ["reconcile.statement", "owner", entityId, { typedEndingCents: null }, { typedEndingCents: "10000" }],
       ["reconcile.mark", "owner", entityId, null, { ledgerCents: "10000", statementCents: "10000", source: "typed" }],
-      ["reconcile.unmark", "owner", entityId, { ledgerCents: "10000", statementCents: "10000", source: "typed" }, null],
+      [
+        "reconcile.unmark",
+        "owner",
+        entityId,
+        { ledgerCents: "10000", statementCents: "10000", source: "typed", ledgerAtUnmarkCents: "10000" },
+        null,
+      ],
     ]);
   });
 });

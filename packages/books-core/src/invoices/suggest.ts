@@ -207,6 +207,26 @@ export async function suggestDeposits(db: DbOrTx, companyId: string, invoiceId: 
   return out.slice(0, 5);
 }
 
+/**
+ * Every open invoice's candidates (score ≥ 0.3) among all open-period unmatched deposits, uncapped and unsorted, keyed
+ * by invoice id in due-date order. Two queries in all. Unlike `suggestDeposits`' top five, this shows every invoice a
+ * deposit could pay, which is what deciding that only one invoice is in play needs.
+ */
+export async function candidatesByInvoice(db: DbOrTx, companyId: string): Promise<Map<string, DepositCandidate[]>> {
+  const invs = await openInvoices(db, companyId);
+  const deposits = await depositRows(db, companyId, MATCHABLE);
+  const out = new Map<string, DepositCandidate[]>();
+  for (const inv of invs) {
+    const list: DepositCandidate[] = [];
+    for (const d of deposits) {
+      const scored = scoreFor(inv, d);
+      if (scored && scored.score >= MIN_SCORE) list.push(candidateOf(d, scored));
+    }
+    out.set(inv.id, list);
+  }
+  return out;
+}
+
 function bestOf(invs: OpenInvoice[], d: DepositRow): UnmatchedDeposit {
   let best: { inv: OpenInvoice; scored: { score: number; reasons: CandidateReason[] } } | null = null;
   for (const inv of invs) {

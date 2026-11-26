@@ -11,7 +11,7 @@ import {
   paymentApplications,
 } from "../src/db/schema.ts";
 import { uncategorizedLedger } from "../src/import/uncategorized.ts";
-import { autoMatchInvoices, type BooksDb, createCompany, postEntry } from "../src/index.ts";
+import { autoMatchInvoices, type BooksDb, createCompany, postEntry, suggestDeposits } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, booksFor } from "./import-helpers.ts";
 
@@ -203,6 +203,20 @@ describe("autoMatchInvoices", () => {
     expect(await autoMatchInvoices(shared.db, shared.companyId, "mercury-sync")).toEqual({ matched: 0 });
 
     for (const s of [named, partial, shared]) expect(await applications(s.db)).toEqual([]);
+  });
+
+  it("never matches when another invoice could take the deposit, even outside that invoice's top five", async () => {
+    const s = await scene();
+    const other = await addInvoice(s, { cents: 500_000n, number: "INV-2", issueDate: "2026-01-01" });
+    for (const day of ["05", "06", "07", "08", "09"]) await addDeposit(s, { date: `2026-01-${day}`, cents: 10_000n });
+    await addInvoice(s, { cents: 120_000n, number: "INV-1", paidBy: "mx-1", issueDate: "2026-03-01" });
+    const linked = await addDeposit(s, { date: "2026-03-10", cents: 120_000n, extBankId: "mx-1" });
+    // The linked deposit fits under INV-2 too, but its five older candidates fill the owner's list.
+    const shown = await suggestDeposits(s.db, s.companyId, other);
+    expect(shown).toHaveLength(5);
+    expect(shown.map((c) => c.bankTransactionId)).not.toContain(linked.bankTransactionId);
+    expect(await autoMatchInvoices(s.db, s.companyId, "mercury-sync")).toEqual({ matched: 0 });
+    expect(await applications(s.db)).toEqual([]);
   });
 
   it("never matches when another deposit is also a candidate for the invoice", async () => {

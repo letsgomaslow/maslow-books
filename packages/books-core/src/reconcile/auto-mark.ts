@@ -14,9 +14,17 @@ import { reconcileAccounts } from "./statements.ts";
 /** The actor of a mark the app made; the period view shows it as `reconciledBy`. */
 export const AUTO_MARK_ACTOR = "sync";
 
+/** A cents string field of an audit row's jsonb, or null. */
+function centsField(json: unknown, field: string): string | null {
+  if (typeof json !== "object" || json === null) return null;
+  const value = (json as Record<string, unknown>)[field];
+  return typeof value === "string" ? value : null;
+}
+
 /**
- * The ledger balance each period's latest `reconcile.unmark` recorded (the balance its mark agreed at), keyed by the
- * audit entity id `${sourceAccountId}:${endDate}`. Audit ids only grow, so the last row read for a key is the latest.
+ * The ledger balance at each period's latest `reconcile.unmark`, keyed by the audit entity id
+ * `${sourceAccountId}:${endDate}`. An unmark audited before `ledgerAtUnmarkCents` existed gives the balance its mark
+ * agreed at. Audit ids only grow, so the last row read for a key is the latest.
  */
 async function unmarkedLedgers(db: DbOrTx, companyId: string): Promise<Map<string, string | null>> {
   const rows = await db
@@ -33,9 +41,7 @@ async function unmarkedLedgers(db: DbOrTx, companyId: string): Promise<Map<strin
   const out = new Map<string, string | null>();
   for (const r of rows) {
     if (r.entityId === null) continue;
-    const before = r.before;
-    const ledger = typeof before === "object" && before !== null && "ledgerCents" in before ? before.ledgerCents : null;
-    out.set(r.entityId, typeof ledger === "string" ? ledger : null);
+    out.set(r.entityId, centsField(r.before, "ledgerAtUnmarkCents") ?? centsField(r.before, "ledgerCents"));
   }
   return out;
 }

@@ -143,11 +143,17 @@ export async function setTypedStatementBalance(
         actor,
         action: "reconcile.unmark",
         ...audited(input),
-        before: mark,
+        before: { ...mark, ledgerAtUnmarkCents: await ledgerTextAt(tx, companyId, account, input.endDate) },
         after: null,
       });
     }
   });
+}
+
+/** The account ledger at `endDate`, as the unmark audit records it: auto-mark leaves the period alone until it moves. */
+async function ledgerTextAt(tx: Tx, companyId: string, account: ReconcileAccount, endDate: string): Promise<string> {
+  const [balance] = await ledgerAt(tx, companyId, account, [{ startDate: endDate, endDate }]);
+  return (balance?.ledgerCents ?? 0n).toString();
 }
 
 /** A mark as the audit log records it. */
@@ -197,12 +203,16 @@ export async function markReconciled(db: BooksDb, companyId: string, input: At, 
   });
 }
 
-/** Takes the mark off the period ending `endDate` (nothing to do if it has none). Audited `reconcile.unmark`. */
+/**
+ * Takes the mark off the period ending `endDate` (nothing to do if it has none). Audited `reconcile.unmark`, with the
+ * mark and the ledger balance at the unmark (`ledgerAtUnmarkCents`).
+ */
 export async function unmarkReconciled(db: BooksDb, companyId: string, input: At, actor: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const { row } = await begin(tx, companyId, input);
-    const before = markOf(row);
-    if (!before) return;
+    const { account, row } = await begin(tx, companyId, input);
+    const mark = markOf(row);
+    if (!mark) return;
+    const before = { ...mark, ledgerAtUnmarkCents: await ledgerTextAt(tx, companyId, account, input.endDate) };
     if (row?.typedEndingCents === null) await tx.delete(reconciliations).where(key(companyId, input));
     else {
       await upsertRow(tx, companyId, input, {

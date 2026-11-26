@@ -191,6 +191,20 @@ describe("autoMarkReady", () => {
     });
   });
 
+  it("an owner unmark of a stale mark is kept: the balance at the unmark is what counts", async () => {
+    const f = await setup();
+    const { db } = f.books;
+    const jan = { sourceAccountId: f.checking.id, endDate: "2026-01-31" };
+    expect(await autoMarkReady(db, f.companyId, { today })).toEqual({ marked: 3 });
+    // The books move after the mark (stale), the owner retypes the balance to agree (the mark stays), then unmarks.
+    await post(f, "2026-01-20", f.checking.ledgerId, f.income, 1_000n);
+    await setTypedStatementBalance(db, f.companyId, { ...jan, endingCents: 101_000n }, "owner");
+    expect(period(await periods(f, f.checking.id), "2026-01-31").status).toBe("stale");
+    await unmarkReconciled(db, f.companyId, jan, "owner");
+    expect(period(await periods(f, f.checking.id), "2026-01-31").status).toBe("ready");
+    expect(await autoMarkReady(db, f.companyId, { today })).toEqual({ marked: 0 });
+  });
+
   it("does nothing for books that start this month", async () => {
     const f = await setup();
     expect(await autoMarkReady(f.books.db, f.companyId, { today: "2026-01-20" })).toEqual({ marked: 0 });
