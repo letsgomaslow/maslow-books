@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLocation } from "react-router";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   AccountsScreen,
@@ -565,6 +566,77 @@ describe("Statement review", () => {
   });
 });
 
+function HashProbe() {
+  return <output data-testid="hash">{useLocation().hash}</output>;
+}
+
+describe("A Mercury sync batch's review", () => {
+  const mercury = () =>
+    review({
+      batch: { ...review().batch, format: "mercuryApi", extractor: "mercuryApi", fileName: null },
+    });
+  const SCREENS = [
+    ...IMPORT_SCREENS,
+    {
+      path: "settings",
+      element: <HashProbe />,
+    },
+  ];
+  const renderMercury = (answer: BatchReview | ((c: Call) => unknown), routes: Record<string, unknown> = {}) =>
+    renderInShell(
+      "/import/b-1",
+      {
+        ...defaultRoutes(),
+        ...NO_AI_ROUTES,
+        "GET /api/ai/settings": { enabled: [], defaultProvider: null, overrides: {}, models: {} },
+        [`GET ${co}/ledgers`]: LEDGERS,
+        [`GET ${B}`]: answer,
+        ...routes,
+      },
+      SCREENS,
+    );
+
+  test("says it came from the Mercury sync, never like a file import", async () => {
+    renderMercury(mercury());
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Mercury sync for Checking: check and post" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Review import")).toBeNull();
+    expect(await screen.findByText("Checking · Waiting for your OK")).toBeInTheDocument();
+  });
+
+  test("posting a Mercury batch returns to Settings", async () => {
+    let posted = false;
+    const { calls } = renderMercury(
+      () => (posted ? { ...mercury(), batch: { ...mercury().batch, status: "posted" }, canPost: false } : mercury()),
+      {
+        [`POST ${B}/post`]: () => {
+          posted = true;
+          return {
+            posted: 2,
+            skipped: 0,
+            held: 0,
+            transfersMatched: 0,
+            entriesRepointed: 0,
+            needsCorrection: [],
+            warnings: [],
+          };
+        },
+      },
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Post 2 transactions" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/settings$/));
+    expect(screen.getByTestId("hash")).toHaveTextContent("#mercury-review");
+    expect(writes(calls).map((c) => c.path)).toEqual([`${B}/post`]);
+  });
+
+  test("a file import's page and Post are unchanged", async () => {
+    renderReview(review());
+    expect(await screen.findByRole("heading", { level: 1, name: "Review import" })).toBeInTheDocument();
+    expect(await screen.findByText("Checking · In review")).toBeInTheDocument();
+  });
+});
+
 describe("Discard", () => {
   test("asks first, then returns to the chooser once the import is discarded", async () => {
     let discarded = false;
@@ -701,5 +773,48 @@ describe("Import history on Accounts", () => {
     await userEvent.click(within(confirm).getByRole("button", { name: "Undo import" }));
     expect(await within(confirm).findByText("Part of this import is in a closed period")).toBeInTheDocument();
     expect(writes(calls).map((c) => c.path)).toEqual([`${B}/undo`]);
+  });
+});
+
+describe("Import history: Mercury sync batches", () => {
+  const history = (over: Record<string, unknown>) => ({
+    id: "b-1",
+    fileName: null,
+    sourceAccountId: "sa-chk",
+    sourceAccountName: "Checking",
+    statementKind: "bank",
+    format: "mercuryApi",
+    status: "staged",
+    periodStart: "2026-02-01",
+    periodEnd: "2026-02-28",
+    posted: 0,
+    createdAt: "2026-03-01T10:00:00.000Z",
+    postedAt: null,
+    ...over,
+  });
+  const open = async (rows: unknown[]) => {
+    renderInShell(
+      "/accounts",
+      { ...defaultRoutes(), [`GET ${co}/source-accounts`]: [ACCOUNTS[0]], [`GET ${co}/imports`]: rows },
+      [{ path: "accounts", element: <AccountsScreen /> }],
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Import history for Checking" }));
+    const panel = await screen.findByRole("dialog", { name: "Import history" });
+    return within(await within(panel).findByRole("table", { name: "Imports" }));
+  };
+
+  test('a Mercury sync batch in Import history reads "Waiting for your OK"', async () => {
+    const table = await open([history({})]);
+    const line = table.getByRole("row", { name: /Mercury sync/ });
+    expect(within(line).getByText("Waiting for your OK")).toBeInTheDocument();
+    expect(within(line).queryByText("In review")).toBeNull();
+    expect(within(line).getByRole("link", { name: "Review and post" })).toHaveAttribute("href", "/import/b-1");
+  });
+
+  test("a staged file import keeps In review and Continue review", async () => {
+    const table = await open([history({ format: "csv", fileName: "february.csv" })]);
+    const line = table.getByRole("row", { name: /february\.csv/ });
+    expect(within(line).getByText("In review")).toBeInTheDocument();
+    expect(within(line).getByRole("link", { name: "Continue review" })).toHaveAttribute("href", "/import/b-1");
   });
 });

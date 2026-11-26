@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
 import { AppShell, BOOKS_NAV, BooksApiProvider, COMPANY_STORAGE_KEY, type Dashboard, HomeScreen } from "../src/index";
@@ -260,6 +260,7 @@ describe("Home → Needs attention → Mercury sync", () => {
     nextRunAfter: null,
     accounts: [paused],
     pendingReviewBatches: 1,
+    reviewBatches: [{ batchId: "b-7", sourceAccountId: "sa-1", accountName: "Mercury Checking", rows: 3 }],
     lastInvoiceSync: null,
   };
 
@@ -271,10 +272,29 @@ describe("Home → Needs attention → Mercury sync", () => {
     const attention = await card("Needs attention");
     const sync = await within(attention).findByRole("link", { name: /^Mercury sync\s*Paused: 1 account$/ });
     expect(sync).toHaveAttribute("href", "/settings");
-    expect(within(attention).getByRole("link", { name: /^Mercury batches to review\s*1$/ })).toHaveAttribute(
-      "href",
-      "/settings",
-    );
+  });
+
+  test("Home links straight to the batch when there is one, and to Settings when there are several", async () => {
+    const routesFor = (reviewBatches: unknown[]) => ({
+      [`GET ${co}/mercury/connection`]: connected,
+      [`GET ${co}/mercury/sync/status`]: { ...status, pendingReviewBatches: reviewBatches.length, reviewBatches },
+    });
+    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", routesFor(status.reviewBatches));
+    const link = await within(await card("Needs attention")).findByRole("link", {
+      name: /^Mercury transactions to review\s*3$/,
+    });
+    expect(link).toHaveAttribute("href", "/import/b-7");
+    cleanup();
+    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", {
+      ...routesFor([
+        { batchId: "b-7", sourceAccountId: "sa-1", accountName: "Mercury Checking", rows: 3 },
+        { batchId: "b-8", sourceAccountId: "sa-2", accountName: "Mercury Credit", rows: 2 },
+      ]),
+    });
+    const several = await within(await card("Needs attention")).findByRole("link", {
+      name: /^Mercury transactions to review\s*5$/,
+    });
+    expect(several).toHaveAttribute("href", "/settings#mercury-review");
   });
 
   test("no Mercury lines before a token is saved", async () => {

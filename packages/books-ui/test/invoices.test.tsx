@@ -291,6 +291,7 @@ describe("Invoices: sync from Mercury", () => {
     nextRunAfter: null,
     accounts: [],
     pendingReviewBatches: 0,
+    reviewBatches: [],
     lastInvoiceSync,
   });
 

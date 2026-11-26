@@ -16,6 +16,6 @@ export function useHashTarget(id: string, ready: boolean): void {
     if (!target) return;
     handled.current = key;
     target.scrollIntoView({ block: "start" });
-    target.querySelector<HTMLElement>("h1, h2, h3")?.focus({ preventScroll: true });
+    target.querySelector<HTMLElement>("h1, h2, h3, h4")?.focus({ preventScroll: true });
   }, [id, ready, hash, key]);
 }

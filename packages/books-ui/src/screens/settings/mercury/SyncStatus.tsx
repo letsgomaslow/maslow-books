@@ -1,8 +1,10 @@
 import { useId, useState } from "react";
+import { Link } from "react-router";
 import { useMercurySyncStatus, useSyncMercury } from "../../../api/hooks";
-import type { MercurySyncResult, MercurySyncStatus } from "../../../api/types";
+import type { MercuryReviewBatch, MercurySyncResult, MercurySyncStatus } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
+import { useHashTarget } from "../../../components/useHashTarget";
 import { newTransactions, syncedWhen, syncStatusText } from "./syncText";
 
 function Headline({ status, now }: { status: MercurySyncStatus; now: Date }) {
@@ -25,6 +27,38 @@ function resultText(r: MercurySyncResult): string {
   if (!r.ok) return `The sync stopped: ${r.message ?? ""}`;
   const done = `Synced: ${newTransactions(r.accounts)}`;
   return r.message ? `${done}. ${r.message}` : done;
+}
+
+const transactions = (n: number) => `${n} ${n === 1 ? "transaction" : "transactions"}`;
+
+/**
+ * "Waiting for your OK": a link to each staged sync batch's review screen. Home links here (`#mercury-review`) when
+ * several batches wait.
+ */
+function ReviewBatches({ batches }: { batches: MercuryReviewBatch[] }) {
+  const headingId = useId();
+  useHashTarget("mercury-review", batches.length > 0);
+  if (batches.length === 0) return null;
+  return (
+    <div id="mercury-review">
+      <h4 id={headingId} className="mb-section-title" tabIndex={-1}>
+        Waiting for your OK
+      </h4>
+      <p>
+        New accounts post on their own once their first monthly statement confirms them. Until then you can check and
+        post these yourself.
+      </p>
+      <ul aria-labelledby={headingId}>
+        {batches.map((b) => (
+          <li key={b.batchId}>
+            <Link to={`/import/${encodeURIComponent(b.batchId)}`}>
+              {`Review ${transactions(b.rows)} from ${b.accountName}`}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /**
@@ -53,9 +87,7 @@ export function SyncStatus({ now = new Date() }: { now?: Date }) {
           ))}
         </ul>
       ) : null}
-      {s && s.pendingReviewBatches > 0 ? (
-        <p>{`${s.pendingReviewBatches} synced ${s.pendingReviewBatches === 1 ? "batch needs" : "batches need"} your review`}</p>
-      ) : null}
+      {s ? <ReviewBatches batches={s.reviewBatches} /> : null}
       {result ? <p role="status">{resultText(result)}</p> : null}
       <ErrorAlert message={sync.error ? `Sync now: ${sync.error.message}` : null} />
       <div className="mb-settings__actions">

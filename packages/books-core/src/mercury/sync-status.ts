@@ -1,6 +1,14 @@
 // What Settings and the header show about the daily sync. Reads only the database: never calls Mercury.
-import { and, asc, count, desc, eq, isNotNull } from "drizzle-orm";
-import { companies, importBatches, mercuryConnections, mercurySyncRuns, mercurySyncState } from "../db/schema.ts";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import {
+  companies,
+  importBatches,
+  importRows,
+  mercuryConnections,
+  mercurySyncRuns,
+  mercurySyncState,
+  sourceAccounts,
+} from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { listMercuryAccounts, type MercuryAccountView } from "./accounts.ts";
 import type { InvoiceSyncResult } from "./invoices-sync.ts";
@@ -15,6 +23,14 @@ export interface LastInvoiceSync {
   outcome: InvoiceSyncResult | { status: "error" };
 }
 
+/** A staged Mercury batch the owner can check and post: where to go (`batchId`) and how many rows still wait. */
+export interface ReviewBatch {
+  batchId: string;
+  sourceAccountId: string;
+  accountName: string;
+  rows: number;
+}
+
 export interface MercurySyncStatus {
   /** The latest run; `ok` null while it runs (or if it was interrupted), `message` its failure in words. */
   lastRun: { startedAt: Date; finishedAt: Date | null; ok: boolean | null; message: string | null } | null;
@@ -23,8 +39,9 @@ export interface MercurySyncStatus {
   nextRunAfter: Date | null;
   /** Every synced or reported account: its current status, with the last run's counts. */
   accounts: SyncAccountResult[];
-  /** Synced batches waiting for the owner's review. */
+  /** Synced batches waiting for the owner's review, by account name; `pendingReviewBatches` is their count. */
   pendingReviewBatches: number;
+  reviewBatches: ReviewBatch[];
   /** Null before a run that synced invoices (or when the latest run stopped before them). */
   lastInvoiceSync: LastInvoiceSync | null;
 }
@@ -72,6 +89,35 @@ function lastInvoiceSyncOf(run: Run | undefined): LastInvoiceSync | null {
   return { at: run.finishedAt ?? run.startedAt, outcome };
 }
 
+/**
+ * Staged sync batches with the rows still waiting in each: not excluded, and not held, duplicate or skipped (the rows
+ * that would post, as in the sign gate's tie-out and the review screen).
+ */
+async function reviewBatchesOf(db: DbOrTx, companyId: string): Promise<ReviewBatch[]> {
+  const waiting = sql<number>`count(${importRows.id}) filter (where not ${importRows.excluded}
+    and ${importRows.status} not in ('held', 'duplicate') and ${importRows.decision} is distinct from 'skip')::int`;
+  const rows = await db
+    .select({
+      batchId: importBatches.id,
+      sourceAccountId: importBatches.sourceAccountId,
+      accountName: sourceAccounts.name,
+      rows: waiting,
+    })
+    .from(importBatches)
+    .innerJoin(sourceAccounts, eq(sourceAccounts.id, importBatches.sourceAccountId))
+    .leftJoin(importRows, eq(importRows.batchId, importBatches.id))
+    .where(
+      and(
+        eq(importBatches.companyId, companyId),
+        eq(importBatches.format, "mercuryApi"),
+        eq(importBatches.status, "staged"),
+      ),
+    )
+    .groupBy(importBatches.id, sourceAccounts.name)
+    .orderBy(asc(sourceAccounts.name), asc(importBatches.createdAt), asc(importBatches.id));
+  return rows;
+}
+
 export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<MercurySyncStatus> {
   const [run] = await db
     .select()
@@ -80,16 +126,7 @@ export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<Merc
     .orderBy(desc(mercurySyncRuns.startedAt))
     .limit(1);
   const [state] = await db.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, companyId));
-  const [batches] = await db
-    .select({ n: count() })
-    .from(importBatches)
-    .where(
-      and(
-        eq(importBatches.companyId, companyId),
-        eq(importBatches.format, "mercuryApi"),
-        eq(importBatches.status, "staged"),
-      ),
-    );
+  const reviewBatches = await reviewBatchesOf(db, companyId);
   const lastOkAt = state?.lastOkAt ?? null;
   // Runs before Plan 5 stored the bare account list; later ones store `{ accounts, invoices?, diagnostic? }`.
   const stored = run?.counts as SyncAccountResult[] | { accounts?: SyncAccountResult[] } | null;
@@ -101,7 +138,8 @@ export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<Merc
     lastOkAt,
     nextRunAfter: lastOkAt ? new Date(lastOkAt.getTime() + DAY_MS) : null,
     accounts: accountsOf(await listMercuryAccounts(db, companyId), last),
-    pendingReviewBatches: batches?.n ?? 0,
+    pendingReviewBatches: reviewBatches.length,
+    reviewBatches,
     lastInvoiceSync: lastInvoiceSyncOf(run),
   };
 }

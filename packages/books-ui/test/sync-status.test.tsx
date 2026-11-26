@@ -45,6 +45,7 @@ const STATUS: MercurySyncStatus = {
     account({ mercuryAccountId: "mx-credit", name: "Mercury Credit", status: "paused", fetched: 0, posted: 0 }),
   ],
   pendingReviewBatches: 0,
+  reviewBatches: [],
   lastInvoiceSync: null,
 };
 
@@ -89,6 +90,36 @@ describe("Settings → Mercury connection → Daily sync", () => {
     expect(await screen.findByRole("link", { name: "Sync needs review — see Settings" })).toBeInTheDocument();
   });
 
+  test("Settings lists each waiting batch as a Review link to its batch", async () => {
+    const batches = [
+      { batchId: "b-1", sourceAccountId: "sa-1", accountName: "Mercury Checking", rows: 3 },
+      { batchId: "b-2", sourceAccountId: "sa-2", accountName: "Mercury Credit", rows: 1 },
+    ];
+    renderSettings(routes({ ...STATUS, pendingReviewBatches: 2, reviewBatches: batches }));
+    const list = await screen.findByRole("list", { name: "Waiting for your OK" });
+    expect(list.closest("[id]")).toHaveAttribute("id", "mercury-review");
+    expect(within(list).getByRole("link", { name: "Review 3 transactions from Mercury Checking" })).toHaveAttribute(
+      "href",
+      "/import/b-1",
+    );
+    expect(within(list).getByRole("link", { name: "Review 1 transaction from Mercury Credit" })).toHaveAttribute(
+      "href",
+      "/import/b-2",
+    );
+    expect(
+      screen.getByText(
+        "New accounts post on their own once their first monthly statement confirms them. Until then you can check and post these yourself.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("nothing waiting: no Waiting for your OK list", async () => {
+    renderSettings(routes(STATUS));
+    await syncRegion();
+    await screen.findByText(/Last synced/);
+    expect(screen.queryByText("Waiting for your OK")).toBeNull();
+  });
+
   test("the last error is shown in words", async () => {
     const failed: MercurySyncStatus = {
       ...STATUS,
@@ -116,12 +147,6 @@ describe("Settings → Mercury connection → Daily sync", () => {
     expect(calls.some((c) => c.method === "POST" && c.path === `${co}/mercury/sync`)).toBe(true);
     finish(result);
     expect(await within(region).findByText("Synced: 2 new transactions")).toBeInTheDocument();
-  });
-
-  test("a sync waiting for review says how many", async () => {
-    renderSettings(routes({ ...STATUS, pendingReviewBatches: 2 }));
-    const region = await syncRegion();
-    expect(await within(region).findByText("2 synced batches need your review")).toBeInTheDocument();
   });
 });
 

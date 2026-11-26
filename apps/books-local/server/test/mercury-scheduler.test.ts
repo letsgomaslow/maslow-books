@@ -197,6 +197,21 @@ describe("sync routes", () => {
     expect(Date.parse(status.body.nextRunAfter) - Date.parse(status.body.lastOkAt)).toBe(24 * HOUR);
   });
 
+  it("GET /mercury/sync/status lists the batches waiting for review, with their account and row count", async () => {
+    await h.db.update(mercuryAccounts).set({ cardSignEvidence: [] }).where(eq(mercuryAccounts.companyId, h.workingId));
+    world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12), sent("m-2", CHECKING, "2026-03-04", -5));
+    await call(h, "POST", w("/mercury/sync"));
+    const status = await call<{
+      pendingReviewBatches: number;
+      reviewBatches: { batchId: string; sourceAccountId: string; accountName: string; rows: number }[];
+    }>(h, "GET", w("/mercury/sync/status"));
+    expect(status.status).toBe(200);
+    expect(status.body.pendingReviewBatches).toBe(1);
+    expect(status.body.reviewBatches).toEqual([
+      { batchId: expect.any(String), sourceAccountId: expect.any(String), accountName: "Mercury Checking", rows: 2 },
+    ]);
+  });
+
   it("two Sync now at once: one answers 409 SYNC_RUNNING", async () => {
     const [a, b] = await Promise.all([call(h, "POST", w("/mercury/sync")), call(h, "POST", w("/mercury/sync"))]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);

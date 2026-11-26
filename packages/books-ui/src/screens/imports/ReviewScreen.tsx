@@ -16,6 +16,7 @@ import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { withoutLedgers } from "../../components/LedgerPicker";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { useToast } from "../../components/Toast";
 import { formatDate, todayIso } from "../../format/date";
 import { AiOfferAction } from "./AiOfferAction";
 import { DecisionsPanel } from "./DecisionsPanel";
@@ -192,7 +193,7 @@ function DiscardDialog(props: { open: boolean; review: BatchReview; onClose: () 
   // As for Post: the refetched (discarded) review unmounts this dialog before a per-call `onSuccess` would run.
   const run = () =>
     discard.mutateAsync({ batchId: props.review.batch.id }).then(
-      () => navigate("/import"),
+      () => navigate(backTo(props.review.batch)),
       () => {},
     );
   return (
@@ -256,6 +257,13 @@ function Remap({ batchId, onDone }: { batchId: string; onDone: () => void }) {
 
 const STATUS_TEXT = { staged: "In review", posted: "Posted", discarded: "Discarded", undone: "Undone" } as const;
 
+/** Where Post and Discard return to: a Mercury sync batch's list in Settings; a file import's chooser. */
+const MERCURY_REVIEW = "/settings#mercury-review";
+const backTo = (batch: BatchReview["batch"]): string => (batch.format === "mercuryApi" ? MERCURY_REVIEW : "/import");
+
+const statusOf = (batch: BatchReview["batch"]): string =>
+  batch.status === "staged" && batch.format === "mercuryApi" ? "Waiting for your OK" : STATUS_TEXT[batch.status];
+
 /** The same file (same SHA-256) was uploaded before: "You uploaded this file on Mar 3, 2026", on the local calendar. */
 function SameFileNote({ earlier }: { earlier: { id: string; createdAt: string } }) {
   const day = formatDate(todayIso(new Date(earlier.createdAt)), "long");
@@ -276,28 +284,39 @@ export function ReviewScreen() {
 
 function Review({ batchId }: { batchId: string }) {
   const { readOnly } = useCompany();
+  const navigate = useNavigate();
+  const toast = useToast();
   const review = useImportReview(batchId);
   const [remapping, setRemapping] = useState(false);
   const [posted, setPosted] = useState<ImportPostResult | null>(null);
   const r = review.data;
   const needsMapping = r && !r.parse.ok && r.parse.reason === "needsMapping";
   const canRemap = r && !readOnly && r.batch.status === "staged" && r.batch.format === "csv" && !needsMapping;
-  const meta = r ? (r.batch.fileName ?? "Mercury sync") : null;
+  const sync = r?.batch.format === "mercuryApi";
+  const meta = r && !sync ? (r.batch.fileName ?? "Mercury sync") : null;
+  const title = r && sync ? `Mercury sync for ${r.batch.sourceAccountName}: check and post` : "Review import";
+  // A Mercury batch goes back to its Settings list. One that needs follow-up (a correction to post) stays to show it.
+  const onPosted = (result: ImportPostResult) => {
+    if (r && sync && result.needsCorrection.length === 0) {
+      toast.show(postSummary(result), { tone: "success" });
+      navigate(MERCURY_REVIEW);
+    } else setPosted(result);
+  };
   let body: ReactNode;
   if (review.error) body = <ErrorAlert message={`Could not load the import: ${review.error.message}`} />;
   else if (!r) body = <p className="mb-report__loading">Loading the import…</p>;
   else if (needsMapping && r.csv && !readOnly)
     body = <MappingStep batchId={batchId} preview={r.csv} onDone={() => {}} />;
   else if (remapping) body = <Remap batchId={batchId} onDone={() => setRemapping(false)} />;
-  else body = <ReviewBody review={r} onPosted={setPosted} />;
+  else body = <ReviewBody review={r} onPosted={onPosted} />;
   return (
     <div className="mb-report mb-import">
       <PageHeader
-        title="Review import"
+        title={title}
         meta={meta}
         actions={canRemap && !remapping ? <Button onClick={() => setRemapping(true)}>Change columns</Button> : null}
       />
-      {r ? <p className="mb-muted">{`${r.batch.sourceAccountName} · ${STATUS_TEXT[r.batch.status]}`}</p> : null}
+      {r ? <p className="mb-muted">{`${r.batch.sourceAccountName} · ${statusOf(r.batch)}`}</p> : null}
       {r?.batch.sameFileBatch ? <SameFileNote earlier={r.batch.sameFileBatch} /> : null}
       {posted ? <PostedSummary result={posted} batchId={batchId} /> : null}
       {body}

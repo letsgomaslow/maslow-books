@@ -17,6 +17,10 @@ const STATUS_TEXT: Record<ImportHistoryRow["status"], string> = {
   undone: "Undone",
 };
 
+/** A staged Mercury sync batch is waiting for the owner's OK, not for an import to be finished. */
+const statusText = (b: ImportHistoryRow): string =>
+  b.status === "staged" && b.format === "mercuryApi" ? "Waiting for your OK" : STATUS_TEXT[b.status];
+
 const nameOf = (b: ImportHistoryRow): string => b.fileName ?? "Mercury sync";
 
 function period(b: ImportHistoryRow): string {
@@ -67,7 +71,10 @@ function UndoDialog({ batch, onClose }: { batch: ImportHistoryRow; onClose: () =
 
 function Actions({ batch, onUndo }: { batch: ImportHistoryRow; onUndo: () => void }) {
   const { readOnly } = useCompany();
-  if (batch.status === "staged") return <Link to={`/import/${batch.id}`}>Continue review</Link>;
+  if (batch.status === "staged") {
+    const sync = batch.format === "mercuryApi";
+    return <Link to={`/import/${batch.id}`}>{sync ? "Review and post" : "Continue review"}</Link>;
+  }
   if (batch.status !== "posted" || readOnly) return null;
   return (
     <Button size="sm" variant="ghost" aria-label={`Undo ${nameOf(batch)}`} onClick={onUndo}>
@@ -112,7 +119,7 @@ export function ImportHistory({ account }: { account: SourceAccount }) {
             <tr key={b.id}>
               <th scope="row">{nameOf(b)}</th>
               <td>{period(b)}</td>
-              <td>{STATUS_TEXT[b.status]}</td>
+              <td>{statusText(b)}</td>
               <td className="mb-num">{b.posted}</td>
               <td>
                 <Actions batch={b} onUndo={() => setUndoing(b)} />

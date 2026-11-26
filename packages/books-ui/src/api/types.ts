@@ -186,6 +186,14 @@ export interface StatementHistoryResult {
   }[];
 }
 
+/** One synced batch waiting for the owner's OK: `/import/:batchId` is its review screen. */
+export interface MercuryReviewBatch {
+  batchId: string;
+  sourceAccountId: string;
+  accountName: string;
+  rows: number;
+}
+
 /** `GET /mercury/sync/status`. Timestamps are ISO strings; `lastRun.ok` is null while a run is in progress. */
 export interface MercurySyncStatus {
   lastRun: { startedAt: string; finishedAt: string | null; ok: boolean | null; message: string | null } | null;
@@ -193,6 +201,8 @@ export interface MercurySyncStatus {
   nextRunAfter: string | null;
   accounts: MercurySyncAccount[];
   pendingReviewBatches: number;
+  /** The staged Mercury batches (by account name) the owner can check and post; `rows` still wait in each. */
+  reviewBatches: MercuryReviewBatch[];
   /**
    * What the latest daily run's invoice sync did (Invoices shows it): the counts and skipped invoices, Mercury's
    * refusal, or `error` (no detail is sent). Null before a run that synced invoices.

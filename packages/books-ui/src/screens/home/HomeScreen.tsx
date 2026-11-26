@@ -110,8 +110,14 @@ function useMercuryAttention(): AttentionItem[] {
   const status = useMercurySyncStatus(connected).data;
   if (!connected || !status) return [];
   const items = [{ label: "Mercury sync", value: attentionText(status, new Date()), to: "/settings" }];
-  const batches = status.pendingReviewBatches;
-  if (batches > 0) items.push({ label: "Mercury batches to review", value: String(batches), to: "/settings" });
+  const { reviewBatches } = status;
+  const [only] = reviewBatches;
+  if (only) {
+    // One batch: straight to its review. Several: the Settings list that names each.
+    const to = reviewBatches.length === 1 ? `/import/${encodeURIComponent(only.batchId)}` : "/settings#mercury-review";
+    const rows = reviewBatches.reduce((sum, b) => sum + b.rows, 0);
+    items.push({ label: "Mercury transactions to review", value: String(rows), to });
+  }
   return items;
 }
 

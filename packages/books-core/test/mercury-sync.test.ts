@@ -1027,6 +1027,7 @@ describe("sync status", () => {
       lastOkAt: null,
       nextRunAfter: null,
       pendingReviewBatches: 0,
+      reviewBatches: [],
       lastInvoiceSync: null,
     });
     expect(status.accounts.map((a) => [a.mercuryAccountId, a.status])).toEqual([
@@ -1046,6 +1047,66 @@ describe("sync status", () => {
     expect(status.accounts.find((a) => a.mercuryAccountId === CHECKING)).toMatchObject({ posted: 3, status: "synced" });
     expect(status.accounts.find((a) => a.mercuryAccountId === CARD)?.status).toBe("paused");
     expect(await syncCandidates(s.db)).toEqual([{ companyId: s.companyId, lastOkAt: status.lastOkAt }]);
+  });
+
+  describe("batches waiting for review", () => {
+    /** Mapped with no sign evidence, so the account's synced rows stay staged (ruling C2-4). */
+    const defaultSign = (id: string) =>
+      s.db
+        .update(mercuryAccounts)
+        .set({ cardSign: "asIs", cardSignEvidence: [] })
+        .where(and(eq(mercuryAccounts.companyId, s.companyId), eq(mercuryAccounts.mercuryAccountId, id)));
+    const stagedBatches = () =>
+      s.db
+        .select({ id: importBatches.id, sourceAccountId: importBatches.sourceAccountId })
+        .from(importBatches)
+        .where(and(eq(importBatches.companyId, s.companyId), eq(importBatches.status, "staged")));
+
+    it("sync status lists each staged Mercury batch with its account and waiting row count", async () => {
+      const { getSyncStatus } = await import("../src/index.ts");
+      await defaultSign(CHECKING);
+      await defaultSign(CARD);
+      s.world.txns.push(...threeChecking(), sent("c-1", CARD, "2026-03-04", -9));
+      await run();
+      const status = await getSyncStatus(s.db, s.companyId);
+      const staged = await stagedBatches();
+      expect(staged).toHaveLength(2);
+      expect(status.reviewBatches.map((b) => [b.accountName, b.rows])).toEqual([
+        ["Mercury Checking", 3],
+        ["Mercury Credit", 1],
+      ]);
+      for (const b of status.reviewBatches) {
+        expect(staged).toContainEqual({ id: b.batchId, sourceAccountId: b.sourceAccountId });
+      }
+      expect(status.pendingReviewBatches).toBe(status.reviewBatches.length);
+    });
+
+    it("held, duplicate and skipped rows are not counted", async () => {
+      const { getSyncStatus } = await import("../src/index.ts");
+      await defaultSign(CHECKING);
+      s.world.txns.push(
+        ...threeChecking(),
+        sent("m-4", CHECKING, "2026-03-06", -1),
+        sent("m-5", CHECKING, "2026-03-06", -2),
+        sent("m-6", CHECKING, "2026-03-07", -3),
+      );
+      await run();
+      await s.db.execute(sql`update import_rows set status = 'held' where bank_ref = 'm-1'`);
+      await s.db.execute(sql`update import_rows set status = 'duplicate' where bank_ref = 'm-2'`);
+      await s.db.execute(sql`update import_rows set decision = 'skip' where bank_ref = 'm-3'`);
+      await s.db.execute(sql`update import_rows set excluded = true where bank_ref = 'm-4'`);
+      const status = await getSyncStatus(s.db, s.companyId);
+      expect(status.reviewBatches.map((b) => b.rows)).toEqual([2]);
+    });
+
+    it("no staged batches gives an empty list", async () => {
+      const { getSyncStatus } = await import("../src/index.ts");
+      s.world.txns.push(...threeChecking());
+      await run();
+      const status = await getSyncStatus(s.db, s.companyId);
+      expect(status.reviewBatches).toEqual([]);
+      expect(status.pendingReviewBatches).toBe(0);
+    });
   });
 
   it("a failed run is reported in words", async () => {

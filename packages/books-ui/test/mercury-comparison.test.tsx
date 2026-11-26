@@ -71,6 +71,7 @@ function routes(report: ShadowReport, extra: Record<string, unknown> = {}): Reco
       nextRunAfter: null,
       accounts: [],
       pendingReviewBatches: 0,
+      reviewBatches: [],
       lastInvoiceSync: null,
     },
     [`GET ${co}/mercury/comparison`]: report,
