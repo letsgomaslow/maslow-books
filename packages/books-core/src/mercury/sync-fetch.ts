@@ -32,12 +32,16 @@ export interface Fetched {
   fetched: Map<string, number>;
 }
 
-/** `from = max(syncStart − 14 days, the account's latest posted date − 30 days)` (ruling P14 on the brief's window). */
+/**
+ * `from = max(floor, the account's latest posted date − 30 days)`, the floor being `syncStart − 14 days` (ruling P14 on
+ * the brief's window) unless the caller gives one (an account seeded from a Mercury statement: the day after it).
+ */
 export async function windowStart(
   db: DbOrTx,
   companyId: string,
   accountId: string,
   syncStart: string,
+  floorOverride?: string,
 ): Promise<string> {
   const [row] = await db
     .select({ latest: max(sql<string>`(${mercuryTransactions.postedAt} at time zone 'UTC')::date::text`) })
@@ -49,7 +53,7 @@ export async function windowStart(
         inArray(mercuryTransactions.state, ["posted", "reviewNeeded"]),
       ),
     );
-  const floor = addDays(syncStart, -14);
+  const floor = floorOverride ?? addDays(syncStart, -14);
   const recent = row?.latest ? addDays(row.latest, -30) : null;
   return recent && recent > floor ? recent : floor;
 }

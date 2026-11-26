@@ -151,6 +151,7 @@ export {
   syncMercuryInvoices,
 } from "./mercury/invoices-sync.ts";
 export * from "./mercury/org.ts";
+export { type SeededBalance, seedStartingBalances } from "./mercury/seed-opening.ts";
 export {
   BOOKS_FORBIDDEN_MESSAGE,
   keepOurs,

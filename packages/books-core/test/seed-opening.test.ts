@@ -1,0 +1,211 @@
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mercuryAccounts, mercuryTransactions } from "../src/db/schema.ts";
+import {
+  confirmMapping,
+  createFileStore,
+  detectCardSign,
+  listSourceAccounts,
+  loadNewStatements,
+  postEntry,
+  refreshMercuryAccounts,
+  type SourceAccountKind,
+  seedStartingBalances,
+  syncMercury,
+  updateSourceAccount,
+} from "../src/index.ts";
+import { signFromEvidence } from "../src/mercury/sign-gate.ts";
+import { CARD, CHECKING, type MockStatement, type SyncScene, sent, syncScene } from "./support/mercury-sync-fixture.ts";
+import { type MercuryMock, startMercuryMock } from "./support/mock-server.ts";
+
+let mock: MercuryMock;
+let s: SyncScene;
+
+beforeAll(async () => {
+  mock = await startMercuryMock();
+});
+afterAll(async () => {
+  await mock.close();
+});
+beforeEach(async () => {
+  mock.reset();
+  s = await syncScene(mock);
+});
+
+/** The scene's sync start: the day after the mini export's latest entry. */
+const SYNC_START = "2026-03-02";
+const TODAY = "2026-04-10";
+
+/** A statement in Mercury's timestamp dates. */
+const statement = (start: string, end: string, endingBalance: number): MockStatement => ({
+  id: `st-${start}-${end}`,
+  startDate: `${start}T00:00:00Z`,
+  endDate: `${end}T00:00:00Z`,
+  endingBalance,
+});
+const FEB = (endingBalance: number) => statement("2026-02-01", "2026-02-28", endingBalance);
+
+/** A Mercury account new to the books: listed by Mercury, then mapped to a new source account ("Add it"). */
+async function addAccount(id: string, name: string, kind: SourceAccountKind): Promise<string> {
+  if (kind === "creditCard") s.world.credit = [...(s.world.credit ?? [{ id: CARD }]), { id, name }];
+  else {
+    const listed = s.world.depository ?? [{ id: CHECKING, name: "Mercury Checking", kind: "checking" }];
+    s.world.depository = [...listed, { id, name, kind }];
+  }
+  await refreshMercuryAccounts(s.db, s.client(), s.companyId);
+  await confirmMapping(s.db, s.companyId, id, { create: { name, kind } }, "test");
+  return s.sourceId(name);
+}
+
+const loadStatements = () => loadNewStatements(s.db, s.client(), s.companyId, { today: TODAY }, "test");
+const seed = () => seedStartingBalances(s.db, s.companyId, { syncStart: SYNC_START }, "mercury-sync");
+const view = async (id: string) => (await listSourceAccounts(s.db, s.companyId)).find((a) => a.id === id);
+
+describe("seedStartingBalances", () => {
+  it("seeds a new checking account from Mercury's statement before the sync start", async () => {
+    const savingsId = await addAccount("mx-savings", "Mercury Savings", "savings");
+    await s.setSign("mx-savings", "asIs");
+    s.world.statements["mx-savings"] = [FEB(1000)];
+    await loadStatements();
+    expect(await seed()).toEqual([{ sourceAccountId: savingsId, date: "2026-02-28", amountCents: 100000n }]);
+    expect((await view(savingsId))?.startingBalance).toEqual({
+      date: "2026-02-28",
+      amountCents: 100000n,
+      shared: false,
+    });
+    // Seeded once: a second run finds a starting balance and leaves it.
+    expect(await seed()).toEqual([]);
+  });
+
+  it("takes the latest statement that ends before the sync start", async () => {
+    const savingsId = await addAccount("mx-savings", "Mercury Savings", "savings");
+    await s.setSign("mx-savings", "asIs");
+    s.world.statements["mx-savings"] = [
+      statement("2026-01-01", "2026-01-31", 900),
+      FEB(1000),
+      statement("2026-03-01", "2026-03-31", 1100),
+    ];
+    await loadStatements();
+    expect(await seed()).toEqual([{ sourceAccountId: savingsId, date: "2026-02-28", amountCents: 100000n }]);
+  });
+
+  it("seeds a card with the amount owed as a positive opening", async () => {
+    const cardId = await addAccount("mx-card-2", "Second Card", "creditCard");
+    await s.setSign("mx-card-2", "asIs");
+    s.world.statements["mx-card-2"] = [FEB(-500)];
+    await loadStatements();
+    expect(await seed()).toEqual([{ sourceAccountId: cardId, date: "2026-02-28", amountCents: 50000n }]);
+    expect(await view(cardId)).toMatchObject({
+      balanceCents: 50000n,
+      startingBalance: { date: "2026-02-28", amountCents: 50000n },
+    });
+  });
+
+  it("records a zero balance as seeded and posts nothing", async () => {
+    const savingsId = await addAccount("mx-savings", "Mercury Savings", "savings");
+    await s.setSign("mx-savings", "asIs");
+    s.world.statements["mx-savings"] = [FEB(0)];
+    await loadStatements();
+    expect(await seed()).toEqual([{ sourceAccountId: savingsId, date: "2026-02-28", amountCents: 0n }]);
+    expect(await view(savingsId)).toMatchObject({ balanceCents: 0n, startingBalance: null });
+  });
+
+  it("never seeds an account that has a starting balance, any posted row, no statement before the sync start, or no sign", async () => {
+    const opened = await addAccount("mx-opened", "Opened", "savings");
+    const posted = await addAccount("mx-posted", "Posted", "savings");
+    await addAccount("mx-late", "Late", "savings");
+    await addAccount("mx-unsigned", "Unsigned", "savings");
+    const archived = await addAccount("mx-archived", "Archived", "savings");
+    for (const id of ["mx-opened", "mx-posted", "mx-late", "mx-unsigned", "mx-archived"]) {
+      await s.setSign(id, "asIs");
+      s.world.statements[id] = [FEB(1000)];
+    }
+    // The export's own accounts have rows and Mercury statements before the sync start too.
+    s.world.statements[CHECKING] = [FEB(2000)];
+    s.world.statements[CARD] = [FEB(-300)];
+    s.world.statements["mx-late"] = [statement("2026-03-01", "2026-03-31", 1000)];
+    await loadStatements();
+
+    const ownOpening = { date: "2026-01-31", amountCents: 4200n };
+    await updateSourceAccount(s.db, s.companyId, opened, { openingBalance: ownOpening }, "test");
+    const postedLedger = (await view(posted))?.ledgerId ?? "";
+    await postEntry(
+      s.db,
+      s.companyId,
+      {
+        date: "2026-01-15",
+        description: "Owner deposit",
+        creationSource: "manual",
+        lines: [
+          { ledgerId: postedLedger, amountCents: 500n },
+          { ledgerId: await s.ledgerId("59900"), amountCents: -500n },
+        ],
+      },
+      "test",
+    );
+    await s.setSign("mx-unsigned", null);
+    await updateSourceAccount(s.db, s.companyId, archived, { archived: true }, "test");
+
+    expect(await seed()).toEqual([]);
+    expect((await view(opened))?.startingBalance).toMatchObject(ownOpening);
+  });
+
+  it("a seeded account's first sync fetches from the day after the opening and ties out", async () => {
+    const savingsId = await addAccount("mx-savings", "Mercury Savings", "savings");
+    // The sign as detection leaves a new depository account: the default, not yet confirmed by any evidence.
+    await detectCardSign(s.db, s.client(), s.companyId, "mx-savings");
+    const [row] = await s.db.select().from(mercuryAccounts).where(eq(mercuryAccounts.mercuryAccountId, "mx-savings"));
+    expect(row?.cardSign).toBe("asIs");
+    expect(signFromEvidence(row?.cardSignEvidence)).toBe(false);
+    // Opening 1000.00 at Feb 28; March adds 25.00 and ends at 1025.00. A Feb 20 row is already in the opening.
+    s.world.statements["mx-savings"] = [FEB(1000), statement("2026-03-01", "2026-03-31", 1025)];
+    s.world.txns.push(sent("sv-old", "mx-savings", "2026-02-20", 40), sent("sv-1", "mx-savings", "2026-03-01", 25));
+    await loadStatements();
+    expect(await seed()).toEqual([{ sourceAccountId: savingsId, date: "2026-02-28", amountCents: 100000n }]);
+
+    const before = mock.requests.length;
+    const r = await syncMercury(
+      s.db,
+      { client: s.client(), store: createFileStore("/nonexistent-books-files", s.db) },
+      s.companyId,
+      { today: TODAY },
+    );
+    expect(r.ok).toBe(true);
+    expect(r.accounts.find((a) => a.mercuryAccountId === "mx-savings")).toMatchObject({
+      status: "synced",
+      posted: 1,
+    });
+    const starts = mock.requests
+      .slice(before)
+      .filter((q) => q.path === "/transactions" && q.query.get("accountId[]") === "mx-savings")
+      .map((q) => q.query.get("postedStart"))
+      .filter((d) => d !== null);
+    expect(starts).toEqual(["2026-03-01"]);
+    const synced = await s.db
+      .select({ id: mercuryTransactions.mercuryId, state: mercuryTransactions.state })
+      .from(mercuryTransactions)
+      .where(
+        and(eq(mercuryTransactions.companyId, s.companyId), eq(mercuryTransactions.mercuryAccountId, "mx-savings")),
+      );
+    expect(synced).toEqual([{ id: "sv-1", state: "posted" }]);
+    expect((await view(savingsId))?.balanceCents).toBe(102500n);
+    const [after] = await s.db.select().from(mercuryAccounts).where(eq(mercuryAccounts.mercuryAccountId, "mx-savings"));
+    expect(after?.signVerifiedOn).toBe(TODAY);
+
+    // Later syncs never reach back past the opening either (the usual floor, Feb 16, would read the Feb 20 row).
+    const next = mock.requests.length;
+    await syncMercury(
+      s.db,
+      { client: s.client(), store: createFileStore("/nonexistent-books-files", s.db) },
+      s.companyId,
+      { today: "2026-04-11" },
+    );
+    const nextStarts = mock.requests
+      .slice(next)
+      .filter((q) => q.path === "/transactions" && q.query.get("accountId[]") === "mx-savings")
+      .map((q) => q.query.get("postedStart"))
+      .filter((d) => d !== null);
+    expect(nextStarts).toEqual(["2026-03-01"]);
+    expect((await view(savingsId))?.balanceCents).toBe(102500n);
+  });
+});

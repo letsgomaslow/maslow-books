@@ -14,6 +14,7 @@ import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
 import { diagnosticOf, loadMercuryCompany, MercuryError } from "./errors.ts";
 import { type InvoiceSyncResult, runInvoiceSync } from "./invoices-sync.ts";
+import { seededOpenings } from "./seed-opening.ts";
 import { signGate } from "./sign-gate.ts";
 import {
   type CheckedAccount,
@@ -242,13 +243,26 @@ interface RunContext {
   actor: string;
 }
 
+/**
+ * Where each ready account's read starts (`windowStart`). An account whose books start from a Mercury statement ending
+ * E (`seededOpenings`) is read from E + 1 day, even before the sync start: earlier rows are in its starting balance,
+ * and every later one is needed for the next statement to tie out.
+ */
+async function accountWindows(db: BooksDb, companyId: string, c: RunContext): Promise<Map<string, string>> {
+  const seeded = await seededOpenings(db, companyId);
+  const windows = new Map<string, string>();
+  for (const a of c.plan.ready) {
+    const id = a.row.mercuryAccountId;
+    const opening = seeded.get(id);
+    windows.set(id, await windowStart(db, companyId, id, c.syncStart, opening && addDays(opening, 1)));
+  }
+  return windows;
+}
+
 /** Fetch, stage and record, auto-post, settle; then read the closed statements for the check. */
 async function syncAccounts(db: BooksDb, deps: SyncDeps, companyId: string, c: RunContext): Promise<StatementCheck[]> {
   await reconcile(db, companyId);
-  const windows = new Map<string, string>();
-  for (const a of c.plan.ready) {
-    windows.set(a.row.mercuryAccountId, await windowStart(db, companyId, a.row.mercuryAccountId, c.syncStart));
-  }
+  const windows = await accountWindows(db, companyId, c);
   const waiting = await waitingTxns(db, companyId);
   const input = { accounts: c.plan.ready, cards: c.plan.cards, windows, waiting, today: c.today };
   const fetched = await fetchSnapshots(deps.client, input);
