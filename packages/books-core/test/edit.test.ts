@@ -13,6 +13,7 @@ import {
   listTransactions,
   postEntry,
   recategorizeEntry,
+  restoreCategorization,
   setReviewStatus,
   updateManualEntry,
   upsertLedgers,
@@ -173,6 +174,77 @@ describe("edit services", () => {
       await expect(recategorizeEntry(db, cid, e4, [{ ledgerId: "nope", amountCents: 0n }], "t")).rejects.toMatchObject({
         code: "CLOSED_PERIOD",
       });
+    });
+  });
+
+  describe("recategorize, reviewed and restore", () => {
+    let cid: string;
+    let meals: string;
+    let software: string;
+    beforeAll(async () => {
+      cid = await make("Pick");
+      meals = await ledgerId(cid, "Meals");
+      software = await ledgerId(cid, "Software and Subscriptions");
+    });
+    const entryRow = async (id: string) => {
+      const [row] = await db.select().from(journalEntries).where(eq(journalEntries.id, id));
+      if (!row) throw new Error("no entry");
+      return row;
+    };
+    const categoryLedgers = async (id: string): Promise<string[]> =>
+      (await getEntryDetail(db, cid, id)).lines.filter((l) => l.bankTransactionId === null).map((l) => l.ledgerId);
+
+    it("a user pick marks the entry reviewed and returns the prior state", async () => {
+      const id = await entryId(cid, "E8");
+      const was = await entryRow(id);
+      const priorLedgers = await categoryLedgers(id);
+      const prior = await recategorizeEntry(db, cid, id, [{ ledgerId: software, amountCents: 750n }], "owner", {
+        reviewed: true,
+      });
+      expect(prior).toMatchObject({ entryId: id, method: was.categorizationMethod, reviewStatus: was.reviewStatus });
+      expect(prior.splits.map((s) => s.ledgerId)).toEqual(priorLedgers);
+      const row = await entryRow(id);
+      expect(row.reviewStatus).toBe("reviewed");
+      expect(row.categorizationMethod).toBe("user");
+      const last = (await audits(cid, "entry.recategorize", id)).at(-1);
+      expect(last?.after).toMatchObject({ reviewStatus: "reviewed" });
+    });
+
+    it("a system recategorize without `reviewed` leaves the review status alone", async () => {
+      const id = await entryId(cid, "E8");
+      await setReviewStatus(db, cid, [id], "unreviewed", "t");
+      await recategorizeEntry(db, cid, id, [{ ledgerId: meals, amountCents: 750n }], "sync", { method: "rule" });
+      expect((await entryRow(id)).reviewStatus).toBe("unreviewed");
+    });
+
+    it("restoreCategorization puts back the splits, the method and the review status, audited", async () => {
+      const id = await entryId(cid, "E7");
+      await setReviewStatus(db, cid, [id], "unreviewed", "t");
+      const was = await entryRow(id);
+      const ledgersBefore = await categoryLedgers(id);
+      const prior = await recategorizeEntry(db, cid, id, [{ ledgerId: meals, amountCents: 15000n }], "owner", {
+        reviewed: true,
+      });
+      expect((await entryRow(id)).reviewStatus).toBe("reviewed");
+      const recats = (await audits(cid, "entry.recategorize", id)).length;
+      await restoreCategorization(db, cid, prior, "owner");
+      const now = await entryRow(id);
+      expect(now.reviewStatus).toBe("unreviewed");
+      expect(now.categorizationMethod).toBe(was.categorizationMethod);
+      expect(await categoryLedgers(id)).toEqual(ledgersBefore);
+      expect(await audits(cid, "entry.restore_categorization", id)).toHaveLength(1);
+      expect(await audits(cid, "entry.recategorize", id)).toHaveLength(recats);
+    });
+
+    it("restoreCategorization refuses a closed period with CLOSED_PERIOD", async () => {
+      const id = await entryId(cid, "E4");
+      const snapshot = {
+        entryId: id,
+        splits: [{ ledgerId: meals, amountCents: 30000n }],
+        method: null,
+        reviewStatus: "unreviewed" as const,
+      };
+      await expect(restoreCategorization(db, cid, snapshot, "owner")).rejects.toMatchObject({ code: "CLOSED_PERIOD" });
     });
   });
 

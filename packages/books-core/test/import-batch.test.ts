@@ -12,6 +12,7 @@ import {
   postBatch,
   postEntry,
   postHeldRowAsCorrection,
+  saveRule,
   setBalances,
   setCloseDate,
   setTaxesFiledThrough,
@@ -96,6 +97,28 @@ describe("stage", () => {
 const emptyBalances = { periodStart: null, periodEnd: null, beginningCents: null, endingCents: null, source: null };
 
 describe("post", () => {
+  it("rows the owner categorized in import review post reviewed; rule rows post unreviewed", async () => {
+    const batchId = await books.stage(checking.id, [
+      row("2026-03-02", "NORTHWIND CLOUD", -4500n),
+      row("2026-03-03", "CORNER BISTRO", -1875n),
+    ]);
+    const [first] = (await getBatchReview(db, books.companyId, batchId)).rows;
+    await editRow(db, books.companyId, batchId, first?.id ?? "", { ledgerId: await books.ledger("55600") }, "test");
+    const bistro = {
+      name: "Bistro",
+      match: { descriptionContains: ["CORNER BISTRO"] },
+      ledgerId: await books.ledger("55500"),
+    };
+    await saveRule(db, books.companyId, bistro, "test");
+    await postBatch(db, books.companyId, batchId, "test");
+    const posted = await db
+      .select({ description: journalEntries.description, status: journalEntries.reviewStatus })
+      .from(journalEntries)
+      .where(eq(journalEntries.importBatchId, batchId));
+    const statuses = Object.fromEntries(posted.map((e) => [e.description, e.status]));
+    expect(statuses).toEqual({ "NORTHWIND CLOUD": "reviewed", "CORNER BISTRO": "unreviewed" });
+  });
+
   it("a tied-out batch posts", async () => {
     const batchId = await books.upload(checking.id, "three rows", THREE);
     const review = await getBatchReview(db, books.companyId, batchId);

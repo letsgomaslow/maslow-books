@@ -72,8 +72,15 @@ describe("task lifecycle and month close", () => {
     return t;
   };
   const detailOf = (t: TaskView): Record<string, unknown> => t.detail as Record<string, unknown>;
-  const recat = async (cid: string, e: string, to: string, cents: bigint): Promise<void> =>
-    recategorizeEntry(db, cid, await entryId(cid, e), [{ ledgerId: await ledgerId(cid, to), amountCents: cents }], "t");
+  const recat = async (cid: string, e: string, to: string, cents: bigint): Promise<void> => {
+    await recategorizeEntry(
+      db,
+      cid,
+      await entryId(cid, e),
+      [{ ledgerId: await ledgerId(cid, to), amountCents: cents }],
+      "t",
+    );
+  };
   const item = (items: ChecklistItem[], key: ChecklistItem["key"]): ChecklistItem => {
     const i = items.find((x) => x.key === key);
     if (!i) throw new Error(key);

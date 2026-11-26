@@ -200,6 +200,13 @@ const split = z.object({
   tagIds: z.array(z.string().min(1)).optional(),
 });
 export const categorizationBody = z.object({ splits: z.array(split).min(1) });
+/** `POST /entries/:entryId/categorization/restore`: the prior state a `PUT` returned. */
+export const categorizationSnapshotBody = z.object({
+  entryId: z.string().min(1),
+  splits: z.array(split).min(1),
+  method: z.string().nullable(),
+  reviewStatus: z.enum(["reviewed", "unreviewed"]),
+});
 
 /** `POST /tag-groups` and `PATCH /tag-groups/:id`. */
 export const tagGroupBody = z.object({ name: z.string() }).strict();

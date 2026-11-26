@@ -1,8 +1,14 @@
-import { type BooksDb, getEntryDetail, recategorizeEntry, setReviewStatus } from "@maslow/books-core";
+import {
+  type BooksDb,
+  getEntryDetail,
+  recategorizeEntry,
+  restoreCategorization,
+  setReviewStatus,
+} from "@maslow/books-core";
 import { Router } from "express";
 import { sendJson } from "../json.ts";
 import { redetect } from "../redetect.ts";
-import { categorizationBody, parse, reviewBody } from "../schemas.ts";
+import { categorizationBody, categorizationSnapshotBody, parse, reviewBody } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 export function entryRoutes(db: BooksDb): Router {
@@ -13,9 +19,16 @@ export function entryRoutes(db: BooksDb): Router {
   router.put("/entries/:entryId/categorization", async (req, res) => {
     const { splits } = parse(categorizationBody, req.body);
     const companyId = companyOf(res).id;
-    await recategorizeEntry(db, companyId, req.params.entryId, splits, ACTOR);
+    const prior = await recategorizeEntry(db, companyId, req.params.entryId, splits, ACTOR, { reviewed: true });
     await redetect(db, companyId);
-    sendJson(res, await getEntryDetail(db, companyId, req.params.entryId));
+    sendJson(res, { prior });
+  });
+  router.post("/entries/:entryId/categorization/restore", async (req, res) => {
+    const snapshot = parse(categorizationSnapshotBody, req.body);
+    const companyId = companyOf(res).id;
+    await restoreCategorization(db, companyId, { ...snapshot, entryId: req.params.entryId }, ACTOR);
+    await redetect(db, companyId);
+    res.status(204).end();
   });
   router.post("/entries/review", async (req, res) => {
     const { entryIds, status } = parse(reviewBody, req.body);

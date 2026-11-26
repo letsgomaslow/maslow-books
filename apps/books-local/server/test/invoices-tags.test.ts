@@ -641,11 +641,12 @@ describe("tag writes", () => {
       .from(schema.ledgers)
       .where(and(eq(schema.ledgers.companyId, ht.workingId), eq(schema.ledgers.sortCode, "55500")));
     expect(meals?.id).not.toBe(category?.ledgerId);
-    const put = await call<{ tags: { id: string }[] }>(ht, "PUT", wt(`/entries/${e6}/categorization`), {
+    const put = await call(ht, "PUT", wt(`/entries/${e6}/categorization`), {
       splits: [{ ledgerId: meals?.id, amountCents: category?.amountCents }],
     });
     expect(put.status).toBe(200);
-    expect(put.body.tags.map((t) => t.id)).toContain(id);
+    const after = await call<{ tags: { id: string }[] }>(ht, "GET", wt(`/entries/${e6}`));
+    expect(after.body.tags.map((t) => t.id)).toContain(id);
   });
 
   it("the mirror's tag writes are 409 READ_ONLY_COMPANY, without its id", async () => {

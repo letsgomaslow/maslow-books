@@ -16,6 +16,7 @@ import type {
   CardPaidPreview,
   CardPaidResult,
   CardPaymentWorksheet,
+  CategorizationSnapshot,
   CategorySuggestions,
   CloseChecklist,
   Company,
@@ -307,7 +308,9 @@ export function createBooksClient(opts: ClientOptions) {
     entry: (c: string, entryId: string, signal?: AbortSignal) =>
       get<EntryDetail>(co(c, `/entries/${id(entryId)}`), signal),
     recategorize: (c: string, entryId: string, splits: SplitInput[]) =>
-      call<EntryDetail>("PUT", co(c, `/entries/${id(entryId)}/categorization`), { splits }),
+      call<{ prior: CategorizationSnapshot }>("PUT", co(c, `/entries/${id(entryId)}/categorization`), { splits }),
+    restoreCategorization: (c: string, snapshot: CategorizationSnapshot) =>
+      call<undefined>("POST", co(c, `/entries/${id(snapshot.entryId)}/categorization/restore`), snapshot),
     setReview: (c: string, body: { entryIds: string[]; status: ReviewStatus }) =>
       call<{ updated: number }>("POST", co(c, "/entries/review"), body),
     journalEntries: (c: string, filter: JournalFilter = {}, signal?: AbortSignal) =>

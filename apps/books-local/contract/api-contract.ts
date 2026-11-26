@@ -95,6 +95,7 @@ import type {
   previewInvoiceMatch,
   previewRule,
   pullMercuryBooks,
+  recategorizeEntry,
   reconciliationPeriods,
   recordCardPaid,
   reextractWithAi,
@@ -147,6 +148,7 @@ import type {
   CardPaymentErrorCode,
   CardPaymentRow,
   CardPaymentWorksheet,
+  CategorizationSnapshot,
   CategorySuggestions,
   ChecklistItem,
   CloseChecklist,
@@ -272,6 +274,7 @@ import type {
   booksStartDateBody,
   cardPaidBody,
   cardPaymentsQuery,
+  categorizationSnapshotBody,
   companyCreateBody,
   companyRenameBody,
   correctionsQuery,
@@ -359,6 +362,9 @@ export type ApiContract = [
   // Fix round 1 (Task 11): the grid locks a deposit that pays an invoice and links that invoice.
   Expect<Same<Served<typeof listTransactions>["rows"][number]["paidInvoice"], TransactionRow["paidInvoice"]>>,
   Expect<Assignable<Served<typeof getEntryDetail>, EntryDetail>>,
+  // Wave 1 Task 1: a category pick answers with the prior state, which the restore route takes back.
+  Expect<Assignable<Served<typeof recategorizeEntry>, CategorizationSnapshot>>,
+  Expect<Same<z.input<typeof categorizationSnapshotBody>, CategorizationSnapshot>>,
   Expect<Assignable<Served<typeof listJournalEntries>, ListResult<JournalRow>>>,
   Expect<Assignable<Served<typeof listLineEntries>, LineResult>>,
   Expect<Assignable<Served<typeof dashboardMetrics>, Dashboard>>,

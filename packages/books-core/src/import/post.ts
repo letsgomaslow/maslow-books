@@ -97,7 +97,8 @@ async function postRow(ctx: PostContext, row: RowRecord): Promise<{ bankTransact
       at: `${row.date}T12:00:00Z`,
       description: row.description,
       creationSource: "transaction",
-      reviewStatus: "unreviewed",
+      // The owner's own pick (or an AI suggestion they applied) is a review; a rule or transfer match is not.
+      reviewStatus: row.categorySource === "user" || row.categorySource === "ai" ? "reviewed" : "unreviewed",
       categorizationMethod: row.categorySource ? METHOD[row.categorySource] : undefined,
       importBatchId: batch.id,
       lines: [

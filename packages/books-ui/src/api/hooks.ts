@@ -15,6 +15,7 @@ import type {
   AiSettingsPatch,
   BusinessProfilePatch,
   CardPaidInput,
+  CategorizationSnapshot,
   CompanyCreateInput,
   CorrectionInput,
   CorrectionsQuery,
@@ -433,6 +434,9 @@ export const useRecategorize = () =>
     (api, c, v: { entryId: string; splits: SplitInput[] }) => api.recategorize(c, v.entryId, v.splits),
     LEDGER_WRITE,
   );
+
+export const useRestoreCategorization = () =>
+  useCompanyWrite((api, c, snapshot: CategorizationSnapshot) => api.restoreCategorization(c, snapshot), LEDGER_WRITE);
 
 /**
  * Recategorizes several entries as one batch: the PUTs run in parallel and the data is refreshed once after all

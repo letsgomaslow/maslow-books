@@ -566,6 +566,14 @@ export interface SplitInput {
   tagIds?: string[];
 }
 
+/** An entry's categorization as it was: `recategorize` returns the prior one, `restoreCategorization` puts it back. */
+export interface CategorizationSnapshot {
+  entryId: string;
+  splits: SplitInput[];
+  method: string | null;
+  reviewStatus: ReviewStatus;
+}
+
 // ---- Journal entries ----
 
 export interface JournalFilter {

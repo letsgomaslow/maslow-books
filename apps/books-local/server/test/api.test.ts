@@ -155,20 +155,57 @@ describe("entries", () => {
   it("recategorizes an open entry and reviews it", async () => {
     const id = await transactionEntryId(h.db, h.workingId, "E6");
     const meals = await ledgerByCode("55500");
-    const put = await call<{ lines: { ledgerCode: string; amountCents: string }[] }>(
-      h,
-      "PUT",
-      w(`/entries/${id}/categorization`),
-      { splits: [{ ledgerId: meals.id, amountCents: "2000", memo: "lunch" }] },
-    );
+    const put = await call(h, "PUT", w(`/entries/${id}/categorization`), {
+      splits: [{ ledgerId: meals.id, amountCents: "2000", memo: "lunch" }],
+    });
     expect(put.status).toBe(200);
-    expect(put.body.lines.some((l) => l.ledgerCode === "55500" && l.amountCents === "2000")).toBe(true);
+    const detail = await call<{
+      entry: { reviewStatus: string };
+      lines: { ledgerCode: string; amountCents: string }[];
+    }>(h, "GET", w(`/entries/${id}`));
+    expect(detail.body.lines.some((l) => l.ledgerCode === "55500" && l.amountCents === "2000")).toBe(true);
+    expect(detail.body.entry.reviewStatus).toBe("reviewed");
     const rev = await call<{ updated: number }>(h, "POST", w("/entries/review"), {
       entryIds: [id],
-      status: "reviewed",
+      status: "unreviewed",
     });
     expect(rev.status).toBe(200);
     expect(rev.body.updated).toBe(1);
+  });
+
+  it("PUT categorization marks reviewed and returns the prior state; restore undoes it", async () => {
+    const id = await transactionEntryId(h.db, h.workingId, "E9");
+    const before = await call<{
+      entry: { reviewStatus: string };
+      lines: { amountCents: string; bankTransactionId: string | null }[];
+    }>(h, "GET", w(`/entries/${id}`));
+    const meals = await ledgerByCode("55500");
+    const bank = before.body.lines.filter((l) => l.bankTransactionId !== null);
+    expect(bank).toHaveLength(1);
+    const put = await call<{ prior: { entryId: string; reviewStatus: string; splits: { amountCents: string }[] } }>(
+      h,
+      "PUT",
+      w(`/entries/${id}/categorization`),
+      {
+        splits: [
+          { ledgerId: meals.id, amountCents: before.body.lines.find((l) => l.bankTransactionId === null)?.amountCents },
+        ],
+      },
+    );
+    expect(put.status).toBe(200);
+    expect(put.body.prior).toMatchObject({ entryId: id, reviewStatus: before.body.entry.reviewStatus });
+    expect(typeof put.body.prior.splits[0]?.amountCents).toBe("string");
+    const after = await call<{ entry: { reviewStatus: string } }>(h, "GET", w(`/entries/${id}`));
+    expect(after.body.entry.reviewStatus).toBe("reviewed");
+    const back = await call(h, "POST", w(`/entries/${id}/categorization/restore`), put.body.prior);
+    expect(back.status).toBe(204);
+    const restored = await call<{ entry: { reviewStatus: string } }>(h, "GET", w(`/entries/${id}`));
+    expect(restored.body.entry.reviewStatus).toBe(before.body.entry.reviewStatus);
+  });
+
+  it("restore validates its body", async () => {
+    const r = await call<ErrorBody>(h, "POST", w("/entries/x/categorization/restore"), { entryId: "x" });
+    expect(r.status).toBe(400);
   });
 
   it("validates the review body", async () => {

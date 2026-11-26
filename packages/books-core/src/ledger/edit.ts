@@ -220,6 +220,16 @@ export interface RecategorizeOptions {
   method?: string | null;
   /** Why the system changed the category (`transferMatch`); recorded in the audit row. */
   reason?: string;
+  /** `true`: the owner chose this category, so the entry is also marked reviewed, in the same transaction. */
+  reviewed?: boolean;
+}
+
+/** An entry's categorization as it was: what `recategorizeEntry` returns and `restoreCategorization` puts back. */
+export interface CategorizationSnapshot {
+  entryId: string;
+  splits: Split[];
+  method: string | null;
+  reviewStatus: "reviewed" | "unreviewed";
 }
 
 /**
@@ -241,10 +251,50 @@ async function bankAndOtherLines(tx: Tx, companyId: string, entryId: string) {
   return { entry, bank, old: lines.filter((l) => l.bankTransactionId === null) };
 }
 
+/** Replace the entry's non-bank lines, its method and (when given) its review status; returns the prior state. */
+async function applyCategorization(
+  tx: Tx,
+  companyId: string,
+  entryId: string,
+  splits: Split[],
+  change: { method: string | null; reviewStatus?: "reviewed" | "unreviewed" },
+) {
+  const { entry, bank, old } = await bankAndOtherLines(tx, companyId, entryId);
+  validateSplits(bank, splits);
+  await assertLedgersExist(
+    tx,
+    companyId,
+    splits.map((s) => s.ledgerId),
+  );
+  const oldTags = await loadTagMap(
+    tx,
+    old.map((o) => o.id),
+  );
+  const prior: CategorizationSnapshot = {
+    entryId,
+    splits: old.map((l) => ({
+      ledgerId: l.ledgerId,
+      amountCents: l.amountCents,
+      ...(l.memo ? { memo: l.memo } : {}),
+      tagIds: oldTags.get(l.id) ?? [],
+    })),
+    method: entry.categorizationMethod,
+    reviewStatus: entry.reviewStatus,
+  };
+  const start = Math.max(...bank.map((l) => l.sortOrder)) + 1;
+  const audit = await replaceLines(tx, companyId, entryId, old, splits, start);
+  await tx
+    .update(journalEntries)
+    .set({ categorizationMethod: change.method, ...(change.reviewStatus ? { reviewStatus: change.reviewStatus } : {}) })
+    .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.id, entryId)));
+  return { entry, prior, audit };
+}
+
 /**
  * Replace an entry's non-bank lines with `splits` (signed, debit-positive; they must sum to the negative of the
  * bank lines). Bank lines are untouched. Marks the entry `user`-categorized unless `opts.method` says otherwise; the
- * review status is unchanged. Runs as a savepoint inside a transaction it is given.
+ * review status is unchanged unless `opts.reviewed` (the owner's own pick) also marks it reviewed. Returns the prior
+ * state, which `restoreCategorization` can put back. Runs as a savepoint inside a transaction it is given.
  * Checks, in order: NOT_FOUND, READ_ONLY_COMPANY, CLOSED_PERIOD, NOT_A_BANK_ENTRY, MATCHED_TO_INVOICE, line
  * validation, UNKNOWN_LEDGER.
  */
@@ -255,35 +305,80 @@ export async function recategorizeEntry(
   splits: Split[],
   actor: string,
   opts: RecategorizeOptions = {},
-): Promise<void> {
-  await mapDbErrors(() =>
+): Promise<CategorizationSnapshot> {
+  return mapDbErrors(() =>
     db.transaction(async (tx) => {
-      const { entry, bank, old } = await bankAndOtherLines(tx, companyId, entryId);
-      validateSplits(bank, splits);
-      await assertLedgersExist(
-        tx,
-        companyId,
-        splits.map((s) => s.ledgerId),
-      );
-      const start = Math.max(...bank.map((l) => l.sortOrder)) + 1;
-      const audit = await replaceLines(tx, companyId, entryId, old, splits, start);
       const method = opts.method === undefined ? "user" : opts.method;
-      await tx
-        .update(journalEntries)
-        .set({ categorizationMethod: method })
-        .where(and(eq(journalEntries.companyId, companyId), eq(journalEntries.id, entryId)));
-      // The user's own recategorize keeps its plain before/after lines; a system one also says why.
+      const reviewStatus = opts.reviewed ? "reviewed" : undefined;
+      const { entry, prior, audit } = await applyCategorization(tx, companyId, entryId, splits, {
+        method,
+        reviewStatus,
+      });
+      // The user's own recategorize keeps its plain before/after lines; a system one also says why, a reviewed one says so.
       const why = opts.reason !== undefined;
+      const extra = reviewStatus ? { reviewStatus } : {};
       await writeAudit(tx, companyId, {
         actor,
         action: "entry.recategorize",
         entityType: "journal_entry",
         entityId: entryId,
-        before: why ? { lines: audit.before, categorizationMethod: entry.categorizationMethod } : audit.before,
-        after: why ? { lines: audit.after, categorizationMethod: method, reason: opts.reason } : audit.after,
+        before:
+          why || reviewStatus
+            ? {
+                lines: audit.before,
+                categorizationMethod: entry.categorizationMethod,
+                ...(reviewStatus ? { reviewStatus: entry.reviewStatus } : {}),
+              }
+            : audit.before,
+        after:
+          why || reviewStatus
+            ? { lines: audit.after, categorizationMethod: method, ...(why ? { reason: opts.reason } : {}), ...extra }
+            : audit.after,
+      });
+      return prior;
+    }),
+  );
+}
+
+/**
+ * Put an entry's categorization back as `snapshot` has it (the splits, the method and the review status), as one
+ * transaction audited `entry.restore_categorization`. Same guards as `recategorizeEntry`: CLOSED_PERIOD, etc.
+ */
+export async function restoreCategorization(
+  db: BooksDb,
+  companyId: string,
+  snapshot: CategorizationSnapshot,
+  actor: string,
+): Promise<void> {
+  await mapDbErrors(() =>
+    db.transaction(async (tx) => {
+      const { prior } = await applyCategorization(tx, companyId, snapshot.entryId, snapshot.splits, {
+        method: snapshot.method,
+        reviewStatus: snapshot.reviewStatus,
+      });
+      await writeAudit(tx, companyId, {
+        actor,
+        action: "entry.restore_categorization",
+        entityType: "journal_entry",
+        entityId: snapshot.entryId,
+        before: auditSnapshot(prior),
+        after: auditSnapshot(snapshot),
       });
     }),
   );
+}
+
+function auditSnapshot(s: CategorizationSnapshot) {
+  return {
+    splits: s.splits.map((l) => ({
+      ledgerId: l.ledgerId,
+      amountCents: l.amountCents.toString(),
+      memo: l.memo ?? null,
+      tagIds: l.tagIds ?? [],
+    })),
+    categorizationMethod: s.method,
+    reviewStatus: s.reviewStatus,
+  };
 }
 
 /**
