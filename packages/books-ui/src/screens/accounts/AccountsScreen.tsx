@@ -10,12 +10,10 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { ImportHistory } from "../imports/ImportHistory";
-import { AccountForm, KIND_LABELS } from "./AccountForm";
+import { AccountForm, accountType } from "./AccountForm";
+import { EditAccountForm } from "./EditAccountForm";
 
-const CLASS_LABELS = { bank: "Bank account", card: "Credit card", loan: "Loan" } as const;
-
-/** The user's word for the account when they gave one, else what its ledger says (Mercury accounts). */
-export const accountType = (a: SourceAccount): string => (a.kind ? KIND_LABELS[a.kind] : CLASS_LABELS[a.accountClass]);
+export { accountType };
 
 const lastImport = (a: SourceAccount): string =>
   a.lastImport ? formatDate(a.lastImport.date, "grid") : "No imports yet";
@@ -25,6 +23,7 @@ export function AccountsScreen() {
   const { readOnly } = useCompany();
   const accounts = useSourceAccounts();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<SourceAccount | null>(null);
   const [history, setHistory] = useState<SourceAccount | null>(null);
   const add = readOnly ? null : (
     <Button variant="primary" onClick={() => setAdding(true)}>
@@ -42,13 +41,22 @@ export function AccountsScreen() {
         action={readOnly ? null : <Button onClick={() => setAdding(true)}>Add account</Button>}
       />
     );
-  else body = <AccountsTable rows={accounts.data} onHistory={setHistory} />;
+  else body = <AccountsTable rows={accounts.data} readOnly={readOnly} onEdit={setEditing} onHistory={setHistory} />;
   return (
     <div className="mb-report">
       <PageHeader title="Accounts" actions={add} />
       {body}
       <SidePanel open={adding} onClose={() => setAdding(false)} title="Add account" width={520}>
         <AccountForm onDone={() => setAdding(false)} />
+      </SidePanel>
+      <SidePanel
+        open={editing !== null && !readOnly}
+        onClose={() => setEditing(null)}
+        title="Edit account"
+        subtitle={editing?.name}
+        width={520}
+      >
+        {editing ? <EditAccountForm key={editing.id} account={editing} onDone={() => setEditing(null)} /> : null}
       </SidePanel>
       <SidePanel
         open={history !== null}
@@ -72,7 +80,14 @@ const HEADERS = [
   ["", ""],
 ] as const;
 
-function AccountsTable({ rows, onHistory }: { rows: SourceAccount[]; onHistory: (a: SourceAccount) => void }) {
+interface AccountsTableProps {
+  rows: SourceAccount[];
+  readOnly: boolean;
+  onEdit: (a: SourceAccount) => void;
+  onHistory: (a: SourceAccount) => void;
+}
+
+function AccountsTable({ rows, readOnly, onEdit, onHistory }: AccountsTableProps) {
   return (
     <table className="mb-journal mb-accounts" aria-label="Accounts">
       <thead>
@@ -97,6 +112,11 @@ function AccountsTable({ rows, onHistory }: { rows: SourceAccount[]; onHistory: 
             <td className="mb-num">{formatCents(a.balanceCents)}</td>
             <td>{lastImport(a)}</td>
             <td>
+              {readOnly ? null : (
+                <Button size="sm" variant="ghost" aria-label={`Edit ${a.name}`} onClick={() => onEdit(a)}>
+                  Edit
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"

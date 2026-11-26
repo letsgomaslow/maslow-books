@@ -19,6 +19,11 @@ export const KIND_LABELS: Record<SourceAccountKind, string> = {
   other: "Other",
 };
 
+const CLASS_LABELS = { bank: "Bank account", card: "Credit card", loan: "Loan" } as const;
+
+/** The user's word for the account when they gave one, else what its ledger says (Mercury accounts). */
+export const accountType = (a: SourceAccount): string => (a.kind ? KIND_LABELS[a.kind] : CLASS_LABELS[a.accountClass]);
+
 interface Draft {
   kind: SourceAccountKind;
   name: string;
@@ -30,9 +35,13 @@ interface Draft {
 
 const EMPTY: Draft = { kind: "checking", name: "", institution: "", last4: "", openingAmount: "", openingDate: "" };
 
-type Problems = Partial<Record<"name" | "last4" | "openingAmount" | "openingDate", string>>;
+export type Problems = Partial<Record<"name" | "last4" | "openingAmount" | "openingDate", string>>;
 
-function problemsOf(d: Draft): Problems {
+/** The fields both account forms validate. */
+export type AccountFields = Pick<Draft, "name" | "last4" | "openingAmount" | "openingDate">;
+
+/** What is wrong with the name, last 4 and opening balance; shared by the add and edit forms. */
+export function problemsOf(d: AccountFields): Problems {
   const p: Problems = {};
   const name = d.name.trim();
   if (name === "") p.name = "Enter an account name";

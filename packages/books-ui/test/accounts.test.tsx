@@ -135,3 +135,120 @@ describe("Accounts screen", () => {
     expect(screen.queryByRole("button", { name: "Add account" })).not.toBeInTheDocument();
   });
 });
+
+describe("Edit account", () => {
+  const putPath = `PUT ${co}/source-accounts/sa-1`;
+  const openEdit = async (name = "Mercury Checking") => {
+    await userEvent.click(await screen.findByRole("button", { name: `Edit ${name}` }));
+    return screen.findByRole("dialog", { name: "Edit account" });
+  };
+  const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT");
+
+  test("Edit renames an account and sends only the name", async () => {
+    const { calls } = renderAccounts({
+      [`GET ${co}/source-accounts`]: [account({})],
+      [putPath]: account({ name: "Ops Checking" }),
+    });
+    const panel = await openEdit();
+    expect(within(panel).getByText("Mercury Checking")).toBeInTheDocument();
+    const name = within(panel).getByLabelText("Account name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Ops Checking");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save account" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0]?.body).toEqual({ name: "Ops Checking" });
+    expect(await screen.findByText("Saved Ops Checking.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit account" })).not.toBeInTheDocument());
+  });
+
+  test('editing last 4 to "12a4" shows "Enter exactly 4 digits" and sends nothing', async () => {
+    const { calls } = renderAccounts({ [`GET ${co}/source-accounts`]: [account({ last4: "1234" })] });
+    const panel = await openEdit();
+    const last4 = within(panel).getByLabelText("Last 4 digits");
+    await userEvent.clear(last4);
+    await userEvent.type(last4, "12a4");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save account" }));
+    expect(await within(panel).findByText("Enter exactly 4 digits")).toBeInTheDocument();
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  test("setting a starting balance sends it", async () => {
+    const { calls } = renderAccounts({
+      [`GET ${co}/source-accounts`]: [account({})],
+      [putPath]: account({}),
+    });
+    const panel = await openEdit();
+    await userEvent.type(within(panel).getByLabelText("Starting balance"), "2,500.00");
+    await userEvent.type(within(panel).getByLabelText("Starting balance date"), "2025-12-31");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save account" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0]?.body).toEqual({ openingBalance: { date: "2025-12-31", amountCents: "250000" } });
+  });
+
+  test("clearing the starting balance sends openingBalance null", async () => {
+    const { calls } = renderAccounts({
+      [`GET ${co}/source-accounts`]: [
+        account({ startingBalance: { date: "2026-01-01", amountCents: "250000", shared: false } }),
+      ],
+      [putPath]: account({}),
+    });
+    const panel = await openEdit();
+    expect(within(panel).getByLabelText("Starting balance")).toHaveValue("2,500.00");
+    await userEvent.clear(within(panel).getByLabelText("Starting balance"));
+    await userEvent.clear(within(panel).getByLabelText("Starting balance date"));
+    await userEvent.click(within(panel).getByRole("button", { name: "Save account" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0]?.body).toEqual({ openingBalance: null });
+  });
+
+  test("a starting balance in locked months shows read-only", async () => {
+    renderAccounts({
+      [`GET ${co}/source-accounts`]: [
+        account({ startingBalance: { date: "2025-12-31", amountCents: "250000", shared: false } }),
+      ],
+    });
+    const panel = await openEdit();
+    expect(
+      within(panel).getByText("The books are closed through Dec 31, 2025, so this starting balance can't change here."),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText("2,500.00 on Dec 31, 2025")).toBeInTheDocument();
+    expect(within(panel).queryByLabelText("Starting balance")).not.toBeInTheDocument();
+  });
+
+  test("a shared starting balance shows read-only", async () => {
+    renderAccounts({
+      [`GET ${co}/source-accounts`]: [
+        account({ startingBalance: { date: "2026-01-01", amountCents: "250000", shared: true } }),
+      ],
+    });
+    const panel = await openEdit();
+    expect(
+      within(panel).getByText("Set together with other accounts' starting balances, so it can't change here."),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByLabelText("Starting balance")).not.toBeInTheDocument();
+  });
+
+  test("Archive account sends archived true; Unarchive account sends false", async () => {
+    const { calls } = renderAccounts({
+      [`GET ${co}/source-accounts`]: [account({}), account({ id: "sa-2", name: "Old Savings", archived: true })],
+      [putPath]: account({ archived: true }),
+      [`PUT ${co}/source-accounts/sa-2`]: account({ id: "sa-2", archived: false }),
+    });
+    let panel = await openEdit();
+    await userEvent.click(within(panel).getByRole("button", { name: "Archive account" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0]?.body).toEqual({ archived: true });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit account" })).not.toBeInTheDocument());
+    panel = await openEdit("Old Savings");
+    await userEvent.click(within(panel).getByRole("button", { name: "Unarchive account" }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(2));
+    expect(puts(calls)[1]?.body).toEqual({ archived: false });
+  });
+
+  test("the mirror shows no Edit", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderAccounts({ [`GET /api/companies/${MIRROR.id}/source-accounts`]: [account({})] });
+    await screen.findByRole("table", { name: "Accounts" });
+    expect(screen.queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
+  });
+});
