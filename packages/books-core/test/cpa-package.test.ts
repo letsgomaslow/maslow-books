@@ -5,16 +5,19 @@ import { and, eq } from "drizzle-orm";
 import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
-import { auditLog, entryAttachments } from "../src/db/schema.ts";
+import { auditLog, entryAttachments, ledgers } from "../src/db/schema.ts";
 import {
   buildCpaPackage,
   centsToDecimal,
   createCompany,
   createDemoBusiness,
   createFileStore,
+  createSourceAccount,
   type FileStore,
   incomeStatement,
+  postEntry,
   savePayee,
+  setTypedStatementBalance,
   TAX_DISCLAIMER,
   updateBusinessProfile,
 } from "../src/index.ts";
@@ -189,6 +192,32 @@ describe("the CPA package", () => {
     );
     expect(files.get("business-details.txt")).toContain("EIN (masked): Not on file");
     expect(files.get("README.txt")).not.toContain("Year-end facts");
+  }, 120_000);
+
+  it('the README prints the failing bank item and "not ready"', async () => {
+    const { id } = await createCompany(db, { name: "Bank Co", booksStartDate: "2026-01-01", chart: "starter" }, "t");
+    const account = await createSourceAccount(db, id, { name: "Checking", kind: "checking" }, "t");
+    const [income] = await db
+      .select({ id: ledgers.id })
+      .from(ledgers)
+      .where(and(eq(ledgers.companyId, id), eq(ledgers.sortCode, "41000")));
+    if (!account.ledgerId || !income) throw new Error("fixture ledgers missing");
+    const lines = [
+      { ledgerId: account.ledgerId, amountCents: 100_000n },
+      { ledgerId: income.id, amountCents: -100_000n },
+    ];
+    await postEntry(db, id, { date: "2026-03-05", description: "Deposit", creationSource: "manual", lines }, "t");
+    await setTypedStatementBalance(
+      db,
+      id,
+      { sourceAccountId: account.id, endDate: "2026-03-31", endingCents: 95_000n },
+      "t",
+    );
+    const readme = (await unzipped(false, id)).get("README.txt") ?? "";
+    expect(readme).toContain(
+      "✗ To do  Bank accounts match statements through Dec 31: Doesn't match your bank: Checking (Mar 2026)",
+    );
+    expect(readme).toContain("Year-end checklist: not ready");
   }, 120_000);
 
   it("package README carries the facts (an S corporation); the file list is unchanged", async () => {

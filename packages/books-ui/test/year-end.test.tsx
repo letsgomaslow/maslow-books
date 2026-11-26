@@ -22,7 +22,7 @@ describe("Year end screen", () => {
   test("one h1 with the year; each check shows its status as text, its detail and a link to where it's fixed", async () => {
     const { calls } = renderYearEnd(NOT_READY);
     expect(await screen.findByRole("heading", { level: 1, name: "Year end 2026" })).toBeInTheDocument();
-    await screen.findByText("3 of 7 checks still to do for 2026.");
+    await screen.findByText("3 of 8 checks still to do for 2026.");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     const reviewed = rowOf("All transactions reviewed");
     expect(within(reviewed).getByText("To do")).toBeInTheDocument();
@@ -82,9 +82,19 @@ describe("Year end: owner-pay facts (S corporations)", () => {
     expect(section.textContent).not.toMatch(/reasonable|should|too (low|high)|%|ratio/i);
   });
 
+  test('Year end lists "Bank accounts match statements through Dec 31"', async () => {
+    renderYearEnd(NOT_READY);
+    const row = await screen.findByRole("link", { name: "Bank accounts match statements through Dec 31" });
+    expect(row).toHaveAttribute("href", "/reconciliation?year=2026");
+    expect(within(rowOf("Bank accounts match statements through Dec 31")).getByText("Done")).toBeInTheDocument();
+    const labels = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    const at = (text: string) => labels.findIndex((l) => l.includes(text));
+    expect(at("Bank accounts match statements")).toBe(at("Transfers clear to zero") + 1);
+  });
+
   test("no section when there are no facts (not an S corporation)", async () => {
     renderYearEnd(NOT_READY);
-    await screen.findByText("3 of 7 checks still to do for 2026.");
+    await screen.findByText("3 of 8 checks still to do for 2026.");
     expect(screen.queryByRole("heading", { level: 2, name: /Year-end questions/ })).not.toBeInTheDocument();
   });
 });

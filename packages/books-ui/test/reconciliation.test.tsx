@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   COMPANY_STORAGE_KEY,
   type MercuryAccount,
@@ -352,6 +352,21 @@ describe("Reconciliation screen", () => {
     await userEvent.click(await monthPill(/^Mar/));
     await screen.findByRole("region", { name: "Period ending Mar 31, 2026" });
     expect(screen.queryByLabelText("Statement ending balance")).not.toBeInTheDocument();
+  });
+
+  test("a typed balance also refreshes Year end (the tax scope)", async () => {
+    const { queryClient } = renderScreen({ [`PUT ${co}/reconciliation/sa-chk/statement`]: PERIODS });
+    await userEvent.click(await monthPill(/^May/));
+    await userEvent.type(await screen.findByLabelText("Statement ending balance"), "20.00");
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await userEvent.click(screen.getByRole("button", { name: "Save balance" }));
+    // The write refreshes by scope: ask each invalidation whether it reaches a cached Year end (tax) query.
+    const taxKey = ["books", "company", WORKING.id, "tax", { part: "yearEnd", year: 2026 }];
+    queryClient.setQueryData(taxKey, {});
+    const taxQuery = queryClient.getQueryCache().find({ queryKey: taxKey });
+    await waitFor(() =>
+      expect(invalidate.mock.calls.some(([filters]) => taxQuery && filters?.predicate?.(taxQuery))).toBe(true),
+    );
   });
 
   test("Find the difference lists a suspect and opens its entry", async () => {

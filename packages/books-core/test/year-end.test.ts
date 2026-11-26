@@ -12,6 +12,7 @@ import {
   savePayee,
   setCloseDate,
   setReviewStatus,
+  setTypedStatementBalance,
   updateBusinessProfile,
   type YearEndChecklist,
   type YearEndItem,
@@ -110,7 +111,7 @@ afterEach(async () => {
 });
 
 describe("year-end checklist", () => {
-  it("lists the seven items in order, with labels and app links", async () => {
+  it("lists the eight items in order, with labels and app links", async () => {
     const c = await check();
     expect(c.taxYear).toBe(2026);
     expect(c.items.map((i) => [i.key, i.label, i.link])).toEqual([
@@ -118,6 +119,7 @@ describe("year-end checklist", () => {
       // The year's General ledger: it shows journal-only lines too (the Transactions filter shows bank rows only).
       ["uncategorized", "No uncategorized balance", "/reports/general-ledger?from=2026-01-01&to=2026-12-31"],
       ["clearing", "Transfers clear to zero", "/cleanup-tasks"],
+      ["bankMatch", "Bank accounts match statements through Dec 31", "/reconciliation?year=2026"],
       ["contractors", "1099 contractors complete", "/taxes/contractors?year=2026"],
       ["business", "Business details complete", "/settings"],
       ["closed", "Books closed through Dec 31", "/settings"],
@@ -222,6 +224,53 @@ describe("year-end checklist", () => {
     );
   });
 
+  const typed = (endDate: string, cents: bigint) =>
+    setTypedStatementBalance(db, companyId, { sourceAccountId: checking.id, endDate, endingCents: cents }, "test");
+
+  it('the item sits after "Transfers clear to zero"', async () => {
+    const keys = (await check()).items.map((i) => i.key);
+    expect(keys.indexOf("bankMatch")).toBe(keys.indexOf("clearing") + 1);
+  });
+
+  it("the bank item fails naming the account and months", async () => {
+    await bank("2026-03-05", "Deposit", 100_000n, "41000");
+    await typed("2026-03-31", 95_000n);
+    const c = await check();
+    expect(item(c, "bankMatch")).toMatchObject({
+      ok: false,
+      count: 1,
+      detail: "Doesn't match your bank: Checking (Mar 2026)",
+      link: `/reconciliation?account=${checking.id}&year=2026`,
+    });
+    expect(c.ready).toBe(false);
+  });
+
+  it("two mismatched periods in one month name the month once", async () => {
+    await bank("2026-03-05", "Deposit", 100_000n, "41000");
+    await typed("2026-03-14", 95_000n);
+    await typed("2026-03-31", 95_000n);
+    const found = item(await check(), "bankMatch");
+    expect(found.count).toBe(2);
+    expect(found.detail).toBe("Doesn't match your bank: Checking (Mar 2026)");
+  });
+
+  it("the bank item passes with a no-statement note", async () => {
+    await bank("2026-01-05", "Deposit", 1_000n, "41000");
+    await bank("2026-02-05", "Deposit", 1_000n, "41000");
+    await bank("2026-03-05", "Deposit", 1_000n, "41000");
+    const c = await yearEndChecklist(db, companyId, { taxYear: 2026, today: "2026-03-15" });
+    expect(item(c, "bankMatch")).toMatchObject({
+      ok: true,
+      count: 0,
+      detail: "Every 2026 statement matches your bank · No statement yet for 2 months",
+    });
+  });
+
+  it("the bank item passes plainly when nothing is missing", async () => {
+    const found = item(await yearEndChecklist(db, companyId, { taxYear: 2026, today: "2026-03-15" }), "bankMatch");
+    expect(found).toMatchObject({ ok: true, detail: "Every 2026 statement matches your bank" });
+  });
+
   it("is ready when every item passes", async () => {
     await updateBusinessProfile(db, companyId, COMPLETE, "test");
     const id = await bank("2026-02-03", "Sales deposit", 1_000_000n, "41000");
@@ -237,7 +286,7 @@ describe("year-end checklist", () => {
     const { id: mirror } = await createCompany(db, { name: "Mirror", booksStartDate: "2025-01-01", kind: "mirror" });
     const before = await db.execute<{ n: string }>(sql`select count(*) as n from audit_log`);
     const c = await yearEndChecklist(db, mirror, { taxYear: 2026 });
-    expect(c.items).toHaveLength(7);
+    expect(c.items).toHaveLength(8);
     const after = await db.execute<{ n: string }>(sql`select count(*) as n from audit_log`);
     expect(after.rows[0]?.n).toBe(before.rows[0]?.n);
   });

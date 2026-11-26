@@ -1757,7 +1757,15 @@ export interface ContractorSummary {
   rows: ContractorRow[];
 }
 
-export type YearEndKey = "reviewed" | "uncategorized" | "clearing" | "contractors" | "business" | "closed" | "mapped";
+export type YearEndKey =
+  | "reviewed"
+  | "uncategorized"
+  | "clearing"
+  | "bankMatch"
+  | "contractors"
+  | "business"
+  | "closed"
+  | "mapped";
 
 /** One check before a year's books are ready for the tax return; `link` is the app route that fixes it. */
 export interface YearEndItem {

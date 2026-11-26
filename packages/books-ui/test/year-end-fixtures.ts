@@ -32,6 +32,13 @@ export const NOT_READY: YearEndChecklist = {
       link: "/reports/general-ledger?from=2026-01-01&to=2026-12-31&ledger=l-uncat-out",
     }),
     item({ key: "clearing", label: "Transfers clear to zero", count: 0, amountCents: "0", link: "/cleanup-tasks" }),
+    item({
+      key: "bankMatch",
+      label: "Bank accounts match statements through Dec 31",
+      count: 0,
+      detail: "Every 2026 statement matches your bank",
+      link: "/reconciliation?year=2026",
+    }),
     item({ key: "contractors", label: "1099 contractors complete", count: 0, link: "/taxes/contractors?year=2026" }),
     item({ key: "business", label: "Business details complete", link: "/settings" }),
     item({

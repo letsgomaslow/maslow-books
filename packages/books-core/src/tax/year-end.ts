@@ -1,11 +1,12 @@
 import { CLEARING_LEDGER_SQL } from "../cleanup/detectors.ts";
 import { countUnreviewed, ledgerBalances } from "../close/checklist.ts";
-import { formatLongDate, localToday } from "../dates.ts";
+import { formatLongDate, lastMonthEnd, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { loadCompany } from "../ledger/company-state.ts";
 import { type Cents, formatCents } from "../money.ts";
 import { getBusinessProfile } from "../profile/business-profile.ts";
 import type { BusinessProfile } from "../profile/fields.ts";
+import { bankMatch } from "../reconcile/bank-match.ts";
 import { ledgerActivity, loadLedgers } from "../reports/activity.ts";
 import { catalogFor } from "./catalog/index.ts";
 import { contractorSummary, listPayeeCandidates } from "./contractors.ts";
@@ -13,7 +14,15 @@ import { TaxError } from "./errors.ts";
 import { isUncategorized, type LedgerRow, resolveAll, uncategorizedPurpose, yearActivity } from "./mapping.ts";
 import { taxSummary } from "./summary.ts";
 
-export type YearEndKey = "reviewed" | "uncategorized" | "clearing" | "contractors" | "business" | "closed" | "mapped";
+export type YearEndKey =
+  | "reviewed"
+  | "uncategorized"
+  | "clearing"
+  | "bankMatch"
+  | "contractors"
+  | "business"
+  | "closed"
+  | "mapped";
 
 /** One check before the year's books are ready for the tax return; `link` is the app route that fixes it. */
 export interface YearEndItem {
@@ -131,8 +140,47 @@ async function clearingItem(db: BooksDb, companyId: string, y: number): Promise<
   };
 }
 
+/** `Jan 1`: a date without its year. */
+const monthDay = (iso: string): string => formatLongDate(iso).replace(/, \d+$/, "");
+
+/** `Mar 2026`: a statement month, from its end date. */
+const monthYear = (iso: string): string => `${formatLongDate(iso).slice(0, 3)} ${iso.slice(0, 4)}`;
+
 /**
- * 4. 1099 contractors that need a form but miss details (`count`, the blockers); payee keys paid at least the
+ * 4. Every bank and card statement period ending in the year matches its statement (`bankMatch` over the calendar
+ * year). Months with no statement yet never fail it: they are a quiet note, counted only through last month.
+ */
+async function bankMatchItem(db: BooksDb, companyId: string, y: number, today: string): Promise<YearEndItem> {
+  const { to } = yearBounds(y);
+  const match = await bankMatch(db, companyId, { after: `${y - 1}-12-31`, through: to });
+  const label = `Bank accounts match statements through ${monthDay(to)}`;
+  const base = { key: "bankMatch", label, amountCents: null } as const;
+  const failing = match.accounts.filter((a) => a.mismatchedEnds.length > 0);
+  if (failing.length > 0) {
+    const parts = failing.map((a) => `${a.name} (${[...new Set(a.mismatchedEnds.map(monthYear))].join(", ")})`);
+    return {
+      ...base,
+      ok: false,
+      count: match.mismatched,
+      detail: `Doesn't match your bank: ${parts.join("; ")}`,
+      link: `/reconciliation?account=${failing[0]?.sourceAccountId}&year=${y}`,
+    };
+  }
+  // The window already ends at Dec 31, so "through the earlier of Dec 31 and last month" is just last month.
+  const last = lastMonthEnd(today);
+  const missing = match.accounts.reduce((n, a) => n + a.noStatementEnds.filter((e) => e <= last).length, 0);
+  const note = missing === 0 ? "" : ` · No statement yet for ${plural(missing, "month")}`;
+  return {
+    ...base,
+    ok: true,
+    count: 0,
+    detail: `Every ${y} statement matches your bank${note}`,
+    link: `/reconciliation?year=${y}`,
+  };
+}
+
+/**
+ * 5. 1099 contractors that need a form but miss details (`count`, the blockers); payee keys paid at least the
  * threshold that nobody has looked at yet are named in the detail but never block.
  */
 async function contractorsItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
@@ -169,7 +217,7 @@ export function missingBusinessDetails(p: BusinessProfile): string[] {
   return missing;
 }
 
-/** 5. Legal name, tax classification, EIN (unless Schedule C) and the full address. */
+/** 6. Legal name, tax classification, EIN (unless Schedule C) and the full address. */
 function businessItem(profile: BusinessProfile): YearEndItem {
   const missing = missingBusinessDetails(profile);
   return {
@@ -186,7 +234,7 @@ function businessItem(profile: BusinessProfile): YearEndItem {
   };
 }
 
-/** 6. The books are closed through Dec 31 of the year. */
+/** 7. The books are closed through Dec 31 of the year. */
 function closedItem(closeDate: string | null, y: number): YearEndItem {
   const { to } = yearBounds(y);
   return {
@@ -201,7 +249,7 @@ function closedItem(closeDate: string | null, y: number): YearEndItem {
 }
 
 /**
- * 7. Every P&L ledger with activity in the year has a tax line (ruling F1: the summary's `unmapped`). With no tax
+ * 8. Every P&L ledger with activity in the year has a tax line (ruling F1: the summary's `unmapped`). With no tax
  * classification, or a year no catalog covers, the item fails with the reason instead of failing the checklist.
  */
 async function mappedItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
@@ -259,9 +307,6 @@ function tallyOwnerPay(
   }
   return t;
 }
-
-/** `Jan 1`: a date without its year. */
-const monthDay = (iso: string): string => formatLongDate(iso).replace(/, \d+$/, "");
 
 /** The facts as sentences: the window, the totals, and what may be missing from them. Never advice. */
 function ownerPayLines(f: Omit<OwnerPayFacts, "title" | "lines" | "questions">): string[] {
@@ -335,7 +380,7 @@ export async function ownerPayFacts(
 
 /**
  * What's left before the year's books are ready for the tax return, in order: transactions reviewed, nothing
- * uncategorized, transfers cleared, 1099 contractors complete, business details complete, the books closed through
+ * uncategorized, transfers cleared, bank accounts matching their statements, 1099 contractors complete, business details complete, the books closed through
  * Dec 31, and every P&L account with activity on a tax line. Reads only (works on the mirror); `ready` when all pass.
  * For an S corporation it also carries the owner-pay facts as of `today` (default `localToday()`); they never change
  * `ready`.
@@ -353,6 +398,7 @@ export async function yearEndChecklist(
     await reviewedItem(db, companyId, y),
     await uncategorizedItem(db, companyId, y),
     await clearingItem(db, companyId, y),
+    await bankMatchItem(db, companyId, y, opts.today ?? localToday()),
     await contractorsItem(db, companyId, y),
     businessItem(profile),
     closedItem(company.closeDate, y),

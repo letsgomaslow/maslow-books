@@ -60,14 +60,14 @@ describe("CPA package dialog", () => {
     const dialog = screen.getByRole("dialog", { name: "CPA package for 2026" });
     expect(within(dialog).getByText(MASKED_TAX_IDS_NOTE)).toBeInTheDocument();
     expect(MASKED_TAX_IDS_NOTE).toBe(
-      "The files Maslow Books writes show tax ID numbers masked (last 4 digits). Receipts are copied as uploaded and " +
-        "are not masked: a W-9 or payment confirmation may show a full number, so review them before sharing, or leave " +
-        "them out. Your tax professional will ask you for the full numbers directly.",
+      "Tax ID numbers in the files Maslow Books writes show only the last 4 digits. Receipts are copied exactly as " +
+        "you uploaded them: check them for full card, account or tax ID numbers before you send this file.",
     );
-    const receipts = within(dialog).getByRole("checkbox", { name: "Include receipts" });
-    expect(receipts).toBeChecked();
-    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(1);
+    const group = within(dialog).getByRole("group", { name: "Include receipts?" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(2);
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/full numbers in the package|include tax id/i)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("radio", { name: "Include receipts" }));
     await user.click(within(dialog).getByRole("button", { name: "Download" }));
     expect(await screen.findByRole("status", { name: "CPA package download" })).toHaveTextContent(
       "Downloaded acme-2026-cpa-package.zip.",
@@ -81,13 +81,46 @@ describe("CPA package dialog", () => {
     expect(trigger).toHaveFocus();
   });
 
-  test("unticking receipts asks for the package without them", async () => {
+  test("Download can't be pressed until a receipts choice is made", async () => {
     const user = userEvent.setup();
     const { fetch } = renderAt(READY);
     await user.click(await screen.findByRole("button", { name: "Download CPA package" }));
-    await user.click(screen.getByRole("checkbox", { name: "Include receipts" }));
+    const dialog = screen.getByRole("dialog");
+    for (const radio of within(dialog).getAllByRole("radio")) expect(radio).not.toBeChecked();
+    const download = within(dialog).getByRole("button", { name: "Download" });
+    expect(download).toHaveAttribute("aria-disabled", "true");
+    expect(download).not.toBeDisabled();
+    await user.click(download);
+    expect(requestedUrls(fetch).some((u) => u.includes("/cpa-package"))).toBe(false);
+    await user.click(within(dialog).getByRole("radio", { name: "Leave receipts out" }));
+    expect(download).not.toHaveAttribute("aria-disabled");
+  });
+
+  test('"Leave receipts out" asks for includeReceipts=false', async () => {
+    const user = userEvent.setup();
+    const { fetch } = renderAt(READY);
+    await user.click(await screen.findByRole("button", { name: "Download CPA package" }));
+    await user.click(screen.getByRole("radio", { name: "Leave receipts out" }));
     await user.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(requestedUrls(fetch)).toContain(`${co}/cpa-package?year=2026&includeReceipts=false`));
+  });
+
+  test('the dialog says "Not ready: 2 checks still to do. The README inside says so too."', async () => {
+    const user = userEvent.setup();
+    const twoLeft: YearEndChecklist = {
+      ...NOT_READY,
+      items: NOT_READY.items.map((i) => (i.key === "closed" ? { ...i, ok: true } : i)),
+    };
+    renderAt(twoLeft);
+    await user.click(await screen.findByRole("button", { name: "Download anyway (not ready)" }));
+    expect(screen.getByText("Not ready: 2 checks still to do. The README inside says so too.")).toBeInTheDocument();
+  });
+
+  test('a ready year says "Ready for your CPA"', async () => {
+    const user = userEvent.setup();
+    renderAt(READY);
+    await user.click(await screen.findByRole("button", { name: "Download CPA package" }));
+    expect(screen.getByText("Ready for your CPA")).toBeInTheDocument();
   });
 
   test("Esc closes the dialog without a request and returns focus", async () => {
@@ -106,6 +139,7 @@ describe("CPA package dialog", () => {
     const user = userEvent.setup();
     renderAt(READY, apiError(400, "TAX_IDS_NOT_ALLOWED", "Tax IDs are never included"));
     await user.click(await screen.findByRole("button", { name: "Download CPA package" }));
+    await user.click(screen.getByRole("radio", { name: "Include receipts" }));
     await user.click(screen.getByRole("button", { name: "Download" }));
     const dialog = screen.getByRole("dialog");
     expect(

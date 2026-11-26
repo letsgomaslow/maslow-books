@@ -352,6 +352,16 @@ describe("Tax summary", () => {
     expect(within(meals).getByRole("link", { name: /IRS source/ })).toHaveAttribute("href", MEALS_SOURCE);
   });
 
+  test('Tax summary links "Get the CPA package" to Year end for its year and has no download button', async () => {
+    renderAt("/taxes/summary");
+    await screen.findByRole("table", { name: "Deductions" });
+    expect(screen.getByRole("link", { name: "Get the CPA package" })).toHaveAttribute(
+      "href",
+      "/taxes/year-end?year=2026",
+    );
+    expect(screen.queryByRole("button", { name: /Download/ })).not.toBeInTheDocument();
+  });
+
   test("clicking a ledger's amount opens its lines for the year; Esc returns focus", async () => {
     const user = userEvent.setup();
     const { fetch } = renderAt("/taxes/summary");
@@ -384,8 +394,6 @@ describe("Tax summary", () => {
       "href",
       `${co}/tax/summary.csv?year=2026&form=schedule_c`,
     );
-    // The CPA package downloads from here too (Task 7); Year end says whether the year is ready.
-    expect(screen.getByRole("button", { name: "Download CPA package" })).toBeInTheDocument();
   });
 
   test("without a tax classification, says so and links to Settings", async () => {

@@ -10,12 +10,15 @@ import { downloadBlob } from "../reports/csv";
  * Books writes; receipts are the owner's uploads, copied as they are.
  */
 export const MASKED_TAX_IDS_NOTE =
-  "The files Maslow Books writes show tax ID numbers masked (last 4 digits). Receipts are copied as uploaded and " +
-  "are not masked: a W-9 or payment confirmation may show a full number, so review them before sharing, or leave " +
-  "them out. Your tax professional will ask you for the full numbers directly.";
+  "Tax ID numbers in the files Maslow Books writes show only the last 4 digits. Receipts are copied exactly as you " +
+  "uploaded them: check them for full card, account or tax ID numbers before you send this file.";
 
 export interface PackageDialogProps {
   taxYear: number;
+  /** Whether the year's checklist is all done; the dialog says so beside the download. */
+  ready: boolean;
+  /** How many checklist items are still to do. */
+  toDo: number;
   onClose: () => void;
   /** Called with the saved file's name once the download is handed to the browser. */
   onDownloaded: (fileName: string) => void;
@@ -23,14 +26,38 @@ export interface PackageDialogProps {
   onStatus: (status: string) => void;
 }
 
-/** Asks for the year's CPA package (receipts optional, on by default) and saves it. */
-export function PackageDialog({ taxYear, onClose, onDownloaded, onStatus }: PackageDialogProps) {
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** One radio with its label; neither of a pair starts chosen. */
+function RadioChoice({
+  name,
+  label,
+  checked,
+  onPick,
+}: {
+  name: string;
+  label: string;
+  checked: boolean;
+  onPick: () => void;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <input id={id} type="radio" name={name} checked={checked} onChange={onPick} />
+      <label htmlFor={id}>{label}</label>
+    </div>
+  );
+}
+
+/** Asks for the year's CPA package and whether to include receipts (never assumed), then saves it. */
+export function PackageDialog({ taxYear, ready, toDo, onClose, onDownloaded, onStatus }: PackageDialogProps) {
   const fetchPackage = useCpaPackage();
-  const checkboxId = useId();
-  const [includeReceipts, setIncludeReceipts] = useState(true);
+  const name = useId();
+  const [includeReceipts, setIncludeReceipts] = useState<boolean | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const download = async () => {
+    if (includeReceipts === null || pending) return;
     setPending(true);
     setError(null);
     onStatus(`Preparing the CPA package for ${taxYear}…`);
@@ -49,23 +76,33 @@ export function PackageDialog({ taxYear, onClose, onDownloaded, onStatus }: Pack
   const footer = (
     <>
       <Button onClick={onClose}>Cancel</Button>
-      <Button variant="primary" disabled={pending} onClick={download}>
+      <Button variant="primary" aria-disabled={includeReceipts === null || pending || undefined} onClick={download}>
         {pending ? "Preparing…" : "Download"}
       </Button>
     </>
   );
   return (
     <Dialog open onClose={onClose} size="sm" title={`CPA package for ${taxYear}`} footer={footer}>
-      <div className="mb-settings__check">
-        <input
-          id={checkboxId}
-          type="checkbox"
-          checked={includeReceipts}
-          disabled={pending}
-          onChange={(e) => setIncludeReceipts(e.target.checked)}
+      <p>
+        {ready
+          ? "Ready for your CPA"
+          : `Not ready: ${plural(toDo, "check")} still to do. The README inside says so too.`}
+      </p>
+      <fieldset className="mb-settings__check" disabled={pending}>
+        <legend>Include receipts?</legend>
+        <RadioChoice
+          name={name}
+          label="Leave receipts out"
+          checked={includeReceipts === false}
+          onPick={() => setIncludeReceipts(false)}
         />
-        <label htmlFor={checkboxId}>Include receipts</label>
-      </div>
+        <RadioChoice
+          name={name}
+          label="Include receipts"
+          checked={includeReceipts === true}
+          onPick={() => setIncludeReceipts(true)}
+        />
+      </fieldset>
       <div className="mb-tax-note" role="note">
         <p>{MASKED_TAX_IDS_NOTE}</p>
       </div>
@@ -76,16 +113,15 @@ export function PackageDialog({ taxYear, onClose, onDownloaded, onStatus }: Pack
 
 /**
  * The package's trigger, its dialog and the download status (an `aria-live` region that stays after the dialog
- * closes). `ready` false labels it "Download anyway (not ready)"; true makes it the primary action; null (unknown,
- * as on Tax summary) is a plain "Download CPA package".
+ * closes). `ready` false labels it "Download anyway (not ready)"; true makes it the primary action.
  */
-export function PackageButton({ taxYear, ready }: { taxYear: number; ready: boolean | null }) {
+export function PackageButton({ taxYear, ready, toDo }: { taxYear: number; ready: boolean; toDo: number }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("");
-  const label = ready === false ? "Download anyway (not ready)" : "Download CPA package";
+  const label = ready ? "Download CPA package" : "Download anyway (not ready)";
   return (
     <>
-      <Button size="sm" variant={ready === true ? "primary" : "secondary"} onClick={() => setOpen(true)}>
+      <Button size="sm" variant={ready ? "primary" : "secondary"} onClick={() => setOpen(true)}>
         {label}
       </Button>
       <span className="mb-tax__status" role="status" aria-live="polite" aria-label="CPA package download">
@@ -94,6 +130,8 @@ export function PackageButton({ taxYear, ready }: { taxYear: number; ready: bool
       {open ? (
         <PackageDialog
           taxYear={taxYear}
+          ready={ready}
+          toDo={toDo}
           onClose={() => setOpen(false)}
           onStatus={setStatus}
           onDownloaded={(name) => {

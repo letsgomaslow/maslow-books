@@ -385,7 +385,7 @@ const LEDGER_WRITE: Scope[] = [
 ];
 // Review status is a year-end check (`tax` scope).
 const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "checklist", "tax"];
-const TASK_WRITE: Scope[] = ["tasks", "dashboard", "checklist"];
+const TASK_WRITE: Scope[] = ["tasks", "dashboard", "checklist", "tax"];
 
 /** Marks the company's queries in `scopes` (or all of it, plus the company list) stale, in one pass. */
 function invalidate(qc: QueryClient, companyId: string, scopes: Scope[] | "company"): Promise<unknown> {
@@ -1190,8 +1190,8 @@ export function useReconciliationDifferences(sourceAccountId: string | null, end
   });
 }
 
-/** A reconciliation write changes the periods, Home's count and the close checklist's line. */
-const RECONCILE_WRITE: Scope[] = ["reconciliation", "dashboard", "checklist"];
+/** A reconciliation write changes the periods, Home's count, the close checklist's line and Year end's bank item. */
+const RECONCILE_WRITE: Scope[] = ["reconciliation", "dashboard", "checklist", "tax"];
 
 export const useSetStatementBalance = () =>
   useCompanyWrite(

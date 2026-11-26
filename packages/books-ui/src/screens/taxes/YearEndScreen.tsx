@@ -111,7 +111,11 @@ export function YearEndScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-tax">
       <PageHeader
         title={`Year end ${year}`}
-        actions={data ? <PackageButton taxYear={data.taxYear} ready={data.ready} /> : null}
+        actions={
+          data ? (
+            <PackageButton taxYear={data.taxYear} ready={data.ready} toDo={data.items.filter((i) => !i.ok).length} />
+          ) : null
+        }
       />
       <div className="mb-report__controls">
         <TaxYearPicker years={years} value={year} onChange={setYear} />

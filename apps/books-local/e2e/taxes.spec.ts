@@ -250,7 +250,12 @@ async function checkYearEnd(page: Page, year: number): Promise<void> {
     "Books closed through Dec 31",
     "Every account with activity has a tax line",
   ];
-  const done = ["Transfers clear to zero", "1099 contractors complete", "Business details complete"];
+  const done = [
+    "Transfers clear to zero",
+    "Bank accounts match statements through Dec 31",
+    "1099 contractors complete",
+    "Business details complete",
+  ];
   for (const label of todo) await expect(yearEndItem(page, label)).toContainText("✗ To do");
   for (const label of done) await expect(yearEndItem(page, label)).toContainText("✓ Done");
   await expect(page.getByText(`${todo.length} of ${todo.length + done.length} checks still to do`)).toBeVisible();
@@ -260,17 +265,19 @@ async function checkYearEnd(page: Page, year: number): Promise<void> {
   );
 }
 
-/** Download anyway (not ready) → Download with the defaults; resolves with the zip's files by path. */
+/** Download anyway (not ready) → choose receipts (asked, never assumed) → Download; resolves with the zip's files by path. */
 async function downloadPackage(page: Page, year: number): Promise<Record<string, Uint8Array>> {
   await page.getByRole("button", { name: "Download anyway (not ready)" }).click();
   const dialog = page.getByRole("dialog", { name: `CPA package for ${year}` });
-  await expect(dialog.getByRole("checkbox", { name: "Include receipts" })).toBeChecked();
+  const download = dialog.getByRole("button", { name: "Download", exact: true });
+  await expect(download).toHaveAttribute("aria-disabled", "true");
+  await dialog.getByRole("radio", { name: "Include receipts" }).check();
   const downloading: Promise<Download> = page.waitForEvent("download");
-  await dialog.getByRole("button", { name: "Download", exact: true }).click();
-  const download = await downloading;
-  expect(download.suggestedFilename()).toMatch(new RegExp(`-${year}-cpa-package\\.zip$`));
+  await download.click();
+  const saved = await downloading;
+  expect(saved.suggestedFilename()).toMatch(new RegExp(`-${year}-cpa-package\\.zip$`));
   await expect(page.getByRole("status", { name: "CPA package download" })).toContainText("Downloaded");
-  const path = await download.path();
+  const path = await saved.path();
   return unzipSync(new Uint8Array(await readFile(path)));
 }
 

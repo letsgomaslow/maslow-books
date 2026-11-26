@@ -166,7 +166,7 @@ describe("tax summary routes", () => {
     ]);
   });
 
-  it("GET /tax/year-end returns the seven checks with cents as strings, on the working books and the mirror", async () => {
+  it("GET /tax/year-end returns the eight checks with cents as strings, on the working books and the mirror", async () => {
     interface Item {
       key: string;
       ok: boolean;
@@ -186,6 +186,7 @@ describe("tax summary routes", () => {
         "reviewed",
         "uncategorized",
         "clearing",
+        "bankMatch",
         "contractors",
         "business",
         "closed",
