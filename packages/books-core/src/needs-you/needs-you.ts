@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import type { AiErrorCode } from "../ai/types.ts";
 import { listTasks } from "../cleanup/lifecycle.ts";
-import { closeChecklist } from "../close/checklist.ts";
+import { firstClosableDate } from "../close/checklist.ts";
 import { lastMonthEnd, nextDate } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import {
@@ -23,6 +23,7 @@ import type { Cents } from "../money.ts";
 import { periodsIn } from "../reconcile/bank-match.ts";
 import { companyFacts, monthEnd } from "../reconcile/periods.ts";
 import { reconcileAccounts } from "../reconcile/statements.ts";
+import { addMonths } from "../synth/ledger.ts";
 import { yearEndChecklist } from "../tax/year-end.ts";
 import { type ApproveGroup, approveGroups, categoryGroups, type RowGroup, waitingRows } from "./rows.ts";
 
@@ -120,7 +121,7 @@ async function runsOf(db: BooksDb, companyId: string): Promise<{ latest?: Run; l
   return { latest, lastOk };
 }
 
-/** One item per mapped (synced, not "Don't sync") account Mercury ended, or whose amounts' sign isn't chosen. */
+/** One item per mapped (synced, not "Don't sync") account Mercury ended, or paused because its sign couldn't be confirmed. */
 async function accountItems(
   db: BooksDb,
   companyId: string,
@@ -141,7 +142,8 @@ async function accountItems(
     if (ENDED_STATUSES.has(row.status ?? "")) {
       const message = `${name} is ${row.status} in Mercury.`;
       problems.push({ ...problem, code: "ACCOUNT_ENDED", message, fix: "archiveAccount" });
-    } else if (row.cardSign === null) {
+    } else if (row.cardSignEvidence !== null && row.cardSign === null) {
+      // Paused: the sign was checked and couldn't be confirmed. Before the first check the next sync settles it.
       problems.push({ ...problem, code: "SIGN_UNCONFIRMED", message: pausedText(row), fix: "chooseSign" });
     }
   }
@@ -287,17 +289,34 @@ async function activityOf(db: BooksDb, company: Company, yearEnd: string): Promi
   return { open: res.rows[0]?.open === true, year: res.rows[0]?.year === true };
 }
 
+/** The months from `first` (`YYYY-MM`) whose last day is before `today`, each with that last day. */
+function endedMonths(first: string, today: string): { month: string; through: string }[] {
+  const months: { month: string; through: string }[] = [];
+  for (let month = first; monthEnd(month) < today; month = addMonths(`${month}-01`, 1).slice(0, 7)) {
+    months.push({ month, through: monthEnd(month) });
+  }
+  return months;
+}
+
 /**
- * The month after the close date (else the books start's), once it has ended, when its close checklist passes. Only
- * that month is asked: the checklist's window starts at the close date, so a later month passes only if it does too.
+ * The earliest month after the close date (else from the books start's), among those that have ended, whose close
+ * checklist passes. Every ended month is asked, in order: a later month can pass when an earlier one doesn't (a
+ * transfer out on Nov 30 that lands Dec 1 leaves November's clearing balance off and December's level). Tasks are
+ * detected once, then one checklist per month.
  */
 async function lockItems(db: BooksDb, company: Company, today: string, hasOpen: boolean): Promise<NeedsYouItem[]> {
   if (!hasOpen) return [];
-  const month = (company.closeDate ? nextDate(company.closeDate) : company.booksStartDate).slice(0, 7);
-  const through = monthEnd(month);
-  if (through >= today) return [];
-  const { canClose } = await closeChecklist(db, company.id, through, { today });
-  return canClose ? [{ kind: "readyToLock", month, through }] : [];
+  const first = (company.closeDate ? nextDate(company.closeDate) : company.booksStartDate).slice(0, 7);
+  const months = endedMonths(first, today);
+  if (months.length === 0) return [];
+  const through = await firstClosableDate(
+    db,
+    company.id,
+    months.map((m) => m.through),
+    { today },
+  );
+  const hit = months.find((m) => m.through === through);
+  return hit ? [{ kind: "readyToLock", ...hit }] : [];
 }
 
 /**
@@ -323,7 +342,7 @@ export async function needsYou(db: BooksDb, companyId: string, today: string): P
   if (!company) throw new Error(`Unknown company ${companyId}`);
   if (company.kind === "mirror") return { items: [], count: 0, syncedAt: null };
   const activity = await activityOf(db, company, `${Number(today.slice(0, 4)) - 1}-12-31`);
-  // First: the close checklist re-detects cleanup tasks, so the task list read below is current.
+  // First: the lock check re-detects cleanup tasks (once), so the task list read below is current.
   const lock = await lockItems(db, company, today, activity.open);
   const sync = await syncItems(db, companyId);
   const deposits = await unmatchedDeposits(db, companyId, {});

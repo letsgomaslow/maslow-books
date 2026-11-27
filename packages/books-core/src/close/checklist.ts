@@ -245,6 +245,28 @@ export async function closeChecklist(
 }
 
 /**
+ * The first of `dates` (ascending) the books could close through now, else null: cleanup tasks are re-detected once (as
+ * of `opts.today`; never on the read-only mirror), then each date's checklist is read from the stored state, as
+ * `closeChecklist` would answer it. "Needs you" asks it which month is ready to lock.
+ */
+export async function firstClosableDate(
+  db: DbOrTx,
+  companyId: string,
+  dates: readonly string[],
+  opts: CloseOptions = {},
+): Promise<string | null> {
+  for (const date of dates) validateDate(date);
+  return db.transaction(async (tx) => {
+    const company = await loadCompany(tx, companyId);
+    if (company.kind === "working") await detectInTransaction(tx, companyId, opts.today ?? localToday());
+    for (const date of dates) {
+      if ((await computeChecklist(tx, companyId, date, company.closeDate)).canClose) return date;
+    }
+    return null;
+  });
+}
+
+/**
  * Close the books through `date`. Checks, in order: READ_ONLY_COMPANY, CLOSE_NOT_FORWARD (date must be after the
  * current close), CLOSE_BLOCKED (the checklist has open items; `.items` says which). Cleanup tasks are re-detected
  * (as of `opts.today`) in the same transaction before the checklist is computed.

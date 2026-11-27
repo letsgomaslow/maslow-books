@@ -16,6 +16,7 @@ import {
   type NeedsYouItem,
   needsYou,
   postBatch,
+  postEntry,
   recategorizeEntry,
   setCloseDate,
   setReviewStatus,
@@ -296,6 +297,21 @@ describe("needsYou", () => {
     ]);
   });
 
+  it("an account whose sign hasn't been checked yet is not a sync problem", async () => {
+    await connect();
+    await db.insert(mercuryAccounts).values({
+      companyId,
+      mercuryAccountId: "m-chk",
+      source: "accounts",
+      name: "Mercury Checking",
+      status: "active",
+      sourceAccountId: checking.id,
+      mapping: "user",
+      cardSignEvidence: null,
+    });
+    expect((await needsYou(db, companyId, today)).items).toEqual([]);
+  });
+
   it("without a saved token there are no sync items", async () => {
     await db
       .insert(mercurySyncRuns)
@@ -316,5 +332,31 @@ describe("needsYou", () => {
       { kind: "readyToLock", month: "2026-11", through: "2026-11-30" },
     ]);
     expect(only((await needsYou(db, companyId, "2026-11-30")).items, "readyToLock")).toEqual([]);
+  });
+
+  it("the earliest month whose checklist passes is ready, even when an earlier one fails", async () => {
+    const card = await books.account("Mercury Card", "creditCard");
+    const clearing = await books.ledger("19000");
+    const move = (date: string, debit: string, credit: string) =>
+      postEntry(
+        db,
+        companyId,
+        {
+          date,
+          description: `Card payment ${date}`,
+          creationSource: "manual",
+          lines: [
+            { ledgerId: debit, amountCents: 10_000n },
+            { ledgerId: credit, amountCents: -10_000n },
+          ],
+        },
+        "t",
+      );
+    await move("2026-11-30", clearing, checking.ledgerId);
+    await move("2026-12-01", card.ledgerId, clearing);
+    await setCloseDate(db, companyId, "2026-10-31", "t");
+    expect(only((await needsYou(db, companyId, today)).items, "readyToLock")).toEqual([
+      { kind: "readyToLock", month: "2026-12", through: "2026-12-31" },
+    ]);
   });
 });
