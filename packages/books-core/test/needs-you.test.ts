@@ -50,10 +50,14 @@ afterEach(async () => {
 });
 
 /** Stages and posts `rows` on Mercury Checking (all Uncategorized, unreviewed); returns each row's entry id. */
-async function post(rows: [date: string, description: string, cents: bigint][]): Promise<string[]> {
+async function post(
+  rows: [date: string, description: string, cents: bigint][],
+  format: "csv" | "mercuryApi" = "csv",
+): Promise<string[]> {
   const batchId = await books.stage(
     checking.id,
     rows.map(([d, desc, c]) => row(d, desc, c)),
+    { format },
   );
   await postBatch(db, companyId, batchId, "test");
   const ids: string[] = [];
@@ -503,6 +507,32 @@ describe("needsYou", () => {
       { kind: "readyToLock", month: "2026-11", through: "2026-11-30" },
     ]);
     expect(only((await needsYou(db, companyId, "2026-11-30")).items, "readyToLock")).toEqual([]);
+  });
+
+  it("a month whose only unreviewed entry was reversed is ready to lock (N1)", async () => {
+    await setCloseDate(db, companyId, "2026-10-31", "t");
+    // A Mercury-synced row has no typed statement, so the reversal leaves no bank mismatch.
+    const [nov] = (await post([["2026-11-12", "GOOGLE *WORKSPACE 1111 CA", -4500n]], "mercuryApi")) as string[];
+    await appPicks(nov as string, software, -4500n, "auto-ai");
+    const lines = await db
+      .select()
+      .from(journalLines)
+      .where(eq(journalLines.journalEntryId, nov as string));
+    await postEntry(
+      db,
+      companyId,
+      {
+        date: "2026-11-12",
+        description: "Reversal",
+        creationSource: "correction",
+        correctsEntryId: nov as string,
+        lines: lines.map((l) => ({ ledgerId: l.ledgerId, amountCents: -l.amountCents })),
+      },
+      "mercury-sync",
+    );
+    expect(only((await needsYou(db, companyId, today)).items, "readyToLock")).toEqual([
+      { kind: "readyToLock", month: "2026-11", through: "2026-11-30" },
+    ]);
   });
 
   it("the earliest month whose checklist passes is ready, even when an earlier one fails", async () => {

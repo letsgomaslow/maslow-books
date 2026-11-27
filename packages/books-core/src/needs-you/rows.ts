@@ -1,7 +1,13 @@
 // The bank rows waiting for the owner's OK on the "Needs you" list (spec §5.3 items 5 and 6): those the app
 // categorized ("Check and approve") and those still in Uncategorized ("Needs a category"), grouped by payee.
 import { sql } from "drizzle-orm";
-import { CATEGORIZED_LEDGER_SQL, type Direction, directionOf, NOT_CORRECTED_SQL } from "../categorize/waiting.ts";
+import {
+  CATEGORIZED_LEDGER_SQL,
+  type Direction,
+  directionOf,
+  NOT_A_CORRECTION_SQL,
+  NOT_CORRECTED_SQL,
+} from "../categorize/waiting.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { lockedSql } from "../queries/shared.ts";
@@ -104,7 +110,7 @@ export async function waitingRows(db: DbOrTx, companyId: string): Promise<Waitin
     left join invoices inv on inv.id = pa.invoice_id
     where e.company_id = ${companyId} and e.review_status = 'unreviewed'
       and e.entry_date >= c.books_start_date
-      and e.corrects_entry_id is null and e.creation_source <> 'correction' and ${NOT_CORRECTED_SQL}
+      and ${NOT_A_CORRECTION_SQL} and ${NOT_CORRECTED_SQL}
     order by e.id, bl.id`);
   return res.rows.map((r) => ({
     entryId: r.entry_id,

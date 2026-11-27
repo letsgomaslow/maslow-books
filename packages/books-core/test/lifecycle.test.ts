@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { auditLog, ledgers } from "../src/db/schema.ts";
+import { auditLog, journalLines, ledgers } from "../src/db/schema.ts";
 import {
   type ChecklistItem,
   CloseBlockedError,
@@ -202,6 +202,31 @@ describe("task lifecycle and month close", () => {
     expect(detailOf(await task(cid, "debtWithoutOrigination")).priorPeriod).toBe(true);
     expect(detailOf(await task(cid, "clearingBalanceNonZero")).priorPeriod).toBe(false);
     expect(detailOf(await task(cid, "cardPaymentToCardPayable")).priorPeriod).toBe(true);
+  });
+
+  it("an unreviewed entry a correction points at is not left to review, an uncorrected one still is", async () => {
+    const cid = await make();
+    const original = await entryId(cid, "E6");
+    const jan = () => closeChecklist(db, cid, "2026-01-31");
+    expect(item((await jan()).items, "unreviewed")).toMatchObject({ count: 1, ok: false });
+    const [entry] = (
+      await db.execute<{ d: string }>(sql`select entry_date::text as d from journal_entries where id = ${original}`)
+    ).rows;
+    const lines = await db.select().from(journalLines).where(eq(journalLines.journalEntryId, original));
+    await postEntry(
+      db,
+      cid,
+      {
+        date: entry?.d ?? "2026-01-31",
+        description: "Reversal: E6",
+        creationSource: "correction",
+        correctsEntryId: original,
+        lines: lines.map((l) => ({ ledgerId: l.ledgerId, amountCents: -l.amountCents })),
+      },
+      "mercury-sync",
+    );
+    expect(item((await jan()).items, "unreviewed")).toMatchObject({ count: 0, ok: true });
+    expect(item((await closeChecklist(db, cid, "2026-02-28")).items, "unreviewed").count).toBe(2);
   });
 
   it("setTaskStatus: NOT_FOUND and READ_ONLY_COMPANY", async () => {

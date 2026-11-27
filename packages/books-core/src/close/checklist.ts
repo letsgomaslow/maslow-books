@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { constantGapFix, type StartingBalanceFix } from "../accounts/starting-balance.ts";
+import { NOT_A_CORRECTION_SQL, NOT_CORRECTED_SQL } from "../categorize/waiting.ts";
 import { CLEARING_LEDGER_SQL, detectInTransaction, UNCATEGORIZED_LEDGER_SQL } from "../cleanup/detectors.ts";
 import { localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
@@ -84,13 +85,17 @@ async function count(db: DbOrTx, query: SQL): Promise<number> {
   return Number(r.rows[0]?.n ?? 0);
 }
 
-/** Unreviewed bank-feed entries dated after `after` (exclusive) through `to` (inclusive). */
+/**
+ * Unreviewed bank-feed entries dated after `after` (exclusive) through `to` (inclusive), the same ones Home asks the
+ * owner to review: a correction, and an original a correction points at, need no review.
+ */
 export async function countUnreviewed(db: DbOrTx, companyId: string, after: string, to: string): Promise<number> {
   return count(
     db,
     sql`select count(*) as n from journal_entries e
       where e.company_id = ${companyId} and e.review_status = 'unreviewed'
         and e.entry_date > ${after}::date and e.entry_date <= ${to}::date
+        and ${NOT_A_CORRECTION_SQL} and ${NOT_CORRECTED_SQL}
         and exists (select 1 from journal_lines l where l.journal_entry_id = e.id and l.bank_transaction_id is not null)`,
   );
 }

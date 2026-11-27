@@ -27,6 +27,9 @@ export interface WaitingEntry {
   bankCents: Cents;
 }
 
+/** Entry `e` is not itself a correction or reversal. */
+export const NOT_A_CORRECTION_SQL = sql`e.corrects_entry_id is null and e.creation_source <> 'correction'`;
+
 /** Entry `e` is not the original of a reversal or correction (`corrects_entry_id` points at it). */
 export const NOT_CORRECTED_SQL = sql`not exists (select 1 from journal_entries r where r.corrects_entry_id = e.id)`;
 
@@ -54,7 +57,7 @@ interface WaitingRaw extends Record<string, unknown> {
 const WAITING_ENTRY_SQL = sql`c.kind = 'working' and not c.is_demo
   and e.review_status = 'unreviewed'
   and coalesce(e.categorization_method, '') not in ('user', 'ai')
-  and e.corrects_entry_id is null and e.creation_source <> 'correction'
+  and ${NOT_A_CORRECTION_SQL}
   and ${NOT_CORRECTED_SQL}
   and (c.close_date is null or e.entry_date > c.close_date)
   and not exists (select 1 from journal_lines ob
