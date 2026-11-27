@@ -92,6 +92,9 @@ CPA" without being told.*
 6. **How to build it:** approach A, words edited where they live, plus a shared glossary file and a guard test
    ("A: in place + guard").
 
+**Open, for the owner:** the "Fix in a later month" dialog is today a debit/credit editor. Plain labels on the same
+editor, or a simple "move to another category" form with the editor kept behind "Accounting view"?
+
 Not answered, and not blocking: whether the owner's first real sync on Wave 1 turned up anything.
 
 ## 4. Approaches considered
@@ -220,11 +223,12 @@ breaks and no redirect is needed. That keeps the test churn to the nav itself.
 
 **Settings (G2).** Sections in this order, with a contents list of links at the top. Each section gets an `id` so a
 link can land on it.
-1. **Your business:** business details, then the business list (create, switch, delete).
+1. **Your business:** business details (today's `BusinessSection`), plus the "Books locked through" fact. Switching
+   and adding a business stay in the header switcher; no delete is added (only the demo can be deleted, as today).
 2. **Connections:** Mercury, then AI.
-3. **Taxes:** "Return filed for {year}".
+3. **Taxes:** "Return filed for {year}" (today's "Taxes filed through" row and its Change button).
 4. **Tags.**
-5. **Your data:** where the books live (B2, §5.11).
+5. **Your data:** where the books live (B2, §5.11), replacing the "Data folder" fact.
 
 Month close and Tax money leave Settings. In their place, the Taxes section ends with a one-line pointer: "Tax money
 is now under Taxes & CPA." It is shown until Jan 31, 2027.
@@ -256,7 +260,8 @@ the **?** popovers and the guard test (§5.12) all read it.
 | Close, closed period, Close books | **Lock**, **locked month**, **Lock through…** | Stops accidental changes to a finished month |
 | Reopen period | **Unlock** | |
 | Correcting entry, prior-period entry, "Post a correction", "Post correcting entry" | **Fix in a later month** | Corrects a locked month by adding the fix to the first open day, so the locked month stays as it was |
-| Taxes filed through | **Return filed for {year}** | |
+| Debit, Credit (column headings, totals) | gone from owner screens; see "Accounting detail on owner screens" below | |
+| Taxes filed through | **Return filed for {year}** when the saved date is Dec 31, else **Return filed through {date}** | My call: the stored value stays a date and the dialog keeps accepting any date; only the words change |
 | Unmapped, tax line | **Needs a tax category**, **Tax category** | Where a category goes on your tax return |
 | Cash coverage, Not burning, Monthly build | **Months of cash left**, **Cash is growing**, **Cash added per month** | |
 | Equity, Liability, Assets (headings on owner screens) | **Owner money (equity)**, **Money you owe (liabilities)**, **What you own (assets)** | My call: the plain word first, the CPA's word in brackets |
@@ -273,6 +278,31 @@ Also in the glossary, with no retired word: **Sync** ("Bring in new transactions
 **Accountant screens keep accounting words.** The five screens in "For your accountant" keep debit, credit, ledger,
 codes and journal entry. So do the dialogs those screens open. Each of those pages gets a subtitle saying it is for
 the accountant (§5.6).
+
+**Accounting detail on owner screens.**
+- *Transaction panel* (`ui/screens/transactions/EntryPanel.tsx`, the debit/credit table near line 379): the table
+  moves behind a collapsed disclosure "Accounting view", closed by default. Inside it, debit and credit keep their
+  names, and the disclosure is marked `data-cpa-word` so the guard skips it. My call.
+- *Fix in a later month dialog* (`ui/screens/tasks/CorrectionDialog.tsx`, today a balanced debit/credit line editor
+  with a "Post" button): **waiting for the owner** (§3, open question).
+- *Categories page* (`/chart-of-accounts`, `ChartOfAccountsScreen.tsx`, `LedgerForm.tsx`), my call:
+  - the Code and "Normal side" columns are hidden behind a "Show accounting details" toggle (remembered in
+    `localStorage`);
+  - type tabs read "What you own", "Money you owe", "Owner money", "Income", "Expenses";
+  - adding a category pre-fills the next free code in that type's range, computed in the UI from the loaded list; the
+    code field sits under the same accounting details, so the owner never has to type one;
+  - core and the API don't change.
+- *Category pickers* show names without codes. When two categories share a name, each shows its type after the name
+  ("Office supplies · Expenses"). If they still clash, show the code.
+
+**Text core has already saved.** Cleanup task titles live in `tasks.title`, and the last sync's error in
+`mercury_sync_runs.error_message`. My call:
+- the server runs the cleanup detectors once at start-up after this upgrade, as normal app work (the same pattern as
+  Wave 1's start-up backfill), so open tasks get the new titles before the owner looks;
+- resolved and dismissed tasks keep their old titles; that history is exempt from the guard;
+- a stored sync error is shown through `plainError` by its code when one is saved, so the old sentence isn't shown.
+
+No data migration rewrites stored text.
 
 **Words that come from core.** In scope, because the owner reads them on screen:
 - cleanup task titles and descriptions (`core/cleanup`);
@@ -314,7 +344,8 @@ Title "Help". Subtitle "How Maslow Books works, in plain words." A contents list
 2. "Check 1099 contractors: anyone you paid {threshold} or more for work may need a 1099." The threshold is read
    from core (`necThresholdCents(year)`, $2,000 for 2026), not typed in.
 3. "Download the package and email it to your tax professional."
-4. "When your return is filed, mark it in Settings → Taxes (Return filed for {year}). That locks the year."
+4. "When your return is filed, mark it in Settings → Taxes (Return filed for {year}). After that, changes to that
+   year go in as a Fix in a later month."
 
 **Words we use.** Every glossary entry, in glossary order: the word in bold, its meaning, and, where it has one,
 "Your CPA may call this: {cpaWord}."
@@ -503,7 +534,8 @@ and skipped.
   - "credit card" and "debit card" are allowed;
   - "Post" and "Pull" match only in the phrases listed in §5.3;
   - text inside an element marked `data-cpa-word` (Help's "Your CPA may call this…") is skipped.
-- **Exempt:** the five accountant routes.
+- **Exempt:** the five accountant routes, the "Accounting view" disclosure, the hidden accounting details on
+  Categories, and the history of resolved and dismissed tasks (§5.3).
 - **Core text:** a books-core test runs the functions that make owner text (task titles, Needs you items, sync
   problem messages, checklist labels) over their fixtures and applies the same list.
 - **When it lands:** first, with a per-route allowlist of the words still to fix. Each slice of the plan removes its
