@@ -150,9 +150,9 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
   await expect(correction).toContainText("Transfers Between Accounts");
 });
 
-/** Settings → "Close books through…" for `date`; returns the dialog once its checklist has loaded. */
+/** Lock a month → "Close books through…" for `date`; returns the dialog once its checklist has loaded. */
 async function openCloseDialog(page: Page, date: string): Promise<Locator> {
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Lock a month" }).click();
   await page.getByRole("button", { name: "Close books through…" }).click();
   const dialog = page.getByRole("dialog", { name: "Close books" });
   await dialog.getByLabel("Close books through").fill(date);
@@ -187,6 +187,7 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
   await expect(checklistItem(dialog, "Transactions to review")).toHaveText(/^✓ Transactions to review 0/);
   await dialog.getByRole("button", { name: "Close books", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Settings" }).click();
   const company = page.getByRole("region", { name: "Company" });
   const closedThrough = company.getByRole("term").filter({ hasText: "Books closed through" }).locator("..");
   await expect(closedThrough.getByRole("definition")).toHaveText("Jan 31, 2026");
@@ -200,6 +201,7 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
   await taxesDialog.getByRole("button", { name: "Save" }).click();
   await expect(taxesDialog).toHaveCount(0);
   await expect(taxes.getByRole("definition")).toContainText("Dec 31, 2025");
+  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Lock a month" }).click();
   await page.getByRole("button", { name: "Reopen period" }).click();
   const reopen = page.getByRole("dialog", { name: "Reopen period" });
   await expect(reopen.getByText("Taxes are filed through Dec 31, 2025; earlier years stay locked.")).toBeVisible();

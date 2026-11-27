@@ -21,6 +21,12 @@ const EIN_MASKED = "••-•••1234";
 const TAX_AMOUNT = "1,234.00";
 
 const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
+/** A link in the "For your accountant" group, opening the group first when it is folded. */
+async function accountantLink(page: Page, name: string): Promise<void> {
+  const link = nav(page).getByRole("link", { name });
+  if (!(await link.isVisible())) await nav(page).getByRole("button", { name: "For your accountant" }).click();
+  await link.click();
+}
 const h1 = (page: Page, name: string): Locator => page.getByRole("heading", { level: 1, name });
 
 /** `12,921.21` / `-40.00` / `2,173.99 (50%)` → cents, by string math. */
@@ -144,7 +150,7 @@ async function checkTaxSummary(page: Page, year: number): Promise<Before> {
 
 /** Tax mapping: Software and Subscriptions → line 9 for this year only; line 9 grows and line 20 shrinks by its amount. */
 async function moveSoftwareToLine9(page: Page, year: number, before: Before): Promise<void> {
-  await nav(page).getByRole("link", { name: "Tax mapping" }).click();
+  await accountantLink(page, "Tax categories");
   await expect(h1(page, "Tax mapping")).toBeVisible();
   await pickYear(page, year);
   const name = "54020 Software and Subscriptions";
@@ -241,7 +247,7 @@ const yearEndItem = (page: Page, label: string): Locator =>
  * the threshold) and the demo's profile is whole.
  */
 async function checkYearEnd(page: Page, year: number): Promise<void> {
-  await nav(page).getByRole("link", { name: "Year end" }).click();
+  await nav(page).getByRole("link", { name: "Send to my CPA" }).click();
   await pickYear(page, year);
   await expect(h1(page, `Year end ${year}`)).toBeVisible();
   const todo = [
@@ -312,12 +318,12 @@ async function setFictionalEin(page: Page, companyId: string): Promise<void> {
 
 /** Reports → Prior-period corrections renders (the demo has none). */
 async function checkCorrections(page: Page): Promise<void> {
-  await nav(page).getByRole("link", { name: "Prior-period corrections" }).click();
+  await accountantLink(page, "Fixes in a later month");
   await expect(h1(page, "Prior-period corrections")).toBeVisible();
   await expect(page.getByText("No prior-period corrections")).toBeVisible();
 }
 
-/** Home's card, its link into Settings → Tax money, and an amount entered there showing on Home. */
+/** Home's card, its link to the Tax money page, and an amount entered there showing on Home. */
 async function checkTaxMoney(page: Page): Promise<void> {
   await nav(page).getByRole("link", { name: "Home" }).click();
   const card = page.getByRole("region", { name: "Estimated tax dates" });
@@ -325,10 +331,9 @@ async function checkTaxMoney(page: Page): Promise<void> {
   const next = ((await card.getByText(/^Next: /).textContent()) ?? "").replace(/^Next: /, "");
   expect(next).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
   await card.getByRole("link", { name: "No amount entered" }).first().click();
-  await expect(page).toHaveURL(/\/settings#tax-money$/);
-  const heading = page.getByRole("heading", { level: 2, name: "Tax money" });
-  await expect(heading).toBeFocused();
-  await expect(heading).toBeInViewport();
+  await expect(page).toHaveURL(/\/taxes\/tax-money$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Tax money" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Tax money" })).toBeInViewport();
 
   await page.getByRole("button", { name: "Edit tax money" }).click();
   const panel = page.getByRole("dialog", { name: "Tax money" });
