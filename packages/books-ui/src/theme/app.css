@@ -277,26 +277,31 @@ fieldset {
   font-size: 13px;
 }
 
+/* The header may grow to a second row: the title keeps its words and the tools wrap under it rather than overlap. */
 .mb-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   flex: none;
-  height: var(--app-header-height);
-  padding: 0 24px;
+  min-height: var(--app-header-height);
+  padding: 8px 24px;
   border-bottom: 1px solid var(--border-hairline);
   background: var(--surface-page);
 }
 
 .mb-header__title {
-  flex: 1;
+  flex: 1 1 20rem;
   min-width: 0;
 }
 
 .mb-header__tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  margin-left: auto;
 }
 
 .mb-header__period {
@@ -322,8 +327,9 @@ fieldset {
 
 .mb-page-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
   min-width: 0;
 }
 
@@ -332,9 +338,7 @@ fieldset {
   line-height: 28px;
   font-weight: 700;
   letter-spacing: -0.3px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 
 .mb-page-header__meta {
@@ -3084,10 +3088,6 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.mb-onboarding__head .mb-page-header__title {
-  white-space: normal;
 }
 
 .mb-onboarding__foot {
