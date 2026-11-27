@@ -540,12 +540,18 @@ describe("syncMercury", () => {
   it("a paused account never posts, not even card rows Mercury lists under checking", async () => {
     await s.setSign(CARD, null);
     await s.setSign(CHECKING, null);
+    // Paused for real, as every sync checks a paused sign again: Mercury shows one of the export's checking rows with
+    // the opposite sign (a depository account with any flip stops), and nothing confirms the card's sign.
+    const e8 = await exportRow(s.db, s.companyId, "E8");
     s.world.txns.push(
+      sent(e8.id, CHECKING, e8.date, -Number(e8.cents) / 100),
       sent("m-1", CHECKING, "2026-03-03", -12),
       sent("cc-under-checking", CHECKING, "2026-03-04", -20, { kind: "creditCardTransaction" }),
     );
     const before = await counts();
+    s.world.ignoreDates = true;
     const r = await run();
+    s.world.ignoreDates = false;
     expect(r.ok).toBe(true);
     expect(account(r, CHECKING)).toMatchObject({ status: "paused", posted: 0 });
     expect(account(r, CARD)).toMatchObject({ status: "paused", posted: 0 });
@@ -1313,5 +1319,79 @@ describe("one Sync, AI step last (Wave 1 spec §5.1)", () => {
     expect(await a).toMatchObject({ ok: true, categorize: { status: "done" } });
     expect(seen).toEqual(["sync", "sync", "sync"]);
     expect(syncPhase(s.db, s.companyId)).toBeNull();
+  });
+});
+
+describe("step 1, accounts and signs: what Refresh accounts and Check again did (Wave 1 spec §5.1)", () => {
+  /** As a freshly listed Mercury account: nobody has mapped it, and its sign was never checked. */
+  async function unmap(mercuryAccountId: string) {
+    await s.db
+      .update(mercuryAccounts)
+      .set({ mapping: null, sourceAccountId: null, cardSign: null, cardSignEvidence: null })
+      .where(and(eq(mercuryAccounts.companyId, s.companyId), eq(mercuryAccounts.mercuryAccountId, mercuryAccountId)));
+  }
+  const rowOf = async (mercuryAccountId: string) => {
+    const [row] = await s.db
+      .select()
+      .from(mercuryAccounts)
+      .where(and(eq(mercuryAccounts.companyId, s.companyId), eq(mercuryAccounts.mercuryAccountId, mercuryAccountId)));
+    return row;
+  };
+
+  it("an unmapped account whose transactions are already in the books is mapped by a sync, and syncs", async () => {
+    await unmap(CHECKING);
+    const rows = await Promise.all(["E2", "E5", "E7", "E8", "E9"].map((e) => exportRow(s.db, s.companyId, e)));
+    const checking = rows.filter((r) => r.account === "Mercury Checking");
+    expect(checking.length).toBeGreaterThanOrEqual(3);
+    // Mercury lists the export's checking rows again (whatever their dates): the overlap names the books' account.
+    s.world.ignoreDates = true;
+    s.world.txns.push(...checking.map((r) => sent(r.id, CHECKING, r.date, Number(r.cents) / 100)));
+    const r = await run();
+    expect(r.ok).toBe(true);
+    expect(await rowOf(CHECKING)).toMatchObject({
+      mapping: "auto",
+      sourceAccountId: await s.sourceId("Mercury Checking"),
+      cardSign: "asIs",
+    });
+    expect(account(r, CHECKING)).toMatchObject({ status: "synced", posted: 0 });
+    const mapped = await s.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "mercury.map_account")));
+    expect(mapped.at(-1)).toMatchObject({ actor: "system", entityId: CHECKING });
+  });
+
+  it("an account the owner chose Don't sync for is never looked at to map", async () => {
+    await s.db
+      .update(mercuryAccounts)
+      .set({ mapping: "user", sourceAccountId: null })
+      .where(and(eq(mercuryAccounts.companyId, s.companyId), eq(mercuryAccounts.mercuryAccountId, CARD)));
+    const r = await run();
+    expect(r.ok).toBe(true);
+    expect(await rowOf(CARD)).toMatchObject({ mapping: "user", sourceAccountId: null });
+    const proposed = await s.db.$count(
+      auditLog,
+      and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "mercury.propose_mapping")),
+    );
+    expect(proposed).toBe(0);
+  });
+
+  it("a paused card whose evidence now agrees is unpaused by a sync", async () => {
+    await s.setSign(CARD, null);
+    // A closed statement that now ties out as Mercury states it: start + its lines = end.
+    s.world.statements[CARD] = [
+      {
+        startDate: "2026-02-01",
+        endDate: "2026-02-28",
+        startingBalance: -100,
+        endingBalance: -130,
+        transactions: [{ id: "c-stmt-1", amount: -30 }],
+      },
+    ];
+    s.world.txns.push(sent("c-new", CARD, "2026-03-04", 45));
+    const r = await run();
+    expect(r.ok).toBe(true);
+    expect((await rowOf(CARD))?.cardSign).toBe("asIs");
+    expect(account(r, CARD)).toMatchObject({ status: "synced", posted: 1 });
   });
 });

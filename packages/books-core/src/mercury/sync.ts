@@ -14,7 +14,12 @@ import { autoMatchInvoices } from "../invoices/auto-match.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { autoMarkReady } from "../reconcile/auto-mark.ts";
 import { addDays } from "../reports/periods.ts";
-import { type MercuryAccountRow, refreshMercuryAccounts, selectMercuryAccountRows } from "./accounts.ts";
+import {
+  type MercuryAccountRow,
+  proposeMapping,
+  refreshMercuryAccounts,
+  selectMercuryAccountRows,
+} from "./accounts.ts";
 import { MERCURY_BOOKS_END, pullMercuryBooks, recordBooksPullError } from "./books-pull.ts";
 import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
@@ -151,14 +156,19 @@ const blank = (row: MercuryAccountRow, status: SyncAccountStatus): SyncAccountRe
 });
 
 /**
- * Refreshes the account list, re-checks the sign of any account mapped since its last check (a re-mapped account is
- * never trusted on old evidence), and sorts accounts: ready ones sync; unmapped and paused ones are reported; "Don't
- * sync" accounts are left out.
+ * Step 1, accounts and signs (spec §5.1; it does what "Refresh accounts" and "Check again" did): refreshes the account
+ * list; maps an account nobody has decided on yet by its overlap with the books, or suggests one (`proposeMapping`,
+ * only while one is unmapped: "Don't sync" is a decision, and is never fetched); checks the sign of every mapped
+ * account without one (never checked, re-mapped since, or paused, so new evidence unpauses it); and sorts accounts:
+ * ready ones sync; unmapped and paused ones are reported; "Don't sync" accounts are left out. Any throw fails the run.
  */
 async function planAccounts(db: BooksDb, client: MercuryClient, companyId: string): Promise<Plan> {
   await refreshMercuryAccounts(db, client, companyId);
+  if ((await selectMercuryAccountRows(db, companyId)).some((r) => r.mapping === null)) {
+    await proposeMapping(db, client, companyId);
+  }
   for (const r of await selectMercuryAccountRows(db, companyId)) {
-    if (r.mapping && r.sourceAccountId && r.cardSignEvidence === null) {
+    if (r.mapping && r.sourceAccountId && r.cardSign === null) {
       await detectCardSign(db, client, companyId, r.mercuryAccountId);
     }
   }

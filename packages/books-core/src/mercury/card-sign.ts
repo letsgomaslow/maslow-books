@@ -236,7 +236,7 @@ async function store(db: DbOrTx, row: MercuryAccountRow, result: CardSignResult)
  * Detect and store how Mercury signs `mercuryAccountId`'s amounts. Overlap: its transactions whose banking id the
  * books hold, compared with the books' amount (`bookedCentsSql`, never the stored `amount_cents`, which an export
  * keeps in the opposite sign for card rows) (≥ 3 matches, 100% agreeing). Statement (cards): the latest
- * closed statement's balances. A null sign pauses the account (see `pausedText`); "Check again" re-runs this.
+ * closed statement's balances. A null sign pauses the account (see `pausedText`); each sync re-runs this.
  */
 export async function detectCardSign(
   db: DbOrTx,
