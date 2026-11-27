@@ -30,11 +30,19 @@ function yearsOf(booksStart: IsoDate | undefined, today: IsoDate): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }
 
-/** The account, year and period end in the URL (`?account=&year=&end=`), so a period is linkable. */
+/**
+ * The account, year and period end in the URL (`?account=&year=&end=`), so a period is linkable. A link that knows only
+ * the account's ledger (a cleanup task's fix) names it with `?ledger=`; `account` wins when both are given.
+ */
 function useSelection(accounts: ReconciliationAccount[], years: number[]) {
   const [params, setParams] = useSearchParams();
   const wanted = params.get("account");
-  const account = accounts.find((a) => a.sourceAccountId === wanted) ?? accounts[0] ?? null;
+  const ledger = params.get("ledger");
+  const account =
+    accounts.find((a) => a.sourceAccountId === wanted) ??
+    accounts.find((a) => ledger !== null && a.ledgerId === ledger) ??
+    accounts[0] ??
+    null;
   const fromUrl = Number(params.get("year"));
   const year = years.includes(fromUrl) ? fromUrl : (years.at(-1) ?? null);
   const select = (patch: { account?: string; year?: number; end?: IsoDate | null }) =>

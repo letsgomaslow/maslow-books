@@ -347,7 +347,7 @@ describe("Cleanup tasks", () => {
           periodDate: "2026-09-30",
         }),
         "Check against the bank",
-        "/reconciliation?year=2026&end=2026-09-30",
+        "/reconciliation?ledger=checking&year=2026&end=2026-09-30",
       ],
     ];
     renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: kinds.map(([t]) => t) }));

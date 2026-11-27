@@ -16,6 +16,18 @@ export interface TaskFix {
 const entryPanel = (entryId: string | null): string =>
   entryId ? `/transactions?entry=${encodeURIComponent(entryId)}` : "/transactions";
 
+/** Reconciliation on the task's account (named by its ledger) and month. */
+function reconciliationOf(t: TaskFixInput): string {
+  const params = new URLSearchParams();
+  if (t.ledgerId) params.set("ledger", t.ledgerId);
+  if (t.periodDate) {
+    params.set("year", t.periodDate.slice(0, 4));
+    params.set("end", t.periodDate);
+  }
+  const query = params.toString();
+  return query ? `/reconciliation?${query}` : "/reconciliation";
+}
+
 /** Each kind's real fix (spec §5.5): the button's words and the screen it opens. */
 const FIXES: Record<string, (t: TaskFixInput) => TaskFix> = {
   cardPaymentToCardPayable: () => ({ label: "Open card payments", to: "/cleanup-tasks/card-payments" }),
@@ -27,10 +39,7 @@ const FIXES: Record<string, (t: TaskFixInput) => TaskFix> = {
   debtWithoutOrigination: () => ({ label: "Add the loan", to: "/accounts?add=loan" }),
   automatedEquityCategorization: (t) => ({ label: "Choose a category", to: entryPanel(t.journalEntryId) }),
   mercuryChangedAfterPost: (t) => ({ label: "See Mercury's change", to: entryPanel(t.journalEntryId) }),
-  mercuryStatementMismatch: (t) => ({
-    label: "Check against the bank",
-    to: t.periodDate ? `/reconciliation?year=${t.periodDate.slice(0, 4)}&end=${t.periodDate}` : "/reconciliation",
-  }),
+  mercuryStatementMismatch: (t) => ({ label: "Check against the bank", to: reconciliationOf(t) }),
 };
 
 /** Kinds whose fix is the entry's own panel: in a locked month the correcting entry is the fix instead. */

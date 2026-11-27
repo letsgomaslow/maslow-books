@@ -152,7 +152,12 @@ function SyncProblem({ item, mercury }: { item: Item<"syncProblem">; mercury: Me
           {sync.isPending ? "Syncing…" : label}
         </Button>
       ) : (
-        <Link className={LINK_BUTTON} to={syncFixTo(item, mercury)}>
+        <Link
+          className={LINK_BUTTON}
+          to={syncFixTo(item, mercury)}
+          // Account fixes repeat per account: the message names which.
+          aria-label={item.mercuryAccountId ? `${label}: ${item.message}` : undefined}
+        >
           {label}
         </Link>
       )}
@@ -206,7 +211,11 @@ function BooksNotBank({ item, today }: { item: Item<"booksNotBank">; today: IsoD
   });
   return (
     <Line text={booksNotBankText(item, today)}>
-      <Link className={LINK_BUTTON} to={`/reconciliation?${params.toString()}`}>
+      <Link
+        className={LINK_BUTTON}
+        to={`/reconciliation?${params.toString()}`}
+        aria-label={`Fix ${item.accountName}, ${monthName(item.endDate, today)}`}
+      >
         Fix
       </Link>
     </Line>
@@ -217,7 +226,7 @@ function ToFix({ item }: { item: Item<"toFix"> }) {
   const fix = taskFix({ ...item, kind: item.taskKind });
   return (
     <Line text={item.title}>
-      <Link className={LINK_BUTTON} to={fix.to}>
+      <Link className={LINK_BUTTON} to={fix.to} aria-label={`${fix.label}: ${item.title}`}>
         {fix.label}
       </Link>
     </Line>
@@ -230,7 +239,7 @@ function MatchPayment({ item }: { item: Item<"matchPayment"> }) {
   const invoice = item.invoiceNumber ?? "an invoice";
   return (
     <Line text={`Match a payment to an invoice (${dollars(item.amountCents)} for ${invoice})`}>
-      <Button size="sm" onClick={() => setOpen(true)}>
+      <Button size="sm" aria-label={`Match ${dollars(item.amountCents)} for ${invoice}`} onClick={() => setOpen(true)}>
         Match
       </Button>
       {open ? <MatchPaymentDialog item={item} onClose={() => setOpen(false)} /> : null}

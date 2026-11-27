@@ -120,8 +120,15 @@ export function ApproveGroupRow({ group, busy, onApprove }: ApproveGroupRowProps
             size="sm"
             aria-disabled={busy || undefined}
             onClick={busy ? undefined : () => onApprove(group)}
+            aria-label={`Approve ${group.count} from ${group.label}`}
           >{`Approve ${group.count}`}</Button>
-          <Button size="sm" variant="ghost" aria-expanded={changing} onClick={() => setChanging((c) => !c)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Change ${group.label}`}
+            aria-expanded={changing}
+            onClick={() => setChanging((c) => !c)}
+          >
             Change
           </Button>
         </span>

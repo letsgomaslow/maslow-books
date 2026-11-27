@@ -337,10 +337,31 @@ describe("Home → Needs you", () => {
     expect(link("Replace token")).toHaveAttribute("href", "/settings#mercury");
     expect(link("Continue where you left off: Mercury: Checking, 3 rows")).toHaveAttribute("href", "/import/b-7");
     expect(within(region).getByRole("button", { name: "Don't sync Mercury Savings" })).toBeInTheDocument();
-    expect(link("Fix")).toHaveAttribute("href", "/reconciliation?account=sa-chk&year=2025&end=2025-12-31");
-    expect(link("Add the loan")).toHaveAttribute("href", "/accounts?add=loan");
+    expect(link("Fix Mercury Checking, December 2025")).toHaveAttribute(
+      "href",
+      "/reconciliation?account=sa-chk&year=2025&end=2025-12-31",
+    );
+    expect(link("Add the loan: Debt with no recorded borrowing")).toHaveAttribute("href", "/accounts?add=loan");
     expect(within(region).getByRole("button", { name: "Lock November" })).toBeInTheDocument();
     expect(link("Ready for your CPA: 3 steps left")).toHaveAttribute("href", "/taxes/year-end?year=2025");
+  });
+
+  test("repeated controls each have their own accessible name, containing the visible words", async () => {
+    const twin = approveGroup({ key: "SLACK", label: "SLACK", source: "ai", entryIds: ["s1", "s2", "s3"] });
+    const items = EVERY_KIND.map((i) =>
+      i.kind === "checkAndApprove" ? { ...i, total: 8, groups: [GOOGLE, twin, ZOOM, ADOBE] } : i,
+    );
+    renderNeedsYou(items);
+    const region = await needsYouCard();
+    await within(region).findByText("SLACK");
+    const controls = [...within(region).queryAllByRole("button"), ...within(region).queryAllByRole("link")];
+    const names = controls.map((c) => c.getAttribute("aria-label") ?? c.textContent ?? "");
+    expect(new Set(names).size).toBe(names.length);
+    // WCAG 2.5.3: a name that differs from the visible words still contains them.
+    for (const c of controls.filter((el) => el.hasAttribute("aria-label"))) {
+      expect(c.getAttribute("aria-label")).toContain(c.textContent ?? "");
+    }
+    expect(within(region).getByRole("button", { name: "Approve 3 from SLACK" })).toHaveTextContent("Approve 3");
   });
 
   test("each group shows payee, count, total, category and source; one row shows its date", async () => {
@@ -352,8 +373,8 @@ describe("Home → Needs you", () => {
     expect(google).toHaveTextContent("-36.00");
     expect(google).toHaveTextContent("Software and Subscriptions");
     expect(google).toHaveTextContent("AI · not sure");
-    expect(within(google).getByRole("button", { name: "Approve 3" })).toBeInTheDocument();
-    expect(within(google).getByRole("button", { name: "Change" })).toBeInTheDocument();
+    expect(within(google).getByRole("button", { name: "Approve 3 from GOOGLE" })).toBeInTheDocument();
+    expect(within(google).getByRole("button", { name: "Change GOOGLE" })).toBeInTheDocument();
     const zoom = itemWith(region, "ZOOM");
     expect(zoom).toHaveTextContent("Same as last time");
     expect(zoom).toHaveTextContent("Nov 3, 2026");
@@ -364,7 +385,7 @@ describe("Home → Needs you", () => {
     const { calls } = renderNeedsYou(EVERY_KIND, { [`POST ${co}/entries/review`]: { updated: 3 } });
     const region = await needsYouCard();
     await within(region).findByText("GOOGLE");
-    await userEvent.click(within(itemWith(region, "GOOGLE")).getByRole("button", { name: "Approve 3" }));
+    await userEvent.click(within(itemWith(region, "GOOGLE")).getByRole("button", { name: "Approve 3 from GOOGLE" }));
     await waitFor(() =>
       expect(writes(calls)).toEqual([
         { method: "POST", path: `${co}/entries/review`, body: { entryIds: ["g1", "g2", "g3"], status: "reviewed" } },
@@ -557,7 +578,9 @@ describe("Home → Needs you", () => {
     // Home asks for the deposits only once Match is pressed.
     expect(calls.some((c) => c.path.endsWith("/unmatched-deposits"))).toBe(false);
     await userEvent.click(
-      within(itemWith(region, /^Match a payment to an invoice/)).getByRole("button", { name: "Match" }),
+      within(itemWith(region, /^Match a payment to an invoice/)).getByRole("button", {
+        name: "Match $1,250.00 for INV-0002",
+      }),
     );
     expect(await screen.findByRole("dialog", { name: "Match deposit to an invoice" })).toBeInTheDocument();
     expect(calls.some((c) => c.path === `${co}/invoices/inv-2`)).toBe(true);

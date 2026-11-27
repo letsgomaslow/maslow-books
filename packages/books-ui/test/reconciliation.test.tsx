@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -234,6 +234,18 @@ describe("Reconciliation screen", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start Checking at 1,000.00 on Jan 1, 2026" })).toBeInTheDocument();
+  });
+
+  test("?ledger= opens on the account whose ledger it names (a cleanup task's fix); an unknown one falls back", async () => {
+    const { calls } = renderScreen(
+      { [`GET ${co}/reconciliation/sa-card`]: [] },
+      "/reconciliation?ledger=l-card&year=2026",
+    );
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Account" })).toHaveValue("sa-card"));
+    expect(calls.some((c) => c.path === `${co}/reconciliation/sa-card`)).toBe(true);
+    cleanup();
+    renderScreen({}, "/reconciliation?ledger=l-nope&year=2026");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Account" })).toHaveValue("sa-chk"));
   });
 
   test("month pills show each period's status as text", async () => {
