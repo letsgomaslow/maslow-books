@@ -39,18 +39,18 @@ const taskFor = async (entryId: string): Promise<TaskJson | undefined> =>
   (await tasks()).find((t) => t.journalEntryId === entryId);
 
 describe("cleanup tasks stay current after writes", () => {
-  it("categorizing the uncategorized entry resolves its task with no re-check", async () => {
+  it("categorizing the equity entry resolves its task with no re-check", async () => {
     expect((await call(h, "POST", w("/tasks/refresh"), { asOf: "2026-03-31" })).status).toBe(200);
-    const e8 = await transactionEntryId(h.db, h.workingId, "E8");
-    expect((await taskFor(e8))?.status).toBe("open");
-    const put = await call(h, "PUT", w(`/entries/${e8}/categorization`), {
-      splits: [{ ledgerId: await ledgerId("55500"), amountCents: "750" }],
+    const e9 = await transactionEntryId(h.db, h.workingId, "E9");
+    expect((await taskFor(e9))?.status).toBe("open");
+    const put = await call(h, "PUT", w(`/entries/${e9}/categorization`), {
+      splits: [{ ledgerId: await ledgerId("55500"), amountCents: "-25000" }],
     });
     expect(put.status).toBe(200);
-    expect(await taskFor(e8)).toMatchObject({ status: "resolved", detail: { autoResolved: true } });
+    expect(await taskFor(e9)).toMatchObject({ status: "resolved", detail: { autoResolved: true } });
   });
 
-  it("a manual entry to Uncategorized raises a task at once, and deleting it resolves the task", async () => {
+  it("a manual entry to Uncategorized raises no cleanup task, and deleting it leaves none", async () => {
     const posted = await call<{ id: string }>(h, "POST", w("/journal-entries"), {
       date: "2026-03-15",
       description: "Mystery spend",
@@ -60,7 +60,7 @@ describe("cleanup tasks stay current after writes", () => {
       ],
     });
     expect(posted.status).toBe(201);
-    expect((await taskFor(posted.body.id))?.status).toBe("open");
+    expect(await taskFor(posted.body.id)).toBeUndefined();
     expect((await call(h, "DELETE", w(`/journal-entries/${posted.body.id}`))).status).toBe(204);
     expect((await tasks()).filter((t) => t.status === "open" && t.journalEntryId === posted.body.id)).toEqual([]);
   });

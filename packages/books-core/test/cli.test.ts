@@ -18,7 +18,6 @@ const FIXTURE = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.m
 const KINDS = [
   "cardPaymentToCardPayable",
   "clearingBalanceNonZero",
-  "uncategorizedBalance",
   "debtWithoutOrigination",
   "automatedEquityCategorization",
 ];
@@ -74,7 +73,7 @@ describe("books CLI", () => {
     expect(r.stdout).toContain("Uncategorized Cash Outflow");
   }, 60_000);
 
-  it("import (working) then tasks lists all 5 task kinds", async () => {
+  it("import (working) then tasks lists all 4 task kinds", async () => {
     const dir = join(await tmp(), "books.db");
     const imp = await books("import", "--mode", "working", "--export", FIXTURE, "--data-dir", dir);
     expect(imp.code).toBe(0);

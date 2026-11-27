@@ -650,7 +650,7 @@ describe("card-payment worksheet", () => {
   it("a task of another kind is refused", async () => {
     const companyId = await fresh();
     const { open } = await detect(companyId);
-    const other = open.find((t) => t.kind === "uncategorizedBalance");
+    const other = open.find((t) => t.kind === "clearingBalanceNonZero");
     const card = await accountOf(companyId, "2101");
     await expect(
       recordCardPaid(db, companyId, { taskIds: [other?.id ?? ""], cardSourceAccountId: card }, "me"),

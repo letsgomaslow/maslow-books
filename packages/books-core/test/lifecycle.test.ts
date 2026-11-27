@@ -24,7 +24,6 @@ import {
   setTaskStatus,
   setTypedStatementBalance,
   type TaskView,
-  updateManualEntry,
 } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 
@@ -72,15 +71,19 @@ describe("task lifecycle and month close", () => {
     return t;
   };
   const detailOf = (t: TaskView): Record<string, unknown> => t.detail as Record<string, unknown>;
-  const recat = async (cid: string, e: string, to: string, cents: bigint): Promise<void> => {
+  const recat = async (cid: string, e: string, to: string, cents: bigint, method?: string): Promise<void> => {
     await recategorizeEntry(
       db,
       cid,
       await entryId(cid, e),
       [{ ledgerId: await ledgerId(cid, to), amountCents: cents }],
       "t",
+      method ? { method } : {},
     );
   };
+  /** E9 (2026-03-01 owner deposit, categorized by the AI) is the fixture's entry-level task: its category is equity. */
+  const clearE9 = (cid: string): Promise<void> => recat(cid, "E9", "Meals", -25000n);
+  const raiseE9 = (cid: string): Promise<void> => recat(cid, "E9", "Owner Contributions", -25000n, "matched");
   const item = (items: ChecklistItem[], key: ChecklistItem["key"]): ChecklistItem => {
     const i = items.find((x) => x.key === key);
     if (!i) throw new Error(key);
@@ -90,22 +93,22 @@ describe("task lifecycle and month close", () => {
   it("auto-resolves a task whose condition cleared, and reopens it when it comes back", async () => {
     const cid = await make();
     const first = await detectCleanupTasks(db, cid, ASOF);
-    expect(first).toMatchObject({ created: 5, updated: 0, autoResolved: 0, reopened: 0 });
+    expect(first).toMatchObject({ created: 4, updated: 0, autoResolved: 0, reopened: 0 });
 
-    await recat(cid, "E8", "Meals", 750n);
+    await clearE9(cid);
     const second = await detectCleanupTasks(db, cid, ASOF);
     expect(second).toMatchObject({ created: 0, autoResolved: 1, reopened: 0 });
-    expect(second.open).toHaveLength(4);
-    const resolved = await task(cid, "uncategorizedBalance");
+    expect(second.open).toHaveLength(3);
+    const resolved = await task(cid, "automatedEquityCategorization");
     expect(resolved.status).toBe("resolved");
     expect(resolved.resolvedAt).not.toBeNull();
     expect(detailOf(resolved)).toMatchObject({ autoResolved: true });
-    expect(resolved.entryDescription).toMatch(/^E8/);
+    expect(resolved.entryDescription).toMatch(/^E9/);
 
-    await recat(cid, "E8", "Uncategorized Cash Outflow", 750n);
+    await raiseE9(cid);
     const third = await detectCleanupTasks(db, cid, ASOF);
-    expect(third).toMatchObject({ created: 0, reopened: 1, autoResolved: 0, updated: 4 });
-    const back = await task(cid, "uncategorizedBalance");
+    expect(third).toMatchObject({ created: 0, reopened: 1, autoResolved: 0, updated: 3 });
+    const back = await task(cid, "automatedEquityCategorization");
     expect(back.status).toBe("open");
     expect(back.resolvedAt).toBeNull();
     expect(detailOf(back).autoResolved).toBeUndefined();
@@ -122,35 +125,39 @@ describe("task lifecycle and month close", () => {
     expect(after.map((t) => [t.id, t.status, t.periodDate, t.detail])).toEqual(
       before.map((t) => [t.id, t.status, t.periodDate, t.detail]),
     );
-    expect((await task(cid, "uncategorizedBalance")).status).toBe("open");
+    expect((await task(cid, "automatedEquityCategorization")).status).toBe("open");
     expect((await task(cid, "automatedEquityCategorization")).periodDate).toBe("2026-03-01");
     expect((await task(cid, "clearingBalanceNonZero")).periodDate).toBe("2026-03-31");
     const again = await detectCleanupTasks(db, cid, ASOF);
     expect(again).toMatchObject({ autoResolved: 0, reopened: 0, created: 0 });
-    expect(again.open).toHaveLength(5);
+    expect(again.open).toHaveLength(4);
   });
 
   it("refreshes an entry task whose entry moved to an earlier date", async () => {
     const cid = await make();
-    const lines = async (): Promise<{ ledgerId: string; amountCents: bigint }[]> => [
-      { ledgerId: await ledgerId(cid, "Checking"), amountCents: -400n },
-      { ledgerId: await ledgerId(cid, "Uncategorized Cash Outflow"), amountCents: 400n },
-    ];
-    const input = async (date: string) => ({
-      date,
-      description: "Manual uncat",
-      creationSource: "manual" as const,
-      lines: await lines(),
-    });
-    const { id } = await postEntry(db, cid, await input("2026-03-20"), "t");
+    const { id } = await postEntry(
+      db,
+      cid,
+      {
+        date: "2026-03-20",
+        description: "Extra owner deposit",
+        creationSource: "transaction",
+        categorizationMethod: "ai",
+        lines: [
+          { ledgerId: await ledgerId(cid, "Checking"), amountCents: 400n },
+          { ledgerId: await ledgerId(cid, "Owner Contributions"), amountCents: -400n },
+        ],
+      },
+      "t",
+    );
     await detectCleanupTasks(db, cid, ASOF);
     const mine = async (): Promise<TaskView> => {
       const t = (await listTasks(db, cid)).find((x) => x.journalEntryId === id);
-      if (!t) throw new Error("no task for manual entry");
+      if (!t) throw new Error("no task for the extra entry");
       return t;
     };
     expect((await mine()).periodDate).toBe("2026-03-20");
-    await updateManualEntry(db, cid, id, await input("2026-02-15"), "t");
+    await db.execute(sql`update journal_entries set entry_date = '2026-02-15' where id = ${id}`);
     const run = await detectCleanupTasks(db, cid, ASOF);
     expect(run.autoResolved).toBe(0);
     expect(await mine()).toMatchObject({ status: "open", periodDate: "2026-02-15" });
@@ -178,15 +185,15 @@ describe("task lifecycle and month close", () => {
   it("keeps a user-reopened task open and refreshed, even after its condition clears", async () => {
     const cid = await make();
     await detectCleanupTasks(db, cid, ASOF);
-    const t = await task(cid, "uncategorizedBalance");
+    const t = await task(cid, "automatedEquityCategorization");
     await setTaskStatus(db, cid, t.id, "dismissed", "me");
     await setTaskStatus(db, cid, t.id, "open", "me");
     expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ autoResolved: 0, reopened: 0 });
     // The user's reopen wins: detection never resolves what the user set, even once the problem is gone.
-    await recat(cid, "E8", "Meals", 750n);
+    await clearE9(cid);
     expect(await detectCleanupTasks(db, cid, ASOF)).toMatchObject({ autoResolved: 0 });
-    expect(await task(cid, "uncategorizedBalance")).toMatchObject({ status: "open", resolvedAt: null });
-    expect(detailOf(await task(cid, "uncategorizedBalance")).userSet).toBe(true);
+    expect(await task(cid, "automatedEquityCategorization")).toMatchObject({ status: "open", resolvedAt: null });
+    expect(detailOf(await task(cid, "automatedEquityCategorization")).userSet).toBe(true);
   });
 
   it("flags balance tasks priorPeriod by their balance at the close date", async () => {
@@ -263,9 +270,9 @@ describe("task lifecycle and month close", () => {
   it("counts open, current-period tasks in the checklist; prior-period ones do not block", async () => {
     const cid = await make();
     await detectCleanupTasks(db, cid, ASOF);
-    // E8 uncategorized task (2026-02-10, current period) is in the Feb window; the 2025 card task is prior-period
-    const feb = await closeChecklist(db, cid, "2026-02-28");
-    expect(item(feb.items, "openTasks").count).toBe(1);
+    // E9's equity task (2026-03-01, current period) is in the window through Mar 1; the 2025 card task is prior-period
+    const mar = await closeChecklist(db, cid, "2026-03-01");
+    expect(item(mar.items, "openTasks").count).toBe(1);
     const jan = await closeChecklist(db, cid, "2026-01-31");
     expect(item(jan.items, "openTasks")).toMatchObject({ count: 0, ok: true });
   });
@@ -273,13 +280,13 @@ describe("task lifecycle and month close", () => {
   it("re-detects before counting: a task fixed by recategorizing no longer blocks the close", async () => {
     const cid = await make();
     await detectCleanupTasks(db, cid, ASOF);
-    expect(item((await closeChecklist(db, cid, "2026-02-28", TODAY)).items, "openTasks").count).toBe(1);
-    await recat(cid, "E8", "Meals", 750n);
-    const feb = await closeChecklist(db, cid, "2026-02-28", TODAY);
-    expect(item(feb.items, "openTasks")).toMatchObject({ count: 0, ok: true });
-    const e8 = await task(cid, "uncategorizedBalance");
-    expect(e8.status).toBe("resolved");
-    expect(detailOf(e8)).toMatchObject({ autoResolved: true });
+    expect(item((await closeChecklist(db, cid, "2026-03-01", TODAY)).items, "openTasks").count).toBe(1);
+    await clearE9(cid);
+    const mar = await closeChecklist(db, cid, "2026-03-01", TODAY);
+    expect(item(mar.items, "openTasks")).toMatchObject({ count: 0, ok: true });
+    const e9 = await task(cid, "automatedEquityCategorization");
+    expect(e9.status).toBe("resolved");
+    expect(detailOf(e9)).toMatchObject({ autoResolved: true });
   });
 
   /** Types a statement ending for the account at each `ends` date, `gap` cents below what the books show. */
@@ -377,7 +384,7 @@ describe("task lifecycle and month close", () => {
     const cid = await make();
     await detectCleanupTasks(db, cid, ASOF);
     expect((await task(cid, "cardPaymentToCardPayable")).priorPeriod).toBe(true);
-    expect((await task(cid, "uncategorizedBalance")).priorPeriod).toBe(false);
+    expect((await task(cid, "automatedEquityCategorization")).priorPeriod).toBe(false);
     // A reopen moves the close date without any detection run: the list still reads it live.
     await db.execute(sql`update companies set close_date = '2025-06-30' where id = ${cid}`);
     expect((await task(cid, "cardPaymentToCardPayable")).priorPeriod).toBe(false);

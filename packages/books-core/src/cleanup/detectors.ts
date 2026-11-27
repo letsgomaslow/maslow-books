@@ -1,7 +1,7 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { tasks } from "../db/schema.ts";
-import type { DbOrTx } from "../ledger/audit.ts";
+import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { getCloseDate } from "../ledger/close.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { inList } from "../queries/shared.ts";
@@ -117,26 +117,6 @@ function clearingBalanceNonZero(ctx: Ctx): Promise<Pass> {
   );
 }
 
-/** One task per entry with activity on an uncategorized inflow/outflow ledger. */
-function uncategorizedBalance(ctx: Ctx): Promise<Pass> {
-  return insertTasks(
-    ctx,
-    sql`
-    select 'uncategorizedBalance' as kind, e.entry_date as period_date,
-      'Uncategorized activity: ' || coalesce(e.description, e.id) as title,
-      jsonb_build_object('amountCents', abs(sum(l.amount_cents))::text, 'ledgerName', min(lg.name),
-        'priorPeriod', ${prior(ctx, sql`e.entry_date`)}) as detail,
-      e.id as journal_entry_id, null::text as ledger_id
-    from journal_entries e
-    join journal_lines l on l.journal_entry_id = e.id
-    join ledgers lg on lg.id = l.ledger_id
-    where e.company_id = ${ctx.companyId} and e.entry_date <= ${ctx.asOf}::date
-      and ${UNCORRECTED_SQL}
-      and ${UNCATEGORIZED_LEDGER_SQL}
-    group by e.id, e.entry_date, e.description`,
-  );
-}
-
 /** Non-card liability ledgers with a debit (negative natural) balance: repayments with no origination. */
 function debtWithoutOrigination(ctx: Ctx): Promise<Pass> {
   return insertTasks(
@@ -244,12 +224,42 @@ export interface DetectResult {
 const DETECTORS = [
   cardPaymentToCardPayable,
   clearingBalanceNonZero,
-  uncategorizedBalance,
   debtWithoutOrigination,
   automatedEquityCategorization,
   mercuryChangedAfterPost,
   mercuryStatementMismatch,
 ];
+
+/**
+ * Task kinds no detector produces any more. Uncategorized rows are one "Needs you" list now, not a task each, so
+ * an older version's `uncategorizedBalance` tasks are retired rather than left open with nothing to clear them.
+ */
+const RETIRED_KINDS = ["uncategorizedBalance"];
+
+/**
+ * Resolves the open tasks of a retired kind, one `task.status` audit each. Dismissed and already-resolved tasks, and
+ * open ones the user set (`detail.userSet`), stay as they are; no row is deleted. Returns how many it resolved.
+ */
+async function retireKinds(db: DbOrTx, companyId: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    const result = await tx.execute<{ id: string }>(sql`
+      update tasks set status = 'resolved', resolved_at = now()
+      where company_id = ${companyId} and status = 'open' and kind in ${inList(RETIRED_KINDS)}
+        and coalesce(detail->>'userSet', 'false') <> 'true'
+      returning id`);
+    for (const { id } of result.rows) {
+      await writeAudit(tx, companyId, {
+        actor: "cleanup",
+        action: "task.status",
+        entityType: "task",
+        entityId: id,
+        before: { status: "open" },
+        after: { status: "resolved", reason: "kindRetired" },
+      });
+    }
+    return result.rows.length;
+  });
+}
 
 /**
  * Open tasks whose condition no longer holds become resolved by the system (`detail.autoResolved`). A task the
@@ -305,7 +315,7 @@ export async function detectInTransaction(tx: DbOrTx, companyId: string, asOf: s
     seen.push(...pass.seen);
   }
   const reopened = seen.filter((id) => wasAuto.has(id)).length;
-  const autoResolved = await autoResolve(tx, companyId, asOf, seen);
+  const autoResolved = (await retireKinds(tx, companyId)) + (await autoResolve(tx, companyId, asOf, seen));
   const open = await tx
     .select()
     .from(tasks)

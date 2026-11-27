@@ -99,16 +99,15 @@ describe("detectCleanupTasks", () => {
   }
   const kindsOf = (rows: TaskRow[]): string[] => rows.map((t) => t.kind).sort();
 
-  it("raises exactly the five expected tasks, then nothing on a re-run", async () => {
+  it("raises exactly the four expected tasks, then nothing on a re-run", async () => {
     const companyId = await fresh();
     const first = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
-    expect(first.created).toBe(5);
+    expect(first.created).toBe(4);
     expect(kindsOf(first.open)).toEqual([
       "automatedEquityCategorization",
       "cardPaymentToCardPayable",
       "clearingBalanceNonZero",
       "debtWithoutOrigination",
-      "uncategorizedBalance",
     ]);
     const byKind = new Map(first.open.map((t) => [t.kind, t]));
     const get = (k: string): TaskRow => {
@@ -124,8 +123,6 @@ describe("detectCleanupTasks", () => {
       ledgerName: "Transfers Between Accounts",
       priorPeriod: false,
     });
-    expect(detail(get("uncategorizedBalance"))).toMatchObject({ amountCents: "750", priorPeriod: false });
-    expect(get("uncategorizedBalance").periodDate).toBe("2026-02-10");
     expect(detail(get("debtWithoutOrigination"))).toMatchObject({
       amountCents: "-10000",
       ledgerName: "Short Term Debt",
@@ -138,7 +135,85 @@ describe("detectCleanupTasks", () => {
 
     const second = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
     expect(second.created).toBe(0);
-    expect(second.open).toHaveLength(5);
+    expect(second.open).toHaveLength(4);
+  });
+
+  /** An uncategorizedBalance task as an older version created it, for the entry described "<entry> ...". */
+  async function legacyTask(
+    companyId: string,
+    status: "open" | "resolved" | "dismissed",
+    entry: string,
+    userSet = false,
+  ) {
+    const [row] = await db
+      .insert(tasks)
+      .values({
+        companyId,
+        kind: "uncategorizedBalance",
+        status,
+        periodDate: "2026-02-10",
+        title: "Uncategorized activity: E8",
+        detail: userSet ? { amountCents: "750", userSet: true } : { amountCents: "750" },
+        journalEntryId: (
+          await db.execute<{ id: string }>(
+            sql`select id from journal_entries where company_id = ${companyId} and description like ${`${entry} %`}`,
+          )
+        ).rows[0]?.id,
+      })
+      .returning();
+    if (!row) throw new Error("insert failed");
+    return row;
+  }
+  const taskOf = async (id: string): Promise<TaskRow> => {
+    const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
+    if (!row) throw new Error("no task");
+    return row;
+  };
+
+  it("an uncategorized entry creates no cleanup task", async () => {
+    const companyId = await fresh();
+    const { open } = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    expect(open.filter((t) => t.kind === "uncategorizedBalance")).toHaveLength(0);
+    const rows = await db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    expect(rows.filter((t) => t.kind === "uncategorizedBalance")).toHaveLength(0);
+  });
+
+  it("open uncategorizedBalance tasks are resolved on the next detection, audited", async () => {
+    const companyId = await fresh();
+    const legacy = await legacyTask(companyId, "open", "E8");
+    const result = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    expect(result.open.some((t) => t.id === legacy.id)).toBe(false);
+    const after = await taskOf(legacy.id);
+    expect(after.status).toBe("resolved");
+    expect(after.resolvedAt).not.toBeNull();
+    const audits = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, companyId), eq(auditLog.entityId, legacy.id)));
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actor: "cleanup",
+      action: "task.status",
+      entityType: "task",
+      before: { status: "open" },
+      after: { status: "resolved", reason: "kindRetired" },
+    });
+    await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    const again = await db.select().from(auditLog).where(eq(auditLog.entityId, legacy.id));
+    expect(again).toHaveLength(1);
+  });
+
+  it("a dismissed, resolved or user-set task of a retired kind is left as it is", async () => {
+    const companyId = await fresh();
+    const dismissed = await legacyTask(companyId, "dismissed", "E1", true);
+    const reopened = await legacyTask(companyId, "open", "E2", true);
+    const resolved = await legacyTask(companyId, "resolved", "E3");
+    await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
+    expect((await taskOf(dismissed.id)).status).toBe("dismissed");
+    expect((await taskOf(reopened.id)).status).toBe("open");
+    expect((await taskOf(resolved.id)).status).toBe("resolved");
+    const audits = await db.select().from(auditLog).where(eq(auditLog.companyId, companyId));
+    expect(audits.filter((a) => a.action === "task.status")).toHaveLength(0);
   });
 
   it("does not over-fire on card-sourced, user-categorized, opening-balance or correction entries", async () => {
@@ -165,19 +240,19 @@ describe("detectCleanupTasks", () => {
       "test",
     );
     const { created } = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
-    expect(created).toBe(5);
+    expect(created).toBe(4);
   });
 
   it("scopes by company", async () => {
     const a = await fresh();
     const b = await fresh();
-    expect((await detectCleanupTasks(db, a, { asOf: "2026-03-31" })).created).toBe(5);
+    expect((await detectCleanupTasks(db, a, { asOf: "2026-03-31" })).created).toBe(4);
     const rowsB = await db.select().from(tasks).where(eq(tasks.companyId, b));
     expect(rowsB).toHaveLength(0);
     const resB = await detectCleanupTasks(db, b, { asOf: "2026-03-31" });
-    expect(resB.created).toBe(5);
+    expect(resB.created).toBe(4);
     expect(resB.open.every((t) => t.companyId === b)).toBe(true);
-    expect((await detectCleanupTasks(db, a, { asOf: "2026-03-31" })).open).toHaveLength(5);
+    expect((await detectCleanupTasks(db, a, { asOf: "2026-03-31" })).open).toHaveLength(4);
   });
 
   it("respects asOf: later entries are not raised", async () => {
@@ -286,7 +361,7 @@ describe("detectCleanupTasks", () => {
     await correctE4(companyId);
     const { created, open } = await detectCleanupTasks(db, companyId, { asOf: "2026-03-31" });
     const e4 = await entryId(companyId, "E4");
-    expect(created).toBe(4);
+    expect(created).toBe(3);
     expect(open.filter((t) => t.journalEntryId === e4)).toEqual([]);
   });
 
