@@ -47,12 +47,12 @@ The copy ran with sync off, secrets kept in memory and the fake AI provider, so 
 
 - The owner's next `npm start` makes no backup, because there is no migration. The first sync that becomes due runs a **one-time full statement-history load** for each mapped Mercury account, so expect one long first sync.
 
-## Open items (decide before or after merge)
+## Fixed before merge (owner: "Fix both, then merge")
 
-- **N1 (Important):** after Mercury reverses an entry the owner hasn't reviewed, that month can't be locked, and Home doesn't say why.
-  - Why: the original entry still counts in "Transactions to review" (`close/checklist.ts` `countUnreviewed`), but Home hides it (`needs-you/rows.ts`), and `mercury/changes.ts` `reverse()` never marks it reviewed.
-  - Fix: apply `NOT_CORRECTED_SQL` in `countUnreviewed`, or mark the original reviewed inside `reverse()`, and add a test that `needsYou` offers the lock after a reversal.
-- **N7:** the header (Sync, "Synced …", "Needs you · N", the business picker) crowds Home's title. The title is cut to "H…" at 1400px wide, and text overlaps at 800px.
+- **N1** (5794598): `countUnreviewed` skips corrections and the originals a correction points at, using the same SQL fragments as Home. Home, the close checklist, the dashboard and year end now agree, so a reversed, unreviewed entry no longer blocks the lock. Tests: `lifecycle.test.ts` and `needs-you.test.ts`, which now offers the lock after a reversal.
+- **N7** (78fec65): the header wraps onto a second row instead of crowding. The title is never truncated, and Sync and "Needs you · N" stay visible from 1400px down to 375px (checked with screenshots).
+- Scoped re-review: both fixed, nothing new that blocks.
+- Suites at 78fec65: core 1333 (+1 skip), ui 553, local 420, typecheck and lint clean, e2e 27/27.
 
 ## Backlog (deferred)
 
@@ -63,6 +63,7 @@ The copy ran with sync off, secrets kept in memory and the fake AI provider, so 
 - **N5:** the same action has two names, "Post a correction" and "Post correcting entry". **N6:** the link from Home to a Cleanup task moves no keyboard focus.
 - **M1:** a documented lag. **M5:** marking for file-only businesses. **M6:** the server routes stay.
 - **M7:** the one-match-per-line index still names only `user`; the in-transaction check enforces the rule. **M8:** a method outside the known list comes back as null on undo.
+- Header polish: at narrow widths the taller header no longer lines up with the sidebar brand border. Already true before this wave: a squeezed "Oct" chip at 800px, and the sidebar takes about 100px at 375px.
 - The task-level deferred minors are in the appendix. The final review triaged them, and those not fixed in the fix wave are LEAVE.
 
 ## Rulings made on the owner's behalf (exhaustive, in order)
@@ -98,6 +99,7 @@ The copy ran with sync off, secrets kept in memory and the fake AI provider, so 
 - Ruling: fix concerns M7 (one-match index still names only `user`; enforced by in-transaction check) and M8 (unknown method restored as null on undo) — backlog — cost if wrong: a concurrent double-apply would rely on the in-txn check alone; an odd imported method reads "imported" after undo.
 - Ruling: N7 — offer as a pre-merge fix with N1 (both small); otherwise backlog — cost if wrong: Home's title is cut off and the header overlaps on narrow windows.
 - Ruling: copy run did not exercise a real sync (scheduler off; no consent to call Mercury) — sync paths are covered by tests with the fake Mercury world — cost if wrong: first real Wave-1 sync (with one-time full statement-history load) is first seen on the owner's machine.
+- Ruling: N1 fixed in countUnreviewed (exclude corrections and corrected originals, same fragments as Home) rather than reverse() — one definition for Home, close, dashboard and year end, and it covers already-reversed originals with no data migration — cost if wrong: a reversed original never counts as to-review even if the owner wanted to review it.
 
 ## Appendix: deferred minors from the task reviews
 
