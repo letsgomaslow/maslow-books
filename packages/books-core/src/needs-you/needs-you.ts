@@ -17,8 +17,15 @@ import {
   sourceAccounts,
 } from "../db/schema.ts";
 import { type UnmatchedDeposit, unmatchedDeposits } from "../invoices/suggest.ts";
-import { pausedNextText, pausedText } from "../mercury/accounts.ts";
-import { lastCategorizeOf } from "../mercury/sync-status.ts";
+import {
+  awaitsMapping,
+  isEndedStatus,
+  type MercuryAccountRow,
+  pausedNextText,
+  pausedText,
+  type UnansweredAccount,
+} from "../mercury/accounts.ts";
+import { lastCategorizeOf, unansweredOf } from "../mercury/sync-status.ts";
 import type { Cents } from "../money.ts";
 import { periodsIn } from "../reconcile/bank-match.ts";
 import { companyFacts, monthEnd } from "../reconcile/periods.ts";
@@ -29,8 +36,11 @@ import { type ApproveGroup, approveGroups, categoryGroups, type RowGroup, waitin
 
 export type { ApproveGroup, ApproveSource, RowGroup } from "./rows.ts";
 
-/** `seeWhy`: a paused account; its Settings row shows the evidence and "Don't sync" (review I4). */
-export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "seeWhy";
+/**
+ * `seeWhy`: a paused account; its Settings row shows the evidence and "Don't sync" (review I4). `retryOrSkip`: an
+ * account Mercury wouldn't answer for: Try again, or "Don't sync" on its Settings row (N2).
+ */
+export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "seeWhy" | "retryOrSkip";
 
 export type NeedsYouItem =
   | { kind: "syncProblem"; code: string; message: string; fix: SyncFix; mercuryAccountId: string | null }
@@ -90,9 +100,6 @@ const TOKEN_CODES = new Set([
   "NOT_CONNECTED",
 ]);
 
-/** Mercury's statuses for an account that no longer runs. */
-const ENDED_STATUSES = new Set(["closed", "archived"]);
-
 type Company = typeof companies.$inferSelect;
 type Run = typeof mercurySyncRuns.$inferSelect;
 
@@ -124,10 +131,42 @@ async function runsOf(db: BooksDb, companyId: string): Promise<{ latest?: Run; l
   return { latest, lastOk };
 }
 
-/** One item per mapped (synced, not "Don't sync") account Mercury ended, or paused because its sign couldn't be confirmed. */
+/**
+ * A mapped account's problems: Mercury ended it (Archive), its sign couldn't be confirmed (paused), or Mercury
+ * wouldn't answer for it in the last good sync (`unanswered`): for its sign check before any evidence (N2), or for
+ * its statements (N3). Each sync asks Mercury again, so an answer removes the item.
+ */
+function accountProblems(row: MercuryAccountRow, unanswered: UnansweredAccount[]): NeedsYouItem[] {
+  const { mercuryAccountId, name } = row;
+  const problem = { kind: "syncProblem" as const, mercuryAccountId };
+  const refused = (step: UnansweredAccount["step"]) =>
+    unanswered.some((u) => u.mercuryAccountId === mercuryAccountId && u.step === step);
+  if (isEndedStatus(row.status)) {
+    return [
+      { ...problem, code: "ACCOUNT_ENDED", message: `${name} is ${row.status} in Mercury.`, fix: "archiveAccount" },
+    ];
+  }
+  const out: NeedsYouItem[] = [];
+  if (row.cardSignEvidence !== null && row.cardSign === null) {
+    // Paused: the sign was checked and couldn't be confirmed. Before the first check the next sync settles it.
+    const message = `${pausedText(row)} ${pausedNextText(row)}`;
+    out.push({ ...problem, code: "SIGN_UNCONFIRMED", message, fix: "seeWhy" });
+  } else if (row.cardSignEvidence === null && refused("sign")) {
+    const message = `Mercury wouldn't send ${name}'s transactions, so we couldn't check how it signs amounts. Nothing was posted for ${name}. Each sync asks again.`;
+    out.push({ ...problem, code: "SIGN_UNANSWERED", message, fix: "retryOrSkip" });
+  }
+  if (refused("statements")) {
+    const message = `Mercury wouldn't send ${name}'s statements, so its months can't be checked against the bank yet. Its transactions still sync, and each sync asks again.`;
+    out.push({ ...problem, code: "STATEMENTS_UNANSWERED", message, fix: "tryAgain" });
+  }
+  return out;
+}
+
+/** New Mercury accounts to add, and each mapped (synced, not "Don't sync") account's problems (`accountProblems`). */
 async function accountItems(
   db: BooksDb,
   companyId: string,
+  unanswered: UnansweredAccount[],
 ): Promise<{ problems: NeedsYouItem[]; added: NeedsYouItem[] }> {
   const rows = await db
     .select({ row: mercuryAccounts, archived: sourceAccounts.archived })
@@ -139,20 +178,12 @@ async function accountItems(
   const added: NeedsYouItem[] = [];
   for (const { row, archived } of rows) {
     const { mercuryAccountId, name } = row;
-    // An unmapped account Mercury has since closed is nothing to add (review M3).
-    if (row.mapping === null && !ENDED_STATUSES.has(row.status ?? "")) {
+    // An unmapped account Mercury has since ended, or left out of its last listing, is nothing to add (M3, N4).
+    if (awaitsMapping(row)) {
       added.push({ kind: "newMercuryAccount", mercuryAccountId, name });
     }
     if (row.mapping === null || row.sourceAccountId === null || archived) continue;
-    const problem = { kind: "syncProblem" as const, mercuryAccountId };
-    if (ENDED_STATUSES.has(row.status ?? "")) {
-      const message = `${name} is ${row.status} in Mercury.`;
-      problems.push({ ...problem, code: "ACCOUNT_ENDED", message, fix: "archiveAccount" });
-    } else if (row.cardSignEvidence !== null && row.cardSign === null) {
-      // Paused: the sign was checked and couldn't be confirmed. Before the first check the next sync settles it.
-      const message = `${pausedText(row)} ${pausedNextText(row)}`;
-      problems.push({ ...problem, code: "SIGN_UNCONFIRMED", message, fix: "seeWhy" });
-    }
+    problems.push(...accountProblems(row, unanswered));
   }
   return { problems, added };
 }
@@ -162,7 +193,8 @@ async function syncItems(db: BooksDb, companyId: string): Promise<SyncItems> {
   const [conn] = await db.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, companyId));
   if (!conn?.tokenLast4) return NO_SYNC;
   const { latest, lastOk } = await runsOf(db, companyId);
-  const accounts = await accountItems(db, companyId);
+  // From the last good run: a run in progress has no counts yet, and a failed one records none.
+  const accounts = await accountItems(db, companyId, unansweredOf(lastOk));
   const problems: NeedsYouItem[] = [];
   if (latest?.ok === false) {
     const code = latest.errorCode ?? "SYNC_FAILED";

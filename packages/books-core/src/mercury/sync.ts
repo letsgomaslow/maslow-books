@@ -286,7 +286,7 @@ interface RunRecord {
  * periods marked reconciled, and invoices matched (only after an invoice sync that answered `ok`).
  */
 interface StepCounts {
-  /** Accounts Mercury wouldn't answer for in step 1 (left unmapped or paused); only when there were some. */
+  /** Accounts Mercury wouldn't answer for: in step 1 (left unmapped or paused) and step 2 (statements). */
   unanswered?: UnansweredAccount[];
   statements?: number;
   statementsError?: string;
@@ -302,8 +302,9 @@ async function syncBank(db: BooksDb, deps: SyncDeps, companyId: string, r: RunRe
   try {
     const syncStart = await resolveSyncStart(db, companyId, actor);
     plan = await planAccounts(db, deps.client, companyId);
-    const steps = await loadStatements(db, deps.client, companyId, r);
-    if (plan.unanswered.length > 0) steps.unanswered = plan.unanswered;
+    const { refused, ...steps } = await loadStatements(db, deps.client, companyId, r);
+    const unanswered = [...plan.unanswered, ...refused];
+    if (unanswered.length > 0) steps.unanswered = unanswered;
     steps.seeded = (await seedStartingBalances(db, companyId, { syncStart }, actor)).length;
     const checks = await syncAccounts(db, deps, companyId, { plan, syncStart, today, actor });
     await pullBooks(db, deps.client, companyId, { syncStart, today });
@@ -325,18 +326,22 @@ async function syncBank(db: BooksDb, deps: SyncDeps, companyId: string, r: RunRe
   }
 }
 
-/** Step 2: the statements Mercury closed since the last load. A failure is recorded by code and the run goes on. */
+/**
+ * Step 2: the statements Mercury closed since the last load. Accounts Mercury refused are returned for the run's
+ * `unanswered` list (N3); any other failure is recorded by code, and the run goes on.
+ */
 async function loadStatements(
   db: BooksDb,
   client: MercuryClient,
   companyId: string,
   r: RunRecord,
-): Promise<StepCounts> {
+): Promise<StepCounts & { refused: UnansweredAccount[] }> {
   try {
     const loaded = await loadNewStatements(db, client, companyId, { today: r.today }, r.actor);
-    return { statements: loaded.statements };
+    const refused = loaded.refused.map((a) => ({ ...a, step: "statements" as const }));
+    return { statements: loaded.statements, refused };
   } catch (e) {
-    return { statementsError: failureOf(e, client).code };
+    return { statementsError: failureOf(e, client).code, refused: [] };
   }
 }
 

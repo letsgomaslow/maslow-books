@@ -629,6 +629,27 @@ describe("Home → Needs you", () => {
     expect(link).toHaveAttribute("href", "/settings#mercury-account-mx-card");
   });
 
+  test("an account Mercury wouldn't answer for offers Try again and Don't sync, each naming it (N2)", async () => {
+    const message = "Mercury wouldn't send Mercury Credit's transactions, so we couldn't check how it signs amounts.";
+    const { calls } = renderNeedsYou(
+      [{ kind: "syncProblem", code: "SIGN_UNANSWERED", message, fix: "retryOrSkip", mercuryAccountId: "mx-card" }],
+      {
+        [`POST ${co}/mercury/sync`]: { ok: true, accounts: [], errorCode: null, message: null, categorize: null },
+        [`GET ${co}/tax/money`]: () => new Promise(() => {}),
+      },
+    );
+    const region = await needsYouCard();
+    const skip = await within(region).findByRole("link", { name: `Don't sync: ${message}` });
+    expect(skip).toHaveTextContent("Don't sync");
+    expect(skip).toHaveAttribute("href", "/settings#mercury-account-mx-card");
+    const retry = within(region).getByRole("button", { name: `Try again: ${message}` });
+    expect(retry).toHaveTextContent("Try again");
+    await userEvent.click(retry);
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/mercury/sync`, body: undefined }]),
+    );
+  });
+
   test("an AI note for sign-in links to the AI settings; other reasons don't (I6)", async () => {
     renderNeedsYou([
       { kind: "aiNote", code: "NOT_SIGNED_IN" },

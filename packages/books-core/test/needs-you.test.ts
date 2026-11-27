@@ -12,6 +12,7 @@ import {
   mercuryConnections,
   mercuryStatements,
   mercurySyncRuns,
+  sourceAccounts,
   tasks,
 } from "../src/db/schema.ts";
 import {
@@ -470,6 +471,129 @@ describe("needsYou", () => {
     ]);
     const added = only((await needsYou(db, companyId, today)).items, "newMercuryAccount");
     expect(added.map((a) => a.mercuryAccountId)).toEqual(["m-open"]);
+  });
+
+  it("only an ended status offers Archive; frozen and not-listed accounts are quiet and not new (N4)", async () => {
+    await connect();
+    const mapped = {
+      source: "accounts" as const,
+      mapping: "user" as const,
+      cardSign: "asIs" as const,
+      cardSignEvidence: [],
+    };
+    await db.insert(mercuryAccounts).values([
+      {
+        companyId,
+        mercuryAccountId: "m-frozen",
+        name: "Frozen",
+        status: "frozen",
+        sourceAccountId: checking.id,
+        ...mapped,
+      },
+      {
+        companyId,
+        mercuryAccountId: "m-gone",
+        name: "Gone",
+        status: "notListed",
+        sourceAccountId: (await books.account("Gone", "savings")).id,
+        ...mapped,
+      },
+      {
+        companyId,
+        mercuryAccountId: "m-deleted",
+        name: "Deleted",
+        status: "deleted",
+        sourceAccountId: (await books.account("Deleted", "savings")).id,
+        ...mapped,
+      },
+      { companyId, mercuryAccountId: "m-new-gone", source: "accounts", name: "New but gone", status: "notListed" },
+    ]);
+    const items = (await needsYou(db, companyId, today)).items;
+    expect(only(items, "syncProblem").map((p) => [p.fix, p.mercuryAccountId])).toEqual([
+      ["archiveAccount", "m-deleted"],
+    ]);
+    expect(only(items, "newMercuryAccount")).toEqual([]);
+  });
+
+  it("accounts Mercury wouldn't answer for in the last good sync are named, with a way forward (N2, N3)", async () => {
+    await connect();
+    const card = await books.account("Mercury Credit", "creditCard");
+    const savings = await books.account("Old Savings", "savings");
+    const base = { mapping: "user" as const, status: "active" };
+    await db.insert(mercuryAccounts).values([
+      // Sign never checked: Mercury refused the check.
+      {
+        companyId,
+        mercuryAccountId: "m-card",
+        source: "credit",
+        name: "Mercury Credit",
+        sourceAccountId: card.id,
+        ...base,
+      },
+      // Ready; Mercury refused its statements.
+      {
+        companyId,
+        mercuryAccountId: "m-chk",
+        source: "accounts",
+        name: "Mercury Checking",
+        sourceAccountId: checking.id,
+        cardSign: "asIs",
+        cardSignEvidence: [],
+        ...base,
+      },
+      // Refused, but its books account is archived since: nothing.
+      {
+        companyId,
+        mercuryAccountId: "m-old",
+        source: "accounts",
+        name: "Old Savings",
+        sourceAccountId: savings.id,
+        ...base,
+      },
+      // Refused, but checked since (evidence): the paused item says the rest.
+      {
+        companyId,
+        mercuryAccountId: "m-later",
+        source: "accounts",
+        name: "Later",
+        sourceAccountId: (await books.account("Later", "savings")).id,
+        cardSignEvidence: [],
+        ...base,
+      },
+    ]);
+    await db.update(sourceAccounts).set({ archived: true }).where(eq(sourceAccounts.id, savings.id));
+    const unanswered = [
+      { mercuryAccountId: "m-card", step: "sign", code: "NOT_FOUND" },
+      { mercuryAccountId: "m-chk", step: "statements", code: "BAD_REQUEST" },
+      { mercuryAccountId: "m-old", step: "sign", code: "NOT_FOUND" },
+      { mercuryAccountId: "m-later", step: "sign", code: "NOT_FOUND" },
+      { mercuryAccountId: "m-new", step: "mapping", code: "BAD_REQUEST" },
+    ];
+    const at = (minutes: number) => new Date(Date.parse("2026-12-01T12:00:00Z") + minutes * 60_000);
+    await db.insert(mercurySyncRuns).values([
+      { companyId, startedAt: at(0), finishedAt: at(1), ok: true, counts: { accounts: [], unanswered } },
+      // A later failed run writes no counts: it doesn't hide what the good one found.
+      { companyId, startedAt: at(5), finishedAt: at(6), ok: false, errorCode: "NETWORK", errorMessage: "No" },
+    ]);
+    const problems = only((await needsYou(db, companyId, today)).items, "syncProblem");
+    expect(problems.map((p) => [p.code, p.fix, p.mercuryAccountId])).toEqual([
+      ["NETWORK", "tryAgain", null],
+      // Then per account, in the accounts' order (bank accounts by name, then cards).
+      ["SIGN_UNCONFIRMED", "seeWhy", "m-later"],
+      ["STATEMENTS_UNANSWERED", "tryAgain", "m-chk"],
+      ["SIGN_UNANSWERED", "retryOrSkip", "m-card"],
+    ]);
+    const text = (code: string) => problems.find((p) => p.code === code)?.message ?? "";
+    expect(text("SIGN_UNANSWERED")).toContain("Mercury wouldn't send Mercury Credit's transactions");
+    expect(text("SIGN_UNANSWERED")).toContain("Nothing was posted for Mercury Credit");
+    expect(text("STATEMENTS_UNANSWERED")).toContain("Mercury wouldn't send Mercury Checking's statements");
+    expect(text("STATEMENTS_UNANSWERED")).toContain("Its transactions still sync");
+  });
+
+  it("a good run from before Plan 5 (a bare account list) names no refused account", async () => {
+    await connect();
+    await db.insert(mercurySyncRuns).values({ companyId, finishedAt: new Date(), ok: true, counts: [] });
+    expect((await needsYou(db, companyId, today)).items).toEqual([]);
   });
 
   it("an account whose sign hasn't been checked yet is not a sync problem", async () => {

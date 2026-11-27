@@ -132,11 +132,12 @@ describe("refresh", () => {
     expect(again).toHaveLength(3);
   });
 
-  it("an account Mercury no longer lists is marked closed, is never looked at to map, and opens again if listed", async () => {
+  it("an account Mercury no longer lists is notListed, never closed (N4): not looked at to map, restored if listed", async () => {
     await refreshMercuryAccounts(db, client(), companyId);
     mock.on("GET", "/accounts", { accounts: [CHECKING] });
     const rows = await refreshMercuryAccounts(db, client(), companyId);
-    expect(view(rows, "mx-savings").status).toBe("closed");
+    expect(view(rows, "mx-savings").status).toBe("notListed");
+    expect(view(rows, "mx-savings").statusText).toContain("Mercury didn't list this account on its last check");
     expect(view(rows, "mx-checking").status).toBe("active");
     // Read again: nothing changed, so nothing is written.
     const audits = await db.$count(auditLog, eq(auditLog.companyId, companyId));
@@ -150,6 +151,33 @@ describe("refresh", () => {
 
     mock.on("GET", "/accounts", { accounts: [CHECKING, SAVINGS] });
     expect(view(await refreshMercuryAccounts(db, client(), companyId), "mx-savings").status).toBe("active");
+  });
+
+  it("a frozen card keeps Mercury's own status, and is never called closed (N4)", async () => {
+    await refreshMercuryAccounts(db, client(), companyId);
+    mock.on("GET", "/credit", { accounts: [{ ...CREDIT, status: "frozen" }] });
+    const card = view(await refreshMercuryAccounts(db, client(), companyId), "mx-credit");
+    expect(card.status).toBe("frozen");
+    expect(card.statusText).toContain("Mercury lists this account as frozen");
+  });
+
+  it("an empty listing while accounts are stored changes nothing (N4)", async () => {
+    await refreshMercuryAccounts(db, client(), companyId);
+    const audits = await db.$count(auditLog, eq(auditLog.companyId, companyId));
+    mock.on("GET", "/accounts", { accounts: [] });
+    mock.on("GET", "/credit", { accounts: [] });
+    const rows = await refreshMercuryAccounts(db, client(), companyId);
+    expect(rows.map((r) => r.status)).toEqual(["active", "active", "active"]);
+    expect(await db.$count(auditLog, eq(auditLog.companyId, companyId))).toBe(audits);
+  });
+
+  it("a stored account Mercury reports ended keeps that status and is not looked at to map (N4)", async () => {
+    await refreshMercuryAccounts(db, client(), companyId);
+    mock.on("GET", "/accounts", { accounts: [CHECKING, { ...SAVINGS, status: "deleted" }] });
+    expect(view(await refreshMercuryAccounts(db, client(), companyId), "mx-savings").status).toBe("deleted");
+    await proposeMapping(db, client(), companyId);
+    const asked = mock.requests.filter((r) => r.path === "/transactions").map((r) => r.query.get("accountId[]"));
+    expect(asked).not.toContain("mx-savings");
   });
 
   it("the mirror is READ_ONLY_COMPANY", async () => {

@@ -168,6 +168,7 @@ const SYNC_FIX_LABEL: Record<SyncFix, string> = {
   tryAgain: "Try again",
   archiveAccount: "Archive it",
   seeWhy: "See why",
+  retryOrSkip: "Try again",
 };
 
 /** The account's row on Settings → Mercury connection: its evidence, and what it maps to (with "Don't sync"). */
@@ -185,11 +186,16 @@ function syncFixTo(item: Item<"syncProblem">, mercury: MercuryAccount[]): string
   return "/settings#mercury";
 }
 
-/** A sync failure, in the engine's own words, with its fix. */
+/**
+ * A sync failure, in the engine's own words, with its fix. `tryAgain` and `retryOrSkip` run the sync; `retryOrSkip`
+ * also offers "Don't sync" on the account's Settings row (N2).
+ */
 function SyncProblem({ item, mercury }: { item: Item<"syncProblem">; mercury: MercuryAccount[] }) {
   const sync = useSyncMercury();
   const toast = useToast();
   const label = SYNC_FIX_LABEL[item.fix];
+  // Account fixes repeat per account: the message names which.
+  const named = (text: string) => (item.mercuryAccountId ? `${text}: ${item.message}` : undefined);
   // A run already going is followed in the header (#70), never an error.
   const tryAgain = () =>
     sync.mutate(undefined, {
@@ -199,20 +205,25 @@ function SyncProblem({ item, mercury }: { item: Item<"syncProblem">; mercury: Me
     });
   return (
     <Line text={item.message}>
-      {item.fix === "tryAgain" ? (
-        <Button size="sm" aria-disabled={sync.isPending || undefined} onClick={sync.isPending ? undefined : tryAgain}>
+      {item.fix === "tryAgain" || item.fix === "retryOrSkip" ? (
+        <Button
+          size="sm"
+          aria-disabled={sync.isPending || undefined}
+          aria-label={named(sync.isPending ? "Syncing…" : label)}
+          onClick={sync.isPending ? undefined : tryAgain}
+        >
           {sync.isPending ? "Syncing…" : label}
         </Button>
       ) : (
-        <Link
-          className={LINK_BUTTON}
-          to={syncFixTo(item, mercury)}
-          // Account fixes repeat per account: the message names which.
-          aria-label={item.mercuryAccountId ? `${label}: ${item.message}` : undefined}
-        >
+        <Link className={LINK_BUTTON} to={syncFixTo(item, mercury)} aria-label={named(label)}>
           {label}
         </Link>
       )}
+      {item.fix === "retryOrSkip" && item.mercuryAccountId ? (
+        <Link className={LINK_BUTTON} to={mappingRow(item.mercuryAccountId)} aria-label={named("Don't sync")}>
+          Don't sync
+        </Link>
+      ) : null}
     </Line>
   );
 }

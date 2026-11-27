@@ -154,12 +154,23 @@ describe("loadMercuryStatementHistory", () => {
     expect(r.accounts.find((a) => a.name === "Mercury Credit")).toMatchObject({ stored: 0, skipped: "notListed" });
     expect(r.accounts.find((a) => a.name === "Mercury Checking")).toMatchObject({ stored: 11, skipped: null });
     expect(r.statements).toBe(11);
+    expect(r.refused).toEqual([{ mercuryAccountId: CARD, code: "NOT_FOUND" }]);
   });
 
-  it("any other Mercury refusal fails the load: nothing is stored", async () => {
+  it("a 400 account is reported refused and the others still load (N3)", async () => {
     s.world.statements[CHECKING] = monthlyChecking();
     mock.on("GET", `/credit/${CARD}/statements`, answer(400, { errors: { message: "Invalid start" } }));
-    await expect(load()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const r = await load();
+    expect(r.accounts.find((a) => a.name === "Mercury Credit")).toMatchObject({ stored: 0, skipped: "refused" });
+    expect(r.accounts.find((a) => a.name === "Mercury Checking")).toMatchObject({ stored: 11, skipped: null });
+    expect(r.refused).toEqual([{ mercuryAccountId: CARD, code: "BAD_REQUEST" }]);
+    expect(await stored(CHECKING)).toHaveLength(11);
+  });
+
+  it("a refusal that isn't one account's (403) fails the load: nothing is stored", async () => {
+    s.world.statements[CHECKING] = monthlyChecking();
+    mock.on("GET", `/credit/${CARD}/statements`, answer(403, { errors: { message: "Forbidden" } }));
+    await expect(load()).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(await stored()).toEqual([]);
   });
 

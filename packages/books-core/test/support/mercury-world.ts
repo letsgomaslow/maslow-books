@@ -32,10 +32,10 @@ export interface MockStatement {
 
 /** What the mock Mercury holds; specs edit it between requests. */
 export interface MercuryWorld {
-  /** `GET /accounts` (default: Mercury Checking alone). */
-  depository?: { id: string; name: string; kind: string }[];
-  /** `GET /credit` (default: the one Mercury credit account). */
-  credit?: { id: string; name?: string }[];
+  /** `GET /accounts` (default: Mercury Checking alone); `status` defaults to `active`. */
+  depository?: { id: string; name: string; kind: string; status?: string }[];
+  /** `GET /credit` (default: the one Mercury credit account); `status` defaults to `active`. */
+  credit?: { id: string; name?: string; status?: string }[];
   txns: MockTxn[];
   /** Statements by Mercury account id (depository or credit). */
   statements: Record<string, MockStatement[]>;
@@ -151,11 +151,11 @@ const accountIn = (req: MockRequest): string => req.path.split("/")[2] ?? "";
 function serveAccounts(mock: MercuryMock, world: MercuryWorld): void {
   mock.on("GET", "/accounts", () => ({
     body: {
-      accounts: (world.depository ?? DEFAULT_DEPOSITORY).map((a) => ({ ...a, type: "mercury", status: "active" })),
+      accounts: (world.depository ?? DEFAULT_DEPOSITORY).map((a) => ({ status: "active", ...a, type: "mercury" })),
     },
   }));
   mock.on("GET", "/credit", () => ({
-    body: { accounts: (world.credit ?? DEFAULT_CREDIT).map((a) => ({ ...a, status: "active" })) },
+    body: { accounts: (world.credit ?? DEFAULT_CREDIT).map((a) => ({ status: "active", ...a })) },
   }));
   mock.on("GET", "/account/:account/statements", (req) => ({
     body: { statements: (world.statements[accountIn(req)] ?? []).filter((s) => startsIn(s, req.query)) },

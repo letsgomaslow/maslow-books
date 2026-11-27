@@ -135,10 +135,17 @@ const STATE_TEXT: Record<Exclude<MercurySyncState, "paused" | "ready">, string> 
   signUnchecked: "Mapped; amounts not checked yet",
 };
 
+/** What Mercury last said about the account, when it isn't simply active (N4); null when it is. */
+function listingText(status: string | null): string | null {
+  if (status === null || status === "active") return null;
+  if (status === NOT_LISTED) return "Mercury didn't list this account on its last check.";
+  return `Mercury lists this account as ${status}.`;
+}
+
 function statusText(row: MercuryAccountRow, state: MercurySyncState, evidence: CardSignEvidence[]): string {
-  if (state === "paused") return pausedText(row);
-  if (state === "ready") return confirmedText(evidence);
-  return STATE_TEXT[state];
+  const base = state === "paused" ? pausedText(row) : state === "ready" ? confirmedText(evidence) : STATE_TEXT[state];
+  const listing = listingText(row.status);
+  return listing ? `${listing} ${base}` : base;
 }
 
 /** `checking` / `savings` when Mercury's kind says so; otherwise null (the owner is asked). */
@@ -209,35 +216,53 @@ function listed(a: MercuryDepositoryAccount | MercuryCreditAccount, source: Merc
   };
 }
 
-/** Active Mercury depository accounts (Treasury and external accounts are out of scope) and credit accounts. */
+/**
+ * Mercury depository accounts (Treasury and external accounts are out of scope) and credit accounts, whatever their
+ * status: Mercury's own status is kept (N4), so a frozen card is never mistaken for a closed one.
+ */
 async function fetchListed(client: MercuryClient): Promise<Listed[]> {
   const { accounts = [] } = await client.get<{ accounts?: MercuryDepositoryAccount[] }>("/accounts");
   const credit = (await client.get<{ accounts?: MercuryCreditAccount[] }>("/credit")).accounts ?? [];
-  const depository = accounts.filter(
-    (a) => a.type === "mercury" && a.status === "active" && !(a.kind ?? "").toLowerCase().includes("treasury"),
-  );
-  const cards = credit.filter((c) => !c.status || c.status === "active");
-  return [...depository.map((a) => listed(a, "accounts")), ...cards.map((c) => listed(c, "credit"))];
+  const depository = accounts.filter((a) => a.type === "mercury" && !(a.kind ?? "").toLowerCase().includes("treasury"));
+  return [...depository.map((a) => listed(a, "accounts")), ...credit.map((c) => listed(c, "credit"))];
 }
 
-/** Mercury's status for a stored account its listing no longer has (closed, or no longer active). */
-export const CLOSED_STATUS = "closed";
+/** Mercury's statuses for an account that no longer runs: only these offer "Archive it" (ruling N4). */
+const ENDED_STATUSES = new Set(["closed", "archived", "deleted"]);
 
-/** Stored accounts the listing no longer has and not yet marked closed. */
+/** Whether Mercury says the account has ended (closed, archived or deleted). */
+export const isEndedStatus = (status: string | null): boolean => ENDED_STATUSES.has(status ?? "");
+
+/**
+ * The app's own status for a stored account Mercury's last listing left out (N4): a quiet state, never "closed". The
+ * next listing that has it again restores Mercury's status.
+ */
+export const NOT_LISTED = "notListed";
+
+/** Stored accounts the listing left out, not already ended or marked not listed. */
 const unlisted = (stored: MercuryAccountRow[], rows: Listed[]): MercuryAccountRow[] => {
   const listedIds = new Set(rows.map((r) => r.mercuryAccountId));
-  return stored.filter((s) => !listedIds.has(s.mercuryAccountId) && s.status !== CLOSED_STATUS);
+  return stored.filter(
+    (s) => !listedIds.has(s.mercuryAccountId) && s.status !== NOT_LISTED && !isEndedStatus(s.status),
+  );
+};
+
+/** What a listing writes: every listed account except one first seen already ended (it is never added). */
+const toStore = (stored: MercuryAccountRow[], rows: Listed[]): Listed[] => {
+  const known = new Set(stored.map((s) => s.mercuryAccountId));
+  return rows.filter((r) => known.has(r.mercuryAccountId) || !isEndedStatus(r.status));
 };
 
 /**
- * Whether every listed account is already stored exactly so, and every stored one the listing lacks is already
- * closed (a re-read then writes nothing, not even an audit row).
+ * Whether the listing would write nothing: it is empty (a blip while accounts are stored, N4), or every account it
+ * would store is already stored exactly so and every stored one it lacks is already marked (not even an audit row).
  */
-async function unchangedListing(db: DbOrTx, companyId: string, rows: Listed[]): Promise<boolean> {
+async function unchangedListing(db: DbOrTx, companyId: string, listing: Listed[]): Promise<boolean> {
   const all = await selectMercuryAccountRows(db, companyId);
-  if (unlisted(all, rows).length > 0) return false;
+  if (listing.length === 0) return true;
+  if (unlisted(all, listing).length > 0) return false;
   const stored = new Map(all.map((r) => [r.mercuryAccountId, r]));
-  return rows.every((r) => {
+  return toStore(all, listing).every((r) => {
     const s = stored.get(r.mercuryAccountId);
     return (
       s &&
@@ -251,9 +276,10 @@ async function unchangedListing(db: DbOrTx, companyId: string, rows: Listed[]): 
 }
 
 /**
- * Re-reads Mercury's accounts (`GET /accounts`, `GET /credit`) and upserts them; mappings are kept. A stored account
- * the listing no longer has (it lists only active ones) is marked closed (review M3), so Needs you can offer to archive
- * it, and an unmapped one is no longer offered or looked at to map.
+ * Re-reads Mercury's accounts (`GET /accounts`, `GET /credit`) and upserts them with Mercury's own status; mappings
+ * are kept. Ruling N4: only Mercury's own ended status (closed, archived, deleted) lets Needs you offer to archive an
+ * account. A stored account the listing leaves out is marked `notListed` (a quiet state), and an unmapped one is no
+ * longer offered or looked at to map; an empty listing changes nothing.
  */
 export async function refreshMercuryAccounts(
   db: DbOrTx,
@@ -261,10 +287,11 @@ export async function refreshMercuryAccounts(
   companyId: string,
 ): Promise<MercuryAccountView[]> {
   await loadMercuryCompany(db, companyId);
-  const rows = await fetchListed(client);
-  if (await unchangedListing(db, companyId, rows)) return listMercuryAccounts(db, companyId);
+  const listing = await fetchListed(client);
+  if (await unchangedListing(db, companyId, listing)) return listMercuryAccounts(db, companyId);
   await db.transaction(async (tx) => {
     await loadMercuryCompany(tx, companyId);
+    const rows = toStore(await selectMercuryAccountRows(tx, companyId), listing);
     for (const r of rows) {
       const { mercuryAccountId: _id, source: _source, ...set } = r;
       await tx
@@ -275,19 +302,19 @@ export async function refreshMercuryAccounts(
           set: { ...set, updatedAt: sql`now()` },
         });
     }
-    const closed = unlisted(await selectMercuryAccountRows(tx, companyId), rows).map((r) => r.mercuryAccountId);
-    if (closed.length > 0) {
+    const notListed = unlisted(await selectMercuryAccountRows(tx, companyId), listing).map((r) => r.mercuryAccountId);
+    if (notListed.length > 0) {
       await tx
         .update(mercuryAccounts)
-        .set({ status: CLOSED_STATUS, updatedAt: sql`now()` })
-        .where(and(eq(mercuryAccounts.companyId, companyId), inArray(mercuryAccounts.mercuryAccountId, closed)));
+        .set({ status: NOT_LISTED, updatedAt: sql`now()` })
+        .where(and(eq(mercuryAccounts.companyId, companyId), inArray(mercuryAccounts.mercuryAccountId, notListed)));
     }
     await writeAudit(tx, companyId, {
       actor: "system",
       action: "mercury.refresh_accounts",
       entityType: "mercury_connection",
       entityId: companyId,
-      after: { accounts: rows.map((r) => r.mercuryAccountId), ...(closed.length > 0 ? { closed } : {}) },
+      after: { accounts: rows.map((r) => r.mercuryAccountId), ...(notListed.length > 0 ? { notListed } : {}) },
     });
   });
   return listMercuryAccounts(db, companyId);
@@ -349,10 +376,13 @@ async function setProposal(tx: Tx, row: MercuryAccountRow, sourceAccountId: stri
   });
 }
 
-/** An account Mercury wouldn't answer for in a sync's first step (review I2): it was left as it was. */
+/**
+ * An account Mercury wouldn't answer for in a sync (review I2, N3): for mapping or its sign (step 1, left as it was),
+ * or for its statements (step 2, the other accounts' statements still loaded).
+ */
 export interface UnansweredAccount {
   mercuryAccountId: string;
-  step: "mapping" | "sign";
+  step: "mapping" | "sign" | "statements";
   code: string;
 }
 
@@ -360,8 +390,9 @@ export interface UnansweredAccount {
 export const refusesAccount = (e: unknown): e is MercuryApiError =>
   e instanceof MercuryApiError && (e.code === "NOT_FOUND" || e.code === "BAD_REQUEST");
 
-/** An account still to decide on: unmapped, and not one Mercury has closed (review M3). */
-export const awaitsMapping = (r: MercuryAccountRow): boolean => r.mapping === null && r.status !== CLOSED_STATUS;
+/** An account still to decide on: unmapped, not ended in Mercury, and in its last listing (review M3, N4). */
+export const awaitsMapping = (r: MercuryAccountRow): boolean =>
+  r.mapping === null && r.status !== NOT_LISTED && !isEndedStatus(r.status);
 
 /** The source account the account's recent transactions are booked to, or null (also when Mercury refuses it). */
 async function overlapOf(

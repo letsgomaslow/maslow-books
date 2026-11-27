@@ -195,8 +195,9 @@ export interface StatementHistoryResult {
     sourceAccountId: string | null;
     name: string;
     stored: number;
-    skipped: null | "notMapped" | "signUnconfirmed" | "notListed";
+    skipped: null | "notMapped" | "signUnconfirmed" | "notListed" | "refused";
   }[];
+  refused: { mercuryAccountId: string; code: string }[];
 }
 
 /** One synced batch waiting for the owner's OK: `/import/:batchId` is its review screen. */
@@ -917,8 +918,11 @@ export interface ApproveGroup extends RowGroup {
   invoiceNumber: string | null;
 }
 
-/** `seeWhy`: a paused account; its Settings row shows the evidence and "Don't sync". */
-export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "seeWhy";
+/**
+ * `seeWhy`: a paused account; its Settings row shows the evidence and "Don't sync". `retryOrSkip`: an account Mercury
+ * wouldn't answer for: Try again, or "Don't sync" on its Settings row.
+ */
+export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "seeWhy" | "retryOrSkip";
 
 export type NeedsYouItem =
   | { kind: "syncProblem"; code: string; message: string; fix: SyncFix; mercuryAccountId: string | null }

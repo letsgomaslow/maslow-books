@@ -11,7 +11,7 @@ import {
   sourceAccounts,
 } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
-import { listMercuryAccounts, type MercuryAccountView } from "./accounts.ts";
+import { listMercuryAccounts, type MercuryAccountView, type UnansweredAccount } from "./accounts.ts";
 import type { InvoiceSyncResult } from "./invoices-sync.ts";
 import {
   type InvoiceRunOutcome,
@@ -109,6 +109,13 @@ export function lastCategorizeOf(run: Run | undefined): CategorizeOutcome | null
   const stored = run?.counts as { categorize?: CategorizeOutcome } | unknown[] | null | undefined;
   if (!stored || Array.isArray(stored)) return null;
   return stored.categorize ?? null;
+}
+
+/** The accounts Mercury wouldn't answer for in a run, from its counts (N2, N3); none for an older or failed run. */
+export function unansweredOf(run: Run | undefined): UnansweredAccount[] {
+  const stored = run?.counts as { unanswered?: unknown } | unknown[] | null | undefined;
+  if (!stored || Array.isArray(stored) || !Array.isArray(stored.unanswered)) return [];
+  return stored.unanswered as UnansweredAccount[];
 }
 
 /**

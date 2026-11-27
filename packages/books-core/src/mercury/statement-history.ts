@@ -9,16 +9,17 @@ import { auditLog, companies, mercuryStatements } from "../db/schema.ts";
 import { loadImportAccount } from "../import/batch-data.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { addDays } from "../reports/periods.ts";
-import { type MercuryAccountRow, selectMercuryAccountRows } from "./accounts.ts";
-import { MercuryApiError, type MercuryClient } from "./client.ts";
+import { type MercuryAccountRow, refusesAccount, selectMercuryAccountRows } from "./accounts.ts";
+import type { MercuryClient } from "./client.ts";
 import { loadMercuryCompany } from "./errors.ts";
 import { readStatementChecks, type StatementCheck, storeStatementChecks } from "./statements-check.ts";
 
 /**
  * Why an account's history wasn't read: no Mercury account is mapped to it (or it isn't mapped to one), its amount sign
- * isn't confirmed (its balances couldn't be signed), or Mercury no longer lists it (404: a closed account).
+ * isn't confirmed (its balances couldn't be signed), Mercury no longer lists it (404: a closed account), or Mercury
+ * refused it (any other 4xx: N3).
  */
-export type StatementHistorySkip = "notMapped" | "signUnconfirmed" | "notListed";
+export type StatementHistorySkip = "notMapped" | "signUnconfirmed" | "notListed" | "refused";
 
 export interface StatementHistoryAccount {
   /** The books' account; null for a Mercury account not mapped to one. */
@@ -29,9 +30,16 @@ export interface StatementHistoryAccount {
   skipped: null | StatementHistorySkip;
 }
 
+/** A Mercury account whose statements Mercury refused (404 or another 4xx); the other accounts still loaded. */
+export interface RefusedStatements {
+  mercuryAccountId: string;
+  code: string;
+}
+
 export interface StatementHistoryResult {
   statements: number;
   accounts: StatementHistoryAccount[];
+  refused: RefusedStatements[];
 }
 
 export interface StatementHistoryOptions {
@@ -59,6 +67,8 @@ interface AccountRead {
   checks: StatementCheck[];
   /** Set when the account was read (not skipped). */
   read?: ReadFrom;
+  /** Set when Mercury refused the account. */
+  refused?: RefusedStatements;
 }
 
 const skipped = (sourceAccountId: string | null, name: string, why: StatementHistorySkip): AccountRead => ({
@@ -66,7 +76,10 @@ const skipped = (sourceAccountId: string | null, name: string, why: StatementHis
   checks: [],
 });
 
-/** One mapped account's statements (read once its sign is confirmed); a 404 means Mercury no longer lists it. */
+/**
+ * One mapped account's statements (read once its sign is confirmed). Mercury refusing the account (`refusesAccount`:
+ * 404, no longer listed, or another 4xx) skips only it (N3); any other failure throws.
+ */
 async function readAccount(
   db: BooksDb,
   client: MercuryClient,
@@ -83,8 +96,12 @@ async function readAccount(
     const read = { mercuryAccountId: row.mercuryAccountId, ledgerId, since: opts.since };
     return { account: { sourceAccountId, name, stored: checks.length, skipped: null }, checks, read };
   } catch (e) {
-    if (e instanceof MercuryApiError && e.code === "NOT_FOUND") return skipped(sourceAccountId, name, "notListed");
-    throw e;
+    if (!refusesAccount(e)) throw e;
+    const why = e.code === "NOT_FOUND" ? "notListed" : "refused";
+    return {
+      ...skipped(sourceAccountId, name, why),
+      refused: { mercuryAccountId: row.mercuryAccountId, code: e.code },
+    };
   }
 }
 
@@ -153,7 +170,11 @@ async function storeReads(
   audit: { actor: string; window: Record<string, unknown>; fullLoads?: ReadFrom[] },
 ): Promise<StatementHistoryResult> {
   const checks = reads.flatMap((r) => r.checks);
-  const result: StatementHistoryResult = { statements: checks.length, accounts: reads.map((r) => r.account) };
+  const result: StatementHistoryResult = {
+    statements: checks.length,
+    accounts: reads.map((r) => r.account),
+    refused: reads.flatMap((r) => (r.refused ? [r.refused] : [])),
+  };
   await db.transaction(async (tx) => {
     await loadMercuryCompany(tx, companyId);
     const fresh = await changedChecks(tx, companyId, checks);
@@ -168,6 +189,7 @@ async function storeReads(
         statements: result.statements,
         written: fresh.length,
         accounts: result.accounts.map(({ name: _n, ...a }) => a),
+        ...(result.refused.length > 0 ? { refused: result.refused } : {}),
       },
     });
     for (const f of audit.fullLoads ?? []) {
@@ -187,8 +209,9 @@ async function storeReads(
  * Loads Mercury's closed statements of every mapped account with a confirmed sign, from `since` to `today`, into
  * `mercury_statements` (debit-positive by `expectedOf` in statements-check.ts, as the daily sync stores them and
  * reconciliation reads them). Reports accounts it couldn't read. All of Mercury is read first; then one transaction
- * stores what is new or changed (`storeReads`). Any Mercury failure other than an account's 404 fails the whole load,
- * storing nothing. Throws `READ_ONLY_COMPANY` (mirror) and `NOT_A_WORKING_COMPANY` (demo) before calling Mercury.
+ * stores what is new or changed (`storeReads`). Mercury refusing one account (404 or 400) skips only it (N3); any
+ * other Mercury failure fails the whole load, storing nothing. Throws `READ_ONLY_COMPANY` (mirror) and
+ * `NOT_A_WORKING_COMPANY` (demo) before calling Mercury.
  */
 export async function loadMercuryStatementHistory(
   db: BooksDb,

@@ -7,6 +7,7 @@ import {
   journalEntries,
   mercuryAccounts,
   mercuryConnections,
+  mercuryStatements,
   mercurySyncRuns,
   mercuryTransactions,
   tasks,
@@ -27,6 +28,7 @@ import {
   editRow,
   getBatchReview,
   importMercuryExport,
+  needsYou,
   postBatch,
   postEntry,
   postHeldRowAsCorrection,
@@ -1449,5 +1451,89 @@ describe("step 1, accounts and signs: what Refresh accounts and Check again did 
       and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "mercury.detect_sign"), eq(auditLog.entityId, CARD)),
     );
     expect(detected).toBe(0);
+  });
+});
+
+describe("Mercury refusing one account: named, and asked again (N2, N3)", () => {
+  const byAccount = (id: string) =>
+    and(eq(mercuryAccounts.companyId, s.companyId), eq(mercuryAccounts.mercuryAccountId, id));
+  const lastCounts = async () => {
+    const [last] = await s.db
+      .select({ counts: mercurySyncRuns.counts })
+      .from(mercurySyncRuns)
+      .where(eq(mercurySyncRuns.companyId, s.companyId))
+      .orderBy(sql`${mercurySyncRuns.startedAt} desc`)
+      .limit(1);
+    return last?.counts as Record<string, unknown> | undefined;
+  };
+  const historyMarks = (id: string) =>
+    s.db.$count(
+      auditLog,
+      and(
+        eq(auditLog.companyId, s.companyId),
+        eq(auditLog.action, "mercury.statements_history"),
+        eq(auditLog.entityId, id),
+      ),
+    );
+  const syncProblems = async () =>
+    (await needsYou(s.db, s.companyId, TODAY)).items.flatMap((i) => (i.kind === "syncProblem" ? [i] : []));
+
+  it("a card whose statements Mercury refuses (400) is named beside step 1's; the others load, and it is read again (N3)", async () => {
+    s.world.depository = [
+      { id: CHECKING, name: "Mercury Checking", kind: "checking" },
+      { id: "mx-gone", name: "Gone Savings", kind: "savings" },
+    ];
+    s.world.refuse = { "mx-gone": 400 };
+    s.world.statements[CHECKING] = [{ startDate: "2026-01-01", endDate: "2026-01-31", endingBalance: 10 }];
+    mock.on("GET", `/credit/${CARD}/statements`, answer(400, { errors: { message: "Invalid" } }));
+    expect((await run()).ok).toBe(true);
+    const counts = await lastCounts();
+    expect(counts?.unanswered).toEqual([
+      { mercuryAccountId: "mx-gone", step: "mapping", code: "BAD_REQUEST" },
+      { mercuryAccountId: CARD, step: "statements", code: "BAD_REQUEST" },
+    ]);
+    expect(counts).not.toHaveProperty("statementsError");
+    const checking = await s.db.$count(
+      mercuryStatements,
+      and(eq(mercuryStatements.companyId, s.companyId), eq(mercuryStatements.mercuryAccountId, CHECKING)),
+    );
+    expect(checking).toBe(1);
+    expect(await historyMarks(CARD)).toBe(0);
+    expect(await syncProblems()).toContainEqual(
+      expect.objectContaining({ code: "STATEMENTS_UNANSWERED", fix: "tryAgain", mercuryAccountId: CARD }),
+    );
+
+    // Mercury answers next time: the card's whole history is loaded, and the item goes.
+    mock.on("GET", `/credit/${CARD}/statements`, answer(200, { statements: [] }));
+    expect((await run()).ok).toBe(true);
+    expect(await historyMarks(CARD)).toBe(1);
+    expect((await syncProblems()).map((p) => p.code)).not.toContain("STATEMENTS_UNANSWERED");
+  });
+
+  it("an account whose first sign check Mercury refuses shows in Needs you, and an answered sync settles it (N2)", async () => {
+    await s.db.update(mercuryAccounts).set({ cardSign: null, cardSignEvidence: null }).where(byAccount(CARD));
+    s.world.refuse = { [CARD]: 404 };
+    const r = await run();
+    expect(r.ok).toBe(true);
+    expect(account(r, CARD)).toMatchObject({ status: "paused", posted: 0 });
+    const [refused] = (await syncProblems()).filter((p) => p.mercuryAccountId === CARD);
+    expect(refused).toMatchObject({ code: "SIGN_UNANSWERED", fix: "retryOrSkip" });
+    expect(refused?.message).toContain("Mercury wouldn't send Mercury Credit's transactions");
+
+    // Mercury answers, and a closed statement ties out as Mercury states it.
+    s.world.refuse = {};
+    s.world.statements[CARD] = [
+      {
+        startDate: "2026-02-01",
+        endDate: "2026-02-28",
+        startingBalance: -100,
+        endingBalance: -130,
+        transactions: [{ id: "c-stmt-1", amount: -30 }],
+      },
+    ];
+    expect((await run()).ok).toBe(true);
+    const [row] = await s.db.select().from(mercuryAccounts).where(byAccount(CARD));
+    expect(row?.cardSign).toBe("asIs");
+    expect((await syncProblems()).filter((p) => p.mercuryAccountId === CARD)).toEqual([]);
   });
 });

@@ -161,10 +161,17 @@ describe("loadNewStatements", () => {
     expect((await historyMarks()).map((m) => m.ledgerId)).toEqual([old, fresh]);
   });
 
-  it("throws as the history loader does when Mercury fails, storing nothing", async () => {
+  it("throws as the history loader does when Mercury fails for more than one account, storing nothing", async () => {
     s.world.statements[CHECKING] = [statement("2026-02-01", "2026-02-28", 20)];
-    mock.on("GET", `/account/${CHECKING}/statements`, answer(400, { errors: { message: "Invalid start" } }));
-    await expect(load()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    mock.on("GET", `/account/${CHECKING}/statements`, answer(403, { errors: { message: "Forbidden" } }));
+    await expect(load()).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(await storedEnds()).toEqual([]);
+  });
+
+  it("an account Mercury refuses (400) is reported, and no full-history mark is written for it (N3)", async () => {
+    mock.on("GET", `/account/${CHECKING}/statements`, answer(400, { errors: { message: "Invalid start" } }));
+    const r = await load();
+    expect(r.refused).toEqual([{ mercuryAccountId: CHECKING, code: "BAD_REQUEST" }]);
+    expect(await historyMarks()).toEqual([]);
   });
 });
