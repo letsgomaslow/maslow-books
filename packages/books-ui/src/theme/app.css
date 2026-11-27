@@ -1653,6 +1653,15 @@ kbd {
   box-shadow: inset 3px 0 0 var(--tone-negative);
 }
 
+.mb-report__error-fix {
+  margin-inline-start: 8px;
+  font-weight: 600;
+}
+
+.mb-unreachable:not(:empty) {
+  padding: 8px 16px 0;
+}
+
 /* Scrolls both ways; the header row and the name column stay put. Sized to its rows, up to the space left. */
 .mb-report__scroll {
   flex: 0 1 auto;

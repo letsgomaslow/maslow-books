@@ -187,12 +187,23 @@ export interface ClientOptions {
   fetch?: typeof fetch;
 }
 
+/** A `fetch` that never got an answer (server stopped, no network) is `UNREACHABLE`; an abort stays an abort. */
+function networkFailure(e: unknown): unknown {
+  if (typeof e === "object" && e !== null && "name" in e && e.name === "AbortError") return e;
+  return new ApiError(0, "UNREACHABLE", "Can't reach Maslow Books. It may have stopped.");
+}
+
 /** Sends `init` to `path` under the base URL; the parsed body, or an `ApiError` for a non-2xx answer. */
 function sender(opts: ClientOptions) {
   const base = opts.baseUrl.replace(/\/+$/, "");
   return async <T>(path: string, init: RequestInit): Promise<T> => {
     const doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
-    const res = await doFetch(`${base}${path}`, init);
+    let res: Response;
+    try {
+      res = await doFetch(`${base}${path}`, init);
+    } catch (e) {
+      throw networkFailure(e);
+    }
     const parsed = await readBody(res);
     if (!res.ok) {
       if (isErrorBody(parsed)) {
@@ -268,7 +279,12 @@ function downloader(opts: ClientOptions) {
   const base = opts.baseUrl.replace(/\/+$/, "");
   return async (path: string): Promise<DownloadedFile> => {
     const doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
-    const res = await doFetch(`${base}${path}`, { method: "GET" });
+    let res: Response;
+    try {
+      res = await doFetch(`${base}${path}`, { method: "GET" });
+    } catch (e) {
+      throw networkFailure(e);
+    }
     if (!res.ok) {
       const parsed = await readBody(res);
       if (isErrorBody(parsed)) {

@@ -11,6 +11,7 @@ import { activeNavItem, type NavItem } from "./nav";
 import { PageTitleSlot } from "./PageHeader";
 import { PeriodPicker } from "./PeriodPicker";
 import { SyncButton } from "./SyncButton";
+import { UnreachableBanner } from "./UnreachableBanner";
 
 export const MIRROR_BANNER = "Mercury mirror — read-only copy for comparison";
 
@@ -48,6 +49,7 @@ export function AppShell({ nav, children }: AppShellProps) {
         </a>
         {bare ? null : <Sidebar items={shown} />}
         <div className="mb-main">
+          <UnreachableBanner />
           {company?.kind === "mirror" ? (
             <div className="mb-banner" role="note">
               <Icon name="lock" />

@@ -30,6 +30,7 @@ export { Button, type ButtonProps, type ButtonVariant } from "./components/Butto
 export { DataGrid, type DataGridApi, type DataGridProps, type GridColumn, type GridSort } from "./components/DataGrid";
 export { Dialog, type DialogProps } from "./components/Dialog";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
+export { ErrorAlert } from "./components/ErrorAlert";
 export { focusableIn, useFocusHeadingOnClose, useFocusTrap } from "./components/focus";
 export { Icon, type IconName } from "./components/icons";
 export { LedgerPicker, type LedgerPickerProps, ledgerLabel } from "./components/LedgerPicker";
@@ -56,8 +57,10 @@ export {
 } from "./components/shell/period";
 export { type TabItem, Tabs, type TabsProps } from "./components/Tabs";
 export { type ToastAction, ToastProvider, type ToastTone, useToast } from "./components/Toast";
+export { BANK_CONNECTION_NAME } from "./format/bankName";
 export * from "./format/date";
 export { type CentsInput, formatCents, parseDecimalCents, sumCents, toBigCents } from "./format/money";
+export { type ErrorFix, type PlainError, type PlainErrorContext, plainError } from "./format/plainError";
 export { GLOSSARY, type GlossaryEntry, type GlossaryMeaning, glossaryEntry } from "./help/glossary";
 export { findRetiredWords } from "./help/retired";
 export { AccountForm, type AccountFormProps, KIND_LABELS } from "./screens/accounts/AccountForm";

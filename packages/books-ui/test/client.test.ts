@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 import { ApiError, createBooksClient } from "../src/index";
 
 const respond = (body: string, status: number, type = "application/json") =>
@@ -19,6 +19,26 @@ describe("books API client", () => {
       fetch: respond("Bad Gateway", 502, "text/plain") as unknown as typeof fetch,
     });
     await expect(client.companies()).rejects.toMatchObject({ status: 502, code: "HTTP_502" });
+  });
+
+  it("turns a network failure into UNREACHABLE", async () => {
+    const down = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const client = createBooksClient({ baseUrl: "/api", fetch: down as unknown as typeof fetch });
+    const err = await client.companies().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 0, code: "UNREACHABLE" });
+  });
+
+  it("lets an AbortError reject as itself", async () => {
+    const aborted = vi.fn(async () => {
+      throw new DOMException("The operation was aborted.", "AbortError");
+    });
+    const client = createBooksClient({ baseUrl: "/api", fetch: aborted as unknown as typeof fetch });
+    const err = await client.companies().catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ name: "AbortError" });
   });
 
   test("builds query strings, skipping empty values and joining lists", async () => {

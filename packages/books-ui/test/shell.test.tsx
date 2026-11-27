@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Route, Routes } from "react-router";
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   AppShell,
   BOOKS_NAV,
@@ -128,6 +128,31 @@ describe("AppShell and company selection", () => {
     const { fetch } = mockFetch(defaultRoutes());
     renderShell(fetch);
     await waitFor(() => expect(screen.getByText("company:Working books readOnly:false")).toBeInTheDocument());
+  });
+});
+
+describe("unreachable banner", () => {
+  it("shows one unreachable banner and clears it on Try again", async () => {
+    let down = true;
+    const gate = () => {
+      if (down) throw new TypeError("Failed to fetch");
+      return [];
+    };
+    const { fetch } = mockFetch({
+      ...defaultRoutes(),
+      [`GET /api/companies/${WORKING.id}/tasks`]: gate,
+      [`GET /api/companies/${WORKING.id}/receipts`]: gate,
+    });
+    renderShell(fetch);
+    expect(await screen.findByText("company:Working books readOnly:false")).toBeInTheDocument();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Can't reach Maslow Books. It may have stopped.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    down = false;
+    await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByText("company:Working books readOnly:false")).toBeInTheDocument();
   });
 });
 

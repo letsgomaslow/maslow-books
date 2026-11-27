@@ -152,6 +152,7 @@ export {
   type InvoiceSyncResult,
   syncMercuryInvoices,
 } from "./mercury/invoices-sync.ts";
+export { BANK_CONNECTION_NAME } from "./mercury/name.ts";
 export * from "./mercury/org.ts";
 export { type SeededBalance, seedStartingBalances } from "./mercury/seed-opening.ts";
 export {
