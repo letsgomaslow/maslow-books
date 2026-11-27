@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -131,28 +132,49 @@ describe("AppShell and company selection", () => {
   });
 });
 
+function Refetcher() {
+  const queryClient = useQueryClient();
+  return (
+    <button type="button" onClick={() => void queryClient.refetchQueries({ type: "active" })}>
+      Refetch now
+    </button>
+  );
+}
+
 describe("unreachable banner", () => {
-  it("shows one unreachable banner and clears it on Try again", async () => {
-    let down = true;
-    const gate = () => {
+  it("keeps data already on screen, shows one banner, and clears it on Try again", async () => {
+    let down = false;
+    const gate = (answer: unknown[]) => () => {
       if (down) throw new TypeError("Failed to fetch");
-      return [];
+      return answer;
     };
     const { fetch } = mockFetch({
       ...defaultRoutes(),
-      [`GET /api/companies/${WORKING.id}/tasks`]: gate,
-      [`GET /api/companies/${WORKING.id}/receipts`]: gate,
+      [`GET /api/companies/${WORKING.id}/tasks`]: gate([{}, {}, {}]),
+      [`GET /api/companies/${WORKING.id}/receipts`]: gate([]),
     });
-    renderShell(fetch);
-    expect(await screen.findByText("company:Working books readOnly:false")).toBeInTheDocument();
+    render(
+      <TestProviders fetch={fetch}>
+        <AppShell nav={BOOKS_NAV}>
+          <Refetcher />
+        </AppShell>
+      </TestProviders>,
+    );
+    const nav = screen.getByRole("navigation", { name: "Books" });
+    expect(await within(nav).findByText("3 open")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    down = true;
+    await userEvent.click(screen.getByRole("button", { name: "Refetch now" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Can't reach Maslow Books. It may have stopped.");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(within(nav).getByText("3 open")).toBeInTheDocument();
 
     down = false;
     await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(screen.getByText("company:Working books readOnly:false")).toBeInTheDocument();
+    expect(within(nav).getByText("3 open")).toBeInTheDocument();
   });
 });
 
