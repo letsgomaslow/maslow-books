@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { useState } from "react";
+import type { ReactNode, RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router";
 import { useInvoices, useMercuryConnection } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -41,13 +41,16 @@ export function AppShell({ nav, children }: AppShellProps) {
   const showPeriod = activeNavItem(nav, pathname)?.usesPeriod === true && company !== null;
   const noBusiness = !isLoading && !error && company === null;
   const bare = isOnboarding(pathname);
+  const frame = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLElement>(null);
+  useBrandFollowsHeader(frame, header);
   const narrow = useNarrow() && !bare;
   if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return <Navigate to="/welcome" replace />;
   }
   return (
     <ToastProvider resetKey={company?.id ?? null}>
-      <div className={`mb-app${bare ? " mb-app--bare" : ""}${narrow ? " mb-app--narrow" : ""}`}>
+      <div ref={frame} className={`mb-app${bare ? " mb-app--bare" : ""}${narrow ? " mb-app--narrow" : ""}`}>
         <a className="mb-skip" href="#main">
           Skip to content
         </a>
@@ -61,7 +64,7 @@ export function AppShell({ nav, children }: AppShellProps) {
             </div>
           ) : null}
           {company?.isDemo ? <DemoBanner /> : null}
-          <header className="mb-header">
+          <header ref={header} className="mb-header">
             {narrow ? <MenuButton items={shown} /> : null}
             <div className="mb-header__title" ref={setTitleSlot} />
             <div className="mb-header__tools">
@@ -95,6 +98,22 @@ function Sidebar({ items }: { items: NavItem[] }) {
       </nav>
     </aside>
   );
+}
+
+/**
+ * The header may wrap onto a second row; the sidebar brand follows its real height (`--mb-brand-height` on the frame)
+ * so their bottom borders line up at every width. Without it the brand keeps `--mb-header-height`.
+ */
+function useBrandFollowsHeader(frame: RefObject<HTMLElement | null>, header: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const [box, head] = [frame.current, header.current];
+    if (!box || !head) return;
+    const sync = (): void => box.style.setProperty("--mb-brand-height", `${head.getBoundingClientRect().height}px`);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(head);
+    return () => observer.disconnect();
+  });
 }
 
 /** Below 800px: the header's Menu button, and the nav panel it opens over the page. */

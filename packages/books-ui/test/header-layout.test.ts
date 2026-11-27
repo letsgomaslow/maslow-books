@@ -34,9 +34,9 @@ describe("the shell header layout (N7)", () => {
     expect(title).not.toMatch(/overflow:\s*hidden/);
   });
 
-  test("the header and the sidebar brand share one height variable, so their bottom borders line up", () => {
+  test("the header and the sidebar brand share one height variable, the brand following the header when it wraps", () => {
     expect(rule(".mb-header")).toMatch(/min-height:\s*var\(--mb-header-height\)/);
-    expect(rule(".mb-brand")).toMatch(/(^|[\s;])height:\s*var\(--mb-header-height\)/);
+    expect(rule(".mb-brand")).toMatch(/(^|[\s;])height:\s*var\(--mb-brand-height,\s*var\(--mb-header-height\)\)/);
     expect(rule(":root")).toMatch(/--mb-header-height:\s*\d+px/);
     expect(css).not.toContain("--app-header-height");
   });

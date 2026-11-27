@@ -145,7 +145,7 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: var(--mb-header-height);
+  height: var(--mb-brand-height, var(--mb-header-height));
   padding: 0 20px;
   border-bottom: 1px solid var(--border-hairline);
 }
