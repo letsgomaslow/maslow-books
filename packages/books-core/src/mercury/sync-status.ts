@@ -104,8 +104,8 @@ function lastInvoiceSyncOf(run: Run | undefined): LastInvoiceSync | null {
   return { at: run.finishedAt ?? run.startedAt, outcome };
 }
 
-/** The latest run's categorize outcome, from its counts. */
-function lastCategorizeOf(run: Run | undefined): CategorizeOutcome | null {
+/** The latest run's categorize outcome, from its counts (the "Needs you" list reads it too). */
+export function lastCategorizeOf(run: Run | undefined): CategorizeOutcome | null {
   const stored = run?.counts as { categorize?: CategorizeOutcome } | unknown[] | null | undefined;
   if (!stored || Array.isArray(stored)) return null;
   return stored.categorize ?? null;

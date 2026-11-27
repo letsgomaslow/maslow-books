@@ -1,0 +1,320 @@
+import { and, eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { BooksDb } from "../src/db/client.ts";
+import {
+  bankTransactions,
+  journalEntries,
+  journalLines,
+  mercuryAccounts,
+  mercuryConnections,
+  mercuryStatements,
+  mercurySyncRuns,
+  tasks,
+} from "../src/db/schema.ts";
+import {
+  groupKey,
+  type NeedsYouItem,
+  needsYou,
+  postBatch,
+  recategorizeEntry,
+  setCloseDate,
+  setReviewStatus,
+} from "../src/index.ts";
+import { newTestDb } from "./helpers.ts";
+import { type Books, row, starterBooks } from "./import-helpers.ts";
+
+let db: BooksDb;
+let books: Books;
+let companyId: string;
+let checking: { id: string; ledgerId: string };
+let software: string;
+let travel: string;
+const today = "2027-01-15";
+
+beforeEach(async () => {
+  db = await newTestDb();
+  books = await starterBooks(db);
+  companyId = books.companyId;
+  checking = await books.account("Mercury Checking", "checking");
+  software = await books.ledger("54020");
+  travel = await books.ledger("55400");
+});
+afterEach(async () => {
+  await books.close();
+  await db.$client.close();
+});
+
+/** Stages and posts `rows` on Mercury Checking (all Uncategorized, unreviewed); returns each row's entry id. */
+async function post(rows: [date: string, description: string, cents: bigint][]): Promise<string[]> {
+  const batchId = await books.stage(
+    checking.id,
+    rows.map(([d, desc, c]) => row(d, desc, c)),
+  );
+  await postBatch(db, companyId, batchId, "test");
+  const ids: string[] = [];
+  for (const [d, desc, c] of rows) {
+    const hits = await db
+      .select({ id: journalLines.journalEntryId })
+      .from(journalLines)
+      .innerJoin(bankTransactions, eq(bankTransactions.id, journalLines.bankTransactionId))
+      .innerJoin(journalEntries, eq(journalEntries.id, journalLines.journalEntryId))
+      .where(
+        and(
+          eq(bankTransactions.companyId, companyId),
+          eq(bankTransactions.description, desc),
+          eq(bankTransactions.amountCents, c),
+          eq(journalEntries.entryDate, d),
+        ),
+      );
+    const hit = hits.find((h) => !ids.includes(h.id));
+    if (!hit) throw new Error(`not posted: ${desc}`);
+    ids.push(hit.id);
+  }
+  return ids;
+}
+
+/** The app categorizes the entry (one line against its bank line) with `method`; it stays unreviewed. */
+async function appPicks(entryId: string, ledgerId: string, bankCents: bigint, method: string | null): Promise<void> {
+  await recategorizeEntry(db, companyId, entryId, [{ ledgerId, amountCents: -bankCents }], "sync", { method });
+}
+
+/** A saved Mercury token (sync items need one). */
+const connect = () => db.insert(mercuryConnections).values({ companyId, tokenLast4: "1234", status: "connected" });
+
+const kinds = (items: NeedsYouItem[]) => items.map((i) => i.kind);
+const only = <K extends NeedsYouItem["kind"]>(items: NeedsYouItem[], kind: K) =>
+  items.filter((i): i is Extract<NeedsYouItem, { kind: K }> => i.kind === kind);
+
+describe("needsYou", () => {
+  it("orders every kind of item as the spec lists", async () => {
+    await connect();
+    await db.insert(mercurySyncRuns).values({
+      companyId,
+      startedAt: new Date("2027-01-14T10:00:00Z"),
+      finishedAt: new Date("2027-01-14T10:01:00Z"),
+      ok: false,
+      errorCode: "UNAUTHORIZED",
+      errorMessage: "Mercury rejected this token.",
+    });
+    await db
+      .insert(mercuryAccounts)
+      .values({ companyId, mercuryAccountId: "m-new", source: "accounts", name: "Ops Savings", status: "active" });
+    await books.upload(checking.id, "date,amount\n", [row("2027-01-05", "LATER", -100n)]);
+    const [unsure, ruled] = await post([
+      ["2026-12-03", "GOOGLE *WORKSPACE 1234 CA", -4500n],
+      ["2026-12-05", "ADOBE CREATIVE", -2000n],
+      ["2026-12-09", "MYSTERY SHOP", -1000n],
+    ]);
+    await appPicks(unsure as string, software, -4500n, "auto-ai-unsure");
+    await appPicks(ruled as string, software, -2000n, "rule");
+    // Mercury's closed December statement (a typed one can't end after the real today).
+    await db.insert(mercuryStatements).values({
+      companyId,
+      mercuryAccountId: "m-chk",
+      endDate: "2026-12-31",
+      ledgerId: checking.ledgerId,
+      endingCents: -1n,
+      expectedCents: -1n,
+    });
+    await db.insert(tasks).values({
+      companyId,
+      kind: "clearingBalanceNonZero",
+      title: "Clearing balance not zero: Transfers",
+      periodDate: "2026-12-10",
+      detail: { userSet: true },
+    });
+    await setCloseDate(db, companyId, "2026-10-31", "t");
+    const out = await needsYou(db, companyId, today);
+    expect(kinds(out.items)).toEqual([
+      "syncProblem",
+      "continueImport",
+      "newMercuryAccount",
+      "booksNotBank",
+      "toFix",
+      "checkAndApprove",
+      "needsCategory",
+      "readyToLock",
+      "cpaReady",
+    ]);
+    expect(out.count).toBe(9);
+    expect(out.syncedAt).toBeNull();
+    expect(only(out.items, "syncProblem")[0]).toMatchObject({ code: "UNAUTHORIZED", fix: "replaceToken" });
+    expect(only(out.items, "continueImport")[0]).toMatchObject({ name: "statement.csv", rows: 1 });
+    expect(only(out.items, "newMercuryAccount")[0]).toEqual({
+      kind: "newMercuryAccount",
+      mercuryAccountId: "m-new",
+      name: "Ops Savings",
+    });
+    expect(only(out.items, "booksNotBank")[0]).toEqual({
+      kind: "booksNotBank",
+      sourceAccountId: checking.id,
+      accountName: "Mercury Checking",
+      endDate: "2026-12-31",
+      booksCents: -7500n,
+      bankCents: -1n,
+      changedAfterMatch: false,
+    });
+    expect(only(out.items, "readyToLock")[0]).toEqual({ kind: "readyToLock", month: "2026-11", through: "2026-11-30" });
+    expect(only(out.items, "cpaReady")[0]).toMatchObject({ taxYear: 2026 });
+    expect(only(out.items, "cpaReady")[0]?.stepsLeft).toBeGreaterThan(0);
+  });
+
+  it("groups rows by payee, direction, source and category, unsure AI first", async () => {
+    const ids = await post([
+      ["2026-12-01", "GOOGLE *WORKSPACE 1111 CA", -4500n],
+      ["2026-12-02", "GOOGLE *WORKSPACE 2222 CA", -4500n],
+      ["2026-12-03", "GOOGLE *WORKSPACE 3333 CA", -4500n],
+      ["2026-12-04", "GOOGLE *WORKSPACE 4444 CA", -4500n],
+      ["2026-12-05", "GOOGLE *WORKSPACE 5555 CA", 4500n],
+      ["2026-12-06", "GOOGLE *WORKSPACE 6666 CA", -9900n],
+      ["2026-12-07", "FIGMA MONTHLY", -1500n],
+      ["2026-12-08", "UBER TRIP", -2500n],
+    ]);
+    const [a, b, c, unsure, refund, travelled, figma, uber] = ids as string[];
+    for (const id of [a, b, c] as string[]) await appPicks(id, software, -4500n, "auto-ai");
+    await appPicks(unsure as string, software, -4500n, "auto-ai-unsure");
+    await appPicks(refund as string, software, 4500n, "auto-ai");
+    await appPicks(travelled as string, travel, -9900n, "auto-ai");
+    await appPicks(figma as string, software, -1500n, "payee");
+    await appPicks(uber as string, travel, -2500n, "rule");
+    const [approve] = only((await needsYou(db, companyId, today)).items, "checkAndApprove");
+    const google = groupKey("GOOGLE *WORKSPACE 1111 CA");
+    expect(approve?.total).toBe(8);
+    expect(approve?.groups.map((g) => [g.source, g.label, g.direction, g.ledgerId, g.count])).toEqual([
+      ["aiUnsure", google, "out", software, 1],
+      ["ai", google, "out", software, 3],
+      ["ai", google, "out", travel, 1],
+      ["ai", google, "in", software, 1],
+      ["sameAsLast", groupKey("FIGMA MONTHLY"), "out", software, 1],
+      ["rule", groupKey("UBER TRIP"), "out", travel, 1],
+    ]);
+    const three = approve?.groups[1];
+    expect(three).toMatchObject({
+      ledgerName: "Software and Subscriptions",
+      totalCents: -13500n,
+      date: null,
+      locked: false,
+    });
+    expect([...(three?.entryIds ?? [])].sort()).toEqual([a, b, c].sort());
+    expect(approve?.groups[0]).toMatchObject({ date: "2026-12-04", entryIds: [unsure] });
+    expect(new Set(approve?.groups.map((g) => g.key)).size).toBe(6);
+  });
+
+  it("puts imported, matched and uncategorized rows where they belong", async () => {
+    const [imported, matched, open1, open2] = (await post([
+      ["2026-12-01", "STAPLES 0001", -1200n],
+      ["2026-12-02", "WIRE IN ACME CORP", 50_000n],
+      ["2026-12-03", "MYSTERY SHOP 1", -1000n],
+      ["2026-12-04", "MYSTERY SHOP 2", -3000n],
+    ])) as string[];
+    await appPicks(imported as string, software, -1200n, null);
+    await appPicks(matched as string, await books.ledger("41000"), 50_000n, "matched");
+    const out = await needsYou(db, companyId, today);
+    const [approve] = only(out.items, "checkAndApprove");
+    expect(approve?.groups.map((g) => g.source)).toEqual(["matched", "imported"]);
+    const [category] = only(out.items, "needsCategory");
+    expect(category?.total).toBe(2);
+    expect(category?.groups).toHaveLength(1);
+    expect(category?.groups[0]).toMatchObject({ direction: "out", count: 2, totalCents: -4000n, date: null });
+    expect([...(category?.groups[0]?.entryIds ?? [])].sort()).toEqual([open1, open2].sort());
+  });
+
+  it("rows in a locked month are flagged locked", async () => {
+    const [oct, dec] = (await post([
+      ["2026-10-20", "GOOGLE *WORKSPACE 1111 CA", -4500n],
+      ["2026-12-20", "GOOGLE *WORKSPACE 2222 CA", -4500n],
+    ])) as string[];
+    await appPicks(oct as string, software, -4500n, "auto-ai");
+    await appPicks(dec as string, software, -4500n, "auto-ai");
+    await setCloseDate(db, companyId, "2026-10-31", "t");
+    const [approve] = only((await needsYou(db, companyId, today)).items, "checkAndApprove");
+    expect(approve?.groups.map((g) => [g.entryIds, g.locked, g.date])).toEqual([
+      [[dec], false, "2026-12-20"],
+      [[oct], true, "2026-10-20"],
+    ]);
+  });
+
+  it("an empty company says nothing", async () => {
+    expect((await needsYou(db, companyId, today)).items).toEqual([]);
+  });
+
+  it("an AI failure adds one note after sync problems", async () => {
+    await connect();
+    await db.insert(mercuryAccounts).values({
+      companyId,
+      mercuryAccountId: "m-chk",
+      source: "accounts",
+      name: "Mercury Checking",
+      status: "active",
+      sourceAccountId: checking.id,
+      mapping: "user",
+      cardSignEvidence: [],
+    });
+    const categorize = { status: "aiFailed", code: "NOT_SIGNED_IN", sameAsLast: 0, left: 3 };
+    await db.insert(mercurySyncRuns).values({
+      companyId,
+      startedAt: new Date("2027-01-14T10:00:00Z"),
+      finishedAt: new Date("2027-01-14T10:02:00Z"),
+      ok: true,
+      counts: { accounts: [], categorize, categorizeDiagnostic: "x" },
+    });
+    const out = await needsYou(db, companyId, today);
+    expect(kinds(out.items)).toEqual(["syncProblem", "aiNote"]);
+    expect(out.items[0]).toMatchObject({ fix: "chooseSign", mercuryAccountId: "m-chk" });
+    expect(out.items[1]).toEqual({ kind: "aiNote", code: "NOT_SIGNED_IN" });
+    expect(out.syncedAt).toBe("2027-01-14T10:02:00.000Z");
+  });
+
+  it("other sync failures ask to try again; a closed account asks to archive", async () => {
+    await connect();
+    await db.insert(mercuryAccounts).values({
+      companyId,
+      mercuryAccountId: "m-old",
+      source: "accounts",
+      name: "Old Checking",
+      status: "closed",
+      sourceAccountId: checking.id,
+      mapping: "user",
+      cardSign: "asIs",
+      cardSignEvidence: [],
+    });
+    await db.insert(mercuryAccounts).values({
+      companyId,
+      mercuryAccountId: "m-skip",
+      source: "accounts",
+      name: "Skipped",
+      status: "closed",
+      mapping: "user",
+    });
+    await db
+      .insert(mercurySyncRuns)
+      .values({ companyId, finishedAt: new Date(), ok: false, errorCode: "NETWORK", errorMessage: "Couldn't reach" });
+    const problems = only((await needsYou(db, companyId, today)).items, "syncProblem");
+    expect(problems.map((p) => [p.fix, p.mercuryAccountId])).toEqual([
+      ["tryAgain", null],
+      ["archiveAccount", "m-old"],
+    ]);
+  });
+
+  it("without a saved token there are no sync items", async () => {
+    await db
+      .insert(mercurySyncRuns)
+      .values({ companyId, finishedAt: new Date(), ok: false, errorCode: "UNAUTHORIZED", errorMessage: "No" });
+    await db
+      .insert(mercuryAccounts)
+      .values({ companyId, mercuryAccountId: "m-new", source: "accounts", name: "Ops", status: "active" });
+    expect((await needsYou(db, companyId, today)).items).toEqual([]);
+  });
+
+  it("a month is ready to lock only when its close checklist passes", async () => {
+    await setCloseDate(db, companyId, "2026-10-31", "t");
+    const [nov] = (await post([["2026-11-12", "GOOGLE *WORKSPACE 1111 CA", -4500n]])) as string[];
+    await appPicks(nov as string, software, -4500n, "auto-ai");
+    expect(only((await needsYou(db, companyId, today)).items, "readyToLock")).toEqual([]);
+    await setReviewStatus(db, companyId, [nov as string], "reviewed", "owner");
+    expect(only((await needsYou(db, companyId, today)).items, "readyToLock")).toEqual([
+      { kind: "readyToLock", month: "2026-11", through: "2026-11-30" },
+    ]);
+    expect(only((await needsYou(db, companyId, "2026-11-30")).items, "readyToLock")).toEqual([]);
+  });
+});

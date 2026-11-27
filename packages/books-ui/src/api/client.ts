@@ -76,6 +76,7 @@ import type {
   MercuryProfileSuggestion,
   MercurySyncResult,
   MercurySyncStatus,
+  NeedsYou,
   Payee,
   PayeeCandidate,
   PayeeInput,
@@ -334,6 +335,7 @@ export function createBooksClient(opts: ClientOptions) {
       get<LineResult>(co(c, `/line-entries${toQuery(filter)}`), signal),
     dashboard: (c: string, range: DateRange, signal?: AbortSignal) =>
       get<Dashboard>(co(c, `/dashboard${toQuery(range)}`), signal),
+    needsYou: (c: string, signal?: AbortSignal) => get<NeedsYou>(co(c, "/needs-you"), signal),
     tasks: (c: string, filter: { status?: TaskStatus } = {}, signal?: AbortSignal) =>
       get<Task[]>(co(c, `/tasks${toQuery(filter)}`), signal),
     refreshTasks: (c: string, body: { asOf?: IsoDate } = {}) =>

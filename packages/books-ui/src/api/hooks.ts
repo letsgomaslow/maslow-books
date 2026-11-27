@@ -187,6 +187,16 @@ export function useDashboard(range: DateRange | null) {
   });
 }
 
+/** Everything that needs the owner, in order (Home's list; the header count is its length). */
+export function useNeedsYou() {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: queryKeys.needsYou(c ?? ""),
+    queryFn: c ? ({ signal }) => client.needsYou(c, signal) : skipToken,
+  });
+}
+
 export function useTasks(filter: { status?: TaskStatus } = {}) {
   const client = useBooksApi();
   const c = useCompanyId();
@@ -378,6 +388,7 @@ const LEDGER_WRITE: Scope[] = [
   "ledgers",
   "reports",
   "dashboard",
+  "needsYou",
   "tasks",
   "checklist",
   "tax",
@@ -385,8 +396,12 @@ const LEDGER_WRITE: Scope[] = [
   "reconciliation",
 ];
 // Review status is a year-end check (`tax` scope).
-const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "checklist", "tax"];
-const TASK_WRITE: Scope[] = ["tasks", "dashboard", "checklist", "tax"];
+const REVIEW_WRITE: Scope[] = ["transactions", "entry", "dashboard", "needsYou", "checklist", "tax"];
+const TASK_WRITE: Scope[] = ["tasks", "dashboard", "needsYou", "checklist", "tax"];
+/** A Mercury write that changes no books: the connection, the account list or the sync problems on "Needs you". */
+const MERCURY_WRITE: Scope[] = ["mercury", "needsYou"];
+/** A change to year-end readiness ("Ready for your CPA" on "Needs you"). */
+const YEAR_END_WRITE: Scope[] = ["tax", "needsYou"];
 
 /** Marks the company's queries in `scopes` (or all of it, plus the company list) stale, in one pass. */
 function invalidate(qc: QueryClient, companyId: string, scopes: Scope[] | "company"): Promise<unknown> {
@@ -522,7 +537,10 @@ export const useSetTaxesFiledThrough = () =>
 
 /** Sends only the changed fields; the profile touches no figures, but its tax classification picks the tax form. */
 export const useUpdateBusinessProfile = () =>
-  useCompanyWrite((api, c, v: BusinessProfilePatch) => api.updateBusinessProfile(c, v), ["businessProfile", "tax"]);
+  useCompanyWrite(
+    (api, c, v: BusinessProfilePatch) => api.updateBusinessProfile(c, v),
+    ["businessProfile", ...YEAR_END_WRITE],
+  );
 
 export const useCreateLedger = () =>
   useCompanyWrite((api, c, v: LedgerCreateInput) => api.createLedger(c, v), LEDGER_WRITE);
@@ -601,16 +619,16 @@ export function useStartingBalanceFix(sourceAccountId: string | null) {
  * calls `reset()` when it settles, so the token outlives neither the request nor the dialog.
  */
 export const useSaveMercuryToken = () =>
-  useCompanyWrite((api, c, v: { token: string }) => api.saveMercuryToken(c, v.token), ["mercury"], { gcTime: 0 });
+  useCompanyWrite((api, c, v: { token: string }) => api.saveMercuryToken(c, v.token), MERCURY_WRITE, { gcTime: 0 });
 
 export const useImportMercuryToken = () =>
-  useCompanyWrite((api, c, _v: undefined) => api.importMercuryToken(c), ["mercury"]);
+  useCompanyWrite((api, c, _v: undefined) => api.importMercuryToken(c), MERCURY_WRITE);
 
 export const useRemoveMercuryToken = () =>
-  useCompanyWrite((api, c, _v: undefined) => api.removeMercuryToken(c), ["mercury"]);
+  useCompanyWrite((api, c, _v: undefined) => api.removeMercuryToken(c), MERCURY_WRITE);
 
 export const useTestMercuryConnection = () =>
-  useCompanyWrite((api, c, _v: undefined) => api.testMercuryConnection(c), ["mercury"]);
+  useCompanyWrite((api, c, _v: undefined) => api.testMercuryConnection(c), MERCURY_WRITE);
 
 /** Saves the chosen Mercury details (and maybe the name): the profile and the company list change. */
 export const useApplyMercuryProfile = () =>
@@ -648,16 +666,16 @@ export const useShadowDecision = () =>
 
 /** "Pull again": reads Mercury Books' categorizations now (it also lifts a pause, or a freeze before Dec 31). */
 export const usePullMercuryBooks = () =>
-  useCompanyWrite((api, c, _v: undefined) => api.pullMercuryBooks(c), ["mercury"]);
+  useCompanyWrite((api, c, _v: undefined) => api.pullMercuryBooks(c), MERCURY_WRITE);
 
 /** Saves a new categorization rule (it applies to rows staged from now on). */
 export const useCreateRule = () =>
-  useCompanyWrite((api, c, v: RuleInput) => api.createRule(c, v), ["mercury", "rules", "imports"]);
+  useCompanyWrite((api, c, v: RuleInput) => api.createRule(c, v), [...MERCURY_WRITE, "rules", "imports"]);
 
 export const useDetectMercurySign = () =>
   useCompanyWrite(
     (api, c, v: { mercuryAccountId: string }) => api.detectMercurySign(c, v.mercuryAccountId),
-    ["mercury"],
+    MERCURY_WRITE,
   );
 
 // ---------- AI providers (app-wide, not per company: these work whichever business is selected) ----------
@@ -765,7 +783,7 @@ export function useImportCsvPreview(batchId: string | null) {
 }
 
 /** A staged batch changes only the import screens (and the account's last import). */
-const IMPORT_WRITE: Scope[] = ["imports", "sourceAccounts"];
+const IMPORT_WRITE: Scope[] = ["imports", "sourceAccounts", "needsYou"];
 /** Posting, undoing or a correction changes the books: every figure may change. */
 const IMPORT_BOOKS_WRITE: Scope[] = [...LEDGER_WRITE, ...IMPORT_WRITE];
 
@@ -942,7 +960,7 @@ export function useRulePreview(match: RuleMatch | null) {
 }
 
 /** A rule changes how statements are staged (the Rules list, staged imports, the Mercury comparison). */
-const RULE_WRITE: Scope[] = ["rules", "imports", "mercury"];
+const RULE_WRITE: Scope[] = ["rules", "imports", "mercury", "needsYou"];
 
 /** Adds a rule (no `id`) or changes one (`id`: the whole rule is sent). */
 export const useSaveRule = () =>
@@ -1016,7 +1034,7 @@ export function useYearEnd(year: number) {
  * The owner's line for a ledger, for one year or every year. The server clears each year's own choice an every-year
  * line applies to (in the same transaction), so "Every year" holds in every year whose form has that line.
  */
-export const useSetTaxLine = () => useCompanyWrite((api, c, v: TaxLineChoice) => api.setTaxLine(c, v), ["tax"]);
+export const useSetTaxLine = () => useCompanyWrite((api, c, v: TaxLineChoice) => api.setTaxLine(c, v), YEAR_END_WRITE);
 
 // ---------- Estimated tax and tax money ----------
 
@@ -1097,7 +1115,7 @@ export const useSavePayee = () =>
   useCompanyWrite(
     (api, c, v: { id?: string; input: PayeeInput }) =>
       v.id === undefined ? api.createPayee(c, v.input) : api.updatePayee(c, v.id, v.input),
-    ["tax"],
+    YEAR_END_WRITE,
     { gcTime: 0 },
   );
 
@@ -1198,7 +1216,7 @@ export function useReconciliationDifferences(sourceAccountId: string | null, end
 }
 
 /** A reconciliation write changes the periods, Home's count, the close checklist's line and Year end's bank item. */
-const RECONCILE_WRITE: Scope[] = ["reconciliation", "dashboard", "checklist", "tax"];
+const RECONCILE_WRITE: Scope[] = ["reconciliation", "dashboard", "needsYou", "checklist", "tax"];
 
 export const useSetStatementBalance = () =>
   useCompanyWrite(
@@ -1295,4 +1313,5 @@ export const useUnmatchInvoicePayment = () =>
   );
 
 /** "Sync invoices from Mercury": reads Mercury Invoicing once, on the owner's press. */
-export const useSyncInvoices = () => useCompanyWrite((api, c, _v: undefined) => api.syncInvoices(c), ["invoices"]);
+export const useSyncInvoices = () =>
+  useCompanyWrite((api, c, _v: undefined) => api.syncInvoices(c), ["invoices", "needsYou"]);

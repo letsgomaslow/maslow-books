@@ -40,6 +40,7 @@ import { journalRoutes } from "./routes/journal.ts";
 import { ledgerRoutes } from "./routes/ledgers.ts";
 import { lineRoutes } from "./routes/lines.ts";
 import { type MercuryDeps, mercuryRoutes } from "./routes/mercury.ts";
+import { needsYouRoutes } from "./routes/needs-you.ts";
 import { payeeRoutes } from "./routes/payees.ts";
 import { receiptRoutes } from "./routes/receipts.ts";
 import { reconciliationRoutes } from "./routes/reconciliation.ts";
@@ -140,6 +141,7 @@ function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Ro
     reportRoutes,
     lineRoutes,
     dashboardRoutes,
+    needsYouRoutes,
     taskRoutes,
     cardPaymentRoutes,
     closeRoutes,

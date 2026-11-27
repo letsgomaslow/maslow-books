@@ -22,6 +22,8 @@ export const queryKeys = {
   reports: (companyId: string, kind?: ReportKind, params?: object): readonly unknown[] =>
     kind === undefined ? [...company(companyId), "reports"] : [...company(companyId), "reports", kind, params ?? {}],
   dashboard: scoped<DateRange>("dashboard"),
+  /** Home's "Needs you" list: every ledger, review, task, reconcile, import, rules, close and Mercury write refreshes it. */
+  needsYou: scoped<never>("needsYou"),
   tasks: scoped<{ status?: TaskStatus }>("tasks"),
   /** The card-payment worksheet (rows and cards): in the `tasks` scope, so every write that touches tasks refreshes it. */
   cardPayments: (companyId: string, params: object): readonly unknown[] => [
@@ -97,6 +99,7 @@ export type Scope =
   | "lineEntries"
   | "reports"
   | "dashboard"
+  | "needsYou"
   | "tasks"
   | "checklist"
   | "invoices"

@@ -855,6 +855,77 @@ export interface Dashboard {
   };
 }
 
+// ---- Needs you (Home's list) ----
+
+/** Who chose a waiting row's category, in the order the list shows them. */
+export type ApproveSource = "aiUnsure" | "ai" | "sameAsLast" | "rule" | "matched" | "imported";
+
+/** Rows of one payee and direction, all in a locked month or all not. `date` only for a group of one. */
+export interface RowGroup {
+  key: string;
+  /** The payee. */
+  label: string;
+  direction: "in" | "out";
+  count: number;
+  /** Signed bank total. */
+  totalCents: CentsString;
+  entryIds: string[];
+  date: IsoDate | null;
+  locked: boolean;
+}
+
+export interface ApproveGroup extends RowGroup {
+  source: ApproveSource;
+  ledgerId: string;
+  ledgerName: string;
+}
+
+export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "chooseSign";
+
+export type NeedsYouItem =
+  | { kind: "syncProblem"; code: string; message: string; fix: SyncFix; mercuryAccountId: string | null }
+  | { kind: "aiNote"; code: AiErrorCode }
+  | { kind: "continueImport"; batchId: string; name: string; rows: number }
+  | { kind: "newMercuryAccount"; mercuryAccountId: string; name: string }
+  | {
+      kind: "booksNotBank";
+      sourceAccountId: string;
+      accountName: string;
+      endDate: IsoDate;
+      booksCents: CentsString;
+      bankCents: CentsString;
+      changedAfterMatch: boolean;
+    }
+  | {
+      kind: "toFix";
+      taskId: string;
+      taskKind: string;
+      title: string;
+      journalEntryId: string | null;
+      ledgerId: string | null;
+      periodDate: IsoDate | null;
+    }
+  | {
+      kind: "matchPayment";
+      bankTransactionId: string;
+      entryId: string;
+      invoiceId: string;
+      invoiceNumber: string | null;
+      amountCents: CentsString;
+    }
+  | { kind: "checkAndApprove"; total: number; groups: ApproveGroup[] }
+  | { kind: "needsCategory"; total: number; groups: RowGroup[] }
+  | { kind: "readyToLock"; month: string; through: IsoDate }
+  | { kind: "cpaReady"; taxYear: number; stepsLeft: number };
+
+/** Everything that needs the owner, in order; `count` is the header's number. */
+export interface NeedsYou {
+  items: NeedsYouItem[];
+  count: number;
+  /** The last good sync's finish; null before one. */
+  syncedAt: IsoTimestamp | null;
+}
+
 // ---- Cleanup tasks ----
 
 export interface Task {

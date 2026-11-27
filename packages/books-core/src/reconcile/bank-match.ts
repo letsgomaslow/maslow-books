@@ -37,7 +37,7 @@ const doesntMatch = (p: PeriodWithActivity): boolean => p.statement !== null && 
 const distinctMonths = (ends: string[]): number => new Set(ends.map((e) => e.slice(0, 7))).size;
 
 /** The account's periods ending after `after` (if any) and on or before `through`. */
-async function periodsIn(
+export async function periodsIn(
   db: DbOrTx,
   companyId: string,
   account: ReconcileAccount,

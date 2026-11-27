@@ -195,6 +195,7 @@ export {
   transition,
 } from "./mercury/transitions.ts";
 export * from "./money.ts";
+export * from "./needs-you/needs-you.ts";
 export * from "./parity/compare.ts";
 export * from "./profile/index.ts";
 export * from "./queries/index.ts";

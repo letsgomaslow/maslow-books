@@ -89,6 +89,7 @@ import type {
   loadMercuryStatementHistory,
   matchInvoicePayment,
   mercuryAttachments,
+  needsYou,
   postBatch,
   postHeldRowAsCorrection,
   previewCardPaid,
@@ -204,6 +205,8 @@ import type {
   MercuryProfileSuggestion,
   MercurySyncResult,
   MercurySyncStatus,
+  NeedsYou,
+  NeedsYouItem,
   Payee,
   PayeeCandidate,
   PayeeInput,
@@ -373,6 +376,9 @@ export type ApiContract = [
   Expect<Assignable<Served<typeof closeChecklist>, CloseChecklist>>,
   // Plan 5 Task 9 (counts reshaped in Wave 0): Home's bank-match counts and the close checklist's "Bank statements match" and "Months with no statement" lines and its starting-balance fixes.
   Expect<Same<Served<typeof dashboardMetrics>["attention"], Dashboard["attention"]>>,
+  // Wave 1 Task 8: GET /needs-you, Home's ordered list; `Same` on an item keeps either side from adding or dropping a kind.
+  Expect<Assignable<Served<typeof needsYou>, NeedsYou>>,
+  Expect<Same<Served<typeof needsYou>["items"][number], NeedsYouItem>>,
   Expect<Same<Served<typeof closeChecklist>["items"][number], ChecklistItem>>,
   Expect<Same<Served<typeof closeChecklist>["startingBalanceFixes"][number], StartingBalanceFix>>,
   // Reconciliation (Plan 5 Task 9): the accounts, a year of periods (also every write's answer), a period's register
