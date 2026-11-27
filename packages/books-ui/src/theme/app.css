@@ -3670,6 +3670,19 @@ object.mb-receipt__preview {
   gap: 8px;
 }
 
+/* "Accounting view": the CPA's debit and credit table, closed until asked for. */
+.mb-accounting-view {
+  padding-top: 16px;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 13px;
+}
+
+.mb-accounting-view > summary {
+  margin-bottom: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .mb-entry-receipts {
   display: flex;
   flex-direction: column;

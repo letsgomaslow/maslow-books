@@ -60,7 +60,7 @@ export function SplitEditor({ detail, ledgers, onDirtyChange, onSaved }: SplitEd
     <fieldset className="mb-splits">
       <legend className="mb-splits__legend">Splits</legend>
       <div className="mb-splits__head" aria-hidden="true">
-        <span>Ledger account</span>
+        <span>Category</span>
         <span className="mb-num">Amount</span>
         <span>Memo</span>
       </div>
@@ -192,7 +192,7 @@ function initialRows(detail: EntryDetail, sign: bigint): SplitRow[] {
     .map((l, i) => ({
       key: i,
       ledgerId: l.ledgerId,
-      label: `${l.ledgerCode} ${l.ledgerName}`,
+      label: l.ledgerName,
       amount: formatCents(toBigCents(l.amountCents) * sign),
       memo: l.memo ?? "",
     }));
@@ -212,13 +212,13 @@ function SplitLine({ id, n, row, invalid, ledgers, onChange, onRemove }: SplitLi
   return (
     <div className="mb-splits__row">
       <LedgerPicker
-        label={`Ledger account, split ${n}`}
+        label={`Category, split ${n}`}
         hideLabel
         ledgers={ledgers}
         selectedLabel={row.label}
         value={row.ledgerId}
         onChange={(ledgerId) => onChange({ ledgerId })}
-        placeholder="Choose ledger account"
+        placeholder="Choose a category"
       />
       <label htmlFor={`${id}-amount`} className="mb-sr-only">{`Amount, split ${n}`}</label>
       <input

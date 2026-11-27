@@ -149,7 +149,7 @@ export function TagPicker({ entryId, tags, readOnly, locked }: TagPickerProps) {
   return (
     <fieldset className="mb-entry-tags">
       <legend className="mb-section-title">Tags</legend>
-      {locked && !readOnly ? <p className="mb-muted">Closed period: only tags can change</p> : null}
+      {locked && !readOnly ? <p className="mb-muted">Locked month: only tags can change</p> : null}
       {readOnly ? null : <TagsLoadFailure tags={tagList} />}
       <TagChips
         tags={tags}

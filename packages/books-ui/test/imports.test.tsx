@@ -173,6 +173,11 @@ describe("Import chooser", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Savings" }));
     const input = screen.getByLabelText("Choose statement files (CSV or PDF)");
     expect(input).toHaveAttribute("accept", ".csv,.pdf");
+    expect(
+      screen.getByText(
+        "A CSV from your bank or card works best. PDF statements can be read too, but check them more carefully.",
+      ),
+    ).toBeInTheDocument();
     await userEvent.upload(input, new File(["Date,Amount\n"], "feb.csv", { type: "text/csv" }));
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/import/b-9"));
     expect(writes(calls)).toHaveLength(1);
@@ -309,25 +314,77 @@ describe("Column mapping", () => {
 describe("Statement review", () => {
   test("a statement that ties out says so in text; a difference disables Post and says by how much", async () => {
     renderReview(review());
-    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    const tie = await screen.findByRole("region", { name: "Matches your statement" });
     expect(within(tie).getByText("✓ Matches your statement")).toBeInTheDocument();
     expect(within(tie).getByText(/Beginning 1,000\.00 \+ transactions 209\.75 = 1,209\.75/)).toBeInTheDocument();
     expect(within(tie).getByText("Starts where your books leave off")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Post 2 transactions" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add 2 transactions" })).toBeEnabled();
   });
 
-  test("a file uploaded before says so, with the day and a link to that import (spec: same SHA-256)", async () => {
+  test("says a re-uploaded file has nothing new", async () => {
     // Midday UTC: the same calendar day in any US time zone.
     const earlier = { id: "b-0", createdAt: "2026-02-03T12:00:00.000Z" };
-    renderReview(review({ batch: { ...review().batch, sameFileBatch: earlier } }));
-    const note = await screen.findByText(/^You uploaded this file on Feb 3, 2026/);
+    const added = review({
+      batch: { ...review().batch, id: "b-0", status: "posted", postedAt: "2026-02-03T12:05:00.000Z" },
+    });
+    renderReview(review({ batch: { ...review().batch, sameFileBatch: earlier } }), {
+      [`GET ${co}/imports/b-0`]: added,
+    });
+    const note = await screen.findByText(/^Already added on Feb 3, 2026\. Nothing new in this file\./);
     expect(within(note).getByRole("link", { name: "Open that import" })).toHaveAttribute("href", "/import/b-0");
+    // No review starts: no statement check, no rows, no Add button.
+    expect(screen.queryByRole("region", { name: "Matches your statement" })).toBeNull();
+    expect(screen.queryByRole("grid", { name: "Statement rows" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull();
+    // The copy this upload made can be thrown away.
+    expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+  });
+
+  test("an earlier copy still waiting is not called added", async () => {
+    const earlier = { id: "b-0", createdAt: "2026-02-03T12:00:00.000Z" };
+    renderReview(review({ batch: { ...review().batch, sameFileBatch: earlier } }), {
+      [`GET ${co}/imports/b-0`]: review({ batch: { ...review().batch, id: "b-0" } }),
+    });
+    await screen.findByRole("region", { name: "Matches your statement" });
+    expect(screen.queryByText(/Already added/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Open that import" })).toHaveAttribute("href", "/import/b-0");
   });
 
   test("a new file shows no earlier-upload note", async () => {
     renderReview(review());
-    await screen.findByRole("region", { name: "Tie-out" });
-    expect(screen.queryByText(/You uploaded this file on/)).toBeNull();
+    await screen.findByRole("region", { name: "Matches your statement" });
+    expect(screen.queryByText(/Already added/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open that import" })).toBeNull();
+  });
+
+  test("says Add, Added and Matches your statement where it used to say Post and Tie-out", async () => {
+    renderReview(
+      review({
+        rows: [row({}), row({ id: "r-2", index: 1, description: "CLIENT PAYMENT", decision: "skip" })],
+        counts: { total: 2, toPost: 1, duplicates: 0, probable: 0, held: 0, transfers: 0, undecided: 0 },
+        blockers: ["NOT_TIED_OUT"],
+        canPost: false,
+      }),
+    );
+    expect(await screen.findByRole("region", { name: "Matches your statement" })).toBeInTheDocument();
+    expect(
+      screen.getByText("1 row to add · 0 duplicates · 0 possible duplicates · 0 too old to add"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Can't add yet: The file doesn't match your statement yet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add: CLIENT PAYMENT" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add 1 transaction" })).toBeDisabled();
+  });
+
+  test("Waiting for your OK has a ? that explains it", async () => {
+    renderReview(review());
+    expect(await screen.findByText("Checking · Waiting for your OK")).toBeInTheDocument();
+    const spot = screen.getByRole("button", { name: "What does Waiting for your OK mean?" });
+    await userEvent.click(spot);
+    expect(spot).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "More in Help" })).toHaveAttribute(
+      "href",
+      "/help#words-waiting-for-your-ok",
+    );
   });
 
   test("a difference disables Post and shows Off by 5.00 at the first break", async () => {
@@ -344,12 +401,12 @@ describe("Statement review", () => {
         blockers: ["NOT_TIED_OUT"],
       }),
     );
-    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    const tie = await screen.findByRole("region", { name: "Matches your statement" });
     expect(within(tie).getByText(/Off by 5\.00 — first difference at row 2 \(02\/03\/2026\)/)).toBeInTheDocument();
     expect(within(tie).getByText("Your books show 950.00 on Jan 31; this statement starts at 1,000.00")).toBeVisible();
     expect(within(tie).getByRole("textbox", { name: "Statement ending balance" })).toHaveValue("1,209.75");
-    expect(screen.getByRole("button", { name: "Post 2 transactions" })).toBeDisabled();
-    expect(screen.getByText(/doesn't tie out/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add 2 transactions" })).toBeDisabled();
+    expect(screen.getByText(/doesn't match your statement/)).toBeInTheDocument();
   });
 
   test("a probable duplicate needs a choice before Post enables", async () => {
@@ -390,9 +447,9 @@ describe("Statement review", () => {
     );
     const decisions = await screen.findByRole("region", { name: "Needs your decision" });
     expect(within(decisions).getByText(/Client payment/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Post 1 transaction" })).toBeDisabled();
-    await userEvent.click(within(decisions).getByRole("button", { name: "Post anyway: CLIENT PAYMENT" }));
-    expect(await screen.findByRole("button", { name: "Post 2 transactions" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add 1 transaction" })).toBeDisabled();
+    await userEvent.click(within(decisions).getByRole("button", { name: "Add anyway: CLIENT PAYMENT" }));
+    expect(await screen.findByRole("button", { name: "Add 2 transactions" })).toBeEnabled();
     expect(writes(calls)).toEqual([{ method: "PATCH", path: `${B}/rows/r-2`, body: { decision: "post" } }]);
   });
 
@@ -443,10 +500,8 @@ describe("Statement review", () => {
     const groups = await screen.findByRole("region", { name: "Categorize" });
     await waitFor(async () => {
       await userEvent.click(within(groups).getByRole("combobox", { name: "Category for Github Inc" }));
-      const ledgerOptions = screen
-        .getAllByRole("option")
-        .flatMap((o) => (/^\d{5}/.test(o.textContent ?? "") ? [o.textContent] : []));
-      expect(ledgerOptions).toEqual(["60100Software", "60300Meals"]);
+      // The statement's own account (Checking) is not offered; no option shows a code.
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Software", "Meals"]);
     });
   });
 
@@ -486,7 +541,7 @@ describe("Statement review", () => {
     expect(writes(calls)).toEqual([]);
     await userEvent.click(await within(groups).findByRole("button", { name: "Suggest categories" }));
     expect(await within(groups).findByText("Suggested by Test provider")).toBeInTheDocument();
-    expect(within(groups).getByRole("combobox", { name: "Category for Github Inc" })).toHaveValue("60100 Software");
+    expect(within(groups).getByRole("combobox", { name: "Category for Github Inc" })).toHaveValue("Software");
     await userEvent.click(within(groups).getByRole("button", { name: "Apply to Github Inc" }));
     await waitFor(() => expect(writes(calls)).toHaveLength(2));
     expect(writes(calls)[1]?.body).toEqual({
@@ -497,7 +552,7 @@ describe("Statement review", () => {
     });
   });
 
-  test("held rows say Held: closed period and offer no Post action", async () => {
+  test("rows too old to add say so, with the lock date, and offer no Add action", async () => {
     renderReview(
       review({
         rows: [
@@ -509,9 +564,9 @@ describe("Statement review", () => {
     );
     const grid = await screen.findByRole("grid", { name: "Statement rows" });
     const heldRow = within(grid).getByRole("row", { name: /LATE FEE/ });
-    expect(within(heldRow).getByText("Held: closed period")).toBeInTheDocument();
-    expect(within(heldRow).queryByRole("button", { name: /^Post/ })).not.toBeInTheDocument();
-    const held = screen.getByRole("region", { name: "Held: closed period" });
+    expect(within(heldRow).getByText("Too old to add (books locked through Dec 31, 2025)")).toBeInTheDocument();
+    expect(within(heldRow).queryByRole("button", { name: /^Add/ })).not.toBeInTheDocument();
+    const held = screen.getByRole("region", { name: "Too old to add (books locked through Dec 31, 2025)" });
     expect(within(held).getByRole("button", { name: "Dismiss: LATE FEE" })).toBeInTheDocument();
     expect(within(held).getByRole("button", { name: "Post as correction: LATE FEE" })).toBeInTheDocument();
   });
@@ -601,17 +656,17 @@ describe("Statement review", () => {
         },
       },
     );
-    await userEvent.click(await screen.findByRole("button", { name: "Post 2 transactions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add 2 transactions" }));
     expect(
       await screen.findByText(
-        "Posted 2 · skipped 3 duplicates · 2 transfers matched · 1 earlier payment moved to Credit Card Payments in Transit",
+        "Added 2 · skipped 3 duplicates · 2 transfers matched · 1 earlier payment moved to Credit Card Payments in Transit",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View these transactions" })).toHaveAttribute(
       "href",
       "/transactions?batch=b-1",
     );
-    expect(screen.getByText("Post correcting entries (1)")).toBeInTheDocument();
+    expect(screen.getByText("Fix in a later month (1)")).toBeInTheDocument();
   });
 });
 
@@ -642,13 +697,13 @@ describe("Tie-out: continuity on every import and the starting-balance offer (A1
 
   test('a first-import gap shows "Your books show 0.00 on Feb 28; this statement starts at 1,000.00" and "Start Checking at 1,000.00 on Feb 28, 2026"', async () => {
     renderReview(firstImportGap());
-    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    const tie = await screen.findByRole("region", { name: "Matches your statement" });
     expect(within(tie).getByText(GAP_LINE)).toHaveClass("mb-report__warning");
     expect(within(tie).getByRole("button", { name: BUTTON })).toBeInTheDocument();
     expect(within(tie).getByText("You can change it later under Accounts → Edit.")).toBeInTheDocument();
     expect(within(tie).queryByText("Starts where your books leave off")).toBeNull();
     // A gap never blocks posting.
-    expect(screen.getByRole("button", { name: "Post 2 transactions" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add 2 transactions" })).toBeEnabled();
   });
 
   test("pressing it PUTs the starting balance and refetches the review", async () => {
@@ -660,7 +715,7 @@ describe("Tie-out: continuity on every import and the starting-balance offer (A1
         return sourceAccount();
       },
     });
-    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    const tie = await screen.findByRole("region", { name: "Matches your statement" });
     await userEvent.click(within(tie).getByRole("button", { name: BUTTON }));
     expect(await within(tie).findByText("Starts where your books leave off")).toBeInTheDocument();
     expect(within(tie).queryByText(GAP_LINE)).toBeNull();
@@ -678,14 +733,14 @@ describe("Tie-out: continuity on every import and the starting-balance offer (A1
 
   test('a tied-out file reads "✓ Matches your statement"', async () => {
     renderReview(review());
-    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    const tie = await screen.findByRole("region", { name: "Matches your statement" });
     expect(within(tie).getByText("✓ Matches your statement")).toBeInTheDocument();
     expect(within(tie).queryByText(/Ties out/)).toBeNull();
   });
 
   test("nothing to compare shows no continuity line", async () => {
     renderReview(review({ continuity: { status: "unknown", ledgerBalanceCents: "0" } }));
-    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    const tie = await screen.findByRole("region", { name: "Matches your statement" });
     expect(within(tie).queryByText(/Starts where your books leave off|Your books show/)).toBeNull();
   });
 
@@ -695,7 +750,7 @@ describe("Tie-out: continuity on every import and the starting-balance offer (A1
       canPost: false,
     });
     renderReview(posted);
-    const tie = await screen.findByRole("region", { name: "Tie-out" });
+    const tie = await screen.findByRole("region", { name: "Matches your statement" });
     expect(within(tie).getByText(GAP_LINE)).toBeInTheDocument();
     expect(within(tie).queryByRole("button", { name: BUTTON })).toBeNull();
     expect(within(tie).queryByText(/You can change it later/)).toBeNull();
@@ -715,7 +770,7 @@ describe("Tie-out: continuity on every import and the starting-balance offer (A1
       IMPORT_SCREENS,
     );
     expect(await screen.findByText(MIRROR_BANNER)).toBeInTheDocument();
-    const mirrored = await screen.findByRole("region", { name: "Tie-out" });
+    const mirrored = await screen.findByRole("region", { name: "Matches your statement" });
     expect(within(mirrored).getByText(GAP_LINE)).toBeInTheDocument();
     expect(within(mirrored).queryByRole("button", { name: BUTTON })).toBeNull();
     expect(within(mirrored).queryByText(/You can change it later/)).toBeNull();
@@ -755,7 +810,7 @@ describe("A Mercury sync batch's review", () => {
   test("says it came from the Mercury sync, never like a file import", async () => {
     renderMercury(mercury());
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Mercury sync for Checking: check and post" }),
+      await screen.findByRole("heading", { level: 1, name: "Mercury sync for Checking: check and add" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Review import")).toBeNull();
     expect(await screen.findByText("Checking · Waiting for your OK")).toBeInTheDocument();
@@ -780,7 +835,7 @@ describe("A Mercury sync batch's review", () => {
         },
       },
     );
-    await userEvent.click(await screen.findByRole("button", { name: "Post 2 transactions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add 2 transactions" }));
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/settings$/));
     expect(screen.getByTestId("hash")).toHaveTextContent("#mercury-review");
     expect(writes(calls).map((c) => c.path)).toEqual([`${B}/post`]);
@@ -820,7 +875,7 @@ describe("A Mercury sync batch's review", () => {
       },
     });
     await waitFor(() => expect(statusCalls(calls)).toHaveLength(1));
-    await userEvent.click(await screen.findByRole("button", { name: "Post 2 transactions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add 2 transactions" }));
     await waitFor(() => expect(statusCalls(calls).length).toBeGreaterThan(1));
   });
 
@@ -843,7 +898,7 @@ describe("A Mercury sync batch's review", () => {
         },
       },
     );
-    await userEvent.click(await screen.findByRole("button", { name: "Post 2 transactions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add 2 transactions" }));
     expect(await screen.findByText("1 transaction is in a closed period and was held.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View these transactions" })).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/import\/b-1$/);
@@ -938,7 +993,7 @@ describe("Discard and Undo say what happens (final review C I2)", () => {
     const held = row({ id: "r-h", status: "held", correctionEntryId: "e-fix" });
     const dialog = await discardCopy({ rows: [row({}), held] });
     expect(dialog).toHaveAccessibleDescription(
-      "The rest of it never reaches the books, but the correction you posted for a held row stays in the books. You can upload the file again later.",
+      "The rest of it never reaches the books, but the fix you added for a row that was too old to add stays in the books. You can upload the file again later.",
     );
   });
 
@@ -949,7 +1004,7 @@ describe("Discard and Undo say what happens (final review C I2)", () => {
       rows: [row({}), held],
     });
     expect(dialog).toHaveAccessibleDescription(
-      "The rest of it never reaches the books, but the correction you posted for a held row stays in the books. The other Mercury transactions come back on the next sync.",
+      "The rest of it never reaches the books, but the fix you added for a row that was too old to add stays in the books. The other Mercury transactions come back on the next sync.",
     );
   });
 
@@ -983,7 +1038,7 @@ describe("Discard and Undo say what happens (final review C I2)", () => {
     await userEvent.click(await within(panel).findByRole("button", { name: "Undo Mercury sync" }));
     const confirm = await screen.findByRole("dialog", { name: "Undo this import?" });
     expect(confirm).toHaveAccessibleDescription(
-      "The 3 transactions this Mercury sync posted leave the books. They come back on the next sync.",
+      "The 3 transactions this Mercury sync added leave the books. They come back on the next sync.",
     );
   });
 });
@@ -1019,7 +1074,7 @@ describe("Import history on Accounts", () => {
     const panel = await screen.findByRole("dialog", { name: "Import history" });
     const history = await within(panel).findByRole("table", { name: "Imports" });
     const line = within(history).getByRole("row", { name: /february\.csv/ });
-    expect(within(line).getByText("Posted")).toBeInTheDocument();
+    expect(within(line).getByText("Added")).toBeInTheDocument();
     expect(within(line).getByText("42")).toBeInTheDocument();
     await userEvent.click(within(line).getByRole("button", { name: "Undo february.csv" }));
     const confirm = await screen.findByRole("dialog", { name: "Undo this import?" });
@@ -1063,7 +1118,7 @@ describe("Import history: waiting imports", () => {
     const line = table.getByRole("row", { name: /Mercury sync/ });
     expect(within(line).getByText("Waiting for your OK")).toBeInTheDocument();
     expect(within(line).queryByText("In review")).toBeNull();
-    expect(within(line).getByRole("link", { name: "Review and post" })).toHaveAttribute("href", "/import/b-1");
+    expect(within(line).getByRole("link", { name: "Review and add" })).toHaveAttribute("href", "/import/b-1");
   });
 
   test('a waiting file import reads "Waiting for your OK" with Continue and Discard', async () => {

@@ -24,7 +24,7 @@ const TAX_OPTIONS = (Object.entries(TAX_CLASSIFICATION_LABELS) as [TaxClassifica
   ([value, label]): [TaxClassification, string] => [value, value === "unknown" ? "Not sure yet" : label],
 );
 
-const START_HINT = "The first day you want these books to cover";
+const START_HINT = "The first day you want in your books. Usually Jan 1 of the year you're working on.";
 
 interface Draft {
   name: string;

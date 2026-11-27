@@ -74,6 +74,9 @@ export function UploadStep({ kind, sourceAccountId }: { kind: ImportStatementKin
           Choose statement files (CSV or PDF)
         </label>
         <input id={inputId} type="file" accept={ACCEPTED} multiple disabled={busy || readOnly} onChange={onChange} />
+        <p className="mb-field__hint">
+          A CSV from your bank or card works best. PDF statements can be read too, but check them more carefully.
+        </p>
         <p className="mb-field__hint">Or drop them here. Each file becomes its own import, uploaded in turn.</p>
       </div>
       <UploadList items={items} />

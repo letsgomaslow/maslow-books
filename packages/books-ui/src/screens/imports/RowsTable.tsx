@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { useAddImportRow, useEditImportRow } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
 import type { BatchReview, ImportReviewRow, ImportRowPatch, LedgerNode } from "../../api/types";
 import { Button } from "../../components/Button";
 import { DataGrid, type GridColumn } from "../../components/DataGrid";
@@ -11,12 +12,19 @@ import { formatDate, isIsoDate } from "../../format/date";
 import { formatCents, parseDecimalCents } from "../../format/money";
 import { TextField } from "../chart/fields";
 
+/** "Too old to add (books locked through Dec 31, 2025)": what a row dated in a locked month is called (spec §5.3). */
+export function tooOldToAdd(closeDate: string | null | undefined): string {
+  return closeDate
+    ? `Too old to add (books locked through ${formatDate(closeDate, "long")})`
+    : "Too old to add (books are locked)";
+}
+
 /** The row's status in words (never colour alone). */
-export function rowStatus(r: ImportReviewRow): string {
+export function rowStatus(r: ImportReviewRow, closeDate: string | null | undefined): string {
   if (r.excluded) return "Excluded";
-  if (r.status === "held") return "Held: closed period";
+  if (r.status === "held") return tooOldToAdd(closeDate);
   if (r.transfer) return `Transfer ↔ ${r.transfer.counterpart.accountName}`;
-  if (r.status === "duplicate") return r.decision === "post" ? "Duplicate — posting" : "Duplicate — skipped";
+  if (r.status === "duplicate") return r.decision === "post" ? "Duplicate — adding" : "Duplicate — skipped";
   if (r.status === "probableDuplicate") return "Possible duplicate";
   if (r.decision === "skip") return "Skipped";
   return r.added ? "New (added by you)" : "New";
@@ -150,10 +158,10 @@ function RowActions(props: { row: ImportReviewRow; batchId: string; onEdit: () =
         <Button
           size="sm"
           variant="ghost"
-          aria-label={`${skip ? "Skip" : "Post"}: ${row.description}`}
+          aria-label={`${skip ? "Skip" : "Add"}: ${row.description}`}
           onClick={() => patch({ decision: skip ? "skip" : "post" })}
         >
-          {skip ? "Skip" : "Post"}
+          {skip ? "Skip" : "Add"}
         </Button>
       )}
     </span>
@@ -170,13 +178,14 @@ export function RowsTable({
   ledgers: LedgerNode[];
   editable: boolean;
 }) {
+  const closeDate = useCompany().company?.closeDate;
   const [editing, setEditing] = useState<ImportReviewRow | "new" | null>(null);
   const batchId = review.batch.id;
   const columns: GridColumn<ImportReviewRow>[] = [
     { id: "date", header: "Date", cell: (r) => formatDate(r.date, "grid"), width: 110 },
     { id: "description", header: "Description", cell: (r) => r.description, width: "minmax(200px, 2fr)" },
     { id: "amount", header: "Amount", cell: (r) => formatCents(r.amountCents), align: "end", width: 120 },
-    { id: "status", header: "Status", cell: rowStatus, width: "minmax(160px, 1fr)" },
+    { id: "status", header: "Status", cell: (r) => rowStatus(r, closeDate), width: "minmax(160px, 1fr)" },
     { id: "category", header: "Category", cell: categoryText, width: "minmax(160px, 1fr)" },
   ];
   if (editable) {

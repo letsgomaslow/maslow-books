@@ -81,7 +81,7 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   // A bulk tag change clears the selection, and its trigger with the action bar: focus goes to the heading.
   useFocusHeadingOnClose(dialog);
   const onRowKeyDown = useRowKeys({ readOnly, picker, selection, onHelp: () => setDialog("shortcuts") });
-  const columns = useColumns(pending.edits, readOnly, picker.open);
+  const columns = useColumns(pending.edits, readOnly, picker.open, showTagsColumn(tagGroups, data.rows));
   const postCorrection = useCorrectionHandler(onPostCorrection);
   const rules = useRuleOffers();
 
@@ -413,7 +413,7 @@ function useRowKeys({ readOnly, picker, selection, onHelp }: RowKeyOptions) {
   const setReview = useSetReview();
   const toast = useToast();
   const toggleReview = (row: TransactionRow) => {
-    if (row.locked) return toast.show("This entry is in a closed period and can't be changed.");
+    if (row.locked) return toast.show("This entry is in a locked month and can't be changed.");
     const status: ReviewStatus = row.reviewStatus === "reviewed" ? "unreviewed" : "reviewed";
     setReview.mutate(
       { entryIds: [row.entryId], status },
@@ -464,10 +464,15 @@ const BADGE_TONE: Record<BadgeKind, BadgeTone> = {
   uncategorized: "warning",
 };
 
+/** The Tags column waits for the business's first tag (A12); rows that already carry one count too. */
+const showTagsColumn = (groups: TagGroup[], rows: TransactionRow[]): boolean =>
+  groups.some((g) => g.tags.length > 0) || rows.some((r) => r.tags.length > 0);
+
 function useColumns(
   edits: Map<string, PendingEdit>,
   readOnly: boolean,
   onPick: (row: TransactionRow, anchor: HTMLElement) => void,
+  withTags: boolean,
 ): GridColumn<TransactionRow>[] {
   return useMemo(
     () => [
@@ -487,7 +492,6 @@ function useColumns(
         width: "minmax(200px, 1.4fr)",
         cell: (r) => <DescriptionCell row={r} />,
       },
-      { id: "tags", header: "Tags", width: "minmax(120px, 0.7fr)", cell: (r) => <TagsCell tags={r.tags} /> },
       {
         id: "amount",
         header: "Amount",
@@ -496,14 +500,23 @@ function useColumns(
         sortable: true,
         cell: (r) => formatCents(r.amountCents),
       },
+      ...(withTags
+        ? [
+            {
+              id: "tags",
+              header: "Tags",
+              width: "minmax(120px, 0.7fr)",
+              cell: (r: TransactionRow) => <TagsCell tags={r.tags} />,
+            },
+          ]
+        : []),
     ],
-    [edits, readOnly, onPick],
+    [edits, readOnly, onPick, withTags],
   );
 }
 
-/** `code name` of a row's category, for a picker whose ledger may be archived (and so not offered). */
-const categoryLabel = (c: TransactionCategory | undefined): string | undefined =>
-  c ? `${c.ledgerCode} ${c.ledgerName}` : undefined;
+/** The name of a row's category, for a picker whose ledger may be archived (and so not offered). */
+const categoryLabel = (c: TransactionCategory | undefined): string | undefined => c?.ledgerName;
 
 interface CategoryCellProps {
   row: TransactionRow;
@@ -552,7 +565,7 @@ function CategoryCell({ row, edit, editable, onPick }: CategoryCellProps) {
         {row.reviewStatus === "unreviewed" ? "To review" : "Reviewed"}
       </span>
       {row.locked ? (
-        <span className="mb-tx-lock" title="Closed period: read-only">
+        <span className="mb-tx-lock" title="Locked month: read-only">
           <Icon name="lock" size={12} />
           <span className="mb-sr-only">Locked</span>
         </span>
@@ -661,8 +674,8 @@ interface BulkActionsProps {
 }
 
 /**
- * Review is all-or-nothing on the server, so closed-period rows are left out (and counted). Tags are labels, so "Add
- * tag" and "Remove tag" take every selected row, closed ones too; "Remove tag" only when a selected row has a tag, and
+ * Review is all-or-nothing on the server, so locked-month rows are left out (and counted). Tags are labels, so "Add
+ * tag" and "Remove tag" take every selected row, locked ones too; "Remove tag" only when a selected row has a tag, and
  * disabled until the tag list has loaded (its dialog offers tags from that list).
  */
 function BulkActions({ rows, onClear, onDialog, tagsKnown, canAddTag }: BulkActionsProps) {
@@ -672,11 +685,11 @@ function BulkActions({ rows, onClear, onDialog, tagsKnown, canAddTag }: BulkActi
     const open = rows.filter((r) => !r.locked);
     const entryIds = [...new Set(open.map((r) => r.entryId))];
     const skipped = rows.length - open.length;
-    if (entryIds.length === 0) return toast.show("Entries in a closed period can't be changed.");
+    if (entryIds.length === 0) return toast.show("Entries in a locked month can't be changed.");
     try {
       await setReview.mutateAsync({ entryIds, status });
       const done = `${entryIds.length} marked ${status === "reviewed" ? "reviewed" : "to review"}`;
-      toast.show(skipped > 0 ? `${done}; ${skipped} in a closed period skipped` : done, { tone: "success" });
+      toast.show(skipped > 0 ? `${done}; ${skipped} in a locked month skipped` : done, { tone: "success" });
       onClear();
     } catch (e) {
       toast.show(`Could not update review: ${messageOf(e)}`, { tone: "error" });
@@ -783,7 +796,7 @@ interface BulkCategoryDialogProps {
   onClose: () => void;
 }
 
-const rowsWord = (n: number): string => `${n} split or closed-period ${n === 1 ? "row" : "rows"}`;
+const rowsWord = (n: number): string => `${n} split or locked-month ${n === 1 ? "row" : "rows"}`;
 
 /** What "Set category…" left out and why: deposits that pay an invoice first, then split or closed-period rows. */
 function skippedText(rows: TransactionRow[], eligible: number): string | null {

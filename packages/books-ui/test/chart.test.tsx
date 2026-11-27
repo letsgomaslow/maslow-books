@@ -131,7 +131,7 @@ describe("Chart of accounts", () => {
     expect(within(panel).getByLabelText("Normal side")).toHaveValue("debit");
     const parent = within(panel).getByRole("combobox", { name: "Parent account" });
     await userEvent.type(parent, "Checking");
-    expect(within(panel).getByText("No matching ledger accounts")).toBeInTheDocument();
+    expect(within(panel).getByText("No matching categories")).toBeInTheDocument();
     await userEvent.clear(parent);
     await userEvent.type(parent, "Techno");
     await userEvent.keyboard("{Enter}");

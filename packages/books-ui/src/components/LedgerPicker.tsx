@@ -1,13 +1,14 @@
 import { type KeyboardEvent, useId, useMemo, useState } from "react";
 import type { LedgerNode, LedgerType } from "../api/types";
 
-const TYPE_ORDER: { type: LedgerType; label: string }[] = [
-  { type: "asset", label: "Asset" },
-  { type: "liability", label: "Liability" },
-  { type: "equity", label: "Equity" },
-  { type: "revenue", label: "Revenue" },
-  { type: "expense", label: "Expense" },
+const TYPE_ORDER: { type: LedgerType; label: string; plain: string }[] = [
+  { type: "asset", label: "Asset", plain: "What you own" },
+  { type: "liability", label: "Liability", plain: "Money you owe" },
+  { type: "equity", label: "Equity", plain: "Owner money" },
+  { type: "revenue", label: "Revenue", plain: "Income" },
+  { type: "expense", label: "Expense", plain: "Expenses" },
 ];
+const PLAIN_TYPE = Object.fromEntries(TYPE_ORDER.map((g) => [g.type, g.plain])) as Record<LedgerType, string>;
 
 interface Item {
   id: string;
@@ -15,19 +16,41 @@ interface Item {
   name: string;
   type: LedgerType;
   depth: number;
+  /** What the owner reads: the name, plus the type when another category shares it, plus the code if they still clash. */
+  label: string;
 }
 
 /** Depth-first, skipping archived ledgers (their active children stay, one level up). */
 function flatten(nodes: LedgerNode[], depth = 0, out: Item[] = []): Item[] {
   for (const n of nodes) {
-    if (!n.archived) out.push({ id: n.id, code: n.sortCode, name: n.name, type: n.type, depth });
+    if (!n.archived) out.push({ id: n.id, code: n.sortCode, name: n.name, type: n.type, depth, label: n.name });
     flatten(n.children, n.archived ? depth : depth + 1, out);
   }
   return out;
 }
 
-const matches = (item: Item, q: string): boolean =>
-  item.code.toLowerCase().startsWith(q) || item.name.toLowerCase().includes(q);
+/**
+ * Owner labels (spec §5.3): the name alone; when two categories share a name, "name · type in plain words"; when
+ * name and type both clash, the code too. Counted over every offered category, so a label doesn't change while the
+ * owner types.
+ */
+function withPlainLabels(items: Item[]): Item[] {
+  const count = (key: (i: Item) => string) => {
+    const seen = new Map<string, number>();
+    for (const i of items) seen.set(key(i), (seen.get(key(i)) ?? 0) + 1);
+    return (i: Item) => seen.get(key(i)) ?? 0;
+  };
+  const sameName = count((i) => i.name.trim().toLowerCase());
+  const sameNameAndType = count((i) => `${i.type}|${i.name.trim().toLowerCase()}`);
+  return items.map((i) => {
+    if (sameName(i) < 2) return i;
+    const typed = `${i.name} · ${PLAIN_TYPE[i.type]}`;
+    return { ...i, label: sameNameAndType(i) < 2 ? typed : `${typed} · ${i.code}` };
+  });
+}
+
+const matches = (item: Item, q: string, showCodes: boolean): boolean =>
+  item.name.toLowerCase().includes(q) || (showCodes && item.code.toLowerCase().startsWith(q));
 
 /**
  * The search text when the user types into the closed field, which shows the selected ledger's label:
@@ -72,25 +95,35 @@ export interface LedgerPickerProps {
    * Software` from the entry line, so a selected-but-archived ledger never shows as blank.
    */
   selectedLabel?: string;
+  /**
+   * The accountant's picker: codes beside names, search by code, and the accounting type headings. Owner pickers
+   * leave it off (spec §5.3: no codes in pickers).
+   */
+  showCodes?: boolean;
 }
 
-/** Combobox over the chart of accounts: typeahead on code or name, grouped Asset → Expense. */
+/** Combobox over the chart of accounts: typeahead on name (and code, for the accountant), grouped Asset → Expense. */
 export function LedgerPicker(props: LedgerPickerProps) {
-  const { label, ledgers, value, onChange, placeholder = "Search code or name", disabled, hideLabel } = props;
+  const { label, ledgers, value, onChange, disabled, hideLabel, showCodes = false } = props;
+  const placeholder = props.placeholder ?? (showCodes ? "Search code or name" : "Search categories");
   const base = useId();
-  const items = useMemo(() => flatten(ledgers), [ledgers]);
+  const items = useMemo(() => (showCodes ? flatten(ledgers) : withPlainLabels(flatten(ledgers))), [ledgers, showCodes]);
   const [open, setOpen] = useState(props.defaultOpen === true);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
 
   const q = query.trim().toLowerCase();
   const filtered = useMemo(() => {
-    const hits = q ? items.filter((i) => matches(i, q)) : items;
+    const hits = q ? items.filter((i) => matches(i, q, showCodes)) : items;
     return TYPE_ORDER.flatMap((g) => hits.filter((i) => i.type === g.type));
-  }, [items, q]);
+  }, [items, q, showCodes]);
   const selected = items.find((i) => i.id === value);
   const fallback = value ? (props.selectedLabel ?? "") : "";
-  const selectedText = selected ? ledgerLabel({ sortCode: selected.code, name: selected.name }) : fallback;
+  const selectedText = selected
+    ? showCodes
+      ? ledgerLabel({ sortCode: selected.code, name: selected.name })
+      : selected.label
+    : fallback;
   const optionId = (i: number) => `${base}-opt-${i}`;
 
   const close = () => {
@@ -155,6 +188,7 @@ export function LedgerPicker(props: LedgerPickerProps) {
           items={filtered}
           active={active}
           value={value}
+          showCodes={showCodes}
           optionId={optionId}
           onChoose={choose}
         />
@@ -169,15 +203,16 @@ interface OptionListProps {
   items: Item[];
   active: number;
   value: string | null;
+  showCodes: boolean;
   optionId: (i: number) => string;
   onChoose: (item: Item) => void;
 }
 
-function OptionList({ id, label, items, active, value, optionId, onChoose }: OptionListProps) {
+function OptionList({ id, label, items, active, value, showCodes, optionId, onChoose }: OptionListProps) {
   if (items.length === 0) {
     return (
       <div id={id} className="mb-combobox__popup">
-        <p className="mb-combobox__empty">No matching ledger accounts</p>
+        <p className="mb-combobox__empty">{showCodes ? "No matching ledger accounts" : "No matching categories"}</p>
       </div>
     );
   }
@@ -192,7 +227,7 @@ function OptionList({ id, label, items, active, value, optionId, onChoose }: Opt
         return (
           <li key={g.type} role="presentation">
             <div id={headingId} className="mb-combobox__group" role="presentation">
-              {g.label}
+              {showCodes ? g.label : g.plain}
             </div>
             {/* biome-ignore lint/a11y/useSemanticElements: an option group inside a listbox, not a form fieldset */}
             <ul role="group" aria-labelledby={headingId}>
@@ -212,8 +247,8 @@ function OptionList({ id, label, items, active, value, optionId, onChoose }: Opt
                     onChoose(item);
                   }}
                 >
-                  <span className="mb-combobox__code">{item.code}</span>
-                  <span className="mb-combobox__name">{item.name}</span>
+                  {showCodes ? <span className="mb-combobox__code">{item.code}</span> : null}
+                  <span className="mb-combobox__name">{showCodes ? item.name : item.label}</span>
                 </li>
               ))}
             </ul>

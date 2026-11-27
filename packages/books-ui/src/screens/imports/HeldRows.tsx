@@ -1,5 +1,6 @@
 import { type FormEvent, useId, useState } from "react";
 import { useDismissHeldRow, usePostHeldCorrection } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
 import type { BatchReview, ImportReviewRow, LedgerNode } from "../../api/types";
 import { Button } from "../../components/Button";
 import { DateField } from "../../components/DateField";
@@ -9,6 +10,7 @@ import { LedgerPicker } from "../../components/LedgerPicker";
 import { formatDate, isIsoDate } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { TextField } from "../chart/fields";
+import { tooOldToAdd } from "./RowsTable";
 
 /** "Post as correction": books the held row in the open period against a category, with a note. */
 function CorrectionDialog(props: {
@@ -95,21 +97,22 @@ function HeldRow(props: { row: ImportReviewRow; batchId: string; editable: boole
   );
 }
 
-/** Rows dated in the closed period: they never post; each is dismissed or posted as a correction in the open period. */
+/** Rows dated in a locked month: they are never added; each is dismissed or fixed in a later month. */
 export function HeldRows(props: { review: BatchReview; ledgers: LedgerNode[]; editable: boolean }) {
   const headingId = useId();
   const [correcting, setCorrecting] = useState<ImportReviewRow | null>(null);
+  const closeDate = useCompany().company?.closeDate;
   const held = props.review.rows.filter((r) => r.status === "held" && !r.excluded);
   if (held.length === 0) return null;
   const batchId = props.review.batch.id;
   return (
     <section className="mb-import__panel" aria-labelledby={headingId}>
       <h2 id={headingId} className="mb-section-title">
-        Held: closed period
+        {tooOldToAdd(closeDate)}
       </h2>
       <p className="mb-muted">
-        These rows are dated on or before the close date, so they can't post. Dismiss a row the books already account
-        for, or post it as a correction in the open period.
+        These rows are dated on or before the day your books are locked through, so they can't be added. Dismiss a row
+        the books already account for, or fix it in a later month.
       </p>
       <ul className="mb-import__decisions">
         {held.map((r) => (

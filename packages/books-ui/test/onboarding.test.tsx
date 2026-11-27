@@ -190,6 +190,14 @@ describe("explore the demo business", () => {
 });
 
 describe("onboarding wizard", () => {
+  test("the field hints show: books start date and starting balance", async () => {
+    renderApp("/onboarding/business", blankSlate());
+    const start = await screen.findByLabelText("Books start date");
+    expect(start).toHaveAccessibleDescription(
+      "The first day you want in your books. Usually Jan 1 of the year you're working on.",
+    );
+  });
+
   test("the full flow posts the business, its profile, a card account and completion, in that order", async () => {
     const { calls } = renderApp("/welcome", blankSlate());
     await userEvent.click(await screen.findByRole("button", { name: "Set up your business" }));
@@ -197,7 +205,9 @@ describe("onboarding wizard", () => {
     expect(await heading("Your business")).toHaveFocus();
     expect(location()).toHaveTextContent("/onboarding/business");
     expect(screen.getByText("Step 1 of 4")).toBeInTheDocument();
-    expect(screen.getByText("The first day you want these books to cover")).toBeInTheDocument();
+    expect(
+      screen.getByText("The first day you want in your books. Usually Jan 1 of the year you're working on."),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -215,8 +225,16 @@ describe("onboarding wizard", () => {
     expect(await heading("Which accounts does the business use?")).toHaveFocus();
     const next = screen.getByRole("button", { name: "Continue" });
     expect(next).toBeDisabled();
+    expect(screen.queryByText(/ledger/i)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Credit card" }));
     await userEvent.type(await screen.findByLabelText("Account name"), "Summit Card");
+    // §5.9: the starting-balance hint; its "opening balance" is the CPA's word, so it sits in a marked span.
+    const hint = screen.getByText(/^What the account held at the start of that day\./);
+    expect(hint).toHaveTextContent(
+      "What the account held at the start of that day. It's the opening balance on your first statement.",
+    );
+    expect(within(hint).getByText("opening balance")).toHaveAttribute("data-cpa-word");
+    expect(screen.getByLabelText("Starting balance")).toHaveAccessibleDescription(/What the account held/);
     await userEvent.click(screen.getByRole("button", { name: "Save account" }));
     const added = await screen.findByRole("list", { name: "Added accounts" });
     expect(await within(added).findByText("Summit Card")).toBeInTheDocument();
@@ -293,7 +311,9 @@ describe("onboarding wizard", () => {
     const name = await screen.findByLabelText("Business name");
     expect(name).toHaveValue("");
     expect(screen.getByLabelText("Books start date")).toBeEnabled();
-    expect(screen.getByText("The first day you want these books to cover")).toBeInTheDocument();
+    expect(
+      screen.getByText("The first day you want in your books. Usually Jan 1 of the year you're working on."),
+    ).toBeInTheDocument();
     await userEvent.type(name, "Second Studio");
     await userEvent.click(screen.getByRole("radio", { name: "Not sure yet" }));
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));

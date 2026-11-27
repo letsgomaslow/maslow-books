@@ -173,6 +173,7 @@ function LineRow({ line, n, ledgers, setLine, onRemove }: LineRowProps) {
         <LedgerPicker
           label={`Line ${n} ledger account`}
           hideLabel
+          showCodes
           ledgers={ledgers}
           value={line.ledgerId}
           selectedLabel={line.ledgerLabel}

@@ -35,7 +35,7 @@ function DataCard(props: DataCardProps) {
   );
 }
 
-/** How many statements of this kind are posted, as text. */
+/** How many statements of this kind are added, as text. */
 function importStatus(posted: ImportHistoryRow[], kind: ImportStatementKind): string {
   const n = posted.filter((b) => b.statementKind === kind).length;
   if (n === 0) return "Nothing imported yet";
@@ -101,7 +101,7 @@ export function StepBringData() {
     <div className="mb-onboarding__form">
       <StepHeading
         title="Bring in your transactions"
-        lead="Start with any of these, or come back later. Everything you bring in waits for your review."
+        lead="Start with any of these, or come back later. Everything you bring in waits for your OK."
       />
       <div className="mb-onboarding__cards">
         <DataCard

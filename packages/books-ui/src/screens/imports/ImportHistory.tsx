@@ -8,29 +8,30 @@ import { Dialog } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useToast } from "../../components/Toast";
+import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate } from "../../format/date";
 import { DiscardFileDialog } from "./DiscardFileDialog";
 
 const STATUS_TEXT: Record<ImportHistoryRow["status"], string> = {
   staged: "Waiting for your OK",
-  posted: "Posted",
+  posted: "Added",
   discarded: "Discarded",
   undone: "Undone",
 };
 
-const nameOf = (b: ImportHistoryRow): string => b.fileName ?? "Mercury sync";
+const nameOf = (b: ImportHistoryRow): string => b.fileName ?? `${BANK_CONNECTION_NAME} sync`;
 
 function period(b: ImportHistoryRow): string {
   if (!b.periodStart || !b.periodEnd) return "—";
   return `${formatDate(b.periodStart, "grid")} – ${formatDate(b.periodEnd, "grid")}`;
 }
 
-/** What Undo does (final review C I2): a Mercury sync batch's transactions come back on the next sync. */
+/** What Undo does (final review C I2): a bank sync batch's transactions come back on the next sync. */
 function undoText(b: ImportHistoryRow): string {
   if (b.format === "mercuryApi") {
-    return `The ${b.posted} transactions this Mercury sync posted leave the books. They come back on the next sync.`;
+    return `The ${b.posted} transactions this ${BANK_CONNECTION_NAME} sync added leave the books. They come back on the next sync.`;
   }
-  return `The ${b.posted} transactions ${nameOf(b)} posted leave the books. You can import the file again.`;
+  return `The ${b.posted} transactions ${nameOf(b)} added leave the books. You can import the file again.`;
 }
 
 /** "Undo this import?": takes its transactions back out of the books; a locked one says why (`UNDO_LOCKED`). */
@@ -70,7 +71,7 @@ function Actions(props: { batch: ImportHistoryRow; onUndo: () => void; onDiscard
   const { batch } = props;
   const { readOnly } = useCompany();
   if (batch.status === "staged") {
-    if (batch.format === "mercuryApi") return <Link to={`/import/${batch.id}`}>Review and post</Link>;
+    if (batch.format === "mercuryApi") return <Link to={`/import/${batch.id}`}>Review and add</Link>;
     return (
       <>
         <Link to={`/import/${batch.id}`}>Continue</Link>
@@ -90,7 +91,7 @@ function Actions(props: { batch: ImportHistoryRow; onUndo: () => void; onDiscard
   );
 }
 
-/** An account's imports, newest first: file, period, status, posted count, and Undo, or Continue and Discard for a file waiting for the owner's OK. */
+/** An account's imports, newest first: file, period, status, added count, and Undo, or Continue and Discard for a file waiting for the owner's OK. */
 export function ImportHistory({ account }: { account: SourceAccount }) {
   const history = useImportHistory(account.id);
   const [undoing, setUndoing] = useState<ImportHistoryRow | null>(null);
@@ -115,7 +116,7 @@ export function ImportHistory({ account }: { account: SourceAccount }) {
             <th scope="col">Period</th>
             <th scope="col">Status</th>
             <th scope="col" className="mb-num">
-              Posted
+              Added
             </th>
             <th scope="col">
               <span className="mb-sr-only">Actions</span>

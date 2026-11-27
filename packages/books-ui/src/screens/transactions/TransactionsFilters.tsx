@@ -2,6 +2,7 @@ import { type RefObject, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { useSearchParams } from "react-router";
 import type { Badge, LedgerNode, ReviewStatus, TagGroup, TransactionFilter } from "../../api/types";
 import { Button } from "../../components/Button";
+import { HelpTerm } from "../../components/HelpTerm";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { usePeriod } from "../../components/shell/period";
@@ -446,6 +447,7 @@ function CategoryFilter(props: CategoryFilterProps) {
         onChange={props.onChange}
         placeholder="Any category"
       />
+      <HelpTerm id="category" />
       {props.value ? (
         <button
           type="button"

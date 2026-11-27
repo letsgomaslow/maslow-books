@@ -173,6 +173,7 @@ function LedgerFilter({ ledgers, ledgerId, opening, onChange, exportAction }: Le
       <div className="mb-gl__ledger">
         <LedgerPicker
           label="Ledger account"
+          showCodes
           ledgers={ledgers}
           value={ledgerId}
           onChange={onChange}

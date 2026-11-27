@@ -75,7 +75,7 @@ export function StepAccounts() {
     <div className="mb-onboarding__form">
       <StepHeading
         title="Which accounts does the business use?"
-        lead="Add each bank account, card and loan you keep books for. Each one gets its own ledger."
+        lead="Add each bank account, card and loan you keep books for."
       />
       <KindCards chosen={kind} onChoose={setKind} />
       {kind ? (

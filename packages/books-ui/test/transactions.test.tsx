@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { findRetiredWords } from "../src/help/retired";
 import {
   AppShell,
   BOOKS_NAV,
@@ -21,6 +22,7 @@ import {
   LocationProbe,
   MIRROR,
   mockFetch,
+  NOT_CONNECTED,
   stubLayout,
   WORKING,
 } from "./helpers";
@@ -323,7 +325,7 @@ describe("Transactions screen", () => {
     await userEvent.clear(amount1);
     await userEvent.type(amount1, "6.00");
     await userEvent.click(within(splits).getByRole("button", { name: "Add split" }));
-    await userEvent.type(within(splits).getByRole("combobox", { name: "Ledger account, split 2" }), "Meals");
+    await userEvent.type(within(splits).getByRole("combobox", { name: "Category, split 2" }), "Meals");
     await userEvent.keyboard("{Enter}");
     const amount2 = within(splits).getByRole("textbox", { name: "Amount, split 2" });
     expect(amount2).toHaveValue("4.00"); // a new split starts with the remainder
@@ -366,7 +368,7 @@ describe("Transactions screen", () => {
     await userEvent.clear(within(splits).getByRole("textbox", { name: "Amount, split 1" }));
     await userEvent.type(within(splits).getByRole("textbox", { name: "Amount, split 1" }), "6.00");
     await userEvent.click(within(splits).getByRole("button", { name: "Add split" }));
-    await userEvent.type(within(splits).getByRole("combobox", { name: "Ledger account, split 2" }), "Meals");
+    await userEvent.type(within(splits).getByRole("combobox", { name: "Category, split 2" }), "Meals");
     await userEvent.keyboard("{Enter}");
     routes[`GET ${co}/entries/e10`] = saved; // what the refetch after the PUT returns
     await userEvent.click(within(splits).getByRole("button", { name: "Save splits" }));
@@ -557,8 +559,8 @@ describe("Transactions screen", () => {
     });
     const panel = await screen.findByRole("dialog", { name: "Entry e11" });
     const splits = await within(panel).findByRole("group", { name: "Splits" });
-    expect(within(splits).getByRole("combobox", { name: "Ledger account, split 1" })).toHaveValue("60900 Old Software");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("60900 Old Software"));
+    expect(within(splits).getByRole("combobox", { name: "Category, split 1" })).toHaveValue("Old Software");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("Old Software"));
   });
 
   test("an archived ledger keeps its name in the category popover", async () => {
@@ -568,7 +570,7 @@ describe("Transactions screen", () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: /^Change category for E11 Legacy tool/ }));
     const picker = await screen.findByRole("combobox", { name: "Category for E11 Legacy tool" });
-    expect(picker).toHaveAttribute("placeholder", "60900 Old Software");
+    expect(picker).toHaveAttribute("placeholder", "Old Software");
   });
 
   test("unsaved split edits ask before the panel closes, moves on or the tab unloads", async () => {
@@ -693,7 +695,7 @@ describe("Transactions screen", () => {
     await userEvent.click(within(await findRow("E9 Owner deposit")).getByText("E9 Owner deposit"));
     const panel = await screen.findByRole("dialog", { name: "Entry e9" });
     const splits = await within(panel).findByRole("group", { name: "Splits" });
-    await userEvent.type(within(splits).getByRole("combobox", { name: "Ledger account, split 1" }), "Sales");
+    await userEvent.type(within(splits).getByRole("combobox", { name: "Category, split 1" }), "Sales");
     await userEvent.keyboard("{Enter}");
     await userEvent.click(within(splits).getByRole("button", { name: "Save splits" }));
     await waitFor(() => expect(screen.queryByText("1 pending")).not.toBeInTheDocument());
@@ -742,8 +744,8 @@ describe("Transactions screen", () => {
     });
     const panel = await screen.findByRole("dialog", { name: "Entry e10" });
     const splits = await within(panel).findByRole("group", { name: "Splits" });
-    await userEvent.clear(within(splits).getByRole("combobox", { name: "Ledger account, split 1" }));
-    await userEvent.type(within(splits).getByRole("combobox", { name: "Ledger account, split 1" }), "Meals");
+    await userEvent.clear(within(splits).getByRole("combobox", { name: "Category, split 1" }));
+    await userEvent.type(within(splits).getByRole("combobox", { name: "Category, split 1" }), "Meals");
     await userEvent.keyboard("{Enter}");
     await userEvent.click(within(splits).getByRole("button", { name: "Save splits" }));
     const toast = (await screen.findByText("Saved.")).closest(".mb-toast") as HTMLElement;
@@ -878,6 +880,8 @@ describe("Transactions XLSX export", () => {
   });
 });
 
+const CONNECTED = { ...NOT_CONNECTED, connected: true, tokenLast4: "3456", status: "connected" };
+
 describe("Receipts in Mercury", () => {
   const attachmentsPath = `${co}/entries/e10/mercury-attachments`;
   const SIGNED = "https://files.mercury.example/receipt.pdf?X-Amz-Signature=sig";
@@ -885,6 +889,7 @@ describe("Receipts in Mercury", () => {
     ...screenRoutes(),
     [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
     [`GET ${attachmentsPath}`]: answer,
+    [`GET ${co}/mercury/connection`]: CONNECTED,
   });
   const fetched = (calls: Call[]) => calls.filter((c) => c.path === attachmentsPath);
 
@@ -936,11 +941,17 @@ describe("Receipts in Mercury", () => {
     }
   });
 
-  test("the not-connected state links to Settings", async () => {
-    renderAt(`/transactions?${PERIOD}&entry=e10`, panelRoutes({ status: "notConnected" }));
-    const panel = await openDisclosure();
-    const link = await within(panel).findByRole("link", { name: "Connect Mercury in Settings to see its receipts" });
-    expect(link).toHaveAttribute("href", "/settings");
+  test("shows only when Mercury is connected", async () => {
+    const { calls } = renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...panelRoutes({ status: "notConnected" }),
+      [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    await within(panel).findByText("Money out");
+    await waitFor(() => expect(calls.some((c) => c.path === `${co}/mercury/connection`)).toBe(true));
+    expect(within(panel).queryByRole("button", { name: "Receipts in Mercury" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("link", { name: /Connect Mercury/ })).not.toBeInTheDocument();
+    expect(fetched(calls)).toEqual([]);
   });
 
   test("no files reads No receipts in Mercury; an entry not from Mercury says so quietly", async () => {
@@ -975,5 +986,93 @@ describe("Receipts in Mercury", () => {
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Receipts in Mercury" })).not.toBeInTheDocument();
     expect(fetched(demo.calls)).toEqual([]);
+  });
+});
+
+describe("Transactions: plain words", () => {
+  const headers = async () => {
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    await within(grid).findByText("E9 Owner deposit");
+    return within(grid)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent?.trim())
+      .filter((t) => t);
+  };
+  const withTag = {
+    ...screenRoutes(),
+    [`GET ${co}/tags`]: {
+      groups: [{ id: "g", name: "Projects", tags: [{ id: "t1", name: "Trip", enabled: true, usageCount: 0 }] }],
+    },
+  };
+
+  test("Amount follows Description, and Tags waits for the business's first tag", async () => {
+    renderAt(`/transactions?${PERIOD}`);
+    expect(await headers()).toEqual(["Date", "Account", "Category", "Description", "Amount"]);
+    cleanup();
+    renderAt(`/transactions?${PERIOD}`, withTag);
+    await waitFor(async () =>
+      expect(await headers()).toEqual(["Date", "Account", "Category", "Description", "Amount", "Tags"]),
+    );
+  });
+
+  test("a locked row says locked month, not closed period", async () => {
+    renderAt(`/transactions?${PERIOD}`);
+    const row = await findRow("E3 Sample Bistro");
+    expect(row.querySelector(".mb-tx-lock")).toHaveAttribute("title", "Locked month: read-only");
+  });
+
+  test("the debit and credit table sits in a closed Accounting view", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    expect(within(panel).queryByRole("tab", { name: "Journal entry" })).not.toBeInTheDocument();
+    const summary = await within(panel).findByText("Accounting view");
+    const view = summary.closest("details") as HTMLDetailsElement;
+    expect(view).toHaveAttribute("data-cpa-word");
+    expect(view.open).toBe(false);
+    await userEvent.click(summary);
+    expect(view.open).toBe(true);
+    expect(within(view).getByRole("columnheader", { name: "Debit" })).toBeInTheDocument();
+    expect(within(view).getByRole("columnheader", { name: "Credit" })).toBeInTheDocument();
+  });
+
+  const retiredInPanel = (panel: HTMLElement): string[] => {
+    const copy = panel.cloneNode(true) as HTMLElement;
+    for (const el of copy.querySelectorAll("[data-cpa-word]")) el.remove();
+    return findRetiredWords(copy.textContent ?? "");
+  };
+
+  test("an open entry's panel uses no retired word outside Accounting view", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    await within(panel).findByRole("group", { name: "Splits" });
+    expect(within(panel).getByRole("combobox", { name: "Category, split 1" })).toBeInTheDocument();
+    expect(retiredInPanel(panel)).toEqual([]);
+  });
+
+  test("a locked entry's panel uses no retired word outside Accounting view (Post correcting entry is Task 10's)", async () => {
+    renderAt(`/transactions?${PERIOD}&entry=e3`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e3`]: entryDetail("e3", { locked: true, bankCents: "-4025", splitCents: "4025" }),
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e3" });
+    await within(panel).findByText("Accounting view");
+    expect(within(panel).getByRole("columnheader", { name: "Category" })).toBeInTheDocument();
+    expect(retiredInPanel(panel).filter((w) => w !== "post correcting entry")).toEqual([]);
+  });
+
+  test("the Category ? explains the word and opens Help", async () => {
+    renderAt(`/transactions?${PERIOD}`);
+    await findRow("E9 Owner deposit");
+    const spot = screen.getByRole("button", { name: "What does Category mean?" });
+    expect(spot).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(spot);
+    expect(spot).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "More in Help" })).toHaveAttribute("href", "/help#words-category");
   });
 });

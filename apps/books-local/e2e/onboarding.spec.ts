@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createBooks, postImport, reviewRows, uploadStatement } from "./setup.ts";
+import { chooseStatement, createBooks, postImport, reviewRows, uploadStatement } from "./setup.ts";
 import { BOOKS_START, CARD_NAME, CHECKING_NAME, money, type StatementFiles, statementFiles } from "./synth-files.ts";
 
 // Every spec here starts with no business at all: the first run of the app.
@@ -40,7 +40,7 @@ async function backToSetup(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: "Bring in your transactions" })).toBeVisible();
 }
 
-const tieOut = (page: Page): Locator => page.getByRole("region", { name: "Tie-out" });
+const tieOut = (page: Page): Locator => page.getByRole("region", { name: "Matches your statement" });
 
 /** The checking CSV: ties out; its card payment waits on Credit Card Payments in Transit for the card's side. */
 async function importChecking(page: Page, files: StatementFiles): Promise<void> {
@@ -118,20 +118,18 @@ async function booksWithChecking(page: Page, files: StatementFiles): Promise<voi
   await postImport(page, files.truth.checking.rows.length);
 }
 
-test("2. dedupe: the same CSV again is recognized, every row a skipped duplicate, and Post posts 0", async ({
-  page,
-}) => {
+test("2. dedupe: the same CSV again says it is already added, and no review starts", async ({ page }) => {
   const files = await statementFiles();
   await booksWithChecking(page, files);
-  await uploadStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
-  await expect(page.getByText(/^You uploaded this file on [A-Z][a-z]{2} \d{1,2}, \d{4}/)).toBeVisible();
-  const rows = reviewRows(page).filter({ hasText: /\d{2}\/\d{2}\/2026/ });
-  await expect(rows).toHaveCount(files.truth.checking.rows.length);
-  for (const row of await rows.all()) await expect(row).toContainText("Duplicate — skipped");
-  await postImport(page, 0);
-  await expect(page.getByRole("status").filter({ hasText: "Posted 0" })).toContainText(
-    `skipped ${files.truth.checking.rows.length} duplicates`,
-  );
+  await chooseStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
+  await expect(
+    page.getByText(/^Already added on [A-Z][a-z]{2} \d{1,2}, \d{4}\. Nothing new in this file\./),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open that import" })).toBeVisible();
+  // No review: no statement check, no rows, nothing to add.
+  await expect(tieOut(page)).toHaveCount(0);
+  await expect(page.getByRole("grid", { name: "Statement rows" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Add \d+ transactions?$/ })).toHaveCount(0);
 });
 
 test("3. rule: one Corner Bistro saved as Meals becomes a rule that categorizes the rest", async ({ page }) => {

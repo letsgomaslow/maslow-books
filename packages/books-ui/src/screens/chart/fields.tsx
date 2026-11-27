@@ -1,11 +1,11 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import type { LedgerNode } from "../../api/types";
 import { formatCents, toBigCents } from "../../format/money";
 
 /** Helper text and a problem under a field, both tied to the control by `aria-describedby`. */
 interface FieldNotes {
-  /** Guidance shown under the field. */
-  hint?: string;
+  /** Guidance shown under the field (a string, or text with a marked CPA word). */
+  hint?: ReactNode;
   /** Why the value can't be used: shown under the field, which is marked invalid. */
   problem?: string | null;
 }

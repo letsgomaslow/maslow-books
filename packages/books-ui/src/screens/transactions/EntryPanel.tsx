@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useCallback, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useState } from "react";
 import { Link } from "react-router";
 import { useEntry, useLedgers, useSetReview } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -47,8 +47,8 @@ const isTextField = (target: EventTarget): boolean =>
   target instanceof HTMLElement && target.closest(TEXT_FIELD) !== null;
 
 /**
- * The entry side panel (Mercury's transaction detail): tabs Transaction / Journal entry / Why. Prev/Next
- * buttons and `j`/`k` step through the grid's order. Locked entries show no edits but their tags; the read-only mirror
+ * The entry side panel (the bank's transaction detail): tabs Transaction / Why. The debit and credit table sits in a
+ * closed "Accounting view" on the Transaction tab. Prev/Next buttons and `j`/`k` step through the grid's order. Locked entries show no edits but their tags; the read-only mirror
  * shows none at all.
  */
 export function EntryPanel(props: EntryPanelProps) {
@@ -103,7 +103,6 @@ export function EntryPanel(props: EntryPanelProps) {
                   />
                 ),
               },
-              { id: "journal", label: "Journal entry", content: <JournalTab detail={detail} /> },
               { id: "why", label: "Why", content: <WhyTab detail={detail} /> },
             ]}
           />
@@ -272,6 +271,9 @@ function TransactionTab(props: TransactionTabProps) {
       <TagPicker entryId={detail.entry.id} tags={detail.tags} readOnly={readOnly} locked={locked} />
       {readOnly ? null : <RuleOfferButton detail={detail} rules={props.rules} />}
       {!locked && !readOnly ? <ReviewToggle detail={detail} /> : null}
+      <AccountingView>
+        <JournalTab detail={detail} />
+      </AccountingView>
       <EntryReceipts detail={detail} />
       {/* Keyed by entry: stepping to the next one closes it (no Mercury read per step). */}
       <MercuryReceipts key={`mercury-${detail.entry.id}`} detail={detail} />
@@ -332,7 +334,7 @@ function CategoryLines({ detail }: { detail: EntryDetail }) {
       <caption className="mb-mini-table__caption">Line items</caption>
       <thead>
         <tr>
-          <th scope="col">Ledger account</th>
+          <th scope="col">Category</th>
           <th scope="col" className="mb-num">
             Amount
           </th>
@@ -342,7 +344,7 @@ function CategoryLines({ detail }: { detail: EntryDetail }) {
       <tbody>
         {lines.map((l) => (
           <tr key={l.id}>
-            <td>{`${l.ledgerCode} ${l.ledgerName}`}</td>
+            <td>{l.ledgerName}</td>
             <td className="mb-num">{formatCents(toBigCents(l.amountCents) * sign)}</td>
             <td>{l.memo ?? ""}</td>
           </tr>
@@ -373,6 +375,20 @@ function ReviewToggle({ detail }: { detail: EntryDetail }) {
       />
       <span>Reviewed</span>
     </label>
+  );
+}
+
+/**
+ * A closed "Accounting view" disclosure (spec §5.3): how a transaction is recorded behind the scenes, for the owner's
+ * CPA. Marked `data-cpa-word`, so debit, credit and the rest of the accountant's words stay inside it. Reused by the
+ * "Fix in a later month" form for its own editor.
+ */
+export function AccountingView({ children }: { children: ReactNode }) {
+  return (
+    <details className="mb-accounting-view" data-cpa-word>
+      <summary>Accounting view</summary>
+      {children}
+    </details>
   );
 }
 
@@ -422,7 +438,7 @@ export function JournalTab({ detail }: { detail: EntryDetail }) {
 const ACTIONS: Record<string, string> = {
   "entry.recategorize": "Category changed",
   "entry.review": "Review status changed",
-  "entry.post": "Entry posted",
+  "entry.post": "Entry added",
   "entry.update": "Entry edited",
   "entry.delete": "Entry deleted",
   "entry.tags": "Tags changed",

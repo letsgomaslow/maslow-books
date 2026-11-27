@@ -80,10 +80,12 @@ describe("Rule form category", () => {
     const form = await screen.findByRole("dialog", { name: "New rule" });
     await waitFor(async () => {
       await userEvent.click(within(form).getByRole("combobox", { name: "Then category" }));
-      const ledgerOptions = screen
-        .getAllByRole("option")
-        .flatMap((o) => (/^\d{5}/.test(o.textContent ?? "") ? [o.textContent] : []));
-      expect(ledgerOptions).toEqual(["55620Office Supplies", "55500Meals"]);
+      const listbox = screen.getByRole("listbox", { name: "Then category" });
+      expect(
+        within(listbox)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(["Office Supplies", "Meals"]);
     });
   });
 });
@@ -121,7 +123,7 @@ describe("Rules", () => {
     await waitFor(() => expect(within(form).getByLabelText("Rule name")).toHaveValue("Bluebird Office Supply"));
     expect(within(form).getByLabelText("If description contains")).toHaveValue("BLUEBIRD OFFICE SUPPLY");
     expect(within(form).getByLabelText("Direction")).toHaveValue("out");
-    expect(within(form).getByRole("combobox", { name: "Then category" })).toHaveValue("55620 Office Supplies");
+    expect(within(form).getByRole("combobox", { name: "Then category" })).toHaveValue("Office Supplies");
   });
 
   test("the preview count renders as text; Save and apply POSTs the rule, then applies it", async () => {
@@ -331,7 +333,7 @@ describe("Rules", () => {
       [{ path: "transactions", element: <TransactionsScreen /> }],
     );
     const panel = await screen.findByRole("dialog", { name: "BLUEBIRD OFFICE SUPPLY" });
-    const picker = await within(panel).findByRole("combobox", { name: "Ledger account, split 1" });
+    const picker = await within(panel).findByRole("combobox", { name: "Category, split 1" });
     await userEvent.clear(picker);
     await userEvent.type(picker, "Office");
     await userEvent.keyboard("{Enter}");

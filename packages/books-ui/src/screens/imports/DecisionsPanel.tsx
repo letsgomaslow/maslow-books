@@ -10,9 +10,9 @@ import { formatCents } from "../../format/money";
 const line = (date: string, description: string, cents: string): string =>
   `${formatDate(date, "grid")} · ${description} · ${formatCents(cents)}`;
 
-const DECISION_TEXT = { post: "Posting", skip: "Skipping" } as const;
+const DECISION_TEXT = { post: "Adding", skip: "Skipping" } as const;
 
-/** A probable duplicate beside the transaction it may repeat: Post anyway / Skip. */
+/** A probable duplicate beside the transaction it may repeat: Add anyway / Skip. */
 function DuplicateChoice({ row, batchId, editable }: { row: ImportReviewRow; batchId: string; editable: boolean }) {
   const edit = useEditImportRow();
   const dup = row.duplicateOf;
@@ -32,8 +32,8 @@ function DuplicateChoice({ row, batchId, editable }: { row: ImportReviewRow; bat
       <p>{row.decision ? DECISION_TEXT[row.decision] : "Not decided yet"}</p>
       {editable ? (
         <div className="mb-settings__actions">
-          <Button size="sm" aria-label={`Post anyway: ${row.description}`} onClick={() => decide("post")}>
-            Post anyway
+          <Button size="sm" aria-label={`Add anyway: ${row.description}`} onClick={() => decide("post")}>
+            Add anyway
           </Button>
           <Button size="sm" aria-label={`Skip: ${row.description}`} onClick={() => decide("skip")}>
             Skip

@@ -33,6 +33,14 @@ interface Draft {
   openingDate: string;
 }
 
+/** Spec §5.9. "Opening balance" is what the CPA's statement calls it, so it sits in a marked span. */
+const STARTING_BALANCE_HINT = (
+  <>
+    What the account held at the start of that day. It's the <span data-cpa-word>opening balance</span> on your first
+    statement.
+  </>
+);
+
 const EMPTY: Draft = { kind: "checking", name: "", institution: "", last4: "", openingAmount: "", openingDate: "" };
 
 export type Problems = Partial<Record<"name" | "last4" | "openingAmount" | "openingDate", string>>;
@@ -109,7 +117,6 @@ export function AccountForm({ onDone, initialKind, kindFixed = false }: AccountF
   const toast = useToast();
   const problems = tried ? problemsOf(draft) : {};
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
-  const owed = draft.kind === "creditCard" || draft.kind === "loan";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -153,7 +160,7 @@ export function AccountForm({ onDone, initialKind, kindFixed = false }: AccountF
         label="Starting balance"
         value={draft.openingAmount}
         disabled={false}
-        hint={owed ? "Optional: the amount owed on that date" : "Optional: the account balance on that date"}
+        hint={STARTING_BALANCE_HINT}
         problem={problems.openingAmount}
         onChange={(openingAmount) => set({ openingAmount })}
       />

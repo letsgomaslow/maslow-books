@@ -44,21 +44,26 @@ export async function createBooks(
 
 const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
 
-/** Import → the statement kind → the account → the file; resolves on its review, once the tie-out has loaded. */
-export async function uploadStatement(page: Page, kind: "bank" | "card", account: string, file: UploadFile) {
-  await nav(page).getByRole("link", { name: "Import" }).click();
+/** Import → the statement kind → the account → the file. Resolves once the file is chosen. */
+export async function chooseStatement(page: Page, kind: "bank" | "card", account: string, file: UploadFile) {
+  await nav(page).getByRole("link", { name: "Add transactions" }).click();
   const choice = kind === "bank" ? "Bank account statement" : "Credit card statement";
   await page.getByRole("button", { name: new RegExp(`^${choice}`) }).click();
   await page.getByRole("radio", { name: account }).check();
   await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(file);
-  await expect(page.getByRole("heading", { level: 1, name: "Review import" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Tie-out" })).toBeVisible();
 }
 
-/** "Post N transactions" on the review; resolves once the post summary shows "Posted N". */
+/** `chooseStatement`, then resolves on the review, once "Matches your statement" has loaded. */
+export async function uploadStatement(page: Page, kind: "bank" | "card", account: string, file: UploadFile) {
+  await chooseStatement(page, kind, account, file);
+  await expect(page.getByRole("heading", { level: 1, name: "Review import" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Matches your statement" })).toBeVisible();
+}
+
+/** "Add N transactions" on the review; resolves once the summary shows "Added N". */
 export async function postImport(page: Page, n: number): Promise<void> {
-  await page.getByRole("button", { name: `Post ${n} transaction${n === 1 ? "" : "s"}` }).click();
-  await expect(page.getByRole("status").filter({ hasText: `Posted ${n}` })).toBeVisible();
+  await page.getByRole("button", { name: `Add ${n} transaction${n === 1 ? "" : "s"}` }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Added ${n}` })).toBeVisible();
 }
 
 /** The review's rows table. */

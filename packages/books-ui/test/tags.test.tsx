@@ -207,7 +207,7 @@ describe("Transactions: tags", () => {
   test("the Tags column shows each row's tags", async () => {
     renderAt(`/transactions?${PERIOD}`);
     const grid = await screen.findByRole("grid", { name: "Transactions" });
-    expect(within(grid).getByRole("columnheader", { name: "Tags" })).toBeInTheDocument();
+    expect(await within(grid).findByRole("columnheader", { name: "Tags" })).toBeInTheDocument();
     const e9 = await findRow("E9 Team offsite");
     const cell = within(e9).getByText("Client A, Engineering").closest("[title]");
     expect(cell).toHaveAttribute("title", "Client A, Engineering, Trip");
@@ -354,7 +354,7 @@ describe("Transactions: tags", () => {
     const { calls } = renderAt(`/transactions?${PERIOD}&entry=e3`);
     const panel = await screen.findByRole("dialog", { name: "E3 Sample Bistro" });
     const tags = await within(panel).findByRole("group", { name: "Tags" });
-    expect(within(tags).getByText("Closed period: only tags can change")).toBeInTheDocument();
+    expect(within(tags).getByText("Locked month: only tags can change")).toBeInTheDocument();
     expect(within(tags).getByText("Engineering")).toBeInTheDocument();
     // The category stays locked: no split editor, only the correction.
     expect(within(panel).queryByRole("group", { name: "Splits" })).not.toBeInTheDocument();

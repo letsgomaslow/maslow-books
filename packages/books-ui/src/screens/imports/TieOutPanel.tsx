@@ -134,7 +134,7 @@ export function TieOutPanel({ review, editable }: { review: BatchReview; editabl
   return (
     <section className="mb-import__panel" aria-labelledby={headingId}>
       <h2 id={headingId} className="mb-section-title">
-        Tie-out
+        Matches your statement
       </h2>
       {statusLine(review)}
       <ContinuityLine review={review} editable={editable} />

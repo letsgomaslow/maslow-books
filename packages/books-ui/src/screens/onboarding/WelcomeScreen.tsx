@@ -14,8 +14,8 @@ export function WelcomeScreen() {
       <span className="mb-brand__mark" aria-hidden="true" />
       <h1 className="mb-welcome__title">Welcome to Maslow Books</h1>
       <p className="mb-welcome__lead">
-        Keep your business's books on this Mac. Bring in bank and card statements; every number ties out before it
-        lands.
+        Keep your business's books on this Mac. Bring in bank and card statements; each one is checked against its own
+        totals before anything is added.
       </p>
       <div className="mb-welcome__actions">
         <Button variant="primary" onClick={() => navigate("/onboarding/business")}>

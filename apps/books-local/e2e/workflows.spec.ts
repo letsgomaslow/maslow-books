@@ -76,14 +76,14 @@ test("2. a split into two categories posts a balanced three-line journal entry",
   const splits = dialog.getByRole("group", { name: "Splits" });
   await splits.getByRole("textbox", { name: "Amount, split 1" }).fill("200.00");
   await splits.getByRole("button", { name: "Add split" }).click();
-  await splits.getByRole("combobox", { name: "Ledger account, split 2" }).fill("Sales Revenue");
+  await splits.getByRole("combobox", { name: "Category, split 2" }).fill("Sales Revenue");
   await page.keyboard.press("Enter");
   await expect(splits.getByRole("textbox", { name: "Amount, split 2" })).toHaveValue("50.00");
   await expect(splits.getByText("Remaining 0.00")).toBeVisible();
   await splits.getByRole("button", { name: "Save splits" }).click();
   await expect(splits.getByRole("button", { name: "Discard" })).toHaveCount(0);
 
-  await dialog.getByRole("tab", { name: "Journal entry" }).click();
+  await dialog.getByText("Accounting view").click();
   const journal = dialog.getByRole("table").filter({ hasText: "Journal entry ·" });
   const lines = journal.locator("tbody").getByRole("row");
   await expect(lines).toHaveCount(3);

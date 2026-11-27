@@ -1,11 +1,12 @@
 import { useId, useState } from "react";
 import { Link } from "react-router";
-import { useMercuryAttachments } from "../../api/hooks";
+import { useMercuryAttachments, useMercuryConnection } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { EntryDetail, MercuryAttachment, MercuryAttachmentsResult } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { Icon } from "../../components/icons";
+import { BANK_CONNECTION_NAME } from "../../format/bankName";
 
 const KIND_LABELS: Record<MercuryAttachment["kind"], string> = {
   receipt: "Receipt",
@@ -33,14 +34,12 @@ function MercuryFile({ item }: { item: MercuryAttachment }) {
 }
 
 function MercuryFiles({ result }: { result: MercuryAttachmentsResult }) {
-  if (result.status !== "ok") {
-    return result.status === "notConnected" ? (
-      <Link to="/settings">Connect Mercury in Settings to see its receipts</Link>
-    ) : (
-      <p className="mb-muted">This transaction isn't from Mercury.</p>
-    );
+  if (result.status === "notConnected") {
+    return <Link to="/settings">{`Connect ${BANK_CONNECTION_NAME} in Settings to see its receipts`}</Link>;
   }
-  if (result.items.length === 0) return <p className="mb-muted">No receipts in Mercury</p>;
+  if (result.status !== "ok")
+    return <p className="mb-muted">{`This transaction isn't from ${BANK_CONNECTION_NAME}.`}</p>;
+  if (result.items.length === 0) return <p className="mb-muted">{`No receipts in ${BANK_CONNECTION_NAME}`}</p>;
   return (
     <ul className="mb-entry-receipts__list">
       {result.items.map((item, i) => (
@@ -53,16 +52,18 @@ function MercuryFiles({ result }: { result: MercuryAttachmentsResult }) {
 }
 
 /**
- * "Receipts in Mercury": the files Mercury holds for the entry's bank lines, read from Mercury only once opened. Not
- * shown without a bank line, nor on the mirror or a demo (neither can hold a Mercury token). Mount it keyed by entry,
- * so stepping to the next entry closes it (no Mercury call per step).
+ * "Receipts in {bank}": the files the bank holds for the entry's bank lines, read only once opened. Shown only while
+ * the bank is connected (B9), and not without a bank line, nor on the mirror or a demo (neither can hold a token).
+ * Mount it keyed by entry, so stepping to the next entry closes it (no bank call per step).
  */
 export function MercuryReceipts({ detail }: { detail: EntryDetail }) {
   const { company, readOnly } = useCompany();
   const [open, setOpen] = useState(false);
   const contentId = useId();
   const files = useMercuryAttachments(detail.entry.id, open);
-  if (readOnly || company?.isDemo || detail.bankTransactions.length === 0) return null;
+  const eligible = !readOnly && company?.isDemo === false && detail.bankTransactions.length > 0;
+  const connection = useMercuryConnection(eligible);
+  if (!eligible || connection.data?.connected !== true) return null;
   return (
     <div className="mb-entry-receipts">
       <Button
@@ -73,11 +74,11 @@ export function MercuryReceipts({ detail }: { detail: EntryDetail }) {
         icon={<Icon name={open ? "chevronUp" : "chevronDown"} />}
         onClick={() => setOpen((o) => !o)}
       >
-        Receipts in Mercury
+        {`Receipts in ${BANK_CONNECTION_NAME}`}
       </Button>
       {open ? (
         <div id={contentId} className="mb-entry-receipts__list">
-          {files.isPending ? <p className="mb-muted">Loading receipts from Mercury…</p> : null}
+          {files.isPending ? <p className="mb-muted">{`Loading receipts from ${BANK_CONNECTION_NAME}…`}</p> : null}
           <ErrorAlert message={files.error?.message} />
           {files.data ? <MercuryFiles result={files.data} /> : null}
         </div>
