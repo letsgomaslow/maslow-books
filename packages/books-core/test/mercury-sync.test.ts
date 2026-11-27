@@ -56,6 +56,19 @@ import {
 } from "./support/mercury-sync-fixture.ts";
 import { answer, type MercuryMock, startMercuryMock } from "./support/mock-server.ts";
 
+// The cleanup detectors as they are, except that a test can make `detectCleanupTasks` (the sync's step 9) throw.
+const detectors = vi.hoisted(() => ({ broken: false }));
+vi.mock("../src/cleanup/detectors.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/cleanup/detectors.ts")>();
+  return {
+    ...real,
+    detectCleanupTasks: (...args: Parameters<typeof real.detectCleanupTasks>) => {
+      if (detectors.broken) return Promise.reject(new Error("detectors broke"));
+      return real.detectCleanupTasks(...args);
+    },
+  };
+});
+
 let mock: MercuryMock;
 let s: SyncScene;
 
@@ -66,6 +79,7 @@ afterAll(async () => {
   await mock.close();
 });
 beforeEach(async () => {
+  detectors.broken = false;
   mock.reset();
   s = await syncScene(mock);
 });
@@ -1211,7 +1225,7 @@ describe("one Sync, AI step last (Wave 1 spec §5.1)", () => {
     expect(counts).not.toHaveProperty("statements");
   });
 
-  it("an unexpected throw in the categorize step is recorded as aiFailed and the sync stays ok", async () => {
+  it("a provider that throws is an AI failure (PROVIDER_ERROR), never a failed sync", async () => {
     s.world.txns.push(...threeChecking());
     const r = await syncWith(
       await aiRunning(async () => {
@@ -1220,6 +1234,44 @@ describe("one Sync, AI step last (Wave 1 spec §5.1)", () => {
     );
     expect(r).toMatchObject({ ok: true, categorize: { status: "aiFailed", code: "PROVIDER_ERROR" } });
     expect(await lastRunCounts()).toMatchObject({ categorize: { status: "aiFailed", code: "PROVIDER_ERROR" } });
+  });
+
+  const runRowOk = async () => {
+    const [runRow] = await s.db.select().from(mercurySyncRuns).where(eq(mercurySyncRuns.companyId, s.companyId));
+    return runRow?.ok;
+  };
+
+  it("a throw in the categorize step itself is caught: the fallback outcome and its cause are kept, the sync stays ok", async () => {
+    s.world.txns.push(...threeChecking());
+    const real = await aiAnswering(noSuggestions);
+    // Outside any provider's run: choosing the provider throws (a token-shaped text in it must not be stored).
+    const broken: AiRegistry = {
+      ...real,
+      get: () => {
+        throw new Error("registry broke secret-token:ABC123");
+      },
+    };
+    const r = await syncWith(broken);
+    const fallback = { status: "aiFailed", code: "PROVIDER_ERROR", sameAsLast: 0, left: 0 };
+    expect(r).toMatchObject({ ok: true, errorCode: null });
+    expect(r.categorize).toEqual(fallback);
+    expect(await runRowOk()).toBe(true);
+    const counts = await lastRunCounts();
+    expect(counts.categorize).toEqual(fallback);
+    expect(counts.categorizeDiagnostic).toBe("Error: registry broke secret-token:[redacted]");
+  });
+
+  it("a throw after categorizing keeps the real outcome and records the cause", async () => {
+    s.world.txns.push(...threeChecking());
+    detectors.broken = true;
+    const r = await syncWith(null);
+    expect(r).toMatchObject({ ok: true, categorize: { status: "aiOff", sameAsLast: 0 } });
+    // The real count of rows still waiting (the three synced ones at least), not the fallback's zero.
+    expect(r.categorize?.left).toBeGreaterThanOrEqual(3);
+    expect(await runRowOk()).toBe(true);
+    const counts = await lastRunCounts();
+    expect(counts.categorize).toEqual(r.categorize);
+    expect(counts.categorizeDiagnostic).toBe("Error: detectors broke");
   });
 
   it("a failed run skips the categorize step", async () => {

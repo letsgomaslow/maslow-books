@@ -239,7 +239,7 @@ async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOpt
   const result = await syncBank(db, deps, companyId, r);
   if (!result.ok) return result;
   running.get(db)?.set(companyId, "categorize");
-  return { ...result, categorize: await categorizeStep(db, deps.registry ?? null, companyId, r) };
+  return { ...result, categorize: await categorizeStep(db, deps, companyId, r) };
 }
 
 /** The run being recorded: its row, the owner's date, the clock it is stamped with, and who runs it. */
@@ -308,43 +308,47 @@ async function loadStatements(
 
 /**
  * Step 9: categorizes the rows still waiting (outside every sync transaction), runs the cleanup detectors again, and
- * adds the outcome to the run with one `mercury.categorize` audit row. Nothing here fails the sync: an unexpected
- * throw is recorded as `aiFailed` with `PROVIDER_ERROR` (its counts unknown, so zero; the next sync tries again).
+ * adds the outcome to the run with one `mercury.categorize` audit row. Nothing here fails the sync. On an unexpected
+ * throw the run keeps the cause (`categorizeDiagnostic`, token-shaped text redacted) and the outcome categorizing
+ * returned, if it got that far; otherwise `aiFailed` with `PROVIDER_ERROR` and counts unknown (zero; the next sync
+ * counts again).
  */
-async function categorizeStep(
-  db: BooksDb,
-  registry: AiRegistry | null,
-  companyId: string,
-  r: RunRecord,
-): Promise<CategorizeOutcome> {
+async function categorizeStep(db: BooksDb, deps: SyncDeps, companyId: string, r: RunRecord) {
+  let outcome: CategorizeOutcome | null = null;
   try {
-    const outcome = await categorizeWaiting(db, registry, companyId, { today: r.today }, r.actor);
+    outcome = await categorizeWaiting(db, deps.registry ?? null, companyId, { today: r.today }, r.actor);
     await detectCleanupTasks(db, companyId, { asOf: r.today });
-    await recordCategorize(db, companyId, r, outcome);
+    await recordCategorize(db, companyId, r, { categorize: outcome });
     return outcome;
-  } catch {
-    const failed: CategorizeOutcome = { status: "aiFailed", code: "PROVIDER_ERROR", sameAsLast: 0, left: 0 };
+  } catch (e) {
+    const kept: CategorizeOutcome = outcome ?? { status: "aiFailed", code: "PROVIDER_ERROR", sameAsLast: 0, left: 0 };
+    const categorizeDiagnostic = diagnosticOf(e, scrubOf(deps.client));
     // If even this write fails the run stays recorded "Synced" without an outcome; the sync is still good.
-    await recordCategorize(db, companyId, r, failed).catch(() => {});
-    return failed;
+    await recordCategorize(db, companyId, r, { categorize: kept, categorizeDiagnostic }).catch(() => {});
+    return kept;
   }
 }
 
-/** Adds `categorize` to the run's counts, audited. */
-async function recordCategorize(db: BooksDb, companyId: string, r: RunRecord, outcome: CategorizeOutcome) {
+/** Adds the categorize outcome (and a failure's diagnostic) to the run's counts; the audit row keeps the outcome. */
+async function recordCategorize(
+  db: BooksDb,
+  companyId: string,
+  r: RunRecord,
+  added: { categorize: CategorizeOutcome; categorizeDiagnostic?: string },
+) {
   await db.transaction(async (tx) => {
     const [row] = await tx
       .select({ counts: mercurySyncRuns.counts })
       .from(mercurySyncRuns)
       .where(eq(mercurySyncRuns.id, r.runId));
-    const counts = { ...(row?.counts as Record<string, unknown> | null), categorize: outcome };
+    const counts = { ...(row?.counts as Record<string, unknown> | null), ...added };
     await tx.update(mercurySyncRuns).set({ counts }).where(eq(mercurySyncRuns.id, r.runId));
     await writeAudit(tx, companyId, {
       actor: r.actor,
       action: "mercury.categorize",
       entityType: "mercury_sync_run",
       entityId: r.runId,
-      after: outcome,
+      after: added.categorize,
     });
   });
 }
