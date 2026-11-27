@@ -236,9 +236,15 @@ type AddPlan = { wait: true } | { choice: MercuryMappingChoice } | { setUp: true
 /**
  * Review I5: one click only when it can't make a second copy of an account the books hold: the listing names an
  * existing account, or Mercury's kind is known and no live account of its class exists. Otherwise (a live account of
- * the class may be this one, or the kind is unknown) the owner chooses on the account's Settings row.
+ * the class may be this one, the kind is unknown, or a list failed to load) the owner chooses on the account's
+ * Settings row. `sources` is null when the books' account list failed to load, undefined while it loads.
  */
-function addPlan(account: MercuryAccount | undefined, sources: SourceAccount[] | undefined, loaded: boolean): AddPlan {
+function addPlan(
+  account: MercuryAccount | undefined,
+  sources: SourceAccount[] | null | undefined,
+  loaded: boolean,
+): AddPlan {
+  if (sources === null) return { setUp: true };
   if (!loaded || sources === undefined) return { wait: true };
   const proposal = account?.proposal;
   if (!account || !proposal) return { setUp: true };
@@ -254,7 +260,7 @@ function NewMercuryAccount({ item, mercury }: { item: Item<"newMercuryAccount">;
   const sources = useSourceAccounts();
   const toast = useToast();
   const account = mercury?.find((a) => a.mercuryAccountId === item.mercuryAccountId);
-  const plan = addPlan(account, sources.error ? [] : sources.data, mercury !== undefined);
+  const plan = addPlan(account, sources.error ? null : sources.data, mercury !== undefined);
   const busy = setMapping.isPending;
   const map = (choice: MercuryMappingChoice) =>
     setMapping.mutate(

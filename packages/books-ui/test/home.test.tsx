@@ -820,6 +820,15 @@ describe("Home → Needs you", () => {
     expect(within(region).queryByRole("button", { name: "Add Mercury Savings" })).toBeNull();
     cleanup();
 
+    // The books' account list failed to load: it can't be ruled out, so the owner picks in Settings.
+    renderNeedsYou(item, {
+      [`GET ${co}/mercury/accounts`]: [listed({ create: { name: "Mercury Savings", kind: "savings" } })],
+      [`GET ${co}/source-accounts`]: apiError(500, "INTERNAL_ERROR", "Internal server error"),
+    });
+    region = await needsYouCard();
+    expect(await within(region).findByRole("link", { name: "Set up Mercury Savings" })).toHaveAttribute("href", setUp);
+    cleanup();
+
     // Mercury doesn't say checking or savings: the owner is asked, never a silent checking.
     renderNeedsYou(item, {
       [`GET ${co}/mercury/accounts`]: [listed({ create: { name: "Mercury Savings", kind: null } })],

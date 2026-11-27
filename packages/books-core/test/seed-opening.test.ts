@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { auditLog, mercuryAccounts, mercuryTransactions } from "../src/db/schema.ts";
+import { auditLog, importBatches, mercuryAccounts, mercuryTransactions } from "../src/db/schema.ts";
 import {
   confirmMapping,
   createFileStore,
@@ -258,6 +258,40 @@ describe("seedStartingBalances", () => {
       .from(auditLog)
       .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "import.edit_row")));
     expect(excluded).toHaveLength(1);
+  });
+
+  it("a waiting batch wholly in the opening empties without failing a sync; the later batch posts once", async () => {
+    const savingsId = await addAccount("mx-savings", "Mercury Savings", "savings");
+    // The first sync stages Feb 20 alone; a later one stages Mar 5 in a batch of its own.
+    s.world.txns.push(sent("sv-old", "mx-savings", "2026-02-20", 40));
+    await sync("2026-03-04");
+    s.world.txns.push(sent("sv-1", "mx-savings", "2026-03-05", 25));
+    await sync("2026-03-06");
+    const staged = await s.db
+      .select({ id: importBatches.id })
+      .from(importBatches)
+      .where(and(eq(importBatches.sourceAccountId, savingsId), eq(importBatches.status, "staged")));
+    expect(staged).toHaveLength(2);
+
+    s.world.statements["mx-savings"] = [FEB(1040), statement("2026-03-01", "2026-03-31", 1065)];
+    const r = await sync();
+    expect(r.ok).toBe(true);
+    expect(r.accounts.find((a) => a.mercuryAccountId === "mx-savings")).toMatchObject({ status: "synced", posted: 1 });
+    expect(await mercuryRows("mx-savings")).toEqual(
+      expect.arrayContaining([
+        { id: "sv-old", state: "skipped" },
+        { id: "sv-1", state: "posted" },
+      ]),
+    );
+    expect((await view(savingsId))?.balanceCents).toBe(106500n);
+    // And the next sync is fine too: the emptied batch never stops one.
+    expect((await sync("2026-04-11")).ok).toBe(true);
+    expect((await view(savingsId))?.balanceCents).toBe(106500n);
+    const left = await s.db
+      .select({ status: importBatches.status })
+      .from(importBatches)
+      .where(eq(importBatches.sourceAccountId, savingsId));
+    expect(left.map((b) => b.status).sort()).toEqual(["posted", "posted"]);
   });
 
   it("a zero seed is recorded once, and the account is still read from the day after it", async () => {
