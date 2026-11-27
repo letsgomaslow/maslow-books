@@ -247,6 +247,28 @@ describe("onboarding wizard", () => {
     });
   });
 
+  test("Save and continue moves on even when the header's Needs you count refreshes slower than the details", async () => {
+    const slowNeedsYou = () =>
+      new Promise((resolve) => setTimeout(() => resolve({ items: [], count: 0, syncedAt: null }), 150));
+    renderApp("/welcome", blankSlate({ [`GET ${co}/needs-you`]: slowNeedsYou }));
+    await userEvent.click(await screen.findByRole("button", { name: "Set up your business" }));
+    await userEvent.type(await screen.findByLabelText("Business name"), "Fictional Studio");
+    await userEvent.click(screen.getByRole("radio", { name: /S corporation/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await heading("Business details")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("EIN"), "12-3456789");
+    await userEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "Which accounts does the business use?" },
+        {
+          timeout: 3000,
+        },
+      ),
+    ).toBeInTheDocument();
+  });
+
   test("/welcome with the real books open: setup creates a new business and leaves them alone (final C I1)", async () => {
     const real = business({ id: "co-real", name: "Working books", onboardedAt: "2026-01-02T12:00:00.000Z" });
     const slate = blankSlate();

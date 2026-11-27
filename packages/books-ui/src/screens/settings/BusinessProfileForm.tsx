@@ -53,17 +53,20 @@ function useSaveProfile(profile: BusinessProfile, onDone: () => void) {
   const [error, setError] = useState<string | null>(null);
   const save = (draft: Draft) => {
     setError(null);
-    update.mutate(patchOf(profile, draft), {
-      onSuccess: () => {
+    // `mutateAsync`: the save's refresh reloads the profile, and the form is keyed by it, so this form can be
+    // replaced before the write settles (sooner when a slower query, such as the header's Needs you count, is
+    // refreshed too); `mutate`'s own callbacks would then never run, and the step would never move on.
+    void update.mutateAsync(patchOf(profile, draft)).then(
+      () => {
         toast.show("Business details saved", { tone: "success" });
         onDone();
       },
-      onError: (e) => {
+      (e: Error) => {
         const fields = serverFieldErrors(e, Object.keys(draft));
         if (fields) setServerErrors(fields);
         else setError(e.message);
       },
-    });
+    );
   };
   const clear = (field: DraftField) => setServerErrors(({ [field]: _, ...rest }) => rest);
   return { save, serverErrors, clear, error, pending: update.isPending };
