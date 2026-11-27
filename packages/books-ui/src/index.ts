@@ -58,6 +58,8 @@ export { type TabItem, Tabs, type TabsProps } from "./components/Tabs";
 export { type ToastAction, ToastProvider, type ToastTone, useToast } from "./components/Toast";
 export * from "./format/date";
 export { type CentsInput, formatCents, parseDecimalCents, sumCents, toBigCents } from "./format/money";
+export { GLOSSARY, type GlossaryEntry, type GlossaryMeaning, glossaryEntry } from "./help/glossary";
+export { findRetiredWords } from "./help/retired";
 export { AccountForm, type AccountFormProps, KIND_LABELS } from "./screens/accounts/AccountForm";
 export { AccountsScreen, accountType } from "./screens/accounts/AccountsScreen";
 export {
