@@ -1,5 +1,6 @@
 // What Settings and the header show about the daily sync. Reads only the database: never calls Mercury.
 import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import type { CategorizeOutcome } from "../categorize/categorize.ts";
 import {
   companies,
   importBatches,
@@ -12,7 +13,13 @@ import {
 import type { DbOrTx } from "../ledger/audit.ts";
 import { listMercuryAccounts, type MercuryAccountView } from "./accounts.ts";
 import type { InvoiceSyncResult } from "./invoices-sync.ts";
-import type { InvoiceRunOutcome, SyncAccountResult, SyncAccountStatus } from "./sync.ts";
+import {
+  type InvoiceRunOutcome,
+  type SyncAccountResult,
+  type SyncAccountStatus,
+  type SyncPhase,
+  syncPhase,
+} from "./sync.ts";
 
 /**
  * What the latest daily run's invoice sync did, at the run's end: its counts and skipped invoices, Mercury's refusal,
@@ -44,6 +51,10 @@ export interface MercurySyncStatus {
   reviewBatches: ReviewBatch[];
   /** Null before a run that synced invoices (or when the latest run stopped before them). */
   lastInvoiceSync: LastInvoiceSync | null;
+  /** The run in progress in this process: its bank part (`sync`), or the categorize step after "Synced"; else null. */
+  running: SyncPhase | null;
+  /** What the latest run's categorize step did; null while it runs, after a failed run, or before any. */
+  lastCategorize: CategorizeOutcome | null;
 }
 
 /**
@@ -91,6 +102,13 @@ function lastInvoiceSyncOf(run: Run | undefined): LastInvoiceSync | null {
   if (!run || !stored || Array.isArray(stored) || !stored.invoices) return null;
   const outcome = stored.invoices.status === "error" ? { status: "error" as const } : stored.invoices;
   return { at: run.finishedAt ?? run.startedAt, outcome };
+}
+
+/** The latest run's categorize outcome, from its counts. */
+function lastCategorizeOf(run: Run | undefined): CategorizeOutcome | null {
+  const stored = run?.counts as { categorize?: CategorizeOutcome } | unknown[] | null | undefined;
+  if (!stored || Array.isArray(stored)) return null;
+  return stored.categorize ?? null;
 }
 
 /**
@@ -145,6 +163,8 @@ export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<Merc
     pendingReviewBatches: reviewBatches.length,
     reviewBatches,
     lastInvoiceSync: lastInvoiceSyncOf(run),
+    running: syncPhase(db, companyId),
+    lastCategorize: lastCategorizeOf(run),
   };
 }
 

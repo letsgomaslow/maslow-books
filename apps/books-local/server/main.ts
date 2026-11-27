@@ -5,6 +5,7 @@ import {
   approveEarlierOwnerPicks,
   type BooksDb,
   closeDatabase,
+  createAiRegistry,
   createKeychainSecretStore,
   createMemorySecretStore,
   DatabaseLockedError,
@@ -38,10 +39,12 @@ function secretStoreFromEnv(): SecretStore {
 
 /**
  * Server-side settings only: `BOOKS_MERCURY_ENV_FILE` lets e2e point the import away from the real file, and
- * `BOOKS_AI_PROVIDERS=fake` keeps it away from every real AI provider.
+ * `BOOKS_AI_PROVIDERS=fake` keeps it away from every real AI provider. The one AI registry is built here, so the app's
+ * routes, "Sync now" and the daily schedule share it.
  */
 function appOptions(): AppOptions {
   const secrets = secretStoreFromEnv();
+  const providers = aiProvidersFromEnv(process.env, secrets);
   return {
     staticDir: process.env.NODE_ENV === "production" ? CLIENT_DIR : undefined,
     secrets,
@@ -49,7 +52,7 @@ function appOptions(): AppOptions {
       envFilePath: process.env.BOOKS_MERCURY_ENV_FILE || ENV_FILE,
       baseUrl: mercuryBaseUrlFromEnv(),
     },
-    ai: { providers: aiProvidersFromEnv(process.env, secrets) },
+    ai: { providers, registry: createAiRegistry(providers) },
   };
 }
 

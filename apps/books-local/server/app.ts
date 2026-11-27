@@ -62,8 +62,11 @@ export interface AppOptions {
    * runner `main.ts` shares with the daily schedule (default: one of this app's own).
    */
   mercury?: { envFilePath?: string; baseUrl?: string; fetch?: typeof fetch; sync?: MercurySyncRunner };
-  /** The AI providers this server offers (`main.ts` builds them from env); default none. */
-  ai?: { providers: AiProvider[] };
+  /**
+   * The AI providers this server offers (`main.ts` builds them from env); default none. `registry`, when given, is the
+   * one registry over them that the routes and the sync share (`main.ts` builds it once for the daily schedule too).
+   */
+  ai?: { providers: AiProvider[]; registry?: AiRegistry };
   /** Where uploaded statements and receipts are kept; default `BOOKS_FILES_DIR`, else `<maslow-books>/.data/files`. */
   filesDir?: string;
 }
@@ -94,7 +97,7 @@ export function apiKeyProviders(secrets: SecretStore, fetch?: typeof globalThis.
   ];
 }
 
-/** What the sync runner and the daily schedule need: the token's client, the file store and the clock. */
+/** What the sync runner and the daily schedule need: the token's client, the file store, the AI registry, the clock. */
 export function mercurySyncDeps(db: BooksDb, opts: AppOptions): MercurySchedulerDeps {
   const secrets = opts.secrets ?? createMemorySecretStore();
   const baseUrl = opts.mercury?.baseUrl ?? MERCURY_API_BASE;
@@ -103,6 +106,7 @@ export function mercurySyncDeps(db: BooksDb, opts: AppOptions): MercuryScheduler
     secrets,
     clientFactory: (companyId) => mercuryClientFor(secrets, companyId, { baseUrl, fetch: opts.mercury?.fetch }),
     store: createFileStore(opts.filesDir ?? defaultFilesDir(), db),
+    registry: opts.ai?.registry ?? null,
     now: () => new Date(),
   };
 }
@@ -169,18 +173,19 @@ function serveClient(app: express.Express, dir: string): void {
 /** The local JSON API over books-core; listens nowhere until the caller does. */
 export function createApp(db: BooksDb, options: AppOptions = {}): express.Express {
   // One store for every route: a key or token saved here is the one the providers and the sync read.
-  const opts = { ...options, secrets: options.secrets ?? createMemorySecretStore() };
-  const shared: Shared = {
-    store: createFileStore(opts.filesDir ?? defaultFilesDir(), db),
-    registry: createAiRegistry(opts.ai?.providers ?? []),
-  };
+  const secrets = options.secrets ?? createMemorySecretStore();
+  // One registry for the AI routes and the sync ("Sync now" and the default runner categorize with it).
+  const providers = options.ai?.providers ?? [];
+  const registry = options.ai?.registry ?? createAiRegistry(providers);
+  const opts: AppOptions = { ...options, secrets, ai: { providers, registry } };
+  const shared: Shared = { store: createFileStore(opts.filesDir ?? defaultFilesDir(), db), registry };
   const app = express();
   app.disable("x-powered-by");
   app.use(loopbackOnly);
   app.use(express.json({ limit: "1mb" }));
   app.use("/api/companies", companyRoutes(db, shared));
   app.use("/api/companies/:companyId", scopedRoutes(db, opts, shared));
-  app.use("/api/ai", aiRoutes(db, { registry: shared.registry, secrets: opts.secrets }));
+  app.use("/api/ai", aiRoutes(db, { registry, secrets }));
   app.use("/api", notFoundHandler);
   if (opts.staticDir && existsSync(opts.staticDir)) serveClient(app, opts.staticDir);
   app.use(errorHandler);

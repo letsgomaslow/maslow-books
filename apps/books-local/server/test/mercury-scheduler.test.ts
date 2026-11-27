@@ -1,6 +1,10 @@
 import {
+  type AiRegistry,
+  type AiRequest,
   type BooksDb,
   confirmMapping,
+  createAiRegistry,
+  createFakeAiProvider,
   createFileStore,
   createMemorySecretStore,
   createMercuryClient,
@@ -9,6 +13,7 @@ import {
   refreshMercuryAccounts,
   saveMercuryToken,
   schema,
+  updateAiSettings,
 } from "@maslow/books-core";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -95,12 +100,13 @@ async function connect(db: BooksDb, companyId: string) {
 
 const runs = (companyId: string) => h.db.$count(mercurySyncRuns, and(eq(mercurySyncRuns.companyId, companyId)));
 
-function start(clock: { now: Date }, timers: FakeTimers, fetchImpl?: typeof fetch) {
+function start(clock: { now: Date }, timers: FakeTimers, fetchImpl?: typeof fetch, registry: AiRegistry | null = null) {
   scheduler = startMercuryScheduler({
     db: h.db,
     secrets,
     clientFactory: async () => client(fetchImpl),
     store: createFileStore("/nonexistent-books-files", h.db),
+    registry,
     now: () => clock.now,
     setTimer: timers.set,
     clearTimer: timers.clear,
@@ -170,6 +176,23 @@ describe("startMercuryScheduler", () => {
     await expect(s.runNow(h.workingId)).rejects.toMatchObject({ code: "SYNC_RUNNING" });
     release();
     expect((await first).ok).toBe(true);
+  });
+
+  it("scheduled runs get the shared AI registry", async () => {
+    world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await updateAiSettings(h.db, { enabled: ["fake"], defaultProvider: "fake" }, "test");
+    let asked = 0;
+    const answers = (req: AiRequest<unknown>) => {
+      if (req.task !== "categorySuggestion") return undefined;
+      asked += 1;
+      return { suggestions: [] };
+    };
+    const registry = createAiRegistry([createFakeAiProvider({ answers })]);
+    const timers = new FakeTimers();
+    const s = start({ now: new Date("2026-03-10T09:00:00Z") }, timers, undefined, registry);
+    timers.fire();
+    await s.idle();
+    expect(asked).toBe(1);
   });
 
   it("stop() clears its timers; nothing runs afterwards", async () => {

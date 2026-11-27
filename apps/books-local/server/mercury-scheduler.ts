@@ -3,6 +3,7 @@
 // catches up the same day). "Sync now" shares the same runner; books-core allows one run per business at a time
 // (`SYNC_RUNNING`).
 import {
+  type AiRegistry,
   type BooksDb,
   type FileStore,
   loadMercuryCompany,
@@ -25,6 +26,8 @@ export interface MercurySchedulerDeps {
   /** A client carrying the business's token (`mercuryClientFor`); throws `NOT_CONNECTED` without one. */
   clientFactory: (companyId: string) => Promise<MercuryClient>;
   store: FileStore;
+  /** The server's one AI registry, so scheduled runs categorize too (spec §5.1 step 9); null offers none. */
+  registry: AiRegistry | null;
   now: () => Date;
   /** Injected in tests (a fake clock); default `setTimeout`, unref'd so it never keeps the process alive. */
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -60,7 +63,8 @@ export function createMercurySync(deps: MercurySchedulerDeps): MercurySyncRunner
       await loadMercuryCompany(deps.db, companyId);
       const client = await deps.clientFactory(companyId);
       const now = deps.now();
-      return syncMercury(deps.db, { client, store: deps.store }, companyId, { today: localToday(now), now });
+      const syncDeps = { client, store: deps.store, registry: deps.registry };
+      return syncMercury(deps.db, syncDeps, companyId, { today: localToday(now), now });
     })();
     inFlight.add(run);
     void run.catch(() => {}).finally(() => inFlight.delete(run));

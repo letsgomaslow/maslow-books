@@ -173,9 +173,11 @@ export {
   type SyncAccountStatus,
   type SyncDeps,
   type SyncOptions,
+  type SyncPhase,
   type SyncResult,
   type SyncStep,
   syncMercury,
+  syncPhase,
 } from "./mercury/sync.ts";
 export {
   getSyncStatus,

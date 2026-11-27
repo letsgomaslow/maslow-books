@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   auditLog,
   bankTransactions,
@@ -13,8 +13,14 @@ import {
   transferMatches,
 } from "../src/db/schema.ts";
 import {
+  type AiProvider,
+  type AiRegistry,
+  type AiRequest,
+  aiFailure,
   applyMercuryChange,
+  createAiRegistry,
   createCompany,
+  createFakeAiProvider,
   createFileStore,
   createMercuryClient,
   discardBatch,
@@ -30,8 +36,10 @@ import {
   setCloseDate,
   setTaskStatus,
   syncMercury,
+  syncPhase,
   UNAUTHORIZED_MESSAGE,
   undoBatch,
+  updateAiSettings,
 } from "../src/index.ts";
 import { diagnosticOf } from "../src/mercury/errors.ts";
 import { addExportEntry, withFixtureCopy } from "./helpers.ts";
@@ -156,11 +164,12 @@ describe("syncMercury", () => {
       mock.requests
         .filter((q) => q.path === `/account/${CHECKING}/statements`)
         .map((q) => [q.query.get("start"), q.query.get("end")]);
+    // The new-statements step (Wave 1) reads first, from the books start; the sign gate's own read comes last.
     await run();
-    expect(windows()).toEqual([["2026-03-01", TODAY]]);
+    expect(windows().slice(-1)).toEqual([["2026-03-01", TODAY]]);
     mock.requests.length = 0;
     await run({ today: "2026-09-10" });
-    expect(windows()).toEqual([
+    expect(windows().slice(-2)).toEqual([
       ["2026-06-01", "2026-08-31"],
       ["2026-09-01", "2026-09-10"],
     ]);
@@ -173,14 +182,15 @@ describe("syncMercury", () => {
     const again = await run();
     expect(account(again, CHECKING)).toMatchObject({ status: "synced", fetched: 3, posted: 0, duplicates: 0 });
     const after = await counts();
-    expect(after).toEqual({ ...before, audit: before.audit + 1, runs: before.runs + 1 });
-    const [last] = await s.db
+    expect(after).toEqual({ ...before, audit: before.audit + 3, runs: before.runs + 1 });
+    const last = await s.db
       .select({ action: auditLog.action })
       .from(auditLog)
       .where(eq(auditLog.companyId, s.companyId))
       .orderBy(sql`${auditLog.id} desc`)
-      .limit(1);
-    expect(last?.action).toBe("mercury.sync");
+      .limit(3);
+    // The run's own rows: the statements step (nothing new), the run, and the categorize step.
+    expect(last.map((a) => a.action)).toEqual(["mercury.categorize", "mercury.sync", "mercury.statements_load"]);
   });
 
   it("export transactions are never double-booked", async () => {
@@ -1116,5 +1126,140 @@ describe("sync status", () => {
     const status = await getSyncStatus(s.db, s.companyId);
     expect(status.lastRun).toMatchObject({ ok: false, message: UNAUTHORIZED_MESSAGE });
     expect(status.lastOkAt).toBeNull();
+  });
+});
+
+describe("one Sync, AI step last (Wave 1 spec §5.1)", () => {
+  /** The fake provider turned on as the default, answering category suggestions with `answer`. */
+  async function aiAnswering(answer: (req: AiRequest<unknown>) => unknown): Promise<AiRegistry> {
+    await updateAiSettings(s.db, { enabled: ["fake"], defaultProvider: "fake" }, "test");
+    return createAiRegistry([createFakeAiProvider({ answers: answer })]);
+  }
+  /** A provider whose every run is `run` (a failure, or a throw), turned on as the default. */
+  async function aiRunning(run: AiProvider["run"]): Promise<AiRegistry> {
+    await updateAiSettings(s.db, { enabled: ["fake"], defaultProvider: "fake" }, "test");
+    return createAiRegistry([{ ...createFakeAiProvider({ answers: () => undefined }), run }]);
+  }
+  const noSuggestions = (req: AiRequest<unknown>) =>
+    req.task === "categorySuggestion" ? { suggestions: [] } : undefined;
+  const syncWith = (registry: AiRegistry | null) =>
+    syncMercury(s.db, { client: s.client(), store: store(), registry }, s.companyId, { today: TODAY });
+  const lastRunCounts = async () => {
+    const [last] = await s.db
+      .select()
+      .from(mercurySyncRuns)
+      .where(eq(mercurySyncRuns.companyId, s.companyId))
+      .orderBy(sql`${mercurySyncRuns.startedAt} desc`)
+      .limit(1);
+    return last?.counts as Record<string, unknown>;
+  };
+
+  it("one sync loads statements, seeds, posts, marks matching months, matches invoices, then categorizes", async () => {
+    s.world.txns.push(...threeChecking());
+    const registry = await aiAnswering(noSuggestions);
+    const r = await syncWith(registry);
+    expect(r.ok).toBe(true);
+    expect(r.categorize).toMatchObject({ status: "done" });
+    expect(await lastRunCounts()).toMatchObject({
+      statements: expect.any(Number),
+      seeded: 0,
+      autoMarked: expect.any(Number),
+      invoicesMatched: 0,
+      categorize: { status: "done" },
+    });
+    const [audit] = await s.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "mercury.categorize")));
+    expect(audit?.after).toMatchObject({ status: "done" });
+  });
+
+  it("with no registry the categorize step is skipped and every other step runs", async () => {
+    s.world.txns.push(...threeChecking());
+    const r = await syncWith(null);
+    expect(r).toMatchObject({ ok: true, categorize: { status: "aiOff" } });
+    expect(account(r, CHECKING).posted).toBe(3);
+    expect(await lastRunCounts()).toMatchObject({
+      autoMarked: expect.any(Number),
+      categorize: { status: "aiOff" },
+    });
+  });
+
+  it("an AI timeout never fails the sync", async () => {
+    s.world.txns.push(...threeChecking());
+    const r = await syncWith(await aiRunning(async () => aiFailure("TIMEOUT")));
+    expect(r).toMatchObject({ ok: true, errorCode: null, categorize: { status: "aiFailed", code: "TIMEOUT" } });
+    expect(await lastRunCounts()).toMatchObject({ categorize: { status: "aiFailed", code: "TIMEOUT" } });
+    const [runRow] = await s.db.select().from(mercurySyncRuns).where(eq(mercurySyncRuns.companyId, s.companyId));
+    expect(runRow?.ok).toBe(true);
+  });
+
+  it("a statements failure is recorded and the transactions still post", async () => {
+    s.world.txns.push(...threeChecking());
+    // Only the first statements request (the new-statements step) fails; the sign gate's own read is served.
+    let failed = false;
+    mock.on("GET", "/account/:account/statements", () => {
+      if (failed) return { body: { statements: [] } };
+      failed = true;
+      return { status: 500, body: { errors: { message: "boom" } } };
+    });
+    const r = await syncWith(null);
+    expect(r.ok).toBe(true);
+    expect(account(r, CHECKING).posted).toBe(3);
+    const counts = await lastRunCounts();
+    expect(counts).toMatchObject({ statementsError: "SERVER" });
+    expect(counts).not.toHaveProperty("statements");
+  });
+
+  it("an unexpected throw in the categorize step is recorded as aiFailed and the sync stays ok", async () => {
+    s.world.txns.push(...threeChecking());
+    const r = await syncWith(
+      await aiRunning(async () => {
+        throw new Error("unexpected");
+      }),
+    );
+    expect(r).toMatchObject({ ok: true, categorize: { status: "aiFailed", code: "PROVIDER_ERROR" } });
+    expect(await lastRunCounts()).toMatchObject({ categorize: { status: "aiFailed", code: "PROVIDER_ERROR" } });
+  });
+
+  it("a failed run skips the categorize step", async () => {
+    mock.on("GET", "/accounts", answer(401));
+    let asked = 0;
+    const registry = await aiAnswering((req) => {
+      asked += 1;
+      return noSuggestions(req);
+    });
+    const r = await syncWith(registry);
+    expect(r).toMatchObject({ ok: false, categorize: null });
+    expect(asked).toBe(0);
+    expect(await lastRunCounts()).not.toHaveProperty("categorize");
+  });
+
+  it("a second sync during categorize is refused", async () => {
+    s.world.txns.push(...threeChecking());
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const registry = await aiAnswering(async (req) => {
+      await gate;
+      return noSuggestions(req);
+    });
+    const seen: (string | null)[] = [];
+    const onStep = () => {
+      seen.push(syncPhase(s.db, s.companyId));
+    };
+    const a = syncMercury(s.db, { client: s.client(), store: store(), registry, onStep }, s.companyId, {
+      today: TODAY,
+    });
+    try {
+      await vi.waitFor(() => expect(syncPhase(s.db, s.companyId)).toBe("categorize"), { timeout: 10_000 });
+      await expect(syncWith(registry)).rejects.toMatchObject({ code: "SYNC_RUNNING" });
+    } finally {
+      release();
+    }
+    expect(await a).toMatchObject({ ok: true, categorize: { status: "done" } });
+    expect(seen).toEqual(["sync", "sync", "sync"]);
+    expect(syncPhase(s.db, s.companyId)).toBeNull();
   });
 });

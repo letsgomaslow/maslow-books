@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { auditLog, customers, invoiceLines, invoices, mercurySyncRuns, paymentApplications } from "../src/db/schema.ts";
 import {
@@ -612,11 +612,12 @@ describe("the daily sync", () => {
       .orderBy(sql`${mercurySyncRuns.startedAt} desc`);
     return run?.counts as { accounts: unknown[]; invoices: unknown } | undefined;
   };
+  /** The run's last audit row before its categorize step (Wave 1), which comes after the run is recorded. */
   const lastAudit = async () => {
     const [row] = await s.db
       .select({ action: auditLog.action })
       .from(auditLog)
-      .where(eq(auditLog.companyId, s.companyId))
+      .where(and(eq(auditLog.companyId, s.companyId), ne(auditLog.action, "mercury.categorize")))
       .orderBy(sql`${auditLog.id} desc`)
       .limit(1);
     return row?.action;

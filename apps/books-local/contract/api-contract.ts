@@ -469,6 +469,10 @@ export type ApiContract = [
   Expect<Same<Served<typeof getSyncStatus>["lastInvoiceSync"], MercurySyncStatus["lastInvoiceSync"]>>,
   // The batches waiting for review, linked from Settings and Home.
   Expect<Same<Served<typeof getSyncStatus>["reviewBatches"], MercurySyncStatus["reviewBatches"]>>,
+  // Wave 1 §5.1: the run's phase ("Categorizing…" after "Synced") and its categorize step's outcome.
+  Expect<Same<Served<typeof getSyncStatus>["running"], MercurySyncStatus["running"]>>,
+  Expect<Same<Served<typeof getSyncStatus>["lastCategorize"], MercurySyncStatus["lastCategorize"]>>,
+  Expect<Same<Served<typeof syncMercury>["categorize"], MercurySyncResult["categorize"]>>,
   Expect<Same<Jsonify<MercuryChangeAppliedBody>, MercuryChangeApplied>>,
   // Invoice sync from Mercury Invoicing (Plan 5 Task 5): POST /invoices/sync.
   Expect<Same<Jsonify<InvoiceSyncBody>, InvoiceSyncResult>>,

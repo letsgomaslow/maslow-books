@@ -1,12 +1,18 @@
 // The daily Mercury sync: reads banking transactions and posts them through the staged-import pipeline (closed-period
 // hold, dedupe, transfers, rules, the gate), never around it. Idempotent per Mercury id; one run per company at a time.
+// Wave 1 (spec §5.1): one run also loads new statements, seeds starting balances, marks matching months and matches
+// certain invoice payments; once it is recorded "Synced" it categorizes the waiting rows, a step that never fails it.
 import { and, count, eq, inArray, max, sql } from "drizzle-orm";
-import { detectInTransaction } from "../cleanup/detectors.ts";
+import type { AiRegistry } from "../ai/registry.ts";
+import { type CategorizeOutcome, categorizeWaiting } from "../categorize/categorize.ts";
+import { detectCleanupTasks, detectInTransaction } from "../cleanup/detectors.ts";
 import type { BooksDb } from "../db/client.ts";
 import { companies, mercuryConnections, mercurySyncRuns, mercurySyncState, mercuryTransactions } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
 import { loadImportAccount } from "../import/batch-data.ts";
-import { writeAudit } from "../ledger/audit.ts";
+import { autoMatchInvoices } from "../invoices/auto-match.ts";
+import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
+import { autoMarkReady } from "../reconcile/auto-mark.ts";
 import { addDays } from "../reports/periods.ts";
 import { type MercuryAccountRow, refreshMercuryAccounts, selectMercuryAccountRows } from "./accounts.ts";
 import { MERCURY_BOOKS_END, pullMercuryBooks, recordBooksPullError } from "./books-pull.ts";
@@ -14,8 +20,9 @@ import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
 import { diagnosticOf, loadMercuryCompany, MercuryError } from "./errors.ts";
 import { type InvoiceSyncResult, runInvoiceSync } from "./invoices-sync.ts";
-import { seededOpenings } from "./seed-opening.ts";
+import { seededOpenings, seedStartingBalances } from "./seed-opening.ts";
 import { signGate } from "./sign-gate.ts";
+import { loadNewStatements } from "./statement-history.ts";
 import {
   type CheckedAccount,
   readStatementChecks,
@@ -53,6 +60,8 @@ export interface SyncResult {
   errorCode: string | null;
   /** A fixed sentence for the owner: why the run stopped, or what needs review; null when nothing does. */
   message: string | null;
+  /** What the categorize step did after the run was recorded; null when the run failed (the step is skipped). */
+  categorize: CategorizeOutcome | null;
 }
 
 export type SyncStep = "fetched" | "staged" | "posted";
@@ -67,6 +76,8 @@ export interface SyncOptions {
 export interface SyncDeps {
   client: MercuryClient;
   store: FileStore;
+  /** The server's one AI registry, for the categorize step; without one only "Same as last time" runs. */
+  registry?: AiRegistry | null;
   /** Called after each step (progress, and tests interrupting a run). A throw ends the run like any failure. */
   onStep?: (step: SyncStep) => Promise<void> | void;
 }
@@ -75,24 +86,32 @@ export const SYNC_RUNNING_MESSAGE = "A sync is already running for this business
 const MERCURY_TROUBLE = "Mercury had a problem answering. The next sync will try again.";
 const STOPPED = "The sync stopped before it finished. The next sync picks up where it left off.";
 
-const running = new WeakMap<object, Set<string>>();
+/** Where a run is: the bank part (`sync`), or the categorize step after the run is recorded "Synced". */
+export type SyncPhase = "sync" | "categorize";
 
-/** One run per company per database at a time: a second caller gets `SYNC_RUNNING`. */
+const running = new WeakMap<object, Map<string, SyncPhase>>();
+
+/** One run per company per database at a time, through both phases: a second caller gets `SYNC_RUNNING`. */
 async function singleFlight<T>(db: BooksDb, companyId: string, work: () => Promise<T>): Promise<T> {
-  const set = running.get(db) ?? new Set<string>();
-  running.set(db, set);
-  if (set.has(companyId)) throw new MercuryError("SYNC_RUNNING", SYNC_RUNNING_MESSAGE);
-  set.add(companyId);
+  const phases = running.get(db) ?? new Map<string, SyncPhase>();
+  running.set(db, phases);
+  if (phases.has(companyId)) throw new MercuryError("SYNC_RUNNING", SYNC_RUNNING_MESSAGE);
+  phases.set(companyId, "sync");
   try {
     return await work();
   } finally {
-    set.delete(companyId);
+    phases.delete(companyId);
   }
 }
 
-/** Whether a run for the company is in progress in this process. */
+/** The phase of the company's run in progress in this process; null when none is. */
+export function syncPhase(db: DbOrTx, companyId: string): SyncPhase | null {
+  return running.get(db)?.get(companyId) ?? null;
+}
+
+/** Whether a run for the company is in progress in this process (either phase). */
 export function isSyncRunning(db: BooksDb, companyId: string): boolean {
-  return running.get(db)?.has(companyId) ?? false;
+  return syncPhase(db, companyId) !== null;
 }
 
 /**
@@ -207,33 +226,127 @@ function failureOf(e: unknown, client: MercuryClient): Failure {
   return { code: "SYNC_FAILED", message: STOPPED, connection: null, diagnostic: diagnosticOf(e, scrubOf(client)) };
 }
 
+/**
+ * One run in the binding order of spec §5.1: the bank part (steps 1–8), recorded "Synced" or failed; then, only after
+ * a good one and still inside `singleFlight`, the categorize step (step 9), which never fails the run.
+ */
 async function run(db: BooksDb, deps: SyncDeps, companyId: string, opts: SyncOptions, actor: string) {
-  const { today, now: at } = opts;
   const [runRow] = await db
     .insert(mercurySyncRuns)
-    .values({ companyId, ...(at ? { startedAt: at } : {}) })
+    .values({ companyId, ...(opts.now ? { startedAt: opts.now } : {}) })
     .returning({ id: mercurySyncRuns.id });
-  const runId = runRow?.id ?? "";
+  const r: RunRecord = { runId: runRow?.id ?? "", today: opts.today, at: opts.now, actor };
+  const result = await syncBank(db, deps, companyId, r);
+  if (!result.ok) return result;
+  running.get(db)?.set(companyId, "categorize");
+  return { ...result, categorize: await categorizeStep(db, deps.registry ?? null, companyId, r) };
+}
+
+/** The run being recorded: its row, the owner's date, the clock it is stamped with, and who runs it. */
+interface RunRecord {
+  runId: string;
+  today: string;
+  at: Date | undefined;
+  actor: string;
+}
+
+/**
+ * What the Wave 1 steps did, kept in the run's counts: statements loaded (or why not), starting balances seeded,
+ * periods marked reconciled, and invoices matched (only after an invoice sync that answered `ok`).
+ */
+interface StepCounts {
+  statements?: number;
+  statementsError?: string;
+  seeded?: number;
+  autoMarked?: number;
+  invoicesMatched?: number;
+}
+
+/** Steps 1–8: every failure is recorded on the run and returned as `ok: false` (see `syncMercury`). */
+async function syncBank(db: BooksDb, deps: SyncDeps, companyId: string, r: RunRecord): Promise<SyncResult> {
+  const { today, actor } = r;
   let plan: Plan | null = null;
   try {
     const syncStart = await resolveSyncStart(db, companyId, actor);
     plan = await planAccounts(db, deps.client, companyId);
+    const steps = await loadStatements(db, deps.client, companyId, r);
+    steps.seeded = (await seedStartingBalances(db, companyId, { syncStart }, actor)).length;
     const checks = await syncAccounts(db, deps, companyId, { plan, syncStart, today, actor });
     await pullBooks(db, deps.client, companyId, { syncStart, today });
+    steps.autoMarked = (await autoMarkReady(db, companyId, { today })).marked;
     const invoices = await syncInvoices(db, deps.client, companyId, actor);
+    if (invoices.status === "ok") steps.invoicesMatched = (await autoMatchInvoices(db, companyId, actor)).matched;
     const result = await summarize(db, companyId, plan);
-    await finish(db, companyId, { runId, today, at, actor, result, checks, invoices });
+    await finish(db, companyId, { ...r, result, checks, invoices, steps });
     return result;
   } catch (e) {
     const failure = failureOf(e, deps.client);
     const accounts = [...(plan?.results.values() ?? [])].map((a) =>
       a.status === "synced" ? { ...a, status: "error" as const } : a,
     );
-    const result: SyncResult = { ok: false, accounts, errorCode: failure.code, message: failure.message };
-    const { connection, diagnostic } = failure;
-    await finish(db, companyId, { runId, today, at, actor, result, checks: [], connection, diagnostic });
+    const { code: errorCode, message, connection, diagnostic } = failure;
+    const result: SyncResult = { ok: false, accounts, errorCode, message, categorize: null };
+    await finish(db, companyId, { ...r, result, checks: [], connection, diagnostic });
     return result;
   }
+}
+
+/** Step 2: the statements Mercury closed since the last load. A failure is recorded by code and the run goes on. */
+async function loadStatements(
+  db: BooksDb,
+  client: MercuryClient,
+  companyId: string,
+  r: RunRecord,
+): Promise<StepCounts> {
+  try {
+    const loaded = await loadNewStatements(db, client, companyId, { today: r.today }, r.actor);
+    return { statements: loaded.statements };
+  } catch (e) {
+    return { statementsError: failureOf(e, client).code };
+  }
+}
+
+/**
+ * Step 9: categorizes the rows still waiting (outside every sync transaction), runs the cleanup detectors again, and
+ * adds the outcome to the run with one `mercury.categorize` audit row. Nothing here fails the sync: an unexpected
+ * throw is recorded as `aiFailed` with `PROVIDER_ERROR` (its counts unknown, so zero; the next sync tries again).
+ */
+async function categorizeStep(
+  db: BooksDb,
+  registry: AiRegistry | null,
+  companyId: string,
+  r: RunRecord,
+): Promise<CategorizeOutcome> {
+  try {
+    const outcome = await categorizeWaiting(db, registry, companyId, { today: r.today }, r.actor);
+    await detectCleanupTasks(db, companyId, { asOf: r.today });
+    await recordCategorize(db, companyId, r, outcome);
+    return outcome;
+  } catch {
+    const failed: CategorizeOutcome = { status: "aiFailed", code: "PROVIDER_ERROR", sameAsLast: 0, left: 0 };
+    // If even this write fails the run stays recorded "Synced" without an outcome; the sync is still good.
+    await recordCategorize(db, companyId, r, failed).catch(() => {});
+    return failed;
+  }
+}
+
+/** Adds `categorize` to the run's counts, audited. */
+async function recordCategorize(db: BooksDb, companyId: string, r: RunRecord, outcome: CategorizeOutcome) {
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ counts: mercurySyncRuns.counts })
+      .from(mercurySyncRuns)
+      .where(eq(mercurySyncRuns.id, r.runId));
+    const counts = { ...(row?.counts as Record<string, unknown> | null), categorize: outcome };
+    await tx.update(mercurySyncRuns).set({ counts }).where(eq(mercurySyncRuns.id, r.runId));
+    await writeAudit(tx, companyId, {
+      actor: r.actor,
+      action: "mercury.categorize",
+      entityType: "mercury_sync_run",
+      entityId: r.runId,
+      after: outcome,
+    });
+  });
 }
 
 interface RunContext {
@@ -395,20 +508,18 @@ async function summarize(db: BooksDb, companyId: string, plan: Plan): Promise<Sy
   const review = accounts.reduce((n, a) => n + a.needsReview, 0);
   const message =
     review === 0 ? null : `${review} ${review === 1 ? "transaction needs" : "transactions need"} your review`;
-  return { ok: true, accounts, errorCode: null, message };
+  return { ok: true, accounts, errorCode: null, message, categorize: null };
 }
 
-interface Finish {
+interface Finish extends RunRecord {
   diagnostic?: string;
-  runId: string;
-  today: string;
-  at: Date | undefined;
-  actor: string;
   result: SyncResult;
   checks: StatementCheck[];
   connection?: string | null;
   /** Set when the run got as far as the invoice sync. */
   invoices?: InvoiceRunOutcome;
+  /** Set on a run that finished its bank part. */
+  steps?: StepCounts;
 }
 
 /** Records the run (one row and one audit row), the statement checks, the sync state, and re-runs detection. */
@@ -417,6 +528,7 @@ async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> 
   // audit row keeps the accounts without names.
   const counts = {
     accounts: f.result.accounts,
+    ...f.steps,
     ...(f.invoices ? { invoices: f.invoices } : {}),
     ...(f.diagnostic ? { diagnostic: f.diagnostic } : {}),
   };

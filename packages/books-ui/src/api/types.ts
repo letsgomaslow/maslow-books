@@ -137,12 +137,25 @@ export interface MercurySyncAccount {
   needsReview: number;
 }
 
-/** `POST /mercury/sync` ("Sync now"). `message` is a fixed sentence for the owner. */
+/**
+ * What a sync's categorize step did (after the run is recorded "Synced"): rows filled by "Same as last time" and by AI,
+ * and how many still wait in Uncategorized. `aiOff`: AI is off or no provider is set; `aiFailed`: the AI call failed.
+ */
+export type CategorizeOutcome =
+  | { status: "done"; sameAsLast: number; ai: number; left: number }
+  | { status: "aiOff"; sameAsLast: number; left: number }
+  | { status: "aiFailed"; code: AiErrorCode; sameAsLast: number; left: number };
+
+/**
+ * `POST /mercury/sync` ("Sync now"). `message` is a fixed sentence for the owner; `categorize` is null when the run
+ * failed (the step is skipped).
+ */
 export interface MercurySyncResult {
   ok: boolean;
   accounts: MercurySyncAccount[];
   errorCode: string | null;
   message: string | null;
+  categorize: CategorizeOutcome | null;
 }
 
 /**
@@ -208,6 +221,10 @@ export interface MercurySyncStatus {
    * refusal, or `error` (no detail is sent). Null before a run that synced invoices.
    */
   lastInvoiceSync: { at: IsoTimestamp; outcome: InvoiceSyncOutcome | { status: "error" } } | null;
+  /** The run in progress: its bank part (`sync`), or the categorize step after "Synced" ("Categorizing…"); else null. */
+  running: "sync" | "categorize" | null;
+  /** What the latest run's categorize step did; null while it runs, after a failed run, or before any. */
+  lastCategorize: CategorizeOutcome | null;
 }
 
 /** `POST /mercury/changes/:mercuryId/apply`. */

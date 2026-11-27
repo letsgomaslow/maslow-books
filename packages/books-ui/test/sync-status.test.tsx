@@ -47,6 +47,8 @@ const STATUS: MercurySyncStatus = {
   pendingReviewBatches: 0,
   reviewBatches: [],
   lastInvoiceSync: null,
+  running: null,
+  lastCategorize: null,
 };
 
 function routes(status: MercurySyncStatus, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -138,7 +140,13 @@ describe("Settings → Mercury connection → Daily sync", () => {
 
   test("Sync now posts /mercury/sync, says Syncing… while it runs, then what it did", async () => {
     let finish: (r: MercurySyncResult) => void = () => {};
-    const result: MercurySyncResult = { ok: true, accounts: [account({ posted: 2 })], errorCode: null, message: null };
+    const result: MercurySyncResult = {
+      ok: true,
+      accounts: [account({ posted: 2 })],
+      errorCode: null,
+      message: null,
+      categorize: null,
+    };
     const { calls } = renderSettings(
       routes(STATUS, {
         [`POST ${co}/mercury/sync`]: () =>
