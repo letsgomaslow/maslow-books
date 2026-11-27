@@ -461,7 +461,12 @@ describe("card-payment worksheet", () => {
       await linkToMercury(companyId);
       const before = await counts(companyId);
       const input = { taskIds: [row.taskId], cardSourceAccountId: card };
-      await expect(previewCardPaid(db, companyId, input)).rejects.toMatchObject({ code: "CARD_STATEMENTS_NOT_LOADED" });
+      await expect(previewCardPaid(db, companyId, input)).rejects.toMatchObject({
+        code: "CARD_STATEMENTS_NOT_LOADED",
+        // It points at what exists: Sync brings statements in (no Refresh accounts or statement-load button).
+        message:
+          "Sync brings in this card's statements from Mercury. Sync first, so the app can check whether this payment belongs to it",
+      });
       await expect(recordCardPaid(db, companyId, input, "me")).rejects.toMatchObject({
         code: "CARD_STATEMENTS_NOT_LOADED",
       });

@@ -40,7 +40,7 @@ function secretStoreFromEnv(): SecretStore {
 /**
  * Server-side settings only: `BOOKS_MERCURY_ENV_FILE` lets e2e point the import away from the real file, and
  * `BOOKS_AI_PROVIDERS=fake` keeps it away from every real AI provider. The one AI registry is built here, so the app's
- * routes, "Sync now" and the daily schedule share it.
+ * routes, the header's Sync and the daily schedule share it.
  */
 function appOptions(): AppOptions {
   const secrets = secretStoreFromEnv();

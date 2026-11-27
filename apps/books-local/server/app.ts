@@ -176,7 +176,7 @@ function serveClient(app: express.Express, dir: string): void {
 export function createApp(db: BooksDb, options: AppOptions = {}): express.Express {
   // One store for every route: a key or token saved here is the one the providers and the sync read.
   const secrets = options.secrets ?? createMemorySecretStore();
-  // One registry for the AI routes and the sync ("Sync now" and the default runner categorize with it).
+  // One registry for the AI routes and the sync (the header's Sync and the default runner categorize with it).
   const providers = options.ai?.providers ?? [];
   const registry = options.ai?.registry ?? createAiRegistry(providers);
   const opts: AppOptions = { ...options, secrets, ai: { providers, registry } };

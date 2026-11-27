@@ -292,6 +292,10 @@ describe("a counterpart booked elsewhere (final fix wave C-I2)", () => {
       code: "CARD_STATEMENTS_NOT_LOADED",
       message: CARD_PAYMENT_ERRORS.CARD_STATEMENTS_NOT_LOADED.message,
     };
+    // The owner is sent to what exists: Sync brings statements in.
+    expect(expected.message).toBe(
+      "Sync brings in this card's statements from Mercury. Sync first, so the app can check whether this payment belongs to it.",
+    );
     for (const path of ["/card-payments/preview", "/card-payments/paid"]) {
       const r = await call<ErrorBody>(h, "POST", w(path), input);
       expect(r.status).toBe(409);

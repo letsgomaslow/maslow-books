@@ -1,6 +1,6 @@
 // The daily Mercury sync (on by default while the app is open): at start, and at each hourly check, it runs any
 // connected working business that has never synced OK or whose last good sync is 20 hours old (a Mac that slept
-// catches up the same day). "Sync now" shares the same runner; books-core allows one run per business at a time
+// catches up the same day). The header's Sync shares the same runner; books-core allows one run per business at a time
 // (`SYNC_RUNNING`).
 import {
   type AiRegistry,
@@ -38,7 +38,7 @@ export interface MercurySchedulerDeps {
   log?: (line: string) => void;
 }
 
-/** Runs a sync on demand ("Sync now"); `idle` waits for every run in flight (before the database closes). */
+/** Runs a sync on demand (the header's Sync); `idle` waits for every run in flight (before the database closes). */
 export interface MercurySyncRunner {
   runNow(companyId: string): Promise<SyncResult>;
   idle(): Promise<void>;
@@ -54,7 +54,7 @@ export function schedulerEnabled(env: NodeJS.ProcessEnv): boolean {
   return env.BOOKS_MERCURY_SCHEDULER !== "off" && !env.VITEST;
 }
 
-/** A sync runner with no timers: what "Sync now" uses when the schedule is off. */
+/** A sync runner with no timers: what the header's Sync uses when the schedule is off. */
 export function createMercurySync(deps: MercurySchedulerDeps): MercurySyncRunner {
   const inFlight = new Set<Promise<unknown>>();
   const runNow = (companyId: string): Promise<SyncResult> => {
@@ -109,7 +109,7 @@ async function runLogged(runner: MercurySyncRunner, companyId: string, log: (lin
     const result = await runner.runNow(companyId);
     if (!result.ok) log(`books: the Mercury sync of ${companyId} stopped (${result.errorCode})`);
   } catch (e) {
-    // A Sync now already running is fine.
+    // A Sync the owner pressed, already running, is fine.
     if (e instanceof MercuryError && e.code === "SYNC_RUNNING") return;
     log(`books: the Mercury sync of ${companyId} failed (${e instanceof MercuryError ? e.code : "error"})`);
   }

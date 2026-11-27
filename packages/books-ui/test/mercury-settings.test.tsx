@@ -204,6 +204,51 @@ describe("Settings → Mercury connection", () => {
     );
   });
 
+  test("a token imported from .env.local also starts the first sync and says Connected. …", async () => {
+    const result: MercurySyncResult = {
+      ok: true,
+      accounts: [
+        {
+          mercuryAccountId: "m-chk",
+          name: "Checking",
+          status: "synced",
+          fetched: 4,
+          posted: 4,
+          pending: 0,
+          duplicates: 0,
+          held: 0,
+          needsReview: 1,
+        },
+      ],
+      errorCode: null,
+      message: null,
+      categorize: null,
+    };
+    // Mocked routes only: the server's import route is never reached, nor any real .env.local.
+    const imported = { ...SAVED, tokenLast4: "9876" };
+    let current: MercuryConnection = { ...DISCONNECTED, envFileExists: true };
+    const { calls } = renderSettings(
+      routes(current, {
+        [`GET ${co}/mercury/connection`]: () => current,
+        [`POST ${co}/mercury/token/import-env`]: () => {
+          current = imported;
+          return imported;
+        },
+        [`POST ${co}/mercury/sync`]: result,
+      }),
+    );
+    const region = await section();
+    await userEvent.click(await within(region).findByRole("button", { name: "Import token from .env.local" }));
+    expect(
+      await within(region).findByText("Connected. 1 account, 5 transactions waiting for your OK."),
+    ).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "See what needs you" })).toBeInTheDocument();
+    expect(calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`)).toEqual([
+      `POST ${co}/mercury/token/import-env`,
+      `POST ${co}/mercury/sync`,
+    ]);
+  });
+
   test("no env file: no import button", async () => {
     renderSettings(routes(DISCONNECTED));
     const region = await section();

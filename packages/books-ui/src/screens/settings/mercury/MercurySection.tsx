@@ -14,7 +14,7 @@ import { AutoCategorizeSwitch } from "../ai/AutoCategorizeSwitch";
 import { Section } from "../Section";
 import { AccountMapping } from "./AccountMapping";
 import { SyncStatus } from "./SyncStatus";
-import { FirstSyncSummary, maskedToken, TokenDialog } from "./TokenDialog";
+import { FirstSyncSummary, maskedToken, TokenDialog, useFirstSync } from "./TokenDialog";
 
 /** The connection in one line of text. */
 export function connectionText(c: MercuryConnection): string {
@@ -56,10 +56,13 @@ export function MercurySection() {
   const [adding, setAdding] = useState(false);
   const [imported, setImported] = useState(false);
   const [firstSync, setFirstSync] = useState<MercurySyncResult | null>(null);
+  const startSync = useFirstSync(setFirstSync);
   const c = connection.data;
   const runImport = async () => {
     const saved = await importToken.mutateAsync(undefined).catch(() => null);
-    if (saved) setImported(true);
+    if (!saved) return;
+    setImported(true);
+    startSync();
   };
   const failure = connection.error ?? importToken.error ?? remove.error ?? test.error;
   useHashTarget("mercury", c !== undefined);

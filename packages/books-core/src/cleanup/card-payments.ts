@@ -482,7 +482,7 @@ async function assertStatementsAllow(tx: DbOrTx, companyId: string, card: Card, 
   if (state.linked && !state.any) {
     throw new CardPaymentError(
       "CARD_STATEMENTS_NOT_LOADED",
-      "Refresh accounts and load this card's statements from Mercury on the Reconciliation screen first, so the app can check whether this payment belongs to it",
+      "Sync brings in this card's statements from Mercury. Sync first, so the app can check whether this payment belongs to it",
     );
   }
 }

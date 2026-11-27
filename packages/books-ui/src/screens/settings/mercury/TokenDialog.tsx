@@ -39,10 +39,11 @@ export function FirstSyncSummary({ result, seeLink = true }: { result: MercurySy
 }
 
 /**
- * The first sync, started as soon as a token is saved (spec §5.1). The dialog has closed by the time it ends, so the
- * caller hears how it went through `onSynced`; a failure is a toast.
+ * The first sync, started as soon as a token is saved, whichever way it was saved (spec §5.1: the dialog, or the
+ * .env.local import). A caller may be gone by the time it ends (the dialog closes), so `onSynced` hears how it went;
+ * a failure is a toast.
  */
-function useFirstSync(onSynced: ((r: MercurySyncResult) => void) | undefined) {
+export function useFirstSync(onSynced: ((r: MercurySyncResult) => void) | undefined) {
   const sync = useSyncMercury();
   const toast = useToast();
   return () => {

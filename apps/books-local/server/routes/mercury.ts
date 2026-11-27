@@ -61,7 +61,7 @@ export interface MercuryDeps {
   /** The Mercury banking API (`https://api.mercury.com/api/v1`, or a localhost mock). */
   baseUrl: string;
   fetch?: typeof fetch;
-  /** "Sync now" (and the daily schedule, when on) run through this; one run per business at a time. */
+  /** The header's Sync (and the daily schedule, when on) run through this; one run per business at a time. */
   sync: MercurySyncRunner;
 }
 
@@ -212,7 +212,7 @@ export interface MercuryChangeAppliedBody {
   applied: boolean;
 }
 
-/** "Sync now", what the sync did, and applying a change Mercury made after posting. */
+/** The header's Sync, what the sync did, and applying a change Mercury made after posting. */
 function syncRoutes(router: Router, db: BooksDb, deps: MercuryDeps) {
   router.post("/mercury/sync", async (_req, res) => {
     sendJson(res, await deps.sync.runNow(companyOf(res).id));
