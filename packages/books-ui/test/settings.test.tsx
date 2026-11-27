@@ -169,6 +169,22 @@ describe("Settings", () => {
     }
   });
 
+  test("lists only the sections that are on the page", async () => {
+    renderSettings();
+    // Before the business loads, Your business and Taxes aren't there, so the contents list doesn't name them.
+    const early = screen.getByRole("navigation", { name: "On this page" });
+    expect(within(early).queryByRole("link", { name: "Your business" })).not.toBeInTheDocument();
+    expect(within(early).queryByRole("link", { name: "Taxes" })).not.toBeInTheDocument();
+    expect(
+      within(early)
+        .getAllByRole("link")
+        .map((a) => a.textContent),
+    ).toEqual(["Connections", "Tags", "Your data"]);
+    await screen.findByRole("region", { name: "Taxes" });
+    const links = within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("link");
+    expect(links).toHaveLength(5);
+  });
+
   test("shows the business facts, locked-through date and tags", async () => {
     renderSettings();
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
@@ -198,6 +214,14 @@ describe("Return filed for", () => {
     expect(within(row).getByText("Not set")).toBeInTheDocument();
     expect(within(row).getByText(TAXES_NOTE)).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Change return filed for" })).toHaveTextContent("Change");
+  });
+
+  test("a date that isn't a year end reads Return filed through {date}", async () => {
+    renderSettings(withTaxes("2025-06-30"));
+    const taxes = await screen.findByRole("region", { name: "Taxes" });
+    const row = (await within(taxes).findByText("Return filed through")).closest("div") as HTMLElement;
+    expect(within(row).getByText("Jun 30, 2025")).toBeInTheDocument();
+    expect(within(taxes).queryByText("Return filed for")).not.toBeInTheDocument();
   });
 
   test("shows the date once set", async () => {

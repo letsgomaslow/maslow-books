@@ -16,12 +16,23 @@ import { YourDataSection } from "./YourDataSection";
 
 type SettingsDialog = "taxes";
 
-const SECTIONS: { id: string; title: string }[] = [
-  { id: "your-business", title: "Your business" },
-  { id: "connections", title: "Connections" },
-  { id: "taxes", title: "Taxes" },
-  { id: "tags", title: "Tags" },
-  { id: "your-data", title: "Your data" },
+interface SectionInfo {
+  id: string;
+  title: string;
+  /** Whether the section is on the page for this business (the contents list names only these). */
+  shown: (company: Company | null) => boolean;
+}
+
+/** Your business and Taxes need the company; Connections, Tags and Your data are app-wide and always there. */
+const needsCompany = (company: Company | null): boolean => company !== null;
+const always = (): boolean => true;
+
+const SECTIONS: SectionInfo[] = [
+  { id: "your-business", title: "Your business", shown: needsCompany },
+  { id: "connections", title: "Connections", shown: always },
+  { id: "taxes", title: "Taxes", shown: needsCompany },
+  { id: "tags", title: "Tags", shown: always },
+  { id: "your-data", title: "Your data", shown: always },
 ];
 
 /** The pointer to Tax money's new home is shown through this day. */
@@ -46,12 +57,13 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
   // Tax money used to be a section here: `/settings#tax-money` still lands on it.
   if (hash === "#tax-money") return <Navigate to="/taxes/tax-money" replace />;
   const now = today ?? todayIso();
+  const visible = SECTIONS.filter((s) => s.shown(company));
   return (
     <div className="mb-settings">
       <PageHeader title="Settings" />
-      <Contents />
-      {SECTIONS.map((s) => (
-        <HashTarget key={s.id} id={s.id} ready={s.id === "your-business" || s.id === "taxes" ? !!company : true} />
+      <Contents sections={visible} />
+      {visible.map((s) => (
+        <HashTarget key={s.id} id={s.id} ready />
       ))}
       {company ? <BusinessSection readOnly={readOnly} /> : <p className="mb-report__loading">Loading your business…</p>}
       <Section title="Connections" id="connections">
@@ -74,11 +86,11 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
   );
 }
 
-function Contents() {
+function Contents({ sections }: { sections: SectionInfo[] }) {
   return (
     <nav aria-label="On this page" className="mb-settings__contents">
       <ul>
-        {SECTIONS.map((s) => (
+        {sections.map((s) => (
           <li key={s.id}>
             <Link to={{ hash: `#${s.id}` }}>{s.title}</Link>
           </li>
@@ -88,10 +100,11 @@ function Contents() {
   );
 }
 
-/** "Return filed for 2025" when the date is a year end; any other date is said in full. */
-function returnFiled(date: IsoDate | null): string {
-  if (!date) return "Not set";
-  return date.endsWith("-12-31") ? date.slice(0, 4) : `Through ${formatDate(date, "long")}`;
+/** "Return filed for 2025" when the date is a year end; any other date reads "Return filed through {date}". */
+function returnFiled(date: IsoDate | null): { label: string; value: string } {
+  if (!date) return { label: "Return filed for", value: "Not set" };
+  if (date.endsWith("-12-31")) return { label: "Return filed for", value: date.slice(0, 4) };
+  return { label: "Return filed through", value: formatDate(date, "long") };
 }
 
 interface TaxesSectionProps {
@@ -102,14 +115,15 @@ interface TaxesSectionProps {
 }
 
 function TaxesSection({ company, readOnly, today, onChange }: TaxesSectionProps) {
+  const filed = returnFiled(company.taxesFiledThrough);
   return (
     <Section title="Taxes" id="taxes">
       <dl className="mb-facts mb-settings__facts">
         <div className="mb-facts__row">
-          <dt>Return filed for</dt>
+          <dt>{filed.label}</dt>
           <dd>
             <div className="mb-settings__value">
-              <span>{returnFiled(company.taxesFiledThrough)}</span>
+              <span>{filed.value}</span>
               {/* Only a locked period can be marked filed; the mirror never writes. */}
               {readOnly || !company.closeDate ? null : (
                 <Button size="sm" aria-label="Change return filed for" onClick={onChange}>
