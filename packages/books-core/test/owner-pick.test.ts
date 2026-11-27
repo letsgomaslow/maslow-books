@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { auditLog, bankTransactions, companies, journalEntries, journalLines } from "../src/db/schema.ts";
-import { categorizeEntries, listRules, postBatch, undoCategorizeEntries } from "../src/index.ts";
+import { categorizeEntries, listRules, postBatch, saveRule, undoCategorizeEntries } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
 
@@ -116,6 +116,33 @@ describe("categorizeEntries", () => {
     const r = await categorizeEntries(db, companyId, { entryIds: [a, a], ledgerId: software, makeRule: false }, "o");
     expect(r.prior).toHaveLength(1);
     expect(r.prior[0]?.reviewStatus).toBe("unreviewed");
+  });
+
+  it("Always do this wins over an older rule that already catches the payee; Undo lets the old rule win again", async () => {
+    const travel = await books.ledger("55400");
+    const old = await saveRule(
+      db,
+      companyId,
+      { name: "Google", match: { descriptionContains: ["GOOGLE WORKSPACE"], direction: "out" }, ledgerId: software },
+      "test",
+    );
+    const [a, b] = (await post([
+      ["2026-03-02", "GOOGLE WORKSPACE", -1200n],
+      ["2026-03-05", "GOOGLE WORKSPACE", -2400n],
+    ])) as [string, string];
+    expect((await shape(a)).method).toBe("rule");
+    const r = await categorizeEntries(db, companyId, { entryIds: [a, b], ledgerId: travel, makeRule: true }, "owner");
+    const rules = await listRules(db, companyId);
+    expect(rules.map((x) => x.id)).toEqual([r.ruleId, old.id]);
+    expect(rules[0]?.priority).toBeLessThan(old.priority);
+
+    const [next] = (await post([["2026-03-09", "GOOGLE WORKSPACE", -3600n]])) as [string];
+    expect((await shape(next)).lines).toEqual([`${travel} 3600`]);
+
+    await undoCategorizeEntries(db, companyId, r, "owner");
+    expect((await listRules(db, companyId)).map((x) => x.id)).toEqual([old.id]);
+    const [later] = (await post([["2026-03-12", "GOOGLE WORKSPACE", -4800n]])) as [string];
+    expect((await shape(later)).lines).toEqual([`${software} 4800`]);
   });
 
   it("undo restores both rows and removes the rule", async () => {

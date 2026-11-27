@@ -2,11 +2,12 @@
 // group, which approves every row in the same write, optionally with an "Always do this" rule; and its Undo.
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
-import { journalLines } from "../db/schema.ts";
+import { bankTransactions, journalEntries, journalLines } from "../db/schema.ts";
 import { normalizeDescription } from "../import/dedupe.ts";
 import type { Tx } from "../ledger/audit.ts";
 import { type CategorizationSnapshot, recategorizeEntry, restoreCategorization } from "../ledger/edit.ts";
-import { deleteRule, saveRule } from "../rules/rules.ts";
+import { firstMatchingRule, type RuleSubject } from "../rules/apply.ts";
+import { deleteRule, listRules, saveRule } from "../rules/rules.ts";
 import { ruleFromCategorization } from "../rules/suggest.ts";
 
 export interface CategorizeEntriesInput {
@@ -39,15 +40,45 @@ async function bankTotals(tx: Tx, companyId: string, entryIds: readonly string[]
   return new Map(rows.map((r) => [r.entryId, BigInt(r.cents)]));
 }
 
+/** The entry as a rule sees it: its bank description (as `ruleFromCategorization` reads it), total and account. */
+async function ruleSubject(tx: Tx, companyId: string, entryId: string, bankCents: bigint): Promise<RuleSubject> {
+  const [bank] = await tx
+    .select({
+      description: sql<string>`coalesce(${bankTransactions.description}, ${journalEntries.description}, '')`,
+      sourceAccountId: bankTransactions.sourceAccountId,
+    })
+    .from(journalLines)
+    .innerJoin(journalEntries, eq(journalEntries.id, journalLines.journalEntryId))
+    .innerJoin(bankTransactions, eq(bankTransactions.id, journalLines.bankTransactionId))
+    .where(and(eq(journalLines.companyId, companyId), eq(journalLines.journalEntryId, entryId)))
+    .limit(1);
+  return {
+    description: bank?.description ?? "",
+    amountCents: bankCents,
+    sourceAccountId: bank?.sourceAccountId ?? undefined,
+  };
+}
+
 /**
- * The rule "Always do this" saves: the payee and direction suggested from `entryId`, booking to `ledgerId`. Null when
- * the payee leaves no word to look for (a rule would be RULE_EMPTY): the pick still stands.
+ * The rule "Always do this" saves: the payee and direction suggested from the entry, booking to `ledgerId`. When an
+ * older rule already catches the entry, the new one goes just ahead of it (one below its priority, no other rule
+ * moved), or the old rule would keep winning. Null when the payee leaves no word to look for (a rule would be
+ * RULE_EMPTY): the pick still stands.
  */
-async function ruleFromPick(tx: Tx, companyId: string, entryId: string, ledgerId: string, actor: string) {
-  const { suggested } = await ruleFromCategorization(tx, companyId, entryId);
+async function ruleFromPick(
+  tx: Tx,
+  companyId: string,
+  entry: { id: string; bankCents: bigint },
+  ledgerId: string,
+  actor: string,
+) {
+  const { suggested } = await ruleFromCategorization(tx, companyId, entry.id);
   if (!suggested.match.descriptionContains.some((t) => normalizeDescription(t) !== "")) return null;
-  const rule = await saveRule(tx, companyId, { name: suggested.name, match: suggested.match, ledgerId }, actor);
-  return rule.id;
+  const subject = await ruleSubject(tx, companyId, entry.id, entry.bankCents);
+  const catches = firstMatchingRule(await listRules(tx, companyId), subject);
+  const priority = catches ? catches.priority - 1 : undefined;
+  const input = { name: suggested.name, match: suggested.match, ledgerId, priority };
+  return (await saveRule(tx, companyId, input, actor)).id;
 }
 
 /**
@@ -70,7 +101,10 @@ export async function categorizeEntries(
       prior.push(await recategorizeEntry(tx, companyId, id, splits, actor, { reviewed: true }));
     }
     const first = ids[0];
-    const ruleId = input.makeRule && first ? await ruleFromPick(tx, companyId, first, input.ledgerId, actor) : null;
+    const ruleId =
+      input.makeRule && first
+        ? await ruleFromPick(tx, companyId, { id: first, bankCents: totals.get(first) ?? 0n }, input.ledgerId, actor)
+        : null;
     return { prior, ruleId };
   });
 }
