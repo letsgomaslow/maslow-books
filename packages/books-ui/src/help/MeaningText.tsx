@@ -14,13 +14,17 @@ export const helpTaxYear = (): number => defaultTaxYear(todayIso(), 0);
  * The 1099 threshold for `helpTaxYear()` as the contractors response gives it, e.g. `$2,000`. The contractors
  * response is the one place core reports `necThresholdCents(year)`, so Help reads it instead of typing the amount.
  */
-export function useNecThreshold(): string {
-  const { data } = useContractors(helpTaxYear());
-  return data ? `$${formatCents(data.thresholdCents).replace(/\.00$/, "")}` : THRESHOLD_FALLBACK;
+export function useNecThreshold(): { threshold: string; year: number } {
+  const year = helpTaxYear();
+  const { data } = useContractors(year);
+  // The year always goes with the threshold fetched for it, so a sentence reads well while that loads or fails.
+  const threshold = data ? `$${formatCents(data.thresholdCents).replace(/\.00$/, "")}` : THRESHOLD_FALLBACK;
+  return { threshold, year };
 }
 
-function ThresholdMeaning({ meaning }: { meaning: (ctx: { necThreshold: string }) => string }) {
-  return <>{meaning({ necThreshold: useNecThreshold() })}</>;
+function ThresholdMeaning({ meaning }: { meaning: (ctx: { necThreshold: string; year: number }) => string }) {
+  const { threshold, year } = useNecThreshold();
+  return <>{meaning({ necThreshold: threshold, year })}</>;
 }
 
 /** A glossary entry's meaning; only an entry whose meaning needs the threshold loads it. */

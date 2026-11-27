@@ -68,7 +68,9 @@ describe("GLOSSARY", () => {
     const { meaning } = glossaryEntry("1099");
     expect(typeof meaning).toBe("function");
     if (typeof meaning !== "function") return;
-    expect(meaning({ necThreshold: "$2,000" })).toBe("The form you send a contractor you paid $2,000 or more in 2026");
+    expect(meaning({ necThreshold: "$2,000", year: 2026 })).toBe(
+      "The form you send a contractor you paid $2,000 or more in 2026",
+    );
   });
 });
 

@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { useHashTarget } from "../../components/useHashTarget";
 import { GLOSSARY, type GlossaryEntry } from "../../help/glossary";
-import { helpTaxYear, MeaningText, useNecThreshold } from "../../help/MeaningText";
+import { MeaningText, useNecThreshold } from "../../help/MeaningText";
 
 const SUBTITLE = "How Maslow Books works, in plain words.";
 
@@ -50,8 +50,7 @@ function Section({ id, children }: { id: string; children: ReactNode }) {
 }
 
 function TaxTime() {
-  const threshold = useNecThreshold();
-  const year = helpTaxYear();
+  const { threshold, year } = useNecThreshold();
   return (
     <Section id="tax-time">
       <ol className="mb-help__steps">

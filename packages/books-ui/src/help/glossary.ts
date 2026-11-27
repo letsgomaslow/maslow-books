@@ -2,7 +2,7 @@
 // list, so the screens, Help and the guard can't disagree. No imports: books-core's guard test reads it too.
 
 /** What a glossary word means; the 1099 entry reads its threshold from core, so it takes it as an argument. */
-export type GlossaryMeaning = string | ((ctx: { necThreshold: string }) => string);
+export type GlossaryMeaning = string | ((ctx: { necThreshold: string; year: number }) => string);
 
 export interface GlossaryEntry {
   /** A slug: Help links to `#words-{id}`. */
@@ -208,7 +208,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     id: "1099",
     term: "1099",
-    meaning: ({ necThreshold }) => `The form you send a contractor you paid ${necThreshold} or more in 2026`,
+    meaning: ({ necThreshold, year }) => `The form you send a contractor you paid ${necThreshold} or more in ${year}`,
     seeAlso: ["w-9", "send-to-my-cpa"],
   },
   {

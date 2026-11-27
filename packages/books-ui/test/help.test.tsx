@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ContractorSummary, ContractorsScreen, GLOSSARY, HelpScreen } from "../src/index";
 import { defaultRoutes, renderInShell, WORKING } from "./helpers";
 
@@ -100,8 +100,41 @@ describe("Help", () => {
   });
 });
 
+/** Sets the clock (only `Date`, so timers and promises still run). */
+const clockAt = (iso: string) => vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${iso}T12:00:00`) });
+afterEach(() => vi.useRealTimers());
+
+describe("the year beside the 1099 threshold", () => {
+  it.each([
+    ["2026-11-27", 2026, "200000", "2,000"],
+    ["2027-05-01", 2027, "250000", "2,500"],
+  ])("on %s, Help says %i with the API's $%s", async (today, year, cents, dollars) => {
+    clockAt(today);
+    renderHelp("/help", cents);
+    const step = `Check 1099 contractors: anyone you paid $${dollars} or more for work may need a 1099.`;
+    expect(await screen.findByText(step)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Return filed for ${year}\\)`))).toBeInTheDocument();
+    const entry = within(document.getElementById("words-1099") as HTMLElement);
+    expect(
+      entry.getByText(`The form you send a contractor you paid $${dollars} or more in ${year}.`),
+    ).toBeInTheDocument();
+  });
+
+  it("reads well while the threshold has not arrived", async () => {
+    clockAt("2027-05-01");
+    renderInShell("/help", { ...defaultRoutes() }, [{ path: "help", element: <HelpScreen /> }]);
+    const entry = within(
+      await screen.findByText("1099", { selector: "h3" }).then((h) => h.closest("li") as HTMLElement),
+    );
+    expect(
+      entry.getByText("The form you send a contractor you paid the IRS limit or more in 2027."),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("the ? on 1099 contractors", () => {
   it("explains 1099 with the threshold the API reports", async () => {
+    clockAt("2026-11-27");
     const user = userEvent.setup();
     renderInShell(
       "/taxes/contractors?year=2026",
