@@ -13,6 +13,7 @@ import {
   type Task,
   TasksScreen,
 } from "../src/index";
+import { taskLabel } from "../src/screens/tasks/taskCopy";
 import { apiError, type Call, LocationProbe, MIRROR, mockFetch, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -298,7 +299,8 @@ describe("Cleanup tasks", () => {
     const reopened = { ...E4_TASK, priorPeriod: false };
     renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [reopened, E8_TASK] }));
     const e4 = await row("E4 Card payment");
-    expect(within(e4).getByRole("button", { name: "Fix E4 Card payment" })).toBeInTheDocument();
+    // A card payment's fix is the worksheet, whatever the period.
+    expect(within(e4).getByRole("link", { name: "Open card payments E4 Card payment" })).toBeInTheDocument();
     expect(within(e4).queryByRole("button", { name: /^Post correcting entry/ })).not.toBeInTheDocument();
     expect(within(e4).queryByText("Prior period")).not.toBeInTheDocument();
   });
@@ -310,6 +312,67 @@ describe("Cleanup tasks", () => {
     await userEvent.click(within(clearing).getByRole("button", { name: "Open Transfers Between Accounts" }));
     expect(await screen.findByText("General ledger screen")).toBeInTheDocument();
     expect(location()).toBe("/reports/general-ledger?ledger=transfers&from=2025-01-01&to=2026-11-20");
+  });
+
+  test("every cleanup task kind has its own fix link", async () => {
+    const kinds: [Task, string, string][] = [
+      [E4_TASK, "Open card payments", "/cleanup-tasks/card-payments"],
+      [CLEARING_TASK, "Match transfers", "/transactions?category=transfers"],
+      [
+        task({ id: "t-loan", kind: "debtWithoutOrigination", ledgerId: "debt", ledgerName: "Short Term Debt" }),
+        "Add the loan",
+        "/accounts?add=loan",
+      ],
+      [
+        task({
+          id: "t-eq",
+          kind: "automatedEquityCategorization",
+          journalEntryId: "e-eq",
+          entryDescription: "Owner draw",
+        }),
+        "Choose a category",
+        "/transactions?entry=e-eq",
+      ],
+      [
+        task({ id: "t-mx", kind: "mercuryChangedAfterPost", journalEntryId: "e-mx", entryDescription: "Changed row" }),
+        "See Mercury's change",
+        "/transactions?entry=e-mx",
+      ],
+      [
+        task({
+          id: "t-st",
+          kind: "mercuryStatementMismatch",
+          ledgerId: "checking",
+          ledgerName: "Checking",
+          periodDate: "2026-09-30",
+        }),
+        "Check against the bank",
+        "/reconciliation?year=2026&end=2026-09-30",
+      ],
+    ];
+    renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: kinds.map(([t]) => t) }));
+    for (const [t, label, href] of kinds) {
+      const tr = await row(taskLabel(t));
+      expect(within(tr).getByRole("link", { name: `${label} ${taskLabel(t)}` })).toHaveAttribute("href", href);
+    }
+    // The locked card payment still offers its correcting entry; no entry-panel Fix replaces a link.
+    const e4 = await row("E4 Card payment");
+    expect(within(e4).getByRole("button", { name: "Post correcting entry E4 Card payment" })).toBeInTheDocument();
+    expect(within(e4).queryByRole("button", { name: /^Fix/ })).not.toBeInTheDocument();
+  });
+
+  test("taskFix gives an entry-panel kind in a locked month no link (the correcting entry is the fix)", async () => {
+    const locked = task({
+      id: "t-mx",
+      kind: "mercuryChangedAfterPost",
+      journalEntryId: "e-mx",
+      entryDescription: "Changed row",
+      priorPeriod: true,
+    });
+    renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [locked] }));
+    const tr = await row("Changed row");
+    expect(within(tr).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(tr).getByRole("button", { name: "Post correcting entry Changed row" })).toBeInTheDocument();
   });
 
   test("Resolved and Dismissed tabs list those tasks", async () => {

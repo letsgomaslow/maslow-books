@@ -1,18 +1,16 @@
 import { Link } from "react-router";
-import { useDashboard, useMercuryConnection, useMercurySyncStatus } from "../../api/hooks";
-import { useCompany } from "../../api/provider";
+import { useDashboard } from "../../api/hooks";
 import type { Dashboard, LedgerShare } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { type Period, useUrlPeriod } from "../../components/shell/period";
-import { formatDate } from "../../format/date";
+import { formatDate, todayIso } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { GettingStartedCard } from "../onboarding/GettingStartedCard";
-import { plural } from "../reconciliation/reconcileText";
-import { attentionText } from "../settings/mercury/syncText";
 import { LineChart } from "./charts";
 import { EstimatedTaxCard } from "./EstimatedTaxCard";
 import { Card } from "./HomeCard";
+import { NeedsYouList } from "./NeedsYouList";
 
 /** Categories listed per card (the API sends up to 15). */
 const TOP_CATEGORIES = 5;
@@ -40,7 +38,7 @@ function withPeriod(path: string, extra: Record<string, string>, period: Period)
 }
 
 /**
- * Home: what needs attention, then cash, expenses and revenue for the shared period (default last month),
+ * Home: what needs you, then cash, expenses and revenue for the shared period (default last month),
  * each compared with the equal-length period before it.
  */
 export function HomeScreen({ today }: { today?: string }) {
@@ -54,10 +52,10 @@ export function HomeScreen({ today }: { today?: string }) {
     <div className="mb-home">
       <PageHeader title="Home" meta={meta} />
       <GettingStartedCard />
+      <NeedsYouList today={today ?? todayIso()} />
       {dashboard.error ? <ErrorAlert message={`Could not load the dashboard: ${dashboard.error.message}`} /> : null}
       {data ? (
         <div className="mb-home__grid">
-          <AttentionCard data={data} period={period} />
           <CashCard data={data} />
           <ExpensesCard data={data} period={period} />
           <RevenueCard data={data} period={period} />
@@ -93,81 +91,6 @@ function Facts({ rows, label }: { rows: { label: string; value: string }[]; labe
         </div>
       ))}
     </dl>
-  );
-}
-
-interface AttentionItem {
-  label: string;
-  value: string;
-  to: string;
-}
-
-/** "Mercury sync" lines for a connected working business: its state, and synced batches waiting for review. */
-function useMercuryAttention(): AttentionItem[] {
-  const { company } = useCompany();
-  const working = company?.kind === "working" && !company.isDemo;
-  const connection = useMercuryConnection(working);
-  const connected = working && connection.data?.connected === true;
-  const status = useMercurySyncStatus(connected).data;
-  if (!connected || !status) return [];
-  const items = [{ label: "Mercury sync", value: attentionText(status, new Date()), to: "/settings" }];
-  const { reviewBatches } = status;
-  const [only] = reviewBatches;
-  if (only) {
-    // One batch: straight to its review. Several: the Settings list that names each.
-    const to = reviewBatches.length === 1 ? `/import/${encodeURIComponent(only.batchId)}` : "/settings#mercury-review";
-    const rows = reviewBatches.reduce((sum, b) => sum + b.rows, 0);
-    items.push({ label: "Mercury transactions to review", value: String(rows), to });
-  }
-  return items;
-}
-
-function AttentionCard({ data, period }: { data: Dashboard; period: Period }) {
-  const mercury = useMercuryAttention();
-  const { company } = useCompany();
-  const booksStart = company?.booksStartDate ?? period.from;
-  // The read-only mirror has no close date and can't be reconciled from here: its whole-history count isn't actionable.
-  const reconciliation =
-    company?.kind === "working"
-      ? [{ label: "Doesn't match your bank", value: String(data.attention.bankMismatch), to: "/reconciliation" }]
-      : [];
-  const { unreviewed, openTasks, uncategorizedCents } = data.attention;
-  const items = [
-    {
-      label: "Transactions to review",
-      value: String(unreviewed),
-      to: withPeriod("/transactions", { review: "unreviewed" }, period),
-    },
-    { label: "Open cleanup tasks", value: String(openTasks), to: withPeriod("/cleanup-tasks", {}, period) },
-    {
-      label: "Uncategorized balance",
-      value: formatCents(uncategorizedCents),
-      // A balance to date: every uncategorized transaction from the start of the books.
-      to: withPeriod("/transactions", { method: "uncategorized" }, { from: booksStart, to: period.to }),
-    },
-    // After the close date through the end of last month, whatever period Home shows.
-    ...reconciliation,
-    ...mercury,
-  ];
-  return (
-    <Card title="Needs attention" wide>
-      <ul className="mb-home-attention">
-        {items.map((item) => (
-          <li key={item.label}>
-            <Link className="mb-home-attention__link" to={item.to}>
-              <span>{item.label}</span>
-              <span className="mb-home-attention__value mb-num">{item.value}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {company?.kind === "working" && data.attention.noStatement > 0 ? (
-        <p className="mb-muted">
-          No statement yet for {plural(data.attention.noStatement, "month")} ·{" "}
-          <Link to="/reconciliation">Add statements</Link>
-        </p>
-      ) : null}
-    </Card>
   );
 }
 

@@ -55,13 +55,3 @@ export function indicatorText(s: MercurySyncStatus, now: Date): string {
   if (s.lastOkAt) return `Synced ${syncedAgo(s.lastOkAt, now)}`;
   return "Not synced yet";
 }
-
-/** Home's "Mercury sync" value: what needs the owner, else when it last synced. */
-export function attentionText(s: MercurySyncStatus, now: Date): string {
-  const paused = s.accounts.filter((a) => a.status === "paused").length;
-  if (paused > 0) return `Paused: ${plural(paused, "account", "accounts")}`;
-  const waiting = s.accounts.filter((a) => a.status === "awaitingStatement").length;
-  if (waiting > 0) return `Waiting for a statement check: ${plural(waiting, "account", "accounts")}`;
-  if (s.lastRun?.ok === false) return "Stopped";
-  return s.lastOkAt ? `Synced ${syncedAgo(s.lastOkAt, now)}` : "Not synced yet";
-}

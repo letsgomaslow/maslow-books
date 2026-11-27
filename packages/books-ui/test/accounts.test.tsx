@@ -17,10 +17,8 @@ const account = (over: Partial<SourceAccount>): SourceAccount =>
     ...over,
   });
 
-function renderAccounts(routes: Record<string, unknown>) {
-  return renderInShell("/accounts", { ...defaultRoutes(), ...routes }, [
-    { path: "accounts", element: <AccountsScreen /> },
-  ]);
+function renderAccounts(routes: Record<string, unknown>, path = "/accounts") {
+  return renderInShell(path, { ...defaultRoutes(), ...routes }, [{ path: "accounts", element: <AccountsScreen /> }]);
 }
 
 beforeEach(() => {
@@ -144,6 +142,20 @@ describe("Edit account", () => {
     return screen.findByRole("dialog", { name: "Edit account" });
   };
   const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT");
+
+  test("?add=loan opens the add form on Loan (a cleanup task's Add the loan)", async () => {
+    renderAccounts({ [`GET ${co}/source-accounts`]: [account({})] }, "/accounts?add=loan");
+    const panel = await screen.findByRole("dialog", { name: "Add account" });
+    const kinds = within(panel).getByRole("radiogroup", { name: "Account type" });
+    expect(within(kinds).getByRole("radio", { name: "Loan" })).toBeChecked();
+  });
+
+  test("?edit=<id> opens that account's edit form (Home's Archive it)", async () => {
+    renderAccounts({ [`GET ${co}/source-accounts`]: [account({})] }, "/accounts?edit=sa-1");
+    const panel = await screen.findByRole("dialog", { name: "Edit account" });
+    expect(within(panel).getByText("Mercury Checking")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Archive account" })).toBeInTheDocument();
+  });
 
   test("Edit renames an account and sends only the name", async () => {
     const { calls } = renderAccounts({

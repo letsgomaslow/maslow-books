@@ -8,6 +8,7 @@ import {
 import type { MercuryAccount, MercuryMappingChoice, SourceAccount, SourceAccountKind } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
+import { useHashTarget } from "../../../components/useHashTarget";
 
 const IGNORE = "ignore";
 const CREATE: Record<MercuryAccount["source"], [SourceAccountKind, string][]> = {
@@ -111,9 +112,13 @@ function Status({ account: a, sourceName, busy, onChoose, onCheck }: RowProps) {
   );
 }
 
+/** A row's anchor: Home's "Choose" (a paused account) links to `/settings#mercury-account-<id>`. */
+const rowAnchor = (a: MercuryAccount): string => `mercury-account-${a.mercuryAccountId}`;
+
 function MappingRow(props: RowProps) {
+  useHashTarget(rowAnchor(props.account), true);
   return (
-    <tr>
+    <tr id={rowAnchor(props.account)}>
       <th scope="row">{props.account.name}</th>
       <td className="mb-num">{props.account.last4 ?? "—"}</td>
       <td>

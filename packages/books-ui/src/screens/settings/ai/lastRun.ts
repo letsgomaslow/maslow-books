@@ -21,6 +21,12 @@ const AI_ERROR_TEXT: Record<AiErrorCode, string> = {
   PROVIDER_ERROR: "The AI provider failed to answer.",
 };
 
+/** The code's plain reason as a phrase in brackets: its first sentence, lower-cased first letter, no full stop. */
+export function aiErrorReason(code: AiErrorCode): string {
+  const sentence = (AI_ERROR_TEXT[code].split(". ")[0] ?? "").replace(/\.$/, "");
+  return sentence.charAt(0).toLowerCase() + sentence.slice(1);
+}
+
 /**
  * " · last run failed (<plain reason>) on <local day>" when the provider's latest run failed, else "" (P5-16: a
  * "Connected" sign-in check doesn't prove a run works). The day is this computer's, not UTC's.

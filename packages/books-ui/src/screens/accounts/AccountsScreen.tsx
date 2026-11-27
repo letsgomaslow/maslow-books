@@ -1,7 +1,8 @@
 import { type ReactNode, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useSourceAccounts } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
-import type { SourceAccount } from "../../api/types";
+import type { SourceAccount, SourceAccountKind } from "../../api/types";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
@@ -18,12 +19,26 @@ export { accountType };
 const lastImport = (a: SourceAccount): string =>
   a.lastImport ? formatDate(a.lastImport.date, "grid") : "No imports yet";
 
-/** The accounts the books are kept for: type, institution, last 4, balance (statement terms) and last import. */
+/** `?add=loan` (a cleanup task's "Add the loan"): the add form, open on that kind. */
+const ADD_KINDS: readonly SourceAccountKind[] = ["loan"];
+
+/**
+ * The accounts the books are kept for: type, institution, last 4, balance (statement terms) and last import. Links
+ * can open the add form on a kind (`?add=loan`) or one account's edit form (`?edit=<id>`, Home's "Archive it").
+ */
 export function AccountsScreen() {
   const { readOnly } = useCompany();
   const accounts = useSourceAccounts();
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<SourceAccount | null>(null);
+  const [params] = useSearchParams();
+  const addKind = ADD_KINDS.find((k) => k === params.get("add"));
+  const [adding, setAdding] = useState(addKind !== undefined);
+  const [edited, setEditing] = useState<SourceAccount | null>(null);
+  const [linkedEdit, setLinkedEdit] = useState(params.get("edit"));
+  const editing = edited ?? accounts.data?.find((a) => a.id === linkedEdit) ?? null;
+  const closeEdit = () => {
+    setEditing(null);
+    setLinkedEdit(null);
+  };
   const [history, setHistory] = useState<SourceAccount | null>(null);
   const add = readOnly ? null : (
     <Button variant="primary" onClick={() => setAdding(true)}>
@@ -47,16 +62,16 @@ export function AccountsScreen() {
       <PageHeader title="Accounts" actions={add} />
       {body}
       <SidePanel open={adding} onClose={() => setAdding(false)} title="Add account" width={520}>
-        <AccountForm onDone={() => setAdding(false)} />
+        <AccountForm initialKind={addKind} onDone={() => setAdding(false)} />
       </SidePanel>
       <SidePanel
         open={editing !== null && !readOnly}
-        onClose={() => setEditing(null)}
+        onClose={closeEdit}
         title="Edit account"
         subtitle={editing?.name}
         width={520}
       >
-        {editing ? <EditAccountForm key={editing.id} account={editing} onDone={() => setEditing(null)} /> : null}
+        {editing ? <EditAccountForm key={editing.id} account={editing} onDone={closeEdit} /> : null}
       </SidePanel>
       <SidePanel
         open={history !== null}

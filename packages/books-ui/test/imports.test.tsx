@@ -180,6 +180,32 @@ describe("Import chooser", () => {
       "/imports?sourceAccountId=sa-sav&kind=bank",
     );
   });
+
+  test('"Continue where you left off" lists the imports waiting on a decision, from Needs you', async () => {
+    renderChooser({
+      [`GET ${co}/needs-you`]: {
+        items: [
+          { kind: "continueImport", batchId: "b-3", name: "feb.csv", rows: 12 },
+          { kind: "continueImport", batchId: "b-4", name: "Mercury: Checking", rows: 1 },
+          { kind: "readyToLock", month: "2026-10", through: "2026-10-31" },
+        ],
+        count: 3,
+        syncedAt: null,
+      },
+    });
+    const list = await screen.findByRole("list", { name: "Continue where you left off" });
+    const links = within(list).getAllByRole("link");
+    expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["Continue where you left off: feb.csv, 12 rows", "/import/b-3"],
+      ["Continue where you left off: Mercury: Checking, 1 row", "/import/b-4"],
+    ]);
+  });
+
+  test("with nothing waiting, the chooser shows no continue list", async () => {
+    renderChooser({ [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: null } });
+    expect(await screen.findByText("What are you bringing in?")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Continue where you left off" })).not.toBeInTheDocument();
+  });
 });
 
 describe("Column mapping", () => {

@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useSourceAccounts } from "../../api/hooks";
+import { useNeedsYou, useSourceAccounts } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { ImportStatementKind, SourceAccount } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { AccountForm } from "../accounts/AccountForm";
+import { continueText } from "../home/needsYouText";
 import { UploadStep } from "./UploadStep";
 
 const CHOICES: { kind: ImportStatementKind; title: string; line: string }[] = [
@@ -104,6 +105,25 @@ export function BackToSetup() {
   return <Link to="/onboarding/data">Back to setup</Link>;
 }
 
+/**
+ * "Continue where you left off": each import still waiting on a decision (a file or a Mercury sync), from Needs you.
+ * Nothing while it loads, fails or has none.
+ */
+function ContinueList() {
+  const needs = useNeedsYou();
+  const waiting = (needs.data?.items ?? []).flatMap((i) => (i.kind === "continueImport" ? [i] : []));
+  if (waiting.length === 0) return null;
+  return (
+    <ul className="mb-import__continue" aria-label="Continue where you left off">
+      {waiting.map((i) => (
+        <li key={i.batchId}>
+          <Link to={`/import/${encodeURIComponent(i.batchId)}`}>{continueText(i.name, i.rows)}</Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const kindParam = (v: string | null): ImportStatementKind | null => (v === "bank" || v === "card" ? v : null);
 
 /**
@@ -121,6 +141,7 @@ export function ImportChooser() {
   return (
     <div className="mb-report mb-import">
       <PageHeader title="Import" actions={<BackToSetup />} />
+      <ContinueList />
       <KindChoices value={kind} onChoose={choose} />
       {kind ? <AccountPicker kind={kind} value={accountId} onChange={setAccountId} /> : null}
       {kind && accountId ? <UploadStep kind={kind} sourceAccountId={accountId} /> : null}

@@ -337,18 +337,19 @@ test("10. open the demo business: built offline, in demo mode, with real books b
 /** The fixture's checking account (Mercury's name for it, as the pickers list it). */
 const CHECKING = "Mercury Checking";
 
-/** Home → Needs attention → the `Doesn't match your bank` link with its count. */
-const mismatchLink = (page: Page): Locator =>
-  page.getByRole("region", { name: "Needs attention" }).getByRole("link", { name: /^Doesn't match your bank\s*\d+$/ });
+/** Home's "Needs you" list. */
+const needsYou = (page: Page): Locator => page.getByRole("region", { name: "Needs you" });
 
-/** Home's `Doesn't match your bank` count, once the dashboard has loaded. */
+/** Home's "books ≠ bank" lines (`{Account}, {Month}: books $x, bank $y`), once the list has loaded. */
 async function mismatchCount(page: Page): Promise<number> {
   await page.goto("/");
-  const link = mismatchLink(page);
-  await expect(link).toBeVisible();
-  const n = /(\d+)$/.exec(((await link.textContent()) ?? "").trim())?.[1];
-  if (n === undefined) throw new Error("Home shows no Doesn't match your bank count");
-  return Number(n);
+  const list = needsYou(page);
+  await expect(list).toBeVisible();
+  await expect(list.getByText("Loading…")).toHaveCount(0);
+  return list
+    .getByRole("listitem")
+    .filter({ hasText: /: books -?\$[\d,.]+, bank -?\$[\d,.]+/ })
+    .count();
 }
 
 /** A figure of the period summary (`Statement`, `Books`, `Difference`): its value, not the note under it. */
@@ -363,7 +364,7 @@ async function saveStatementBalance(page: Page, amount: string): Promise<void> {
   await expect(form.getByRole("button", { name: "Save balance" })).toBeEnabled();
 }
 
-test("11. reconcile a month: a wrong statement balance shows on Home as doesn't match, the diff finder finds it, and the right one clears it", async ({
+test("11. reconcile a month: a wrong statement balance shows on Home as books ≠ bank, the diff finder finds it, and the right one clears it", async ({
   page,
 }) => {
   // February 2026 (ruling G1): E8 Unknown Merchant 7.50 is dated 2026-02-10. The books end February at 942.50:

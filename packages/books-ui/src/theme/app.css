@@ -1993,16 +1993,6 @@ kbd {
   font-weight: 600;
 }
 
-.mb-home-attention {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mb-home-attention__link,
 .mb-home-share {
   display: grid;
   align-items: center;
@@ -2012,21 +2002,91 @@ kbd {
   border-radius: var(--app-control-radius);
 }
 
-.mb-home-attention__link {
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding: 10px 12px;
-  border: 1px solid var(--border-hairline);
-}
-
-.mb-home-attention__link:hover,
 .mb-home-share:hover {
   background: var(--app-hover);
   color: var(--action-link);
 }
 
-.mb-home-attention__value {
-  font-size: 18px;
-  font-weight: 700;
+/* Needs you: one line per item, its buttons at the end; approve and category groups nested under their line. */
+.mb-needs,
+.mb-needs-groups {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-needs__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.mb-needs__item:first-child {
+  border-top: 0;
+}
+
+.mb-needs__text {
+  flex: 1 1 280px;
+  min-width: 0;
+  color: var(--text-heading);
+}
+
+.mb-needs__actions,
+.mb-needs-group__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mb-needs-groups {
+  flex: 1 1 100%;
+  gap: 4px;
+}
+
+.mb-needs-group {
+  display: grid;
+  grid-template-columns: 2fr 1fr auto 2fr 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--app-control-radius);
+}
+
+.mb-needs-group__payee {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mb-needs-group__total {
+  text-align: right;
+}
+
+.mb-needs-group__source,
+.mb-needs-group__count,
+.mb-needs-group__note {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-needs-group__picker {
+  grid-column: 1 / -1;
+}
+
+.mb-needs__empty {
+  color: var(--text-secondary);
+}
+
+@media (max-width: 720px) {
+  .mb-needs-group {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
 
 .mb-home-shares {

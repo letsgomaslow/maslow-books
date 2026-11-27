@@ -9,6 +9,7 @@ import type { MercuryConnection } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
+import { useHashTarget } from "../../../components/useHashTarget";
 import { Section } from "../Section";
 import { AccountMapping } from "./AccountMapping";
 import { SyncStatus } from "./SyncStatus";
@@ -40,7 +41,10 @@ function ConnectionStatus({ connection }: { connection: MercuryConnection }) {
   );
 }
 
-/** Settings → Mercury connection (working businesses only): the token, kept in the Keychain, and account mapping. */
+/**
+ * Settings → Mercury connection (working businesses only): the token, kept in the Keychain, and account mapping.
+ * Home's "Replace token" links here (`#mercury`).
+ */
 export function MercurySection() {
   const connection = useMercuryConnection();
   const importToken = useImportMercuryToken();
@@ -55,8 +59,9 @@ export function MercurySection() {
     if (saved) setImported(true);
   };
   const failure = connection.error ?? importToken.error ?? remove.error ?? test.error;
+  useHashTarget("mercury", c !== undefined);
   return (
-    <Section title="Mercury connection">
+    <Section title="Mercury connection" id="mercury">
       {c ? <ConnectionStatus connection={c} /> : <p className="mb-report__loading">Loading the connection…</p>}
       {imported ? <EnvImportAdvice /> : null}
       <ErrorAlert message={failure ? `Mercury connection: ${failure.message}` : null} />

@@ -17,6 +17,7 @@ import { formatCents } from "../../format/money";
 import { useOpenEntry } from "../reports/useOpenEntry";
 import { CorrectionDialog } from "./CorrectionDialog";
 import { kindsOf, taskFacts, taskKindCopy, taskLabel } from "./taskCopy";
+import { fixIsEntryPanel, hasTaskFix, taskFix } from "./taskFix";
 
 const STATUSES: { id: TaskStatus; label: string }[] = [
   { id: "open", label: "Open" },
@@ -196,8 +197,8 @@ function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string)
   );
 }
 
-type ActionId = "open" | "apply" | "fix" | "correct" | "dismiss" | "resolve" | "reopen";
-const ACTION_LABEL: Record<ActionId, string> = {
+type ActionId = "goto" | "open" | "apply" | "fix" | "correct" | "dismiss" | "resolve" | "reopen";
+const ACTION_LABEL: Record<Exclude<ActionId, "goto">, string> = {
   open: "Open",
   apply: "Apply Mercury's change",
   fix: "Fix",
@@ -208,17 +209,21 @@ const ACTION_LABEL: Record<ActionId, string> = {
 };
 
 /**
- * Which actions a row offers. An entry in the open period is fixed in its panel; a locked (prior-period) one
- * only by a correcting entry. A balance task has no entry: Open shows its ledger. The mirror only views.
+ * Which actions a row offers. A kind with a real fix (`taskFix`) links to it (`goto`); other kinds' entries in the open
+ * period are fixed in their panel. A locked (prior-period) entry only by a correcting entry, so an entry-panel fix is
+ * not offered there. A balance task has no entry: Open shows its ledger. The mirror only views.
  */
 export function taskActions(task: Task, locked: boolean, readOnly: boolean): ActionId[] {
   const entry = task.journalEntryId !== null;
   const active = task.status === "open" && !readOnly;
+  const known = hasTaskFix(task.kind);
   const out: ActionId[] = [];
+  if (active && known && !(locked && fixIsEntryPanel(task.kind))) out.push("goto");
   if (!entry || locked || !active) out.push("open");
   // Mercury changed a booked transaction: in an open period its change can be applied (never silently).
   if (active && entry && !locked && taskFacts(task.detail).mercuryId) out.push("apply");
-  if (active && entry) out.push(locked ? "correct" : "fix");
+  if (active && entry && locked) out.push("correct");
+  if (active && entry && !locked && !known) out.push("fix");
   if (active) out.push("dismiss", "resolve");
   if (!readOnly && task.status !== "open") out.push("reopen");
   return out;
@@ -231,19 +236,33 @@ function TaskActions(props: { task: Task; locked: boolean; onCorrect: (entryId: 
   const label = taskLabel(task);
   return (
     <div className="mb-tasks-table__buttons">
-      {taskActions(task, props.locked, readOnly).map((action) => (
-        <Button
-          key={action}
-          size="sm"
-          variant={action === "fix" || action === "correct" || action === "apply" ? "secondary" : "ghost"}
-          aria-label={`${ACTION_LABEL[action]} ${label}`}
-          disabled={run.pending && action !== "open" && action !== "fix" && action !== "correct"}
-          onClick={() => run.act(action)}
-        >
-          {ACTION_LABEL[action]}
-        </Button>
-      ))}
+      {taskActions(task, props.locked, readOnly).map((action) =>
+        action === "goto" ? (
+          <FixLink key={action} task={task} label={label} />
+        ) : (
+          <Button
+            key={action}
+            size="sm"
+            variant={action === "fix" || action === "correct" || action === "apply" ? "secondary" : "ghost"}
+            aria-label={`${ACTION_LABEL[action]} ${label}`}
+            disabled={run.pending && action !== "open" && action !== "fix" && action !== "correct"}
+            onClick={() => run.act(action)}
+          >
+            {ACTION_LABEL[action]}
+          </Button>
+        ),
+      )}
     </div>
+  );
+}
+
+/** The task kind's real fix (`taskFix`), as a link styled like the row's buttons. */
+function FixLink({ task, label }: { task: Task; label: string }) {
+  const fix = taskFix(task);
+  return (
+    <Link className="mb-button mb-button--secondary mb-button--sm" to={fix.to} aria-label={`${fix.label} ${label}`}>
+      {fix.label}
+    </Link>
   );
 }
 

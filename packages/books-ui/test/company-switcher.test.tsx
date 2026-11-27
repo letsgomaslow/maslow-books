@@ -84,6 +84,7 @@ function emptyAnswer(path: string): unknown {
   if (scope === "/reports/cash-flow") return { columns, startingBalances: [], endingBalances: [], ledgers: [] };
   if (scope === "/reports/trial-balance") return { rows: [], totalDebits: "0", totalCredits: "0" };
   if (scope === "/dashboard") return emptyDashboard();
+  if (scope === "/needs-you") return { items: [], count: 0, syncedAt: null };
   if (scope === "/source-accounts") return [];
   if (scope === "/tax/estimated") return ESTIMATED_2026;
   if (scope === "/tax/money") return emptyTaxMoney();
