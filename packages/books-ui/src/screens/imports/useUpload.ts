@@ -9,6 +9,8 @@ export interface UploadItem {
   state: UploadState;
   batchId: string | null;
   error: string | null;
+  /** The file was brought in before: `batchId` is that earlier batch, and nothing new was staged. */
+  sameFile?: "posted" | "waiting";
 }
 
 /** Only CSV and PDF statements are taken here (receipts have their own upload). */
@@ -36,8 +38,8 @@ export function useUpload() {
     }
     started();
     try {
-      const { batchId } = await upload.mutateAsync({ ...target, file: { name: file.name, data: file } });
-      return { name: file.name, state: "done", batchId, error: null };
+      const { batchId, sameFile } = await upload.mutateAsync({ ...target, file: { name: file.name, data: file } });
+      return { name: file.name, state: "done", batchId, error: null, sameFile };
     } catch (e) {
       return {
         name: file.name,

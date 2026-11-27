@@ -11,6 +11,10 @@ const STATE_TEXT: Record<UploadItem["state"], string> = {
   failed: "Failed",
 };
 
+/** A file that was already added opens its earlier batch with the "Already added" page (A9). */
+const reviewPath = (item: UploadItem): string =>
+  `/import/${item.batchId}${item.sameFile === "posted" ? "?reupload=1" : ""}`;
+
 function UploadList({ items }: { items: UploadItem[] }) {
   if (items.length === 0) return null;
   return (
@@ -23,7 +27,9 @@ function UploadList({ items }: { items: UploadItem[] }) {
           {item.batchId ? (
             <>
               {" "}
-              <Link to={`/import/${item.batchId}`}>Review {item.name}</Link>
+              <Link to={reviewPath(item)}>
+                {item.sameFile === "posted" ? `Already added: ${item.name}` : `Review ${item.name}`}
+              </Link>
             </>
           ) : null}
         </li>
@@ -46,7 +52,7 @@ export function UploadStep({ kind, sourceAccountId }: { kind: ImportStatementKin
     if (files.length === 0 || busy || readOnly) return;
     const done = await run(files, { sourceAccountId, kind });
     const [only] = done;
-    if (done.length === 1 && only?.batchId) navigate(`/import/${only.batchId}`);
+    if (done.length === 1 && only?.batchId) navigate(reviewPath(only));
   };
   const onChange = (e: ChangeEvent<HTMLInputElement>) => {
     const files = [...(e.target.files ?? [])];

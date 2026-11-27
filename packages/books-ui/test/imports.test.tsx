@@ -323,31 +323,51 @@ describe("Statement review", () => {
 
   test("says a re-uploaded file has nothing new", async () => {
     // Midday UTC: the same calendar day in any US time zone.
-    const earlier = { id: "b-0", createdAt: "2026-02-03T12:00:00.000Z" };
-    const added = review({
-      batch: { ...review().batch, id: "b-0", status: "posted", postedAt: "2026-02-03T12:05:00.000Z" },
-    });
-    renderReview(review({ batch: { ...review().batch, sameFileBatch: earlier } }), {
-      [`GET ${co}/imports/b-0`]: added,
-    });
+    const added = review({ batch: { ...review().batch, status: "posted", postedAt: "2026-02-03T12:05:00.000Z" } });
+    renderInShell(
+      "/import/b-1?reupload=1",
+      { ...defaultRoutes(), ...NO_AI_ROUTES, [`GET ${co}/ledgers`]: LEDGERS, [`GET ${B}`]: added },
+      IMPORT_SCREENS,
+    );
     const note = await screen.findByText(/^Already added on Feb 3, 2026\. Nothing new in this file\./);
-    expect(within(note).getByRole("link", { name: "Open that import" })).toHaveAttribute("href", "/import/b-0");
-    // No review starts: no statement check, no rows, no Add button.
+    expect(within(note).getByRole("link", { name: "Open that import" })).toHaveAttribute("href", "/import/b-1");
+    // No review starts: no status line or ?, no statement check, no rows, no Add button.
+    expect(screen.queryByText(/Waiting for your OK/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "What does Waiting for your OK mean?" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Matches your statement" })).toBeNull();
     expect(screen.queryByRole("grid", { name: "Statement rows" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Add \d/ })).toBeNull();
-    // The copy this upload made can be thrown away.
-    expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
   });
 
-  test("an earlier copy still waiting is not called added", async () => {
-    const earlier = { id: "b-0", createdAt: "2026-02-03T12:00:00.000Z" };
-    renderReview(review({ batch: { ...review().batch, sameFileBatch: earlier } }), {
-      [`GET ${co}/imports/b-0`]: review({ batch: { ...review().batch, id: "b-0" } }),
-    });
+  test("uploading a file that was already added opens the Already added page and stages nothing", async () => {
+    const added = review({ batch: { ...review().batch, status: "posted", postedAt: "2026-02-03T12:05:00.000Z" } });
+    const { calls } = renderInShell(
+      "/import",
+      {
+        ...defaultRoutes(),
+        ...NO_AI_ROUTES,
+        [`GET ${co}/source-accounts`]: ACCOUNTS,
+        [`POST ${co}/imports`]: { batchId: "b-1", sameFile: "posted" },
+        [`GET ${B}`]: added,
+        [`GET ${co}/ledgers`]: LEDGERS,
+      },
+      IMPORT_SCREENS,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /Bank account statement/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Savings" }));
+    await userEvent.upload(
+      screen.getByLabelText("Choose statement files (CSV or PDF)"),
+      new File(["Date,Amount\n"], "feb.csv", { type: "text/csv" }),
+    );
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/import/b-1?reupload=1"));
+    expect(await screen.findByText(/^Already added on Feb 3, 2026/)).toBeInTheDocument();
+    expect(writes(calls)).toHaveLength(1);
+  });
+
+  test("a file still waiting opens its waiting review as it is", async () => {
+    renderReview(review());
     await screen.findByRole("region", { name: "Matches your statement" });
     expect(screen.queryByText(/Already added/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Open that import" })).toHaveAttribute("href", "/import/b-0");
   });
 
   test("a new file shows no earlier-upload note", async () => {

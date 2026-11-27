@@ -118,7 +118,7 @@ async function booksWithChecking(page: Page, files: StatementFiles): Promise<voi
   await postImport(page, files.truth.checking.rows.length);
 }
 
-test("2. dedupe: the same CSV again says it is already added, and no review starts", async ({ page }) => {
+test("2. dedupe: the same CSV again says it is already added, and nothing new is staged", async ({ page }) => {
   const files = await statementFiles();
   await booksWithChecking(page, files);
   await chooseStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
@@ -126,10 +126,16 @@ test("2. dedupe: the same CSV again says it is already added, and no review star
     page.getByText(/^Already added on [A-Z][a-z]{2} \d{1,2}, \d{4}\. Nothing new in this file\./),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Open that import" })).toBeVisible();
+  await expect(page.getByText("Waiting for your OK")).toHaveCount(0);
   // No review: no statement check, no rows, nothing to add.
   await expect(tieOut(page)).toHaveCount(0);
   await expect(page.getByRole("grid", { name: "Statement rows" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Add \d+ transactions?$/ })).toHaveCount(0);
+  // A third upload says the same, and the chooser offers nothing to continue.
+  await chooseStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
+  await expect(page.getByText(/^Already added on /)).toBeVisible();
+  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Add transactions" }).click();
+  await expect(page.getByText(/Continue where you left off/)).toHaveCount(0);
 });
 
 test("3. rule: one Corner Bistro saved as Meals becomes a rule that categorizes the rest", async ({ page }) => {

@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
-import { bankTransactions, mercuryTransactions, sourceAccounts } from "../src/db/schema.ts";
+import { bankTransactions, importBatches, mercuryTransactions, sourceAccounts } from "../src/db/schema.ts";
 import {
   createCompany,
   discardBatch,
@@ -12,10 +12,11 @@ import {
   normalizeDescription,
   postBatch,
   similarity,
+  stageStatement,
   undoBatch,
 } from "../src/index.ts";
 import { MINI_EXPORT, newTestDb } from "./helpers.ts";
-import { type Books, booksFor, row, starterBooks } from "./import-helpers.ts";
+import { type Books, booksFor, extractRows, row, starterBooks } from "./import-helpers.ts";
 
 let db: BooksDb;
 let books: Books;
@@ -62,18 +63,47 @@ const TEN = Array.from({ length: 10 }, (_, i) =>
 );
 
 describe("dedupe", () => {
-  it("re-upload flags every row", async () => {
+  it("re-uploading a file stages nothing: the earlier batch is the answer", async () => {
+    const batches = () => db.$count(importBatches, eq(importBatches.companyId, books.companyId));
     const first = await books.upload(checking.id, "march.csv bytes", TEN);
+    // Still waiting: the second upload opens that batch.
+    expect(await books.upload(checking.id, "march.csv bytes", TEN)).toBe(first);
+    expect(await batches()).toBe(1);
     expect((await postBatch(db, books.companyId, first, "test")).posted).toBe(10);
-    const again = await books.upload(checking.id, "march.csv bytes", TEN);
-    const r = await review(again);
-    expect(r.rows.every((x) => x.status === "duplicate" && x.decision === "skip")).toBe(true);
-    expect(r.rows.every((x) => x.duplicateOf?.batchId === first && x.duplicateOf.bankTransactionId)).toBe(true);
-    expect(r.batch.sameFileBatch?.id).toBe(first);
-    expect(r.counts).toMatchObject({ duplicates: 10, toPost: 0 });
-    expect(await postBatch(db, books.companyId, again, "test")).toMatchObject({ posted: 0, skipped: 10 });
+    // Added: the second and the third upload both answer with it, and no batch appears.
+    expect(await books.upload(checking.id, "march.csv bytes", TEN)).toBe(first);
+    expect(await books.upload(checking.id, "march.csv bytes", TEN)).toBe(first);
+    expect(await batches()).toBe(1);
     const other = await books.upload(checking.id, "april.csv bytes", [row("2026-04-02", "VENDOR Z", -5n)]);
-    expect((await review(other)).batch.sameFileBatch).toBeNull();
+    expect(other).not.toBe(first);
+    expect(await batches()).toBe(2);
+  });
+
+  it("says whether the earlier batch was added or is still waiting", async () => {
+    const input = (bytes: string) => ({
+      sourceAccountId: checking.id,
+      statementKind: "bank" as const,
+      fileName: "statement.csv",
+      mediaType: "text/csv",
+      bytes: new TextEncoder().encode(bytes),
+    });
+    const extract = extractRows(TEN, "bank");
+    const stage = (bytes: string) => stageStatement(db, books.store, books.companyId, input(bytes), extract, "test");
+    const first = await stage("june.csv bytes");
+    expect(first.sameFile).toBeUndefined();
+    expect(await stage("june.csv bytes")).toEqual({ batchId: first.batchId, sameFile: "waiting" });
+    await postBatch(db, books.companyId, first.batchId, "test");
+    expect(await stage("june.csv bytes")).toEqual({ batchId: first.batchId, sameFile: "posted" });
+  });
+
+  it("a discarded or undone batch doesn't count: the file can come in again", async () => {
+    const first = await books.upload(checking.id, "may.csv bytes", TEN);
+    await discardBatch(db, books.companyId, first, "test");
+    const second = await books.upload(checking.id, "may.csv bytes", TEN);
+    expect(second).not.toBe(first);
+    await postBatch(db, books.companyId, second, "test");
+    await undoBatch(db, books.companyId, second, "test");
+    expect(await books.upload(checking.id, "may.csv bytes", TEN)).not.toBe(second);
   });
 
   it("identical same-day rows are two rows, and both are caught on re-upload", async () => {

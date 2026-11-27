@@ -72,7 +72,8 @@ function uploadRoutes(router: Router, db: BooksDb, deps: ImportDeps): void {
     const c = companyOf(res).id;
     const extract = file.mediaType === "application/pdf" ? localPdfExtract : csvExtractor(db, c, sourceAccountId);
     const input = { sourceAccountId, statementKind: kind, ...file };
-    sendJson(res, await stageStatement(db, deps.store, c, input, extract, ACTOR), 201);
+    const staged = await stageStatement(db, deps.store, c, input, extract, ACTOR);
+    sendJson(res, staged, staged.sameFile ? 200 : 201);
   });
   router.get("/imports", async (req, res) => {
     sendJson(res, await listImportBatches(db, companyOf(res).id, parse(importHistoryQuery, req.query)));

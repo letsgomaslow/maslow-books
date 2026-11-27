@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   useAcknowledgeImportSkips,
   useImportCsvPreview,
@@ -263,39 +263,18 @@ function SameFileNote({ earlier }: { earlier: { id: string; createdAt: string } 
   );
 }
 
-type AddedEarlier = { state: "no" } | { state: "checking" } | { state: "yes"; on: string };
-
 /**
- * A9: a staged batch of a file whose earlier batch was added. The earlier batch is read for the day it was added; a
- * copy still waiting (or undone) isn't "already added", so that case keeps the ordinary review.
+ * A9: a re-uploaded file stages nothing; the upload answers with the batch that already holds it, and the page opens
+ * with `?reupload=1`. When that batch was added, this says so and no review starts.
  */
-function useAddedEarlier(review: BatchReview | undefined): AddedEarlier {
-  const same = review && review.batch.status === "staged" ? review.batch.sameFileBatch : null;
-  const earlier = useImportReview(same?.id ?? null);
-  if (!same) return { state: "no" };
-  if (earlier.isPending) return { state: "checking" };
-  const batch = earlier.data?.batch;
-  if (batch?.status !== "posted") return { state: "no" };
-  return { state: "yes", on: batch.postedAt ?? same.createdAt };
-}
-
-/** "Already added on Feb 3, 2026. Nothing new in this file." and no review: the copy this upload made can go. */
-function AlreadyAdded(props: { review: BatchReview; earlierId: string; on: string }) {
-  const { readOnly } = useCompany();
-  const [discarding, setDiscarding] = useState(false);
-  const day = formatDate(todayIso(new Date(props.on)), "long");
+function AlreadyAdded({ batchId, on }: { batchId: string; on: string }) {
+  const day = formatDate(todayIso(new Date(on)), "long");
   return (
     <section className="mb-import__panel" aria-label="Already added">
       <p role="status">
         {`Already added on ${day}. Nothing new in this file. `}
-        <Link to={`/import/${encodeURIComponent(props.earlierId)}`}>Open that import</Link>
+        <Link to={`/import/${encodeURIComponent(batchId)}`}>Open that import</Link>
       </p>
-      {readOnly ? null : (
-        <div className="mb-settings__actions">
-          <Button onClick={() => setDiscarding(true)}>Discard</Button>
-        </div>
-      )}
-      {discarding ? <DiscardReview review={props.review} onClose={() => setDiscarding(false)} /> : null}
     </section>
   );
 }
@@ -321,7 +300,8 @@ function Review({ batchId }: { batchId: string }) {
   const meta = r && !sync ? (r.batch.fileName ?? `${BANK_CONNECTION_NAME} sync`) : null;
   const title =
     r && sync ? `${BANK_CONNECTION_NAME} sync for ${r.batch.sourceAccountName}: check and add` : "Review import";
-  const added = useAddedEarlier(r);
+  const [params] = useSearchParams();
+  const alreadyAdded = params.get("reupload") === "1" && r?.batch.status === "posted";
   // A Mercury batch goes back to its Settings list. One with more to show (a correction to post, a warning, a held
   // row's explanation) stays on the page.
   const onPosted = (result: ImportPostResult) => {
@@ -333,9 +313,8 @@ function Review({ batchId }: { batchId: string }) {
   };
   let body: ReactNode;
   if (review.error) body = <ErrorAlert message={`Could not load the import: ${review.error.message}`} />;
-  else if (!r || added.state === "checking") body = <p className="mb-report__loading">Loading the import…</p>;
-  else if (added.state === "yes" && r.batch.sameFileBatch)
-    body = <AlreadyAdded review={r} earlierId={r.batch.sameFileBatch.id} on={added.on} />;
+  else if (!r) body = <p className="mb-report__loading">Loading the import…</p>;
+  else if (alreadyAdded) body = <AlreadyAdded batchId={batchId} on={r.batch.postedAt ?? r.batch.createdAt} />;
   else if (needsMapping && r.csv && !readOnly)
     body = (
       <MappingStep
@@ -354,13 +333,13 @@ function Review({ batchId }: { batchId: string }) {
         meta={meta}
         actions={canRemap && !remapping ? <Button onClick={() => setRemapping(true)}>Change columns</Button> : null}
       />
-      {r ? (
+      {r && !alreadyAdded ? (
         <p className="mb-muted">
           {`${r.batch.sourceAccountName} · ${statusOf(r.batch)}`}
           {r.batch.status === "staged" ? <HelpTerm id="waiting-for-your-ok" /> : null}
         </p>
       ) : null}
-      {r?.batch.sameFileBatch && added.state === "no" ? <SameFileNote earlier={r.batch.sameFileBatch} /> : null}
+      {r?.batch.sameFileBatch && !alreadyAdded ? <SameFileNote earlier={r.batch.sameFileBatch} /> : null}
       {posted ? <PostedSummary result={posted} batchId={batchId} /> : null}
       {body}
     </div>

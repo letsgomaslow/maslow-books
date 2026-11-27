@@ -228,6 +228,8 @@ export interface ImportHistoryRow {
 
 export interface ImportUploadResult {
   batchId: string;
+  /** The file was brought in before: `batchId` is that batch (added, or still waiting) and nothing new was staged. */
+  sameFile?: "posted" | "waiting";
 }
 
 /** `PUT /imports/:batchId/mapping`. */

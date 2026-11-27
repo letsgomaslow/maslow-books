@@ -1,4 +1,4 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { importBatches, importRows } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
@@ -269,9 +269,41 @@ function failureOf(result: Exclude<ExtractResult, { kind: "rows" }>): ParseFailu
 const formatOf = (input: StageStatementInput): "csv" | "pdf" =>
   input.mediaType === "application/pdf" || input.fileName.toLowerCase().endsWith(".pdf") ? "pdf" : "csv";
 
+/** What a re-upload of a known file meets: its earlier batch was added ("posted") or is still waiting. */
+export type SameFile = "posted" | "waiting";
+
+/**
+ * The earlier batch of this file (same bytes) in this account that still counts: one already posted wins over one
+ * still waiting. Discarded and undone batches don't count, so that file can be brought in again.
+ */
+async function earlierBatchOf(
+  db: DbOrTx,
+  companyId: string,
+  sourceAccountId: string,
+  fileId: string,
+): Promise<{ id: string; status: SameFile } | null> {
+  const hits = await db
+    .select({ id: importBatches.id, status: importBatches.status })
+    .from(importBatches)
+    .where(
+      and(
+        eq(importBatches.companyId, companyId),
+        eq(importBatches.sourceAccountId, sourceAccountId),
+        eq(importBatches.fileId, fileId),
+        inArray(importBatches.status, ["posted", "staged"]),
+      ),
+    )
+    .orderBy(desc(importBatches.createdAt));
+  const posted = hits.find((h) => h.status === "posted");
+  const hit = posted ?? hits[0];
+  return hit ? { id: hit.id, status: hit.status === "posted" ? "posted" : "waiting" } : null;
+}
+
 /**
  * Stores the file, reads it with `extract`, and stages its rows for review (a file that can't be read stages as a
  * parse failure, which can't post). Nothing reaches the books until the batch ties out and is posted.
+ * A file this account already brought in stages nothing: the answer is the earlier batch, with `sameFile` saying
+ * whether it was added or is still waiting.
  */
 export async function stageStatement(
   db: BooksDb,
@@ -280,13 +312,15 @@ export async function stageStatement(
   input: StageStatementInput,
   extract: Extract,
   actor: string,
-): Promise<{ batchId: string }> {
+): Promise<{ batchId: string; sameFile?: SameFile }> {
   await db.transaction(async (tx) => {
     await loadWritableCompany(tx, companyId);
     assertKindMatches(await loadImportAccount(tx, companyId, input.sourceAccountId), input.statementKind);
   });
   const file = await store.put(companyId, input.bytes, { fileName: input.fileName, mediaType: input.mediaType });
   const { sourceAccountId, statementKind, fileName, mediaType } = input;
+  const earlier = await earlierBatchOf(db, companyId, sourceAccountId, file.id);
+  if (earlier) return { batchId: earlier.id, sameFile: earlier.status };
   const result = await extract(input.bytes, { companyId, sourceAccountId, statementKind, fileName, mediaType });
   const format = formatOf(input);
   const base = { sourceAccountId, statementKind, format, fileId: file.id };
