@@ -67,7 +67,7 @@ export function MercurySection() {
   const failure = connection.error ?? importToken.error ?? remove.error ?? test.error;
   useHashTarget("mercury", c !== undefined);
   return (
-    <Section title="Mercury connection" id="mercury">
+    <Section title="Mercury connection" id="mercury" level={3}>
       {c ? <ConnectionStatus connection={c} /> : <p className="mb-report__loading">Loading the connection…</p>}
       {imported ? <EnvImportAdvice /> : null}
       {firstSync && c?.connected ? <FirstSyncSummary result={firstSync} /> : null}

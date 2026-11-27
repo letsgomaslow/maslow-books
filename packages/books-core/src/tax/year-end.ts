@@ -232,7 +232,7 @@ function businessItem(profile: BusinessProfile): YearEndItem {
       missing.length === 0
         ? "Legal name, tax classification, EIN and address are on file"
         : `Missing: ${missing.join(", ")}`,
-    link: "/settings",
+    link: "/settings#your-business",
   };
 }
 
@@ -269,7 +269,13 @@ async function mappedItem(db: BooksDb, companyId: string, y: number): Promise<Ye
     if (!(e instanceof TaxError) || e.code === "UNKNOWN_TAX_LINE") throw e;
     const noForm = e.code === "NO_TAX_CLASSIFICATION";
     const detail = noForm ? "Choose the tax classification in Settings → Business details first" : e.message;
-    return { ...base, ok: false, count: null, detail, link: noForm ? "/settings" : `/taxes/mapping?year=${y}` };
+    return {
+      ...base,
+      ok: false,
+      count: null,
+      detail,
+      link: noForm ? "/settings#your-business" : `/taxes/mapping?year=${y}`,
+    };
   }
 }
 

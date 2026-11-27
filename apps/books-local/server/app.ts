@@ -32,6 +32,7 @@ import { closeRoutes } from "./routes/close.ts";
 import { companyRoutes } from "./routes/companies.ts";
 import { cpaPackageRoutes } from "./routes/cpa-package.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
+import { dataLocationRoutes } from "./routes/data-location.ts";
 import { entryRoutes } from "./routes/entries.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { importRoutes } from "./routes/imports.ts";
@@ -70,6 +71,10 @@ export interface AppOptions {
   ai?: { providers: AiProvider[]; registry?: AiRegistry };
   /** Where uploaded statements and receipts are kept; default `BOOKS_FILES_DIR`, else `<maslow-books>/.data/files`. */
   filesDir?: string;
+  /** The PGlite folder `main.ts` opened, shown in Settings → Your data. Absent: that page says nothing is saved. */
+  dataDir?: string;
+  /** Shows a path in Finder (`main.ts` passes `open -R`); absent, "Show in Finder" is refused and nothing runs. */
+  reveal?: (path: string) => Promise<void>;
 }
 
 /**
@@ -188,6 +193,8 @@ export function createApp(db: BooksDb, options: AppOptions = {}): express.Expres
   app.use("/api/companies", companyRoutes(db, shared));
   app.use("/api/companies/:companyId", scopedRoutes(db, opts, shared));
   app.use("/api/ai", aiRoutes(db, { registry, secrets }));
+  const filesDir = opts.filesDir ?? defaultFilesDir();
+  app.use("/api/data-location", dataLocationRoutes({ dataDir: opts.dataDir, filesDir, reveal: opts.reveal }));
   app.use("/api", notFoundHandler);
   if (opts.staticDir && existsSync(opts.staticDir)) serveClient(app, opts.staticDir);
   app.use(errorHandler);

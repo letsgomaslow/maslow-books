@@ -17,6 +17,7 @@ import {
 } from "@maslow/books-core";
 import { type AppOptions, aiProvidersFromEnv, createApp, mercurySyncDeps } from "./app.ts";
 import { createMercurySync, schedulerEnabled, startMercuryScheduler } from "./mercury-scheduler.ts";
+import { revealInFinder } from "./routes/data-location.ts";
 
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 5180;
@@ -127,7 +128,8 @@ export async function main(): Promise<void> {
     await backfillOwnerPicks(db);
     const syncDeps = mercurySyncDeps(db, opts);
     const runner = createMercurySync(syncDeps);
-    const server = await listen(db, portFromEnv(), { ...opts, mercury: { ...opts.mercury, sync: runner } });
+    const served = { ...opts, dataDir, reveal: revealInFinder, mercury: { ...opts.mercury, sync: runner } };
+    const server = await listen(db, portFromEnv(), served);
     const scheduler = schedulerEnabled(process.env) ? startMercuryScheduler(syncDeps) : null;
     shutdownOnSignal(server, db, async () => {
       scheduler?.stop();

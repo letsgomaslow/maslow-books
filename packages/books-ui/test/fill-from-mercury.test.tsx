@@ -51,7 +51,7 @@ function routes(): Record<string, unknown> {
 
 async function openDialog() {
   const { calls } = renderInShell("/settings", routes(), [{ path: "settings", element: <SettingsScreen /> }]);
-  const region = await screen.findByRole("region", { name: "Business details" });
+  const region = await screen.findByRole("region", { name: "Your business" });
   await userEvent.click(await within(region).findByRole("button", { name: "Fill from Mercury" }));
   const dialog = await screen.findByRole("dialog", { name: "Fill from Mercury" });
   await within(dialog).findByRole("table");

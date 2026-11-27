@@ -53,7 +53,7 @@ function routes(profile: BusinessProfile = PROFILE, put?: unknown): Record<strin
 const renderSettings = (r = routes()) =>
   renderInShell("/settings", r, [{ path: "settings", element: <SettingsScreen today="2026-11-22" /> }]);
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
-const section = () => screen.findByRole("region", { name: "Business details" });
+const section = () => screen.findByRole("region", { name: "Your business" });
 /** The `dd` of the row whose `dt` is `term`. */
 function value(region: HTMLElement, term: string): HTMLElement {
   const dd = within(region).getByText(term, { selector: "dt" }).nextElementSibling;
@@ -66,7 +66,7 @@ async function openForm() {
 }
 
 describe("Business details", () => {
-  test("shows the saved details above the Company section, with the EIN masked until shown", async () => {
+  test("shows the saved details above the Connections section, with the EIN masked until shown", async () => {
     renderSettings();
     const region = await section();
     await waitFor(() => expect(value(region, "Legal business name")).toHaveTextContent("Maslow AI LLC"));
@@ -78,8 +78,8 @@ describe("Business details", () => {
     expect(value(region, "Business activity code (NAICS)")).toHaveTextContent("541511");
     expect(value(region, "Business address")).toHaveTextContent("1 Market St, San Francisco, CA 94105");
     expect(value(region, "Fiscal year end")).toHaveTextContent("Dec 31 (calendar year)");
-    const company = screen.getByRole("region", { name: "Company" });
-    expect(region.compareDocumentPosition(company) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const connections = screen.getByRole("region", { name: "Connections" });
+    expect(region.compareDocumentPosition(connections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     expect(value(region, "EIN")).toHaveTextContent("••-•••1234");
     expect(screen.queryByText("12-3451234")).not.toBeInTheDocument();

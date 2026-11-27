@@ -130,7 +130,13 @@ function emptyDashboard() {
 
 /** `mockFetch` routes for `companies`, with every company's reads answered empty. */
 function routesFor(companies: Company[] | ((c: Call) => Company[]), extra: Record<string, unknown> = {}) {
-  const routes: Record<string, unknown> = { "GET /api/companies": companies, ...NO_AI_ROUTES, ...extra };
+  const where = { booksFile: "/tmp/books.db", receiptsFolder: "/tmp/files" };
+  const routes: Record<string, unknown> = {
+    "GET /api/companies": companies,
+    "GET /api/data-location": where,
+    ...NO_AI_ROUTES,
+    ...extra,
+  };
   return new Proxy(routes, {
     has: (target, key) => key in target || (typeof key === "string" && emptyAnswer(key.slice(4)) !== undefined),
     get: (target, key) => (key in target ? target[key as string] : emptyAnswer(String(key).slice(4))),

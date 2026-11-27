@@ -188,19 +188,23 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
   await dialog.getByRole("button", { name: "Close books", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Settings" }).click();
-  const company = page.getByRole("region", { name: "Company" });
-  const closedThrough = company.getByRole("term").filter({ hasText: "Books closed through" }).locator("..");
+  const business = page.getByRole("region", { name: "Your business" });
+  const closedThrough = business.getByRole("term").filter({ hasText: "Books locked through" }).locator("..");
   await expect(closedThrough.getByRole("definition")).toHaveText("Jan 31, 2026");
 
   // Mark 2025's taxes filed (the default is the last Dec 31 closed): Reopen then stops at that date.
-  const taxes = company.getByRole("term").filter({ hasText: "Taxes filed through" }).locator("..");
+  const taxes = page
+    .getByRole("region", { name: "Taxes" })
+    .getByRole("term")
+    .filter({ hasText: "Return filed for" })
+    .locator("..");
   await expect(taxes.getByRole("definition")).toContainText("Not set");
-  await taxes.getByRole("button", { name: "Change taxes filed through" }).click();
+  await taxes.getByRole("button", { name: "Change return filed for" }).click();
   const taxesDialog = page.getByRole("dialog", { name: "Taxes filed through" });
   await expect(taxesDialog.getByLabel("Taxes filed through")).toHaveValue("2025-12-31");
   await taxesDialog.getByRole("button", { name: "Save" }).click();
   await expect(taxesDialog).toHaveCount(0);
-  await expect(taxes.getByRole("definition")).toContainText("Dec 31, 2025");
+  await expect(taxes.getByRole("definition")).toContainText("2025");
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Lock a month" }).click();
   await page.getByRole("button", { name: "Reopen period" }).click();
   const reopen = page.getByRole("dialog", { name: "Reopen period" });

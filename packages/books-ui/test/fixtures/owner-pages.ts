@@ -1291,6 +1291,10 @@ const settings: OwnerPage = {
     },
     [`GET ${co}/close/checklist`]: CLOSE_CHECKLIST,
     [`GET ${co}/business-profile`]: PROFILE,
+    "GET /api/data-location": {
+      booksFile: "/Users/o/books/.data/books.db",
+      receiptsFolder: "/Users/o/books/.data/files",
+    },
     ...NO_AI_ROUTES,
     ...noTaxMoneyRoutes(WORKING.id),
   }),

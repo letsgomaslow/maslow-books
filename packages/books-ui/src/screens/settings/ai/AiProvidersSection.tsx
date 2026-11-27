@@ -115,7 +115,7 @@ export function AiProvidersSection({ today }: { today: IsoDate }) {
   // Home's AI note links here when the AI needs a sign-in (`/settings#ai-providers`).
   useHashTarget("ai-providers", providers.data !== undefined || providers.error !== null);
   return (
-    <Section title="AI providers" id="ai-providers">
+    <Section title="AI providers" id="ai-providers" level={3}>
       <p className="mb-settings__text">{AI_INTRO}</p>
       <AutoCategorizeSwitch />
       <ErrorAlert message={failure ? `AI providers: ${failure.message}` : null} />

@@ -121,10 +121,10 @@ describe("year-end checklist", () => {
       ["clearing", "Transfers clear to zero", "/cleanup-tasks"],
       ["bankMatch", "Bank accounts match statements through Dec 31", "/reconciliation?year=2026"],
       ["contractors", "1099 contractors complete", "/taxes/contractors?year=2026"],
-      ["business", "Business details complete", "/settings"],
+      ["business", "Business details complete", "/settings#your-business"],
       ["closed", "Books closed through Dec 31", "/month-end/lock?date=2026-12-31"],
       // No tax classification yet: the item fails with the reason and points at Settings (no 409 for the list).
-      ["mapped", "Every account with activity has a tax line", "/settings"],
+      ["mapped", "Every account with activity has a tax line", "/settings#your-business"],
     ]);
     expect(item(c, "mapped")).toMatchObject({ ok: false, count: null });
     expect(item(c, "mapped").detail).toBe("Choose the tax classification in Settings → Business details first");

@@ -1641,6 +1641,15 @@ export interface AiProviders {
   settings: AiSettings;
 }
 
+/** `GET /data-location`: where the books and the receipts really live (absolute paths). */
+export interface DataLocation {
+  booksFile: string;
+  receiptsFolder: string;
+}
+
+/** Which of the two the "Show in Finder" button names: the client never sends a path. */
+export type DataLocationKey = keyof DataLocation;
+
 /** `{ error }` body of every failed API call. */
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: unknown };

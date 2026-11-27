@@ -265,7 +265,7 @@ describe("Settings → Mercury connection", () => {
       [`GET ${m}/tags`]: { groups: [] },
       [`GET ${m}/business-profile`]: { registeredStates: [] },
     });
-    await screen.findByRole("region", { name: "Company" });
+    await screen.findByRole("region", { name: "Your business" });
     expect(screen.queryByRole("region", { name: "Mercury connection" })).toBeNull();
     localStorage.clear();
   });

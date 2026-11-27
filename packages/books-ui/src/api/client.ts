@@ -29,6 +29,8 @@ import type {
   CpaPackageQuery,
   CsvPreview,
   Dashboard,
+  DataLocation,
+  DataLocationKey,
   DateRange,
   DemoOpenInput,
   DepositCandidate,
@@ -424,6 +426,8 @@ export function createBooksClient(opts: ClientOptions) {
     /** Reads Mercury (one call per bank line): only sent when "Receipts in Mercury" is opened. */
     mercuryAttachments: (c: string, entryId: string, signal?: AbortSignal) =>
       get<MercuryAttachmentsResult>(co(c, `/entries/${id(entryId)}/mercury-attachments`), signal),
+    dataLocation: (signal?: AbortSignal) => get<DataLocation>("/data-location", signal),
+    revealDataLocation: (which: DataLocationKey) => call<undefined>("POST", "/data-location/reveal", { which }),
     aiProviders: (signal?: AbortSignal) => get<AiProviders>("/ai/providers", signal),
     /** The owner's AI choices alone: no provider is probed for them. */
     aiSettings: (signal?: AbortSignal) => get<AiSettings>("/ai/settings", signal),

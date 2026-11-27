@@ -99,7 +99,7 @@ test("8. Fill from Mercury: the legal name from Mercury, the EIN shown masked", 
   const world = checkingWorld();
   serveWorld(mock(mercuryMock), world);
   await connect(page, world);
-  const business = page.getByRole("region", { name: "Business details" });
+  const business = page.getByRole("region", { name: "Your business" });
   await business.getByRole("button", { name: "Fill from Mercury" }).click();
   const dialog = page.getByRole("dialog", { name: "Fill from Mercury" });
   await expect(dialog.getByRole("row").filter({ hasText: "Legal business name" })).toContainText(ORG_NAME);

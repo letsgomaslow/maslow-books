@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import { useCompany } from "../../api/provider";
 import type { Company, IsoDate } from "../../api/types";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { useHashTarget } from "../../components/useHashTarget";
 import { formatDate, todayIso } from "../../format/date";
 import { AiProvidersSection } from "./ai/AiProvidersSection";
 import { BusinessSection } from "./BusinessSection";
@@ -11,17 +12,32 @@ import { MercurySection } from "./mercury/MercurySection";
 import { Section } from "./Section";
 import { TagsSection } from "./TagsSection";
 import { TAXES_FILED_NOTE, TaxesFiledDialog } from "./TaxesFiledDialog";
-
-/** `/api/companies` does not expose filesystem paths, so the data folder is described, not shown. */
-export const DATA_FOLDER_NOTE = "Data is stored in the folder set by BOOKS_DATA_DIR (default: maslow-books/.data)";
+import { YourDataSection } from "./YourDataSection";
 
 type SettingsDialog = "taxes";
 
+const SECTIONS: { id: string; title: string }[] = [
+  { id: "your-business", title: "Your business" },
+  { id: "connections", title: "Connections" },
+  { id: "taxes", title: "Taxes" },
+  { id: "tags", title: "Tags" },
+  { id: "your-data", title: "Your data" },
+];
+
+/** The pointer to Tax money's new home is shown through this day. */
+const TAX_MONEY_POINTER_UNTIL: IsoDate = "2027-01-31";
+
+/** Scrolls to the section the URL's hash names, once the page has what it needs. */
+function HashTarget({ id, ready }: { id: string; ready: boolean }) {
+  useHashTarget(id, ready);
+  return null;
+}
+
 /**
- * Business details (the owner's legal and tax facts), the Mercury connection (working businesses only), the AI
- * providers (app-wide, whichever business is selected), company facts (with the taxes-filed date) and the tag list.
- * Month close and tax money have their own pages (`/month-end/lock`, `/taxes/tax-money`). The mirror only views its
- * own books.
+ * A contents list, then Your business (the owner's facts and Business details), Connections (Mercury for working
+ * businesses, then the AI providers, which are app-wide), Taxes (the return filed), Tags and Your data (where the
+ * books and receipts live). Month lock and tax money have their own pages (`/month-end/lock`, `/taxes/tax-money`). The
+ * mirror only views its own books.
  */
 export function SettingsScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
@@ -29,18 +45,24 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
   const { hash } = useLocation();
   // Tax money used to be a section here: `/settings#tax-money` still lands on it.
   if (hash === "#tax-money") return <Navigate to="/taxes/tax-money" replace />;
+  const now = today ?? todayIso();
   return (
     <div className="mb-settings">
       <PageHeader title="Settings" />
-      {company ? <BusinessSection readOnly={readOnly} /> : null}
-      {company && !readOnly && !company.isDemo ? <MercurySection /> : null}
-      <AiProvidersSection today={today ?? todayIso()} />
+      <Contents />
+      {SECTIONS.map((s) => (
+        <HashTarget key={s.id} id={s.id} ready={s.id === "your-business" || s.id === "taxes" ? !!company : true} />
+      ))}
+      {company ? <BusinessSection readOnly={readOnly} /> : <p className="mb-report__loading">Loading your business…</p>}
+      <Section title="Connections" id="connections">
+        {company && !readOnly && !company.isDemo ? <MercurySection /> : null}
+        <AiProvidersSection today={now} />
+      </Section>
       {company ? (
-        <CompanySection company={company} readOnly={readOnly} onChangeTaxes={() => setDialog("taxes")} />
-      ) : (
-        <p className="mb-report__loading">Loading company…</p>
-      )}
+        <TaxesSection company={company} readOnly={readOnly} today={now} onChange={() => setDialog("taxes")} />
+      ) : null}
       <TagsSection />
+      <YourDataSection />
       {dialog === "taxes" && company?.closeDate && !readOnly ? (
         <TaxesFiledDialog
           closeDate={company.closeDate}
@@ -52,40 +74,45 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
   );
 }
 
-const closedThrough = (company: Company): string =>
-  company.closeDate ? formatDate(company.closeDate, "long") : "Not closed yet";
-
-interface CompanySectionProps {
-  company: Company;
-  readOnly: boolean;
-  onChangeTaxes: () => void;
+function Contents() {
+  return (
+    <nav aria-label="On this page" className="mb-settings__contents">
+      <ul>
+        {SECTIONS.map((s) => (
+          <li key={s.id}>
+            <Link to={{ hash: `#${s.id}` }}>{s.title}</Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
 }
 
-function CompanySection({ company, readOnly, onChangeTaxes }: CompanySectionProps) {
-  const facts: [string, string][] = [
-    ["Name", company.name],
-    ["Books start", formatDate(company.booksStartDate, "long")],
-    ["Accounting basis", "Cash"],
-    ["Data folder", DATA_FOLDER_NOTE],
-    ["Books closed through", closedThrough(company)],
-  ];
+/** "Return filed for 2025" when the date is a year end; any other date is said in full. */
+function returnFiled(date: IsoDate | null): string {
+  if (!date) return "Not set";
+  return date.endsWith("-12-31") ? date.slice(0, 4) : `Through ${formatDate(date, "long")}`;
+}
+
+interface TaxesSectionProps {
+  company: Company;
+  readOnly: boolean;
+  today: IsoDate;
+  onChange: () => void;
+}
+
+function TaxesSection({ company, readOnly, today, onChange }: TaxesSectionProps) {
   return (
-    <Section title="Company">
+    <Section title="Taxes" id="taxes">
       <dl className="mb-facts mb-settings__facts">
-        {facts.map(([term, value]) => (
-          <div key={term} className="mb-facts__row">
-            <dt>{term}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
         <div className="mb-facts__row">
-          <dt>Taxes filed through</dt>
+          <dt>Return filed for</dt>
           <dd>
             <div className="mb-settings__value">
-              <span>{company.taxesFiledThrough ? formatDate(company.taxesFiledThrough, "long") : "Not set"}</span>
-              {/* Only a closed period can be marked filed; the mirror never writes. */}
+              <span>{returnFiled(company.taxesFiledThrough)}</span>
+              {/* Only a locked period can be marked filed; the mirror never writes. */}
               {readOnly || !company.closeDate ? null : (
-                <Button size="sm" aria-label="Change taxes filed through" onClick={onChangeTaxes}>
+                <Button size="sm" aria-label="Change return filed for" onClick={onChange}>
                   Change
                 </Button>
               )}
@@ -94,6 +121,11 @@ function CompanySection({ company, readOnly, onChangeTaxes }: CompanySectionProp
           </dd>
         </div>
       </dl>
+      {today <= TAX_MONEY_POINTER_UNTIL ? (
+        <p className="mb-settings__text">
+          <Link to="/taxes/tax-money">Tax money is now under Taxes &amp; CPA.</Link>
+        </p>
+      ) : null}
     </Section>
   );
 }

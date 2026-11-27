@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { type BusinessProfile, COMPANY_STORAGE_KEY, SettingsScreen } from "../src/index";
 import {
   apiError,
@@ -15,7 +15,10 @@ import {
 
 const co = `/api/companies/${WORKING.id}`;
 const TODAY = "2026-11-22";
-const DATA_NOTE = "Data is stored in the folder set by BOOKS_DATA_DIR (default: maslow-books/.data)";
+const LOCATION = {
+  booksFile: "/Users/o/maslow-books/.data/books.db",
+  receiptsFolder: "/Users/o/maslow-books/.data/files",
+};
 
 const NO_PROFILE: BusinessProfile = {
   legalName: null,
@@ -53,6 +56,8 @@ function settingsRoutes(extra: Record<string, unknown> = {}): Record<string, unk
     [`PUT ${co}/taxes-filed-through`]: (c: Call) => ({ taxesFiledThrough: (c.body as { date: string | null }).date }),
     [`GET /api/companies/${MIRROR.id}/tasks`]: [],
     [`GET /api/companies/${MIRROR.id}/tags`]: { groups: [] },
+    "GET /api/data-location": LOCATION,
+    "POST /api/data-location/reveal": null,
     [`GET ${co}/business-profile`]: NO_PROFILE,
     [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
     [`GET /api/companies/${MIRROR.id}/business-profile`]: NO_PROFILE,
@@ -70,14 +75,14 @@ const withTaxes = (taxes: string | null, extra: Record<string, unknown> = {}) =>
   settingsRoutes({ "GET /api/companies": [{ ...WORKING, taxesFiledThrough: taxes }, MIRROR], ...extra });
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
 async function openTaxes() {
-  await userEvent.click(await screen.findByRole("button", { name: "Change taxes filed through" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Change return filed for" }));
   return screen.findByRole("dialog", { name: "Taxes filed through" });
 }
-/** The Company section's "Taxes filed through" row (its `dt` and `dd`). */
+/** The Taxes section's "Return filed for" row (its `dt` and `dd`). */
 async function taxesRow() {
-  const company = await screen.findByRole("region", { name: "Company" });
-  const row = within(company).getByText("Taxes filed through").closest("div");
-  if (!row) throw new Error("no Taxes filed through row");
+  const taxes = await screen.findByRole("region", { name: "Taxes" });
+  const row = within(taxes).getByText("Return filed for").closest("div");
+  if (!row) throw new Error("no Return filed for row");
   return row;
 }
 const TAXES_NOTE = "Years up to this date can't be reopened. Update this each year after you file your taxes.";
@@ -102,16 +107,79 @@ describe("Settings", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/taxes/tax-money");
   });
 
-  test("shows the company, its basis, data folder, close date and tags", async () => {
+  test("orders sections and lists them at the top", async () => {
+    renderSettings();
+    await screen.findByRole("region", { name: "Your data" });
+    await screen.findByRole("region", { name: "Taxes" });
+    await screen.findByRole("region", { name: "Your business" });
+    const names = ["Your business", "Connections", "Taxes", "Tags", "Your data"];
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(names);
+    const contents = screen.getByRole("navigation", { name: "On this page" });
+    const links = within(contents).getAllByRole("link");
+    expect(links.map((a) => a.textContent)).toEqual(names);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "/settings#your-business",
+      "/settings#connections",
+      "/settings#taxes",
+      "/settings#tags",
+      "/settings#your-data",
+    ]);
+    // Mercury then AI sit inside Connections, under the same ids Home links to.
+    const connections = screen.getByRole("region", { name: "Connections" });
+    expect(
+      within(connections)
+        .getAllByRole("heading", { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(["Mercury connection", "AI providers"]);
+    expect(connections.querySelector("#mercury")).not.toBeNull();
+    expect(connections.querySelector("#ai-providers")).not.toBeNull();
+  });
+
+  test("shows real paths with Copy and Show in Finder", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { calls } = renderSettings();
+    const data = await screen.findByRole("region", { name: "Your data" });
+    expect(await within(data).findByText(LOCATION.booksFile)).toBeInTheDocument();
+    expect(within(data).getByText(LOCATION.receiptsFolder)).toBeInTheDocument();
+    await userEvent.click(within(data).getByRole("button", { name: "Copy the path to your books" }));
+    expect(writeText).toHaveBeenCalledWith(LOCATION.booksFile);
+    await userEvent.click(within(data).getByRole("button", { name: "Show your receipts in Finder" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        { method: "POST", path: "/api/data-location/reveal", body: { which: "receiptsFolder" } },
+      ]),
+    );
+  });
+
+  test("points to Tax money's new home until Jan 31, 2027", async () => {
+    const pointer = "Tax money is now under Taxes & CPA.";
+    for (const [today, shown] of [
+      ["2027-01-31", true],
+      ["2027-02-01", false],
+    ] as const) {
+      const { router } = renderInShell("/settings", settingsRoutes(), [
+        { path: "settings", element: <SettingsScreen today={today} /> },
+      ]);
+      await screen.findByRole("region", { name: "Taxes" });
+      if (shown) expect(screen.getByRole("link", { name: pointer })).toHaveAttribute("href", "/taxes/tax-money");
+      else expect(screen.queryByRole("link", { name: pointer })).not.toBeInTheDocument();
+      router.dispose();
+      cleanup();
+    }
+  });
+
+  test("shows the business facts, locked-through date and tags", async () => {
     renderSettings();
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(await screen.findByRole("button", { name: "Edit details" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    const company = await screen.findByRole("region", { name: "Company" });
-    for (const text of ["Working books", "Jan 1, 2025", "Cash", DATA_NOTE, "Dec 31, 2025"]) {
-      expect(within(company).getByText(text)).toBeInTheDocument();
+    const business = await screen.findByRole("region", { name: "Your business" });
+    for (const text of ["Books locked through", "Jan 1, 2025", "Cash", "Dec 31, 2025"]) {
+      expect(within(business).getByText(text)).toBeInTheDocument();
     }
+    expect(screen.queryByText(/BOOKS_DATA_DIR/)).not.toBeInTheDocument();
     const tags = screen.getByRole("region", { name: "Tags" });
     expect(await within(tags).findByText("Department")).toBeInTheDocument();
     const engineering = within(tags).getByText("Engineering").closest("li") as HTMLElement;
@@ -123,19 +191,19 @@ describe("Settings", () => {
   });
 });
 
-describe("Taxes filed through", () => {
-  test("the Company section shows Not set, with the explanation and a Change button", async () => {
+describe("Return filed for", () => {
+  test("the Taxes section shows Not set, with the explanation and a Change button", async () => {
     renderSettings();
     const row = await taxesRow();
     expect(within(row).getByText("Not set")).toBeInTheDocument();
     expect(within(row).getByText(TAXES_NOTE)).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: "Change taxes filed through" })).toHaveTextContent("Change");
+    expect(within(row).getByRole("button", { name: "Change return filed for" })).toHaveTextContent("Change");
   });
 
   test("shows the date once set", async () => {
     renderSettings(withTaxes("2024-12-31"));
     const row = await taxesRow();
-    await waitFor(() => expect(within(row).getByText("Dec 31, 2024")).toBeInTheDocument());
+    await waitFor(() => expect(within(row).getByText("2024")).toBeInTheDocument());
   });
 
   test("the Change dialog defaults to the last Dec 31 on or before the close date and saves with no typed date", async () => {
@@ -162,7 +230,7 @@ describe("Taxes filed through", () => {
 
   test("moving the date later needs no typed confirmation", async () => {
     const { calls } = renderSettings(withTaxes("2024-12-31"));
-    await waitFor(async () => expect(within(await taxesRow()).getByText("Dec 31, 2024")).toBeInTheDocument());
+    await waitFor(async () => expect(within(await taxesRow()).getByText("2024")).toBeInTheDocument());
     const dialog = await openTaxes();
     expect(within(dialog).queryByLabelText(/to confirm$/)).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -175,7 +243,7 @@ describe("Taxes filed through", () => {
 
   test("moving the date earlier needs the current date typed before Save enables", async () => {
     const { calls } = renderSettings(withTaxes("2025-12-31"));
-    await waitFor(async () => expect(within(await taxesRow()).getByText("Dec 31, 2025")).toBeInTheDocument());
+    await waitFor(async () => expect(within(await taxesRow()).getByText("2025")).toBeInTheDocument());
     const dialog = await openTaxes();
     const field = within(dialog).getByLabelText("Taxes filed through");
     await userEvent.clear(field);
@@ -198,7 +266,7 @@ describe("Taxes filed through", () => {
 
   test("clearing the date needs the current date typed, then posts null", async () => {
     const { calls } = renderSettings(withTaxes("2025-12-31"));
-    await waitFor(async () => expect(within(await taxesRow()).getByText("Dec 31, 2025")).toBeInTheDocument());
+    await waitFor(async () => expect(within(await taxesRow()).getByText("2025")).toBeInTheDocument());
     const dialog = await openTaxes();
     await userEvent.click(within(dialog).getByRole("checkbox", { name: "Clear the date" }));
     expect(within(dialog).getByLabelText("Taxes filed through")).toBeDisabled();
@@ -223,7 +291,7 @@ describe("Taxes filed through", () => {
 
   test("Cancel or Esc closes the Change dialog and returns focus to Change", async () => {
     renderSettings();
-    const trigger = await screen.findByRole("button", { name: "Change taxes filed through" });
+    const trigger = await screen.findByRole("button", { name: "Change return filed for" });
     for (const close of ["cancel", "escape"] as const) {
       await userEvent.click(trigger);
       const dialog = await screen.findByRole("dialog", { name: "Taxes filed through" });
@@ -239,6 +307,6 @@ describe("Taxes filed through", () => {
     renderSettings();
     const row = await taxesRow();
     expect(within(row).getByText("Not set")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Change taxes filed through" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change return filed for" })).not.toBeInTheDocument();
   });
 });

@@ -25,6 +25,7 @@ import type {
   CorrectionsQuery,
   CpaPackageQuery,
   CsvMapping,
+  DataLocationKey,
   DateRange,
   DemoOpenInput,
   EntryTagsInput,
@@ -272,6 +273,18 @@ export function useTags() {
     queryKey: queryKeys.tags(c ?? ""),
     queryFn: c ? ({ signal }) => client.tags(c, signal) : skipToken,
   });
+}
+
+/** Where the books file and the receipts folder really are (Settings → Your data). */
+export function useDataLocation() {
+  const client = useBooksApi();
+  return useQuery({ queryKey: queryKeys.dataLocation(), queryFn: ({ signal }) => client.dataLocation(signal) });
+}
+
+/** "Show in Finder": the server opens Finder at its own path for `which`. */
+export function useRevealDataLocation() {
+  const client = useBooksApi();
+  return useMutation<undefined, Error, DataLocationKey>({ mutationFn: (which) => client.revealDataLocation(which) });
 }
 
 /** The company's business details (legal name, structure, tax classification, EIN, states, address). */

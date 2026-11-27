@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { useBusinessProfile, useMercuryConnection } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
-import type { BusinessProfile } from "../../api/types";
+import type { BusinessProfile, Company } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { SidePanel } from "../../components/SidePanel";
@@ -34,9 +34,9 @@ export function BusinessSection({ readOnly }: { readOnly: boolean }) {
   let body: ReactNode;
   if (profile.error) body = <ErrorAlert message={`Could not load business details: ${profile.error.message}`} />;
   else if (!profile.data) body = <p className="mb-report__loading">Loading business details…</p>;
-  else body = <BusinessFacts profile={profile.data} />;
+  else body = <BusinessFacts profile={profile.data} company={company ?? undefined} />;
   return (
-    <Section title="Business details">
+    <Section title="Your business" id="your-business">
       {body}
       {readOnly || !profile.data ? null : (
         <div className="mb-settings__actions">
@@ -65,7 +65,10 @@ function address(p: BusinessProfile): string | null {
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
-function BusinessFacts({ profile: p }: { profile: BusinessProfile }) {
+const lockedThrough = (company: Company | undefined): string =>
+  company?.closeDate ? formatDate(company.closeDate, "long") : "Not locked yet";
+
+function BusinessFacts({ profile: p, company }: { profile: BusinessProfile; company: Company | undefined }) {
   const rows: [string, ReactNode][] = [
     ["Legal business name", p.legalName],
     ["Trade name (DBA)", p.tradeName],
@@ -79,6 +82,9 @@ function BusinessFacts({ profile: p }: { profile: BusinessProfile }) {
     ["Business activity code (NAICS)", p.naicsCode],
     ["Business address", address(p)],
     ["Fiscal year end", "Dec 31 (calendar year)"],
+    ["Books start", company ? formatDate(company.booksStartDate, "long") : null],
+    ["Accounting basis", "Cash"],
+    ["Books locked through", lockedThrough(company)],
   ];
   return (
     <dl className="mb-facts mb-settings__facts">
