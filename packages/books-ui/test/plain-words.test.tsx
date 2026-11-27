@@ -100,7 +100,6 @@ const STILL_TO_FIX: Record<string, string[]> = {
     "chart of accounts",
     "cleanup tasks",
     "closed period",
-    "credit",
     "journal entries",
     "ledger",
     "reconciliation",
@@ -149,20 +148,12 @@ const STILL_TO_FIX: Record<string, string[]> = {
     "chart of accounts",
     "cleanup tasks",
     "closed period",
-    "credit",
     "journal entries",
     "ledger",
     "reconciliation",
   ],
   "/invoices": ["chart of accounts", "cleanup tasks", "journal entries", "ledger", "reconciliation"],
-  "/reports/balance-sheet": [
-    "chart of accounts",
-    "cleanup tasks",
-    "journal entries",
-    "ledger",
-    "opening balance",
-    "reconciliation",
-  ],
+  "/reports/balance-sheet": ["chart of accounts", "cleanup tasks", "journal entries", "ledger", "reconciliation"],
   "/reports/profit-and-loss": ["chart of accounts", "cleanup tasks", "journal entries", "ledger", "reconciliation"],
   "/reports/cash-flow": ["chart of accounts", "cleanup tasks", "journal entries", "ledger", "reconciliation"],
   "/taxes/summary": [
@@ -258,8 +249,9 @@ describe.each(OWNER_PAGES)("$path speaks plainly", (page) => {
   it("shows no retired word beyond its allowlist, and every word on it", async () => {
     const routes = page.routes();
     const { calls, queryClient } = renderInShell(page.path, routes, page.screens);
-    await screen.findAllByText(page.ready, { exact: false });
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    // A whole page mounts with its shell: allow for a busy machine running the suite in parallel.
+    await screen.findAllByText(page.ready, { exact: false }, { timeout: 5000 });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 5000 });
     // Every read the page made had an answer: a missing route shows an error, not the page.
     const keys = Object.keys(routes).map((k) => k.split("?")[0]);
     const unanswered = calls.filter((c) => c.method === "GET" && !keys.includes(`GET ${c.path}`));

@@ -1,5 +1,7 @@
 // The plain-words guard for text core writes and the owner reads on screen (spec §5.12): cleanup task titles, Needs
 // you items, checklist labels and import messages. Words come from the same list as the UI guard.
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findRetiredWords } from "../../books-ui/src/help/retired.ts";
@@ -26,7 +28,7 @@ import {
   stageRows,
   yearEndChecklist,
 } from "../src/index.ts";
-import { MINI_EXPORT, newTestDb } from "./helpers.ts";
+import { newTestDb, withFixtureCopy } from "./helpers.ts";
 
 type Source = "tasks" | "needsYou" | "yearEnd" | "close" | "importGate";
 
@@ -35,8 +37,8 @@ type Source = "tasks" | "needsYou" | "yearEnd" | "close" | "importGate";
  * fixes and deletes sources left empty, and no task adds a word or a source. Task 16 asserts this is empty.
  */
 const CORE_STILL_TO_FIX: Partial<Record<Source, string[]>> = {
-  tasks: ["clearing balance", "credit", "posted"],
-  needsYou: ["clearing balance", "credit", "posted"],
+  tasks: ["clearing balance", "posted"],
+  needsYou: ["clearing balance", "posted"],
   yearEnd: ["clearing account", "tax line"],
   close: ["cleanup task", "cleanup tasks", "clearing account", "clearing balance"],
   importGate: ["closed period", "posted"],
@@ -153,10 +155,24 @@ async function seedSyncProblems(): Promise<void> {
   });
 }
 
+/**
+ * Names are data, not app words (ruling R11): the mini export's card is "Mercury Credit", and task titles quote entry
+ * descriptions. The guard imports a copy with a neutral name, so its allowlist holds only words core writes.
+ */
+async function neutralNames(dir: string): Promise<void> {
+  const files = await readdir(dir, { recursive: true, withFileTypes: true });
+  for (const f of files.filter((e) => e.isFile())) {
+    const path = join(f.parentPath, f.name);
+    await writeFile(path, (await readFile(path, "utf8")).replaceAll("Mercury Credit", "Summit card"));
+  }
+}
+
 beforeAll(async () => {
   db = await newTestDb();
   ({ id: companyId } = await createCompany(db, { name: "Mini working", booksStartDate: "2025-01-01" }));
-  await importMercuryExport(db, { exportDir: MINI_EXPORT, companyId, mode: "working", actor: "test" });
+  await withFixtureCopy(neutralNames, (exportDir) =>
+    importMercuryExport(db, { exportDir, companyId, mode: "working", actor: "test" }).then(() => undefined),
+  );
   await seedMercury();
   await seedSyncProblems();
 });
