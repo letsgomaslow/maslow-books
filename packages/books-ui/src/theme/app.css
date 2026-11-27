@@ -6,7 +6,7 @@
  */
 :root {
   --app-sidebar-width: 232px;
-  --app-header-height: 56px;
+  --mb-header-height: 56px;
   --app-row-height: 36px;
   --app-control-height: 32px;
   --app-control-radius: 2px;
@@ -145,7 +145,7 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: var(--app-header-height);
+  height: var(--mb-header-height);
   padding: 0 20px;
   border-bottom: 1px solid var(--border-hairline);
 }
@@ -313,7 +313,7 @@ fieldset {
   align-items: center;
   gap: 8px 16px;
   flex: none;
-  min-height: var(--app-header-height);
+  min-height: var(--mb-header-height);
   padding: 8px 24px;
   border-bottom: 1px solid var(--border-hairline);
   background: var(--surface-page);
@@ -422,11 +422,10 @@ fieldset {
 }
 
 .mb-period__range {
-  flex: none;
+  flex: 0 1 auto;
   font-size: 12px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .mb-chip {
@@ -3060,6 +3059,57 @@ kbd {
 
 .mb-app--bare {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- Narrow windows (below 800px): the nav folds into a Menu button and a panel ---------- */
+
+.mb-app--narrow {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mb-menu-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--app-control-height);
+  padding: 0 10px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-heading);
+  background: var(--surface-page);
+  border: 1px solid var(--app-control-border);
+  border-radius: var(--app-control-radius);
+  cursor: pointer;
+}
+
+.mb-navmenu {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.mb-navmenu__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--app-scrim);
+}
+
+.mb-navmenu__panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(20rem, 85vw);
+  background: var(--surface-alt);
+  border-right: 1px solid var(--border-hairline);
+  box-shadow: var(--app-shadow-popup);
+}
+
+.mb-navmenu__panel:focus {
+  outline: none;
 }
 
 .mb-onboarding {

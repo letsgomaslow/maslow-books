@@ -33,4 +33,16 @@ describe("the shell header layout (N7)", () => {
     expect(title).not.toMatch(/white-space:\s*nowrap/);
     expect(title).not.toMatch(/overflow:\s*hidden/);
   });
+
+  test("the header and the sidebar brand share one height variable, so their bottom borders line up", () => {
+    expect(rule(".mb-header")).toMatch(/min-height:\s*var\(--mb-header-height\)/);
+    expect(rule(".mb-brand")).toMatch(/(^|[\s;])height:\s*var\(--mb-header-height\)/);
+    expect(rule(":root")).toMatch(/--mb-header-height:\s*\d+px/);
+    expect(css).not.toContain("--app-header-height");
+  });
+
+  test("the narrow layout drops the sidebar column and the period range may wrap under the title", () => {
+    expect(rule(".mb-app--narrow")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(rule(".mb-period__range")).not.toMatch(/white-space:\s*nowrap/);
+  });
 });

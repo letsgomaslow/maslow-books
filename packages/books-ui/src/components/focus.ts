@@ -10,7 +10,9 @@ const FOCUSABLE = [
 ].join(",");
 
 export function focusableIn(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.closest("[inert]"));
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) => !el.closest("[inert], [hidden]"),
+  );
 }
 
 /**

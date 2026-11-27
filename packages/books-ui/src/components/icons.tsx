@@ -1,5 +1,6 @@
 /** 16px line icons (1.5px stroke, currentColor). Decorative: always paired with a text label. */
 const PATHS = {
+  menu: "M3 4.5h10M3 8h10M3 11.5h10",
   home: "M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H9.5V10h-3v3.5H3a.5.5 0 0 1-.5-.5Z",
   transactions: "M3 5h10M3 5l2.5-2.5M3 5l2.5 2.5M13 11H3m10 0-2.5-2.5M13 11l-2.5 2.5",
   tasks: "M3 3.5h10v9H3zM5.5 8l1.75 1.75L10.5 6.5",

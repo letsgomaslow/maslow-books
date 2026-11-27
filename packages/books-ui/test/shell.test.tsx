@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { matchRoutes, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, test, vi } from "vitest";
 import { routes as appRoutes } from "../../../apps/books-local/src/routes";
@@ -9,6 +9,7 @@ import {
   AppShell,
   BOOKS_NAV,
   COMPANY_STORAGE_KEY,
+  Dialog,
   type MercurySyncResult,
   type MercurySyncStatus,
   NotFoundScreen,
@@ -607,5 +608,169 @@ describe("pickCompany", () => {
     expect(pickCompany([MIRROR, demo], null, false)?.id).toBe(MIRROR.id);
     expect(pickCompany([demo], null, false)).toBeNull();
     expect(pickCompany([], null, false)).toBeNull();
+  });
+});
+
+/** Stubs `matchMedia` so `(max-width: 799px)` matches (a narrow window) or not. */
+function stubViewport(narrow: boolean): void {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string): MediaQueryList =>
+      ({
+        matches: narrow && query === "(max-width: 799px)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}
+
+/** A screen with a dialog over it: open from the start, or from a "Show dialog" button. */
+function PageWithDialog({ startOpen = false }: { startOpen?: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Show dialog
+      </button>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Over the page">
+        <button type="button">Inside</button>
+      </Dialog>
+    </>
+  );
+}
+
+describe("the nav at narrow widths", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  const renderNarrow = (screen: ReactNode = <p>Home screen</p>) => {
+    stubViewport(true);
+    return render(
+      <TestProviders fetch={mockFetch(defaultRoutes()).fetch}>
+        <AppShell nav={BOOKS_NAV}>{screen}</AppShell>
+      </TestProviders>,
+    );
+  };
+  const openButton = () => screen.findByRole("button", { name: "Open menu" });
+
+  it("folds the nav into a Menu button below 800px", async () => {
+    renderNarrow();
+    expect(await openButton()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
+    expect(document.querySelector(".mb-sidebar")).toBeNull();
+  });
+
+  it("keeps the sidebar and no Menu button at 800px and wider", async () => {
+    stubViewport(false);
+    render(
+      <TestProviders fetch={mockFetch(defaultRoutes()).fetch}>
+        <AppShell nav={BOOKS_NAV} />
+      </TestProviders>,
+    );
+    expect(await screen.findByRole("navigation", { name: "Books" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open menu" })).not.toBeInTheDocument();
+  });
+
+  it("shows the same nav in the panel, accountant group included", async () => {
+    renderNarrow();
+    await userEvent.click(await openButton());
+    const nav = await screen.findByRole("navigation", { name: "Books" });
+    expect(within(nav).getByRole("link", { name: "Home" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Lock a month" })).toBeInTheDocument();
+    const toggle = within(nav).getByRole("button", { name: /For your accountant/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(nav).queryByRole("link", { name: "Journal entries" })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(within(nav).getByRole("link", { name: "Journal entries" })).toBeInTheDocument();
+  });
+
+  it("moves focus into the menu and back", async () => {
+    renderNarrow();
+    const button = await openButton();
+    await userEvent.click(button);
+    const nav = await screen.findByRole("navigation", { name: "Books" });
+    const links = within(nav).getAllByRole("link");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(links[0]).toHaveFocus();
+
+    // Tab from the last visible focusable (the Help link, after the collapsed accountant group) wraps to the first.
+    const last = within(nav).getByRole("link", { name: "Help" });
+    last.focus();
+    await userEvent.tab();
+    expect(links[0]).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(last).toHaveFocus();
+
+    // Esc works with focus on the accountant toggle too.
+    within(nav)
+      .getByRole("button", { name: /For your accountant/ })
+      .focus();
+    await userEvent.click(within(nav).getByRole("button", { name: /For your accountant/ }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps Tab inside when the accountant group is open", async () => {
+    renderNarrow();
+    await userEvent.click(await openButton());
+    const nav = await screen.findByRole("navigation", { name: "Books" });
+    await userEvent.click(within(nav).getByRole("button", { name: /For your accountant/ }));
+    const links = within(nav).getAllByRole("link");
+    links.at(-1)?.focus();
+    await userEvent.tab();
+    expect(links[0]).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(links.at(-1)).toHaveFocus();
+  });
+
+  it("closes on a link click, and navigates", async () => {
+    renderNarrow();
+    const button = await openButton();
+    await userEvent.click(button);
+    const nav = await screen.findByRole("navigation", { name: "Books" });
+    await userEvent.click(within(nav).getByRole("link", { name: "Lock a month" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/month-end/lock");
+    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it("closes on a click outside the panel", async () => {
+    renderNarrow();
+    const button = await openButton();
+    await userEvent.click(button);
+    await screen.findByRole("navigation", { name: "Books" });
+    await userEvent.click(document.querySelector(".mb-navmenu__scrim") as Element);
+    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it("Esc closes only the top layer", async () => {
+    renderNarrow(<PageWithDialog startOpen />);
+    const button = await openButton();
+    expect(screen.getByRole("dialog", { name: "Over the page" })).toBeInTheDocument();
+    // A dialog over the page: Esc closes the dialog and leaves the menu state alone.
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("Esc in a dialog does not also close an open menu, and Esc in the menu closes the menu", async () => {
+    renderNarrow(<PageWithDialog />);
+    const button = await openButton();
+    await userEvent.click(button);
+    await userEvent.keyboard("{Escape}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    // Open the menu again, then a dialog over it (opened programmatically from the page behind).
+    await userEvent.click(button);
+    act(() => screen.getByRole("button", { name: "Show dialog", hidden: true }).click());
+    expect(await screen.findByRole("dialog", { name: "Over the page" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-expanded", "true");
   });
 });
