@@ -231,7 +231,14 @@ const group = (over: Partial<RowGroup> & Pick<RowGroup, "key" | "label" | "entry
 });
 const approveGroup = (
   over: Partial<ApproveGroup> & Pick<ApproveGroup, "key" | "label" | "entryIds" | "source">,
-): ApproveGroup => ({ ledgerId: "software", ledgerName: "Software and Subscriptions", ...group(over), ...over });
+): ApproveGroup => ({
+  ledgerId: "software",
+  ledgerName: "Software and Subscriptions",
+  invoiceId: null,
+  invoiceNumber: null,
+  ...group(over),
+  ...over,
+});
 
 const GOOGLE = approveGroup({
   key: "GOOGLE",
@@ -294,6 +301,7 @@ const EVERY_KIND: NeedsYouItem[] = [
     journalEntryId: null,
     ledgerId: "debt",
     periodDate: "2026-10-01",
+    priorPeriod: false,
   },
   {
     kind: "matchPayment",
@@ -336,7 +344,7 @@ describe("Home → Needs you", () => {
       "Mercury didn't accept the saved token.",
       "AI couldn't categorize this time (the AI provider is busy or over its limit). These are below as 'Needs a category'.",
       "Continue where you left off: Mercury: Checking, 3 rows",
-      "Add Mercury Savings",
+      "New in Mercury: Mercury Savings",
       "Mercury Checking, December 2025: books $942.50, bank -$1.00",
       "Debt with no recorded borrowing",
       "Match a payment to an invoice",
@@ -538,16 +546,107 @@ describe("Home → Needs you", () => {
     expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
   });
 
-  test("a matched group offers only Approve: its undo is the invoice's unmatch", async () => {
-    const matched = approveGroup({ key: "ACME", label: "ACME", source: "matched", entryIds: ["m1"], direction: "in" });
-    const items = EVERY_KIND.map((i) => (i.kind === "checkAndApprove" ? { ...i, groups: [matched, ZOOM] } : i));
+  test("an invoice match names and links its invoice and offers only Approve; a transfer match keeps Change (M2)", async () => {
+    const paid = approveGroup({
+      key: "ACME",
+      label: "ACME",
+      source: "matched",
+      entryIds: ["m1"],
+      direction: "in",
+      invoiceId: "inv-8",
+      invoiceNumber: "INV-0008",
+    });
+    const moved = approveGroup({ key: "SAVINGS", label: "SAVINGS", source: "matched", entryIds: ["t1"] });
+    const items = EVERY_KIND.map((i) => (i.kind === "checkAndApprove" ? { ...i, groups: [paid, moved] } : i));
     renderNeedsYou(items);
     const region = await needsYouCard();
     await within(region).findByText("ACME");
     const acme = itemWith(region, "ACME");
+    expect(within(acme).getByRole("link", { name: "Matched to invoice INV-0008" })).toHaveAttribute(
+      "href",
+      "/invoices?invoice=inv-8",
+    );
     expect(within(acme).getByRole("button", { name: "Approve 1 from ACME" })).toBeInTheDocument();
     expect(within(acme).queryByRole("button", { name: /Change/ })).not.toBeInTheDocument();
-    expect(within(itemWith(region, "ZOOM")).getByRole("button", { name: "Change ZOOM" })).toBeInTheDocument();
+    const savings = itemWith(region, "SAVINGS");
+    expect(savings).toHaveTextContent("Matched");
+    expect(within(savings).queryByRole("link", { name: /invoice/ })).toBeNull();
+    expect(within(savings).getByRole("button", { name: "Change SAVINGS" })).toBeInTheDocument();
+  });
+
+  test("a task fix in a locked month is a correction; Mercury's change opens its cleanup task (I3)", async () => {
+    const items: NeedsYouItem[] = [
+      {
+        kind: "toFix",
+        taskId: "t-2",
+        taskKind: "mercuryChangedAfterPost",
+        title: "Mercury changed ACME",
+        journalEntryId: "e-2",
+        ledgerId: null,
+        periodDate: "2026-11-03",
+        priorPeriod: false,
+      },
+      {
+        kind: "toFix",
+        taskId: "t-3",
+        taskKind: "mercuryChangedAfterPost",
+        title: "Mercury changed OLD CO",
+        journalEntryId: "e-3",
+        ledgerId: null,
+        periodDate: "2025-10-03",
+        priorPeriod: true,
+      },
+      {
+        kind: "toFix",
+        taskId: "t-4",
+        taskKind: "automatedEquityCategorization",
+        title: "Owner draw by a rule",
+        journalEntryId: "e-4",
+        ledgerId: null,
+        periodDate: "2025-10-05",
+        priorPeriod: true,
+      },
+    ];
+    renderNeedsYou(items);
+    const region = await needsYouCard();
+    const link = async (name: string) => within(region).findByRole("link", { name });
+    expect(await link("See Mercury's change: Mercury changed ACME")).toHaveAttribute("href", "/cleanup-tasks#task-t-2");
+    expect(await link("Post a correction: Mercury changed OLD CO")).toHaveAttribute(
+      "href",
+      "/cleanup-tasks?correct=e-3",
+    );
+    expect(await link("Post a correction: Owner draw by a rule")).toHaveAttribute("href", "/cleanup-tasks?correct=e-4");
+  });
+
+  test("a paused account offers See why, to its Settings row (I4)", async () => {
+    const message = "Card sync paused: … Sync checks again each day. Or choose Don't sync.";
+    renderNeedsYou([
+      { kind: "syncProblem", code: "SIGN_UNCONFIRMED", message, fix: "seeWhy", mercuryAccountId: "mx-card" },
+    ]);
+    const region = await needsYouCard();
+    const link = await within(region).findByRole("link", { name: `See why: ${message}` });
+    expect(link).toHaveTextContent("See why");
+    expect(link).toHaveAttribute("href", "/settings#mercury-account-mx-card");
+  });
+
+  test("an AI note for sign-in links to the AI settings; other reasons don't (I6)", async () => {
+    renderNeedsYou([
+      { kind: "aiNote", code: "NOT_SIGNED_IN" },
+      { kind: "needsCategory", total: 1, groups: [COFFEE] },
+    ]);
+    const region = await needsYouCard();
+    expect(await within(region).findByRole("link", { name: "AI settings" })).toHaveAttribute(
+      "href",
+      "/settings#ai-providers",
+    );
+    cleanup();
+    renderNeedsYou([
+      { kind: "aiNote", code: "RATE_LIMITED" },
+      { kind: "needsCategory", total: 1, groups: [COFFEE] },
+    ]);
+    const again = await needsYouCard();
+    await within(again).findByText(/AI couldn't categorize/);
+    expect(within(again).queryByRole("link", { name: "AI settings" })).toBeNull();
   });
 
   test("after Approve, focus moves to the list's heading and the result is announced", async () => {
@@ -621,6 +720,8 @@ describe("Home → Needs you", () => {
     const routes = {
       [`POST ${co}/mercury/sync`]: { ok: true, accounts: [], errorCode: null, message: null, categorize: null },
       [`GET ${co}/mercury/accounts`]: [savings],
+      // No bank account in the books yet: a new one can't duplicate anything.
+      [`GET ${co}/source-accounts`]: [],
       [`PUT ${co}/mercury/accounts/mx-sav/mapping`]: savings,
       // The tax card never answers, so each write stays in flight (its refresh waits on every figure).
       [`GET ${co}/tax/money`]: () => new Promise(() => {}),
@@ -658,6 +759,90 @@ describe("Home → Needs you", () => {
     await waitFor(() =>
       expect(writes(third.calls)).toEqual([
         { method: "PUT", path: `${co}/mercury/accounts/mx-sav/mapping`, body: { ignore: true } },
+      ]),
+    );
+  });
+
+  test("Add waits for the account lists, and is one click only when it can't duplicate an account (I5)", async () => {
+    const item: NeedsYouItem[] = [{ kind: "newMercuryAccount", mercuryAccountId: "mx-sav", name: "Mercury Savings" }];
+    const listed = (proposal: unknown) => ({
+      mercuryAccountId: "mx-sav",
+      source: "accounts",
+      name: "Mercury Savings",
+      kind: null,
+      last4: "1234",
+      status: "active",
+      sourceAccountId: null,
+      mapping: null,
+      ignored: false,
+      proposal,
+      cardSign: null,
+      cardSignEvidence: null,
+      syncState: "unmapped",
+      statusText: "Not mapped yet",
+    });
+    const ops = {
+      id: "sa-ops",
+      name: "Ops Checking",
+      kind: "checking",
+      accountClass: "bank",
+      origin: "manual",
+      institution: null,
+      last4: null,
+      ledgerId: "l-ops",
+      ledgerCode: "10100",
+      balanceCents: "0",
+      lastImport: null,
+      startingBalance: null,
+      archived: false,
+    };
+    const mapping = `PUT ${co}/mercury/accounts/mx-sav/mapping`;
+    const setUp = `/settings#mercury-account-mx-sav`;
+
+    // Still loading the Mercury list: Add waits.
+    const loading = renderNeedsYou(item, {
+      [`GET ${co}/mercury/accounts`]: () => new Promise(() => {}),
+      [`GET ${co}/source-accounts`]: [],
+    });
+    const add = await within(await needsYouCard()).findByRole("button", { name: "Add Mercury Savings" });
+    expect(add).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(add);
+    expect(writes(loading.calls)).toEqual([]);
+    cleanup();
+
+    // A live bank account exists: a new one could be the same account, so the owner picks in Settings.
+    renderNeedsYou(item, {
+      [`GET ${co}/mercury/accounts`]: [listed({ create: { name: "Mercury Savings", kind: "savings" } })],
+      [`GET ${co}/source-accounts`]: [ops],
+    });
+    let region = await needsYouCard();
+    expect(await within(region).findByRole("link", { name: "Set up Mercury Savings" })).toHaveAttribute("href", setUp);
+    expect(within(region).queryByRole("button", { name: "Add Mercury Savings" })).toBeNull();
+    cleanup();
+
+    // Mercury doesn't say checking or savings: the owner is asked, never a silent checking.
+    renderNeedsYou(item, {
+      [`GET ${co}/mercury/accounts`]: [listed({ create: { name: "Mercury Savings", kind: null } })],
+      [`GET ${co}/source-accounts`]: [],
+    });
+    region = await needsYouCard();
+    expect(await within(region).findByRole("link", { name: "Set up Mercury Savings" })).toHaveAttribute("href", setUp);
+    cleanup();
+
+    // The listing names an existing account: Add maps to it in one click.
+    const named = renderNeedsYou(item, {
+      [`GET ${co}/mercury/accounts`]: [listed({ sourceAccountId: "sa-ops" })],
+      [`GET ${co}/source-accounts`]: [ops],
+      [mapping]: listed(null),
+      [`GET ${co}/tax/money`]: () => new Promise(() => {}),
+    });
+    region = await needsYouCard();
+    const one = await within(region).findByRole("button", { name: "Add Mercury Savings" });
+    await waitFor(() => expect(one).not.toHaveAttribute("aria-disabled"));
+    await userEvent.click(one);
+    await waitFor(() =>
+      expect(writes(named.calls)).toEqual([
+        { method: "PUT", path: mapping.slice(4), body: { sourceAccountId: "sa-ops" } },
       ]),
     );
   });

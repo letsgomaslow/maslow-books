@@ -262,7 +262,7 @@ function NoStatementsNote({ connected }: { connected: boolean }) {
       </p>
       <p>
         {connected
-          ? "Sync brings in Mercury's statements. For an account Mercury doesn't cover, type a statement balance."
+          ? "Sync brings in each synced account's Mercury statements, back to your books start. For an account Mercury doesn't cover, type a statement balance."
           : "Type a statement balance from a statement, or import a statement file, to compare a month."}
       </p>
     </div>

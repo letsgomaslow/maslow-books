@@ -334,11 +334,6 @@ describe("Cleanup tasks", () => {
         "/transactions?entry=e-eq",
       ],
       [
-        task({ id: "t-mx", kind: "mercuryChangedAfterPost", journalEntryId: "e-mx", entryDescription: "Changed row" }),
-        "See Mercury's change",
-        "/transactions?entry=e-mx",
-      ],
-      [
         task({
           id: "t-st",
           kind: "mercuryStatementMismatch",
@@ -359,6 +354,21 @@ describe("Cleanup tasks", () => {
     const e4 = await row("E4 Card payment");
     expect(within(e4).getByRole("button", { name: "Post correcting entry E4 Card payment" })).toBeInTheDocument();
     expect(within(e4).queryByRole("button", { name: /^Fix/ })).not.toBeInTheDocument();
+  });
+
+  test("Mercury's change is applied here: its row is Home's link target, with Apply and no link (I3)", async () => {
+    const changed = task({
+      id: "t-mx",
+      kind: "mercuryChangedAfterPost",
+      journalEntryId: "e-mx",
+      entryDescription: "Changed row",
+      detail: { amountCents: "0", priorPeriod: false, mercuryId: "mx-1" },
+    });
+    renderAt("/cleanup-tasks#task-t-mx", tasksRoutes({ [`GET ${co}/tasks`]: [changed] }));
+    const tr = await row("Changed row");
+    expect(tr).toHaveAttribute("id", "task-t-mx");
+    expect(within(tr).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(tr).getByRole("button", { name: "Apply Mercury's change Changed row" })).toBeInTheDocument();
   });
 
   test("taskFix gives an entry-panel kind in a locked month no link (the correcting entry is the fix)", async () => {

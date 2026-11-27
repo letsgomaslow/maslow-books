@@ -432,7 +432,7 @@ describe("the Mercury connection on Reconciliation", () => {
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(
       await screen.findByText(
-        "Sync brings in Mercury's statements. For an account Mercury doesn't cover, type a statement balance.",
+        "Sync brings in each synced account's Mercury statements, back to your books start. For an account Mercury doesn't cover, type a statement balance.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Could not check the Mercury connection/)).not.toBeInTheDocument();

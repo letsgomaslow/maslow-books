@@ -7,6 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useCallback } from "react";
 import type { DownloadedFile, UploadFile } from "./client";
 import { ApiError, type BooksClient } from "./client";
 import { queryKeys, type Scope } from "./keys";
@@ -43,6 +44,7 @@ import type {
   ManualEntryInput,
   MercuryMappingChoice,
   MercuryProfileApplyInput,
+  MercurySyncStatus,
   PayeeInput,
   ReceiptFieldsInput,
   ReceiptStatus,
@@ -304,10 +306,16 @@ export function useMercuryConnection(enabled = true) {
 
 /** How often the sync status is read again while a sync runs, so the header follows its steps. */
 const SYNC_POLL_MS = 2000;
+/** Otherwise, how often: a run the app didn't start (the schedule's) is seen within a minute (review I1). */
+const SYNC_IDLE_POLL_MS = 60_000;
+
+/** The status poll: every 2 s while a run is going (`running`, or `poll` for a Sync this app started), else 60 s. */
+export const syncStatusPollMs = (running: MercurySyncStatus["running"], poll: boolean): number =>
+  poll || running ? SYNC_POLL_MS : SYNC_IDLE_POLL_MS;
 
 /**
- * What the daily sync did last, per account (no call to Mercury); idle while `enabled` is false. While a run is going
- * (`running`, or `poll` for a Sync this app started) it is read again every 2 s.
+ * What the daily sync did last, per account (no call to Mercury); idle while `enabled` is false. Read again on
+ * `syncStatusPollMs`, only while the window is visible (TanStack's default: no polling in the background).
  */
 export function useMercurySyncStatus(enabled = true, poll = false) {
   const client = useBooksApi();
@@ -315,8 +323,15 @@ export function useMercurySyncStatus(enabled = true, poll = false) {
   return useQuery({
     queryKey: queryKeys.mercury(c ?? "", "sync-status"),
     queryFn: c && enabled ? ({ signal }) => client.mercurySyncStatus(c, signal) : skipToken,
-    refetchInterval: (q) => (poll || q.state.data?.running ? SYNC_POLL_MS : false),
+    refetchInterval: (q) => syncStatusPollMs(q.state.data?.running ?? null, poll),
   });
+}
+
+/** Marks every query of the selected company stale (and the company list): what a finished sync may have changed. */
+export function useRefreshCompany(): () => Promise<unknown> {
+  const qc = useQueryClient();
+  const c = useCompanyId();
+  return useCallback(() => (c ? invalidate(qc, c, "company") : Promise.resolve()), [qc, c]);
 }
 
 /** Our categories against Mercury Books' (no call to Mercury). */
@@ -433,7 +448,12 @@ function invalidate(qc: QueryClient, companyId: string, scopes: Scope[] | "compa
 function useCompanyWrite<V, R>(
   run: (client: BooksClient, companyId: string, vars: V) => Promise<R>,
   affected: Scope[] | "company",
-  options: { gcTime?: number; runsAi?: boolean; mutationKey?: readonly unknown[] } = {},
+  options: {
+    gcTime?: number;
+    runsAi?: boolean;
+    mutationKey?: readonly unknown[];
+    onError?: (error: Error) => void;
+  } = {},
 ) {
   const client = useBooksApi();
   const qc = useQueryClient();
@@ -667,11 +687,26 @@ export const useSetMercuryMapping = () =>
 /** Every Sync this app starts for a company, wherever it is pressed: the header follows them all. */
 const syncKey = (companyId: string | null) => ["mercury-sync", companyId] as const;
 
-/** The one Sync: it may post entries, raise tasks and change any screen, so the whole company refreshes. */
+/** The answer to a Sync while one is already running (the schedule's, or one started elsewhere): not a failure. */
+export const isSyncAlreadyRunning = (e: unknown): boolean => e instanceof ApiError && e.code === "SYNC_RUNNING";
+
+/**
+ * The one Sync: it may post entries, raise tasks and change any screen, so the whole company refreshes. Answered
+ * `SYNC_RUNNING` (#70), it follows that run instead: the status reads "Syncing…" at once, so the 2 s poll starts,
+ * and is read again; callers show no error for it (`isSyncAlreadyRunning`).
+ */
 export function useSyncMercury() {
   const c = useCompanyId();
+  const qc = useQueryClient();
+  const onError = (e: Error) => {
+    if (!c || !isSyncAlreadyRunning(e)) return;
+    const key = queryKeys.mercury(c, "sync-status");
+    qc.setQueryData<MercurySyncStatus>(key, (old) => (old && !old.running ? { ...old, running: "sync" } : old));
+    void qc.invalidateQueries({ queryKey: key });
+  };
   return useCompanyWrite((api, company, _v: undefined) => api.syncMercury(company), "company", {
     mutationKey: syncKey(c),
+    onError,
   });
 }
 

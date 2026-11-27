@@ -11,11 +11,21 @@ import {
   type MercurySyncStatus,
   NotFoundScreen,
   pickCompany,
+  syncStatusPollMs,
   useCompany,
   useSetReview,
   withoutCompanyIds,
 } from "../src/index";
-import { defaultRoutes, MIRROR, mockFetch, NOT_CONNECTED, renderInShell, TestProviders, WORKING } from "./helpers";
+import {
+  apiError,
+  defaultRoutes,
+  MIRROR,
+  mockFetch,
+  NOT_CONNECTED,
+  renderInShell,
+  TestProviders,
+  WORKING,
+} from "./helpers";
 
 const BANNER = "Mercury mirror — read-only copy for comparison";
 
@@ -130,7 +140,7 @@ const nineToday = (() => {
   return d.toISOString();
 })();
 const SYNCED: MercurySyncStatus = {
-  lastRun: { startedAt: nineToday, finishedAt: nineToday, ok: true, message: null },
+  lastRun: { id: "run-1", startedAt: nineToday, finishedAt: nineToday, ok: true, message: null },
   lastOkAt: nineToday,
   nextRunAfter: null,
   accounts: [],
@@ -207,6 +217,75 @@ describe("the header Sync", () => {
     renderHeader(headerRoutes({ [`GET ${co}/mercury/sync/status`]: failed }));
     const link = await within(header()).findByRole("link", { name: "Sync stopped. See Needs you" });
     expect(link).toHaveAttribute("href", "/");
+  });
+
+  test("a run the header didn't start: when it ends, Needs you and Home refresh (I1)", async () => {
+    let statusCalls = 0;
+    const running: MercurySyncStatus = { ...SYNCED, running: "sync" };
+    const ended: MercurySyncStatus = { ...SYNCED, lastRun: SYNCED.lastRun && { ...SYNCED.lastRun, id: "run-2" } };
+    renderHeader(
+      headerRoutes({
+        [`GET ${co}/mercury/sync/status`]: () => (statusCalls++ === 0 ? running : ended),
+        // The list changes only once the run has ended.
+        [`GET ${co}/needs-you`]: () => ({ items: [], count: statusCalls > 1 ? 2 : 0, syncedAt: nineToday }),
+      }),
+    );
+    expect(await within(header()).findByRole("button", { name: "Syncing…" })).toBeInTheDocument();
+    // The 2 s poll sees the run end: the company's figures are read again, the count included.
+    const link = await within(header()).findByRole("link", { name: "Needs you · 2" }, { timeout: 4000 });
+    expect(link).toHaveAttribute("href", "/");
+    expect(within(header()).getByRole("button", { name: "Sync" })).toBeInTheDocument();
+  });
+
+  test("a new run seen while idle (the daily schedule) refreshes the figures too (I1)", async () => {
+    let statusCalls = 0;
+    const later: MercurySyncStatus = { ...SYNCED, lastRun: SYNCED.lastRun && { ...SYNCED.lastRun, id: "run-2" } };
+    const { queryClient } = renderHeader(
+      headerRoutes({
+        [`GET ${co}/mercury/sync/status`]: () => (statusCalls++ === 0 ? SYNCED : later),
+        [`GET ${co}/needs-you`]: () => ({ items: [], count: statusCalls > 1 ? 4 : 0, syncedAt: nineToday }),
+      }),
+    );
+    await within(header()).findByText("Synced today at 9:02 AM");
+    expect(within(header()).queryByRole("link", { name: /Needs you/ })).toBeNull();
+    // The slow poll's next read, done here at once.
+    await queryClient.refetchQueries({ predicate: (q) => q.queryKey.includes("sync-status") });
+    expect(await within(header()).findByRole("link", { name: "Needs you · 4" })).toBeInTheDocument();
+  });
+
+  test("the status is read every 2 s during a run, else every minute (I1)", () => {
+    expect(syncStatusPollMs(null, false)).toBe(60_000);
+    expect(syncStatusPollMs("sync", false)).toBe(2000);
+    expect(syncStatusPollMs("categorize", false)).toBe(2000);
+    expect(syncStatusPollMs(null, true)).toBe(2000);
+  });
+
+  test("a press while a run the header hadn't seen is going shows Syncing…, never an error (#70)", async () => {
+    let statusCalls = 0;
+    renderHeader(
+      headerRoutes({
+        [`GET ${co}/mercury/sync/status`]: () => (statusCalls++ === 0 ? SYNCED : { ...SYNCED, running: "sync" }),
+        [`POST ${co}/mercury/sync`]: apiError(409, "SYNC_RUNNING", "A sync is already running for this business."),
+      }),
+    );
+    await userEvent.click(await within(header()).findByRole("button", { name: "Sync" }));
+    const running = await within(header()).findByRole("button", { name: "Syncing…" });
+    expect(running).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() => expect(statusCalls).toBeGreaterThan(1));
+    expect(within(header()).getByRole("button", { name: "Syncing…" })).toBeInTheDocument();
+    expect(screen.queryByText(/Could not sync/)).toBeNull();
+  });
+
+  test("a business with no Mercury token still shows Needs you · N; never 0 (M4)", async () => {
+    renderHeader(
+      headerRoutes({
+        [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
+        [`GET ${co}/needs-you`]: { items: [], count: 2, syncedAt: null },
+      }),
+    );
+    const link = await within(header()).findByRole("link", { name: "Needs you · 2" });
+    expect(link).toHaveAttribute("href", "/");
+    expect(within(header()).queryByRole("button", { name: /Sync/ })).toBeNull();
   });
 
   test("no Sync in the header before a token is saved", async () => {

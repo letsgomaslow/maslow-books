@@ -12,12 +12,13 @@ import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { useToast } from "../../components/Toast";
+import { useHashTarget } from "../../components/useHashTarget";
 import { formatDate, todayIso } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { useOpenEntry } from "../reports/useOpenEntry";
 import { CorrectionDialog } from "./CorrectionDialog";
 import { kindsOf, taskFacts, taskKindCopy, taskLabel } from "./taskCopy";
-import { fixIsEntryPanel, hasTaskFix, taskFix } from "./taskFix";
+import { fixChangesEntry, fixIsOnCleanupTasks, hasTaskFix, taskAnchor, taskFix } from "./taskFix";
 
 const STATUSES: { id: TaskStatus; label: string }[] = [
   { id: "open", label: "Open" },
@@ -167,8 +168,10 @@ function TaskGroup(props: TaskGroupProps) {
 
 function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string) => void }) {
   const facts = taskFacts(task.detail);
+  // Home's "See Mercury's change" links here (`/cleanup-tasks#task-<id>`).
+  useHashTarget(taskAnchor(task.id), true);
   return (
-    <tr>
+    <tr id={taskAnchor(task.id)}>
       <td className="mb-tasks-table__date">{task.periodDate ? formatDate(task.periodDate, "grid") : ""}</td>
       <td className="mb-tasks-table__label">{taskLabel(task)}</td>
       <td className="mb-num">{facts.amountCents === null ? "" : formatCents(facts.amountCents)}</td>
@@ -193,15 +196,16 @@ const ACTION_LABEL: Record<Exclude<ActionId, "goto">, string> = {
 
 /**
  * Which actions a row offers. A kind with a real fix (`taskFix`) links to it (`goto`); other kinds' entries in the open
- * period are fixed in their panel. A locked (prior-period) entry only by a correcting entry, so an entry-panel fix is
- * not offered there. A balance task has no entry: Open shows its ledger. The mirror only views.
+ * period are fixed in their panel. A locked (prior-period) entry only by a correcting entry, so a fix that changes the
+ * entry is not offered there; a fix that is this screen's own action (Apply Mercury's change) is not linked either.
+ * A balance task has no entry: Open shows its ledger. The mirror only views.
  */
 export function taskActions(task: Task, locked: boolean, readOnly: boolean): ActionId[] {
   const entry = task.journalEntryId !== null;
   const active = task.status === "open" && !readOnly;
   const known = hasTaskFix(task.kind);
   const out: ActionId[] = [];
-  if (active && known && !(locked && fixIsEntryPanel(task.kind))) out.push("goto");
+  if (active && known && !(locked && fixChangesEntry(task.kind)) && !fixIsOnCleanupTasks(task.kind)) out.push("goto");
   if (!entry || locked || !active) out.push("open");
   // Mercury changed a booked transaction: in an open period its change can be applied (never silently).
   if (active && entry && !locked && taskFacts(task.detail).mercuryId) out.push("apply");

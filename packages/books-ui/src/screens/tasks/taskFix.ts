@@ -2,10 +2,14 @@ import type { IsoDate } from "../../api/types";
 
 /** What a task needs to know where its fix is: a cleanup task, or a Needs-you "To fix" item. */
 export interface TaskFixInput {
+  /** The task's own id (a link to it on Cleanup tasks). */
+  id: string;
   kind: string;
   journalEntryId: string | null;
   ledgerId: string | null;
   periodDate: IsoDate | null;
+  /** In a locked month: a fix that changes the entry is a correcting entry instead (review I3). */
+  priorPeriod: boolean;
 }
 
 export interface TaskFix {
@@ -15,6 +19,9 @@ export interface TaskFix {
 
 const entryPanel = (entryId: string | null): string =>
   entryId ? `/transactions?entry=${encodeURIComponent(entryId)}` : "/transactions";
+
+/** The task on Cleanup tasks (`TaskRow`'s anchor), where its own actions are. */
+export const taskAnchor = (taskId: string): string => `task-${taskId}`;
 
 /** Reconciliation on the task's account (named by its ledger) and month. */
 function reconciliationOf(t: TaskFixInput): string {
@@ -38,24 +45,37 @@ const FIXES: Record<string, (t: TaskFixInput) => TaskFix> = {
   }),
   debtWithoutOrigination: () => ({ label: "Add the loan", to: "/accounts?add=loan" }),
   automatedEquityCategorization: (t) => ({ label: "Choose a category", to: entryPanel(t.journalEntryId) }),
-  mercuryChangedAfterPost: (t) => ({ label: "See Mercury's change", to: entryPanel(t.journalEntryId) }),
+  // The entry panel can't show or apply Mercury's version: the task's own row on Cleanup tasks does (review I3).
+  mercuryChangedAfterPost: (t) => ({
+    label: "See Mercury's change",
+    to: `/cleanup-tasks#${encodeURIComponent(taskAnchor(t.id))}`,
+  }),
   mercuryStatementMismatch: (t) => ({ label: "Check against the bank", to: reconciliationOf(t) }),
 };
 
-/** Kinds whose fix is the entry's own panel: in a locked month the correcting entry is the fix instead. */
-const PANEL_KINDS = new Set(["automatedEquityCategorization", "mercuryChangedAfterPost"]);
+/** Kinds whose fix changes the entry itself: in a locked month the correcting entry is the fix instead. */
+const ENTRY_KINDS = new Set(["automatedEquityCategorization", "mercuryChangedAfterPost"]);
+
+/** Kinds whose fix is on the Cleanup tasks screen itself (its Apply action): that screen offers no link to it. */
+const CLEANUP_KINDS = new Set(["mercuryChangedAfterPost"]);
 
 /** Whether `kind` has a real fix of its own (other kinds keep the Cleanup tasks screen's Open / Fix). */
 export const hasTaskFix = (kind: string): boolean => kind in FIXES;
 
-/** Whether the fix is the entry panel, which a locked month can't change. */
-export const fixIsEntryPanel = (kind: string): boolean => PANEL_KINDS.has(kind);
+/** Whether the fix changes the entry, which a locked month can't. */
+export const fixChangesEntry = (kind: string): boolean => ENTRY_KINDS.has(kind);
+
+/** Whether the fix is an action on the Cleanup tasks screen itself. */
+export const fixIsOnCleanupTasks = (kind: string): boolean => CLEANUP_KINDS.has(kind);
 
 /**
- * The fix for a cleanup task: its own screen for a known kind, else the entry's panel, else Cleanup tasks (a kind with
- * no entry and no known fix).
+ * The fix for a cleanup task: in a locked month, a correcting entry for one that changes the entry; else its own
+ * screen for a known kind, else the entry's panel, else Cleanup tasks (a kind with no entry and no known fix).
  */
 export function taskFix(task: TaskFixInput): TaskFix {
+  if (task.priorPeriod && task.journalEntryId && fixChangesEntry(task.kind)) {
+    return { label: "Post a correction", to: `/cleanup-tasks?correct=${encodeURIComponent(task.journalEntryId)}` };
+  }
   const known = FIXES[task.kind];
   if (known) return known(task);
   if (task.journalEntryId) return { label: "Fix", to: entryPanel(task.journalEntryId) };

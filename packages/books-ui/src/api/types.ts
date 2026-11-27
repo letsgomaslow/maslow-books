@@ -209,7 +209,13 @@ export interface MercuryReviewBatch {
 
 /** `GET /mercury/sync/status`. Timestamps are ISO strings; `lastRun.ok` is null while a run is in progress. */
 export interface MercurySyncStatus {
-  lastRun: { startedAt: string; finishedAt: string | null; ok: boolean | null; message: string | null } | null;
+  lastRun: {
+    id: string;
+    startedAt: string;
+    finishedAt: string | null;
+    ok: boolean | null;
+    message: string | null;
+  } | null;
   lastOkAt: string | null;
   nextRunAfter: string | null;
   accounts: MercurySyncAccount[];
@@ -583,11 +589,26 @@ export interface SplitInput {
   tagIds?: string[];
 }
 
+/** How an entry was categorized: the app's own methods and the Mercury Books export's (core `CATEGORIZATION_METHODS`). */
+export type CategorizationMethod =
+  | "user"
+  | "ai"
+  | "rule"
+  | "matched"
+  | "payee"
+  | "auto-ai"
+  | "auto-ai-unsure"
+  | "manual"
+  | "rules"
+  | "similarity"
+  | "transferBetweenAccounts"
+  | "uncategorized";
+
 /** An entry's categorization as it was: `recategorize` returns the prior one, `restoreCategorization` puts it back. */
 export interface CategorizationSnapshot {
   entryId: string;
   splits: SplitInput[];
-  method: string | null;
+  method: CategorizationMethod | null;
   reviewStatus: ReviewStatus;
 }
 
@@ -891,9 +912,13 @@ export interface ApproveGroup extends RowGroup {
   source: ApproveSource;
   ledgerId: string;
   ledgerName: string;
+  /** The invoice the rows pay (a `matched` group matched to an invoice); null otherwise, a transfer match included. */
+  invoiceId: string | null;
+  invoiceNumber: string | null;
 }
 
-export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "chooseSign";
+/** `seeWhy`: a paused account; its Settings row shows the evidence and "Don't sync". */
+export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "seeWhy";
 
 export type NeedsYouItem =
   | { kind: "syncProblem"; code: string; message: string; fix: SyncFix; mercuryAccountId: string | null }
@@ -917,6 +942,8 @@ export type NeedsYouItem =
       journalEntryId: string | null;
       ledgerId: string | null;
       periodDate: IsoDate | null;
+      /** The task's entry (or balance) is in a locked month: an entry fix is a correcting entry there. */
+      priorPeriod: boolean;
     }
   | {
       kind: "matchPayment";
@@ -1264,8 +1291,8 @@ export interface InvoiceDetail {
   /** Oldest deposit first. */
   payments: {
     applicationId: string;
-    /** `import`: Mercury's, from the export; `user`: matched here. */
-    method: "import" | "user";
+    /** `import`: Mercury's, from the export; `user`: matched here; `auto`: matched by Sync (it unmatches as `user`). */
+    method: "import" | "user" | "auto";
     date: IsoDate;
     entryId: string;
     amountCents: CentsString;

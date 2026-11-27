@@ -1,6 +1,6 @@
 import { type FormEvent, useId, useState } from "react";
 import { useNavigate } from "react-router";
-import { useSaveMercuryToken, useSyncMercury } from "../../../api/hooks";
+import { isSyncAlreadyRunning, useSaveMercuryToken, useSyncMercury } from "../../../api/hooks";
 import type { MercurySyncResult } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { Dialog } from "../../../components/Dialog";
@@ -49,8 +49,11 @@ export function useFirstSync(onSynced: ((r: MercurySyncResult) => void) | undefi
   return () => {
     sync.mutateAsync(undefined).then(
       (r) => onSynced?.(r),
-      (e: unknown) =>
-        toast.show(`Could not sync: ${e instanceof Error ? e.message : "Unknown error"}`, { tone: "error" }),
+      (e: unknown) => {
+        // A run already going (the schedule's) is followed in the header (#70), never an error.
+        if (isSyncAlreadyRunning(e)) return;
+        toast.show(`Could not sync: ${e instanceof Error ? e.message : "Unknown error"}`, { tone: "error" });
+      },
     );
   };
 }

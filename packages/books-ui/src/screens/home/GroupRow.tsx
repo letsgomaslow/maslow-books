@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Link } from "react-router";
 import { useCategorizeEntries, useLedgers, useUndoCategorizeEntries } from "../../api/hooks";
 import type { ApproveGroup, RowGroup } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -102,19 +103,31 @@ export interface ApproveGroupRowProps {
   afterWrite?: AfterWrite;
 }
 
+/** Who chose the category; an invoice match names its invoice and links to it, where its unmatch is (spec §5.6). */
+function GroupSource({ group }: { group: ApproveGroup }) {
+  if (group.invoiceId === null) return <span className="mb-needs-group__source">{SOURCE_LABEL[group.source]}</span>;
+  const label = group.invoiceNumber ? `Matched to invoice ${group.invoiceNumber}` : "Matched to an invoice";
+  return (
+    <span className="mb-needs-group__source">
+      <Link to={`/invoices?invoice=${encodeURIComponent(group.invoiceId)}`}>{label}</Link>
+    </span>
+  );
+}
+
 /**
  * One "check and approve" group: payee, rows, total, category and who chose it, with [Approve {count}] and [Change].
- * [Change] opens a category picker for the group. A matched group offers only Approve: its undo is the invoice's
- * unmatch (spec §5.3). A group in a locked month shows only why it can't be changed.
+ * [Change] opens a category picker for the group. An invoice match offers only Approve: its undo is the invoice's
+ * unmatch (spec §5.3), which its link leads to; a transfer match keeps [Change] (review M2). A group in a locked month
+ * shows only why it can't be changed.
  */
 export function ApproveGroupRow({ group, busy, onApprove, afterWrite }: ApproveGroupRowProps) {
   const [changing, setChanging] = useState(false);
-  const canChange = group.source !== "matched";
+  const canChange = group.invoiceId === null;
   return (
     <li className="mb-needs-group">
       <GroupFacts group={group} />
       <span className="mb-needs-group__category">{group.ledgerName}</span>
-      <span className="mb-needs-group__source">{SOURCE_LABEL[group.source]}</span>
+      <GroupSource group={group} />
       {group.locked ? (
         <span className="mb-needs-group__note">{LOCKED_NOTE}</span>
       ) : (

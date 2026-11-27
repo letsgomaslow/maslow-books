@@ -10,6 +10,7 @@ import { useCompany } from "../../../api/provider";
 import type { AiProviderId, AiProviderListing, AiSettings, AiSettingsPatch, IsoDate } from "../../../api/types";
 import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
+import { useHashTarget } from "../../../components/useHashTarget";
 import { addDays } from "../../../format/date";
 import { Section } from "../Section";
 import { AutoCategorizeSwitch } from "./AutoCategorizeSwitch";
@@ -111,8 +112,10 @@ export function AiProvidersSection({ today }: { today: IsoDate }) {
   const data = providers.data;
   const failure = providers.error ?? writeFailure;
   const row = (p: AiProviderListing) => (data ? rowFor(p, data.settings) : null);
+  // Home's AI note links here when the AI needs a sign-in (`/settings#ai-providers`).
+  useHashTarget("ai-providers", providers.data !== undefined || providers.error !== null);
   return (
-    <Section title="AI providers">
+    <Section title="AI providers" id="ai-providers">
       <p className="mb-settings__text">{AI_INTRO}</p>
       <AutoCategorizeSwitch />
       <ErrorAlert message={failure ? `AI providers: ${failure.message}` : null} />

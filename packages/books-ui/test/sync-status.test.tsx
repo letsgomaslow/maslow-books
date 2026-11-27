@@ -37,7 +37,13 @@ const account = (over: Partial<MercurySyncStatus["accounts"][number]>) => ({
 });
 
 const STATUS: MercurySyncStatus = {
-  lastRun: { startedAt: nineToday.toISOString(), finishedAt: nineToday.toISOString(), ok: true, message: null },
+  lastRun: {
+    id: "run-1",
+    startedAt: nineToday.toISOString(),
+    finishedAt: nineToday.toISOString(),
+    ok: true,
+    message: null,
+  },
   lastOkAt: nineToday.toISOString(),
   nextRunAfter: new Date(nineToday.getTime() + 24 * HOUR).toISOString(),
   accounts: [

@@ -1,11 +1,13 @@
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
+  isSyncAlreadyRunning,
   useCloseBooks,
   useMercuryAccounts,
   useNeedsYou,
   useSetMercuryMapping,
   useSetReview,
+  useSourceAccounts,
   useSyncMercury,
   useUnmatchedDeposits,
 } from "../../api/hooks";
@@ -16,6 +18,7 @@ import type {
   MercuryMappingChoice,
   NeedsYouItem,
   RowGroup,
+  SourceAccount,
   SyncFix,
 } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -105,26 +108,36 @@ function itemKey(item: NeedsYouItem): string {
 
 function Items(props: { items: NeedsYouItem[]; today: IsoDate; afterWrite: AfterWrite }) {
   const { items, today, afterWrite } = props;
-  // The Mercury account list, only when an item needs it (an account to add, or one to archive).
+  // The Mercury account list, only when an item needs it (an account to add, or one to archive). Undefined while it
+  // loads; a failed load counts as an empty list (Add then leads to Settings).
   const mercury = useMercuryAccounts(
     items.some((i) => i.kind === "newMercuryAccount" || (i.kind === "syncProblem" && i.fix === "archiveAccount")),
   );
+  const listed = mercury.error ? [] : mercury.data;
   return (
     <ul className="mb-needs">
       {items.map((item) => (
-        <ItemLine key={itemKey(item)} item={item} today={today} mercury={mercury.data ?? []} afterWrite={afterWrite} />
+        <ItemLine key={itemKey(item)} item={item} today={today} mercury={listed} afterWrite={afterWrite} />
       ))}
     </ul>
   );
 }
 
-function ItemLine(props: { item: NeedsYouItem; today: IsoDate; mercury: MercuryAccount[]; afterWrite: AfterWrite }) {
+interface ItemLineProps {
+  item: NeedsYouItem;
+  today: IsoDate;
+  /** Undefined while the Mercury account list loads. */
+  mercury: MercuryAccount[] | undefined;
+  afterWrite: AfterWrite;
+}
+
+function ItemLine(props: ItemLineProps) {
   const { item, today } = props;
   switch (item.kind) {
     case "syncProblem":
-      return <SyncProblem item={item} mercury={props.mercury} />;
+      return <SyncProblem item={item} mercury={props.mercury ?? []} />;
     case "aiNote":
-      return <Line text={aiNoteText(item.code)} />;
+      return <AiNote item={item} />;
     case "continueImport":
       return (
         <Line
@@ -154,13 +167,17 @@ const SYNC_FIX_LABEL: Record<SyncFix, string> = {
   replaceToken: "Replace token",
   tryAgain: "Try again",
   archiveAccount: "Archive it",
-  chooseSign: "Choose",
+  seeWhy: "See why",
 };
+
+/** The account's row on Settings → Mercury connection: its evidence, and what it maps to (with "Don't sync"). */
+const mappingRow = (mercuryAccountId: string): string =>
+  `/settings#mercury-account-${encodeURIComponent(mercuryAccountId)}`;
 
 /** Where a sync fix that is a place to go leads (`tryAgain` runs the sync instead). */
 function syncFixTo(item: Item<"syncProblem">, mercury: MercuryAccount[]): string {
   const id = item.mercuryAccountId;
-  if (item.fix === "chooseSign" && id) return `/settings#mercury-account-${encodeURIComponent(id)}`;
+  if (item.fix === "seeWhy" && id) return mappingRow(id);
   if (item.fix === "archiveAccount") {
     const source = mercury.find((a) => a.mercuryAccountId === id)?.sourceAccountId;
     return source ? `/accounts?edit=${encodeURIComponent(source)}` : "/accounts";
@@ -173,9 +190,12 @@ function SyncProblem({ item, mercury }: { item: Item<"syncProblem">; mercury: Me
   const sync = useSyncMercury();
   const toast = useToast();
   const label = SYNC_FIX_LABEL[item.fix];
+  // A run already going is followed in the header (#70), never an error.
   const tryAgain = () =>
     sync.mutate(undefined, {
-      onError: (e) => toast.show(`Could not sync: ${e.message}`, { tone: "error" }),
+      onError: (e) => {
+        if (!isSyncAlreadyRunning(e)) toast.show(`Could not sync: ${e.message}`, { tone: "error" });
+      },
     });
   return (
     <Line text={item.message}>
@@ -197,31 +217,62 @@ function SyncProblem({ item, mercury }: { item: Item<"syncProblem">; mercury: Me
   );
 }
 
-/** "Add" maps the account as Mercury's listing proposes, else as a new account of its class. */
-function addChoice(name: string, account: MercuryAccount | undefined): MercuryMappingChoice {
-  const proposal = account?.proposal;
-  if (proposal && "sourceAccountId" in proposal) return { sourceAccountId: proposal.sourceAccountId };
-  const kind = proposal?.create.kind ?? (account?.source === "credit" ? "creditCard" : "checking");
-  return { create: { name: proposal?.create.name ?? name, kind } };
+/** The AI note; when the reason is sign-in, a link to the AI providers in Settings (spec §5.2). */
+function AiNote({ item }: { item: Item<"aiNote"> }) {
+  return (
+    <Line text={aiNoteText(item.code)}>
+      {item.code === "NOT_SIGNED_IN" ? (
+        <Link className={LINK_BUTTON} to="/settings#ai-providers">
+          AI settings
+        </Link>
+      ) : null}
+    </Line>
+  );
 }
 
-function NewMercuryAccount({ item, mercury }: { item: Item<"newMercuryAccount">; mercury: MercuryAccount[] }) {
+/** What "Add" does: wait for the lists, map in one click, or send the owner to the mapping in Settings. */
+type AddPlan = { wait: true } | { choice: MercuryMappingChoice } | { setUp: true };
+
+/**
+ * Review I5: one click only when it can't make a second copy of an account the books hold: the listing names an
+ * existing account, or Mercury's kind is known and no live account of its class exists. Otherwise (a live account of
+ * the class may be this one, or the kind is unknown) the owner chooses on the account's Settings row.
+ */
+function addPlan(account: MercuryAccount | undefined, sources: SourceAccount[] | undefined, loaded: boolean): AddPlan {
+  if (!loaded || sources === undefined) return { wait: true };
+  const proposal = account?.proposal;
+  if (!account || !proposal) return { setUp: true };
+  if ("sourceAccountId" in proposal) return { choice: { sourceAccountId: proposal.sourceAccountId } };
+  const cls = account.source === "credit" ? "card" : "bank";
+  const kind = proposal.create.kind;
+  if (kind === null || sources.some((a) => !a.archived && a.accountClass === cls)) return { setUp: true };
+  return { choice: { create: { name: proposal.create.name, kind } } };
+}
+
+function NewMercuryAccount({ item, mercury }: { item: Item<"newMercuryAccount">; mercury?: MercuryAccount[] }) {
   const setMapping = useSetMercuryMapping();
+  const sources = useSourceAccounts();
   const toast = useToast();
-  const account = mercury.find((a) => a.mercuryAccountId === item.mercuryAccountId);
+  const account = mercury?.find((a) => a.mercuryAccountId === item.mercuryAccountId);
+  const plan = addPlan(account, sources.error ? [] : sources.data, mercury !== undefined);
   const busy = setMapping.isPending;
   const map = (choice: MercuryMappingChoice) =>
     setMapping.mutate(
       { mercuryAccountId: item.mercuryAccountId, choice },
       { onError: (e) => toast.show(`Could not set up ${item.name}: ${e.message}`, { tone: "error" }) },
     );
+  const waiting = busy || "wait" in plan;
   return (
     <Line text={`New in Mercury: ${item.name}`}>
-      <Button
-        size="sm"
-        aria-disabled={busy || undefined}
-        onClick={busy ? undefined : () => map(addChoice(item.name, account))}
-      >{`Add ${item.name}`}</Button>
+      {"setUp" in plan ? (
+        <Link className={LINK_BUTTON} to={mappingRow(item.mercuryAccountId)}>{`Set up ${item.name}`}</Link>
+      ) : (
+        <Button
+          size="sm"
+          aria-disabled={waiting || undefined}
+          onClick={waiting || !("choice" in plan) ? undefined : () => map(plan.choice)}
+        >{`Add ${item.name}`}</Button>
+      )}
       <Button
         size="sm"
         variant="ghost"
@@ -255,7 +306,7 @@ function BooksNotBank({ item, today }: { item: Item<"booksNotBank">; today: IsoD
 }
 
 function ToFix({ item }: { item: Item<"toFix"> }) {
-  const fix = taskFix({ ...item, kind: item.taskKind });
+  const fix = taskFix({ ...item, id: item.taskId, kind: item.taskKind });
   return (
     <Line text={item.title}>
       <Link className={LINK_BUTTON} to={fix.to} aria-label={`${fix.label}: ${item.title}`}>
