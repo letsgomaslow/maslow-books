@@ -1,6 +1,6 @@
 # Maslow Books: Wave 2, plain words, Help and navigation (design)
 
-Date: 2026-11-27 · Status: DRAFT, waiting for the owner's approval (open questions answered).
+Date: 2026-11-27 · Status: design APPROVED by the owner on 2026-11-27 ("Approve it"), including every decision in §3.
 
 Sources:
 - the ease-of-use review (`docs/ux-review/2026-11-26-ease-of-use-review.md`): themes E (words), F (help) and G
