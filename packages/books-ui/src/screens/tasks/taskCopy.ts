@@ -101,21 +101,38 @@ function statementOf(detail: object): TaskFacts["statement"] {
 const FIELD_NAME: Record<string, string> = { amount: "Amount", date: "Date", status: "Status" };
 const changeValue = (v: string): string => (isIsoDate(v) ? formatDate(v, "long") : v);
 
+const dollars = (cents: bigint): string => `${cents < 0n ? "-" : ""}$${formatCents(cents < 0n ? -cents : cents)}`;
+
+/** The sync words an amount as "$45.00" or "-$45.00"; null for anything else. */
+function parseDollars(text: string): bigint | null {
+  const m = /^(-?)\$([\d,]+)\.(\d{2})$/.exec(text);
+  if (!m) return null;
+  const cents = BigInt(`${m[2]}${m[3]}`.replace(/,/g, ""));
+  return m[1] ? -cents : cents;
+}
+
+const absolute = (n: bigint): bigint => (n < 0n ? -n : n);
+
+const saysLine = (bankCents: bigint, booksCents: bigint): string =>
+  `${BANK_CONNECTION_NAME} says ${formatCents(bankCents)} · your books say ${formatCents(booksCents)} · ${formatCents(absolute(bankCents - booksCents))} apart`;
+
 /**
- * What a row says beyond its description (A11): each change the bank made, `Amount $45.00 → $54.00`, and for a
- * statement that doesn't match, who says what and how far apart.
+ * What a row says beyond its description (A11). A transaction the bank changed after booking: for an amount change,
+ * "{bank} says X · your books say Y · Z apart", and each date or status change as `Date Feb 3, 2026 → Feb 5, 2026`.
+ * A statement that doesn't match: `Amount $45.00 → $54.00` (books to bank).
  */
 export function taskNotes(task: Task): string[] {
   const facts = taskFacts(task.detail);
-  const lines = facts.changes.map(
-    (c) => `${FIELD_NAME[c.field] ?? c.field} ${changeValue(c.from)} → ${changeValue(c.to)}`,
-  );
+  const lines: string[] = [];
+  for (const c of facts.changes) {
+    const from = parseDollars(c.from);
+    const to = parseDollars(c.to);
+    if (c.field === "amount" && from !== null && to !== null) lines.push(saysLine(to, from));
+    else lines.push(`${FIELD_NAME[c.field] ?? c.field} ${changeValue(c.from)} → ${changeValue(c.to)}`);
+  }
   if (facts.statement) {
-    const { statementCents, booksCents } = facts.statement;
-    const apart = toBigCents(booksCents) - toBigCents(statementCents);
-    lines.push(
-      `${BANK_CONNECTION_NAME} says ${formatCents(statementCents)} · your books say ${formatCents(booksCents)} · ${formatCents(apart < 0n ? -apart : apart)} apart`,
-    );
+    const { booksCents, statementCents } = facts.statement;
+    lines.push(`Amount ${dollars(toBigCents(booksCents))} → ${dollars(toBigCents(statementCents))}`);
   }
   return lines;
 }

@@ -412,7 +412,7 @@ describe("To fix", () => {
     expect(document.body).not.toHaveTextContent(/Post (a )?correct/);
   });
 
-  test("a changed transaction shows what changed, and a statement mismatch says who says what (A11)", async () => {
+  test("a changed transaction shows what changed, and a statement mismatch shows books to bank (A11)", async () => {
     const changed = task({
       id: "t-ch",
       kind: "mercuryChangedAfterPost",
@@ -437,10 +437,12 @@ describe("To fix", () => {
     });
     renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [changed, mismatch] }));
     const tr = await row("Changed amount");
-    expect(within(tr).getByText("Amount $45.00 → $54.00")).toBeInTheDocument();
+    expect(within(tr).getByText("Mercury says 54.00 · your books say 45.00 · 9.00 apart")).toBeInTheDocument();
+    expect(within(tr).queryByText(/^Amount /)).not.toBeInTheDocument();
     expect(within(tr).getByText("Date Feb 3, 2026 → Feb 5, 2026")).toBeInTheDocument();
     const mm = await row("Checking");
-    expect(within(mm).getByText("Mercury says 700.00 · your books say 720.00 · 20.00 apart")).toBeInTheDocument();
+    expect(within(mm).getByText("Amount $720.00 → $700.00")).toBeInTheDocument();
+    expect(within(mm).queryByText(/says/)).not.toBeInTheDocument();
   });
 
   test("taskFix gives an entry-panel kind in a locked month no link (the correcting entry is the fix)", async () => {
