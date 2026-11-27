@@ -519,12 +519,14 @@ describe("Tax mapping", () => {
 });
 
 describe("Taxes nav", () => {
-  test("has Tax summary, Tax mapping, 1099 contractors and Year end, each with its screen", async () => {
+  test("has Tax summary, Tax categories, 1099 contractors and Send to my CPA, each with its screen", async () => {
     renderAt("/taxes/summary");
     const nav = await screen.findByRole("navigation");
     expect(within(nav).getByRole("link", { name: "Tax summary" })).toHaveAttribute("href", "/taxes/summary");
-    expect(within(nav).getByRole("link", { name: "Tax mapping" })).toHaveAttribute("href", "/taxes/mapping");
     expect(within(nav).getByRole("link", { name: "1099 contractors" })).toHaveAttribute("href", "/taxes/contractors");
-    expect(within(nav).getByRole("link", { name: "Year end" })).toHaveAttribute("href", "/taxes/year-end");
+    expect(within(nav).getByRole("link", { name: "Send to my CPA" })).toHaveAttribute("href", "/taxes/year-end");
+    // Tax categories sits in the accountant's group, which starts closed away from its pages.
+    await userEvent.click(within(nav).getByRole("button", { name: /For your accountant/ }));
+    expect(within(nav).getByRole("link", { name: "Tax categories" })).toHaveAttribute("href", "/taxes/mapping");
   });
 });

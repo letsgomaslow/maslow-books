@@ -188,6 +188,9 @@ export const defaultRoutes = (): Record<string, unknown> => ({
   // The nav's Receipts count (the inbox).
   [`GET /api/companies/${WORKING.id}/receipts`]: [],
   [`GET /api/companies/${MIRROR.id}/receipts`]: [],
+  // The nav's Invoices item shows only once the business has an invoice (or a Mercury token).
+  [`GET /api/companies/${WORKING.id}/invoices`]: [],
+  [`GET /api/companies/${MIRROR.id}/invoices`]: [],
   // No tags yet: the tag list loads (a failed load is shown with Try again).
   [`GET /api/companies/${WORKING.id}/tags`]: { groups: [] },
   [`GET /api/companies/${MIRROR.id}/tags`]: { groups: [] },

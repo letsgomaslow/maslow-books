@@ -233,6 +233,35 @@ fieldset {
   cursor: default;
 }
 
+.mb-nav__group-toggle {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mb-nav__group-toggle:hover {
+  color: var(--text-heading);
+}
+
+.mb-nav__group-toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+.mb-nav__chevron {
+  display: inline-flex;
+  margin-left: auto;
+}
+
+/* A group whose page is open: its label reads as current (the link inside carries the pink bar). */
+.mb-nav__group[data-current="true"] > .mb-nav__group-label {
+  color: var(--text-heading);
+  font-weight: 700;
+}
+
 .mb-nav__link--nested {
   height: 28px;
   padding-left: 46px;

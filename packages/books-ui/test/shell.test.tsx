@@ -2,8 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { Route, Routes } from "react-router";
-import { describe, expect, it, test } from "vitest";
+import { matchRoutes, Route, Routes } from "react-router";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { routes as appRoutes } from "../../../apps/books-local/src/routes";
 import {
   AppShell,
   BOOKS_NAV,
@@ -66,13 +67,12 @@ describe("AppShell and company selection", () => {
     expect(await screen.findByText("company:Working books readOnly:false")).toBeInTheDocument();
     expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Books" });
-    for (const label of ["Home", "Transactions", "Cleanup tasks", "Journal entries", "Invoices", "Chart of accounts"]) {
+    for (const label of ["Home", "All transactions", "To fix", "Categories", "Help"]) {
       expect(within(nav).getByRole("link", { name: new RegExp(`^${label}`) })).toBeInTheDocument();
     }
-    for (const label of ["Balance sheet", "Profit & loss", "Cash flow", "General ledger", "Trial balance"]) {
+    for (const label of ["Balance sheet", "Profit & loss", "Cash flow", "Tax summary", "Settings"]) {
       expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
     }
-    expect(within(nav).getByRole("link", { name: "Settings" })).toBeInTheDocument();
     expect(await within(nav).findByText("3 open")).toBeInTheDocument();
   });
 
@@ -121,7 +121,7 @@ describe("AppShell and company selection", () => {
       "href",
       "/reports/balance-sheet?from=2026-03-01&to=2026-03-31",
     );
-    expect(within(nav).getByRole("link", { name: /^Transactions/ })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: /^All transactions/ })).toHaveAttribute("aria-current", "page");
   });
 
   test("an unknown stored company falls back to Working books", async () => {
@@ -129,6 +129,233 @@ describe("AppShell and company selection", () => {
     const { fetch } = mockFetch(defaultRoutes());
     renderShell(fetch);
     await waitFor(() => expect(screen.getByText("company:Working books readOnly:false")).toBeInTheDocument());
+  });
+});
+
+/** The owner-facing nav as the eye reads it: group labels and link labels, top to bottom, skipping hidden parts. */
+function navLabels(nav: HTMLElement): string[] {
+  const hidden = nav.querySelectorAll("[hidden]");
+  return [...nav.querySelectorAll(".mb-nav__group-label, .mb-nav__label")]
+    .filter((el) => ![...hidden].some((h) => h.contains(el)))
+    .map((el) => el.textContent?.trim() ?? "");
+}
+
+const withInvoice = { [`GET /api/companies/${WORKING.id}/invoices`]: [{}] };
+const accountantToggle = () => screen.getByRole("button", { name: /For your accountant/ });
+
+describe("the nav", () => {
+  it("lists the nav in the owner's order", async () => {
+    renderShell(mockFetch({ ...defaultRoutes(), ...withInvoice }).fetch);
+    const nav = screen.getByRole("navigation", { name: "Books" });
+    await within(nav).findByRole("link", { name: "Invoices" });
+    expect(navLabels(nav)).toEqual([
+      "Home",
+      "Transactions",
+      "All transactions",
+      "Add transactions",
+      "Receipts",
+      "Month end",
+      "Check against the bank",
+      "To fix",
+      "Lock a month",
+      "Reports",
+      "Profit & loss",
+      "Balance sheet",
+      "Cash flow",
+      "Taxes & CPA",
+      "Send to my CPA",
+      "Tax money",
+      "1099 contractors",
+      "Tax summary",
+      "Invoices",
+      "Setup",
+      "Bank & card accounts",
+      "Categories",
+      "Rules",
+      "Settings",
+      "For your accountant",
+      "Help",
+    ]);
+    expect(accountantToggle()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows Mercury comparison in the Transactions group once connected", async () => {
+    const fetch = mockFetch({
+      ...defaultRoutes(),
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/sync/status`]: SYNCED,
+      [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: nineToday },
+    }).fetch;
+    renderShell(fetch);
+    const nav = screen.getByRole("navigation", { name: "Books" });
+    await within(nav).findByRole("link", { name: "Mercury comparison" });
+    const labels = navLabels(nav);
+    expect(labels.slice(labels.indexOf("Receipts"), labels.indexOf("Month end"))).toEqual([
+      "Receipts",
+      "Mercury comparison",
+    ]);
+  });
+
+  it("keeps every existing address", () => {
+    const addresses = [
+      "/",
+      "/transactions",
+      "/import",
+      "/import/b-1",
+      "/receipts",
+      "/transactions/mercury-comparison",
+      "/reconciliation",
+      "/cleanup-tasks",
+      "/cleanup-tasks/card-payments",
+      "/month-end/lock",
+      "/reports/profit-and-loss",
+      "/reports/balance-sheet",
+      "/reports/cash-flow",
+      "/taxes/year-end",
+      "/taxes/tax-money",
+      "/taxes/contractors",
+      "/taxes/summary",
+      "/invoices",
+      "/accounts",
+      "/chart-of-accounts",
+      "/rules",
+      "/settings",
+      "/journal-entries",
+      "/reports/general-ledger",
+      "/reports/trial-balance",
+      "/reports/prior-period-corrections",
+      "/taxes/mapping",
+      "/help",
+    ];
+    for (const address of addresses) {
+      const leaf = matchRoutes(appRoutes, address)?.at(-1)?.route;
+      expect({ address, found: leaf !== undefined && leaf.path !== "*" }).toEqual({ address, found: true });
+    }
+    expect(matchRoutes(appRoutes, "/no/such/page")?.at(-1)?.route.path).toBe("*");
+  });
+
+  it("sends /taxes and /reports to their first item, keeping the period", async () => {
+    vi.stubGlobal("fetch", mockFetch(defaultRoutes()).fetch);
+    const { createMemoryRouter, RouterProvider } = await import("react-router");
+    for (const [from, to] of [
+      ["/taxes?from=2026-01-01&to=2026-03-31", "/taxes/year-end?from=2026-01-01&to=2026-03-31"],
+      // No period given: the period picker adds its own, so only the address is compared.
+      ["/reports", "/reports/profit-and-loss"],
+    ] as const) {
+      const router = createMemoryRouter(appRoutes, { initialEntries: [from] });
+      const { unmount } = render(<RouterProvider router={router} />);
+      await waitFor(() => {
+        const { pathname, search } = router.state.location;
+        expect(to.includes("?") ? pathname + search : pathname).toBe(to);
+      });
+      unmount();
+    }
+  });
+
+  it("marks Month end current on /reconciliation, /cleanup-tasks and /month-end/lock", async () => {
+    for (const path of ["/reconciliation", "/cleanup-tasks/card-payments", "/month-end/lock"]) {
+      const { unmount } = render(
+        <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath={path}>
+          <AppShell nav={BOOKS_NAV} />
+        </TestProviders>,
+      );
+      const nav = await screen.findByRole("navigation", { name: "Books" });
+      const groups = [...nav.querySelectorAll('[data-current="true"] > .mb-nav__group-label')];
+      expect(groups.map((g) => g.textContent?.trim())).toEqual(["Month end"]);
+      unmount();
+    }
+  });
+});
+
+describe("the accountant group", () => {
+  afterEach(() => localStorage.clear());
+
+  const renderAt = (path: string) =>
+    render(
+      <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath={path}>
+        <AppShell nav={BOOKS_NAV} />
+      </TestProviders>,
+    );
+
+  it("opens when the current page is inside it, whatever was remembered", async () => {
+    localStorage.setItem("maslow-books.nav.accountant", "closed");
+    renderAt("/reports/general-ledger");
+    const nav = await screen.findByRole("navigation", { name: "Books" });
+    expect(accountantToggle()).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav).getByRole("link", { name: "General ledger" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps its items out of sight while collapsed, and wires the button to them", async () => {
+    renderAt("/");
+    await screen.findByRole("navigation", { name: "Books" });
+    const button = accountantToggle();
+    expect(screen.queryByRole("link", { name: "Journal entries" })).not.toBeInTheDocument();
+    const list = document.getElementById(button.getAttribute("aria-controls") ?? "");
+    expect(list).toHaveAttribute("hidden");
+  });
+
+  it("remembers open or closed", async () => {
+    const first = renderAt("/");
+    await screen.findByRole("navigation", { name: "Books" });
+    await userEvent.click(accountantToggle());
+    expect(accountantToggle()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Journal entries" })).toBeInTheDocument();
+    expect(localStorage.getItem("maslow-books.nav.accountant")).toBe("open");
+    first.unmount();
+
+    renderAt("/");
+    await screen.findByRole("navigation", { name: "Books" });
+    expect(accountantToggle()).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(accountantToggle());
+    expect(localStorage.getItem("maslow-books.nav.accountant")).toBe("closed");
+    expect(accountantToggle()).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("the Invoices item", () => {
+  const invoicesLink = () => screen.queryByRole("link", { name: "Invoices" });
+  const settled = (calls: { path: string }[]) =>
+    waitFor(() => {
+      expect(calls.some((c) => c.path === `${co}/invoices`)).toBe(true);
+      expect(calls.some((c) => c.path === `${co}/mercury/connection`)).toBe(true);
+    });
+
+  it("shows Invoices only with an invoice or a Mercury connection", async () => {
+    // None: hidden.
+    const none = mockFetch(defaultRoutes());
+    const first = render(
+      <TestProviders fetch={none.fetch}>
+        <AppShell nav={BOOKS_NAV} />
+      </TestProviders>,
+    );
+    await settled(none.calls);
+    await screen.findByRole("link", { name: "Help" });
+    expect(invoicesLink()).not.toBeInTheDocument();
+    first.unmount();
+
+    // One invoice: shown.
+    const some = mockFetch({ ...defaultRoutes(), ...withInvoice });
+    const second = render(
+      <TestProviders fetch={some.fetch}>
+        <AppShell nav={BOOKS_NAV} />
+      </TestProviders>,
+    );
+    expect(await screen.findByRole("link", { name: "Invoices" })).toBeInTheDocument();
+    second.unmount();
+
+    // Connected, no invoices: shown.
+    const linked = mockFetch({
+      ...defaultRoutes(),
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/sync/status`]: SYNCED,
+      [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: nineToday },
+    });
+    render(
+      <TestProviders fetch={linked.fetch}>
+        <AppShell nav={BOOKS_NAV} />
+      </TestProviders>,
+    );
+    expect(await screen.findByRole("link", { name: "Invoices" })).toBeInTheDocument();
   });
 });
 

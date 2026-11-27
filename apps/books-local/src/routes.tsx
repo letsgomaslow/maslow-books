@@ -14,6 +14,7 @@ import {
   MercuryComparisonScreen,
   NotFoundScreen,
   OnboardingFlow,
+  PageHeader,
   PriorPeriodCorrectionsScreen,
   ReceiptsScreen,
   ReceiptUpload,
@@ -30,7 +31,7 @@ import {
   WelcomeScreen,
   YearEndScreen,
 } from "@maslow/books-ui";
-import { createBrowserRouter, Navigate, Outlet, type RouteObject } from "react-router";
+import { createBrowserRouter, Navigate, Outlet, type RouteObject, useLocation } from "react-router";
 
 function Root() {
   return (
@@ -38,6 +39,17 @@ function Root() {
       <Outlet />
     </BooksApiProvider>
   );
+}
+
+/** Sends an old address to its new one, keeping the query string (the period, filters) so no link breaks. */
+function Redirect({ to }: { to: string }) {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: to, search }} replace />;
+}
+
+/** A page whose screen is built in a later step: just its title, so the nav address works. */
+function Placeholder({ title }: { title: string }) {
+  return <PageHeader title={title} />;
 }
 
 function Shell() {
@@ -71,6 +83,9 @@ const shellRoutes: RouteObject[] = [
   { path: "taxes/mapping", element: <TaxMappingScreen /> },
   { path: "taxes/contractors", element: <ContractorsScreen /> },
   { path: "taxes/year-end", element: <YearEndScreen /> },
+  { path: "taxes/tax-money", element: <Placeholder title="Tax money" /> },
+  { path: "month-end/lock", element: <Placeholder title="Lock a month" /> },
+  { path: "help", element: <Placeholder title="Help" /> },
   { path: "journal-entries", element: <JournalEntriesScreen /> },
   { path: "invoices", element: <InvoicesScreen /> },
   { path: "chart-of-accounts", element: <ChartOfAccountsScreen /> },
@@ -79,8 +94,8 @@ const shellRoutes: RouteObject[] = [
   // The setup wizard (the shell shows it without the left nav); with no step it resumes where setup left off.
   { path: "onboarding", element: <OnboardingFlow /> },
   { path: "onboarding/:step", element: <OnboardingFlow /> },
-  { path: "reports", element: <Navigate to="/reports/balance-sheet" replace /> },
-  { path: "taxes", element: <Navigate to="/taxes/summary" replace /> },
+  { path: "reports", element: <Redirect to="/reports/profit-and-loss" /> },
+  { path: "taxes", element: <Redirect to="/taxes/year-end" /> },
   { path: "*", element: <NotFoundScreen /> },
 ];
 

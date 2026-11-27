@@ -115,7 +115,7 @@ describe("Prior-period corrections screen", () => {
   test("Reports lists it in the nav", async () => {
     renderAt();
     const nav = await screen.findByRole("navigation", { name: "Books" });
-    expect(within(nav).getByRole("link", { name: "Prior-period corrections" })).toHaveAttribute(
+    expect(within(nav).getByRole("link", { name: "Fixes in a later month" })).toHaveAttribute(
       "href",
       "/reports/prior-period-corrections",
     );
