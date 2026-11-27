@@ -1,6 +1,6 @@
 # Maslow Books: Wave 2, plain words, Help and navigation (design)
 
-Date: 2026-11-27 · Status: DRAFT, waiting for the owner's approval.
+Date: 2026-11-27 · Status: DRAFT, waiting for the owner's approval (open questions answered).
 
 Sources:
 - the ease-of-use review (`docs/ux-review/2026-11-26-ease-of-use-review.md`): themes E (words), F (help) and G
@@ -66,7 +66,8 @@ CPA" without being told.*
   params, component and file names stay. `CompanySwitcher` keeps its name; only its visible text says "Business".
   `LedgerPicker` stays `LedgerPicker`.
 - **Moving or redesigning screens.** No screen is merged, split or rebuilt. The two new pages (Lock a month, Tax money)
-  reuse the existing Settings parts as they are.
+  reuse the existing Settings parts as they are. The one exception is the plain form added to the "Fix in a later month"
+  dialog (owner decision 7), which keeps today's editor inside it.
 - **Breaking an address.** Every existing URL keeps working and keeps its query string (filters live in the URL).
 - **Hiding the accounting truth.** The accountant group keeps the accounting words and codes, so the owner and their
   CPA can still talk about the same thing.
@@ -92,8 +93,8 @@ CPA" without being told.*
 6. **How to build it:** approach A, words edited where they live, plus a shared glossary file and a guard test
    ("A: in place + guard").
 
-**Open, for the owner:** the "Fix in a later month" dialog is today a debit/credit editor. Plain labels on the same
-editor, or a simple "move to another category" form with the editor kept behind "Accounting view"?
+7. **The "Fix in a later month" dialog:** a simple "move to another category" form, with the debit/credit editor kept
+   behind "Accounting view" ("Pick a category"). Detail in §5.3.
 
 Not answered, and not blocking: whether the owner's first real sync on Wave 1 turned up anything.
 
@@ -283,8 +284,19 @@ the accountant (§5.6).
 - *Transaction panel* (`ui/screens/transactions/EntryPanel.tsx`, the debit/credit table near line 379): the table
   moves behind a collapsed disclosure "Accounting view", closed by default. Inside it, debit and credit keep their
   names, and the disclosure is marked `data-cpa-word` so the guard skips it. My call.
-- *Fix in a later month dialog* (`ui/screens/tasks/CorrectionDialog.tsx`, today a balanced debit/credit line editor
-  with a "Post" button): **waiting for the owner** (§3, open question).
+- *Fix in a later month dialog* (`ui/screens/tasks/CorrectionDialog.tsx`), owner decision 7: **pick a category.**
+  - The dialog already drafts the fix: each non-bank line of the locked entry is reversed on its own category, and the
+    same amount goes to a category still to be chosen (`draftLines`). The plain form shows exactly that draft, with
+    the amounts fixed. For each non-bank line it shows one row: "Move {$45.00} from {Office supplies} to [category
+    picker]".
+  - Above the rows: "{January} stays locked. The fix is added on {Feb 1}, marked as a fix for your CPA." (A7). The
+    date field stays, labelled "Add the fix on", defaulting as today to the first open day.
+  - The button reads "Add the fix". It is enabled once every row has a category.
+  - Today's debit/credit editor, with amounts and sides editable, stays inside a collapsed "Accounting view" disclosure
+    (marked `data-cpa-word`). Opening it shows the same draft. A change there is what gets saved, and the plain rows
+    show "Edited in Accounting view" in place of their pickers until it is closed with no changes, or reset.
+  - What gets saved and the API call are unchanged.
+  - `HeldRows.tsx` has its own small `CorrectionDialog`. It gets the same words but keeps its form.
 - *Categories page* (`/chart-of-accounts`, `ChartOfAccountsScreen.tsx`, `LedgerForm.tsx`), my call:
   - the Code and "Normal side" columns are hidden behind a "Show accounting details" toggle (remembered in
     `localStorage`);
@@ -479,7 +491,7 @@ and skipped.
   - Label each of the two uncategorized totals so they can't be read as the same number.
   - Home and Year end use one rule for "Business details: Done".
 - **A7 (Fix in a later month dialog).** "Your {year} books stay unchanged…" becomes "{Month} stays locked. The fix is
-  added on {first open day}, marked as a fix for your CPA."
+  added on {first open day}, marked as a fix for your CPA." The dialog's new plain form is in §5.3.
 - **A8.** Every count in Needs you is all-time. Any count limited to a period says which period.
 - **A9.** A re-uploaded file says "Already added on {date}. Nothing new in this file." with "Open that import", and
   starts no review.
