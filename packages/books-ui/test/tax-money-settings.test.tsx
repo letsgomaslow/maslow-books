@@ -1,13 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   type BusinessProfile,
   COMPANY_STORAGE_KEY,
   type EstimatedTaxDates,
-  SettingsScreen,
   type SourceAccount,
   type TaxMoney,
+  TaxMoneyScreen,
   type TaxMoneySettings,
 } from "../src/index";
 import { EstimatedTaxCard } from "../src/screens/home/EstimatedTaxCard";
@@ -111,7 +111,7 @@ function routes(base: string, extra: Record<string, unknown> = {}): Record<strin
 }
 
 const renderSettings = (r: Record<string, unknown>) =>
-  renderInShell("/settings", r, [{ path: "settings", element: <SettingsScreen today="2026-11-23" /> }]);
+  renderInShell("/taxes/tax-money", r, [{ path: "taxes/tax-money", element: <TaxMoneyScreen today="2026-11-23" /> }]);
 
 async function section(): Promise<HTMLElement> {
   return (await screen.findByRole("region", { name: "Tax money" })) as HTMLElement;
@@ -125,7 +125,7 @@ async function openForm(): Promise<HTMLElement> {
 
 const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT" && c.path === `${co}/tax/money/settings`);
 
-describe("Settings → Tax money", () => {
+describe("Tax money", () => {
   test("read-only facts: the account, the rate and each date's amount with the day it was entered", async () => {
     renderSettings(routes(co));
     const s = await section();
@@ -251,49 +251,25 @@ describe("Settings → Tax money", () => {
     }
   });
 
-  test("/settings#tax-money scrolls the section into view once it has loaded and focuses its heading", async () => {
-    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-    try {
-      renderInShell("/settings#tax-money", routes(co), [
-        { path: "settings", element: <SettingsScreen today="2026-11-23" /> },
-      ]);
-      const s = await section();
-      await within(s).findByText("25% (you entered it Feb 12, 2026)");
-      await waitFor(() => expect(scroll.mock.contexts).toContain(s));
-      expect(within(s).getByRole("heading", { level: 2, name: "Tax money" })).toHaveFocus();
-      expect(scroll).toHaveBeenCalledTimes(1);
-    } finally {
-      scroll.mockRestore();
-    }
+  test("Home's No amount entered link opens the Tax money page", async () => {
+    renderInShell("/", { ...routes(co), [`GET ${co}/tax/money`]: HOME_MONEY }, [
+      { index: true, element: <EstimatedTaxCard /> },
+      { path: "taxes/tax-money", element: <TaxMoneyScreen today="2026-11-23" /> },
+    ]);
+    await userEvent.click((await screen.findAllByRole("link", { name: "No amount entered" }))[0] as HTMLElement);
+    expect(await screen.findByRole("heading", { level: 1, name: "Tax money" })).toBeInTheDocument();
+    expect(await section()).toBeInTheDocument();
   });
 
-  test("Home's No amount entered link lands on the section", async () => {
-    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-    try {
-      renderInShell("/", { ...routes(co), [`GET ${co}/tax/money`]: HOME_MONEY }, [
-        { index: true, element: <EstimatedTaxCard /> },
-        { path: "settings", element: <SettingsScreen today="2026-11-23" /> },
-      ]);
-      await userEvent.click((await screen.findAllByRole("link", { name: "No amount entered" }))[0] as HTMLElement);
-      const s = await section();
-      await waitFor(() => expect(scroll.mock.contexts).toContain(s));
-      expect(within(s).getByRole("heading", { level: 2, name: "Tax money" })).toHaveFocus();
-    } finally {
-      scroll.mockRestore();
-    }
-  });
-
-  test("Settings without the hash neither scrolls nor moves focus", async () => {
-    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
-    try {
-      renderSettings(routes(co));
-      const s = await section();
-      await within(s).findByText("25% (you entered it Feb 12, 2026)");
-      expect(scroll.mock.contexts).not.toContain(s);
-      expect(within(s).getByRole("heading", { level: 2, name: "Tax money" })).not.toHaveFocus();
-    } finally {
-      scroll.mockRestore();
-    }
+  test("shows one line when no amounts are entered", async () => {
+    renderSettings(routes(co, { [`GET ${co}/tax/money/settings`]: { ...SETTINGS, amounts: [] } }));
+    const s = await section();
+    expect(
+      await within(s).findByText("Ask your CPA how much to set aside each quarter, then enter it here."),
+    ).toBeInTheDocument();
+    expect(within(s).queryByText("No amount entered")).not.toBeInTheDocument();
+    expect(within(s).queryByText("Jan 15, 2027 (Sep 1–Dec 31)")).not.toBeInTheDocument();
+    expect(within(s).getByText("25% (you entered it Feb 12, 2026)")).toBeInTheDocument();
   });
 
   test.each([

@@ -246,7 +246,7 @@ function closedItem(closeDate: string | null, y: number): YearEndItem {
     count: null,
     amountCents: null,
     detail: closeDate === null ? "The books aren't closed yet" : `Closed through ${formatLongDate(closeDate)}`,
-    link: "/settings",
+    link: `/month-end/lock?date=${y}-12-31`,
   };
 }
 

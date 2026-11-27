@@ -120,7 +120,7 @@ describe("Estimated tax card", () => {
     ).toBeInTheDocument();
     const missing = within(c).getAllByRole("link", { name: "No amount entered" });
     expect(missing).toHaveLength(2);
-    expect(missing[0]).toHaveAttribute("href", "/settings#tax-money");
+    expect(missing[0]).toHaveAttribute("href", "/taxes/tax-money");
     expect(
       within(c).getByText(
         "Income since Sep 16, 2026: $11,000.00. At the 25% you entered from your tax professional (Feb 12, 2026), that's $2,750.00 to put aside.",

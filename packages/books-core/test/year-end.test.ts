@@ -122,7 +122,7 @@ describe("year-end checklist", () => {
       ["bankMatch", "Bank accounts match statements through Dec 31", "/reconciliation?year=2026"],
       ["contractors", "1099 contractors complete", "/taxes/contractors?year=2026"],
       ["business", "Business details complete", "/settings"],
-      ["closed", "Books closed through Dec 31", "/settings"],
+      ["closed", "Books closed through Dec 31", "/month-end/lock?date=2026-12-31"],
       // No tax classification yet: the item fails with the reason and points at Settings (no 409 for the list).
       ["mapped", "Every account with activity has a tax line", "/settings"],
     ]);

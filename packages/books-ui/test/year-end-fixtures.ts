@@ -46,7 +46,7 @@ export const NOT_READY: YearEndChecklist = {
       label: "Books closed through Dec 31",
       ok: false,
       detail: "Closed through Jun 30, 2026",
-      link: "/settings",
+      link: "/month-end/lock?date=2026-12-31",
     }),
     item({
       key: "mapped",

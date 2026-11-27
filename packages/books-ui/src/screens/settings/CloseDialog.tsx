@@ -15,6 +15,8 @@ import { useCloseDateWrite } from "./closeShared";
 export interface CloseDialogProps {
   /** Today's date (`YYYY-MM-DD`); the picker opens on the last day of the month before it. */
   today: IsoDate;
+  /** Opens on this date instead (`/month-end/lock?date=`). */
+  initialDate?: IsoDate;
   /** The mirror: show the checklist only, with no Close button. */
   readOnly: boolean;
   onClose: () => void;
@@ -45,9 +47,9 @@ function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string
  * when the server says `canClose` (until then, and while closing, it is `aria-disabled` and a press does nothing); a
  * refusal shows the server's message.
  */
-export function CloseDialog({ today, readOnly, onClose }: CloseDialogProps) {
+export function CloseDialog({ today, initialDate, readOnly, onClose }: CloseDialogProps) {
   const company = useCompany().company;
-  const [date, setDate] = useState(() => previousMonthEnd(today));
+  const [date, setDate] = useState(() => initialDate ?? previousMonthEnd(today));
   const valid = isIsoDate(date);
   const checklist = useChecklist(valid ? date : null);
   const close = useCloseDateWrite(useCloseBooks(), (d) => `Books closed through ${formatDate(d, "long")}`, onClose);

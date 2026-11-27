@@ -20,7 +20,6 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
 import { SidePanel } from "../../components/SidePanel";
 import { useToast } from "../../components/Toast";
-import { useHashTarget } from "../../components/useHashTarget";
 import { formatDate } from "../../format/date";
 import { formatCents, parseDecimalCents } from "../../format/money";
 import { SelectField, TextField } from "../chart/fields";
@@ -37,6 +36,8 @@ const AMOUNT_ERROR = "Enter an amount more than $0.00, or leave it blank";
 const INSTALLMENTS: readonly Installment[] = [1, 2, 3, 4];
 
 const long = (iso: IsoDate): string => formatDate(iso, "long");
+/** Shown in place of the dates' amounts while none has been entered. */
+const NO_AMOUNTS_YET = "Ask your CPA how much to set aside each quarter, then enter it here.";
 const entered = (on: IsoDate): string => `(you entered it ${long(on)})`;
 /** `Jan 15, 2027 (Sep 1–Dec 31)`: a due date and the period it covers. */
 const dateLabel = (d: EstimatedTaxDate): string => `${long(d.due)} (${d.period})`;
@@ -48,7 +49,7 @@ const yearsAround = (today: IsoDate): number[] => {
 };
 
 /**
- * Settings → Tax money: the account the owner keeps tax money in, the tax professional's set-aside rate and amount for
+ * Tax money: the account the owner keeps tax money in, the tax professional's set-aside rate and amount for
  * each estimated-tax date, read-only until "Edit tax money". Partnerships aren't tracked; the mirror only views.
  */
 export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today: IsoDate }) {
@@ -65,7 +66,6 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
   const loaded =
     settings.data?.taxYear === shown && dates.data?.taxYear === shown && settings.data && dates.data && accounts.data;
   const failure = useLoadFailure([settings, dates, accounts]);
-  useHashTarget("tax-money", partnership || Boolean(loaded) || failure !== null);
   if (partnership) {
     return (
       <Section title="Tax money" id="tax-money">
@@ -126,23 +126,28 @@ function TaxMoneyFacts({ settings, dates, accounts }: FactsProps) {
       "Set-aside rate from your tax professional",
       rate ? `${percentOf(rate.basisPoints)}% ${entered(rate.enteredOn)}` : "Not set",
     ],
-    ...dates.map((d, i): [string, string] => {
-      const amount = settings.amounts.find((a) => a.installment === i + 1);
-      return [
-        dateLabel(d),
-        amount ? `$${formatCents(amount.amountCents)} ${entered(amount.enteredOn)}` : "No amount entered",
-      ];
-    }),
+    ...(settings.amounts.length === 0
+      ? []
+      : dates.map((d, i): [string, string] => {
+          const amount = settings.amounts.find((a) => a.installment === i + 1);
+          return [
+            dateLabel(d),
+            amount ? `$${formatCents(amount.amountCents)} ${entered(amount.enteredOn)}` : "No amount entered",
+          ];
+        })),
   ];
   return (
-    <dl className="mb-facts mb-settings__facts">
-      {rows.map(([term, value]) => (
-        <div key={term} className="mb-facts__row">
-          <dt>{term}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="mb-facts mb-settings__facts">
+        {rows.map(([term, value]) => (
+          <div key={term} className="mb-facts__row">
+            <dt>{term}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {settings.amounts.length === 0 ? <p className="mb-settings__text">{NO_AMOUNTS_YET}</p> : null}
+    </>
   );
 }
 

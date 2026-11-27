@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Navigate, useLocation } from "react-router";
 import { useCompany } from "../../api/provider";
 import type { Company, IsoDate } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -6,33 +7,32 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, todayIso } from "../../format/date";
 import { AiProvidersSection } from "./ai/AiProvidersSection";
 import { BusinessSection } from "./BusinessSection";
-import { CloseDialog } from "./CloseDialog";
 import { MercurySection } from "./mercury/MercurySection";
-import { ReopenDialog } from "./ReopenDialog";
 import { Section } from "./Section";
 import { TagsSection } from "./TagsSection";
 import { TAXES_FILED_NOTE, TaxesFiledDialog } from "./TaxesFiledDialog";
-import { TaxMoneySection } from "./TaxMoneySection";
 
 /** `/api/companies` does not expose filesystem paths, so the data folder is described, not shown. */
 export const DATA_FOLDER_NOTE = "Data is stored in the folder set by BOOKS_DATA_DIR (default: maslow-books/.data)";
 
-type SettingsDialog = "close" | "reopen" | "taxes";
+type SettingsDialog = "taxes";
 
 /**
- * Business details (the owner's legal and tax facts), tax money (the tax professional's amounts and the tax account
- * Home compares them with), the Mercury connection (working businesses only), the AI
- * providers (app-wide, whichever business is selected), company facts (with the taxes-filed date), month close
- * (checklist, close, reopen) and the tag list. The mirror only views its own books.
+ * Business details (the owner's legal and tax facts), the Mercury connection (working businesses only), the AI
+ * providers (app-wide, whichever business is selected), company facts (with the taxes-filed date) and the tag list.
+ * Month close and tax money have their own pages (`/month-end/lock`, `/taxes/tax-money`). The mirror only views its
+ * own books.
  */
 export function SettingsScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
   const [dialog, setDialog] = useState<SettingsDialog | null>(null);
+  const { hash } = useLocation();
+  // Tax money used to be a section here: `/settings#tax-money` still lands on it.
+  if (hash === "#tax-money") return <Navigate to="/taxes/tax-money" replace />;
   return (
     <div className="mb-settings">
       <PageHeader title="Settings" />
       {company ? <BusinessSection readOnly={readOnly} /> : null}
-      {company ? <TaxMoneySection readOnly={readOnly} today={today ?? todayIso()} /> : null}
       {company && !readOnly && !company.isDemo ? <MercurySection /> : null}
       <AiProvidersSection today={today ?? todayIso()} />
       {company ? (
@@ -40,18 +40,7 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
       ) : (
         <p className="mb-report__loading">Loading company…</p>
       )}
-      {company ? <MonthCloseSection company={company} readOnly={readOnly} onOpen={setDialog} /> : null}
       <TagsSection />
-      {dialog === "close" ? (
-        <CloseDialog today={today ?? todayIso()} readOnly={readOnly} onClose={() => setDialog(null)} />
-      ) : null}
-      {dialog === "reopen" && company?.closeDate && !readOnly ? (
-        <ReopenDialog
-          closeDate={company.closeDate}
-          taxesFiledThrough={company.taxesFiledThrough}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
       {dialog === "taxes" && company?.closeDate && !readOnly ? (
         <TaxesFiledDialog
           closeDate={company.closeDate}
@@ -105,36 +94,6 @@ function CompanySection({ company, readOnly, onChangeTaxes }: CompanySectionProp
           </dd>
         </div>
       </dl>
-    </Section>
-  );
-}
-
-interface MonthCloseProps {
-  company: Company;
-  readOnly: boolean;
-  onOpen: (dialog: SettingsDialog) => void;
-}
-
-function MonthCloseSection({ company, readOnly, onOpen }: MonthCloseProps) {
-  return (
-    <Section title="Month close">
-      <p className="mb-settings__text">
-        {company.closeDate
-          ? `Entries dated on or before ${formatDate(company.closeDate, "long")} are locked; fix them with a correcting entry.`
-          : "No period is closed yet."}
-      </p>
-      <div className="mb-settings__actions">
-        {readOnly ? (
-          <Button onClick={() => onOpen("close")}>View close checklist</Button>
-        ) : (
-          <>
-            <Button variant="primary" onClick={() => onOpen("close")}>
-              Close books through…
-            </Button>
-            {company.closeDate ? <Button onClick={() => onOpen("reopen")}>Reopen period</Button> : null}
-          </>
-        )}
-      </div>
     </Section>
   );
 }

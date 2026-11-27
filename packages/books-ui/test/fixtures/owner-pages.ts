@@ -22,6 +22,7 @@ import {
   type InvoiceRow,
   InvoicesScreen,
   type LedgerNode,
+  LockMonthScreen,
   MercuryComparisonScreen,
   type NeedsYouItem,
   OnboardingFlow,
@@ -43,6 +44,7 @@ import {
   type ShadowReport,
   type Task,
   TasksScreen,
+  TaxMoneyScreen,
   type TaxSummary,
   TaxSummaryScreen,
   type TransactionRow,
@@ -1295,6 +1297,27 @@ const settings: OwnerPage = {
   ready: "Engineering",
 };
 
+// ---- Lock a month (lock-month.test.tsx) and Tax money (tax-money-settings.test.tsx) ----
+
+const lockMonth: OwnerPage = {
+  path: "/month-end/lock",
+  screens: at("/month-end/lock", createElement(LockMonthScreen, { today: "2026-11-22" })),
+  routes: () => ({ ...shellRoutes(), [`GET ${co}/close/checklist`]: CLOSE_CHECKLIST }),
+  ready: "Locked through",
+};
+
+const taxMoney: OwnerPage = {
+  path: "/taxes/tax-money",
+  screens: at("/taxes/tax-money", createElement(TaxMoneyScreen, { today: "2026-11-22" })),
+  routes: () => ({
+    ...shellRoutes(),
+    [`GET ${co}/business-profile`]: PROFILE,
+    ...NO_AI_ROUTES,
+    ...noTaxMoneyRoutes(WORKING.id),
+  }),
+  ready: "Ask your CPA how much",
+};
+
 // ---- Onboarding (onboarding.test.tsx): a business that hasn't finished setup, resuming at its accounts ----
 
 const onboarding: OwnerPage = {
@@ -1335,6 +1358,8 @@ export const OWNER_PAGES: OwnerPage[] = [
   taxSummary,
   contractors,
   yearEnd,
+  taxMoney,
+  lockMonth,
   chart,
   rules,
   settings,

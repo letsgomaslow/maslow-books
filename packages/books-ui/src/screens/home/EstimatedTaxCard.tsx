@@ -7,7 +7,7 @@ import { formatCents } from "../../format/money";
 import { Card } from "./HomeCard";
 
 /** Where the owner enters amounts, the rate and the tax account. */
-export const TAX_MONEY_SETTINGS = "/settings#tax-money";
+export const TAX_MONEY_SETTINGS = "/taxes/tax-money";
 
 export const TAX_MONEY_FOOTER =
   "Maslow Books doesn't calculate tax and never moves money. Amounts come from you or your tax professional; we do " +

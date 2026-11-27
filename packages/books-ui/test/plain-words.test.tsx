@@ -98,7 +98,8 @@ const STILL_TO_FIX: Record<string, string[]> = {
   "/taxes/contractors": ["tin"],
   "/taxes/year-end": ["cpa package", "tax line"],
   "/chart-of-accounts": ["chart of accounts", "credit", "debit"],
-  "/settings": ["close books", "company", "correcting entry", "month close", "reopen period", "taxes filed through"],
+  "/month-end/lock": ["close books", "reopen period"],
+  "/settings": ["company", "taxes filed through"],
   "/onboarding": ["ledger"],
 };
 
