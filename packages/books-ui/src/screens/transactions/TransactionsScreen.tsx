@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
-import { useLedgers, useSetReview, useTags, useTransactionPages } from "../../api/hooks";
+import { useLedgers, useSetReview, useTags, useTransactionPages, useUndoCategorizeEntries } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type {
   Badge as BadgeKind,
@@ -21,7 +21,7 @@ import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
-import { useToast } from "../../components/Toast";
+import { useSavedUndoToast, useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { RuleForm } from "../rules/RuleForm";
@@ -717,17 +717,24 @@ const offerOf = (edit: PendingEdit): RuleOffer => ({
   ledgerName: edit.ledgerName,
 });
 
+/** "Saved." (or how many), with Undo putting every saved row back in one call (spec C3). */
+const savedText = (n: number): string => (n === 1 ? "Saved." : `Saved ${n} categories.`);
+
 function PendingActions({ pending, onCreateRule }: { pending: Pending; onCreateRule: (entryId: string) => void }) {
   const toast = useToast();
+  const savedUndo = useSavedUndoToast();
+  const undo = useUndoCategorizeEntries();
   const save = async () => {
-    const { saved, failed, savedEdits } = await pending.save();
+    const { saved, failed, savedEdits, priors } = await pending.save();
     if (failed > 0) return toast.show(`${failed} not saved (marked in the grid); ${saved} saved`, { tone: "error" });
+    if (priors.length > 0) savedUndo(() => undo.mutateAsync({ prior: priors, ruleId: null }), savedText(saved));
     const [first] = savedEdits;
     const offer = first ? offerOf(first) : null;
-    toast.show(`${saved} ${saved === 1 ? "category" : "categories"} saved`, {
-      tone: "success",
-      action: offer ? { label: ruleOfferLabel(offer), onClick: () => onCreateRule(offer.entryId) } : undefined,
-    });
+    if (offer) {
+      toast.show("Make this a rule?", {
+        action: { label: ruleOfferLabel(offer), onClick: () => onCreateRule(offer.entryId) },
+      });
+    }
   };
   return (
     <section className="mb-tx-actionbar__group mb-tx-actionbar__group--pending" aria-label="Unsaved changes">

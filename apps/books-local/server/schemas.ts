@@ -207,6 +207,17 @@ export const categorizationSnapshotBody = z.object({
   method: z.string().nullable(),
   reviewStatus: z.enum(["reviewed", "unreviewed"]),
 });
+/** `POST /entries/categorize`: the owner's pick for a group of rows ("Always do this" makes a rule). */
+export const categorizeEntriesBody = z.object({
+  entryIds: z.array(z.string().min(1)).min(1),
+  ledgerId: z.string().min(1),
+  makeRule: z.boolean(),
+});
+/** `POST /entries/categorize/undo`: what `POST /entries/categorize` answered. */
+export const categorizeUndoBody = z.object({
+  prior: z.array(categorizationSnapshotBody).min(1),
+  ruleId: z.string().min(1).nullable(),
+});
 
 /** `POST /tag-groups` and `PATCH /tag-groups/:id`. */
 export const tagGroupBody = z.object({ name: z.string() }).strict();

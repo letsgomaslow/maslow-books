@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { useDashboard } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
 import type { Dashboard, LedgerShare } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
@@ -42,6 +43,7 @@ function withPeriod(path: string, extra: Record<string, string>, period: Period)
  * each compared with the equal-length period before it.
  */
 export function HomeScreen({ today }: { today?: string }) {
+  const { readOnly } = useCompany();
   const period = useUrlPeriod("lastMonth", today);
   const dashboard = useDashboard({ from: period.from, to: period.to });
   const data = dashboard.data;
@@ -52,7 +54,8 @@ export function HomeScreen({ today }: { today?: string }) {
     <div className="mb-home">
       <PageHeader title="Home" meta={meta} />
       <GettingStartedCard />
-      <NeedsYouList today={today ?? todayIso()} />
+      {/* The read-only mirror is never synced or approved: nothing in it needs the owner. */}
+      {readOnly ? null : <NeedsYouList today={today ?? todayIso()} />}
       {dashboard.error ? <ErrorAlert message={`Could not load the dashboard: ${dashboard.error.message}`} /> : null}
       {data ? (
         <div className="mb-home__grid">

@@ -33,6 +33,31 @@ export function useToast(): ToastApi {
   return api;
 }
 
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * "Saved." with an Undo button, after a write the owner can take back (spec C3): the click runs `undo`, then says
+ * "Undone." or why it couldn't. `undo` should not depend on the saving component still being on screen.
+ */
+export function useSavedUndoToast(): (undo: () => Promise<unknown>, message?: string) => void {
+  const { show } = useToast();
+  return useCallback(
+    (undo, message = "Saved.") =>
+      show(message, {
+        tone: "success",
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void undo().then(
+              () => show("Undone.", { tone: "success" }),
+              (e: unknown) => show(`Could not undo: ${messageOf(e)}`, { tone: "error" }),
+            ),
+        },
+      }),
+    [show],
+  );
+}
+
 const TONE_LABEL: Record<ToastTone, string> = { info: "Note", success: "Done", error: "Error" };
 
 /**

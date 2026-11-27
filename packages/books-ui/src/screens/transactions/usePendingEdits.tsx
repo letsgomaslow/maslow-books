@@ -2,7 +2,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useStat
 import { type Location, useBlocker, useLocation } from "react-router";
 import { useRecategorizeMany } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
-import type { CentsString } from "../../api/types";
+import type { CategorizationSnapshot, CentsString } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 
@@ -78,6 +78,14 @@ function useSplitDirty() {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : "Save failed");
 
+export interface SaveResult {
+  saved: number;
+  failed: number;
+  savedEdits: PendingEdit[];
+  /** The saved entries' categorizations before the save, for Undo. */
+  priors: CategorizationSnapshot[];
+}
+
 /**
  * Saves every staged edit in parallel, as one batch that refreshes the data once; failures stay staged with their
  * error, successes clear.
@@ -85,14 +93,14 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 function useSave(edits: Edits, setEdits: (update: (prev: Edits) => Edits) => void) {
   const recategorize = useRecategorizeMany();
   const [saving, setSaving] = useState(false);
-  const save = async (): Promise<{ saved: number; failed: number; savedEdits: PendingEdit[] }> => {
+  const save = async (): Promise<SaveResult> => {
     const list = [...edits.values()];
     setSaving(true);
     const batch = list.map((e) => ({
       entryId: e.entryId,
       splits: [{ ledgerId: e.ledgerId, amountCents: e.amountCents }],
     }));
-    let results: PromiseSettledResult<unknown>[];
+    let results: PromiseSettledResult<{ prior: CategorizationSnapshot }>[];
     try {
       results = await recategorize.mutateAsync(batch);
     } catch (e) {
@@ -113,7 +121,8 @@ function useSave(edits: Edits, setEdits: (update: (prev: Edits) => Edits) => voi
     });
     const failed = results.filter((r) => r.status === "rejected").length;
     const savedEdits = list.filter((_, i) => results[i]?.status === "fulfilled");
-    return { saved: list.length - failed, failed, savedEdits };
+    const priors = results.flatMap((r) => (r.status === "fulfilled" && r.value?.prior ? [r.value.prior] : []));
+    return { saved: list.length - failed, failed, savedEdits, priors };
   };
   return { save, saving };
 }

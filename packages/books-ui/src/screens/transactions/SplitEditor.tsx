@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useRecategorize } from "../../api/hooks";
+import { useRecategorize, useRestoreCategorization } from "../../api/hooks";
 import type { EntryDetail, LedgerNode, SplitInput } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
-import { useToast } from "../../components/Toast";
+import { useSavedUndoToast, useToast } from "../../components/Toast";
 import { formatCents, parseDecimalCents, sumCents, toBigCents } from "../../format/money";
 
 interface SplitRow {
@@ -36,6 +36,8 @@ export function SplitEditor({ detail, ledgers, onDirtyChange, onSaved }: SplitEd
   const id = useId();
   const toast = useToast();
   const recategorize = useRecategorize();
+  const restore = useRestoreCategorization();
+  const savedUndo = useSavedUndoToast();
   const split = useSplitRows(detail);
   useReportDirty(split.dirty, onDirtyChange);
   const { rows, amounts, remaining } = split;
@@ -44,9 +46,9 @@ export function SplitEditor({ detail, ledgers, onDirtyChange, onSaved }: SplitEd
     split.adoptNextLines();
     const splits = split.toSplits();
     recategorize.mutateAsync({ entryId: detail.entry.id, splits }).then(
-      () => {
+      ({ prior }) => {
         onSaved?.(detail.entry.id, splits);
-        toast.show("Categories saved", { tone: "success" });
+        savedUndo(() => restore.mutateAsync(prior));
       },
       (e: Error) => {
         split.keepLines();

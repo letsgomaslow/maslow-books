@@ -16,6 +16,8 @@ import type {
   BusinessProfilePatch,
   CardPaidInput,
   CategorizationSnapshot,
+  CategorizeEntriesInput,
+  CategorizeEntriesResult,
   CompanyCreateInput,
   CorrectionInput,
   CorrectionsQuery,
@@ -463,6 +465,16 @@ export const useRecategorizeMany = () =>
       Promise.allSettled(batch.map((v) => api.recategorize(c, v.entryId, v.splits))),
     LEDGER_WRITE,
   );
+
+/** A pick may also save a rule ("Always do this"), which re-categorizes staged statements. */
+const OWNER_PICK_WRITE: Scope[] = [...LEDGER_WRITE, "rules", "imports"];
+
+/** One category for a group of rows, approving them (Home's "Needs you"); answers what its undo takes back. */
+export const useCategorizeEntries = () =>
+  useCompanyWrite((api, c, v: CategorizeEntriesInput) => api.categorizeEntries(c, v), OWNER_PICK_WRITE);
+
+export const useUndoCategorizeEntries = () =>
+  useCompanyWrite((api, c, v: CategorizeEntriesResult) => api.undoCategorizeEntries(c, v), OWNER_PICK_WRITE);
 
 export const useSetReview = () =>
   useCompanyWrite((api, c, v: { entryIds: string[]; status: ReviewStatus }) => api.setReview(c, v), REVIEW_WRITE);

@@ -1,59 +1,42 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { useLedgers, useRecategorizeMany } from "../../api/hooks";
-import { queryKeys } from "../../api/keys";
-import { useBooksApi, useCompany } from "../../api/provider";
-import type { ApproveGroup, EntryDetail, RowGroup } from "../../api/types";
+import { useId, useState } from "react";
+import { useCategorizeEntries, useLedgers, useUndoCategorizeEntries } from "../../api/hooks";
+import type { ApproveGroup, RowGroup } from "../../api/types";
 import { Button } from "../../components/Button";
 import { LedgerPicker } from "../../components/LedgerPicker";
-import { useToast } from "../../components/Toast";
+import { useSavedUndoToast, useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
-import { formatCents, sumCents } from "../../format/money";
+import { formatCents } from "../../format/money";
 import { LOCKED_NOTE, rowsText, SOURCE_LABEL } from "./needsYouText";
 
-/** The entry's one category split: the opposite of its bank-linked lines, in ledger terms. */
-const splitFor = (detail: EntryDetail, ledgerId: string) => ({
-  ledgerId,
-  amountCents: (-sumCents(
-    detail.lines.filter((l) => l.bankTransactionId !== null).map((l) => l.amountCents),
-  )).toString(),
-});
+/** Called after a write on the list succeeds: the row that had focus may be gone, so the list takes it. */
+export type AfterWrite = () => void;
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
- * Puts every entry of a group on one category: one `PUT …/categorization` each (the server marks them reviewed, so a
- * pick approves), refreshed once. Each entry's amount comes from its detail, read through the entry cache.
+ * Puts every row of a group on one category in one call (`POST /entries/categorize`: the server works out each row's
+ * amount and marks it reviewed, so a pick approves; "Always do this" also saves a rule). Resolves whether it saved;
+ * a refusal shows the server's reason.
  */
-export function useGroupCategorize() {
-  const client = useBooksApi();
-  const queryClient = useQueryClient();
-  const companyId = useCompany().company?.id ?? null;
-  const recategorize = useRecategorizeMany();
+export function useGroupCategorize(afterWrite?: AfterWrite) {
+  const categorize = useCategorizeEntries();
+  const undo = useUndoCategorizeEntries();
+  const savedUndo = useSavedUndoToast();
   const toast = useToast();
-  const [pending, setPending] = useState(false);
-  const pick = async (group: RowGroup, ledgerId: string) => {
-    if (!companyId || pending) return;
-    setPending(true);
+  const pick = async (group: RowGroup, ledgerId: string, makeRule: boolean): Promise<boolean> => {
+    if (categorize.isPending) return false;
     try {
-      const details = await Promise.all(
-        group.entryIds.map((id) =>
-          queryClient.fetchQuery({
-            queryKey: queryKeys.entry(companyId, id),
-            queryFn: ({ signal }) => client.entry(companyId, id, signal),
-          }),
-        ),
-      );
-      const results = await recategorize.mutateAsync(
-        details.map((d) => ({ entryId: d.entry.id, splits: [splitFor(d, ledgerId)] })),
-      );
-      const failed = results.filter((r) => r.status === "rejected").length;
-      if (failed > 0) toast.show(`Could not change ${rowsText(failed)} of ${group.label}`, { tone: "error" });
+      const picked = await categorize.mutateAsync({ entryIds: group.entryIds, ledgerId, makeRule });
+      // `mutateAsync`: Undo still works once the picked group has left the list (and this component with it).
+      savedUndo(() => undo.mutateAsync(picked));
+      afterWrite?.();
+      return true;
     } catch (e) {
-      toast.show(`Could not change ${group.label}: ${e instanceof Error ? e.message : String(e)}`, { tone: "error" });
-    } finally {
-      setPending(false);
+      toast.show(`Could not change ${group.label}: ${messageOf(e)}`, { tone: "error" });
+      return false;
     }
   };
-  return { pick, pending };
+  return { pick, pending: categorize.isPending };
 }
 
 /** Payee, then how many rows (or the date of a single one) and the bank total. */
@@ -69,15 +52,22 @@ function GroupFacts({ group }: { group: RowGroup }) {
   );
 }
 
-/** A category picker for the group; choosing puts every row on it (and approves them). */
-function GroupPicker(props: { group: RowGroup; open?: boolean; onDone?: () => void }) {
+/**
+ * A category picker for the group, with "Always do this" (ticked first: a pick saves at once). Choosing puts every
+ * row on it and approves them; a refused pick leaves the picker empty, never showing a category that wasn't saved.
+ */
+function GroupPicker(props: { group: RowGroup; open?: boolean; afterWrite?: AfterWrite }) {
+  const id = useId();
   const ledgers = useLedgers();
-  const categorize = useGroupCategorize();
+  const categorize = useGroupCategorize(props.afterWrite);
   const [value, setValue] = useState<string | null>(null);
+  const [makeRule, setMakeRule] = useState(false);
   const choose = (ledgerId: string) => {
     if (categorize.pending) return;
     setValue(ledgerId);
-    void categorize.pick(props.group, ledgerId).then(props.onDone);
+    void categorize.pick(props.group, ledgerId, makeRule).then((saved) => {
+      if (!saved) setValue(null);
+    });
   };
   return (
     <div className="mb-needs-group__picker" aria-busy={categorize.pending || undefined}>
@@ -90,6 +80,16 @@ function GroupPicker(props: { group: RowGroup; open?: boolean; onDone?: () => vo
         defaultOpen={props.open}
         placeholder="Choose a category"
       />
+      <span className="mb-needs-group__rule">
+        <input
+          id={id}
+          type="checkbox"
+          aria-label={`Always do this for ${props.group.label}`}
+          checked={makeRule}
+          onChange={(e) => setMakeRule(e.target.checked)}
+        />
+        <label htmlFor={id}>Always do this</label>
+      </span>
     </div>
   );
 }
@@ -99,14 +99,17 @@ export interface ApproveGroupRowProps {
   /** Approving is under way (any group's): the buttons wait. */
   busy: boolean;
   onApprove: (group: ApproveGroup) => void;
+  afterWrite?: AfterWrite;
 }
 
 /**
  * One "check and approve" group: payee, rows, total, category and who chose it, with [Approve {count}] and [Change].
- * [Change] opens a category picker for the group. A group in a locked month shows only why it can't be changed.
+ * [Change] opens a category picker for the group. A matched group offers only Approve: its undo is the invoice's
+ * unmatch (spec §5.3). A group in a locked month shows only why it can't be changed.
  */
-export function ApproveGroupRow({ group, busy, onApprove }: ApproveGroupRowProps) {
+export function ApproveGroupRow({ group, busy, onApprove, afterWrite }: ApproveGroupRowProps) {
   const [changing, setChanging] = useState(false);
+  const canChange = group.source !== "matched";
   return (
     <li className="mb-needs-group">
       <GroupFacts group={group} />
@@ -122,28 +125,34 @@ export function ApproveGroupRow({ group, busy, onApprove }: ApproveGroupRowProps
             onClick={busy ? undefined : () => onApprove(group)}
             aria-label={`Approve ${group.count} from ${group.label}`}
           >{`Approve ${group.count}`}</Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={`Change ${group.label}`}
-            aria-expanded={changing}
-            onClick={() => setChanging((c) => !c)}
-          >
-            Change
-          </Button>
+          {canChange ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Change ${group.label}`}
+              aria-expanded={changing}
+              onClick={() => setChanging((c) => !c)}
+            >
+              Change
+            </Button>
+          ) : null}
         </span>
       )}
-      {changing && !group.locked ? <GroupPicker group={group} open onDone={() => setChanging(false)} /> : null}
+      {changing && canChange && !group.locked ? <GroupPicker group={group} open afterWrite={afterWrite} /> : null}
     </li>
   );
 }
 
 /** One "needs a category" group, with its category picker; a group in a locked month shows only the note. */
-export function CategoryGroupRow({ group }: { group: RowGroup }) {
+export function CategoryGroupRow({ group, afterWrite }: { group: RowGroup; afterWrite?: AfterWrite }) {
   return (
     <li className="mb-needs-group">
       <GroupFacts group={group} />
-      {group.locked ? <span className="mb-needs-group__note">{LOCKED_NOTE}</span> : <GroupPicker group={group} />}
+      {group.locked ? (
+        <span className="mb-needs-group__note">{LOCKED_NOTE}</span>
+      ) : (
+        <GroupPicker group={group} afterWrite={afterWrite} />
+      )}
     </li>
   );
 }

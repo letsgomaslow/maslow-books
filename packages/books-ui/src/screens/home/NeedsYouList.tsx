@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   useCloseBooks,
@@ -15,6 +15,7 @@ import type {
   MercuryAccount,
   MercuryMappingChoice,
   NeedsYouItem,
+  RowGroup,
   SyncFix,
 } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -23,7 +24,7 @@ import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { MatchDialog } from "../invoices/MatchDialog";
 import { taskFix } from "../tasks/taskFix";
-import { ApproveGroupRow, CategoryGroupRow } from "./GroupRow";
+import { type AfterWrite, ApproveGroupRow, CategoryGroupRow } from "./GroupRow";
 import { Card } from "./HomeCard";
 import {
   aiNoteText,
@@ -35,6 +36,7 @@ import {
   dollars,
   monthName,
   needsCategoryHeading,
+  rowsText,
 } from "./needsYouText";
 
 type Item<K extends NeedsYouItem["kind"]> = Extract<NeedsYouItem, { kind: K }>;
@@ -58,35 +60,65 @@ function Line({ text, children }: { text: ReactNode; children?: ReactNode }) {
 export function NeedsYouList({ today }: { today: IsoDate }) {
   const needs = useNeedsYou();
   const data = needs.data;
+  // After an approve or a pick the row that had focus is gone (or moved): focus goes to the list's heading, and the
+  // toast announces what happened.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const afterWrite = useCallback(() => heading.current?.focus(), []);
   let body: ReactNode;
   if (needs.error) body = <ErrorAlert message={`Could not load what needs you: ${needs.error.message}`} />;
   else if (!data) body = <p className="mb-report__loading">Loading…</p>;
   else if (data.items.length === 0) body = <p className="mb-needs__empty">{caughtUpText(data.syncedAt, new Date())}</p>;
-  else body = <Items items={data.items} today={today} />;
+  else body = <Items items={data.items} today={today} afterWrite={afterWrite} />;
   return (
-    <Card title="Needs you" wide>
+    <Card title="Needs you" wide headingRef={heading}>
       {body}
     </Card>
   );
 }
 
-function Items({ items, today }: { items: NeedsYouItem[]; today: IsoDate }) {
+/** An item's own identity (never its place in the list), so a row's local state stays with it as others go. */
+function itemKey(item: NeedsYouItem): string {
+  switch (item.kind) {
+    case "syncProblem":
+      return `${item.kind}:${item.code}:${item.mercuryAccountId ?? ""}:${item.message}`;
+    case "continueImport":
+      return `${item.kind}:${item.batchId}`;
+    case "newMercuryAccount":
+      return `${item.kind}:${item.mercuryAccountId}`;
+    case "booksNotBank":
+      return `${item.kind}:${item.sourceAccountId}:${item.endDate}`;
+    case "toFix":
+      return `${item.kind}:${item.taskId}`;
+    case "matchPayment":
+      return `${item.kind}:${item.invoiceId}:${item.bankTransactionId}`;
+    case "readyToLock":
+      return `${item.kind}:${item.month}`;
+    case "cpaReady":
+      return `${item.kind}:${item.taxYear}`;
+    // One of each at most.
+    case "aiNote":
+    case "checkAndApprove":
+    case "needsCategory":
+      return item.kind;
+  }
+}
+
+function Items(props: { items: NeedsYouItem[]; today: IsoDate; afterWrite: AfterWrite }) {
+  const { items, today, afterWrite } = props;
   // The Mercury account list, only when an item needs it (an account to add, or one to archive).
   const mercury = useMercuryAccounts(
     items.some((i) => i.kind === "newMercuryAccount" || (i.kind === "syncProblem" && i.fix === "archiveAccount")),
   );
   return (
     <ul className="mb-needs">
-      {items.map((item, i) => (
-        // The engine's order is the identity: an item has no id of its own.
-        // biome-ignore lint/suspicious/noArrayIndexKey: items are re-rendered in place, in order
-        <ItemLine key={`${item.kind}-${i}`} item={item} today={today} mercury={mercury.data ?? []} />
+      {items.map((item) => (
+        <ItemLine key={itemKey(item)} item={item} today={today} mercury={mercury.data ?? []} afterWrite={afterWrite} />
       ))}
     </ul>
   );
 }
 
-function ItemLine(props: { item: NeedsYouItem; today: IsoDate; mercury: MercuryAccount[] }) {
+function ItemLine(props: { item: NeedsYouItem; today: IsoDate; mercury: MercuryAccount[]; afterWrite: AfterWrite }) {
   const { item, today } = props;
   switch (item.kind) {
     case "syncProblem":
@@ -108,9 +140,9 @@ function ItemLine(props: { item: NeedsYouItem; today: IsoDate; mercury: MercuryA
     case "matchPayment":
       return <MatchPayment item={item} />;
     case "checkAndApprove":
-      return <CheckAndApprove item={item} />;
+      return <CheckAndApprove item={item} afterWrite={props.afterWrite} />;
     case "needsCategory":
-      return <NeedsCategory item={item} />;
+      return <NeedsCategory item={item} afterWrite={props.afterWrite} />;
     case "readyToLock":
       return <ReadyToLock item={item} today={today} />;
     case "cpaReady":
@@ -262,16 +294,21 @@ function MatchPaymentDialog({ item, onClose }: { item: Item<"matchPayment">; onC
   return <MatchDialog deposit={deposit} invoiceId={item.invoiceId} pickInvoice onClose={onClose} onMatched={onClose} />;
 }
 
-function CheckAndApprove({ item }: { item: Item<"checkAndApprove"> }) {
+function CheckAndApprove({ item, afterWrite }: { item: Item<"checkAndApprove">; afterWrite: AfterWrite }) {
   const review = useSetReview();
   const toast = useToast();
   const open = item.groups.filter((g) => !g.locked);
   const all = open.flatMap((g) => g.entryIds);
   const busy = review.isPending;
-  const approve = (entryIds: string[]) =>
-    review.mutate(
-      { entryIds, status: "reviewed" },
-      { onError: (e) => toast.show(`Could not approve: ${e.message}`, { tone: "error" }) },
+  // `mutateAsync`: approving the last group empties the list, and this item goes with it before the write settles.
+  const approve = (entryIds: string[], from?: string) =>
+    void review.mutateAsync({ entryIds, status: "reviewed" }).then(
+      () => {
+        const what = `Approved ${rowsText(entryIds.length)}`;
+        toast.show(from ? `${what} from ${from}` : what, { tone: "success" });
+        afterWrite();
+      },
+      (e: Error) => toast.show(`Could not approve: ${e.message}`, { tone: "error" }),
     );
   return (
     <li className="mb-needs__item mb-needs__item--groups">
@@ -292,7 +329,8 @@ function CheckAndApprove({ item }: { item: Item<"checkAndApprove"> }) {
             key={groupKey(g)}
             group={g}
             busy={busy}
-            onApprove={(group: ApproveGroup) => approve(group.entryIds)}
+            onApprove={(group: ApproveGroup) => approve(group.entryIds, group.label)}
+            afterWrite={afterWrite}
           />
         ))}
       </ul>
@@ -300,16 +338,19 @@ function CheckAndApprove({ item }: { item: Item<"checkAndApprove"> }) {
   );
 }
 
-/** Groups split by source, category and lock as well as payee: the first entry id is unique to a group. */
-const groupKey = (g: { key: string; entryIds: string[] }): string => `${g.key}:${g.entryIds[0] ?? ""}`;
+/** A group is one payee and direction, in a locked month or not; an approve group also one source and category. */
+const groupKey = (g: RowGroup | ApproveGroup): string =>
+  "source" in g
+    ? `${g.key}:${g.direction}:${g.locked}:${g.source}:${g.ledgerId}`
+    : `${g.key}:${g.direction}:${g.locked}`;
 
-function NeedsCategory({ item }: { item: Item<"needsCategory"> }) {
+function NeedsCategory({ item, afterWrite }: { item: Item<"needsCategory">; afterWrite: AfterWrite }) {
   return (
     <li className="mb-needs__item mb-needs__item--groups">
       <span className="mb-needs__text">{needsCategoryHeading(item.total)}</span>
       <ul className="mb-needs-groups">
         {item.groups.map((g) => (
-          <CategoryGroupRow key={groupKey(g)} group={g} />
+          <CategoryGroupRow key={groupKey(g)} group={g} afterWrite={afterWrite} />
         ))}
       </ul>
     </li>

@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import type { BooksDb } from "../db/client.ts";
 import { bankTransactions, journalEntries, journalLines } from "../db/schema.ts";
 import { normalizeDescription } from "../import/dedupe.ts";
+import type { DbOrTx } from "../ledger/audit.ts";
 import { EntryValidationError, NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { firstMatchingRule, foldAccents, matchRule } from "./apply.ts";
@@ -98,7 +98,7 @@ export function distinctiveRun(description: string): string {
  * bank line, and its (largest) category. NOT_FOUND, NOT_A_BANK_ENTRY.
  */
 export async function ruleFromCategorization(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   entryId: string,
 ): Promise<{ suggested: { name: string; match: RuleMatch; ledgerId: string } }> {

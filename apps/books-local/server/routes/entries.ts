@@ -1,14 +1,23 @@
 import {
   type BooksDb,
+  categorizeEntries,
   getEntryDetail,
   recategorizeEntry,
   restoreCategorization,
   setReviewStatus,
+  undoCategorizeEntries,
 } from "@maslow/books-core";
 import { Router } from "express";
 import { sendJson } from "../json.ts";
 import { redetect } from "../redetect.ts";
-import { categorizationBody, categorizationSnapshotBody, parse, reviewBody } from "../schemas.ts";
+import {
+  categorizationBody,
+  categorizationSnapshotBody,
+  categorizeEntriesBody,
+  categorizeUndoBody,
+  parse,
+  reviewBody,
+} from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
 
 export function entryRoutes(db: BooksDb): Router {
@@ -27,6 +36,21 @@ export function entryRoutes(db: BooksDb): Router {
     const snapshot = parse(categorizationSnapshotBody, req.body);
     const companyId = companyOf(res).id;
     await restoreCategorization(db, companyId, { ...snapshot, entryId: req.params.entryId }, ACTOR);
+    await redetect(db, companyId);
+    res.status(204).end();
+  });
+  // The owner's pick for a group (Home's "Needs you"): every row approved in one write, detection once after it.
+  router.post("/entries/categorize", async (req, res) => {
+    const input = parse(categorizeEntriesBody, req.body);
+    const companyId = companyOf(res).id;
+    const result = await categorizeEntries(db, companyId, input, ACTOR);
+    await redetect(db, companyId);
+    sendJson(res, result);
+  });
+  router.post("/entries/categorize/undo", async (req, res) => {
+    const input = parse(categorizeUndoBody, req.body);
+    const companyId = companyOf(res).id;
+    await undoCategorizeEntries(db, companyId, input, ACTOR);
     await redetect(db, companyId);
     res.status(204).end();
   });

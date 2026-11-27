@@ -343,9 +343,10 @@ export async function recategorizeEntry(
 /**
  * Put an entry's categorization back as `snapshot` has it (the splits, the method and the review status), as one
  * transaction audited `entry.restore_categorization`. Same guards as `recategorizeEntry`: CLOSED_PERIOD, etc.
+ * Runs as a savepoint inside a transaction it is given.
  */
 export async function restoreCategorization(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   snapshot: CategorizationSnapshot,
   actor: string,

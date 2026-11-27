@@ -2077,6 +2077,21 @@ kbd {
 
 .mb-needs-group__picker {
   grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.mb-needs-group__picker .mb-combobox {
+  flex: 1 1 240px;
+}
+
+.mb-needs-group__rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
 }
 
 .mb-needs__empty {

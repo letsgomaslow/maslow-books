@@ -8,14 +8,24 @@ import {
   AppShell,
   BOOKS_NAV,
   BooksApiProvider,
+  COMPANY_STORAGE_KEY,
   type Dashboard,
-  type EntryDetail,
   HomeScreen,
   type NeedsYou,
   type NeedsYouItem,
   type RowGroup,
 } from "../src/index";
-import { type Call, defaultRoutes, ESTIMATED_2026, LocationProbe, ledgerNode, mockFetch, WORKING } from "./helpers";
+import {
+  apiError,
+  type Call,
+  defaultRoutes,
+  ESTIMATED_2026,
+  LocationProbe,
+  ledgerNode,
+  MIRROR,
+  mockFetch,
+  WORKING,
+} from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -113,6 +123,19 @@ function renderHome(
 }
 
 const JAN = "from=2026-01-01&to=2026-01-31";
+/** The tax card's answer: the 2026 dates, nothing entered. */
+const TAX_MONEY = (() => {
+  const dates = ESTIMATED_2026.dates.map((d, i) => ({
+    ...d,
+    installment: (i + 1) as 1 | 2 | 3 | 4,
+    amountCents: null,
+    enteredOn: null,
+    next: i === 3,
+    progress: null,
+  }));
+  const { taxYear, who, source, note } = ESTIMATED_2026;
+  return { taxYear, who, source, note, tracked: true, personalNote: null, account: null, dates, rate: null };
+})();
 const card = (name: string) => screen.findByRole("region", { name });
 /** The value of the `<dt>label</dt><dd>value</dd>` fact in `region`. */
 function fact(region: HTMLElement, label: string): string {
@@ -163,17 +186,7 @@ describe("Home dashboard", () => {
   });
 
   test("the Estimated tax dates card comes after Revenue, with the footer that Maslow Books doesn't calculate tax", async () => {
-    const dates = ESTIMATED_2026.dates.map((d, i) => ({
-      ...d,
-      installment: (i + 1) as 1 | 2 | 3 | 4,
-      amountCents: null,
-      enteredOn: null,
-      next: i === 3,
-      progress: null,
-    }));
-    const { taxYear, who, source, note } = ESTIMATED_2026;
-    const money = { taxYear, who, source, note, tracked: true, personalNote: null, account: null, dates, rate: null };
-    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", { [`GET ${co}/tax/money`]: money });
+    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", { [`GET ${co}/tax/money`]: TAX_MONEY });
     const tax = await card("Estimated tax dates");
     const regions = within(screen.getByRole("main")).getAllByRole("region");
     expect(regions.at(-1)).toBe(tax);
@@ -298,8 +311,13 @@ const EVERY_KIND: NeedsYouItem[] = [
 const needsYou = (items: NeedsYouItem[]): NeedsYou => ({ items, count: items.length, syncedAt: CAUGHT_UP.syncedAt });
 
 const TODAY = "2026-12-05";
+/** Home with `items` on the list; the tax card answers, so a write's refresh (and what follows it) completes. */
 function renderNeedsYou(items: NeedsYouItem[], extra: Record<string, unknown> = {}) {
-  return renderHome(`/?${JAN}`, DASHBOARD, TODAY, { [`GET ${co}/needs-you`]: needsYou(items), ...extra });
+  return renderHome(`/?${JAN}`, DASHBOARD, TODAY, {
+    [`GET ${co}/needs-you`]: needsYou(items),
+    [`GET ${co}/tax/money`]: TAX_MONEY,
+    ...extra,
+  });
 }
 const needsYouCard = () => card("Needs you");
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
@@ -426,54 +444,17 @@ describe("Home → Needs you", () => {
     );
   });
 
-  test("picking a category for a group sends each entry's categorization", async () => {
-    const coffee: EntryDetail = {
-      entry: {
-        id: "c1",
-        date: "2026-11-02",
-        at: null,
-        description: "BLUE BOTTLE",
-        creationSource: "transaction",
-        reviewStatus: "unreviewed",
-        badge: "uncategorized",
-        isOpeningBalance: false,
-        priorPeriodCorrection: false,
-        correctsEntryId: null,
-        locked: false,
-      },
-      lines: [
-        {
-          id: "l1",
-          ledgerId: "unc",
-          ledgerName: "Uncategorized",
-          ledgerCode: "69999",
-          amountCents: "750",
-          memo: null,
-          bankTransactionId: null,
-          tags: [],
-        },
-        {
-          id: "l2",
-          ledgerId: "checking",
-          ledgerName: "Checking",
-          ledgerCode: "10100",
-          amountCents: "-750",
-          memo: null,
-          bankTransactionId: "bt-c1",
-          tags: [],
-        },
+  test("picking a category for a group saves it in one call; Saved. Undo takes it back", async () => {
+    const picked = {
+      prior: [
+        { entryId: "c1", splits: [{ ledgerId: "unc", amountCents: "750" }], method: null, reviewStatus: "unreviewed" },
       ],
-      bankTransactions: [],
-      autocat: null,
-      history: [],
-      attachments: [],
-      invoicePayments: [],
-      tags: [],
+      ruleId: null,
     };
     const { calls } = renderNeedsYou(EVERY_KIND, {
       [`GET ${co}/ledgers`]: [ledgerNode("meals", "60300", "Meals", "expense")],
-      [`GET ${co}/entries/c1`]: coffee,
-      [`PUT ${co}/entries/c1/categorization`]: { prior: { entryId: "c1", splits: [] } },
+      [`POST ${co}/entries/categorize`]: picked,
+      [`POST ${co}/entries/categorize/undo`]: undefined,
     });
     const region = await needsYouCard();
     await within(region).findByText("BLUE BOTTLE");
@@ -482,14 +463,134 @@ describe("Home → Needs you", () => {
     await waitFor(() =>
       expect(writes(calls)).toEqual([
         {
-          method: "PUT",
-          path: `${co}/entries/c1/categorization`,
-          body: { splits: [{ ledgerId: "meals", amountCents: "750" }] },
+          method: "POST",
+          path: `${co}/entries/categorize`,
+          body: { entryIds: ["c1"], ledgerId: "meals", makeRule: false },
         },
       ]),
     );
+    // The amounts are the server's to work out: Home reads no entry to pick a category.
+    expect(calls.some((c) => c.path.startsWith(`${co}/entries/c1`))).toBe(false);
+    const toast = (await screen.findByText("Saved.")).closest(".mb-toast") as HTMLElement;
+    await userEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(writes(calls).at(-1)).toEqual({ method: "POST", path: `${co}/entries/categorize/undo`, body: picked }),
+    );
   });
 
+  test("[Change] with Always do this sends makeRule; Undo sends the prior rows and the rule", async () => {
+    const picked = {
+      prior: ["g1", "g2", "g3"].map((entryId) => ({
+        entryId,
+        splits: [{ ledgerId: "software", amountCents: "1200" }],
+        method: "auto-ai-unsure",
+        reviewStatus: "unreviewed",
+      })),
+      ruleId: "r-9",
+    };
+    const { calls } = renderNeedsYou(EVERY_KIND, {
+      [`GET ${co}/ledgers`]: [
+        ledgerNode("software", "54020", "Software", "expense"),
+        ledgerNode("meals", "60300", "Meals", "expense"),
+      ],
+      [`POST ${co}/entries/categorize`]: picked,
+      [`POST ${co}/entries/categorize/undo`]: undefined,
+    });
+    const region = await needsYouCard();
+    await within(region).findByText("GOOGLE");
+    const google = itemWith(region, "GOOGLE");
+    await userEvent.click(within(google).getByRole("button", { name: "Change GOOGLE" }));
+    // "Always do this" is ticked first: a pick saves at once.
+    await userEvent.click(within(google).getByRole("checkbox", { name: "Always do this for GOOGLE" }));
+    await userEvent.type(within(google).getByRole("combobox", { name: "Category for GOOGLE" }), "Meals");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        {
+          method: "POST",
+          path: `${co}/entries/categorize`,
+          body: { entryIds: ["g1", "g2", "g3"], ledgerId: "meals", makeRule: true },
+        },
+      ]),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(writes(calls).at(-1)).toEqual({ method: "POST", path: `${co}/entries/categorize/undo`, body: picked }),
+    );
+  });
+
+  test("a refused pick shows the server's reason and leaves the picker empty", async () => {
+    renderNeedsYou(EVERY_KIND, {
+      [`GET ${co}/ledgers`]: [ledgerNode("meals", "60300", "Meals", "expense")],
+      [`POST ${co}/entries/categorize`]: apiError(409, "CLOSED_PERIOD", "The entry is in a closed period"),
+    });
+    const region = await needsYouCard();
+    await within(region).findByText("BLUE BOTTLE");
+    const picker = within(region).getByRole("combobox", { name: "Category for BLUE BOTTLE" });
+    await userEvent.type(picker, "Meals");
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not change BLUE BOTTLE: The entry is in a closed period",
+    );
+    await waitFor(() =>
+      expect(within(region).getByRole("combobox", { name: "Category for BLUE BOTTLE" })).toHaveValue(""),
+    );
+    expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
+  });
+
+  test("a matched group offers only Approve: its undo is the invoice's unmatch", async () => {
+    const matched = approveGroup({ key: "ACME", label: "ACME", source: "matched", entryIds: ["m1"], direction: "in" });
+    const items = EVERY_KIND.map((i) => (i.kind === "checkAndApprove" ? { ...i, groups: [matched, ZOOM] } : i));
+    renderNeedsYou(items);
+    const region = await needsYouCard();
+    await within(region).findByText("ACME");
+    const acme = itemWith(region, "ACME");
+    expect(within(acme).getByRole("button", { name: "Approve 1 from ACME" })).toBeInTheDocument();
+    expect(within(acme).queryByRole("button", { name: /Change/ })).not.toBeInTheDocument();
+    expect(within(itemWith(region, "ZOOM")).getByRole("button", { name: "Change ZOOM" })).toBeInTheDocument();
+  });
+
+  test("after Approve, focus moves to the list's heading and the result is announced", async () => {
+    renderNeedsYou(EVERY_KIND, { [`POST ${co}/entries/review`]: { updated: 3 } });
+    const region = await needsYouCard();
+    await within(region).findByText("GOOGLE");
+    await userEvent.click(within(itemWith(region, "GOOGLE")).getByRole("button", { name: "Approve 3 from GOOGLE" }));
+    expect(await screen.findByText("Approved 3 rows from GOOGLE")).toBeInTheDocument();
+    await waitFor(() => expect(within(region).getByRole("heading", { name: "Needs you" })).toHaveFocus());
+  });
+
+  test("an open picker stays with its group when an item above it goes away", async () => {
+    let answered = 0;
+    const later = EVERY_KIND.filter((i) => i.kind !== "toFix").map((i) =>
+      i.kind === "checkAndApprove" ? { ...i, total: 1, groups: [ZOOM] } : i,
+    );
+    renderNeedsYou(EVERY_KIND, {
+      [`GET ${co}/needs-you`]: () => needsYou(answered++ === 0 ? EVERY_KIND : later),
+      [`GET ${co}/ledgers`]: [ledgerNode("meals", "60300", "Meals", "expense")],
+      [`POST ${co}/entries/review`]: { updated: 3 },
+    });
+    const region = await needsYouCard();
+    await within(region).findByText("ZOOM");
+    await userEvent.click(within(itemWith(region, "ZOOM")).getByRole("button", { name: "Change ZOOM" }));
+    expect(within(region).getByRole("combobox", { name: "Category for ZOOM" })).toBeInTheDocument();
+    await userEvent.click(within(itemWith(region, "GOOGLE")).getByRole("button", { name: "Approve 3 from GOOGLE" }));
+    await waitFor(() => expect(within(region).queryByText("GOOGLE")).not.toBeInTheDocument());
+    expect(within(region).queryByText("Debt with no recorded borrowing")).not.toBeInTheDocument();
+    expect(within(region).getByRole("combobox", { name: "Category for ZOOM" })).toBeInTheDocument();
+  });
+
+  test("the read-only mirror shows no Needs you list", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    const mirror = `/api/companies/${MIRROR.id}`;
+    const { calls } = renderHome(`/?${JAN}`, DASHBOARD, TODAY, {
+      [`GET ${mirror}/dashboard`]: DASHBOARD,
+      [`GET ${mirror}/tax/money`]: () => new Promise(() => {}),
+      [`GET ${mirror}/needs-you`]: needsYou(EVERY_KIND),
+    });
+    expect(await card("Cash")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.path.endsWith("/needs-you"))).toBe(false);
+  });
   test("Try again runs the sync; Add and Don't sync map the new Mercury account", async () => {
     const savings = {
       mercuryAccountId: "mx-sav",
@@ -521,6 +622,8 @@ describe("Home → Needs you", () => {
       [`POST ${co}/mercury/sync`]: { ok: true, accounts: [], errorCode: null, message: null, categorize: null },
       [`GET ${co}/mercury/accounts`]: [savings],
       [`PUT ${co}/mercury/accounts/mx-sav/mapping`]: savings,
+      // The tax card never answers, so each write stays in flight (its refresh waits on every figure).
+      [`GET ${co}/tax/money`]: () => new Promise(() => {}),
     };
     const first = renderNeedsYou(items, routes);
     const region = await needsYouCard();

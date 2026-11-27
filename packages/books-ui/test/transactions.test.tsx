@@ -701,6 +701,62 @@ describe("Transactions screen", () => {
     expect(screen.queryByRole("button", { name: /^Save$/ })).not.toBeInTheDocument();
   });
 
+  test("a grid save says Saved. with Undo, which puts the rows back in one call", async () => {
+    const prior = {
+      entryId: "e9",
+      splits: [{ ledgerId: "owner", amountCents: "-25000" }],
+      method: null,
+      reviewStatus: "unreviewed",
+    };
+    const { calls } = renderAt(`/transactions?${PERIOD}`, {
+      ...screenRoutes(),
+      [`PUT ${co}/entries/e9/categorization`]: { prior },
+      [`POST ${co}/entries/categorize/undo`]: undefined,
+    });
+    await stageCategory("E9 Owner deposit", "Sales");
+    await userEvent.click(await screen.findByRole("button", { name: /^Save$/ }));
+    const toast = (await screen.findByText("Saved.")).closest(".mb-toast") as HTMLElement;
+    await userEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(writes(calls).at(-1)).toEqual({
+        method: "POST",
+        path: `${co}/entries/categorize/undo`,
+        body: { prior: [prior], ruleId: null },
+      }),
+    );
+    expect(await screen.findByText("Undone.")).toBeInTheDocument();
+  });
+
+  test("a split save in the panel says Saved. with Undo, which restores the entry's prior state", async () => {
+    const prior = {
+      entryId: "e10",
+      splits: [{ ledgerId: "software", amountCents: "1000" }],
+      method: null,
+      reviewStatus: "unreviewed",
+    };
+    const { calls } = renderAt(`/transactions?${PERIOD}&entry=e10`, {
+      ...screenRoutes(),
+      [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
+      [`PUT ${co}/entries/e10/categorization`]: { prior },
+      [`POST ${co}/entries/e10/categorization/restore`]: undefined,
+    });
+    const panel = await screen.findByRole("dialog", { name: "Entry e10" });
+    const splits = await within(panel).findByRole("group", { name: "Splits" });
+    await userEvent.clear(within(splits).getByRole("combobox", { name: "Ledger account, split 1" }));
+    await userEvent.type(within(splits).getByRole("combobox", { name: "Ledger account, split 1" }), "Meals");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(within(splits).getByRole("button", { name: "Save splits" }));
+    const toast = (await screen.findByText("Saved.")).closest(".mb-toast") as HTMLElement;
+    await userEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(writes(calls).at(-1)).toEqual({
+        method: "POST",
+        path: `${co}/entries/e10/categorization/restore`,
+        body: prior,
+      }),
+    );
+  });
+
   test("Save for several staged rows sends one PUT each and refreshes the data once", async () => {
     const rows = [ROWS[0], ROWS[1], txRow({ entryId: "e12", description: "E12 Office chair" })].filter(
       (r): r is TransactionRow => r !== undefined,

@@ -591,6 +591,19 @@ export interface CategorizationSnapshot {
   reviewStatus: ReviewStatus;
 }
 
+/** `POST /entries/categorize`: one category for a group of rows, which approves them ("Always do this": a rule too). */
+export interface CategorizeEntriesInput {
+  entryIds: string[];
+  ledgerId: string;
+  makeRule: boolean;
+}
+
+/** What `POST /entries/categorize` answers, and what its undo route takes back. */
+export interface CategorizeEntriesResult {
+  prior: CategorizationSnapshot[];
+  ruleId: string | null;
+}
+
 // ---- Journal entries ----
 
 export interface JournalFilter {
