@@ -652,6 +652,22 @@ describe("Invoices: the invoice panel", () => {
     await waitFor(async () => expect(await fact(p, "Outstanding")).toBe("1,000.00"));
   });
 
+  test("a payment Sync matched says so, and unmatches back to its earlier category (M7)", async () => {
+    const auto = { ...USER_PAYMENT, method: "auto" as const };
+    renderAt(
+      "/invoices?invoice=inv-2",
+      matchRoutes({
+        [`GET ${co}/invoices/inv-2`]: detailOf({ payments: [auto] }, { balanceCents: "50000", paidCents: "50000" }),
+      }),
+    );
+    const p = await panel();
+    await userEvent.click(within(p).getByRole("tab", { name: "Payments" }));
+    expect(await within(p).findByText("Matched by Sync")).toBeInTheDocument();
+    await userEvent.click(await within(p).findByRole("button", { name: /^Unmatch/ }));
+    const confirm = await screen.findByRole("dialog", { name: "Unmatch this payment?" });
+    expect(confirm).toHaveTextContent("the category it had before the match");
+  });
+
   test("a closed-period payment has no Unmatch; a shared deposit says why", async () => {
     const payments = [
       {

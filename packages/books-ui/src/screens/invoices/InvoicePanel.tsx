@@ -235,7 +235,7 @@ function PaymentsTable({ detail, onUnmatch }: { detail: InvoiceDetail; onUnmatch
               <Link to={`/transactions?entry=${encodeURIComponent(p.entryId)}`}>{formatDate(p.date, "long")}</Link>
             </td>
             <td className="mb-num">{formatCents(p.amountCents)}</td>
-            <td>{p.method === "user" ? "Matched here" : "From the Mercury Books export"}</td>
+            <td>{PAYMENT_SOURCE[p.method]}</td>
             <td>
               <UnmatchCell payment={p} onUnmatch={onUnmatch} />
             </td>
@@ -274,11 +274,20 @@ interface UnmatchConfirmProps {
   onUnmatched: () => void;
 }
 
+/** Where a payment came from: matched here, matched by Sync (its certain match), or Mercury's export. */
+const PAYMENT_SOURCE: Record<Payment["method"], string> = {
+  user: "Matched here",
+  auto: "Matched by Sync",
+  import: "From the Mercury Books export",
+};
+
 function UnmatchConfirm({ detail, payment, onClose, onUnmatched }: UnmatchConfirmProps) {
   const unmatch = useUnmatchInvoicePayment();
   const number = detail.invoice.number ?? "The invoice";
   const owed = toBigCents(detail.invoice.balanceCents) + (payment ? toBigCents(payment.amountCents) : 0n);
-  const where = payment?.method === "user" ? "the category it had before the match" : "Uncategorized Cash Inflow";
+  // A match made here or by Sync restores the deposit's earlier category; an imported one goes to Uncategorized.
+  const where =
+    payment && payment.method !== "import" ? "the category it had before the match" : "Uncategorized Cash Inflow";
   const confirm = () => {
     if (!payment) return;
     const vars = { invoiceId: detail.invoice.id, applicationId: payment.applicationId };
