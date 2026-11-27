@@ -52,7 +52,7 @@ export function HomeScreen({ today }: { today?: string }) {
     : undefined;
   return (
     <div className="mb-home">
-      <PageHeader title="Home" meta={meta} />
+      <PageHeader title="Home" subtitle="What needs you, and how the business is doing." meta={meta} />
       <GettingStartedCard />
       {/* The read-only mirror is never synced or approved: nothing in it needs the owner. */}
       {readOnly ? null : <NeedsYouList today={today ?? todayIso()} />}

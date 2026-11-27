@@ -50,6 +50,7 @@ export function ReceiptsScreen() {
     <div className="mb-receipts">
       <PageHeader
         title="Receipts"
+        subtitle="Attach receipts to transactions so your CPA has the proof."
         actions={
           readOnly ? null : (
             <Button variant="primary" onClick={() => navigate("/receipts/upload")}>

@@ -34,6 +34,7 @@ export function TaxSummaryScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-tax">
       <PageHeader
         title="Tax summary"
+        subtitle="Your year's totals, grouped the way your tax return asks for them."
         meta={data ? `${data.formName}, ${data.taxYear}` : undefined}
         actions={
           href && data ? (

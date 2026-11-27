@@ -146,6 +146,7 @@ function ScreenHeader({ total, onHelp }: { total: number | null; onHelp: () => v
   return (
     <PageHeader
       title="Transactions"
+      subtitle="Every dollar in and out, sorted into categories."
       meta={total === null ? undefined : `${total} ${total === 1 ? "transaction" : "transactions"}`}
       actions={
         <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={onHelp}>

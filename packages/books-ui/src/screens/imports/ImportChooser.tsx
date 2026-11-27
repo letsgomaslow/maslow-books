@@ -6,6 +6,7 @@ import type { ImportStatementKind, SourceAccount } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { AccountForm } from "../accounts/AccountForm";
 import { continueText } from "../home/needsYouText";
 import { UploadStep } from "./UploadStep";
@@ -140,7 +141,11 @@ export function ImportChooser() {
   };
   return (
     <div className="mb-report mb-import">
-      <PageHeader title="Import" actions={<BackToSetup />} />
+      <PageHeader
+        title="Import"
+        subtitle={`Bring in a statement file from a bank or card. Accounts connected to ${BANK_CONNECTION_NAME} sync on their own.`}
+        actions={<BackToSetup />}
+      />
       <ContinueList />
       <KindChoices value={kind} onChoose={choose} />
       {kind ? <AccountPicker kind={kind} value={accountId} onChange={setAccountId} /> : null}

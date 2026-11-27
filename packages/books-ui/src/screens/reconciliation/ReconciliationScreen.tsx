@@ -299,7 +299,10 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
   const noStatements = accounts.data !== undefined && !list.some((a) => a.hasMercuryStatements);
   return (
     <div className="mb-report mb-recon">
-      <PageHeader title="Reconciliation" />
+      <PageHeader
+        title="Reconciliation"
+        subtitle="Each month your books should match your bank statement. That's how your CPA knows the numbers are right."
+      />
       <ErrorAlert message={accounts.error ? `Could not load the accounts: ${accounts.error.message}` : null} />
       {accounts.isPending ? <p className="mb-report__loading">Loading accounts…</p> : null}
       {noStatements && !readOnly ? <NoStatementsNote connected={connected} /> : null}

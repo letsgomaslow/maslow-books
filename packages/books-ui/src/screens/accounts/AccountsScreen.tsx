@@ -59,7 +59,7 @@ export function AccountsScreen() {
   else body = <AccountsTable rows={accounts.data} readOnly={readOnly} onEdit={setEditing} onHistory={setHistory} />;
   return (
     <div className="mb-report">
-      <PageHeader title="Accounts" actions={add} />
+      <PageHeader title="Accounts" subtitle="The real accounts your money moves through." actions={add} />
       {body}
       <SidePanel open={adding} onClose={() => setAdding(false)} title="Add account" width={520}>
         <AccountForm initialKind={addKind} onDone={() => setAdding(false)} />

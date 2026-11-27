@@ -4,6 +4,7 @@ import type { ContractorRow, ContractorSummary, ExclusionReason, IsoDate, Payee 
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
+import { HelpTerm } from "../../components/HelpTerm";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
@@ -49,6 +50,8 @@ export function ContractorsScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-tax">
       <PageHeader
         title="1099 contractors"
+        meta={<HelpTerm id="1099" />}
+        subtitle="People you paid for work who may need a 1099 form from you."
         actions={
           <Button size="sm" onClick={() => setFinding(true)}>
             Find contractors

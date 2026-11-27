@@ -48,6 +48,7 @@ export function InvoicesScreen({ today }: { today?: IsoDate }) {
     <>
       <PageHeader
         title="Invoices"
+        subtitle="Invoices you've sent, and whether they've been paid."
         meta={readOnly ? "Read-only: imported from Mercury" : undefined}
         actions={access.canSync ? <SyncInvoicesButton sync={sync} /> : undefined}
       />

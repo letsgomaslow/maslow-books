@@ -53,6 +53,7 @@ export function JournalEntriesScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report">
       <PageHeader
         title="Journal entries"
+        subtitle="Every transaction as debits and credits. For your accountant."
         meta={total === undefined ? undefined : `${total} ${total === 1 ? "entry" : "entries"}`}
         actions={
           readOnly ? null : (

@@ -96,7 +96,11 @@ export function GeneralLedgerScreen({ today }: { today?: string }) {
       : "No lines in this period";
   return (
     <div className="mb-report">
-      <PageHeader title="General ledger" meta={`${formatDate(range.from, "long")} – ${formatDate(range.to, "long")}`} />
+      <PageHeader
+        title="General ledger"
+        subtitle="Every category's activity, line by line. For your accountant."
+        meta={`${formatDate(range.from, "long")} – ${formatDate(range.to, "long")}`}
+      />
       <LedgerFilter
         ledgers={ledgers}
         ledgerId={filter.ledgerId}

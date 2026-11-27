@@ -8,6 +8,8 @@ export const PageTitleSlot = createContext<HTMLElement | null>(null);
 export interface PageHeaderProps {
   /** The screen's single `h1`; also the document title (with the business name). */
   title: string;
+  /** One line under the title saying what the page is for. */
+  subtitle?: string;
   /** Small text beside the title, e.g. a period or a count. */
   meta?: ReactNode;
   /** Header buttons for this screen; at most one primary. */
@@ -15,7 +17,7 @@ export interface PageHeaderProps {
 }
 
 /** Puts the screen's title and actions into the shell header (or renders in place outside a shell). */
-export function PageHeader({ title, meta, actions }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) {
   const slot = useContext(PageTitleSlot);
   const business = useOptionalCompany()?.company?.name;
   useEffect(() => {
@@ -29,6 +31,7 @@ export function PageHeader({ title, meta, actions }: PageHeaderProps) {
       </h1>
       {meta ? <span className="mb-page-header__meta">{meta}</span> : null}
       {actions ? <div className="mb-page-header__actions">{actions}</div> : null}
+      {subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null}
     </div>
   );
   return slot ? createPortal(content, slot) : content;

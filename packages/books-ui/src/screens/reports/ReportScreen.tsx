@@ -37,6 +37,12 @@ const TITLES: Record<StatementKind, string> = {
   "cash-flow": "Cash flow",
 };
 
+const SUBTITLES: Record<StatementKind, string> = {
+  "balance-sheet": "What the business owns, what it owes, and what's yours, on one day.",
+  "profit-and-loss": "Money in, money out, and what's left, for the dates you pick.",
+  "cash-flow": "Where cash came from and where it went.",
+};
+
 const FREQUENCY_LABELS: { value: ReportPeriod; label: string }[] = [
   { value: "monthly", label: "Monthly" },
   { value: "quarterly", label: "Quarterly" },
@@ -76,6 +82,7 @@ function Statement({ kind, today }: ReportScreenProps) {
     <div className="mb-report">
       <PageHeader
         title={title}
+        subtitle={SUBTITLES[kind]}
         meta={`${formatDate(range.from, "long")} – ${formatDate(range.asOf ?? range.to, "long")}`}
       />
       <div className="mb-report__controls">

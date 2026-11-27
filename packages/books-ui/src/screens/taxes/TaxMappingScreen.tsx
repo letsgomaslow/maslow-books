@@ -34,7 +34,11 @@ export function TaxMappingScreen({ today }: { today?: IsoDate }) {
   const formName = catalog.data?.catalog.formName;
   return (
     <div className="mb-report mb-tax">
-      <PageHeader title="Tax mapping" meta={formName ? `${formName}, ${year}` : undefined} />
+      <PageHeader
+        title="Tax mapping"
+        subtitle="Which tax category each category goes to. For your accountant."
+        meta={formName ? `${formName}, ${year}` : undefined}
+      />
       <div className="mb-report__controls">
         <TaxYearPicker years={years} value={year} onChange={setYear} />
       </div>

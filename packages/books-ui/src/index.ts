@@ -32,6 +32,7 @@ export { Dialog, type DialogProps } from "./components/Dialog";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";
 export { ErrorAlert } from "./components/ErrorAlert";
 export { focusableIn, useFocusHeadingOnClose, useFocusTrap } from "./components/focus";
+export { HelpTerm } from "./components/HelpTerm";
 export { Icon, type IconName } from "./components/icons";
 export { LedgerPicker, type LedgerPickerProps, ledgerLabel } from "./components/LedgerPicker";
 export { SidePanel, type SidePanelProps, useSidePanelParam } from "./components/SidePanel";
@@ -72,6 +73,7 @@ export {
   type StartingBalanceFixOfferProps,
 } from "./screens/accounts/StartingBalanceFixOffer";
 export { ChartOfAccountsScreen } from "./screens/chart/ChartOfAccountsScreen";
+export { HelpScreen } from "./screens/help/HelpScreen";
 export { HomeScreen } from "./screens/home/HomeScreen";
 export { ImportChooser } from "./screens/imports/ImportChooser";
 export { ImportHistory } from "./screens/imports/ImportHistory";

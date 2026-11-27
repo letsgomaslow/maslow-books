@@ -9,7 +9,10 @@ export function TaxMoneyScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
   return (
     <div className="mb-settings">
-      <PageHeader title="Tax money" />
+      <PageHeader
+        title="Tax money"
+        subtitle="Set aside money for taxes using the amounts your CPA gives you. Maslow Books doesn't calculate tax."
+      />
       {company ? <TaxMoneySection readOnly={readOnly} today={today ?? todayIso()} /> : null}
     </div>
   );

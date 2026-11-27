@@ -38,7 +38,11 @@ export function TrialBalanceScreen({ today }: { today?: IsoDate }) {
   const inputId = useId();
   return (
     <div className="mb-report">
-      <PageHeader title="Trial balance" meta={`As of ${formatDate(asOf, "long")}`} />
+      <PageHeader
+        title="Trial balance"
+        subtitle="Every category's balance on one day. For your accountant."
+        meta={`As of ${formatDate(asOf, "long")}`}
+      />
       <div className="mb-report__controls">
         <div className="mb-field">
           <label htmlFor={inputId} className="mb-field__label">

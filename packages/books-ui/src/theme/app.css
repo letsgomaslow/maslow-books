@@ -381,6 +381,115 @@ fieldset {
   margin-left: auto;
 }
 
+/* Last in the row, so the buttons keep the title's line and this one sits under both. */
+.mb-page-header__subtitle {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+
+/* ---------- Help: the "?" beside a word, and the Help page ---------- */
+
+.mb-help-term {
+  position: relative;
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: middle;
+  font-weight: 400;
+}
+
+.mb-help-term__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-secondary);
+  background: var(--surface-page);
+  border: 1px solid var(--app-control-border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.mb-help-term__button:hover,
+.mb-help-term__button[aria-expanded="true"] {
+  color: var(--text-heading);
+  background: var(--app-hover);
+}
+
+.mb-help-term__popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  gap: 8px;
+  width: 260px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  white-space: normal;
+  color: var(--text-body);
+  background: var(--surface-page);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--app-shadow-popup);
+}
+
+.mb-help-term__popover[hidden] {
+  display: none;
+}
+
+.mb-help {
+  display: grid;
+  gap: 24px;
+  max-width: 720px;
+}
+
+.mb-help__section {
+  display: grid;
+  gap: 8px;
+  scroll-margin-top: 16px;
+}
+
+.mb-help__heading {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.mb-help__steps,
+.mb-help__list,
+.mb-help__contents {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.mb-help__list,
+.mb-help__contents {
+  list-style: none;
+  padding-left: 0;
+}
+
+.mb-help__term {
+  display: inline;
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.mb-help__word {
+  scroll-margin-top: 16px;
+}
+
 /* Export XLSX's status ("Exporting…") and failure, beside the button. */
 .mb-export__status,
 .mb-export__error {

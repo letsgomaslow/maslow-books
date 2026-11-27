@@ -111,6 +111,7 @@ export function YearEndScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-tax">
       <PageHeader
         title={`Year end ${year}`}
+        subtitle="Everything your tax professional needs for the year, in one file."
         actions={
           data ? (
             <PackageButton taxYear={data.taxYear} ready={data.ready} toDo={data.items.filter((i) => !i.ok).length} />

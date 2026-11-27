@@ -203,6 +203,7 @@ export function RulesScreen() {
     <div className="mb-rules">
       <PageHeader
         title="Rules"
+        subtitle="Tell the app how to sort a payee, so you don't have to each time."
         actions={
           readOnly ? null : (
             <Button variant="primary" onClick={() => setEditing("new")}>

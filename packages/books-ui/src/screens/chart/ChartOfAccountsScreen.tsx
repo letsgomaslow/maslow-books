@@ -54,6 +54,7 @@ export function ChartOfAccountsScreen() {
     <div className="mb-report">
       <PageHeader
         title="Chart of accounts"
+        subtitle="Your full list of categories. Your CPA sees these on your reports."
         actions={
           readOnly ? null : (
             <Button variant="primary" onClick={() => panel.open(NEW)}>

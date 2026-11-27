@@ -16,6 +16,7 @@ import {
   type ContractorSummary,
   ContractorsScreen,
   type Dashboard,
+  HelpScreen,
   HomeScreen,
   ImportChooser,
   type ImportReviewRow,
@@ -1236,6 +1237,16 @@ const rules: OwnerPage = {
   ready: "Second rule",
 };
 
+// ---- Help (help.test.tsx) ----
+
+/** Help reads the 1099 threshold from the contractors response; its words come from the glossary. */
+const help: OwnerPage = {
+  path: "/help",
+  screens: at("/help", createElement(HelpScreen)),
+  routes: () => ({ ...shellRoutes(), [`GET ${co}/contractors`]: CONTRACTORS }),
+  ready: "If something looks wrong",
+};
+
 // ---- Settings (settings.test.tsx) ----
 
 const counted = { amountCents: null, carryOverCents: null, ledgerId: null };
@@ -1368,4 +1379,5 @@ export const OWNER_PAGES: OwnerPage[] = [
   rules,
   settings,
   onboarding,
+  help,
 ];

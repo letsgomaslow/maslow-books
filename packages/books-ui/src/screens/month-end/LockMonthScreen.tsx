@@ -21,7 +21,10 @@ export function LockMonthScreen({ today }: { today?: IsoDate }) {
   const now = today ?? todayIso();
   return (
     <div className="mb-settings">
-      <PageHeader title="Lock a month" />
+      <PageHeader
+        title="Lock a month"
+        subtitle="Lock a finished month so nothing in it changes by accident. You can unlock it if you need to."
+      />
       {company ? <MonthCloseSection company={company} readOnly={readOnly} onOpen={setDialog} /> : null}
       {dialog === "close" ? (
         <CloseDialog

@@ -79,7 +79,10 @@ export function PriorPeriodCorrectionsScreen() {
   const data = corrections.isPlaceholderData ? undefined : corrections.data;
   return (
     <div className="mb-report mb-tax">
-      <PageHeader title="Prior-period corrections" />
+      <PageHeader
+        title="Prior-period corrections"
+        subtitle="Corrections to locked months, and the day each was added. For your accountant."
+      />
       {csvUrl && data ? (
         <div className="mb-report__controls">
           <div className="mb-report__export">
