@@ -65,8 +65,8 @@ const focusHeading = () => requestAnimationFrame(() => document.querySelector<HT
 /**
  * `/cleanup-tasks/card-payments`: the payments from a bank account that were booked to a card liability without
  * saying which card they paid, grouped by payee, worked through over several sittings (Open by default, All for the
- * done ones too). A row, or a payee's open rows at once, is marked paid to a card; "Something else…" corrects a
- * closed row (`?correct=`) or opens an open row's entry. The mirror only lists.
+ * done ones too). A row, or a payee's open rows at once, is marked paid to a card; "Something else…" fixes a
+ * locked row in a later month (`?correct=`) or opens an open row's entry. The mirror only lists.
  */
 export function CardPaymentsScreen() {
   const { readOnly } = useCompany();
@@ -125,12 +125,12 @@ function Intro({ csvUrl }: { csvUrl: string | null }) {
   return (
     <div className="mb-card-payments__intro">
       <p>
-        Each payment left a bank account and was booked to a card liability without saying which card it paid. Choose
-        the card: a payment in a closed period gets a correction dated after the close date; one in the open period is
-        moved in place. You see exactly what will post before anything is recorded.
+        Each payment left a bank account and was booked against what you owe on a card without saying which card it
+        paid. Choose the card: a payment in a locked month gets a fix in a later month, dated after the lock date; one
+        in an open month is moved in place. You see exactly what will be added before anything is recorded.
       </p>
       <div className="mb-card-payments__links">
-        <Link to="/cleanup-tasks">Back to cleanup tasks</Link>
+        <Link to="/cleanup-tasks">Back to To fix</Link>
         {csvUrl ? (
           <a className="mb-button mb-button--secondary mb-button--sm" href={csvUrl} download>
             Export CSV

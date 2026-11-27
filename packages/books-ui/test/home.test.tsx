@@ -574,7 +574,7 @@ describe("Home → Needs you", () => {
     expect(within(savings).getByRole("button", { name: "Change SAVINGS" })).toBeInTheDocument();
   });
 
-  test("a task fix in a locked month is a correction; Mercury's change opens its cleanup task (I3)", async () => {
+  test("a task fix in a locked month is Fix in a later month; Mercury's change opens its row on To fix (I3)", async () => {
     const items: NeedsYouItem[] = [
       {
         kind: "toFix",
@@ -611,11 +611,14 @@ describe("Home → Needs you", () => {
     const region = await needsYouCard();
     const link = async (name: string) => within(region).findByRole("link", { name });
     expect(await link("See Mercury's change: Mercury changed ACME")).toHaveAttribute("href", "/cleanup-tasks#task-t-2");
-    expect(await link("Post a correction: Mercury changed OLD CO")).toHaveAttribute(
+    expect(await link("Fix in a later month: Mercury changed OLD CO")).toHaveAttribute(
       "href",
       "/cleanup-tasks?correct=e-3",
     );
-    expect(await link("Post a correction: Owner draw by a rule")).toHaveAttribute("href", "/cleanup-tasks?correct=e-4");
+    expect(await link("Fix in a later month: Owner draw by a rule")).toHaveAttribute(
+      "href",
+      "/cleanup-tasks?correct=e-4",
+    );
   });
 
   test("a paused account offers See why, to its Settings row (I4)", async () => {

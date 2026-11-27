@@ -36,7 +36,7 @@ interface Chosen {
 
 /**
  * Records which card the payments paid. The owner picks a card (or adds one); the server's preview of that choice,
- * from the record's own plan, says what will post, and Confirm stays off until that preview has settled.
+ * from the record's own plan, says what will be added, and Confirm stays off until that preview has settled.
  */
 export function CardPaidDialog(props: CardPaidDialogProps) {
   const { rows, onClose } = props;
@@ -133,15 +133,15 @@ interface PreviewTextProps {
   rows: CardPaymentRow[];
 }
 
-/** What will post, in the server's terms; while a choice is worked out, only that it is being worked out. */
+/** What will be added, in the server's terms; while a choice is worked out, only that it is being worked out. */
 function PreviewText({ chosen, settled, error, plans, rows }: PreviewTextProps) {
   let body: ReactNode;
-  if (!chosen) body = <p className="mb-muted">Choose the card to see what will post.</p>;
-  else if (!settled) body = <p className="mb-report__loading">Working out what will post…</p>;
+  if (!chosen) body = <p className="mb-muted">Choose the card to see what will be added.</p>;
+  else if (!settled) body = <p className="mb-report__loading">Working out what will be added…</p>;
   else if (error) body = <ErrorAlert message={error.message} />;
   else if (plans) body = <PlanList plans={plans} rows={rows} />;
   return (
-    <section className="mb-card-paid__preview" aria-live="polite" aria-label="What will post">
+    <section className="mb-card-paid__preview" aria-live="polite" aria-label="What will be added">
       {body}
     </section>
   );

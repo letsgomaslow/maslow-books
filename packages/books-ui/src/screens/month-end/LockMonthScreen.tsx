@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { useCompany } from "../../api/provider";
 import type { IsoDate } from "../../api/types";
+import { HelpTerm } from "../../components/HelpTerm";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { isIsoDate, todayIso } from "../../format/date";
 import { CloseDialog } from "../settings/CloseDialog";
@@ -13,7 +14,7 @@ function presetDate(param: string | null, today: IsoDate): IsoDate | undefined {
   return param !== null && isIsoDate(param) && param <= today ? param : undefined;
 }
 
-/** Lock a month (`/month-end/lock`): the books' lock date, with the close checklist and the Close and Reopen dialogs. */
+/** Lock a month (`/month-end/lock`): the books' lock date, with the checklist and the Lock and Unlock dialogs. */
 export function LockMonthScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
   const [dialog, setDialog] = useState<LockDialog | null>(null);
@@ -23,6 +24,7 @@ export function LockMonthScreen({ today }: { today?: IsoDate }) {
     <div className="mb-settings">
       <PageHeader
         title="Lock a month"
+        meta={<HelpTerm id="lock" />}
         subtitle="Lock a finished month so nothing in it changes by accident. You can unlock it if you need to."
       />
       {company ? <MonthCloseSection company={company} readOnly={readOnly} onOpen={setDialog} /> : null}

@@ -149,15 +149,46 @@ const monthPill = async (name: RegExp) =>
   within(await screen.findByRole("group", { name: "Statement period" })).findByRole("button", { name });
 const location = () => screen.getByTestId("location").textContent;
 
-describe("Reconciliation screen", () => {
+describe("Check against the bank screen", () => {
   test('ready reads "Matches your statement" and different "Doesn\'t match your bank"', async () => {
     renderScreen();
     const months = await screen.findByRole("group", { name: "Statement period" });
     expect((await within(months).findByRole("button", { name: /^Mar/ })).textContent).toBe("MarMatches your statement");
-    expect(within(months).getByRole("button", { name: /^Apr/ }).textContent).toBe("AprDoesn't match your bank");
+    expect(within(months).getByRole("button", { name: /^Apr/ }).textContent).toBe("AprDoesn't match the bank");
     await userEvent.click(within(months).getByRole("button", { name: /^Apr/ }));
     const summary = await screen.findByRole("region", { name: "Period ending Apr 30, 2026" });
-    expect(within(summary).getByText("Doesn't match your bank")).toBeInTheDocument();
+    expect(within(summary).getByText("Doesn't match the bank")).toBeInTheDocument();
+  });
+
+  test("a period that doesn't match says who says what and how far apart (A11)", async () => {
+    renderScreen();
+    await userEvent.click(await monthPill(/^Apr/));
+    const summary = await screen.findByRole("region", { name: "Period ending Apr 30, 2026" });
+    expect(within(summary).getByText("Mercury says 700.00 · your books say 720.00 · 20.00 apart")).toBeInTheDocument();
+  });
+
+  test("a typed or file statement is 'the statement', not the bank connection (A11)", async () => {
+    const typed = PERIODS.map((p) =>
+      p.status === "different" ? period(p.endDate, "different", "72000", "75000", "typed") : p,
+    );
+    renderScreen({ [`GET ${co}/reconciliation/sa-chk`]: typed });
+    await userEvent.click(await monthPill(/^Apr/));
+    const summary = await screen.findByRole("region", { name: "Period ending Apr 30, 2026" });
+    expect(
+      within(summary).getByText("The statement says 750.00 · your books say 720.00 · 30.00 apart"),
+    ).toBeInTheDocument();
+  });
+
+  test("a ? beside the title explains Matches the bank", async () => {
+    renderScreen();
+    await screen.findByRole("heading", { level: 1, name: "Check against the bank" });
+    await userEvent.click(screen.getByRole("button", { name: "What does Matches the bank mean?" }));
+    const note = screen.getByRole("note", { name: "Matches the bank" });
+    expect(within(note).getByText(/Your books and the bank's statement agree for that month/)).toBeVisible();
+    expect(within(note).getByRole("link", { name: "More in Help" })).toHaveAttribute(
+      "href",
+      "/help#words-matches-the-bank",
+    );
   });
 
   test("an account off by the same amount every statement shows the explanation and the fix", async () => {
@@ -194,7 +225,7 @@ describe("Reconciliation screen", () => {
 
   test("month pills show each period's status as text", async () => {
     renderScreen();
-    expect(await screen.findByRole("heading", { level: 1, name: "Reconciliation" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Check against the bank" })).toBeInTheDocument();
     const months = await screen.findByRole("group", { name: "Statement period" });
     await within(months).findByRole("button", { name: /^Jan/ });
     expect(
@@ -202,12 +233,12 @@ describe("Reconciliation screen", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual([
-      "JanReconciled",
-      "FebChanged since reconciled",
+      "JanMatches the bank",
+      "FebChanged since it matched the bank",
       "MarMatches your statement",
-      "AprDoesn't match your bank",
+      "AprDoesn't match the bank",
       "MayNo statement yet",
-      "JunNothing to reconcile",
+      "JunNothing to check",
     ]);
     const picker = screen.getByLabelText("Account");
     expect(
@@ -226,7 +257,7 @@ describe("Reconciliation screen", () => {
     expect(screen.getByText(/that's expected/i)).toBeInTheDocument();
   });
 
-  test("Reconciliation has no Mark reconciled or Load statements, and says marked by Sync", async () => {
+  test("Check against the bank has no Mark reconciled or Load statements, and says marked by Sync", async () => {
     const bySync = PERIODS.map((p) => (p.status === "reconciled" ? { ...p, reconciledBy: "sync" } : p));
     renderScreen({
       [`GET ${co}/mercury/connection`]: CONNECTED,
@@ -244,11 +275,11 @@ describe("Reconciliation screen", () => {
     expect(screen.queryByRole("heading", { name: "Statements from Mercury" })).toBeNull();
   });
 
-  test("a period the owner marked reads Reconciled, not marked by Sync", async () => {
+  test("a period the owner marked reads Matches the bank, not marked by Sync", async () => {
     renderScreen();
     await userEvent.click(await monthPill(/^Jan/));
     const summary = await screen.findByRole("region", { name: "Period ending Jan 31, 2026" });
-    expect(within(summary).getByText("Reconciled")).toBeInTheDocument();
+    expect(within(summary).getByText("Matches the bank")).toBeInTheDocument();
     expect(within(summary).queryByText(/marked by Sync/)).toBeNull();
   });
 
@@ -277,8 +308,8 @@ describe("Reconciliation screen", () => {
     const { calls } = renderScreen({ [`DELETE ${co}/reconciliation/sa-chk/reconciled`]: PERIODS });
     await userEvent.click(await monthPill(/^Feb/));
     const summary = await screen.findByRole("region", { name: "Period ending Feb 28, 2026" });
-    expect(within(summary).getByText("Changed since reconciled")).toBeInTheDocument();
-    expect(within(summary).getByText(/changed after it was marked reconciled/)).toBeInTheDocument();
+    expect(within(summary).getByText("Changed since it matched the bank")).toBeInTheDocument();
+    expect(within(summary).getByText(/changed after it was marked as matching the bank/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark reconciled" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Unmark" }));
     await waitFor(() => expect(writes(calls).map((c) => c.method)).toEqual(["DELETE"]));
@@ -421,7 +452,7 @@ function onceThen(first: unknown, then: unknown) {
   return () => (calls++ === 0 ? first : then);
 }
 
-describe("the Mercury connection on Reconciliation", () => {
+describe("the Mercury connection on Check against the bank", () => {
   test("a failed connection check says so with Try again; then the note says Sync brings statements in", async () => {
     renderScreen({
       [`GET ${co}/mercury/connection`]: onceThen(apiError(500, "INTERNAL_ERROR", "Internal server error"), CONNECTED),

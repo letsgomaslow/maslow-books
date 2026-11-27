@@ -146,9 +146,9 @@ describe("CardPaymentsScreen", () => {
     expect(within(amex).getByText("AMEX EPAYMENT")).toBeInTheDocument();
     expect(within(amex).getByText("American Express")).toBeInTheDocument();
     expect(within(amex).getByText("ACH · Credit card · card ••1234")).toBeInTheDocument();
-    // Status as text: a closed row is fixed by a correction, an open one in place.
-    expect(within(aug).getByText("Closed period")).toBeInTheDocument();
-    expect(within(amex).getByText("Open period")).toBeInTheDocument();
+    // Status as text: a locked row is fixed in a later month, an open one in place.
+    expect(within(aug).getByText("Locked month")).toBeInTheDocument();
+    expect(within(amex).getByText("Open month")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Export CSV" })).toHaveAttribute(
       "href",
       `${co}/card-payments.csv?status=open`,
@@ -203,7 +203,7 @@ describe("CardPaymentsScreen", () => {
     await act(async () => release());
     expect(
       await within(dialog).findByText(
-        "Posts a correction dated Jan 1, 2026: Card 300.00 / Credit Cards Payable 300.00",
+        "Adds a fix in a later month, dated Jan 1, 2026: Card 300.00 / Credit Cards Payable 300.00",
       ),
     ).toBeInTheDocument();
     await waitFor(() => expect(confirmButton(dialog)).toBeEnabled());
@@ -214,7 +214,7 @@ describe("CardPaymentsScreen", () => {
     });
     expect(
       await screen.findByText(
-        "Marked 1 payment paid to Mercury Credit: 1 correction posted, 0 moved, 0 already there.",
+        "Marked 1 payment paid to Mercury Credit: 1 fix in a later month added, 0 moved, 0 already there.",
       ),
     ).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("08/01/2025")).not.toBeInTheDocument());
@@ -249,7 +249,9 @@ describe("CardPaymentsScreen", () => {
     expect(confirmButton(dialog)).toBeDisabled();
     await act(async () => release());
     expect(
-      await within(dialog).findByText(/^Posts a correction dated Jan 1, 2026: Credit Card Payments in Transit/),
+      await within(dialog).findByText(
+        /^Adds a fix in a later month, dated Jan 1, 2026: Credit Card Payments in Transit/,
+      ),
     ).toBeInTheDocument();
     await waitFor(() => expect(confirmButton(dialog)).toBeEnabled());
   });
@@ -314,7 +316,9 @@ describe("CardPaymentsScreen", () => {
     expect(within(dialog).getByText("2 payments, 600.00 in all")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("radio", { name: /^Mercury Credit/ }));
     expect(
-      await within(dialog).findByText("2 corrections dated Jan 1, 2026: Card 600.00 / Credit Cards Payable 600.00"),
+      await within(dialog).findByText(
+        "2 fixes in a later month, dated Jan 1, 2026: Card 600.00 / Credit Cards Payable 600.00",
+      ),
     ).toBeInTheDocument();
     await waitFor(() => expect(confirmButton(dialog)).toBeEnabled());
     await userEvent.click(confirmButton(dialog));

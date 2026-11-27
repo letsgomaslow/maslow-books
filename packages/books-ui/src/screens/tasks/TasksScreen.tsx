@@ -12,12 +12,13 @@ import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { useToast } from "../../components/Toast";
-import { useHashTarget } from "../../components/useHashTarget";
+import { useHashTarget, useTitleFocusWhenNoTarget } from "../../components/useHashTarget";
+import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate, todayIso } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { useOpenEntry } from "../reports/useOpenEntry";
 import { CorrectionDialog } from "./CorrectionDialog";
-import { kindsOf, taskFacts, taskKindCopy, taskLabel } from "./taskCopy";
+import { kindsOf, taskFacts, taskKindCopy, taskLabel, taskNotes } from "./taskCopy";
 import { fixChangesEntry, fixIsOnCleanupTasks, hasTaskFix, taskAnchor, taskFix } from "./taskFix";
 
 const STATUSES: { id: TaskStatus; label: string }[] = [
@@ -48,10 +49,10 @@ function useStatusParam() {
 }
 
 /**
- * Cleanup tasks: the detectors' findings by status tab, grouped by kind with a plain-language explanation. Sync, and
- * every write to the books, checks for them again.
- * `?correct=<entryId>` opens the correcting-entry dialog (the Transactions panel links here for locked
- * entries). The read-only mirror lists tasks without any write actions.
+ * To fix (`/cleanup-tasks`): the detectors' findings by status tab, grouped by kind with a plain-language explanation.
+ * Sync, and every write to the books, checks for them again. `?correct=<entryId>` opens the Fix in a later month dialog
+ * (the Transactions panel links here for locked entries). `#task-<id>` lands on that task's row (a link that names no
+ * task lands on the title). The read-only mirror lists tasks without any write actions.
  */
 export function TasksScreen() {
   const { readOnly } = useCompany();
@@ -59,6 +60,7 @@ export function TasksScreen() {
   const tab = useStatusParam();
   const correction = useSidePanelParam("correct");
   useFocusHeadingOnClose(correction.value);
+  useTitleFocusWhenNoTarget("task-", tasks.data !== undefined, correction.value !== null);
   const all = tasks.data ?? NO_TASKS;
   const content = (status: TaskStatus, label: string) => {
     if (tasks.error) return <ErrorAlert message={`Could not load tasks: ${tasks.error.message}`} />;
@@ -70,7 +72,7 @@ export function TasksScreen() {
   };
   return (
     <div className="mb-tasks">
-      <PageHeader title="Cleanup tasks" subtitle="Things the app found that need a decision from you." />
+      <PageHeader title="To fix" subtitle="Things the app found that need a decision from you." />
       <Tabs
         label="Task status"
         value={tab.status}
@@ -168,12 +170,19 @@ function TaskGroup(props: TaskGroupProps) {
 
 function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string) => void }) {
   const facts = taskFacts(task.detail);
-  // Home's "See Mercury's change" links here (`/cleanup-tasks#task-<id>`).
+  // Home's "See Mercury's change" links here (`/cleanup-tasks#task-<id>`); the row takes focus on arrival (N6).
   useHashTarget(taskAnchor(task.id), true);
   return (
-    <tr id={taskAnchor(task.id)}>
+    <tr id={taskAnchor(task.id)} tabIndex={-1}>
       <td className="mb-tasks-table__date">{task.periodDate ? formatDate(task.periodDate, "grid") : ""}</td>
-      <td className="mb-tasks-table__label">{taskLabel(task)}</td>
+      <td className="mb-tasks-table__label">
+        {taskLabel(task)}
+        {taskNotes(task).map((note) => (
+          <span key={note} className="mb-tasks-table__note mb-muted">
+            {note}
+          </span>
+        ))}
+      </td>
       <td className="mb-num">{facts.amountCents === null ? "" : formatCents(facts.amountCents)}</td>
       <td>{task.priorPeriod ? <Badge tone="warning">Prior period</Badge> : null}</td>
       <td className="mb-tasks-table__actions">
@@ -186,9 +195,9 @@ function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string)
 type ActionId = "goto" | "open" | "apply" | "fix" | "correct" | "dismiss" | "resolve" | "reopen";
 const ACTION_LABEL: Record<Exclude<ActionId, "goto">, string> = {
   open: "Open",
-  apply: "Apply Mercury's change",
+  apply: `Apply ${BANK_CONNECTION_NAME}'s change`,
   fix: "Fix",
-  correct: "Post correcting entry",
+  correct: "Fix in a later month",
   dismiss: "Dismiss",
   resolve: "Mark resolved",
   reopen: "Reopen",
@@ -196,9 +205,9 @@ const ACTION_LABEL: Record<Exclude<ActionId, "goto">, string> = {
 
 /**
  * Which actions a row offers. A kind with a real fix (`taskFix`) links to it (`goto`); other kinds' entries in the open
- * period are fixed in their panel. A locked (prior-period) entry only by a correcting entry, so a fix that changes the
+ * period are fixed in their panel. A locked (prior-period) entry only by Fix in a later month, so a fix that changes the
  * entry is not offered there; a fix that is this screen's own action (Apply Mercury's change) is not linked either.
- * A balance task has no entry: Open shows its ledger. The mirror only views.
+ * A balance task has no entry: Open shows its category's lines. The mirror only views.
  */
 export function taskActions(task: Task, locked: boolean, readOnly: boolean): ActionId[] {
   const entry = task.journalEntryId !== null;
@@ -270,8 +279,10 @@ function useTaskAction(task: Task, onCorrect: (entryId: string) => void) {
       apply.mutate(
         { mercuryId },
         {
-          onSuccess: () => toast.show(`Applied Mercury's change: ${taskLabel(task)}`, { tone: "success" }),
-          onError: (e) => toast.show(`Could not apply Mercury's change: ${e.message}`, { tone: "error" }),
+          onSuccess: () =>
+            toast.show(`Applied ${BANK_CONNECTION_NAME}'s change: ${taskLabel(task)}`, { tone: "success" }),
+          onError: (e) =>
+            toast.show(`Could not apply ${BANK_CONNECTION_NAME}'s change: ${e.message}`, { tone: "error" }),
         },
       );
       return;
@@ -287,7 +298,7 @@ function useTaskAction(task: Task, onCorrect: (entryId: string) => void) {
     } else if (action === "correct" && task.journalEntryId) onCorrect(task.journalEntryId);
     else if (task.journalEntryId) void openEntry(task.journalEntryId);
     else if (task.ledgerId) {
-      // A balance builds up from the start of the books: show the ledger's lines through the task's date.
+      // A balance builds up from the start of the books: show the category's lines through the task's date.
       const params = new URLSearchParams({ ledger: task.ledgerId });
       params.set("from", booksStart ?? task.periodDate ?? todayIso());
       params.set("to", task.periodDate ?? todayIso());

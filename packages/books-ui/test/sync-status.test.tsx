@@ -188,12 +188,12 @@ describe("Cleanup tasks → Mercury changed a transaction", () => {
     );
   });
 
-  test("a locked one offers only the correcting entry", async () => {
+  test("a locked one offers only Fix in a later month", async () => {
     const { TasksScreen } = await import("../src/index");
     renderInShell("/cleanup-tasks", routes(STATUS, { [`GET ${co}/tasks`]: [{ ...changed, priorPeriod: true }] }), [
       { path: "cleanup-tasks", element: <TasksScreen /> },
     ]);
-    expect(await screen.findByRole("button", { name: "Post correcting entry Blue Bottle" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Fix in a later month Blue Bottle" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Apply Mercury's change/ })).toBeNull();
   });
 });

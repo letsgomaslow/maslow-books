@@ -91,14 +91,10 @@ const ACCOUNTANT = [
 const STILL_TO_FIX: Record<string, string[]> = {
   "/": ["cash coverage", "monthly build"],
   "/transactions/mercury-comparison": ["post correcting entry"],
-  "/reconciliation": ["reconcile", "reconciled", "reconciliation"],
-  "/cleanup-tasks": ["cleanup tasks", "clearing balances", "post correcting entry", "posted"],
-  "/cleanup-tasks/card-payments": ["cleanup tasks", "closed period"],
   "/taxes/summary": ["cpa package", "ledgers", "tax line", "unmapped"],
   "/taxes/contractors": ["tin"],
   "/taxes/year-end": ["cpa package", "tax line"],
   "/chart-of-accounts": ["chart of accounts", "credit", "debit"],
-  "/month-end/lock": ["close books", "reopen period"],
 };
 
 /** Skipped: the CPA's own words (`data-cpa-word`), hidden parts, and the test harness's location readout. */

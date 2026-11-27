@@ -11,8 +11,10 @@ import { useCompany } from "../../api/provider";
 import type { IsoDate, ReconciliationAccount, ReconciliationPeriod } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { HelpTerm } from "../../components/HelpTerm";
 import { LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate, lastDay, monthOf, todayIso } from "../../format/date";
 import { StartingBalanceFixOffer } from "../accounts/StartingBalanceFixOffer";
 import { DifferencesPanel } from "./DifferencesPanel";
@@ -262,7 +264,7 @@ function NoStatementsNote({ connected }: { connected: boolean }) {
       </p>
       <p>
         {connected
-          ? "Sync brings in each synced account's Mercury statements, back to your books start. For an account Mercury doesn't cover, type a statement balance."
+          ? `Sync brings in each synced account's ${BANK_CONNECTION_NAME} statements, back to your books start. For an account ${BANK_CONNECTION_NAME} doesn't cover, type a statement balance.`
           : "Type a statement balance from a statement, or import a statement file, to compare a month."}
       </p>
     </div>
@@ -276,9 +278,10 @@ function AccountFix({ accountId }: { accountId: string }) {
 }
 
 /**
- * Reconciliation: pick an account, a year and a statement period; compare the statement with the books on the
- * statement's end date; find the difference when they differ. Sync brings in Mercury's statements and marks a period
- * that matches the bank; the owner can Unmark it. The mirror is read-only: no write controls.
+ * Check against the bank (`/reconciliation`): pick an account, a year and a statement period; compare the statement
+ * with the books on the statement's end date; find the difference when they differ. Sync brings in the bank's
+ * statements and marks a period that matches the bank; the owner can Unmark it. The mirror is read-only: no write
+ * controls.
  */
 export function ReconciliationScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
@@ -300,13 +303,16 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
   return (
     <div className="mb-report mb-recon">
       <PageHeader
-        title="Reconciliation"
+        title="Check against the bank"
+        meta={<HelpTerm id="matches-the-bank" />}
         subtitle="Each month your books should match your bank statement. That's how your CPA knows the numbers are right."
       />
       <ErrorAlert message={accounts.error ? `Could not load the accounts: ${accounts.error.message}` : null} />
       {accounts.isPending ? <p className="mb-report__loading">Loading accounts…</p> : null}
       {noStatements && !readOnly ? <NoStatementsNote connected={connected} /> : null}
-      {mercury ? <LoadFailureAlert what="Could not check the Mercury connection" failure={connectionFailure} /> : null}
+      {mercury ? (
+        <LoadFailureAlert what={`Could not check the ${BANK_CONNECTION_NAME} connection`} failure={connectionFailure} />
+      ) : null}
       {accounts.data && list.length === 0 ? <p className="mb-report__note">No bank or card accounts yet.</p> : null}
       {account && year !== null ? (
         <div className="mb-report__controls">

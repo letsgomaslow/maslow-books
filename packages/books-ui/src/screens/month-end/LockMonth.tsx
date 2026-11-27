@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { Company } from "../../api/types";
 import { Button } from "../../components/Button";
 import { formatDate } from "../../format/date";
@@ -16,20 +17,24 @@ interface MonthCloseProps {
   onOpen: (dialog: LockDialog) => void;
 }
 
-/** The lock status and its buttons: the close checklist and close dialog, and Reopen once a month is locked. */
+/** The lock status and its buttons: the checklist and the lock dialog, and Unlock once a month is locked. */
 export function MonthCloseSection({ company, readOnly, onOpen }: MonthCloseProps) {
+  const headingId = useId();
   return (
-    <section className="mb-settings__section" aria-label="Lock a month">
+    <section className="mb-settings__section" aria-labelledby={headingId}>
+      <h2 id={headingId} className="mb-section-title">
+        What's locked
+      </h2>
       <p className="mb-settings__text">{lockedText(company)}</p>
       <div className="mb-settings__actions">
         {readOnly ? (
-          <Button onClick={() => onOpen("close")}>View close checklist</Button>
+          <Button onClick={() => onOpen("close")}>See what's left before locking</Button>
         ) : (
           <>
             <Button variant="primary" onClick={() => onOpen("close")}>
-              Close books through…
+              Lock through…
             </Button>
-            {company.closeDate ? <Button onClick={() => onOpen("reopen")}>Reopen period</Button> : null}
+            {company.closeDate ? <Button onClick={() => onOpen("reopen")}>Unlock</Button> : null}
           </>
         )}
       </div>

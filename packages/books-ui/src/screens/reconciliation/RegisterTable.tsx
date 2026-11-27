@@ -12,14 +12,14 @@ export interface RegisterTableProps {
 
 const cell = "mb-report-cell";
 
-/** The opening balance, every line of the period with its running balance, and the closing balance. */
+/** The balance at the start, every line of the period with its running balance, and the balance at the end. */
 function RegisterRows({ register }: { register: ReconcileRegister }) {
   const openEntry = useOpenEntry();
   return (
     <tbody>
       <tr className="mb-report-table__row">
         <td className={cell}>{formatDate(register.startDate, "short")}</td>
-        <td className={cell}>Opening balance</td>
+        <td className={cell}>Balance at the start</td>
         <td className={cell} />
         <td className={`${cell} mb-num`}>{formatCents(register.openingCents)}</td>
       </tr>
@@ -47,8 +47,8 @@ function RegisterRows({ register }: { register: ReconcileRegister }) {
 }
 
 /**
- * The period's register: every line on the account's ledger, bank rows and journal-only lines alike, running from the
- * opening balance to the books balance the statement is compared with. A line opens its entry.
+ * The period's register: every line on the account, bank rows and lines with no bank row alike, running from the
+ * balance at the start to the books balance the statement is compared with. A line opens its transaction.
  */
 export function RegisterTable({ sourceAccountId, period }: RegisterTableProps) {
   const query = useReconciliationRegister(sourceAccountId, period.endDate);

@@ -3,7 +3,7 @@ import type { IsoDate } from "../../api/types";
 import { useToast } from "../../components/Toast";
 
 /**
- * Closing, reopening and the taxes-filed date share one mutation shape: `{ date }` in. Structural, so each
+ * Locking, unlocking and the return-filed date share one mutation shape: `{ date }` in. Structural, so each
  * hook's `useMutation` result fits; `D` is `IsoDate`, or `IsoDate | null` where null clears the date.
  */
 interface DateWrite<D> {

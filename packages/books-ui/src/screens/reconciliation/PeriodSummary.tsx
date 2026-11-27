@@ -55,7 +55,7 @@ export function PeriodSummary({ period, children, titleRef }: PeriodSummaryProps
       </dl>
       {period.locked ? (
         <p className="mb-recon__detail">
-          The books are closed for this period. Reconciling it is still allowed and changes no entries.
+          This month is locked. Checking it against the bank is still allowed and changes no transactions.
         </p>
       ) : null}
       {children ? <div className="mb-recon__actions">{children}</div> : null}

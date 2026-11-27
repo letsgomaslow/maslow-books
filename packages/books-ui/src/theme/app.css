@@ -2411,6 +2411,12 @@ kbd {
   white-space: nowrap;
 }
 
+.mb-tasks-table__note {
+  display: block;
+  font-size: var(--text-sm, 0.875rem);
+  font-weight: 400;
+}
+
 .mb-tasks-table__buttons {
   display: flex;
   flex-wrap: wrap;

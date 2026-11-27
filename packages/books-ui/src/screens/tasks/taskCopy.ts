@@ -1,4 +1,7 @@
 import type { CentsString, Task } from "../../api/types";
+import { BANK_CONNECTION_NAME } from "../../format/bankName";
+import { formatDate, isIsoDate } from "../../format/date";
+import { formatCents, toBigCents } from "../../format/money";
 
 export interface TaskKindCopy {
   /** The group heading. */
@@ -10,13 +13,13 @@ export interface TaskKindCopy {
 /** Copy per detector kind, in the order the groups are shown. */
 export const TASK_KINDS: Record<string, TaskKindCopy> = {
   cardPaymentToCardPayable: {
-    title: "Card payments posted to the card liability",
+    title: "Card payments booked to what you owe",
     explanation:
-      "A payment from a bank account was recorded straight to the card's liability instead of as a transfer.",
+      "A payment from a bank account was booked straight against what you owe on the card instead of as a transfer.",
   },
   clearingBalanceNonZero: {
-    title: "Clearing balances not zero",
-    explanation: "Transfers between your accounts should net to zero; this account has an unmatched balance.",
+    title: "Transfers that don't match up",
+    explanation: "Money that left one of your accounts hasn't arrived in another, or the other way round.",
   },
   uncategorizedBalance: {
     title: "Uncategorized transactions",
@@ -27,18 +30,16 @@ export const TASK_KINDS: Record<string, TaskKindCopy> = {
     explanation: "Repayments were recorded against a loan whose original borrowing was never recorded.",
   },
   automatedEquityCategorization: {
-    title: "Equity categorized automatically",
-    explanation: "Mercury's automation categorized this as owner equity; equity entries need a human decision.",
+    title: "Owner money categorized automatically",
+    explanation: `${BANK_CONNECTION_NAME}'s automation categorized this as owner money (equity); those need a decision from you.`,
   },
   mercuryChangedAfterPost: {
-    title: "Mercury changed a transaction after it was booked",
-    explanation:
-      "Mercury now shows a different amount, date or status for a transaction already in your books. Nothing was changed: apply Mercury's change, or post a correcting entry if the period is closed.",
+    title: `${BANK_CONNECTION_NAME} changed a transaction after it was booked`,
+    explanation: `${BANK_CONNECTION_NAME} now shows a different amount, date or status for a transaction already in your books. Nothing was changed: apply ${BANK_CONNECTION_NAME}'s change, or use Fix in a later month if the month is locked.`,
   },
   mercuryStatementMismatch: {
-    title: "Mercury statement doesn't match the books",
-    explanation:
-      "At the end of a closed Mercury statement, this account's balance in the books differs from the statement's ending balance.",
+    title: `${BANK_CONNECTION_NAME} statement doesn't match your books`,
+    explanation: `At the end of a ${BANK_CONNECTION_NAME} statement, this account's balance in your books differs from the statement's ending balance.`,
   },
 };
 
@@ -55,8 +56,12 @@ export function kindsOf(tasks: Task[]): string[] {
 export interface TaskFacts {
   /** The flagged amount (entry tasks) or ledger balance (balance tasks); null when the detail has none. */
   amountCents: CentsString | null;
-  /** A `mercuryChangedAfterPost` task's Mercury transaction id (for "Apply Mercury's change"). */
+  /** A `mercuryChangedAfterPost` task's bank transaction id (for "Apply Mercury's change"). */
   mercuryId: string | null;
+  /** What the bank changed on a booked transaction (`mercuryChangedAfterPost`), as the sync worded it. */
+  changes: { field: string; from: string; to: string }[];
+  /** A statement mismatch's two balances (`mercuryStatementMismatch`), in the account's own terms. */
+  statement: { statementCents: CentsString; booksCents: CentsString } | null;
 }
 
 /**
@@ -64,10 +69,55 @@ export interface TaskFacts {
  * is `Task.priorPeriod`, judged live by the server, not the detail's snapshot.)
  */
 export function taskFacts(detail: unknown): TaskFacts {
-  if (typeof detail !== "object" || detail === null) return { amountCents: null, mercuryId: null };
+  const none: TaskFacts = { amountCents: null, mercuryId: null, changes: [], statement: null };
+  if (typeof detail !== "object" || detail === null) return none;
   const amount = "amountCents" in detail ? detail.amountCents : undefined;
   const mercuryId = "mercuryId" in detail && typeof detail.mercuryId === "string" ? detail.mercuryId : null;
-  return { amountCents: typeof amount === "string" && /^-?\d+$/.test(amount) ? amount : null, mercuryId };
+  return {
+    amountCents: cents(amount),
+    mercuryId,
+    changes: "changes" in detail ? changesOf(detail.changes) : [],
+    statement: statementOf(detail),
+  };
+}
+
+const cents = (v: unknown): CentsString | null => (typeof v === "string" && /^-?\d+$/.test(v) ? v : null);
+
+function changesOf(raw: unknown): TaskFacts["changes"] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((c: unknown) => {
+    if (typeof c !== "object" || c === null) return [];
+    const { field, from, to } = c as Record<string, unknown>;
+    return typeof field === "string" && typeof from === "string" && typeof to === "string" ? [{ field, from, to }] : [];
+  });
+}
+
+function statementOf(detail: object): TaskFacts["statement"] {
+  const statementCents = "mercuryCents" in detail ? cents(detail.mercuryCents) : null;
+  const booksCents = "booksCents" in detail ? cents(detail.booksCents) : null;
+  return statementCents !== null && booksCents !== null ? { statementCents, booksCents } : null;
+}
+
+const FIELD_NAME: Record<string, string> = { amount: "Amount", date: "Date", status: "Status" };
+const changeValue = (v: string): string => (isIsoDate(v) ? formatDate(v, "long") : v);
+
+/**
+ * What a row says beyond its description (A11): each change the bank made, `Amount $45.00 → $54.00`, and for a
+ * statement that doesn't match, who says what and how far apart.
+ */
+export function taskNotes(task: Task): string[] {
+  const facts = taskFacts(task.detail);
+  const lines = facts.changes.map(
+    (c) => `${FIELD_NAME[c.field] ?? c.field} ${changeValue(c.from)} → ${changeValue(c.to)}`,
+  );
+  if (facts.statement) {
+    const { statementCents, booksCents } = facts.statement;
+    const apart = toBigCents(booksCents) - toBigCents(statementCents);
+    lines.push(
+      `${BANK_CONNECTION_NAME} says ${formatCents(statementCents)} · your books say ${formatCents(booksCents)} · ${formatCents(apart < 0n ? -apart : apart)} apart`,
+    );
+  }
+  return lines;
 }
 
 /** What a row is about: the entry's description, else the ledger's name, else the task title. */

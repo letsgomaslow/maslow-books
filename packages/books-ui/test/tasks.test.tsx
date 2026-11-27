@@ -14,6 +14,7 @@ import {
   TasksScreen,
 } from "../src/index";
 import { taskLabel } from "../src/screens/tasks/taskCopy";
+import { taskFix } from "../src/screens/tasks/taskFix";
 import { apiError, type Call, LocationProbe, MIRROR, mockFetch, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -222,21 +223,21 @@ async function row(description: string): Promise<HTMLElement> {
   return tr;
 }
 
-describe("Cleanup tasks", () => {
+describe("To fix", () => {
   test("groups open tasks by kind, each with its plain-language explanation", async () => {
     renderAt("/cleanup-tasks");
-    expect(await screen.findByRole("heading", { level: 1, name: "Cleanup tasks" })).toBeInTheDocument();
-    const card = await group("Card payments posted to the card liability");
+    expect(await screen.findByRole("heading", { level: 1, name: "To fix" })).toBeInTheDocument();
+    const card = await group("Card payments booked to what you owe");
     expect(
       within(card).getByText(
-        "A payment from a bank account was recorded straight to the card's liability instead of as a transfer.",
+        "A payment from a bank account was booked straight against what you owe on the card instead of as a transfer.",
       ),
     ).toBeInTheDocument();
     expect(within(card).getByText("E4 Card payment")).toBeInTheDocument();
-    const clearing = await group("Clearing balances not zero");
+    const clearing = await group("Transfers that don't match up");
     expect(
       within(clearing).getByText(
-        "Transfers between your accounts should net to zero; this account has an unmatched balance.",
+        "Money that left one of your accounts hasn't arrived in another, or the other way round.",
       ),
     ).toBeInTheDocument();
     expect(within(clearing).getByText("Transfers Between Accounts")).toBeInTheDocument();
@@ -249,7 +250,7 @@ describe("Cleanup tasks", () => {
 
   test("the card-payment group links to the worksheet with its open count", async () => {
     renderAt("/cleanup-tasks");
-    const card = await group("Card payments posted to the card liability");
+    const card = await group("Card payments booked to what you owe");
     const link = within(card).getByRole("link", { name: "Card payment worksheet (1 open)" });
     expect(link).toHaveAttribute("href", "/cleanup-tasks/card-payments");
     await userEvent.click(link);
@@ -282,13 +283,13 @@ describe("Cleanup tasks", () => {
     );
   });
 
-  test("Fix opens an open-period entry's panel; prior-period entries offer a correcting entry instead", async () => {
+  test("Fix opens an open-period entry's panel; prior-period entries offer Fix in a later month instead", async () => {
     renderAt("/cleanup-tasks");
     const e4 = await row("E4 Card payment");
-    expect(within(e4).queryByRole("button", { name: /^Fix/ })).not.toBeInTheDocument();
-    expect(within(e4).getByRole("button", { name: "Post correcting entry E4 Card payment" })).toBeInTheDocument();
+    expect(within(e4).queryByRole("button", { name: /^Fix (?!in a later month)/ })).not.toBeInTheDocument();
+    expect(within(e4).getByRole("button", { name: "Fix in a later month E4 Card payment" })).toBeInTheDocument();
     const e8 = await row("E8 Coffee");
-    expect(within(e8).queryByRole("button", { name: /^Post correcting entry/ })).not.toBeInTheDocument();
+    expect(within(e8).queryByRole("button", { name: /^Fix in a later month/ })).not.toBeInTheDocument();
     await userEvent.click(within(e8).getByRole("button", { name: "Fix E8 Coffee" }));
     expect(await screen.findByText("Transactions screen")).toBeInTheDocument();
     expect(location()).toBe("/transactions?entry=e8");
@@ -301,14 +302,14 @@ describe("Cleanup tasks", () => {
     const e4 = await row("E4 Card payment");
     // A card payment's fix is the worksheet, whatever the period.
     expect(within(e4).getByRole("link", { name: "Open card payments E4 Card payment" })).toBeInTheDocument();
-    expect(within(e4).queryByRole("button", { name: /^Post correcting entry/ })).not.toBeInTheDocument();
+    expect(within(e4).queryByRole("button", { name: /^Fix in a later month/ })).not.toBeInTheDocument();
     expect(within(e4).queryByText("Prior period")).not.toBeInTheDocument();
   });
 
   test("a ledger task opens the general ledger for that ledger", async () => {
     renderAt("/cleanup-tasks");
     const clearing = await row("Transfers Between Accounts");
-    expect(within(clearing).queryByRole("button", { name: /^Fix/ })).not.toBeInTheDocument();
+    expect(within(clearing).queryByRole("button", { name: /^Fix (?!in a later month)/ })).not.toBeInTheDocument();
     await userEvent.click(within(clearing).getByRole("button", { name: "Open Transfers Between Accounts" }));
     expect(await screen.findByText("General ledger screen")).toBeInTheDocument();
     expect(location()).toBe("/reports/general-ledger?ledger=transfers&from=2025-01-01&to=2026-11-20");
@@ -352,8 +353,8 @@ describe("Cleanup tasks", () => {
     }
     // The locked card payment still offers its correcting entry; no entry-panel Fix replaces a link.
     const e4 = await row("E4 Card payment");
-    expect(within(e4).getByRole("button", { name: "Post correcting entry E4 Card payment" })).toBeInTheDocument();
-    expect(within(e4).queryByRole("button", { name: /^Fix/ })).not.toBeInTheDocument();
+    expect(within(e4).getByRole("button", { name: "Fix in a later month E4 Card payment" })).toBeInTheDocument();
+    expect(within(e4).queryByRole("button", { name: /^Fix (?!in a later month)/ })).not.toBeInTheDocument();
   });
 
   test("Mercury's change is applied here: its row is Home's link target, with Apply and no link (I3)", async () => {
@@ -371,6 +372,77 @@ describe("Cleanup tasks", () => {
     expect(within(tr).getByRole("button", { name: "Apply Mercury's change Changed row" })).toBeInTheDocument();
   });
 
+  test("focuses the task named in the link", async () => {
+    renderAt("/cleanup-tasks#task-t-e8");
+    const tr = await row("E8 Coffee");
+    expect(tr).toHaveAttribute("tabindex", "-1");
+    await waitFor(() => expect(tr).toHaveFocus());
+  });
+
+  test("focuses the title when the link names no task", async () => {
+    renderAt("/cleanup-tasks#task-gone");
+    await row("E8 Coffee");
+    const title = screen.getByRole("heading", { level: 1, name: "To fix" });
+    await waitFor(() => expect(title).toHaveFocus());
+  });
+
+  test("focuses the title when the link has no hash at all", async () => {
+    renderAt("/cleanup-tasks");
+    await row("E8 Coffee");
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "To fix" })).toHaveFocus());
+  });
+
+  test("names the fix 'Fix in a later month' everywhere", async () => {
+    const locked = task({
+      id: "t-lk",
+      kind: "mercuryChangedAfterPost",
+      journalEntryId: "e-lk",
+      entryDescription: "Locked change",
+      priorPeriod: true,
+    });
+    renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [E4_TASK, locked] }));
+    for (const description of ["E4 Card payment", "Locked change"]) {
+      const tr = await row(description);
+      expect(within(tr).getByRole("button", { name: `Fix in a later month ${description}` })).toHaveTextContent(
+        "Fix in a later month",
+      );
+    }
+    // The link Home and Needs you use says the same, and goes to the same place.
+    expect(taskFix(locked)).toEqual({ label: "Fix in a later month", to: "/cleanup-tasks?correct=e-lk" });
+    expect(document.body).not.toHaveTextContent(/Post (a )?correct/);
+  });
+
+  test("a changed transaction shows what changed, and a statement mismatch says who says what (A11)", async () => {
+    const changed = task({
+      id: "t-ch",
+      kind: "mercuryChangedAfterPost",
+      journalEntryId: "e-ch",
+      entryDescription: "Changed amount",
+      detail: {
+        amountCents: "4500",
+        priorPeriod: false,
+        mercuryId: "mx-2",
+        changes: [
+          { field: "amount", from: "$45.00", to: "$54.00" },
+          { field: "date", from: "2026-02-03", to: "2026-02-05" },
+        ],
+      },
+    });
+    const mismatch = task({
+      id: "t-mm",
+      kind: "mercuryStatementMismatch",
+      ledgerId: "checking",
+      ledgerName: "Checking",
+      detail: { mercuryCents: "70000", booksCents: "72000", priorPeriod: false },
+    });
+    renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [changed, mismatch] }));
+    const tr = await row("Changed amount");
+    expect(within(tr).getByText("Amount $45.00 → $54.00")).toBeInTheDocument();
+    expect(within(tr).getByText("Date Feb 3, 2026 → Feb 5, 2026")).toBeInTheDocument();
+    const mm = await row("Checking");
+    expect(within(mm).getByText("Mercury says 700.00 · your books say 720.00 · 20.00 apart")).toBeInTheDocument();
+  });
+
   test("taskFix gives an entry-panel kind in a locked month no link (the correcting entry is the fix)", async () => {
     const locked = task({
       id: "t-mx",
@@ -382,7 +454,7 @@ describe("Cleanup tasks", () => {
     renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [locked] }));
     const tr = await row("Changed row");
     expect(within(tr).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(tr).getByRole("button", { name: "Post correcting entry Changed row" })).toBeInTheDocument();
+    expect(within(tr).getByRole("button", { name: "Fix in a later month Changed row" })).toBeInTheDocument();
   });
 
   test("Resolved and Dismissed tabs list those tasks", async () => {
@@ -422,7 +494,7 @@ describe("Cleanup tasks", () => {
 describe("CorrectionDialog", () => {
   async function openFromRow() {
     const e4 = await row("E4 Card payment");
-    await userEvent.click(within(e4).getByRole("button", { name: "Post correcting entry E4 Card payment" }));
+    await userEvent.click(within(e4).getByRole("button", { name: "Fix in a later month E4 Card payment" }));
     return screen.findByRole("dialog", { name: "Post correcting entry" });
   }
 
@@ -554,7 +626,7 @@ describe("CorrectionDialog", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(location()).toBe("/cleanup-tasks");
-    expect(screen.getByRole("heading", { level: 1, name: "Cleanup tasks" })).toHaveFocus();
+    expect(screen.getByRole("heading", { level: 1, name: "To fix" })).toHaveFocus();
   });
 
   test("a different ?correct= entry gets its own prefilled lines, and posts against that entry", async () => {
@@ -588,6 +660,6 @@ describe("CorrectionDialog", () => {
     const dialog = await openFromRow();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Post correcting entry E4 Card payment" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Fix in a later month E4 Card payment" })).toHaveFocus();
   });
 });

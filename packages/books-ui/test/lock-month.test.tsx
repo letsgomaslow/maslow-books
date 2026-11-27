@@ -98,8 +98,8 @@ function held(): { promise: Promise<unknown>; settle: (answer: unknown) => void 
 const location = () => screen.getByTestId("location").textContent ?? "";
 
 async function openClose() {
-  await userEvent.click(await screen.findByRole("button", { name: "Close books through…" }));
-  return screen.findByRole("dialog", { name: "Close books" });
+  await userEvent.click(await screen.findByRole("button", { name: "Lock through…" }));
+  return screen.findByRole("dialog", { name: "Lock a month" });
 }
 const item = (dialog: HTMLElement, label: string) => {
   const li = within(dialog).getByText(label).closest("li");
@@ -127,10 +127,20 @@ describe("Lock a month", () => {
     ).toBeInTheDocument();
   });
 
+  test("the page has a heading for its status region, and a ? that explains Lock", async () => {
+    renderLock();
+    const region = await screen.findByRole("region", { name: "What's locked" });
+    expect(within(region).getByRole("heading", { level: 2, name: "What's locked" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "What does Lock mean?" }));
+    const note = screen.getByRole("note", { name: "Lock" });
+    expect(within(note).getByText("Stops accidental changes to a finished month")).toBeVisible();
+    expect(within(note).getByRole("link", { name: "More in Help" })).toHaveAttribute("href", "/help#words-lock");
+  });
+
   test("presets the date from ?date", async () => {
     renderLock(lockRoutes(), "/month-end/lock?date=2026-09-30");
     const dialog = await openClose();
-    expect(within(dialog).getByLabelText("Close books through")).toHaveValue("2026-09-30");
+    expect(within(dialog).getByLabelText("Lock through")).toHaveValue("2026-09-30");
   });
 
   test.each([
@@ -140,19 +150,19 @@ describe("Lock a month", () => {
   ])("ignores a bad ?date (%s)", async (_, bad) => {
     renderLock(lockRoutes(), `/month-end/lock?date=${bad}`);
     const dialog = await openClose();
-    expect(within(dialog).getByLabelText("Close books through")).toHaveValue("2026-10-31");
+    expect(within(dialog).getByLabelText("Lock through")).toHaveValue("2026-10-31");
   });
 
-  test("CloseDialog defaults to last month's end; a failing checklist shows ✗ and Close books can't be pressed", async () => {
+  test("CloseDialog defaults to last month's end; a failing checklist shows ✗ and Lock can't be pressed", async () => {
     const { calls } = renderLock();
     const dialog = await openClose();
-    expect(within(dialog).getByLabelText("Close books through")).toHaveValue("2026-10-31");
+    expect(within(dialog).getByLabelText("Lock through")).toHaveValue("2026-10-31");
     await within(dialog).findByText("Transactions to review");
     const unreviewed = item(dialog, "Transactions to review");
     expect(unreviewed).toHaveTextContent("✗");
     expect(unreviewed).toHaveTextContent("Transactions to review 1");
     expect(item(dialog, "Open cleanup tasks")).toHaveTextContent("✓");
-    await expectHeldDown(within(dialog).getByRole("button", { name: "Close books" }), calls);
+    await expectHeldDown(within(dialog).getByRole("button", { name: "Lock" }), calls);
     await userEvent.click(within(unreviewed).getByRole("link", { name: "Review transactions" }));
     expect(await screen.findByText("Transactions screen")).toBeInTheDocument();
     expect(location()).toBe("/transactions?review=unreviewed&from=2026-01-01&to=2026-10-31");
@@ -202,19 +212,19 @@ describe("Lock a month", () => {
     lockedThrough: null,
   };
 
-  test('"Bank statements match" fails with "2 months don\'t match your bank" and a "Check against the bank" link; Close books can\'t be pressed', async () => {
+  test('"Bank statements match" fails with "2 months don\'t match your bank" and a "Check against the bank" link; Lock can\'t be pressed', async () => {
     const { calls } = renderLock(lockRoutes({ [`GET ${co}/close/checklist`]: mismatching(2) }));
     const dialog = await openClose();
     await within(dialog).findByText("Bank statements match");
     const row = item(dialog, "Bank statements match");
     expect(row).toHaveTextContent("✗ Bank statements match 2 months don't match your bank");
-    expect(row).not.toHaveTextContent("Doesn't block closing");
+    expect(row).not.toHaveTextContent("Doesn't block locking");
     expect(within(row).getByRole("link", { name: "Check against the bank" })).toHaveAttribute(
       "href",
       "/reconciliation",
     );
     // Held down by the bank-match block: focusable, aria-disabled, and a press sends no close.
-    await expectHeldDown(within(dialog).getByRole("button", { name: "Close books" }), calls);
+    await expectHeldDown(within(dialog).getByRole("button", { name: "Lock" }), calls);
   });
 
   test('"Bank statements match" passing reads 0 and a one-month failure reads "1 month doesn\'t match your bank"', async () => {
@@ -229,11 +239,11 @@ describe("Lock a month", () => {
     const dialog = await openClose();
     await within(dialog).findByText("Months with no statement");
     const row = item(dialog, "Months with no statement");
-    expect(row).toHaveTextContent("Months with no statement 3 months · Doesn't block closing");
+    expect(row).toHaveTextContent("Months with no statement 3 months · Doesn't block locking");
     expect(row).not.toHaveTextContent("✗");
     expect(within(row).getByRole("link", { name: "Add statements" })).toHaveAttribute("href", "/reconciliation");
     await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "Close books" })).not.toHaveAttribute("aria-disabled"),
+      expect(within(dialog).getByRole("button", { name: "Lock" })).not.toHaveAttribute("aria-disabled"),
     );
   });
 
@@ -265,52 +275,52 @@ describe("Lock a month", () => {
     );
   });
 
-  test("with a passing checklist, Close books posts the date", async () => {
+  test("with a passing checklist, Lock sends the date", async () => {
     const { calls } = renderLock(lockRoutes({ [`GET ${co}/close/checklist`]: checklist(0) }));
     const dialog = await openClose();
-    const close = within(dialog).getByRole("button", { name: "Close books" });
+    const close = within(dialog).getByRole("button", { name: "Lock" });
     await waitFor(() => expect(close).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(close);
     await waitFor(() =>
       expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/close`, body: { date: "2026-10-31" } }]),
     );
-    expect(await screen.findByText("Books closed through Oct 31, 2026")).toBeInTheDocument();
+    expect(await screen.findByText("Locked through Oct 31, 2026")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  test("while closing, the button reads Closing…, is aria-disabled, and a second press sends nothing", async () => {
+  test("while closing, the button reads Locking…, is aria-disabled, and a second press sends nothing", async () => {
     const post = held();
     const { calls } = renderLock(
       lockRoutes({ [`GET ${co}/close/checklist`]: checklist(0), [`POST ${co}/close`]: () => post.promise }),
     );
     const dialog = await openClose();
-    const close = within(dialog).getByRole("button", { name: "Close books" });
+    const close = within(dialog).getByRole("button", { name: "Lock" });
     await waitFor(() => expect(close).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(close);
-    const closing = await within(dialog).findByRole("button", { name: "Closing…" });
+    const closing = await within(dialog).findByRole("button", { name: "Locking…" });
     expect(closing).toHaveAttribute("aria-disabled", "true");
     expect(closing).not.toBeDisabled();
     await userEvent.click(closing);
     expect(writes(calls)).toHaveLength(1);
     post.settle({ closeDate: "2026-10-31" });
-    expect(await screen.findByText("Books closed through Oct 31, 2026")).toBeInTheDocument();
+    expect(await screen.findByText("Locked through Oct 31, 2026")).toBeInTheDocument();
   });
 
-  test("a carry-over from closed periods is shown on its own line, links to Cleanup tasks and does not block", async () => {
+  test("a carry-over from locked months is shown on its own line, links to To fix and does not block", async () => {
     renderLock(lockRoutes({ [`GET ${co}/close/checklist`]: checklist(0, "123400") }));
     const dialog = await openClose();
     await within(dialog).findByText("Uncategorized balance");
     const uncategorized = item(dialog, "Uncategorized balance");
     expect(uncategorized).toHaveTextContent(/^✓ Uncategorized balance 0/);
-    const carry = within(uncategorized).getByText(/^Carried over from closed periods/);
-    expect(carry).toHaveTextContent("Carried over from closed periods: 1,234.00 — fix with a correcting entry");
+    const carry = within(uncategorized).getByText(/^Carried over from locked months/);
+    expect(carry).toHaveTextContent("Carried over from locked months: 1,234.00. Fix it in a later month.");
     expect(within(uncategorized).queryByRole("link", { name: "View in General ledger" })).not.toBeInTheDocument();
     // A zero carry-over shows nothing.
     expect(item(dialog, "Transfer clearing balance")).not.toHaveTextContent("Carried over");
     await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "Close books" })).not.toHaveAttribute("aria-disabled"),
+      expect(within(dialog).getByRole("button", { name: "Lock" })).not.toHaveAttribute("aria-disabled"),
     );
-    await userEvent.click(within(uncategorized).getByRole("link", { name: "View cleanup tasks" }));
+    await userEvent.click(within(uncategorized).getByRole("link", { name: "Open To fix" }));
     expect(await screen.findByText("Cleanup tasks screen")).toBeInTheDocument();
     expect(location()).toBe("/cleanup-tasks");
   });
@@ -323,7 +333,7 @@ describe("Lock a month", () => {
       }),
     );
     const dialog = await openClose();
-    const close = within(dialog).getByRole("button", { name: "Close books" });
+    const close = within(dialog).getByRole("button", { name: "Lock" });
     await waitFor(() => expect(close).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(close);
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
@@ -331,12 +341,12 @@ describe("Lock a month", () => {
     );
   });
 
-  test("Reopen period requires typing the date before it posts", async () => {
+  test("Unlock requires typing the date before it posts", async () => {
     const { calls } = renderLock();
-    await userEvent.click(await screen.findByRole("button", { name: "Reopen period" }));
-    const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
-    expect(within(dialog).getByLabelText("Keep books closed through")).toHaveValue("2025-11-30");
-    const reopen = within(dialog).getByRole("button", { name: "Reopen" });
+    await userEvent.click(await screen.findByRole("button", { name: "Unlock" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unlock a month" });
+    expect(within(dialog).getByLabelText("Keep locked through")).toHaveValue("2025-11-30");
+    const reopen = within(dialog).getByRole("button", { name: "Unlock" });
     expect(reopen).toBeDisabled();
     const confirm = within(dialog).getByLabelText("Type 2025-11-30 to confirm");
     await userEvent.type(confirm, "2025-11-3");
@@ -347,79 +357,80 @@ describe("Lock a month", () => {
     await waitFor(() =>
       expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/close/reopen`, body: { date: "2025-11-30" } }]),
     );
+    expect(await screen.findByText("Unlocked: now locked through Nov 30, 2025")).toBeInTheDocument();
   });
 
-  test("closing the close and reopen dialogs (Cancel or Esc) returns focus to their trigger", async () => {
+  test("closing the close and unlock dialogs (Cancel or Esc) returns focus to their trigger", async () => {
     renderLock();
-    const closeTrigger = await screen.findByRole("button", { name: "Close books through…" });
+    const lockTrigger = await screen.findByRole("button", { name: "Lock through…" });
     for (const close of ["cancel", "escape"] as const) {
-      await userEvent.click(closeTrigger);
-      const dialog = await screen.findByRole("dialog", { name: "Close books" });
+      await userEvent.click(lockTrigger);
+      const dialog = await screen.findByRole("dialog", { name: "Lock a month" });
       if (close === "cancel") await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       else await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      expect(closeTrigger).toHaveFocus();
+      expect(lockTrigger).toHaveFocus();
     }
-    const reopenTrigger = screen.getByRole("button", { name: "Reopen period" });
+    const unlockTrigger = screen.getByRole("button", { name: "Unlock" });
     for (const close of ["cancel", "escape"] as const) {
-      await userEvent.click(reopenTrigger);
-      const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
+      await userEvent.click(unlockTrigger);
+      const dialog = await screen.findByRole("dialog", { name: "Unlock a month" });
       if (close === "cancel") await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       else await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-      expect(reopenTrigger).toHaveFocus();
+      expect(unlockTrigger).toHaveFocus();
     }
   });
 
-  test("the read-only mirror shows the checklist but no close or reopen", async () => {
+  test("the read-only mirror shows the checklist but no lock or unlock", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     const { calls } = renderLock();
-    await userEvent.click(await screen.findByRole("button", { name: "View close checklist" }));
-    const dialog = await screen.findByRole("dialog", { name: "Close checklist" });
+    await userEvent.click(await screen.findByRole("button", { name: "See what's left before locking" }));
+    const dialog = await screen.findByRole("dialog", { name: "What's left before locking" });
     expect(await within(dialog).findByText("Transactions to review")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Close books" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reopen period" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close books through…" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Lock" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unlock" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lock through…" })).not.toBeInTheDocument();
     expect(writes(calls)).toEqual([]);
   });
 
-  test("the Reopen dialog explains the floor and uses it as the date's minimum", async () => {
+  test("the Unlock dialog explains the floor and uses it as the date's minimum", async () => {
     renderLock(withTaxes("2024-12-31"));
-    await userEvent.click(await screen.findByRole("button", { name: "Reopen period" }));
-    const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
-    expect(within(dialog).getByText("Taxes are filed through Dec 31, 2024; earlier years stay locked.")).toBeVisible();
-    const field = within(dialog).getByLabelText("Keep books closed through");
+    await userEvent.click(await screen.findByRole("button", { name: "Unlock" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unlock a month" });
+    expect(within(dialog).getByText("Return filed for 2024; earlier years stay locked.")).toBeVisible();
+    const field = within(dialog).getByLabelText("Keep locked through");
     expect(field).toHaveAttribute("min", "2024-12-31");
     await userEvent.clear(field);
     await userEvent.type(field, "2024-11-30");
     expect(within(dialog).getByText("Choose a date on or after Dec 31, 2024.")).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText("Type 2024-11-30 to confirm"), "2024-11-30");
-    expect(within(dialog).getByRole("button", { name: "Reopen" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Unlock" })).toBeDisabled();
   });
 
-  test("with taxes filed through the close date, the Reopen dialog says nothing can be reopened", async () => {
+  test("with taxes filed through the close date, the Unlock dialog says nothing can be unlocked", async () => {
     const { calls } = renderLock(withTaxes("2025-12-31"));
-    await userEvent.click(await screen.findByRole("button", { name: "Reopen period" }));
-    const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
+    await userEvent.click(await screen.findByRole("button", { name: "Unlock" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unlock a month" });
     expect(
       within(dialog).getByText(
-        'Taxes are filed through Dec 31, 2025, the close date, so nothing can be reopened. To reopen, change "Taxes filed through" first.',
+        'Return filed for 2025. Your books are locked through that date, so nothing can be unlocked. To unlock, change "Return filed for" in Settings first.',
       ),
     ).toBeVisible();
-    expect(within(dialog).queryByLabelText("Keep books closed through")).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Keep locked through")).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/^Choose a date/)).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Reopen" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Unlock" })).toBeDisabled();
     expect(writes(calls)).toEqual([]);
   });
 
-  test("the Reopen dialog shows a server TAXES_FILED refusal inline", async () => {
+  test("the Unlock dialog shows a server TAXES_FILED refusal inline", async () => {
     const message =
       'Taxes are filed through Dec 31, 2025, so those years stay locked. To reopen them, change "Taxes filed through" in Settings first.';
     renderLock(lockRoutes({ [`POST ${co}/close/reopen`]: apiError(409, "TAXES_FILED", message) }));
-    await userEvent.click(await screen.findByRole("button", { name: "Reopen period" }));
-    const dialog = await screen.findByRole("dialog", { name: "Reopen period" });
+    await userEvent.click(await screen.findByRole("button", { name: "Unlock" }));
+    const dialog = await screen.findByRole("dialog", { name: "Unlock a month" });
     await userEvent.type(within(dialog).getByLabelText("Type 2025-11-30 to confirm"), "2025-11-30");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Reopen" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Unlock" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
   });
 });

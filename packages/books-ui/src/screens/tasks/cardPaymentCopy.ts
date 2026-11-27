@@ -64,14 +64,14 @@ export function selectionLine(rows: CardPaymentRow[]): string {
   return `${rows.length} payments, ${formatCents(totalPaid(rows))} in all`;
 }
 
-/** A row's state as text: where a done row's payment went, or which period an open row is in. */
+/** A row's state as text: where a done row's payment went, or whether its month is locked. */
 export function statusText(r: CardPaymentRow): string {
   if (r.status === "dismissed") return "Dismissed";
   if (r.status === "resolved") {
     if (r.paidCard && r.movedTo) return `Paid ${r.paidCard.name} → ${r.movedTo.name}`;
     return "Done";
   }
-  return r.locked ? "Closed period" : "Open period";
+  return r.locked ? "Locked month" : "Open month";
 }
 
 interface PlanGroup {
@@ -104,8 +104,8 @@ function planLine(g: PlanGroup): string {
   const moved = [...g.liabilities].map(([name, cents]) => `${name} ${formatCents(cents)}`).join(" / ");
   const date = formatDate(g.plan.date, "long");
   if (g.plan.action === "correct") {
-    const lead = g.count === 1 ? "Posts a correction" : `${g.count} corrections`;
-    return `${lead} dated ${date}: ${target} ${formatCents(g.total)} / ${moved}`;
+    const lead = g.count === 1 ? "Adds a fix in a later month" : `${g.count} fixes in a later month`;
+    return `${lead}, dated ${date}: ${target} ${formatCents(g.total)} / ${moved}`;
   }
   if (g.plan.action === "recategorize") {
     if (g.count === 1) return `Moves to ${target}: ${moved} becomes ${target} ${formatCents(g.total)}, dated ${date}`;
@@ -125,7 +125,7 @@ export const describePlan = (plan: CardPaidPreview): string => describePlans([pl
 /** The toast after recording. */
 export function recordedText(result: CardPaidResult, cardName: string): string {
   const n = result.corrected + result.recategorized + result.unchanged;
-  const corrected = `${plural(result.corrected, "correction")} posted`;
+  const corrected = `${plural(result.corrected, "fix", "fixes")} in a later month added`;
   return `Marked ${plural(n, "payment")} paid to ${cardName}: ${corrected}, ${result.recategorized} moved, ${result.unchanged} already there.`;
 }
 

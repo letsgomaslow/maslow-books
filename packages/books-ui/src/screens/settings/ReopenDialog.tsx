@@ -10,9 +10,9 @@ import { previousMonthEnd } from "./CloseDialog";
 import { ConfirmField, useCloseDateWrite } from "./closeShared";
 
 export interface ReopenDialogProps {
-  /** The current close date; the books are reopened back to an earlier one. */
+  /** The current lock date; the books are unlocked back to an earlier one. */
   closeDate: IsoDate;
-  /** Tax returns are filed through this date: the books can't be reopened before it. */
+  /** The return is filed through this date: the books can't be unlocked before it. */
   taxesFiledThrough: IsoDate | null;
   onClose: () => void;
 }
@@ -25,20 +25,26 @@ function problemWith(date: string, closeDate: IsoDate, floor: IsoDate | null): s
   return null;
 }
 
-/** The floor message: earlier years stay locked, or, when the floor is the close date, nothing can reopen. */
+/** Settings' words for the filed date: "Return filed for 2025" at a year end, else "Return filed through {date}". */
+function returnFiled(floor: IsoDate): { label: string; value: string } {
+  if (floor.endsWith("-12-31")) return { label: "Return filed for", value: floor.slice(0, 4) };
+  return { label: "Return filed through", value: formatDate(floor, "long") };
+}
+
+/** The floor message: earlier years stay locked, or, when the floor reaches the lock date, nothing can unlock. */
 function FloorNote({ floor, closeDate }: { floor: IsoDate; closeDate: IsoDate }) {
-  const filed = `Taxes are filed through ${formatDate(floor, "long")}`;
+  const { label, value } = returnFiled(floor);
   const text =
     floor >= closeDate
-      ? `${filed}, the close date, so nothing can be reopened. To reopen, change "Taxes filed through" first.`
-      : `${filed}; earlier years stay locked.`;
+      ? `${label} ${value}. Your books are locked through that date, so nothing can be unlocked. To unlock, change "${label}" in Settings first.`
+      : `${label} ${value}; earlier years stay locked.`;
   return <p className="mb-settings__text">{text}</p>;
 }
 
 /**
- * Move the close date back: entries after the chosen date become editable. The user types the chosen date
- * (`YYYY-MM-DD`) before Reopen enables. Years whose taxes are filed stay locked: the date can't go before them,
- * and when they reach the close date there is nothing to reopen (no date field, Reopen disabled).
+ * Move the lock date back: transactions after the chosen date can change again. The user types the chosen date
+ * (`YYYY-MM-DD`) before Unlock enables. Years whose return is filed stay locked: the date can't go before them,
+ * and when they reach the lock date there is nothing to unlock (no date field, Unlock disabled).
  */
 export function ReopenDialog({ closeDate, taxesFiledThrough: floor, onClose }: ReopenDialogProps) {
   const [date, setDate] = useState(() => {
@@ -46,7 +52,7 @@ export function ReopenDialog({ closeDate, taxesFiledThrough: floor, onClose }: R
     return floor !== null && start < floor ? floor : start;
   });
   const [typed, setTyped] = useState("");
-  const done = (d: IsoDate) => `Books reopened: now closed through ${formatDate(d, "long")}`;
+  const done = (d: IsoDate) => `Unlocked: now locked through ${formatDate(d, "long")}`;
   const reopen = useCloseDateWrite(useReopenBooks(), done, onClose);
   const locked = floor !== null && floor >= closeDate;
   const problem = problemWith(date, closeDate, floor);
@@ -55,7 +61,7 @@ export function ReopenDialog({ closeDate, taxesFiledThrough: floor, onClose }: R
     <>
       <Button onClick={onClose}>Cancel</Button>
       <Button variant="primary" disabled={!ready || reopen.pending} onClick={() => reopen.run(date)}>
-        {reopen.pending ? "Reopening…" : "Reopen"}
+        {reopen.pending ? "Unlocking…" : "Unlock"}
       </Button>
     </>
   );
@@ -64,15 +70,15 @@ export function ReopenDialog({ closeDate, taxesFiledThrough: floor, onClose }: R
       open
       onClose={onClose}
       size="sm"
-      title="Reopen period"
-      description={`Books are closed through ${formatDate(closeDate, "long")}.${locked ? "" : " Entries after the date below become editable again."}`}
+      title="Unlock a month"
+      description={`Locked through ${formatDate(closeDate, "long")}.${locked ? "" : " Transactions after the date below can change again."}`}
       footer={footer}
     >
       {floor ? <FloorNote floor={floor} closeDate={closeDate} /> : null}
       {locked ? null : (
         <>
           <DateField
-            label="Keep books closed through"
+            label="Keep locked through"
             value={date}
             min={floor ?? undefined}
             max={closeDate}
