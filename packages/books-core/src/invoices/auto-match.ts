@@ -72,7 +72,7 @@ export async function autoMatchInvoices(db: BooksDb, companyId: string, actor: s
   const pairs = await appMayRebook(db, companyId, certainPairs(await candidatesByInvoice(db, companyId)));
   for (const { invoiceId, bankTransactionId } of pairs) {
     try {
-      await matchInvoicePayment(db, companyId, { invoiceId, bankTransactionId }, actor);
+      await matchInvoicePayment(db, companyId, { invoiceId, bankTransactionId }, actor, "auto");
       matched += 1;
     } catch (e) {
       if (!isRefusal(e)) throw e;

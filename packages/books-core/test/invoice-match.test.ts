@@ -914,6 +914,7 @@ describe("guards", () => {
         before: { remainingCents: "50000", status: "open" },
         after: {
           applicationId,
+          method: "user",
           bankTransactionId: d.bankTransactionId,
           entryId: d.entryId,
           amountCents: "50000",

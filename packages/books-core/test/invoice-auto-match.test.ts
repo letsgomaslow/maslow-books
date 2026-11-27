@@ -11,7 +11,14 @@ import {
   paymentApplications,
 } from "../src/db/schema.ts";
 import { uncategorizedLedger } from "../src/import/uncategorized.ts";
-import { autoMatchInvoices, type BooksDb, createCompany, postEntry, suggestDeposits } from "../src/index.ts";
+import {
+  autoMatchInvoices,
+  type BooksDb,
+  createCompany,
+  postEntry,
+  suggestDeposits,
+  unmatchInvoicePayment,
+} from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, booksFor } from "./import-helpers.ts";
 
@@ -177,9 +184,23 @@ describe("autoMatchInvoices", () => {
     expect(await autoMatchInvoices(s.db, s.companyId, "mercury-sync")).toEqual({ matched: 1 });
     expect(await entryOf(s.db, deposit.entryId)).toMatchObject({ method: "matched", reviewStatus: "unreviewed" });
     expect(await invoiceOf(s.db, invoiceId)).toEqual({ remainingCents: 0n, status: "paid" });
-    expect(await applications(s.db)).toMatchObject([{ invoiceId, journalEntryId: deposit.entryId }]);
+    // The application says the sync matched it (M7), not the owner.
+    expect(await applications(s.db)).toMatchObject([{ invoiceId, journalEntryId: deposit.entryId, method: "auto" }]);
     // Nothing is left open: a second run matches nothing.
     expect(await autoMatchInvoices(s.db, s.companyId, "mercury-sync")).toEqual({ matched: 0 });
+  });
+
+  it("an automatic match unmatches as the owner's own does: the prior category, method and status come back", async () => {
+    const s = await scene();
+    const invoiceId = await addInvoice(s, { cents: 120_000n, number: "INV-1", paidBy: "mx-1" });
+    const deposit = await addDeposit(s, { date: "2026-02-10", cents: 120_000n, extBankId: "mx-1", method: "rule" });
+    const before = await entryOf(s.db, deposit.entryId);
+    await autoMatchInvoices(s.db, s.companyId, "mercury-sync");
+    const [app] = await applications(s.db);
+    await unmatchInvoicePayment(s.db, s.companyId, app?.id ?? "", "owner", { invoiceId });
+    expect(await entryOf(s.db, deposit.entryId)).toEqual(before);
+    expect(await categoryLedgers(s.db, deposit.entryId)).toEqual([s.uncat]);
+    expect(await invoiceOf(s.db, invoiceId)).toEqual({ remainingCents: 120_000n, status: "open" });
   });
 
   it("never matches on amount and name alone, on a partial amount, or when another invoice also fits", async () => {

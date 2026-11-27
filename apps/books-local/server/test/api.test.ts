@@ -208,6 +208,19 @@ describe("entries", () => {
     expect(r.status).toBe(400);
   });
 
+  it("restore takes only a known method and review status (M8)", async () => {
+    const id = await transactionEntryId(h.db, h.workingId, "E9");
+    const prior = { entryId: id, splits: [{ ledgerId: "x", amountCents: "-100" }], reviewStatus: "unreviewed" };
+    for (const bad of [
+      { ...prior, method: "owner-approved" },
+      { ...prior, method: null, reviewStatus: "approved" },
+    ]) {
+      const r = await call<ErrorBody>(h, "POST", w(`/entries/${id}/categorization/restore`), bad);
+      expect(r.status).toBe(400);
+      expect(r.body.error.code).toBe("VALIDATION_ERROR");
+    }
+  });
+
   it("validates the review body", async () => {
     const r = await call<ErrorBody>(h, "POST", w("/entries/review"), { entryIds: [], status: "maybe" });
     expect(r.status).toBe(400);

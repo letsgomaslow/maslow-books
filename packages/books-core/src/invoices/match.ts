@@ -26,6 +26,9 @@ import { isOpenInvoice } from "./open.ts";
 import { planSplit } from "./split.ts";
 import { type DepositRow, depositRows } from "./suggest.ts";
 
+/** Who matched: the owner (`user`), or the sync's certain match (`auto`, `autoMatchInvoices`). */
+export type MatchMethod = "user" | "auto";
+
 export interface MatchInput {
   invoiceId: string;
   bankTransactionId: string;
@@ -167,10 +170,10 @@ async function recordApplication(
   companyId: string,
   invoice: StoredInvoice,
   d: DepositRow,
-  changes: { prior: Prior; pick: LedgerPick | null },
+  changes: { prior: Prior; pick: LedgerPick | null; method: MatchMethod },
   actor: string,
 ): Promise<string> {
-  const { prior, pick } = changes;
+  const { prior, pick, method } = changes;
   const [app] = await tx
     .insert(paymentApplications)
     .values({
@@ -180,7 +183,7 @@ async function recordApplication(
       journalEntryId: d.entryId,
       matchedCents: d.amountCents,
       status: "applied",
-      method: "user",
+      method,
       priorLines: prior.lines,
       priorMethod: prior.method,
       priorStatus: invoice.status,
@@ -198,6 +201,7 @@ async function recordApplication(
     before: { remainingCents: invoice.remainingCents.toString(), status: invoice.status },
     after: {
       applicationId,
+      method,
       bankTransactionId: d.bankTransactionId,
       entryId: d.entryId,
       amountCents: d.amountCents.toString(),
@@ -222,6 +226,7 @@ export async function matchInvoicePayment(
   companyId: string,
   input: MatchInput,
   actor: string,
+  method: MatchMethod = "user",
 ): Promise<{ applicationId: string }> {
   return db.transaction(async (tx) => {
     const { invoice, deposit } = await loadMatchable(tx, companyId, input);
@@ -232,7 +237,7 @@ export async function matchInvoicePayment(
       reason: "invoicePayment",
     });
     const pick = await pickLedger(tx, invoice.id, picked);
-    return { applicationId: await recordApplication(tx, companyId, invoice, deposit, { prior, pick }, actor) };
+    return { applicationId: await recordApplication(tx, companyId, invoice, deposit, { prior, pick, method }, actor) };
   });
 }
 
@@ -305,10 +310,10 @@ export async function unmatchInvoicePayment(
     const invoice = await loadInvoice(tx, companyId, app.invoiceId);
     await tx.delete(paymentApplications).where(eq(paymentApplications.id, app.id));
     const splits = await restoredSplits(tx, companyId, app, bank.cents, actor);
-    const method = app.method === "user" ? app.priorMethod : null;
+    const method = app.method !== "import" ? app.priorMethod : null;
     await recategorizeEntry(tx, companyId, bank.entryId, splits, actor, { method, reason: "invoiceUnmatch" });
     const remainingCents = invoice.remainingCents + app.matchedCents;
-    const status = statusAfterUnmatch(invoice.status, remainingCents, app.method === "user" ? app.priorStatus : null);
+    const status = statusAfterUnmatch(invoice.status, remainingCents, app.method !== "import" ? app.priorStatus : null);
     await tx.update(invoices).set({ remainingCents, status }).where(eq(invoices.id, invoice.id));
     await writeAudit(tx, companyId, {
       actor,

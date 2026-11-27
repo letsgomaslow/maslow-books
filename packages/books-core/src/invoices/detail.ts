@@ -17,7 +17,7 @@ export interface InvoiceDetailLine {
 export interface InvoicePayment {
   applicationId: string;
   /** `import`: Mercury's, from the export; `user`: the owner's match. */
-  method: "import" | "user";
+  method: "import" | "user" | "auto";
   /** The deposit's date. */
   date: string;
   /** The deposit's entry. */
@@ -83,7 +83,7 @@ export async function orderedLines(db: DbOrTx, invoiceId: string): Promise<Invoi
 
 interface PaymentRaw extends Record<string, unknown> {
   id: string;
-  method: "import" | "user";
+  method: "import" | "user" | "auto";
   date: string;
   entry_id: string;
   cents: string;

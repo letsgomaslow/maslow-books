@@ -1,4 +1,11 @@
-import { assertIsoDate, ENTITY_TYPES, SOURCE_ACCOUNT_KINDS, TAX_FORMS, TIN_TYPES } from "@maslow/books-core";
+import {
+  assertIsoDate,
+  CATEGORIZATION_METHODS,
+  ENTITY_TYPES,
+  SOURCE_ACCOUNT_KINDS,
+  TAX_FORMS,
+  TIN_TYPES,
+} from "@maslow/books-core";
 import { z } from "zod";
 
 const INT64_MAX = 2n ** 63n - 1n;
@@ -204,7 +211,7 @@ export const categorizationBody = z.object({ splits: z.array(split).min(1) });
 export const categorizationSnapshotBody = z.object({
   entryId: z.string().min(1),
   splits: z.array(split).min(1),
-  method: z.string().nullable(),
+  method: z.enum(CATEGORIZATION_METHODS).nullable(),
   reviewStatus: z.enum(["reviewed", "unreviewed"]),
 });
 /** `POST /entries/categorize`: the owner's pick for a group of rows ("Always do this" makes a rule). */

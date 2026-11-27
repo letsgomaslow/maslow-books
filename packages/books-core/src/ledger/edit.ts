@@ -224,11 +224,35 @@ export interface RecategorizeOptions {
   reviewed?: boolean;
 }
 
+/**
+ * Every `categorization_method` the books hold (review M8: the restore route takes only these): the app's own, and
+ * the values the Mercury Books export brings.
+ */
+export const CATEGORIZATION_METHODS = [
+  "user",
+  "ai",
+  "rule",
+  "matched",
+  "payee",
+  "auto-ai",
+  "auto-ai-unsure",
+  "manual",
+  "rules",
+  "similarity",
+  "transferBetweenAccounts",
+  "uncategorized",
+] as const;
+export type CategorizationMethod = (typeof CATEGORIZATION_METHODS)[number];
+
+/** A stored method as a known one; anything else reads as none (as the list reads it: imported). */
+export const knownMethod = (method: string | null): CategorizationMethod | null =>
+  CATEGORIZATION_METHODS.find((m) => m === method) ?? null;
+
 /** An entry's categorization as it was: what `recategorizeEntry` returns and `restoreCategorization` puts back. */
 export interface CategorizationSnapshot {
   entryId: string;
   splits: Split[];
-  method: string | null;
+  method: CategorizationMethod | null;
   reviewStatus: "reviewed" | "unreviewed";
 }
 
@@ -278,7 +302,7 @@ async function applyCategorization(
       ...(l.memo ? { memo: l.memo } : {}),
       tagIds: oldTags.get(l.id) ?? [],
     })),
-    method: entry.categorizationMethod,
+    method: knownMethod(entry.categorizationMethod),
     reviewStatus: entry.reviewStatus,
   };
   const start = Math.max(...bank.map((l) => l.sortOrder)) + 1;

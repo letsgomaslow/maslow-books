@@ -377,8 +377,12 @@ export const paymentApplications = pgTable(
       .references(() => journalLines.id),
     matchedCents: cents("matched_cents").notNull(),
     status: text("status"),
-    /** `import` (Mercury's, from the export) or `user` (the owner's match). */
-    method: text("method", { enum: ["import", "user"] })
+    /**
+     * `import` (Mercury's, from the export), `user` (the owner's match) or `auto` (the sync's certain match, review
+     * M7). `auto` behaves as `user` everywhere but its label; the one-match-per-line index names only `user`, and the
+     * match itself refuses a line that has any application (`loadDeposit`), inside the match's transaction.
+     */
+    method: text("method", { enum: ["import", "user", "auto"] })
       .notNull()
       .default("import"),
     /** The deposit's entry, for a `user` match; null for imported applications (read through the line). */
