@@ -1,33 +1,35 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, type Ref, useId } from "react";
 import type { ReconciliationPeriod } from "../../api/types";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
-import { SOURCE_TEXT, STATUS_TEXT, statusDetail } from "./reconcileText";
+import { periodStatusText, SOURCE_TEXT, statusDetail } from "./reconcileText";
 
 /** `Period ending Mar 31, 2026`: the summary region's name. */
 export const periodTitle = (p: ReconciliationPeriod): string => `Period ending ${formatDate(p.endDate, "long")}`;
 
 export interface PeriodSummaryProps {
   period: ReconciliationPeriod;
-  /** The period's buttons (Mark reconciled, Unmark, Find the difference). */
+  /** The period's buttons (Unmark, Find the difference). */
   children?: ReactNode;
+  /** The heading, focusable from code: where focus goes when the button that had it goes (after Unmark). */
+  titleRef?: Ref<HTMLHeadingElement>;
 }
 
 /**
  * Statement · Books · Difference for one period, with its status in words and what the numbers show. The books
  * balance is read on the statement's end date (a card statement can end mid-month).
  */
-export function PeriodSummary({ period, children }: PeriodSummaryProps) {
+export function PeriodSummary({ period, children, titleRef }: PeriodSummaryProps) {
   const titleId = useId();
   const { statement } = period;
   return (
     <section className="mb-recon__summary" aria-labelledby={titleId}>
-      <h2 id={titleId} className="mb-section-title">
+      <h2 id={titleId} ref={titleRef} className="mb-section-title" tabIndex={-1}>
         {periodTitle(period)}
       </h2>
       <p className="mb-recon__status" data-status={period.status}>
         <span className="mb-recon__dot" aria-hidden="true" />
-        <span className="mb-recon__status-text">{STATUS_TEXT[period.status]}</span>
+        <span className="mb-recon__status-text">{periodStatusText(period)}</span>
       </p>
       <p className="mb-recon__detail">{statusDetail(period)}</p>
       <dl className="mb-recon__figures">

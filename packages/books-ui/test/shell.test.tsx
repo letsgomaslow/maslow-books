@@ -7,13 +7,15 @@ import {
   AppShell,
   BOOKS_NAV,
   COMPANY_STORAGE_KEY,
+  type MercurySyncResult,
+  type MercurySyncStatus,
   NotFoundScreen,
   pickCompany,
   useCompany,
   useSetReview,
   withoutCompanyIds,
 } from "../src/index";
-import { defaultRoutes, MIRROR, mockFetch, TestProviders, WORKING } from "./helpers";
+import { defaultRoutes, MIRROR, mockFetch, NOT_CONNECTED, renderInShell, TestProviders, WORKING } from "./helpers";
 
 const BANNER = "Mercury mirror — read-only copy for comparison";
 
@@ -116,6 +118,103 @@ describe("AppShell and company selection", () => {
     const { fetch } = mockFetch(defaultRoutes());
     renderShell(fetch);
     await waitFor(() => expect(screen.getByText("company:Working books readOnly:false")).toBeInTheDocument());
+  });
+});
+
+const co = `/api/companies/${WORKING.id}`;
+const CONNECTED = { ...NOT_CONNECTED, connected: true, tokenLast4: "3456", status: "connected" } as const;
+/** 9:02 AM today, local time (so the text doesn't depend on the test machine's time zone). */
+const nineToday = (() => {
+  const d = new Date();
+  d.setHours(9, 2, 0, 0);
+  return d.toISOString();
+})();
+const SYNCED: MercurySyncStatus = {
+  lastRun: { startedAt: nineToday, finishedAt: nineToday, ok: true, message: null },
+  lastOkAt: nineToday,
+  nextRunAfter: null,
+  accounts: [],
+  pendingReviewBatches: 0,
+  reviewBatches: [],
+  lastInvoiceSync: null,
+  running: null,
+  lastCategorize: null,
+};
+const RESULT: MercurySyncResult = { ok: true, accounts: [], errorCode: null, message: null, categorize: null };
+
+function headerRoutes(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    ...defaultRoutes(),
+    [`GET ${co}/mercury/connection`]: CONNECTED,
+    [`GET ${co}/mercury/sync/status`]: SYNCED,
+    [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: nineToday },
+    ...extra,
+  };
+}
+const renderHeader = (r: Record<string, unknown>) =>
+  renderInShell("/", r, [{ index: true, element: <p>Home screen</p> }]);
+const header = () => screen.getByRole("banner");
+
+describe("the header Sync", () => {
+  test("the header has one Sync button that shows Syncing… and is aria-disabled while running", async () => {
+    let finish: (r: MercurySyncResult) => void = () => {};
+    const { calls } = renderHeader(
+      headerRoutes({
+        [`POST ${co}/mercury/sync`]: () =>
+          new Promise<MercurySyncResult>((resolve) => {
+            finish = resolve;
+          }),
+      }),
+    );
+    const sync = await within(header()).findByRole("button", { name: "Sync" });
+    expect(await within(header()).findByText("Synced today at 9:02 AM")).toBeInTheDocument();
+    expect(within(header()).getAllByRole("button", { name: /Sync/ })).toHaveLength(1);
+    await userEvent.click(sync);
+    const running = await within(header()).findByRole("button", { name: "Syncing…" });
+    expect(running).toHaveAttribute("aria-disabled", "true");
+    expect(running).toBeEnabled();
+    await userEvent.click(running);
+    expect(calls.filter((c) => c.method === "POST" && c.path === `${co}/mercury/sync`)).toHaveLength(1);
+    finish(RESULT);
+    const idle = await within(header()).findByRole("button", { name: "Sync" });
+    expect(idle).not.toHaveAttribute("aria-disabled");
+  });
+
+  test("a run in its categorize step reads Categorizing…, aria-disabled; a press sends nothing", async () => {
+    const { calls } = renderHeader(
+      headerRoutes({ [`GET ${co}/mercury/sync/status`]: { ...SYNCED, running: "categorize" } }),
+    );
+    const button = await within(header()).findByRole("button", { name: "Categorizing…" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(button);
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  test("the header shows Needs you · 3 from the list, a link to Home", async () => {
+    renderHeader(headerRoutes({ [`GET ${co}/needs-you`]: { items: [], count: 3, syncedAt: nineToday } }));
+    const link = await within(header()).findByRole("link", { name: "Needs you · 3" });
+    expect(link).toHaveAttribute("href", "/");
+  });
+
+  test("no Needs you link when nothing needs the owner", async () => {
+    renderHeader(headerRoutes());
+    await within(header()).findByText("Synced today at 9:02 AM");
+    expect(within(header()).queryByRole("link", { name: /Needs you/ })).toBeNull();
+  });
+
+  test("after a failed run: Sync stopped. See Needs you, a link to Home", async () => {
+    const failed = { ...SYNCED, lastRun: { ...SYNCED.lastRun, ok: false, message: "Couldn't reach Mercury." } };
+    renderHeader(headerRoutes({ [`GET ${co}/mercury/sync/status`]: failed }));
+    const link = await within(header()).findByRole("link", { name: "Sync stopped. See Needs you" });
+    expect(link).toHaveAttribute("href", "/");
+  });
+
+  test("no Sync in the header before a token is saved", async () => {
+    const { calls } = renderHeader(headerRoutes({ [`GET ${co}/mercury/connection`]: NOT_CONNECTED }));
+    await screen.findByText("Home screen");
+    await waitFor(() => expect(calls.some((c) => c.path === `${co}/mercury/connection`)).toBe(true));
+    expect(within(header()).queryByRole("button", { name: /Sync/ })).toBeNull();
+    expect(calls.some((c) => c.path === `${co}/mercury/sync/status`)).toBe(false);
   });
 });
 

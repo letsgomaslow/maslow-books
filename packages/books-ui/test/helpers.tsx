@@ -45,12 +45,22 @@ export const NOT_CONNECTED = {
   hasComparison: false,
 } as const;
 
-/** The app-wide AI routes with no providers (`GET /ai/providers`, `GET /ai/usage`), for screens that show Settings. */
+/** The owner's AI choices with no provider on, and "Categorize new transactions with AI" at its default (on). */
+export const AI_SETTINGS = {
+  enabled: [],
+  defaultProvider: null,
+  overrides: {},
+  models: {},
+  autoCategorize: true,
+} as const;
+
+/**
+ * The app-wide AI routes with no providers (`GET /ai/providers`, `GET /ai/settings`, `GET /ai/usage`), for screens
+ * that show Settings.
+ */
 export const NO_AI_ROUTES: Record<string, unknown> = {
-  "GET /api/ai/providers": {
-    providers: [],
-    settings: { enabled: [], defaultProvider: null, overrides: {}, models: {} },
-  },
+  "GET /api/ai/providers": { providers: [], settings: AI_SETTINGS },
+  "GET /api/ai/settings": AI_SETTINGS,
   "GET /api/ai/usage": [],
 };
 

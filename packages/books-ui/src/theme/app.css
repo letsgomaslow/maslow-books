@@ -2756,10 +2756,30 @@ kbd {
   padding-left: 20px;
 }
 
-.mb-sync-indicator {
+.mb-settings__switch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* The header's Sync: the button, when it last synced (or that it stopped), and "Needs you · N". */
+.mb-sync {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mb-sync__line,
+.mb-sync__needs {
   color: var(--text-secondary);
   font-size: 13px;
   white-space: nowrap;
+}
+
+.mb-sync__needs {
+  font-weight: 600;
+  color: var(--text-heading);
 }
 
 .mb-settings__tag-group {
@@ -3837,7 +3857,6 @@ a.mb-button {
 }
 
 .mb-recon__summary,
-.mb-recon__mercury,
 .mb-recon__form,
 .mb-recon__register {
   display: flex;
@@ -3904,26 +3923,6 @@ a.mb-button {
   color: var(--text-heading);
 }
 
-.mb-recon__steps {
-  margin: 0;
-  padding-left: 0;
-  list-style: none;
-  font-size: 13px;
-}
-
-.mb-recon__steps li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 4px 0;
-}
-
-.mb-recon__step-status {
-  color: var(--text-secondary);
-}
-
-.mb-recon__result,
 .mb-recon__findings {
   display: flex;
   flex-direction: column;
@@ -3931,12 +3930,10 @@ a.mb-button {
   font-size: 13px;
 }
 
-.mb-recon__result p,
 .mb-recon__findings p {
   margin: 0;
 }
 
-.mb-recon__group ul,
 .mb-recon__suspects {
   margin: 4px 0;
   padding-left: 20px;

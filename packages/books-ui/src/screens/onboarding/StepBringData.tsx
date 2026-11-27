@@ -1,14 +1,13 @@
 import { type ReactNode, useId, useState } from "react";
 import { Link } from "react-router";
-import { useMercuryConnection, usePostedImports, useSourceAccounts, useSyncMercury } from "../../api/hooks";
+import { useMercuryConnection, usePostedImports, useSourceAccounts } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
-import type { ImportHistoryRow, ImportStatementKind, SourceAccount } from "../../api/types";
+import type { ImportHistoryRow, ImportStatementKind, MercurySyncResult, SourceAccount } from "../../api/types";
 import { Button } from "../../components/Button";
-import { ErrorAlert } from "../../components/ErrorAlert";
 import { useToast } from "../../components/Toast";
 import { AccountMapping } from "../settings/mercury/AccountMapping";
 import { connectionText } from "../settings/mercury/MercurySection";
-import { maskedToken, TokenDialog } from "../settings/mercury/TokenDialog";
+import { FirstSyncSummary, maskedToken, TokenDialog } from "../settings/mercury/TokenDialog";
 import { StepFooter, StepHeading, useGoToStep } from "./parts";
 
 interface DataCardProps {
@@ -17,7 +16,7 @@ interface DataCardProps {
   status?: string;
   /** The card's actions. */
   children: ReactNode;
-  /** Shown under the actions (Mercury's account mapping and sync result). */
+  /** Shown under the actions (what Mercury's first sync brought, and its account mapping). */
   more?: ReactNode;
 }
 
@@ -51,28 +50,27 @@ function importPath(accounts: SourceAccount[], cls: "bank" | "card"): string {
   return `/import?${params.toString()}`;
 }
 
-/** Once connected: which account each Mercury account syncs into, and how the first sync went. */
-function MercuryNext({ sync }: { sync: ReturnType<typeof useSyncMercury> }) {
+/** Once connected: what the first sync brought, and which account each Mercury account syncs into. */
+function MercuryNext({ firstSync }: { firstSync: MercurySyncResult | null }) {
   return (
     <>
+      {firstSync ? <FirstSyncSummary result={firstSync} seeLink={false} /> : null}
       <AccountMapping />
-      <ErrorAlert message={sync.error ? `Could not sync: ${sync.error.message}` : null} />
-      {sync.isSuccess ? <p role="status">Synced. New transactions wait for your review.</p> : null}
     </>
   );
 }
 
 /**
- * Connect Mercury, offered and never assumed: the token steps (Settings' dialog), then account mapping, then a first
- * sync, each only when the user asks. A demo or the mirror is never offered it.
+ * Connect Mercury, offered and never assumed: the token steps (Settings' dialog); saving the token starts the first
+ * sync, and account mapping follows. Later syncs are the header's Sync. A demo or the mirror is never offered it.
  */
 function MercuryCard() {
   const { company, readOnly } = useCompany();
   const eligible = !readOnly && company?.isDemo === false;
   const connection = useMercuryConnection(eligible);
-  const sync = useSyncMercury();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
+  const [firstSync, setFirstSync] = useState<MercurySyncResult | null>(null);
   if (!eligible) return null;
   const c = connection.data;
   return (
@@ -80,19 +78,14 @@ function MercuryCard() {
       title="Connect Mercury"
       line="If you bank with Mercury, connect it to bring transactions in every day while Maslow Books is open."
       status={c ? connectionText(c) : undefined}
-      more={c?.connected ? <MercuryNext sync={sync} /> : null}
+      more={c?.connected ? <MercuryNext firstSync={firstSync} /> : null}
     >
-      {c?.connected ? (
-        <Button disabled={sync.isPending} onClick={() => sync.mutate(undefined)}>
-          {sync.isPending ? "Syncing…" : "Sync now"}
-        </Button>
-      ) : (
-        <Button onClick={() => setAdding(true)}>Connect Mercury</Button>
-      )}
+      {c?.connected ? null : <Button onClick={() => setAdding(true)}>Connect Mercury</Button>}
       {adding ? (
         <TokenDialog
           onClose={() => setAdding(false)}
           onSaved={(last4) => toast.show(`Token saved · ${maskedToken(last4)}`, { tone: "success" })}
+          onSynced={setFirstSync}
         />
       ) : null}
     </DataCard>

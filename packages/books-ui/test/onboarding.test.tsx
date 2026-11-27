@@ -355,6 +355,51 @@ describe("onboarding wizard", () => {
     expect(calls.filter((c) => c.path.includes("/mercury/") && c.method !== "GET")).toEqual([]);
   });
 
+  test("saving a token here starts the first sync and says what came in; the card offers no Sync now", async () => {
+    let connection: unknown = NOT_CONNECTED;
+    const saved = { ...NOT_CONNECTED, connected: true, tokenLast4: "abcd", status: "untested" };
+    const routes = blankSlate({
+      "GET /api/companies": [business()],
+      [`GET ${co}/source-accounts`]: [account()],
+      [`GET ${co}/mercury/connection`]: () => connection,
+      [`PUT ${co}/mercury/token`]: () => {
+        connection = saved;
+        return saved;
+      },
+      [`GET ${co}/mercury/accounts`]: [],
+      [`POST ${co}/mercury/sync`]: {
+        ok: true,
+        accounts: [
+          {
+            mercuryAccountId: "m1",
+            name: "Checking",
+            status: "synced",
+            fetched: 3,
+            posted: 3,
+            pending: 0,
+            duplicates: 0,
+            held: 0,
+            needsReview: 0,
+          },
+        ],
+        errorCode: null,
+        message: null,
+        categorize: null,
+      },
+    });
+    const { calls } = renderApp("/onboarding/data", routes);
+    const card = await screen.findByRole("region", { name: "Connect Mercury" });
+    await userEvent.click(await within(card).findByRole("button", { name: "Connect Mercury" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Mercury" });
+    await userEvent.type(within(dialog).getByLabelText("Mercury API token"), "secret-token:TEST-abcdef123456");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save token" }));
+    expect(
+      await within(card).findByText("Connected. 1 account, 3 transactions waiting for your OK."),
+    ).toBeInTheDocument();
+    expect(writes(calls)).toEqual([`PUT ${co}/mercury/token`, `POST ${co}/mercury/sync`]);
+    expect(within(card).queryByRole("button", { name: /Sync now/ })).toBeNull();
+  });
+
   test("step 4's upload cards open the import with the account chosen and a way back to setup", async () => {
     const routes = blankSlate({ "GET /api/companies": [business()], [`GET ${co}/source-accounts`]: [account()] });
     renderApp("/onboarding/data", routes);

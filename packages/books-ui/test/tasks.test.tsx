@@ -390,12 +390,11 @@ describe("Cleanup tasks", () => {
     expect(await screen.findByText("No resolved tasks")).toBeInTheDocument();
   });
 
-  test("Re-check now refreshes the tasks and toasts the counts", async () => {
+  test("Cleanup no longer offers Re-check now: Sync re-checks", async () => {
     const { calls } = renderAt("/cleanup-tasks");
     await row("E4 Card payment");
-    await userEvent.click(screen.getByRole("button", { name: "Re-check now" }));
-    expect(await screen.findByText("Re-checked: 1 new, 2 auto-resolved, 0 reopened")).toBeInTheDocument();
-    expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/tasks/refresh`, body: {} }]);
+    expect(screen.queryByRole("button", { name: /Re-check/ })).toBeNull();
+    expect(writes(calls)).toEqual([]);
   });
 
   test("the read-only mirror lists tasks with Open only: no writes and no correction dialog", async () => {

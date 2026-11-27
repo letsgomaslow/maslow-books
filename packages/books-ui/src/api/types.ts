@@ -147,8 +147,8 @@ export type CategorizeOutcome =
   | { status: "aiFailed"; code: AiErrorCode; sameAsLast: number; left: number };
 
 /**
- * `POST /mercury/sync` ("Sync now"). `message` is a fixed sentence for the owner; `categorize` is null when the run
- * failed (the step is skipped).
+ * `POST /mercury/sync` (the header's Sync). `message` is a fixed sentence for the owner; `categorize` is null when
+ * the run failed (the step is skipped).
  */
 export interface MercurySyncResult {
   ok: boolean;

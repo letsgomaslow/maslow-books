@@ -1,10 +1,4 @@
-import {
-  useDetectMercurySign,
-  useMercuryAccounts,
-  useRefreshMercuryAccounts,
-  useSetMercuryMapping,
-  useSourceAccounts,
-} from "../../../api/hooks";
+import { useMercuryAccounts, useSetMercuryMapping, useSourceAccounts } from "../../../api/hooks";
 import type { MercuryAccount, MercuryMappingChoice, SourceAccount, SourceAccountKind } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
@@ -46,7 +40,6 @@ interface RowProps {
   sourceName: (id: string) => string;
   busy: boolean;
   onChoose: (choice: MercuryMappingChoice) => void;
-  onCheck: () => void;
 }
 
 function MapsTo({ account, options, busy, onChoose }: RowProps) {
@@ -77,9 +70,9 @@ function MapsTo({ account, options, busy, onChoose }: RowProps) {
   );
 }
 
-function Status({ account: a, sourceName, busy, onChoose, onCheck }: RowProps) {
+/** The row's status in words, a suggestion to confirm, and a paused card's evidence. Sync checks signs again. */
+function Status({ account: a, sourceName, busy, onChoose }: RowProps) {
   const suggested = a.syncState === "unmapped" && a.proposal && "sourceAccountId" in a.proposal ? a.proposal : null;
-  const checkable = a.syncState === "paused" || a.syncState === "signUnchecked";
   return (
     <>
       <p>{a.statusText}</p>
@@ -102,11 +95,6 @@ function Status({ account: a, sourceName, busy, onChoose, onCheck }: RowProps) {
             <li key={e.method}>{e.detail}</li>
           ))}
         </ul>
-      ) : null}
-      {checkable ? (
-        <Button size="sm" disabled={busy} onClick={onCheck}>
-          Check again
-        </Button>
       ) : null}
     </>
   );
@@ -131,24 +119,25 @@ function MappingRow(props: RowProps) {
   );
 }
 
-/** Settings → Mercury connection: which source account each Mercury account syncs into, and whether it can. */
+/**
+ * Settings → Mercury connection: which source account each Mercury account syncs into, and whether it can. Sync lists
+ * Mercury's accounts and checks their signs; nothing here calls Mercury.
+ */
 export function AccountMapping() {
   const accounts = useMercuryAccounts();
   const sources = useSourceAccounts();
-  const refresh = useRefreshMercuryAccounts();
   const setMapping = useSetMercuryMapping();
-  const detect = useDetectMercurySign();
   const rows = accounts.data ?? [];
   const all = sources.data ?? [];
   const sourceName = (id: string) => all.find((s) => s.id === id)?.name ?? "an existing account";
-  const busy = setMapping.isPending || detect.isPending || refresh.isPending;
-  const failure = accounts.error ?? refresh.error ?? setMapping.error ?? detect.error;
+  const busy = setMapping.isPending;
+  const failure = accounts.error ?? setMapping.error;
   return (
     <div className="mb-mercury__accounts">
       <h3 className="mb-section-title">Accounts</h3>
       <p className="mb-settings__text">Choose which account in your books each Mercury account syncs into.</p>
       <ErrorAlert message={failure ? `Mercury accounts: ${failure.message}` : null} />
-      {rows.length === 0 ? <p className="mb-muted">No Mercury accounts listed yet.</p> : null}
+      {rows.length === 0 ? <p className="mb-muted">No Mercury accounts listed yet. Sync lists them.</p> : null}
       {rows.length > 0 ? (
         <table className="mb-mini-table mb-mercury__table" aria-label="Mercury accounts">
           <thead>
@@ -168,17 +157,11 @@ export function AccountMapping() {
                 sourceName={sourceName}
                 busy={busy}
                 onChoose={(choice) => setMapping.mutate({ mercuryAccountId: a.mercuryAccountId, choice })}
-                onCheck={() => detect.mutate({ mercuryAccountId: a.mercuryAccountId })}
               />
             ))}
           </tbody>
         </table>
       ) : null}
-      <div className="mb-settings__actions">
-        <Button disabled={busy} onClick={() => refresh.mutate(undefined)}>
-          {refresh.isPending ? "Refreshing…" : "Refresh accounts from Mercury"}
-        </Button>
-      </div>
     </div>
   );
 }

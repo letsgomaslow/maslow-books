@@ -1,7 +1,6 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
-  useMarkReconciled,
   useMercuryConnection,
   useReconciliationAccounts,
   useReconciliationPeriods,
@@ -17,10 +16,9 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate, lastDay, monthOf, todayIso } from "../../format/date";
 import { StartingBalanceFixOffer } from "../accounts/StartingBalanceFixOffer";
 import { DifferencesPanel } from "./DifferencesPanel";
-import { MercuryStatements } from "./MercuryStatements";
 import { PeriodSummary } from "./PeriodSummary";
 import { RegisterTable } from "./RegisterTable";
-import { canMark, defaultPeriod, STATUS_TEXT } from "./reconcileText";
+import { defaultPeriod, STATUS_TEXT } from "./reconcileText";
 import { StatementBalanceForm } from "./StatementBalanceForm";
 
 /** From the books start year through this year, oldest first. */
@@ -138,36 +136,47 @@ function MonthPills(props: {
   );
 }
 
-/** What the status line announces after a mark or an unmark. */
-const MARKED_TEXT = "Marked reconciled.";
+/** What the status line announces after an unmark. */
 const UNMARKED_TEXT = "Unmarked: this period is no longer marked as matching your bank.";
 
+interface UnmarkProps {
+  accountId: string;
+  period: ReconciliationPeriod;
+  /** Where focus goes once Unmark is gone (the period's heading). */
+  onUnmarked: () => void;
+}
+
 /**
- * Mark reconciled (only at a zero difference), or Unmark for a marked period; none on the mirror. One button whose
- * label follows the status, never natively disabled (a disabled button drops focus to the page): unavailable or busy
- * is `aria-disabled`, and a press then does nothing. The new status is announced in a status line.
+ * Unmark, for a marked period (Sync marks a period that matches the bank); none on the mirror. Busy is
+ * `aria-disabled` and a press then does nothing. The button goes once unmarked, so focus moves to the period's heading
+ * and the new status is announced in a status line that stays.
  */
-function MarkButtons({ accountId, period }: { accountId: string; period: ReconciliationPeriod }) {
-  const mark = useMarkReconciled();
+function UnmarkControl({ accountId, period, onUnmarked }: UnmarkProps) {
   const unmark = useUnmarkReconciled();
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState("");
-  const at = { sourceAccountId: accountId, endDate: period.endDate };
   const marked = period.status === "reconciled" || period.status === "stale";
-  const busy = mark.isPending || unmark.isPending;
-  const off = busy || (!marked && !canMark(period));
   const run = () => {
-    if (off) return;
+    if (unmark.isPending) return;
     setError(null);
-    const onError = (e: Error) => setError(e.message);
-    if (marked) unmark.mutate(at, { onError, onSuccess: () => setSaid(UNMARKED_TEXT) });
-    else mark.mutate(at, { onError, onSuccess: () => setSaid(MARKED_TEXT) });
+    unmark.mutate(
+      { sourceAccountId: accountId, endDate: period.endDate },
+      {
+        onError: (e) => setError(e.message),
+        onSuccess: () => {
+          setSaid(UNMARKED_TEXT);
+          onUnmarked();
+        },
+      },
+    );
   };
   return (
     <>
-      <Button variant={marked ? "secondary" : "primary"} aria-disabled={off || undefined} onClick={run}>
-        {marked ? "Unmark" : "Mark reconciled"}
-      </Button>
+      {marked ? (
+        <Button aria-disabled={unmark.isPending || undefined} onClick={run}>
+          Unmark
+        </Button>
+      ) : null}
       <p role="status" className="mb-sr-only">
         {said}
       </p>
@@ -205,12 +214,20 @@ interface PeriodViewProps {
 /** One period: its summary and buttons, a typed balance where no statement source covers it, and its register. */
 function PeriodView({ account, period, readOnly, onSelect }: PeriodViewProps) {
   const [finding, setFinding] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
   const typeable = !readOnly && (period.statement === null || period.statement.source === "typed");
   const differs = period.differenceCents !== "0" && period.status !== "nothingToReconcile";
   return (
     <>
-      <PeriodSummary period={period}>
-        {readOnly ? null : <MarkButtons key={period.endDate} accountId={account.sourceAccountId} period={period} />}
+      <PeriodSummary period={period} titleRef={title}>
+        {readOnly ? null : (
+          <UnmarkControl
+            key={period.endDate}
+            accountId={account.sourceAccountId}
+            period={period}
+            onUnmarked={() => title.current?.focus()}
+          />
+        )}
         {differs ? <Button onClick={() => setFinding(true)}>Find the difference</Button> : null}
       </PeriodSummary>
       {typeable ? (
@@ -245,7 +262,7 @@ function NoStatementsNote({ connected }: { connected: boolean }) {
       </p>
       <p>
         {connected
-          ? "Load statements from Mercury below, or type a statement balance for an account Mercury doesn't cover."
+          ? "Sync brings in Mercury's statements. For an account Mercury doesn't cover, type a statement balance."
           : "Type a statement balance from a statement, or import a statement file, to compare a month."}
       </p>
     </div>
@@ -260,9 +277,8 @@ function AccountFix({ accountId }: { accountId: string }) {
 
 /**
  * Reconciliation: pick an account, a year and a statement period; compare the statement with the books on the
- * statement's end date; mark it reconciled at a zero difference; find the difference otherwise. A connected working
- * business can load Mercury's statement history here (only when the owner presses the button). The mirror is
- * read-only: no write controls.
+ * statement's end date; find the difference when they differ. Sync brings in Mercury's statements and marks a period
+ * that matches the bank; the owner can Unmark it. The mirror is read-only: no write controls.
  */
 export function ReconciliationScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
@@ -288,7 +304,6 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
       {accounts.isPending ? <p className="mb-report__loading">Loading accounts…</p> : null}
       {noStatements && !readOnly ? <NoStatementsNote connected={connected} /> : null}
       {mercury ? <LoadFailureAlert what="Could not check the Mercury connection" failure={connectionFailure} /> : null}
-      {connected ? <MercuryStatements /> : null}
       {accounts.data && list.length === 0 ? <p className="mb-report__note">No bank or card accounts yet.</p> : null}
       {account && year !== null ? (
         <div className="mb-report__controls">

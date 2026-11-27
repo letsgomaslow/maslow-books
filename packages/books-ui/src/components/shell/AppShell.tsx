@@ -10,7 +10,7 @@ import { DemoBanner } from "./DemoBanner";
 import { activeNavItem, type NavItem } from "./nav";
 import { PageTitleSlot } from "./PageHeader";
 import { PeriodPicker } from "./PeriodPicker";
-import { SyncIndicator } from "./SyncIndicator";
+import { SyncButton } from "./SyncButton";
 
 export const MIRROR_BANNER = "Mercury mirror — read-only copy for comparison";
 
@@ -58,7 +58,7 @@ export function AppShell({ nav, children }: AppShellProps) {
           <header className="mb-header">
             <div className="mb-header__title" ref={setTitleSlot} />
             <div className="mb-header__tools">
-              <SyncIndicator />
+              <SyncButton />
               <CompanySwitcher />
             </div>
           </header>

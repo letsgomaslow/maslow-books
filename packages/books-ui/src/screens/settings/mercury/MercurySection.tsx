@@ -5,15 +5,16 @@ import {
   useRemoveMercuryToken,
   useTestMercuryConnection,
 } from "../../../api/hooks";
-import type { MercuryConnection } from "../../../api/types";
+import type { MercuryConnection, MercurySyncResult } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
 import { useHashTarget } from "../../../components/useHashTarget";
+import { AutoCategorizeSwitch } from "../ai/AutoCategorizeSwitch";
 import { Section } from "../Section";
 import { AccountMapping } from "./AccountMapping";
 import { SyncStatus } from "./SyncStatus";
-import { maskedToken, TokenDialog } from "./TokenDialog";
+import { FirstSyncSummary, maskedToken, TokenDialog } from "./TokenDialog";
 
 /** The connection in one line of text. */
 export function connectionText(c: MercuryConnection): string {
@@ -42,8 +43,9 @@ function ConnectionStatus({ connection }: { connection: MercuryConnection }) {
 }
 
 /**
- * Settings → Mercury connection (working businesses only): the token, kept in the Keychain, and account mapping.
- * Home's "Replace token" links here (`#mercury`).
+ * Settings → Mercury connection (working businesses only): the token, kept in the Keychain (saving one starts the
+ * first sync, and says what it brought), account mapping, the last sync and the AI switch. Home's "Replace token"
+ * links here (`#mercury`).
  */
 export function MercurySection() {
   const connection = useMercuryConnection();
@@ -53,6 +55,7 @@ export function MercurySection() {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [imported, setImported] = useState(false);
+  const [firstSync, setFirstSync] = useState<MercurySyncResult | null>(null);
   const c = connection.data;
   const runImport = async () => {
     const saved = await importToken.mutateAsync(undefined).catch(() => null);
@@ -64,6 +67,7 @@ export function MercurySection() {
     <Section title="Mercury connection" id="mercury">
       {c ? <ConnectionStatus connection={c} /> : <p className="mb-report__loading">Loading the connection…</p>}
       {imported ? <EnvImportAdvice /> : null}
+      {firstSync && c?.connected ? <FirstSyncSummary result={firstSync} /> : null}
       <ErrorAlert message={failure ? `Mercury connection: ${failure.message}` : null} />
       {c ? (
         <div className="mb-settings__actions">
@@ -87,10 +91,12 @@ export function MercurySection() {
       ) : null}
       {c?.connected ? <AccountMapping /> : null}
       {c?.connected ? <SyncStatus /> : null}
+      {c?.connected ? <AutoCategorizeSwitch /> : null}
       {adding ? (
         <TokenDialog
           onClose={() => setAdding(false)}
           onSaved={(last4) => toast.show(`Token saved · ${maskedToken(last4)}`, { tone: "success" })}
+          onSynced={setFirstSync}
         />
       ) : null}
     </Section>

@@ -81,8 +81,6 @@ function routes(): Record<string, unknown> {
       account("sa-card", "Mercury Credit", "card"),
     ],
     [`PUT ${co}/mercury/accounts/mx-savings/mapping`]: (c: Call) => ({ ...SAVINGS, mapping: "user", body: c.body }),
-    [`POST ${co}/mercury/accounts/mx-credit/detect-sign`]: CARD,
-    [`POST ${co}/mercury/accounts/refresh`]: [base, CARD, SAVINGS],
   };
 }
 
@@ -151,9 +149,12 @@ describe("Settings → Mercury connection → account mapping", () => {
     ]);
   });
 
-  test("Check again re-runs sign detection for a paused card", async () => {
+  test("no Refresh accounts and no per-row Check again: Sync does both; a paused row keeps its anchor", async () => {
     const { grid, calls } = await table();
-    await userEvent.click(within(rowOf(grid, "Mercury Credit")).getByRole("button", { name: "Check again" }));
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/mx-credit/detect-sign"))).toBe(true));
+    const card = rowOf(grid, "Mercury Credit");
+    expect(within(card).queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(card).toHaveAttribute("id", "mercury-account-mx-credit");
+    expect(screen.queryByRole("button", { name: /Refresh accounts/ })).toBeNull();
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 });

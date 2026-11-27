@@ -132,16 +132,30 @@ the full table is in `docs/superpowers/plans/2026-11-22-plan-3-accuracy-report.m
 ## Mercury daily sync
 
 Settings → Mercury connection (the working books): add the Read Only token (kept in the Keychain; **Import token
-from .env.local** moves it there), **Test connection** (`Connected to <org>`), then **Refresh accounts from
-Mercury**. An account maps itself when Mercury's recent transactions are already in its books; otherwise confirm the
-suggestion or choose one. Nothing syncs for an account until its amount sign is confirmed ("Amounts confirmed …");
-a card whose evidence disagrees shows "Paused: card sign" and nothing posts for it. **Sync now** brings in
-transactions from the day after the working import's latest export entry; transactions the export already holds
-are recognized by their banking id and never booked twice. Transactions → **Mercury comparison** compares our
-categories with Mercury Books' until Dec 31, 2026.
+from .env.local** moves it there). Saving it starts the first sync, and Settings says what it brought: "Connected.
+{N} accounts, {M} transactions waiting for your OK." with **See what needs you**. **Test connection** shows
+`Connected to <org>`.
 
-Sync is on once a token is saved: at start when it's due, and daily while the app is running. Start the app with
-`BOOKS_MERCURY_SCHEDULER=off` to turn it off for development. "Sync now" works either way.
+The header's **Sync** (a connected working business only) runs everything, in order: Mercury's accounts and their
+amount signs, new statements, starting balances, transactions (rules applied, signs gated, posted), months that match
+the bank marked reconciled ("Matches the bank ✓ (marked by Sync)"; Unmark stays), certain invoice matches, cleanup
+checks, then "Synced", then categorize ("Categorizing…") and the cleanup checks again. Beside it: "Synced {when}",
+or "Sync stopped. See Needs you" after a failed run, and "Needs you · N". There are no other sync, refresh, sign-check,
+statement-load, re-check or mark-reconciled buttons.
+
+Each Sync maps a new Mercury account by itself when its recent transactions are already in the books (or suggests
+one by name or last 4); otherwise choose one under Settings → Mercury connection (or **Add** it from Needs you).
+Nothing syncs for an account until its amount sign is confirmed ("Amounts confirmed …"); a card whose evidence
+disagrees shows "Paused: card sign" and nothing posts for it, and each Sync checks a paused sign again, so it
+unpauses on its own once the evidence agrees.
+Sync brings in transactions from the day after the working import's latest export entry; transactions the export
+already holds are recognized by their banking id and never booked twice. **Categorize new transactions with AI** (on
+by default; Settings → Mercury connection and Settings → AI providers) lets Sync's categorize step ask AI for what
+"Same as last time" can't fill; every row it categorizes waits for your OK. Transactions → **Mercury comparison**
+compares our categories with Mercury Books' until Dec 31, 2026.
+
+Sync also runs on its own once a token is saved: at start when it's due, and daily while the app is running. Start
+the app with `BOOKS_MERCURY_SCHEDULER=off` to turn that off for development. The header's Sync works either way.
 
 ## Tax-ready books
 

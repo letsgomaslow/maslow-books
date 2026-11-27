@@ -2,6 +2,7 @@ import {
   type QueryClient,
   skipToken,
   useInfiniteQuery,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -301,13 +302,20 @@ export function useMercuryConnection(enabled = true) {
   });
 }
 
-/** What the daily sync did last, per account (no call to Mercury); idle while `enabled` is false. */
-export function useMercurySyncStatus(enabled = true) {
+/** How often the sync status is read again while a sync runs, so the header follows its steps. */
+const SYNC_POLL_MS = 2000;
+
+/**
+ * What the daily sync did last, per account (no call to Mercury); idle while `enabled` is false. While a run is going
+ * (`running`, or `poll` for a Sync this app started) it is read again every 2 s.
+ */
+export function useMercurySyncStatus(enabled = true, poll = false) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.mercury(c ?? "", "sync-status"),
     queryFn: c && enabled ? ({ signal }) => client.mercurySyncStatus(c, signal) : skipToken,
+    refetchInterval: (q) => (poll || q.state.data?.running ? SYNC_POLL_MS : false),
   });
 }
 
@@ -425,7 +433,7 @@ function invalidate(qc: QueryClient, companyId: string, scopes: Scope[] | "compa
 function useCompanyWrite<V, R>(
   run: (client: BooksClient, companyId: string, vars: V) => Promise<R>,
   affected: Scope[] | "company",
-  options: { gcTime?: number; runsAi?: boolean } = {},
+  options: { gcTime?: number; runsAi?: boolean; mutationKey?: readonly unknown[] } = {},
 ) {
   const client = useBooksApi();
   const qc = useQueryClient();
@@ -649,9 +657,6 @@ export const useApplyMercuryProfile = () =>
 /** Mapping can create a source account (and its ledger), so accounts and figures refresh too. */
 const MERCURY_ACCOUNT_WRITE: Scope[] = [...ACCOUNT_WRITE, "mercury"];
 
-export const useRefreshMercuryAccounts = () =>
-  useCompanyWrite((api, c, _v: undefined) => api.refreshMercuryAccounts(c), MERCURY_ACCOUNT_WRITE);
-
 export const useSetMercuryMapping = () =>
   useCompanyWrite(
     (api, c, v: { mercuryAccountId: string; choice: MercuryMappingChoice }) =>
@@ -659,8 +664,21 @@ export const useSetMercuryMapping = () =>
     MERCURY_ACCOUNT_WRITE,
   );
 
-/** "Sync now": the sync may post entries, raise tasks and change any screen, so the whole company refreshes. */
-export const useSyncMercury = () => useCompanyWrite((api, c, _v: undefined) => api.syncMercury(c), "company");
+/** Every Sync this app starts for a company, wherever it is pressed: the header follows them all. */
+const syncKey = (companyId: string | null) => ["mercury-sync", companyId] as const;
+
+/** The one Sync: it may post entries, raise tasks and change any screen, so the whole company refreshes. */
+export function useSyncMercury() {
+  const c = useCompanyId();
+  return useCompanyWrite((api, company, _v: undefined) => api.syncMercury(company), "company", {
+    mutationKey: syncKey(c),
+  });
+}
+
+/** Whether a Sync this app started for the selected company (header, Needs you, a saved token) is still going. */
+export function useSyncPending(): boolean {
+  return useIsMutating({ mutationKey: syncKey(useCompanyId()) }) > 0;
+}
 
 /** "Apply Mercury's change" on a cleanup task: the entry, its task and the sync status change. */
 export const useApplyMercuryChange = () =>
@@ -683,12 +701,6 @@ export const usePullMercuryBooks = () =>
 /** Saves a new categorization rule (it applies to rows staged from now on). */
 export const useCreateRule = () =>
   useCompanyWrite((api, c, v: RuleInput) => api.createRule(c, v), [...MERCURY_WRITE, "rules", "imports"]);
-
-export const useDetectMercurySign = () =>
-  useCompanyWrite(
-    (api, c, v: { mercuryAccountId: string }) => api.detectMercurySign(c, v.mercuryAccountId),
-    MERCURY_WRITE,
-  );
 
 // ---------- AI providers (app-wide, not per company: these work whichever business is selected) ----------
 
@@ -1237,21 +1249,11 @@ export const useSetStatementBalance = () =>
     RECONCILE_WRITE,
   );
 
-export const useMarkReconciled = () =>
-  useCompanyWrite(
-    (api, c, v: { sourceAccountId: string; endDate: IsoDate }) => api.markReconciled(c, v.sourceAccountId, v.endDate),
-    RECONCILE_WRITE,
-  );
-
 export const useUnmarkReconciled = () =>
   useCompanyWrite(
     (api, c, v: { sourceAccountId: string; endDate: IsoDate }) => api.unmarkReconciled(c, v.sourceAccountId, v.endDate),
     RECONCILE_WRITE,
   );
-
-/** "Load statements from Mercury": reads Mercury once, on the owner's press; stored statements change the periods. */
-export const useLoadMercuryStatements = () =>
-  useCompanyWrite((api, c, _v: undefined) => api.loadMercuryStatements(c), [...RECONCILE_WRITE, "mercury"]);
 
 // ---------- Invoices ----------
 

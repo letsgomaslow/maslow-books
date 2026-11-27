@@ -12,6 +12,7 @@ import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
 import { addDays } from "../../../format/date";
 import { Section } from "../Section";
+import { AutoCategorizeSwitch } from "./AutoCategorizeSwitch";
 import { KeyDialog } from "./KeyDialog";
 import { ProviderRow } from "./ProviderRow";
 import { overridesWithout, TaskChoices } from "./TaskChoices";
@@ -113,6 +114,7 @@ export function AiProvidersSection({ today }: { today: IsoDate }) {
   return (
     <Section title="AI providers">
       <p className="mb-settings__text">{AI_INTRO}</p>
+      <AutoCategorizeSwitch />
       <ErrorAlert message={failure ? `AI providers: ${failure.message}` : null} />
       {data && data.providers.length === 0 ? (
         <p className="mb-muted">No AI providers are available on this computer.</p>

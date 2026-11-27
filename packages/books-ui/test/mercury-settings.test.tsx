@@ -2,8 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
-import { COMPANY_STORAGE_KEY, type MercuryConnection, SettingsScreen } from "../src/index";
-import { apiError, type Call, MIRROR, renderInShell, WORKING } from "./helpers";
+import { COMPANY_STORAGE_KEY, type MercuryConnection, type MercurySyncResult, SettingsScreen } from "../src/index";
+import { AI_SETTINGS, apiError, type Call, MIRROR, NO_AI_ROUTES, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const DISCONNECTED: MercuryConnection = {
@@ -100,6 +100,73 @@ describe("Settings → Mercury connection", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Connect Mercury" })).toBeNull());
     await waitFor(() => expect(JSON.stringify(mutationStates(queryClient))).not.toContain("abcdef"));
     expect(mutationStates(queryClient).some((m) => m.variables !== undefined)).toBe(false);
+  });
+
+  test("saving a token starts a sync and says Connected. 2 accounts, 14 transactions waiting for your OK.", async () => {
+    let current = DISCONNECTED;
+    const synced = (posted: number, needsReview: number, id: string) => ({
+      mercuryAccountId: id,
+      name: id,
+      status: "synced" as const,
+      fetched: posted,
+      posted,
+      pending: 0,
+      duplicates: 0,
+      held: 0,
+      needsReview,
+    });
+    const result: MercurySyncResult = {
+      ok: true,
+      accounts: [synced(9, 0, "m-chk"), synced(2, 3, "m-card")],
+      errorCode: null,
+      message: null,
+      categorize: null,
+    };
+    const { calls } = renderSettings(
+      routes(DISCONNECTED, {
+        [`GET ${co}/mercury/connection`]: () => current,
+        [`PUT ${co}/mercury/token`]: () => {
+          current = SAVED;
+          return SAVED;
+        },
+        [`POST ${co}/mercury/sync`]: result,
+      }),
+    );
+    const region = await section();
+    await userEvent.click(await within(region).findByRole("button", { name: "Add token" }));
+    const dialog = await screen.findByRole("dialog", { name: "Connect Mercury" });
+    await userEvent.type(within(dialog).getByLabelText("Mercury API token"), "secret-token:TEST-abcdef123456");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save token" }));
+    expect(
+      await within(region).findByText("Connected. 2 accounts, 14 transactions waiting for your OK."),
+    ).toBeInTheDocument();
+    expect(calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`)).toEqual([
+      `PUT ${co}/mercury/token`,
+      `POST ${co}/mercury/sync`,
+    ]);
+    await userEvent.click(within(region).getByRole("button", { name: "See what needs you" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/));
+  });
+
+  test("the AI switch saves autoCategorize, in Settings → Mercury and in Settings → AI", async () => {
+    const connected = { ...SAVED, status: "connected" as const };
+    const { calls } = renderSettings(
+      routes(connected, {
+        ...NO_AI_ROUTES,
+        "PUT /api/ai/settings": (c: Call) => ({ ...AI_SETTINGS, ...(c.body as object) }),
+      }),
+    );
+    const region = await section();
+    const mercurySwitch = await within(region).findByRole("switch", { name: "Categorize new transactions with AI" });
+    expect(mercurySwitch).toBeChecked();
+    const ai = await screen.findByRole("region", { name: "AI providers" });
+    expect(await within(ai).findByRole("switch", { name: "Categorize new transactions with AI" })).toBeChecked();
+    await userEvent.click(mercurySwitch);
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "PUT" && c.path === "/api/ai/settings").map((c) => c.body)).toEqual([
+        { autoCategorize: false },
+      ]),
+    );
   });
 
   test("a refused token shows the error, and is not kept in the mutation cache either", async () => {

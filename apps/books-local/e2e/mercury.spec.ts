@@ -49,33 +49,35 @@ function mock(m: MercuryMock | null): MercuryMock {
 
 const mercurySection = (page: Page): Locator => page.getByRole("region", { name: "Mercury connection" });
 
-/** Settings → Mercury connection: paste the token, then Test connection reads the organization. */
-async function connect(page: Page): Promise<Locator> {
+/** The first sync mapped Checking by its overlap with the export, and confirmed its sign; resolves with the table. */
+async function expectCheckingMapped(section: Locator): Promise<Locator> {
+  const table = section.getByRole("table", { name: "Mercury accounts" });
+  await expect(table.getByRole("row").filter({ hasText: "Mercury Checking" })).toContainText(
+    /Amounts confirmed against \d+ transactions already in your books/,
+  );
+  return table;
+}
+
+/**
+ * Settings → Mercury connection: paste the token, which starts the first sync (it lists Mercury's accounts, maps
+ * Checking by its overlap with the export, and brings in what's new), then Test connection reads the organization.
+ * The mock answers the look back over the export whatever its dates during that first sync (the fixture's dates are
+ * fixed; the look back moves with today). Resolves with the section once the first sync has said what it brought.
+ */
+async function connect(page: Page, world: MercuryWorld): Promise<Locator> {
   await page.goto("/settings");
   const section = mercurySection(page);
   await section.getByRole("button", { name: "Add token" }).click();
   const dialog = page.getByRole("dialog", { name: "Connect Mercury" });
   await dialog.getByLabel("Mercury API token").fill(TOKEN);
+  world.ignoreDates = true;
   await dialog.getByRole("button", { name: "Save token" }).click();
   await expect(section).toContainText("Token saved · token ••••abcd");
+  await expect(section.getByRole("status").filter({ hasText: /^Connected\./ })).toBeVisible();
+  world.ignoreDates = false;
   await section.getByRole("button", { name: "Test connection" }).click();
   await expect(section).toContainText(`Connected to ${ORG_NAME} · token ••••abcd`);
   return section;
-}
-
-/**
- * "Refresh accounts from Mercury" while the mock answers the look back over the export whatever its dates (the
- * fixture's dates are fixed; the look back moves with today).
- */
-async function refreshAccounts(section: Locator, world: MercuryWorld): Promise<Locator> {
-  world.ignoreDates = true;
-  await section.getByRole("button", { name: "Refresh accounts from Mercury" }).click();
-  const table = section.getByRole("table", { name: "Mercury accounts" });
-  await expect(table.getByRole("row").filter({ hasText: "Mercury Checking" })).toContainText(
-    /Amounts confirmed against \d+ transactions already in your books/,
-  );
-  world.ignoreDates = false;
-  return table;
 }
 
 /** Transactions from Feb 1, 2026 on: the header's count. */
@@ -86,9 +88,14 @@ async function countSinceFebruary(page: Page): Promise<string> {
   return (await count.textContent()) ?? "";
 }
 
-async function syncNow(section: Locator, expected: string): Promise<void> {
-  await section.getByRole("button", { name: "Sync now" }).click();
-  await expect(section.getByRole("status").filter({ hasText: /^Synced:/ })).toHaveText(`Synced: ${expected}`);
+/** The header's Sync, on Settings: waits for the run, then Daily sync's headline says how many it brought. */
+async function sync(page: Page, expected: string): Promise<void> {
+  await page.goto("/settings");
+  const done = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/mercury/sync"));
+  await page.getByRole("banner").getByRole("button", { name: "Sync", exact: true }).click();
+  expect((await done).ok()).toBe(true);
+  const daily = page.getByRole("region", { name: "Daily sync" });
+  await expect(daily.getByText(/^Last synced /)).toHaveText(new RegExp(` · ${expected}$`));
 }
 
 test("8. Mercury daily sync: connect, map by overlap, sync 3 new, the export's rows are not booked twice", async ({
@@ -101,9 +108,12 @@ test("8. Mercury daily sync: connect, map by overlap, sync 3 new, the export's r
   // E7, E8 and E9 (Feb 1, Feb 10, Mar 1) are the export's checking rows from Feb on.
   expect(await countSinceFebruary(page)).toBe("3 transactions");
 
-  const section = await connect(page);
-  await refreshAccounts(section, world);
-  await syncNow(section, "3 new transactions");
+  // Saving the token is the first sync: it brings the 3 new payments in.
+  const section = await connect(page, world);
+  await expectCheckingMapped(section);
+  await expect(section.getByRole("status").filter({ hasText: /^Connected\./ })).toHaveText(
+    "Connected. 1 account, 3 transactions waiting for your OK.",
+  );
   await expect(section.getByRole("listitem").filter({ hasText: "Mercury Checking:" })).toHaveText(
     "Mercury Checking: Synced",
   );
@@ -112,14 +122,14 @@ test("8. Mercury daily sync: connect, map by overlap, sync 3 new, the export's r
   for (const t of NEW)
     await expect(page.getByRole("grid", { name: "Transactions" })).toContainText(t.counterpartyName ?? "");
 
-  await page.goto("/settings");
-  await syncNow(mercurySection(page), "0 new transactions");
+  await sync(page, "0 new transactions");
   expect(await countSinceFebruary(page)).toBe("6 transactions");
 });
 
 test("8. Fill from Mercury: the legal name from Mercury, the EIN shown masked", async ({ page, mercuryMock }) => {
-  serveWorld(mock(mercuryMock), checkingWorld());
-  await connect(page);
+  const world = checkingWorld();
+  serveWorld(mock(mercuryMock), world);
+  await connect(page, world);
   const business = page.getByRole("region", { name: "Business details" });
   await business.getByRole("button", { name: "Fill from Mercury" }).click();
   const dialog = page.getByRole("dialog", { name: "Fill from Mercury" });
@@ -153,9 +163,7 @@ test("8. Mercury comparison: the agreement headline, and Use Mercury's recategor
   // Mercury Books put all three on Software and Subscriptions; the sync leaves them uncategorized.
   world.booksEntries = NEW.map((t) => booksEntry(t, "54020"));
   serveWorld(mock(mercuryMock), world);
-  const section = await connect(page);
-  await refreshAccounts(section, world);
-  await syncNow(section, "3 new transactions");
+  await expectCheckingMapped(await connect(page, world));
 
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Mercury comparison" }).click();
   if (localToday() > MERCURY_BOOKS_END) await pullAfterBooksEnded(page);
@@ -194,8 +202,7 @@ test("9. card sign stop: a card whose amounts flip against the overlap is paused
     },
   ];
   serveWorld(mock(mercuryMock), world);
-  const section = await connect(page);
-  const table = await refreshAccounts(section, world);
+  const table = await expectCheckingMapped(await connect(page, world));
   // Two card rows overlap the books (too few to map on their own): the card is suggested by name, and confirmed.
   world.ignoreDates = true;
   await table.getByRole("button", { name: "Confirm Mercury Credit for Mercury Credit" }).click();
@@ -203,9 +210,10 @@ test("9. card sign stop: a card whose amounts flip against the overlap is paused
     "Card sync paused: we couldn't confirm how Mercury signs this card's amounts. Nothing was posted for Mercury Credit.",
   );
   world.ignoreDates = false;
-  await syncNow(section, "3 new transactions");
-  const sync = section.getByRole("list").filter({ hasText: "Mercury Credit:" });
-  await expect(sync.getByRole("listitem").filter({ hasText: "Mercury Credit:" })).toHaveText(
+  // The first sync brought Checking's 3; this one brings nothing for the paused card.
+  await sync(page, "0 new transactions");
+  const accounts = mercurySection(page).getByRole("list").filter({ hasText: "Mercury Credit:" });
+  await expect(accounts.getByRole("listitem").filter({ hasText: "Mercury Credit:" })).toHaveText(
     "Mercury Credit: Paused: card sign",
   );
   await page.goto("/transactions?from=2026-03-01&to=2026-03-31");

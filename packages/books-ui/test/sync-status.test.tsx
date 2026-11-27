@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
-import { type MercuryConnection, type MercurySyncResult, type MercurySyncStatus, SettingsScreen } from "../src/index";
+import { type MercuryConnection, type MercurySyncStatus, SettingsScreen } from "../src/index";
 import { MIRROR, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -95,7 +95,6 @@ describe("Settings → Mercury connection → Daily sync", () => {
     expect(
       await within(region).findByText("Mercury Checking: Waiting for first statement check: review 3 staged"),
     ).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Sync needs review — see Settings" })).toBeInTheDocument();
   });
 
   test("Settings lists each waiting batch as a Review link to its batch", async () => {
@@ -138,54 +137,13 @@ describe("Settings → Mercury connection → Daily sync", () => {
     expect(await within(region).findByText("The last sync stopped: Couldn't reach Mercury.")).toBeInTheDocument();
   });
 
-  test("Sync now posts /mercury/sync, says Syncing… while it runs, then what it did", async () => {
-    let finish: (r: MercurySyncResult) => void = () => {};
-    const result: MercurySyncResult = {
-      ok: true,
-      accounts: [account({ posted: 2 })],
-      errorCode: null,
-      message: null,
-      categorize: null,
-    };
-    const { calls } = renderSettings(
-      routes(STATUS, {
-        [`POST ${co}/mercury/sync`]: () =>
-          new Promise<MercurySyncResult>((resolve) => {
-            finish = resolve;
-          }),
-      }),
-    );
+  test("Settings no longer offers Sync now: the header Sync is the one Sync", async () => {
+    const { calls } = renderSettings(routes(STATUS));
     const region = await syncRegion();
-    await userEvent.click(await within(region).findByRole("button", { name: "Sync now" }));
-    expect(await within(region).findByRole("button", { name: "Syncing…" })).toBeDisabled();
-    expect(calls.some((c) => c.method === "POST" && c.path === `${co}/mercury/sync`)).toBe(true);
-    finish(result);
-    expect(await within(region).findByText("Synced: 2 new transactions")).toBeInTheDocument();
-  });
-});
-
-describe("SyncIndicator (header)", () => {
-  test("Synced 2 h ago, a link to Settings", async () => {
-    const twoHoursAgo = new Date(Date.now() - 2 * HOUR - 60_000).toISOString();
-    const ok = { ...STATUS, lastOkAt: twoHoursAgo, accounts: [account({})] };
-    renderSettings(routes(ok));
-    const link = await screen.findByRole("link", { name: "Synced 2 h ago" });
-    expect(link).toHaveAttribute("href", "/settings");
-  });
-
-  test("a paused account: Sync paused — see Settings", async () => {
-    renderSettings(routes(STATUS));
-    expect(await screen.findByRole("link", { name: "Sync paused — see Settings" })).toBeInTheDocument();
-  });
-
-  test("not shown before a token is saved", async () => {
-    renderSettings(
-      routes(STATUS, {
-        [`GET ${co}/mercury/connection`]: { ...CONNECTED, connected: false, tokenLast4: null, status: "notConnected" },
-      }),
-    );
-    await screen.findByRole("region", { name: "Mercury connection" });
-    expect(screen.queryByRole("link", { name: /Sync/ })).toBeNull();
+    await within(region).findByText(/Last synced/);
+    expect(within(region).queryByRole("button", { name: /Sync now|Syncing/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Sync$/ })).toHaveLength(1);
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 });
 

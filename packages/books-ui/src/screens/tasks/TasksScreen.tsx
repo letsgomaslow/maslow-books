@@ -1,6 +1,6 @@
 import { useCallback, useId } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { useApplyMercuryChange, useRefreshTasks, useSetTaskStatus, useTasks } from "../../api/hooks";
+import { useApplyMercuryChange, useSetTaskStatus, useTasks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Task, TaskStatus } from "../../api/types";
 import { Badge } from "../../components/Badge";
@@ -47,7 +47,8 @@ function useStatusParam() {
 }
 
 /**
- * Cleanup tasks: the detectors' findings by status tab, grouped by kind with a plain-language explanation.
+ * Cleanup tasks: the detectors' findings by status tab, grouped by kind with a plain-language explanation. Sync, and
+ * every write to the books, checks for them again.
  * `?correct=<entryId>` opens the correcting-entry dialog (the Transactions panel links here for locked
  * entries). The read-only mirror lists tasks without any write actions.
  */
@@ -68,7 +69,7 @@ export function TasksScreen() {
   };
   return (
     <div className="mb-tasks">
-      <PageHeader title="Cleanup tasks" actions={readOnly ? null : <RecheckButton />} />
+      <PageHeader title="Cleanup tasks" />
       <Tabs
         label="Task status"
         value={tab.status}
@@ -85,24 +86,6 @@ export function TasksScreen() {
         <CorrectionDialog key={correction.value} entryId={correction.value} onClose={correction.close} />
       ) : null}
     </div>
-  );
-}
-
-function RecheckButton() {
-  const refresh = useRefreshTasks();
-  const toast = useToast();
-  const recheck = () =>
-    refresh.mutate(undefined, {
-      onSuccess: (r) =>
-        toast.show(`Re-checked: ${r.created} new, ${r.autoResolved} auto-resolved, ${r.reopened} reopened`, {
-          tone: "success",
-        }),
-      onError: (e) => toast.show(`Could not re-check: ${e.message}`, { tone: "error" }),
-    });
-  return (
-    <Button onClick={recheck} disabled={refresh.isPending}>
-      {refresh.isPending ? "Re-checking…" : "Re-check now"}
-    </Button>
   );
 }
 

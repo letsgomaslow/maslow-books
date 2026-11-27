@@ -1,4 +1,4 @@
-import type { MercurySyncAccount, MercurySyncAccountStatus, MercurySyncStatus } from "../../../api/types";
+import type { MercurySyncAccount, MercurySyncAccountStatus } from "../../../api/types";
 
 const STATUS_TEXT: Record<Exclude<MercurySyncAccountStatus, "awaitingStatement">, string> = {
   synced: "Synced",
@@ -36,22 +36,4 @@ export function syncedWhen(iso: string, now: Date): string {
   if (sameDay(at, now)) return `today at ${time}`;
   if (sameDay(at, yesterday)) return `yesterday at ${time}`;
   return `${MONTHS[at.getMonth()]} ${at.getDate()} at ${time}`;
-}
-
-/** `just now`, `12 min ago`, `2 h ago`, `3 d ago`. */
-export function syncedAgo(iso: string, now: Date): string {
-  const minutes = Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
-}
-
-/** The header's one line: a paused account or a stopped run first, else how long ago it synced. */
-export function indicatorText(s: MercurySyncStatus, now: Date): string {
-  if (s.accounts.some((a) => a.status === "paused")) return "Sync paused — see Settings";
-  if (s.accounts.some((a) => a.status === "awaitingStatement")) return "Sync needs review — see Settings";
-  if (s.lastRun?.ok === false) return "Sync stopped — see Settings";
-  if (s.lastOkAt) return `Synced ${syncedAgo(s.lastOkAt, now)}`;
-  return "Not synced yet";
 }

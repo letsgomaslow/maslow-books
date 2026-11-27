@@ -112,8 +112,6 @@ import type {
   SourceAccountUpdateInput,
   SplitInput,
   StartingBalanceFix,
-  StatementHistoryResult,
-  StatementsLoadInput,
   TagCreateInput,
   TagGroupList,
   TagPatch,
@@ -379,11 +377,8 @@ export function createBooksClient(opts: ClientOptions) {
     mercuryProfileSuggestion: (c: string, signal?: AbortSignal) =>
       get<MercuryProfileSuggestion>(co(c, "/mercury/profile-suggestion"), signal),
     mercuryAccounts: (c: string, signal?: AbortSignal) => get<MercuryAccount[]>(co(c, "/mercury/accounts"), signal),
-    refreshMercuryAccounts: (c: string) => call<MercuryAccount[]>("POST", co(c, "/mercury/accounts/refresh")),
     setMercuryMapping: (c: string, mercuryAccountId: string, choice: MercuryMappingChoice) =>
       call<MercuryAccount>("PUT", co(c, `/mercury/accounts/${id(mercuryAccountId)}/mapping`), choice),
-    detectMercurySign: (c: string, mercuryAccountId: string) =>
-      call<MercuryAccount>("POST", co(c, `/mercury/accounts/${id(mercuryAccountId)}/detect-sign`)),
     syncMercury: (c: string) => call<MercurySyncResult>("POST", co(c, "/mercury/sync")),
     mercuryComparison: (c: string, params: { filter?: ShadowFilter }, signal?: AbortSignal) =>
       get<ShadowReport>(co(c, `/mercury/comparison${toQuery(params)}`), signal),
@@ -596,16 +591,11 @@ function reconcileCalls(call: Call, co: (companyId: string, path: string) => str
       ),
     setStatementBalance: (c: string, sourceAccountId: string, input: ReconcileStatementInput) =>
       call<ReconciliationPeriod[]>("PUT", a(c, sourceAccountId, "/statement"), input),
-    markReconciled: (c: string, sourceAccountId: string, endDate: IsoDate) =>
-      call<ReconciliationPeriod[]>("POST", a(c, sourceAccountId, "/reconciled"), { endDate }),
     unmarkReconciled: (c: string, sourceAccountId: string, endDate: IsoDate) =>
       call<ReconciliationPeriod[]>(
         "DELETE",
         a(c, sourceAccountId, `/reconciled${toQuery({ end: endDate } satisfies ReconcileEndQuery)}`),
       ),
-    /** Reads Mercury: only ever sent when the owner presses "Load statements from Mercury". */
-    loadMercuryStatements: (c: string) =>
-      call<StatementHistoryResult>("POST", co(c, "/mercury/statements/load"), {} satisfies StatementsLoadInput),
   };
 }
 

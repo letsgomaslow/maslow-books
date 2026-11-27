@@ -121,11 +121,13 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
   await expectReadOnlyEntry(e4, "Dec 31, 2025");
   await e4.getByRole("button", { name: "Close panel" }).click();
 
+  // No Mercury here, so no Sync: the close checklist checks for cleanup tasks (as Sync and every write do).
+  const close = await openCloseDialog(page, "2026-01-31");
+  await close.getByRole("button", { name: "Cancel" }).click();
   await page
     .getByRole("navigation", { name: "Books" })
     .getByRole("link", { name: /^Cleanup tasks/ })
     .click();
-  await page.getByRole("button", { name: "Re-check now" }).click();
   const fix = page.getByRole("button", { name: "Post correcting entry E4 Mercury Credit payment" });
   await fix.click();
 
@@ -397,13 +399,14 @@ test("11. reconcile a month: a wrong statement balance shows on Home as books â‰
 
   await saveStatementBalance(page, "942.50");
   await expect(figure(summary, "Difference")).toHaveText("0.00");
-  await summary.getByRole("button", { name: "Mark reconciled" }).click();
-  await expect(summary.getByText("Reconciled", { exact: true })).toBeVisible();
+  // There's no Mark reconciled: a month that matches is marked by Sync, and with no Mercury here it simply matches.
+  await expect(summary.getByText("Matches your statement", { exact: true })).toBeVisible();
+  await expect(summary.getByRole("button", { name: "Mark reconciled" })).toHaveCount(0);
 
-  // The period's URL (`?account=&year=&end=`), loaded afresh after Home: the mark is stored, not screen state.
+  // The period's URL (`?account=&year=&end=`), loaded afresh after Home: the balance is stored, not screen state.
   expect(await mismatchCount(page)).toBe(before);
   await page.goto(periodUrl);
-  await expect(summary.getByText("Reconciled", { exact: true })).toBeVisible();
+  await expect(summary.getByText("Matches your statement", { exact: true })).toBeVisible();
   await expect(figure(summary, "Difference")).toHaveText("0.00");
 });
 
