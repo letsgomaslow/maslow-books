@@ -23,6 +23,7 @@ import {
   createFakeAiProvider,
   getAiSettings,
   postBatch,
+  postEntry,
   recategorizeEntry,
   setCloseDate,
   setReviewStatus,
@@ -121,6 +122,23 @@ async function lineOf(entryId: string) {
     .where(and(eq(journalLines.journalEntryId, entryId), isNull(journalLines.bankTransactionId)));
   const [entry] = await db.select().from(journalEntries).where(eq(journalEntries.id, entryId));
   return { ledgerId: line?.ledgerId, method: entry?.categorizationMethod, reviewStatus: entry?.reviewStatus };
+}
+/** What "Apply Mercury's change" posts for a reversed transaction: every line negated, correcting the original. */
+async function reverseEntry(entryId: string): Promise<void> {
+  const lines = await db.select().from(journalLines).where(eq(journalLines.journalEntryId, entryId));
+  const [entry] = await db.select().from(journalEntries).where(eq(journalEntries.id, entryId));
+  await postEntry(
+    db,
+    companyId,
+    {
+      date: entry?.entryDate ?? today,
+      description: "Reversal",
+      creationSource: "correction",
+      correctsEntryId: entryId,
+      lines: lines.map((l) => ({ ledgerId: l.ledgerId, amountCents: -l.amountCents })),
+    },
+    "mercury-sync",
+  );
 }
 const methodOf = async (entryId: string) => (await lineOf(entryId)).method;
 const aiRunCount = () => db.$count(aiRuns, eq(aiRuns.companyId, companyId));
@@ -501,6 +519,16 @@ describe("what it never touches", () => {
       [locked, approved, ownerPick, deposit, reversal, correction].map((id) => lineOf(id as string)),
     );
     expect(after).toEqual(before);
+  });
+
+  it("never touches the original a Mercury reversal points at (#16)", async () => {
+    const [original, other] = (await post([
+      ["2026-03-01", "GOOGLE *WORKSPACE 1234 CA", -4500n],
+      ["2026-03-02", "GOOGLE *WORKSPACE 5678 CA", -4500n],
+    ])) as string[];
+    await reverseEntry(original as string);
+    const waiting = await waitingUncategorized(db, companyId, today);
+    expect(waiting.flatMap((g) => g.entryIds)).toEqual([other]);
   });
 
   it("does nothing in the demo business", async () => {

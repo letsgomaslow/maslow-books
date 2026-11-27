@@ -1,7 +1,7 @@
 // The bank rows waiting for the owner's OK on the "Needs you" list (spec §5.3 items 5 and 6): those the app
 // categorized ("Check and approve") and those still in Uncategorized ("Needs a category"), grouped by payee.
 import { sql } from "drizzle-orm";
-import { CATEGORIZED_LEDGER_SQL, type Direction, directionOf } from "../categorize/waiting.ts";
+import { CATEGORIZED_LEDGER_SQL, type Direction, directionOf, NOT_CORRECTED_SQL } from "../categorize/waiting.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { lockedSql } from "../queries/shared.ts";
@@ -29,6 +29,9 @@ export interface ApproveGroup extends RowGroup {
   source: ApproveSource;
   ledgerId: string;
   ledgerName: string;
+  /** The invoice the rows pay (a `matched` group matched to an invoice); null otherwise, a transfer match included. */
+  invoiceId: string | null;
+  invoiceNumber: string | null;
 }
 
 /** One unreviewed bank entry: its bank line, its main category line, and how it was categorized. */
@@ -42,6 +45,9 @@ export interface WaitingRow {
   ledgerName: string;
   locked: boolean;
   uncategorized: boolean;
+  /** The invoice a payment application on the bank line pays, and its number. */
+  invoiceId: string | null;
+  invoiceNumber: string | null;
 }
 
 const SOURCE_OF: Record<string, ApproveSource> = {
@@ -62,11 +68,14 @@ interface RowRaw extends Record<string, unknown> {
   ledger_name: string;
   locked: boolean;
   uncategorized: boolean;
+  invoice_id: string | null;
+  invoice_number: string | null;
 }
 
 /**
  * Every unreviewed bank entry from the books start (the close checklist's "Transactions to review", locked months
- * included), less corrections and reversals as `WAITING_ENTRY_SQL` leaves them out. One row per entry: its first bank
+ * included), less corrections, reversals and the entries they point at, as `WAITING_ENTRY_SQL` leaves them out. One
+ * row per entry: its first bank
  * line, and its largest other line (a category line first) as the category. Uncategorized when any category line is
  * on Uncategorized Cash Inflow or Outflow, as the transactions grid's badge says. One query.
  */
@@ -78,7 +87,8 @@ export async function waitingRows(db: DbOrTx, companyId: string): Promise<Waitin
       cat.ledger_id, cat.name as ledger_name, ${lockedSql} as locked,
       exists (select 1 from journal_lines o join ledgers lg on lg.id = o.ledger_id
         where o.journal_entry_id = e.id and o.bank_transaction_id is null and not ${CATEGORIZED_LEDGER_SQL})
-        as uncategorized
+        as uncategorized,
+      pa.invoice_id, inv.reference_number as invoice_number
     from journal_entries e
     join companies c on c.id = e.company_id
     join journal_lines bl on bl.journal_entry_id = e.id and bl.bank_transaction_id is not null
@@ -88,9 +98,13 @@ export async function waitingRows(db: DbOrTx, companyId: string): Promise<Waitin
       where o.journal_entry_id = e.id and o.id <> bl.id
       order by (o.bank_transaction_id is null) desc, abs(o.amount_cents) desc, o.id
       limit 1) cat
+    left join lateral (
+      select a.invoice_id from payment_applications a where a.journal_line_id = bl.id
+      order by a.created_at desc, a.id limit 1) pa on true
+    left join invoices inv on inv.id = pa.invoice_id
     where e.company_id = ${companyId} and e.review_status = 'unreviewed'
       and e.entry_date >= c.books_start_date
-      and e.corrects_entry_id is null and e.creation_source <> 'correction'
+      and e.corrects_entry_id is null and e.creation_source <> 'correction' and ${NOT_CORRECTED_SQL}
     order by e.id, bl.id`);
   return res.rows.map((r) => ({
     entryId: r.entry_id,
@@ -102,6 +116,8 @@ export async function waitingRows(db: DbOrTx, companyId: string): Promise<Waitin
     ledgerName: r.ledger_name,
     locked: r.locked,
     uncategorized: r.uncategorized,
+    invoiceId: r.invoice_id,
+    invoiceNumber: r.invoice_number,
   }));
 }
 
@@ -147,12 +163,22 @@ const blank = (r: WaitingRow, key: string): RowGroup => ({
   locked: r.locked,
 });
 
-/** "Check and approve": categorized rows by payee, direction, source and category; by source, then size. */
-export function approveGroups(rows: readonly WaitingRow[]): ApproveGroup[] {
+/**
+ * "Check and approve": categorized rows by payee, direction, source, category and invoice, less `skip` (deposits an
+ * invoice may pay: they are a "Match a payment" item, #37); by source, then size.
+ */
+export function approveGroups(rows: readonly WaitingRow[], skip: ReadonlySet<string>): ApproveGroup[] {
   const groups = groupRows(
-    rows.filter((r) => !r.uncategorized),
-    (r) => `${r.source}:${r.ledgerId}:${baseKey(r)}`,
-    (r, key) => ({ ...blank(r, key), source: r.source, ledgerId: r.ledgerId, ledgerName: r.ledgerName }),
+    rows.filter((r) => !r.uncategorized && !skip.has(r.entryId)),
+    (r) => `${r.source}:${r.ledgerId}:${r.invoiceId ?? ""}:${baseKey(r)}`,
+    (r, key) => ({
+      ...blank(r, key),
+      source: r.source,
+      ledgerId: r.ledgerId,
+      ledgerName: r.ledgerName,
+      invoiceId: r.invoiceId,
+      invoiceNumber: r.invoiceNumber,
+    }),
   );
   const rank = (g: ApproveGroup) => APPROVE_SOURCES.indexOf(g.source);
   return groups.sort((a, b) => rank(a) - rank(b) || bySize(a, b));

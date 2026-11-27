@@ -1,8 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import {
   bankTransactions,
+  customers,
+  invoiceLines,
+  invoices,
   journalEntries,
   journalLines,
   mercuryAccounts,
@@ -13,6 +16,7 @@ import {
 } from "../src/db/schema.ts";
 import {
   groupKey,
+  matchInvoicePayment,
   type NeedsYouItem,
   needsYou,
   postBatch,
@@ -77,6 +81,33 @@ async function post(rows: [date: string, description: string, cents: bigint][]):
 /** The app categorizes the entry (one line against its bank line) with `method`; it stays unreviewed. */
 async function appPicks(entryId: string, ledgerId: string, bankCents: bigint, method: string | null): Promise<void> {
   await recategorizeEntry(db, companyId, entryId, [{ ledgerId, amountCents: -bankCents }], "sync", { method });
+}
+
+/** An open invoice with one line for the whole amount on `ledgerId`. */
+async function addInvoice(number: string, cents: bigint, ledgerId: string): Promise<string> {
+  const customerId = crypto.randomUUID();
+  await db.insert(customers).values({ id: customerId, companyId, name: `Customer ${number}` });
+  const id = crypto.randomUUID();
+  await db.insert(invoices).values({
+    id,
+    companyId,
+    referenceNumber: number,
+    customerId,
+    effectiveDate: "2026-11-20",
+    dueDate: "2026-12-20",
+    status: "open",
+    grossCents: cents,
+    remainingCents: cents,
+  });
+  await db.insert(invoiceLines).values({
+    companyId,
+    invoiceId: id,
+    sortOrder: 0,
+    description: "Work",
+    ledgerId,
+    amountCents: cents,
+  });
+  return id;
 }
 
 /** A saved Mercury token (sync items need one). */
@@ -220,6 +251,60 @@ describe("needsYou", () => {
     expect([...(category?.groups[0]?.entryIds ?? [])].sort()).toEqual([open1, open2].sort());
   });
 
+  it("the original a Mercury reversal points at needs nothing (#16)", async () => {
+    const [original, other] = (await post([
+      ["2026-12-03", "MYSTERY SHOP 1", -1000n],
+      ["2026-12-04", "MYSTERY SHOP 2", -3000n],
+    ])) as string[];
+    const lines = await db
+      .select()
+      .from(journalLines)
+      .where(eq(journalLines.journalEntryId, original as string));
+    await postEntry(
+      db,
+      companyId,
+      {
+        date: "2026-12-03",
+        description: "Reversal",
+        creationSource: "correction",
+        correctsEntryId: original as string,
+        lines: lines.map((l) => ({ ledgerId: l.ledgerId, amountCents: -l.amountCents })),
+      },
+      "mercury-sync",
+    );
+    const [category] = only((await needsYou(db, companyId, today)).items, "needsCategory");
+    expect(category?.groups.flatMap((g) => g.entryIds)).toEqual([other]);
+  });
+
+  it("a deposit that fits an open invoice is offered to match, never to approve (#37)", async () => {
+    const sales = await books.ledger("41000");
+    const invoiceId = await addInvoice("INV-0007", 50_000n, sales);
+    const [deposit] = (await post([["2026-12-02", "WIRE IN ACME CORP", 50_000n]])) as string[];
+    await appPicks(deposit as string, sales, 50_000n, "rule");
+    const out = await needsYou(db, companyId, today);
+    expect(only(out.items, "matchPayment")[0]).toMatchObject({ entryId: deposit, invoiceId });
+    expect(only(out.items, "checkAndApprove")).toEqual([]);
+  });
+
+  it("an invoice match names its invoice; a transfer match doesn't (M2)", async () => {
+    const sales = await books.ledger("41000");
+    const invoiceId = await addInvoice("INV-0008", 50_000n, sales);
+    const [paid, transfer] = (await post([
+      ["2026-12-02", "WIRE IN ACME CORP", 50_000n],
+      ["2026-12-03", "TRANSFER FROM SAVINGS", 20_000n],
+    ])) as string[];
+    const [line] = await db
+      .select({ bt: journalLines.bankTransactionId })
+      .from(journalLines)
+      .where(and(eq(journalLines.journalEntryId, paid as string), isNotNull(journalLines.bankTransactionId)));
+    await matchInvoicePayment(db, companyId, { invoiceId, bankTransactionId: line?.bt ?? "" }, "owner");
+    await appPicks(transfer as string, software, 20_000n, "matched");
+    const [approve] = only((await needsYou(db, companyId, today)).items, "checkAndApprove");
+    const byEntry = (id: string) => approve?.groups.find((g) => g.entryIds.includes(id));
+    expect(byEntry(paid as string)).toMatchObject({ source: "matched", invoiceId, invoiceNumber: "INV-0008" });
+    expect(byEntry(transfer as string)).toMatchObject({ source: "matched", invoiceId: null, invoiceNumber: null });
+  });
+
   it("rows in a locked month are flagged locked", async () => {
     const [oct, dec] = (await post([
       ["2026-10-20", "GOOGLE *WORKSPACE 1111 CA", -4500n],
@@ -259,11 +344,87 @@ describe("needsYou", () => {
       ok: true,
       counts: { accounts: [], categorize, categorizeDiagnostic: "x" },
     });
+    await post([["2026-12-09", "MYSTERY SHOP", -1000n]]);
     const out = await needsYou(db, companyId, today);
-    expect(kinds(out.items)).toEqual(["syncProblem", "aiNote"]);
-    expect(out.items[0]).toMatchObject({ fix: "chooseSign", mercuryAccountId: "m-chk" });
+    expect(kinds(out.items).slice(0, 3)).toEqual(["syncProblem", "aiNote", "needsCategory"]);
+    expect(out.items[0]).toMatchObject({ fix: "seeWhy", mercuryAccountId: "m-chk" });
     expect(out.items[1]).toEqual({ kind: "aiNote", code: "NOT_SIGNED_IN" });
     expect(out.syncedAt).toBe("2027-01-14T10:02:00.000Z");
+  });
+
+  it("the AI note shows only while rows need a category (I6)", async () => {
+    await connect();
+    const categorize = { status: "aiFailed", code: "TIMEOUT", sameAsLast: 1, left: 0 };
+    await db.insert(mercurySyncRuns).values({ companyId, finishedAt: new Date(), ok: true, counts: { categorize } });
+    const [only1] = (await post([["2026-12-09", "MYSTERY SHOP", -1000n]])) as string[];
+    expect(kinds((await needsYou(db, companyId, today)).items).slice(0, 2)).toEqual(["aiNote", "needsCategory"]);
+    await recategorizeEntry(db, companyId, only1 as string, [{ ledgerId: software, amountCents: 1000n }], "owner", {
+      reviewed: true,
+    });
+    const after = kinds((await needsYou(db, companyId, today)).items);
+    expect(after).not.toContain("aiNote");
+    expect(after).not.toContain("needsCategory");
+  });
+
+  it("a paused account says what settles it, and leads to why (I4)", async () => {
+    await connect();
+    await db.insert(mercuryAccounts).values([
+      {
+        companyId,
+        mercuryAccountId: "m-card",
+        source: "credit",
+        name: "Mercury Credit",
+        status: "active",
+        sourceAccountId: (await books.account("Mercury Credit", "creditCard")).id,
+        mapping: "user",
+        cardSignEvidence: [],
+      },
+      {
+        companyId,
+        mercuryAccountId: "m-chk",
+        source: "accounts",
+        name: "Mercury Checking",
+        status: "active",
+        sourceAccountId: checking.id,
+        mapping: "user",
+        cardSignEvidence: [],
+      },
+    ]);
+    const problems = only((await needsYou(db, companyId, today)).items, "syncProblem");
+    expect(problems.map((p) => [p.fix, p.mercuryAccountId])).toEqual([
+      ["seeWhy", "m-chk"],
+      ["seeWhy", "m-card"],
+    ]);
+    const [chk, card] = problems;
+    expect(chk?.message).toContain("Sync checks again each day");
+    expect(chk?.message).toContain("3 of its transactions are in your books");
+    expect(chk?.message).toContain("Or choose Don't sync");
+    expect(card?.message).toContain("a closed card statement");
+  });
+
+  it("a task to fix says whether its entry is in a locked month (I3)", async () => {
+    const [oct, dec] = (await post([
+      ["2026-10-20", "MYSTERY SHOP 1", -1000n],
+      ["2026-12-20", "MYSTERY SHOP 2", -1000n],
+    ])) as string[];
+    for (const entry of [oct, dec] as string[]) {
+      await db.insert(tasks).values({
+        companyId,
+        kind: "mercuryChangedAfterPost",
+        title: `Mercury changed ${entry}`,
+        periodDate: entry === oct ? "2026-10-20" : "2026-12-20",
+        journalEntryId: entry,
+        detail: { userSet: true, mercuryId: `mx-${entry}` },
+      });
+    }
+    await setCloseDate(db, companyId, "2026-10-31", "t");
+    const fixes = only((await needsYou(db, companyId, today)).items, "toFix");
+    expect(fixes.map((f) => [f.journalEntryId, f.priorPeriod])).toEqual(
+      expect.arrayContaining([
+        [oct, true],
+        [dec, false],
+      ]),
+    );
   });
 
   it("other sync failures ask to try again; a closed account asks to archive", async () => {
@@ -295,6 +456,16 @@ describe("needsYou", () => {
       ["tryAgain", null],
       ["archiveAccount", "m-old"],
     ]);
+  });
+
+  it("a new account Mercury has since closed is not offered", async () => {
+    await connect();
+    await db.insert(mercuryAccounts).values([
+      { companyId, mercuryAccountId: "m-open", source: "accounts", name: "Open Savings", status: "active" },
+      { companyId, mercuryAccountId: "m-shut", source: "accounts", name: "Shut Savings", status: "closed" },
+    ]);
+    const added = only((await needsYou(db, companyId, today)).items, "newMercuryAccount");
+    expect(added.map((a) => a.mercuryAccountId)).toEqual(["m-open"]);
   });
 
   it("an account whose sign hasn't been checked yet is not a sync problem", async () => {

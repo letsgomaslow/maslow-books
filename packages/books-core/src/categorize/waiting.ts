@@ -27,6 +27,9 @@ export interface WaitingEntry {
   bankCents: Cents;
 }
 
+/** Entry `e` is not the original of a reversal or correction (`corrects_entry_id` points at it). */
+export const NOT_CORRECTED_SQL = sql`not exists (select 1 from journal_entries r where r.corrects_entry_id = e.id)`;
+
 /** Ledger aliased `lg` is anything but Uncategorized Cash Inflow or Outflow (a null purpose included). */
 export const CATEGORIZED_LEDGER_SQL = sql`coalesce(lg.required_purpose, '') not in ('uncatInflow', 'uncatOutflow')`;
 
@@ -44,13 +47,15 @@ interface WaitingRaw extends Record<string, unknown> {
 
 /**
  * Entry `e` (company `c`, bank line `bl`) waits for the app: a working (not mirror, not demo) business, after the close
- * date, still `unreviewed`, not the owner's pick (`user`, `ai`), not a correction or reversal, with one bank line and
- * every other line (at least one) on an Uncategorized ledger.
+ * date, still `unreviewed`, not the owner's pick (`user`, `ai`), not a correction or reversal nor an entry one points
+ * at (#16: a reversal negates the original's lines as they are, so moving the original would leave a phantom), with
+ * one bank line and every other line (at least one) on an Uncategorized ledger.
  */
 const WAITING_ENTRY_SQL = sql`c.kind = 'working' and not c.is_demo
   and e.review_status = 'unreviewed'
   and coalesce(e.categorization_method, '') not in ('user', 'ai')
   and e.corrects_entry_id is null and e.creation_source <> 'correction'
+  and ${NOT_CORRECTED_SQL}
   and (c.close_date is null or e.entry_date > c.close_date)
   and not exists (select 1 from journal_lines ob
     where ob.journal_entry_id = e.id and ob.bank_transaction_id is not null and ob.id <> bl.id)

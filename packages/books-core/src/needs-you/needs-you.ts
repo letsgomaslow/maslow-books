@@ -17,7 +17,7 @@ import {
   sourceAccounts,
 } from "../db/schema.ts";
 import { type UnmatchedDeposit, unmatchedDeposits } from "../invoices/suggest.ts";
-import { pausedText } from "../mercury/accounts.ts";
+import { pausedNextText, pausedText } from "../mercury/accounts.ts";
 import { lastCategorizeOf } from "../mercury/sync-status.ts";
 import type { Cents } from "../money.ts";
 import { periodsIn } from "../reconcile/bank-match.ts";
@@ -29,7 +29,8 @@ import { type ApproveGroup, approveGroups, categoryGroups, type RowGroup, waitin
 
 export type { ApproveGroup, ApproveSource, RowGroup } from "./rows.ts";
 
-export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "chooseSign";
+/** `seeWhy`: a paused account; its Settings row shows the evidence and "Don't sync" (review I4). */
+export type SyncFix = "replaceToken" | "tryAgain" | "archiveAccount" | "seeWhy";
 
 export type NeedsYouItem =
   | { kind: "syncProblem"; code: string; message: string; fix: SyncFix; mercuryAccountId: string | null }
@@ -53,6 +54,8 @@ export type NeedsYouItem =
       journalEntryId: string | null;
       ledgerId: string | null;
       periodDate: string | null;
+      /** The task's entry (or balance) is in a locked month: an entry fix is a correcting entry there (review I3). */
+      priorPeriod: boolean;
     }
   | {
       kind: "matchPayment";
@@ -136,7 +139,10 @@ async function accountItems(
   const added: NeedsYouItem[] = [];
   for (const { row, archived } of rows) {
     const { mercuryAccountId, name } = row;
-    if (row.mapping === null) added.push({ kind: "newMercuryAccount", mercuryAccountId, name });
+    // An unmapped account Mercury has since closed is nothing to add (review M3).
+    if (row.mapping === null && !ENDED_STATUSES.has(row.status ?? "")) {
+      added.push({ kind: "newMercuryAccount", mercuryAccountId, name });
+    }
     if (row.mapping === null || row.sourceAccountId === null || archived) continue;
     const problem = { kind: "syncProblem" as const, mercuryAccountId };
     if (ENDED_STATUSES.has(row.status ?? "")) {
@@ -144,7 +150,8 @@ async function accountItems(
       problems.push({ ...problem, code: "ACCOUNT_ENDED", message, fix: "archiveAccount" });
     } else if (row.cardSignEvidence !== null && row.cardSign === null) {
       // Paused: the sign was checked and couldn't be confirmed. Before the first check the next sync settles it.
-      problems.push({ ...problem, code: "SIGN_UNCONFIRMED", message: pausedText(row), fix: "chooseSign" });
+      const message = `${pausedText(row)} ${pausedNextText(row)}`;
+      problems.push({ ...problem, code: "SIGN_UNCONFIRMED", message, fix: "seeWhy" });
     }
   }
   return { problems, added };
@@ -165,6 +172,7 @@ async function syncItems(db: BooksDb, companyId: string): Promise<SyncItems> {
   const categorize = lastCategorizeOf(latest);
   return {
     problems: [...problems, ...accounts.problems],
+    // Shown only beside "Needs a category" (review I6): `needsYou` drops it when there is none.
     aiNote: categorize?.status === "aiFailed" ? [{ kind: "aiNote", code: categorize.code }] : [],
     newAccounts: accounts.added,
     syncedAt: lastOk?.finishedAt?.toISOString() ?? null,
@@ -242,6 +250,7 @@ async function taskItems(db: BooksDb, companyId: string): Promise<NeedsYouItem[]
       journalEntryId: t.journalEntryId,
       ledgerId: t.ledgerId,
       periodDate: t.periodDate,
+      priorPeriod: t.priorPeriod,
     }));
 }
 
@@ -271,7 +280,7 @@ async function rowItems(
 ): Promise<NeedsYouItem[]> {
   const rows = await waitingRows(db, companyId);
   const proposed = new Set(deposits.filter((d) => d.bestInvoice !== null).map((d) => d.entryId));
-  const approve = approveGroups(rows);
+  const approve = approveGroups(rows, proposed);
   const category = categoryGroups(rows, proposed);
   const total = (groups: RowGroup[]) => groups.reduce((n, g) => n + g.count, 0);
   return [
@@ -346,15 +355,18 @@ export async function needsYou(db: BooksDb, companyId: string, today: string): P
   const lock = await lockItems(db, company, today, activity.open);
   const sync = await syncItems(db, companyId);
   const deposits = await unmatchedDeposits(db, companyId, {});
+  const rows = await rowItems(db, companyId, deposits);
+  // The AI note says its rows are below as "Needs a category": never without them (review I6).
+  const aiNote = rows.some((i) => i.kind === "needsCategory") ? sync.aiNote : [];
   const items: NeedsYouItem[] = [
     ...sync.problems,
-    ...sync.aiNote,
+    ...aiNote,
     ...(await importItems(db, companyId)),
     ...sync.newAccounts,
     ...(await bankItems(db, companyId, today)),
     ...(await taskItems(db, companyId)),
     ...matchItems(deposits),
-    ...(await rowItems(db, companyId, deposits)),
+    ...rows,
     ...lock,
     ...(await cpaItems(db, company, today, activity.year)),
   ];
