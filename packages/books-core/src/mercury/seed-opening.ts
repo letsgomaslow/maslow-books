@@ -2,11 +2,20 @@
 // Mercury's own statement before the sync start, so its rows never wait forever at the sign gate (sign-gate.ts). The
 // sync then reads its transactions from the day after that statement (`seededOpenings`, from the seed's audit mark), so
 // none is counted twice.
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, lte, sql } from "drizzle-orm";
 import { listSourceAccounts, type SourceAccountView, updateSourceAccount } from "../accounts/source-accounts.ts";
 import type { BooksDb } from "../db/client.ts";
-import { auditLog, journalLines, mercuryStatements } from "../db/schema.ts";
-import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
+import {
+  auditLog,
+  importBatches,
+  importRows,
+  journalLines,
+  mercuryStatements,
+  mercuryTransactions,
+} from "../db/schema.ts";
+import { analyzeBatch } from "../import/analyses.ts";
+import { loadBatch } from "../import/batch-data.ts";
+import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { EntryValidationError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { type MercuryAccountRow, selectMercuryAccountRows } from "./accounts.ts";
@@ -93,15 +102,59 @@ const markedFor = (marks: Map<string, SeedMark>, { row, account }: Synced): Seed
   return mark?.sourceAccountId === account.id ? mark : null;
 };
 
+const IN_OPENING = "Already in the starting balance from Mercury's statement";
+
 /**
- * Seeds one account in one transaction: the opening through `updateSourceAccount` (audited `source_account.update`)
- * and the seed mark. A statement date in a locked period is refused (CLOSED_PERIOD): the account is skipped.
+ * Ruling C1: rows a sync staged for the account before it could be seeded (they waited for a statement), dated on or
+ * before the seed date, are already in the opening. Each leaves its batch (excluded, audited `import.edit_row`, as a
+ * stale staged copy does in sync-store.ts), its Mercury transaction is `skipped`, and the batch is analyzed again.
+ */
+async function leaveOpeningRows(tx: Tx, companyId: string, seed: SeededBalance, actor: string) {
+  const rows = await tx
+    .select({ id: importRows.id, batchId: importRows.batchId })
+    .from(importRows)
+    .innerJoin(importBatches, eq(importBatches.id, importRows.batchId))
+    .where(
+      and(
+        eq(importBatches.companyId, companyId),
+        eq(importBatches.sourceAccountId, seed.sourceAccountId),
+        eq(importBatches.status, "staged"),
+        eq(importBatches.format, "mercuryApi"),
+        eq(importRows.excluded, false),
+        lte(importRows.date, seed.date),
+      ),
+    );
+  if (rows.length === 0) return;
+  const ids = rows.map((r) => r.id);
+  await tx.update(importRows).set({ excluded: true }).where(inArray(importRows.id, ids));
+  await tx
+    .update(mercuryTransactions)
+    .set({ state: "skipped", bankTransactionId: null })
+    .where(and(eq(mercuryTransactions.companyId, companyId), inArray(mercuryTransactions.importRowId, ids)));
+  for (const r of rows) {
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "import.edit_row",
+      entityType: "import_row",
+      entityId: r.id,
+      after: { batchId: r.batchId, excluded: true, reason: IN_OPENING },
+    });
+  }
+  for (const batchId of new Set(rows.map((r) => r.batchId)))
+    await analyzeBatch(tx, await loadBatch(tx, companyId, batchId));
+}
+
+/**
+ * Seeds one account in one transaction: the opening through `updateSourceAccount` (audited `source_account.update`),
+ * the staged rows the opening already holds (`leaveOpeningRows`), and the seed mark. A statement date in a locked
+ * period is refused (CLOSED_PERIOD): the account is skipped.
  */
 async function seedOne(db: BooksDb, companyId: string, a: Synced, seed: SeededBalance, actor: string) {
   const opening = { date: seed.date, amountCents: seed.amountCents };
   try {
     await db.transaction(async (tx) => {
       await updateSourceAccount(tx, companyId, a.account.id, { openingBalance: opening }, actor);
+      await leaveOpeningRows(tx, companyId, seed, actor);
       await writeAudit(tx, companyId, {
         actor,
         action: SEED_ACTION,

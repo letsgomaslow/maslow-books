@@ -45,6 +45,8 @@ export interface MercuryWorld {
   ignoreAccountFilter: boolean;
   /** The mock returns posted transactions whatever `postedStart`/`postedEnd` say. */
   ignoreDates: boolean;
+  /** `GET /transactions` for these account ids answers this HTTP status (Mercury refusing one account). */
+  refuse?: Record<string, number>;
   /** `GET /organization`, served only when set. */
   organization?: Record<string, unknown>;
   /** Mercury Books' journal entries (`GET /books/journal-entries`), served only when set. */
@@ -184,6 +186,8 @@ function statementPage(all: MockStatement[] = [], req: MockRequest, pageSize: nu
 function serveTransactions(mock: MercuryMock, world: MercuryWorld): void {
   mock.on("GET", "/transactions", (req) => {
     const account = req.query.get("accountId[]");
+    const refused = world.refuse?.[account ?? ""];
+    if (refused) return { status: refused, body: { errors: { message: "Refused" } } };
     const txns = world.txns.filter(
       (t) => (world.ignoreAccountFilter || t.accountId === account) && inWindow(t, req.query, world.ignoreDates),
     );

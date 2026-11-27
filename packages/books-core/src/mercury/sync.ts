@@ -3,6 +3,7 @@
 // Wave 1 (spec §5.1): one run also loads new statements, seeds starting balances, marks matching months and matches
 // certain invoice payments; once it is recorded "Synced" it categorizes the waiting rows, a step that never fails it.
 import { and, count, eq, inArray, max, sql } from "drizzle-orm";
+import { listSourceAccounts } from "../accounts/source-accounts.ts";
 import type { AiRegistry } from "../ai/registry.ts";
 import { type CategorizeOutcome, categorizeWaiting } from "../categorize/categorize.ts";
 import { detectCleanupTasks, detectInTransaction } from "../cleanup/detectors.ts";
@@ -15,10 +16,13 @@ import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { autoMarkReady } from "../reconcile/auto-mark.ts";
 import { addDays } from "../reports/periods.ts";
 import {
+  awaitsMapping,
   type MercuryAccountRow,
   proposeMapping,
   refreshMercuryAccounts,
+  refusesAccount,
   selectMercuryAccountRows,
+  type UnansweredAccount,
 } from "./accounts.ts";
 import { MERCURY_BOOKS_END, pullMercuryBooks, recordBooksPullError } from "./books-pull.ts";
 import { detectCardSign } from "./card-sign.ts";
@@ -141,6 +145,8 @@ interface Plan {
   ready: ReadyAccount[];
   cards: MercuryAccountRow[];
   results: Map<string, SyncAccountResult>;
+  /** Accounts Mercury wouldn't answer for in step 1 (404 or 400): left unmapped or paused (review I2). */
+  unanswered: UnansweredAccount[];
 }
 
 const blank = (row: MercuryAccountRow, status: SyncAccountStatus): SyncAccountResult => ({
@@ -156,24 +162,39 @@ const blank = (row: MercuryAccountRow, status: SyncAccountStatus): SyncAccountRe
 });
 
 /**
+ * Re-checks the sign of every mapped account without one (never checked, re-mapped since, or paused, so new evidence
+ * unpauses it), except one whose books account is archived. An account Mercury refuses (404 or 400) stays as it is
+ * and is added to `unanswered`; any other failure throws.
+ */
+async function checkSigns(db: BooksDb, client: MercuryClient, companyId: string, unanswered: UnansweredAccount[]) {
+  const archived = new Set((await listSourceAccounts(db, companyId)).filter((a) => a.archived).map((a) => a.id));
+  for (const r of await selectMercuryAccountRows(db, companyId)) {
+    if (!r.mapping || !r.sourceAccountId || r.cardSign !== null || archived.has(r.sourceAccountId)) continue;
+    try {
+      await detectCardSign(db, client, companyId, r.mercuryAccountId);
+    } catch (e) {
+      if (!refusesAccount(e)) throw e;
+      unanswered.push({ mercuryAccountId: r.mercuryAccountId, step: "sign", code: e.code });
+    }
+  }
+}
+
+/**
  * Step 1, accounts and signs (spec §5.1; it does what "Refresh accounts" and "Check again" did): refreshes the account
  * list; maps an account nobody has decided on yet by its overlap with the books, or suggests one (`proposeMapping`,
- * only while one is unmapped: "Don't sync" is a decision, and is never fetched); checks the sign of every mapped
- * account without one (never checked, re-mapped since, or paused, so new evidence unpauses it); and sorts accounts:
- * ready ones sync; unmapped and paused ones are reported; "Don't sync" accounts are left out. Any throw fails the run.
+ * only while one is unmapped and open: "Don't sync" is a decision, and is never fetched); re-checks signs
+ * (`checkSigns`); and sorts accounts: ready ones sync; unmapped and paused ones are reported; "Don't sync" accounts
+ * are left out. Mercury refusing one account (review I2) leaves only that account; any other throw fails the run.
  */
 async function planAccounts(db: BooksDb, client: MercuryClient, companyId: string): Promise<Plan> {
   await refreshMercuryAccounts(db, client, companyId);
-  if ((await selectMercuryAccountRows(db, companyId)).some((r) => r.mapping === null)) {
-    await proposeMapping(db, client, companyId);
+  const unanswered: UnansweredAccount[] = [];
+  if ((await selectMercuryAccountRows(db, companyId)).some(awaitsMapping)) {
+    await proposeMapping(db, client, companyId, unanswered);
   }
-  for (const r of await selectMercuryAccountRows(db, companyId)) {
-    if (r.mapping && r.sourceAccountId && r.cardSign === null) {
-      await detectCardSign(db, client, companyId, r.mercuryAccountId);
-    }
-  }
+  await checkSigns(db, client, companyId, unanswered);
   const rows = await selectMercuryAccountRows(db, companyId);
-  const plan: Plan = { ready: [], cards: [], results: new Map() };
+  const plan: Plan = { ready: [], cards: [], results: new Map(), unanswered };
   for (const r of rows) {
     if (r.mapping === null) plan.results.set(r.mercuryAccountId, blank(r, "needsMapping"));
     if (!r.mapping || !r.sourceAccountId) continue;
@@ -265,6 +286,8 @@ interface RunRecord {
  * periods marked reconciled, and invoices matched (only after an invoice sync that answered `ok`).
  */
 interface StepCounts {
+  /** Accounts Mercury wouldn't answer for in step 1 (left unmapped or paused); only when there were some. */
+  unanswered?: UnansweredAccount[];
   statements?: number;
   statementsError?: string;
   seeded?: number;
@@ -280,6 +303,7 @@ async function syncBank(db: BooksDb, deps: SyncDeps, companyId: string, r: RunRe
     const syncStart = await resolveSyncStart(db, companyId, actor);
     plan = await planAccounts(db, deps.client, companyId);
     const steps = await loadStatements(db, deps.client, companyId, r);
+    if (plan.unanswered.length > 0) steps.unanswered = plan.unanswered;
     steps.seeded = (await seedStartingBalances(db, companyId, { syncStart }, actor)).length;
     const checks = await syncAccounts(db, deps, companyId, { plan, syncStart, today, actor });
     await pullBooks(db, deps.client, companyId, { syncStart, today });

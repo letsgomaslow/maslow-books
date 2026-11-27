@@ -14,7 +14,7 @@ import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import { addDays } from "../reports/periods.ts";
 import type { CardSign, CardSignEvidence } from "./card-sign.ts";
-import type { MercuryClient, MercuryQuery } from "./client.ts";
+import { MercuryApiError, type MercuryClient, type MercuryQuery } from "./client.ts";
 import { loadMercuryCompany, MercuryError } from "./errors.ts";
 import type { MercuryDepositoryAccount } from "./org.ts";
 
@@ -109,6 +109,16 @@ export function pausedText(row: Pick<MercuryAccountRow, "source" | "name">): str
   return row.source === "credit"
     ? `Card sync paused: we couldn't confirm how Mercury signs this card's amounts. Nothing was posted for ${row.name}.`
     : `Sync paused: we couldn't confirm how Mercury signs this account's amounts. Nothing was posted for ${row.name}.`;
+}
+
+/**
+ * What settles a paused account, and the way out (review I4: Needs you can't set a sign, so it says what will): each
+ * sync checks again; overlap with the books settles any account, and a closed statement a card too.
+ */
+export function pausedNextText(row: Pick<MercuryAccountRow, "source">): string {
+  return row.source === "credit"
+    ? "Sync checks again each day: a closed card statement, or 3 of its transactions in your books that agree, can settle it. Or choose Don't sync."
+    : "Sync checks again each day: once 3 of its transactions are in your books and agree, that settles it. Or choose Don't sync.";
 }
 
 function confirmedText(evidence: CardSignEvidence[]): string {
@@ -210,9 +220,23 @@ async function fetchListed(client: MercuryClient): Promise<Listed[]> {
   return [...depository.map((a) => listed(a, "accounts")), ...cards.map((c) => listed(c, "credit"))];
 }
 
-/** Whether every listed account is already stored exactly so (a re-read then writes nothing, not even an audit row). */
+/** Mercury's status for a stored account its listing no longer has (closed, or no longer active). */
+export const CLOSED_STATUS = "closed";
+
+/** Stored accounts the listing no longer has and not yet marked closed. */
+const unlisted = (stored: MercuryAccountRow[], rows: Listed[]): MercuryAccountRow[] => {
+  const listedIds = new Set(rows.map((r) => r.mercuryAccountId));
+  return stored.filter((s) => !listedIds.has(s.mercuryAccountId) && s.status !== CLOSED_STATUS);
+};
+
+/**
+ * Whether every listed account is already stored exactly so, and every stored one the listing lacks is already
+ * closed (a re-read then writes nothing, not even an audit row).
+ */
 async function unchangedListing(db: DbOrTx, companyId: string, rows: Listed[]): Promise<boolean> {
-  const stored = new Map((await selectMercuryAccountRows(db, companyId)).map((r) => [r.mercuryAccountId, r]));
+  const all = await selectMercuryAccountRows(db, companyId);
+  if (unlisted(all, rows).length > 0) return false;
+  const stored = new Map(all.map((r) => [r.mercuryAccountId, r]));
   return rows.every((r) => {
     const s = stored.get(r.mercuryAccountId);
     return (
@@ -226,7 +250,11 @@ async function unchangedListing(db: DbOrTx, companyId: string, rows: Listed[]): 
   });
 }
 
-/** Re-reads Mercury's accounts (`GET /accounts`, `GET /credit`) and upserts them; mappings are kept. */
+/**
+ * Re-reads Mercury's accounts (`GET /accounts`, `GET /credit`) and upserts them; mappings are kept. A stored account
+ * the listing no longer has (it lists only active ones) is marked closed (review M3), so Needs you can offer to archive
+ * it, and an unmapped one is no longer offered or looked at to map.
+ */
 export async function refreshMercuryAccounts(
   db: DbOrTx,
   client: MercuryClient,
@@ -247,12 +275,19 @@ export async function refreshMercuryAccounts(
           set: { ...set, updatedAt: sql`now()` },
         });
     }
+    const closed = unlisted(await selectMercuryAccountRows(tx, companyId), rows).map((r) => r.mercuryAccountId);
+    if (closed.length > 0) {
+      await tx
+        .update(mercuryAccounts)
+        .set({ status: CLOSED_STATUS, updatedAt: sql`now()` })
+        .where(and(eq(mercuryAccounts.companyId, companyId), inArray(mercuryAccounts.mercuryAccountId, closed)));
+    }
     await writeAudit(tx, companyId, {
       actor: "system",
       action: "mercury.refresh_accounts",
       entityType: "mercury_connection",
       entityId: companyId,
-      after: { accounts: rows.map((r) => r.mercuryAccountId) },
+      after: { accounts: rows.map((r) => r.mercuryAccountId), ...(closed.length > 0 ? { closed } : {}) },
     });
   });
   return listMercuryAccounts(db, companyId);
@@ -314,26 +349,58 @@ async function setProposal(tx: Tx, row: MercuryAccountRow, sourceAccountId: stri
   });
 }
 
+/** An account Mercury wouldn't answer for in a sync's first step (review I2): it was left as it was. */
+export interface UnansweredAccount {
+  mercuryAccountId: string;
+  step: "mapping" | "sign";
+  code: string;
+}
+
+/** Mercury refusing one account (404: closed or re-issued; 400: nothing it will list): only that account is left. */
+export const refusesAccount = (e: unknown): e is MercuryApiError =>
+  e instanceof MercuryApiError && (e.code === "NOT_FOUND" || e.code === "BAD_REQUEST");
+
+/** An account still to decide on: unmapped, and not one Mercury has closed (review M3). */
+export const awaitsMapping = (r: MercuryAccountRow): boolean => r.mapping === null && r.status !== CLOSED_STATUS;
+
+/** The source account the account's recent transactions are booked to, or null (also when Mercury refuses it). */
+async function overlapOf(
+  db: DbOrTx,
+  client: MercuryClient,
+  r: MercuryAccountRow,
+  w: { companyId: string; postedStart: string; unanswered: UnansweredAccount[] },
+): Promise<string | null> {
+  try {
+    // Mercury's `accountId[]` filter isn't documented: count only transactions that name this account themselves.
+    const txns = (await fetchMercuryTransactions(client, r.mercuryAccountId, { postedStart: w.postedStart })).filter(
+      (t) => t.accountId === r.mercuryAccountId,
+    );
+    return await overlapSource(db, w.companyId, txns);
+  } catch (e) {
+    if (!refusesAccount(e)) throw e;
+    w.unanswered.push({ mercuryAccountId: r.mercuryAccountId, step: "mapping", code: e.code });
+    return null;
+  }
+}
+
 /**
- * For each unmapped account, in order: map it automatically when its recent transactions (posted since the close
- * date − 60 days) are already in the books under one source account; else suggest a Mercury source account by
- * name or last 4 (mapping stays null); else the view proposes a new account.
+ * For each unmapped account Mercury hasn't closed, in order: map it automatically when its recent transactions
+ * (posted since the close date − 60 days) are already in the books under one source account; else suggest a Mercury
+ * source account by name or last 4 (mapping stays null); else the view proposes a new account. An account Mercury
+ * refuses (404 or 400) is only suggested, and is added to `unanswered`; any other failure throws.
  */
 export async function proposeMapping(
   db: DbOrTx,
   client: MercuryClient,
   companyId: string,
+  unanswered: UnansweredAccount[] = [],
 ): Promise<MercuryAccountView[]> {
   const { closeDate } = await loadMercuryCompany(db, companyId);
   const postedStart = addDays(closeDate ?? localToday(), -60);
-  const unmapped = (await selectMercuryAccountRows(db, companyId)).filter((r) => r.mapping === null);
+  const unmapped = (await selectMercuryAccountRows(db, companyId)).filter(awaitsMapping);
   const overlap = new Map<string, string | null>();
   for (const r of unmapped) {
-    // Mercury's `accountId[]` filter isn't documented: count only transactions that name this account themselves.
-    const txns = (await fetchMercuryTransactions(client, r.mercuryAccountId, { postedStart })).filter(
-      (t) => t.accountId === r.mercuryAccountId,
-    );
-    overlap.set(r.mercuryAccountId, await overlapSource(db, companyId, txns));
+    overlap.set(r.mercuryAccountId, await overlapOf(db, client, r, { companyId, postedStart, unanswered }));
   }
   await db.transaction(async (tx) => {
     await loadMercuryCompany(tx, companyId);

@@ -132,6 +132,26 @@ describe("refresh", () => {
     expect(again).toHaveLength(3);
   });
 
+  it("an account Mercury no longer lists is marked closed, is never looked at to map, and opens again if listed", async () => {
+    await refreshMercuryAccounts(db, client(), companyId);
+    mock.on("GET", "/accounts", { accounts: [CHECKING] });
+    const rows = await refreshMercuryAccounts(db, client(), companyId);
+    expect(view(rows, "mx-savings").status).toBe("closed");
+    expect(view(rows, "mx-checking").status).toBe("active");
+    // Read again: nothing changed, so nothing is written.
+    const audits = await db.$count(auditLog, eq(auditLog.companyId, companyId));
+    await refreshMercuryAccounts(db, client(), companyId);
+    expect(await db.$count(auditLog, eq(auditLog.companyId, companyId))).toBe(audits);
+
+    await proposeMapping(db, client(), companyId);
+    const asked = mock.requests.filter((r) => r.path === "/transactions").map((r) => r.query.get("accountId[]"));
+    expect(asked).not.toContain("mx-savings");
+    expect(asked).toContain("mx-checking");
+
+    mock.on("GET", "/accounts", { accounts: [CHECKING, SAVINGS] });
+    expect(view(await refreshMercuryAccounts(db, client(), companyId), "mx-savings").status).toBe("active");
+  });
+
   it("the mirror is READ_ONLY_COMPANY", async () => {
     expect(code(await refreshMercuryAccounts(db, client(), mirrorId).catch((e: unknown) => e))).toBe(
       "READ_ONLY_COMPANY",

@@ -2,10 +2,10 @@
 // accounts back to `since` (the books start) is stored in `mercury_statements`, so years of months can be
 // reconciled. Read-only against Mercury. The cleanup detector compares only statements from the sync start on, so
 // history that disagrees with the books is a reconciliation finding, never a flood of cleanup tasks (P5-2).
-import { eq, max } from "drizzle-orm";
+import { and, eq, max } from "drizzle-orm";
 import { listSourceAccounts } from "../accounts/source-accounts.ts";
 import type { BooksDb } from "../db/client.ts";
-import { companies, mercuryStatements } from "../db/schema.ts";
+import { auditLog, companies, mercuryStatements } from "../db/schema.ts";
 import { loadImportAccount } from "../import/batch-data.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { addDays } from "../reports/periods.ts";
@@ -41,15 +41,24 @@ export interface StatementHistoryOptions {
   today: string;
 }
 
-/** The read window per Mercury account: statements ending before `since` are left out. */
+/** The read window per Mercury account and the ledger it maps to: statements ending before `since` are left out. */
 interface ReadWindow {
-  sinceOf: (mercuryAccountId: string) => string;
+  sinceOf: (mercuryAccountId: string, ledgerId: string) => string;
   today: string;
+}
+
+/** An account Mercury answered for: from which day, into which ledger. */
+interface ReadFrom {
+  mercuryAccountId: string;
+  ledgerId: string;
+  since: string;
 }
 
 interface AccountRead {
   account: StatementHistoryAccount;
   checks: StatementCheck[];
+  /** Set when the account was read (not skipped). */
+  read?: ReadFrom;
 }
 
 const skipped = (sourceAccountId: string | null, name: string, why: StatementHistorySkip): AccountRead => ({
@@ -68,10 +77,11 @@ async function readAccount(
   const { row, sourceAccountId, name } = mapped;
   if (row.cardSign === null) return skipped(sourceAccountId, name, "signUnconfirmed");
   const { ledgerId } = await loadImportAccount(db, companyId, sourceAccountId);
-  const opts = { since: w.sinceOf(row.mercuryAccountId), today: w.today };
+  const opts = { since: w.sinceOf(row.mercuryAccountId, ledgerId), today: w.today };
   try {
     const checks = await readStatementChecks(client, { row, sign: row.cardSign, ledgerId }, opts);
-    return { account: { sourceAccountId, name, stored: checks.length, skipped: null }, checks };
+    const read = { mercuryAccountId: row.mercuryAccountId, ledgerId, since: opts.since };
+    return { account: { sourceAccountId, name, stored: checks.length, skipped: null }, checks, read };
   } catch (e) {
     if (e instanceof MercuryApiError && e.code === "NOT_FOUND") return skipped(sourceAccountId, name, "notListed");
     throw e;
@@ -112,15 +122,35 @@ async function changedChecks(db: DbOrTx, companyId: string, checks: StatementChe
   });
 }
 
+/** The audit row marking an account's one-time full history load into a ledger (what `historyMarks` reads). */
+const HISTORY_ACTION = "mercury.statements_history";
+
+const markKey = (mercuryAccountId: string, ledgerId: string) => `${mercuryAccountId}|${ledgerId}`;
+
+/** The Mercury accounts and ledgers whose full history has been loaded (`markKey`). */
+async function historyMarks(db: DbOrTx, companyId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: auditLog.entityId, after: auditLog.after })
+    .from(auditLog)
+    .where(and(eq(auditLog.companyId, companyId), eq(auditLog.action, HISTORY_ACTION)));
+  return new Set(
+    rows.flatMap((r) => {
+      const ledgerId = (r.after as { ledgerId?: unknown } | null)?.ledgerId;
+      return r.id && typeof ledgerId === "string" ? [markKey(r.id, ledgerId)] : [];
+    }),
+  );
+}
+
 /**
  * Stores what `reads` found that is new or changed, in one transaction with one `mercury.statements_load` audit row of
- * counts (no names: never Mercury's text). `window` is what the audit row records about the read.
+ * counts (no names: never Mercury's text), and one `mercury.statements_history` mark per account in `fullLoads`.
+ * `window` is what the audit row records about the read.
  */
 async function storeReads(
   db: BooksDb,
   companyId: string,
   reads: AccountRead[],
-  audit: { actor: string; window: Record<string, unknown> },
+  audit: { actor: string; window: Record<string, unknown>; fullLoads?: ReadFrom[] },
 ): Promise<StatementHistoryResult> {
   const checks = reads.flatMap((r) => r.checks);
   const result: StatementHistoryResult = { statements: checks.length, accounts: reads.map((r) => r.account) };
@@ -140,6 +170,15 @@ async function storeReads(
         accounts: result.accounts.map(({ name: _n, ...a }) => a),
       },
     });
+    for (const f of audit.fullLoads ?? []) {
+      await writeAudit(tx, companyId, {
+        actor: audit.actor,
+        action: HISTORY_ACTION,
+        entityType: "mercury_account",
+        entityId: f.mercuryAccountId,
+        after: { ledgerId: f.ledgerId, since: f.since },
+      });
+    }
   });
   return result;
 }
@@ -163,20 +202,27 @@ export async function loadMercuryStatementHistory(
   return storeReads(db, companyId, reads, { actor, window: { since: opts.since, today: opts.today } });
 }
 
-/** Per Mercury account, the day after the latest statement stored for it. */
+/** Per Mercury account and ledger (`markKey`), the day after the latest statement stored for it on that ledger. */
 async function storedThrough(db: BooksDb, companyId: string): Promise<Map<string, string>> {
   const rows = await db
-    .select({ id: mercuryStatements.mercuryAccountId, last: max(mercuryStatements.endDate) })
+    .select({
+      id: mercuryStatements.mercuryAccountId,
+      ledgerId: mercuryStatements.ledgerId,
+      last: max(mercuryStatements.endDate),
+    })
     .from(mercuryStatements)
     .where(eq(mercuryStatements.companyId, companyId))
-    .groupBy(mercuryStatements.mercuryAccountId);
-  return new Map(rows.flatMap((r) => (r.last ? [[r.id, addDays(r.last, 1)]] : [])));
+    .groupBy(mercuryStatements.mercuryAccountId, mercuryStatements.ledgerId);
+  return new Map(rows.flatMap((r) => (r.last ? [[markKey(r.id, r.ledgerId), addDays(r.last, 1)]] : [])));
 }
 
 /**
- * The sync's statement step (spec §5.1 step 2): `loadMercuryStatementHistory` made incremental. Each account is read
- * from the day after its latest stored statement, or from the books start when none is stored, so a sync never
- * re-downloads history; an account with no new statements stores nothing. Skips and throws as the history load does.
+ * The sync's statement step (spec §5.1 step 2): `loadMercuryStatementHistory` made incremental. Once per Mercury
+ * account and the ledger it maps to now, the account's whole history is read from the books start (ruling R-T4b: the
+ * owner's "Load statements" is gone), and a `mercury.statements_history` mark records it; a remapped account is read
+ * again for its new ledger (#23). After that, each account is read from the day after its latest statement stored on
+ * its current ledger, so a sync never re-downloads history; an account with no new statements stores nothing. Skips
+ * and throws as the history load does.
  */
 export async function loadNewStatements(
   db: BooksDb,
@@ -188,9 +234,16 @@ export async function loadNewStatements(
   await loadMercuryCompany(db, companyId);
   const [company] = await db.select().from(companies).where(eq(companies.id, companyId));
   const booksStart = company?.booksStartDate ?? opts.today;
+  const loaded = await historyMarks(db, companyId);
   const after = await storedThrough(db, companyId);
-  const sinceOf = (id: string) => after.get(id) ?? booksStart;
+  const sinceOf = (id: string, ledgerId: string) => {
+    const key = markKey(id, ledgerId);
+    return loaded.has(key) ? (after.get(key) ?? booksStart) : booksStart;
+  };
   const reads = await readAll(db, client, companyId, { sinceOf, today: opts.today });
-  const window = { since: booksStart, sinceByAccount: Object.fromEntries(after), today: opts.today };
-  return storeReads(db, companyId, reads, { actor, window });
+  const done = reads.flatMap((r) => (r.read ? [r.read] : []));
+  const fullLoads = done.filter((r) => !loaded.has(markKey(r.mercuryAccountId, r.ledgerId)));
+  const sinceByAccount = Object.fromEntries(done.map((r) => [r.mercuryAccountId, r.since]));
+  const window = { since: booksStart, sinceByAccount, today: opts.today };
+  return storeReads(db, companyId, reads, { actor, window, fullLoads });
 }

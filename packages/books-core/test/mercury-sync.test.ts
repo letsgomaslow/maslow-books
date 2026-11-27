@@ -40,6 +40,7 @@ import {
   UNAUTHORIZED_MESSAGE,
   undoBatch,
   updateAiSettings,
+  updateSourceAccount,
 } from "../src/index.ts";
 import { diagnosticOf } from "../src/mercury/errors.ts";
 import { addExportEntry, withFixtureCopy } from "./helpers.ts";
@@ -1073,6 +1074,8 @@ describe("sync status", () => {
     await s.setSign(CARD, null);
     const status = await getSyncStatus(s.db, s.companyId);
     expect(status.lastRun).toMatchObject({ ok: true, message: null });
+    // Each run has its id, so the header can tell a run it didn't see start from the last one (review I1).
+    expect(status.lastRun?.id).toEqual(expect.any(String));
     expect(status.nextRunAfter?.getTime()).toBe((status.lastOkAt?.getTime() ?? 0) + 20 * 3_600_000);
     expect(status.accounts.find((a) => a.mercuryAccountId === CHECKING)).toMatchObject({ posted: 3, status: "synced" });
     expect(status.accounts.find((a) => a.mercuryAccountId === CARD)?.status).toBe("paused");
@@ -1393,5 +1396,58 @@ describe("step 1, accounts and signs: what Refresh accounts and Check again did 
     expect(r.ok).toBe(true);
     expect((await rowOf(CARD))?.cardSign).toBe("asIs");
     expect(account(r, CARD)).toMatchObject({ status: "synced", posted: 1 });
+  });
+
+  /** What the run kept about accounts Mercury wouldn't answer for in step 1. */
+  const unanswered = async () => {
+    const [last] = await s.db
+      .select({ counts: mercurySyncRuns.counts })
+      .from(mercurySyncRuns)
+      .where(eq(mercurySyncRuns.companyId, s.companyId))
+      .orderBy(sql`${mercurySyncRuns.startedAt} desc`)
+      .limit(1);
+    return (last?.counts as { unanswered?: unknown } | undefined)?.unanswered;
+  };
+
+  it("a paused card whose statements answer 404 stays paused, and the rest of the sync succeeds", async () => {
+    await s.setSign(CARD, null);
+    mock.on("GET", `/credit/${CARD}/statements`, answer(404, { errors: { message: "Not found" } }));
+    s.world.txns.push(sent("ck-1", CHECKING, "2026-03-04", -12));
+    const r = await run();
+    expect(r.ok).toBe(true);
+    expect(account(r, CARD)).toMatchObject({ status: "paused", posted: 0 });
+    expect(account(r, CHECKING)).toMatchObject({ status: "synced", posted: 1 });
+    expect((await rowOf(CARD))?.cardSign).toBeNull();
+    expect(await unanswered()).toEqual([{ mercuryAccountId: CARD, step: "sign", code: "NOT_FOUND" }]);
+  });
+
+  it("an unmapped account Mercury refuses to list transactions for stays unmapped, and the rest syncs", async () => {
+    s.world.depository = [
+      { id: CHECKING, name: "Mercury Checking", kind: "checking" },
+      { id: "mx-gone", name: "Gone Savings", kind: "savings" },
+    ];
+    s.world.refuse = { "mx-gone": 400 };
+    s.world.txns.push(sent("ck-1", CHECKING, "2026-03-04", -12));
+    const r = await run();
+    expect(r.ok).toBe(true);
+    expect(account(r, "mx-gone")).toMatchObject({ status: "needsMapping" });
+    expect(account(r, CHECKING)).toMatchObject({ status: "synced", posted: 1 });
+    expect((await rowOf("mx-gone"))?.mapping).toBeNull();
+    expect(await unanswered()).toEqual([{ mercuryAccountId: "mx-gone", step: "mapping", code: "BAD_REQUEST" }]);
+  });
+
+  it("a paused account whose books account is archived is not checked again", async () => {
+    await s.setSign(CARD, null);
+    await updateSourceAccount(s.db, s.companyId, await s.sourceId("Mercury Credit"), { archived: true }, "test");
+    const before = mock.requests.length;
+    const r = await run();
+    expect(r.ok).toBe(true);
+    const asked = mock.requests.slice(before).filter((q) => q.path.startsWith(`/credit/${CARD}`));
+    expect(asked).toEqual([]);
+    const detected = await s.db.$count(
+      auditLog,
+      and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "mercury.detect_sign"), eq(auditLog.entityId, CARD)),
+    );
+    expect(detected).toBe(0);
   });
 });

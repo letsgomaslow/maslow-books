@@ -219,6 +219,47 @@ describe("seedStartingBalances", () => {
     expect(nextStarts).toEqual(["2026-03-01"]);
     expect((await view(savingsId))?.balanceCents).toBe(102500n);
   });
+  it("an account synced before it could be seeded: rows in the opening leave the waiting batch, and the rest post once", async () => {
+    const savingsId = await addAccount("mx-savings", "Mercury Savings", "savings");
+    // Feb 20 (+40.00) is before the statement end E (Feb 28); Mar 5 (+25.00) is after it.
+    s.world.txns.push(sent("sv-old", "mx-savings", "2026-02-20", 40), sent("sv-1", "mx-savings", "2026-03-05", 25));
+    // Before Wave 1: no statement yet, so nothing is seeded, and both rows wait (the sign is only the default).
+    const first = await sync();
+    expect(first.accounts.find((a) => a.mercuryAccountId === "mx-savings")).toMatchObject({
+      status: "awaitingStatement",
+    });
+    expect(await mercuryRows("mx-savings")).toEqual(
+      expect.arrayContaining([
+        { id: "sv-old", state: "staged" },
+        { id: "sv-1", state: "staged" },
+      ]),
+    );
+
+    // Mercury then closes February (1040.00, which holds the Feb 20 row) and March (1065.00).
+    s.world.statements["mx-savings"] = [FEB(1040), statement("2026-03-01", "2026-03-31", 1065)];
+    const r = await sync();
+    expect(r.ok).toBe(true);
+    expect(r.accounts.find((a) => a.mercuryAccountId === "mx-savings")).toMatchObject({ status: "synced", posted: 1 });
+    expect((await view(savingsId))?.startingBalance).toMatchObject({ date: "2026-02-28", amountCents: 104000n });
+    const rows = await mercuryRows("mx-savings");
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { id: "sv-old", state: "skipped" },
+        { id: "sv-1", state: "posted" },
+      ]),
+    );
+    // The opening plus March only: the Feb 20 row is never booked a second time.
+    expect((await view(savingsId))?.balanceCents).toBe(106500n);
+    const [after] = await s.db.select().from(mercuryAccounts).where(eq(mercuryAccounts.mercuryAccountId, "mx-savings"));
+    expect(after?.signVerifiedOn).toBe(TODAY);
+    const excluded = await s.db
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, s.companyId), eq(auditLog.action, "import.edit_row")));
+    expect(excluded).toHaveLength(1);
+  });
+
   it("a zero seed is recorded once, and the account is still read from the day after it", async () => {
     const savingsId = await addAccount("mx-savings", "Mercury Savings", "savings");
     await detectCardSign(s.db, s.client(), s.companyId, "mx-savings");
