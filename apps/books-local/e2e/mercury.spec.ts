@@ -2,8 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 // Deep imports, never the books-core barrel: it would load PGlite in the Playwright runner (ruling G16).
 import { localToday } from "../../../packages/books-core/src/dates.ts";
 import { MERCURY_BOOKS_END } from "../../../packages/books-core/src/mercury/books-pull.ts";
-import type { MercuryMock } from "../../../packages/books-core/test/support/mock-server.ts";
 import { expect, test } from "./fixtures.ts";
+import { connect, mercurySection, mock } from "./mercury-steps.ts";
 import {
   booksEntry,
   CARD,
@@ -20,8 +20,6 @@ import {
 // local mock Mercury. Never the real API: the server's BOOKS_MERCURY_BASE_URL is the mock, the token a fake.
 test.use({ mercury: true });
 
-/** Fake, and only ever sent to the mock. */
-const TOKEN = "secret-token:e2e-not-real-0000abcd";
 /** Three checking payments after the export: what the sync brings in. */
 const NEW = [
   paid("m-e2e-1", CHECKING, "2026-03-05", -42, "Northwind Cloud"),
@@ -42,13 +40,6 @@ function checkingWorld(): MercuryWorld {
   };
 }
 
-function mock(m: MercuryMock | null): MercuryMock {
-  if (!m) throw new Error("this spec needs the mock Mercury (test.use({ mercury: true }))");
-  return m;
-}
-
-const mercurySection = (page: Page): Locator => page.getByRole("region", { name: "Mercury connection" });
-
 /** The first sync mapped Checking by its overlap with the export, and confirmed its sign; resolves with the table. */
 async function expectCheckingMapped(section: Locator): Promise<Locator> {
   const table = section.getByRole("table", { name: "Mercury accounts" });
@@ -56,28 +47,6 @@ async function expectCheckingMapped(section: Locator): Promise<Locator> {
     /Amounts confirmed against \d+ transactions already in your books/,
   );
   return table;
-}
-
-/**
- * Settings → Mercury connection: paste the token, which starts the first sync (it lists Mercury's accounts, maps
- * Checking by its overlap with the export, and brings in what's new), then Test connection reads the organization.
- * The mock answers the look back over the export whatever its dates during that first sync (the fixture's dates are
- * fixed; the look back moves with today). Resolves with the section once the first sync has said what it brought.
- */
-async function connect(page: Page, world: MercuryWorld): Promise<Locator> {
-  await page.goto("/settings");
-  const section = mercurySection(page);
-  await section.getByRole("button", { name: "Add token" }).click();
-  const dialog = page.getByRole("dialog", { name: "Connect Mercury" });
-  await dialog.getByLabel("Mercury API token").fill(TOKEN);
-  world.ignoreDates = true;
-  await dialog.getByRole("button", { name: "Save token" }).click();
-  await expect(section).toContainText("Token saved · token ••••abcd");
-  await expect(section.getByRole("status").filter({ hasText: /^Connected\./ })).toBeVisible();
-  world.ignoreDates = false;
-  await section.getByRole("button", { name: "Test connection" }).click();
-  await expect(section).toContainText(`Connected to ${ORG_NAME} · token ••••abcd`);
-  return section;
 }
 
 /** Transactions from Feb 1, 2026 on: the header's count. */

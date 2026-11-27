@@ -34,11 +34,14 @@ async function answerFor(answers: FakeAnswers, req: AiRequest<unknown>): Promise
   return req.file ? answers.get(await sha256Of(req.file.path)) : undefined;
 }
 
-/** Answers read from `<dir>/<sha256 of the file>.json` at run time (e2e's `BOOKS_AI_FAKE_DIR`); none without a file. */
+/**
+ * Answers read at run time (e2e's `BOOKS_AI_FAKE_DIR`): from `<dir>/<sha256 of the file>.json` for a request with a
+ * file, else from `<dir>/<schemaName>.json` (e.g. `auto_categories.json`); none when that file doesn't exist.
+ */
 export function fakeAnswersFromDir(dir: string): FakeAnswers {
   return async (req) => {
-    if (!req.file) return undefined;
-    const text = await readFile(join(dir, `${await sha256Of(req.file.path)}.json`), "utf8").catch(() => null);
+    const name = req.file ? await sha256Of(req.file.path) : req.schemaName;
+    const text = await readFile(join(dir, `${name}.json`), "utf8").catch(() => null);
     return text === null ? undefined : JSON.parse(text);
   };
 }

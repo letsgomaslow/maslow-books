@@ -104,6 +104,12 @@ export async function writeFakeAnswers(aiDir: string, items: readonly Answerable
   }
 }
 
+/** The fake AI provider's answer to every request with no file and this schema (`<aiDir>/<schemaName>.json`). */
+export async function writeSchemaAnswer(aiDir: string, schemaName: string, value: unknown): Promise<void> {
+  await mkdir(aiDir, { recursive: true });
+  await writeFile(join(aiDir, `${schemaName}.json`), JSON.stringify(value));
+}
+
 export const sha256 = (file: UploadFile): string => createHash("sha256").update(file.buffer).digest("hex");
 
 /** One receipt for one purchase: about 8% tax, the rest one line item. */

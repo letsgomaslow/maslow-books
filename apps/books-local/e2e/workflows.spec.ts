@@ -47,10 +47,7 @@ async function expectReadOnlyEntry(dialog: Locator, closedThrough: string): Prom
 }
 
 test("1. inline categorize and save shows the new category with the Manual badge", async ({ page }) => {
-  // Detect first, so E8 has an open "uncategorized" task that the save below must clear.
-  await page.goto(`/cleanup-tasks?${ALL}`);
-  await page.getByRole("button", { name: "Re-check now" }).click();
-  await expect(page.getByRole("button", { name: "Fix E8 Unknown Merchant" })).toBeVisible();
+  // E8 waits in Uncategorized (it is also under Home's "Needs a category"); the grid's pick moves it out.
   await openTransactions(page);
   const row = txRow(page, "E8 Unknown Merchant");
   await expect(row.getByText("Uncategorized", { exact: true }).first()).toBeVisible();
@@ -67,7 +64,7 @@ test("1. inline categorize and save shows the new category with the Manual badge
   ).toBeVisible();
   await expect(row.getByText("Manual", { exact: true })).toBeVisible();
 
-  // The fixed task no longer blocks February's close, with no Re-check.
+  // Nothing is left in Uncategorized to block February's close.
   const dialog = await openCloseDialog(page, "2026-02-28");
   await expect(checklistItem(dialog, "Open cleanup tasks")).toHaveText("✓ Open cleanup tasks 0");
   await expect(checklistItem(dialog, "Uncategorized balance")).toHaveText("✓ Uncategorized balance 0");
@@ -98,10 +95,12 @@ test("2. a split into two categories posts a balanced three-line journal entry",
 });
 
 test("3. bulk-selected rows marked reviewed leave the To review filter", async ({ page }) => {
-  await openTransactions(page, "&review=unreviewed");
+  // Not E9: its earlier pick (method `ai`) was approved at start-up by Wave 1's one-time backfill.
+  await page.goto(`/transactions?${ALL}&review=unreviewed`);
+  await expect(txRow(page, "E8 Unknown Merchant")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Review" })).toHaveValue("unreviewed");
   const rows = bodyRows(page);
-  await expect(rows).toHaveCount(4);
+  await expect(rows).toHaveCount(3);
 
   await page.getByRole("checkbox", { name: "Select E7 Transfer to Savings" }).check();
   await page.getByRole("checkbox", { name: "Select E6 Placeholder Software" }).check();
@@ -110,8 +109,7 @@ test("3. bulk-selected rows marked reviewed leave the To review filter", async (
 
   await expect(txRow(page, "E7 Transfer to Savings")).toHaveCount(0);
   await expect(txRow(page, "E6 Placeholder Software")).toHaveCount(0);
-  await expect(rows).toHaveCount(2);
-  await expect(txRow(page, "E9 Owner deposit")).toBeVisible();
+  await expect(rows).toHaveCount(1);
   await expect(txRow(page, "E8 Unknown Merchant")).toBeVisible();
 });
 
