@@ -1,6 +1,7 @@
 import { useAiUsage } from "../../../api/hooks";
 import type { AiProviderListing, AiUsageSummary, IsoDate } from "../../../api/types";
 import { ErrorAlert } from "../../../components/ErrorAlert";
+import { loadState } from "../../../components/loadState";
 import { formatCents } from "../../../format/money";
 
 /** Micro-USD as dollars, rounded to the cent ("$0.42"); a cost under half a cent is "under $0.01". */
@@ -30,7 +31,8 @@ const count = (n: number): string => n.toLocaleString("en-US");
 export function UsageSummary({ providers, since }: { providers: AiProviderListing[]; since: IsoDate }) {
   const usage = useAiUsage({ since });
   const byId = new Map(providers.map((p) => [p.descriptor.id, p.descriptor]));
-  if (usage.error) return <ErrorAlert message={`Could not load AI usage: ${usage.error.message}`} />;
+  const load = loadState(usage);
+  if (load.kind === "failed") return <ErrorAlert message={`Could not load AI usage: ${load.error.message}`} />;
   if (!usage.data) return <p className="mb-report__loading">Loading AI usage…</p>;
   const rows = usage.data.filter((u) => u.runs > 0);
   return (

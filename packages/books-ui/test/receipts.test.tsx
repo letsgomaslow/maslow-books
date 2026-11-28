@@ -9,7 +9,7 @@ import {
   type ReceiptUploadResult,
   TransactionsScreen,
 } from "../src/index";
-import { type Call, defaultRoutes, renderInShell, stubLayout, WORKING } from "./helpers";
+import { apiError, type Call, defaultRoutes, renderInShell, stubLayout, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const NO_AI = { enabled: [], defaultProvider: null, overrides: {}, models: {} };
@@ -126,6 +126,49 @@ describe("Receipts", () => {
         body: { entryId: "e-7" },
       }),
     );
+  });
+
+  test("a matched receipt on a locked transaction offers no 'Use suggested category'; Detach stays", async () => {
+    // WORKING is locked through Dec 31, 2025: the Nov 10, 2025 transaction can't change category.
+    const locked = receipt({
+      id: "r-3",
+      fileId: "f-3",
+      merchant: "Old Diner",
+      status: "matched",
+      suggestedLedger: { id: "l-meals", name: "Meals" },
+      matchedEntry: { id: "e-3", date: "2025-11-10", description: "OLD DINER", amountCents: "-1500" },
+    });
+    const open = { ...MATCHED, suggestedLedger: { id: "l-meals", name: "Meals" } };
+    renderInShell("/receipts?status=matched", { ...defaultRoutes(), [`GET ${co}/receipts`]: [locked, open] }, SCREENS);
+    const lockedCard = await screen.findByRole("article", { name: /Old Diner/ });
+    expect(within(lockedCard).queryByRole("button", { name: /Use suggested category/ })).not.toBeInTheDocument();
+    expect(within(lockedCard).getByRole("button", { name: "Detach" })).toBeInTheDocument();
+    const openCard = screen.getByRole("article", { name: /Corner Bistro/ });
+    expect(within(openCard).getByRole("button", { name: "Use suggested category: Meals" })).toBeInTheDocument();
+  });
+
+  test("a category change refused for a locked month says so in plain words, with Fix in a later month", async () => {
+    const open = { ...MATCHED, suggestedLedger: { id: "l-meals", name: "Meals" } };
+    const raw = "Entry 3f2b8c1a-1111-4222-8333-444455556666 is in a closed period";
+    const { router } = renderInShell(
+      "/receipts?status=matched",
+      {
+        ...defaultRoutes(),
+        [`GET ${co}/receipts`]: [open],
+        [`POST ${co}/receipts/r-1/apply-category`]: apiError(409, "CLOSED_PERIOD", raw),
+      },
+      SCREENS,
+    );
+    const card = await screen.findByRole("article", { name: /Corner Bistro/ });
+    await userEvent.click(within(card).getByRole("button", { name: "Use suggested category: Meals" }));
+    const toast = await screen.findByRole("alert");
+    expect(toast).toHaveTextContent(
+      /Could not change the category: March( 2026)? is locked, so this can't change it\./,
+    );
+    expect(toast).not.toHaveTextContent(/closed|3f2b8c1a/);
+    await userEvent.click(within(toast).getByRole("button", { name: "Fix in a later month" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/cleanup-tasks"));
+    expect(router.state.location.search).toBe("?correct=e-1");
   });
 
   test("the entry panel lists the attachment, with Detach and the suggested category", async () => {

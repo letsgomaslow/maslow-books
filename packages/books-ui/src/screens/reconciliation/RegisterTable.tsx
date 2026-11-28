@@ -1,6 +1,7 @@
 import { useReconciliationRegister } from "../../api/hooks";
 import type { ReconcileRegister, ReconciliationPeriod } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { useOpenEntry } from "../reports/useOpenEntry";
@@ -53,7 +54,9 @@ function RegisterRows({ register }: { register: ReconcileRegister }) {
 export function RegisterTable({ sourceAccountId, period }: RegisterTableProps) {
   const query = useReconciliationRegister(sourceAccountId, period.endDate);
   const register = query.data?.endDate === period.endDate ? query.data : undefined;
-  if (query.error) return <ErrorAlert message={`Could not load the register: ${query.error.message}`} />;
+  // Another period's register isn't this one's: it counts as no data.
+  const load = loadState({ data: register, error: query.error });
+  if (load.kind === "failed") return <ErrorAlert message={`Could not load the register: ${load.error.message}`} />;
   if (!register) return <p className="mb-report__loading">Loading the register…</p>;
   return (
     <section className="mb-recon__register" aria-label="Register">

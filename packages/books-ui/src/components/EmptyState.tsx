@@ -1,6 +1,7 @@
 import { isValidElement, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Button } from "./Button";
+import { type LoadableQuery, loadState } from "./loadState";
 
 /** The one next step: a link to another page, or a button that does something here. */
 export type EmptyAction = { label: string; to: string } | { label: string; onClick: () => void };
@@ -45,18 +46,31 @@ export function EmptyState({ message, title, description, action }: EmptyStatePr
   );
 }
 
-/** Why a list is empty: still finding out, nothing at all, the filters, or only the chosen period. */
-export type EmptyCase = "loading" | "yet" | "filters" | "period";
+/** Why a list is empty: still finding out, a count failed, nothing at all, the filters, or only the chosen period. */
+export type EmptyCase = "loading" | "failed" | "yet" | "filters" | "period";
+
+/** A count of rows: its number once known, and its error (a count that wasn't asked for has neither). */
+export type CountQuery = LoadableQuery<number>;
+
+/** The count, or why there isn't one: still loading (or the server can't be reached: `loadState`), or failed. */
+function countOf(q: CountQuery): number | "loading" | "failed" {
+  const state = loadState(q);
+  return state.kind === "ready" ? state.data : state.kind;
+}
 
 /**
  * `period`: how many rows the chosen period has with no filters (only needed when filters are on); `all`: how many
- * the business has in any period (only needed once the period is empty). A count not asked for may be undefined.
+ * the business has in any period (only needed once the period is empty). A count not asked for has no data. A count
+ * that failed is "failed", never "loading" forever; one that failed because the server can't be reached stays
+ * "loading" (the app-wide banner says why, spec H3).
  */
-export function emptyCase(filtersActive: boolean, period: number | undefined, all: number | undefined): EmptyCase {
+export function emptyCase(filtersActive: boolean, period: CountQuery, all: CountQuery): EmptyCase {
   if (filtersActive) {
-    if (period === undefined) return "loading";
-    if (period > 0) return "filters";
+    const inPeriod = countOf(period);
+    if (typeof inPeriod !== "number") return inPeriod;
+    if (inPeriod > 0) return "filters";
   }
-  if (all === undefined) return "loading";
-  return all > 0 ? "period" : "yet";
+  const anywhere = countOf(all);
+  if (typeof anywhere !== "number") return anywhere;
+  return anywhere > 0 ? "period" : "yet";
 }

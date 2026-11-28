@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { LedgerPicker } from "../../components/LedgerPicker";
+import { loadState } from "../../components/loadState";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
@@ -110,7 +111,8 @@ function InvoiceChoice(props: { value: string; depositCents: bigint; onChange: (
   const id = useId();
   const open = useInvoices({ open: true });
   const fits = (open.data ?? []).filter((i) => toBigCents(i.balanceCents) >= props.depositCents);
-  if (open.error) return <ErrorAlert message={`Could not load the open invoices: ${open.error.message}`} />;
+  const load = loadState(open);
+  if (load.kind === "failed") return <ErrorAlert message={`Could not load the open invoices: ${load.error.message}`} />;
   return (
     <div className="mb-field">
       <label htmlFor={id} className="mb-field__label">

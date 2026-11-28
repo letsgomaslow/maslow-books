@@ -7,9 +7,11 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { useToast } from "../../components/Toast";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate } from "../../format/date";
+import { plainError } from "../../format/plainError";
 import { DiscardFileDialog } from "./DiscardFileDialog";
 
 const STATUS_TEXT: Record<ImportHistoryRow["status"], string> = {
@@ -38,6 +40,7 @@ function undoText(b: ImportHistoryRow): string {
 function UndoDialog({ batch, onClose }: { batch: ImportHistoryRow; onClose: () => void }) {
   const undo = useUndoImport();
   const toast = useToast();
+  const failed = undo.error ? plainError(undo.error) : null;
   const run = () =>
     undo.mutateAsync({ batchId: batch.id }).then(
       ({ removed }) => {
@@ -62,7 +65,7 @@ function UndoDialog({ batch, onClose }: { batch: ImportHistoryRow; onClose: () =
         </>
       }
     >
-      <ErrorAlert message={undo.error ? undo.error.message : null} />
+      <ErrorAlert message={failed?.message} fix={failed?.fix} />
     </Dialog>
   );
 }
@@ -96,7 +99,8 @@ export function ImportHistory({ account }: { account: SourceAccount }) {
   const history = useImportHistory(account.id);
   const [undoing, setUndoing] = useState<ImportHistoryRow | null>(null);
   const [discarding, setDiscarding] = useState<ImportHistoryRow | null>(null);
-  if (history.error) return <ErrorAlert message={`Could not load the imports: ${history.error.message}`} />;
+  const load = loadState(history);
+  if (load.kind === "failed") return <ErrorAlert message={`Could not load the imports: ${load.error.message}`} />;
   if (!history.data) return <p className="mb-report__loading">Loading imports…</p>;
   if (history.data.length === 0) {
     return (

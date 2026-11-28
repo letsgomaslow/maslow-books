@@ -9,6 +9,7 @@ import {
 import type { MercuryConnection, MercurySyncResult } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
+import { screenError } from "../../../components/loadState";
 import { useToast } from "../../../components/Toast";
 import { useHashTarget } from "../../../components/useHashTarget";
 import { BANK_CONNECTION_NAME } from "../../../format/bankName";
@@ -98,7 +99,7 @@ export function MercurySection() {
     setImported(true);
     startSync();
   };
-  const failure = connection.error ?? importToken.error ?? remove.error ?? test.error;
+  const failure = screenError(connection) ?? importToken.error ?? remove.error ?? test.error;
   const failed = failure ? plainError(failure, { onReplaceToken: openTokenDialog }) : null;
   useHashTarget("mercury", c !== undefined);
   return (

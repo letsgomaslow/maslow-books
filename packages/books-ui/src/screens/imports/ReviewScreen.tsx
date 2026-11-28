@@ -14,6 +14,7 @@ import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
 import { withoutLedgers } from "../../components/LedgerPicker";
+import { loadState } from "../../components/loadState";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { useToast } from "../../components/Toast";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
@@ -234,7 +235,10 @@ function ReviewBody({ review, onPosted }: { review: BatchReview; onPosted: (r: I
 /** "Change columns" for a staged CSV: the file's first rows (read again) and the mapping in use. */
 function Remap({ batchId, onDone }: { batchId: string; onDone: () => void }) {
   const preview = useImportCsvPreview(batchId);
-  if (preview.error) return <ErrorAlert message={`Could not read the file's columns: ${preview.error.message}`} />;
+  const load = loadState(preview);
+  if (load.kind === "failed") {
+    return <ErrorAlert message={`Could not read the file's columns: ${load.error.message}`} />;
+  }
   if (!preview.data) return <p className="mb-report__loading">Reading the file…</p>;
   return <MappingStep batchId={batchId} preview={preview.data} onDone={onDone} onCancel={onDone} />;
 }
@@ -312,7 +316,8 @@ function Review({ batchId }: { batchId: string }) {
     } else setPosted(result);
   };
   let body: ReactNode;
-  if (review.error) body = <ErrorAlert message={`Could not load the import: ${review.error.message}`} />;
+  const load = loadState(review);
+  if (load.kind === "failed") body = <ErrorAlert message={`Could not load the import: ${load.error.message}`} />;
   else if (!r) body = <p className="mb-report__loading">Loading the import…</p>;
   else if (alreadyAdded) body = <AlreadyAdded batchId={batchId} on={r.batch.postedAt ?? r.batch.createdAt} />;
   else if (needsMapping && r.csv && !readOnly)

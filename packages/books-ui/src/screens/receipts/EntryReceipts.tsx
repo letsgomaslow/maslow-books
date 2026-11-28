@@ -11,16 +11,17 @@ import { useCompany } from "../../api/provider";
 import type { EntryAttachment, EntryDetail } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
-import { useToast } from "../../components/Toast";
-import { formatDate } from "../../format/date";
+import { useFailureToast } from "../../components/Toast";
+import { formatDate, todayIso } from "../../format/date";
 import { formatCents } from "../../format/money";
+import type { PlainErrorContext } from "../../format/plainError";
+import { monthName } from "../home/needsYouText";
 
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : "Something went wrong");
-
+/** Runs a receipt write; a failure is a toast in plain words, with its fix (the entry stays as it was). */
 function useRun() {
-  const toast = useToast();
-  return (what: string, p: Promise<unknown>) =>
-    void p.catch((e: unknown) => toast.show(`Could not ${what}: ${messageOf(e)}`, { tone: "error" }));
+  const failed = useFailureToast();
+  return (what: string, p: Promise<unknown>, ctx?: PlainErrorContext) =>
+    void p.catch((e: unknown) => failed(what, e, ctx));
 }
 
 /** One attached file: a thumbnail link to it, Detach, and the receipt's suggested category on request. */
@@ -46,7 +47,12 @@ function Attachment({ a, detail }: { a: EntryAttachment; detail: EntryDetail }) 
       {canApply && a.receiptId ? (
         <Button
           size="sm"
-          onClick={() => run("change the category", apply.mutateAsync({ receiptId: a.receiptId ?? "" }))}
+          onClick={() =>
+            run("change the category", apply.mutateAsync({ receiptId: a.receiptId ?? "" }), {
+              month: monthName(detail.entry.date, todayIso()),
+              correctEntryId: detail.entry.id,
+            })
+          }
         >
           {`Use suggested category: ${suggested.name}`}
         </Button>

@@ -8,6 +8,7 @@ import { CategorizeLink } from "../../components/CategorizeLink";
 import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
 import { dollars, formatCents, toBigCents } from "../../format/money";
 import { StartingBalanceFixOffer } from "../accounts/StartingBalanceFixOffer";
@@ -113,8 +114,9 @@ interface ChecklistBodyProps {
 
 function ChecklistBody({ query, items, fixes, valid, from, to }: ChecklistBodyProps) {
   if (!valid) return <p className="mb-report__note">Choose a date to see the checklist.</p>;
-  if (query.error) {
-    return <ErrorAlert message={`Could not load the checklist: ${query.error.message}`} />;
+  const load = loadState({ data: items, error: query.error });
+  if (load.kind === "failed") {
+    return <ErrorAlert message={`Could not load the checklist: ${load.error.message}`} />;
   }
   if (!items) return <p className="mb-report__loading">Checking…</p>;
   return (

@@ -1,14 +1,11 @@
 import { type Query, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError } from "../../api/client";
-import { plainError } from "../../format/plainError";
+import { isUnreachable, plainError } from "../../format/plainError";
 import { ErrorAlert } from "../ErrorAlert";
 
-const isUnreachable = (q: Query): boolean =>
-  q.isActive() &&
-  q.state.status === "error" &&
-  q.state.error instanceof ApiError &&
-  q.state.error.code === "UNREACHABLE";
+const failedUnreachable = (q: Query): boolean =>
+  q.isActive() && q.state.status === "error" && isUnreachable(q.state.error);
 
 /**
  * One "can't reach Maslow Books" notice for the whole app, however many queries failed. It shows while any query on
@@ -20,7 +17,7 @@ export function UnreachableBanner() {
   const [down, setDown] = useState(false);
   useEffect(() => {
     const cache = queryClient.getQueryCache();
-    const update = () => setDown(cache.findAll().some(isUnreachable));
+    const update = () => setDown(cache.findAll().some(failedUnreachable));
     update();
     return cache.subscribe(update);
   }, [queryClient]);

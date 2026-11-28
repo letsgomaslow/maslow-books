@@ -7,6 +7,7 @@ import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
+import { loadState } from "../../components/loadState";
 import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
@@ -149,7 +150,10 @@ interface BodyProps {
 }
 
 function WorksheetBody({ sheet, data, status, onPick }: BodyProps) {
-  if (sheet.error) return <ErrorAlert message={`Could not load the card payments: ${sheet.error.message}`} />;
+  const load = loadState({ data, error: sheet.error });
+  if (load.kind === "failed") {
+    return <ErrorAlert message={`Could not load the card payments: ${load.error.message}`} />;
+  }
   if (!data) return <p className="mb-report__loading">Loading card payments…</p>;
   if (data.rows.length === 0) {
     return <EmptyState title={status === "open" ? "No open card payments" : "No card payments"} />;

@@ -6,7 +6,7 @@ import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { Icon } from "../../components/icons";
 import { type Loadable, LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
-import { useToast } from "../../components/Toast";
+import { useFailureToast, useToast } from "../../components/Toast";
 
 type Tag = { id: string; name: string };
 
@@ -138,14 +138,11 @@ export function TagPicker({ entryId, tags, readOnly, locked }: TagPickerProps) {
   const setTags = useSetEntryTags();
   const tagList = useTags();
   const groups = tagList.data?.groups ?? [];
-  const toast = useToast();
+  const failed = useFailureToast();
   const has = new Set(tags.map((t) => t.id));
   const addable = tagOptions(groups, (t) => t.enabled && !has.has(t.id));
   const change = (patch: { add?: string[]; remove?: string[] }) =>
-    setTags.mutate(
-      { entryIds: [entryId], ...patch },
-      { onError: (e) => toast.show(`Could not change tags: ${e.message}`, { tone: "error" }) },
-    );
+    setTags.mutate({ entryIds: [entryId], ...patch }, { onError: (e) => failed("change tags", e) });
   return (
     <fieldset className="mb-entry-tags">
       <legend className="mb-section-title">Tags</legend>

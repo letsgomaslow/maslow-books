@@ -4,8 +4,10 @@ import type { EntryDetail, LedgerNode, SplitInput } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
-import { useSavedUndoToast, useToast } from "../../components/Toast";
+import { useFailureToast, useSavedUndoToast } from "../../components/Toast";
+import { todayIso } from "../../format/date";
 import { formatCents, parseDecimalCents, sumCents, toBigCents } from "../../format/money";
+import { monthName } from "../home/needsYouText";
 
 interface SplitRow {
   key: number;
@@ -34,7 +36,7 @@ export interface SplitEditorProps {
  */
 export function SplitEditor({ detail, ledgers, onDirtyChange, onSaved }: SplitEditorProps) {
   const id = useId();
-  const toast = useToast();
+  const failed = useFailureToast();
   const recategorize = useRecategorize();
   const restore = useRestoreCategorization();
   const savedUndo = useSavedUndoToast();
@@ -52,7 +54,7 @@ export function SplitEditor({ detail, ledgers, onDirtyChange, onSaved }: SplitEd
       },
       (e: Error) => {
         split.keepLines();
-        toast.show(`Could not save: ${e.message}`, { tone: "error" });
+        failed("save", e, { month: monthName(detail.entry.date, todayIso()), correctEntryId: detail.entry.id });
       },
     );
   };

@@ -1,4 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { type PlainErrorContext, plainError } from "../format/plainError";
 
 export type ToastTone = "info" | "success" | "error";
 
@@ -31,6 +33,25 @@ export function useToast(): ToastApi {
   const api = useContext(ToastContext);
   if (!api) throw new Error("useToast must be used inside <ToastProvider>");
   return api;
+}
+
+/**
+ * A failed write as an error toast in the owner's words (`plainError`, spec §5.8): "Could not {what}: {message}". The
+ * fix, when there is one, is the toast's button; a link fix navigates.
+ */
+export function useFailureToast(): (what: string, error: unknown, ctx?: PlainErrorContext) => void {
+  const { show } = useToast();
+  const navigate = useNavigate();
+  return useCallback(
+    (what, error, ctx = {}) => {
+      const { message, fix } = plainError(error, ctx);
+      const action = fix
+        ? { label: fix.label, onClick: "to" in fix ? () => void navigate(fix.to) : fix.onClick }
+        : undefined;
+      show(`Could not ${what}: ${message}`, { tone: "error", action });
+    },
+    [show, navigate],
+  );
 }
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));

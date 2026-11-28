@@ -2,6 +2,7 @@ import { useMercuryAccounts, useSetMercuryMapping, useSourceAccounts } from "../
 import type { MercuryAccount, MercuryMappingChoice, SourceAccount, SourceAccountKind } from "../../../api/types";
 import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
+import { screenError } from "../../../components/loadState";
 import { useHashTarget } from "../../../components/useHashTarget";
 
 const IGNORE = "ignore";
@@ -131,13 +132,15 @@ export function AccountMapping() {
   const all = sources.data ?? [];
   const sourceName = (id: string) => all.find((s) => s.id === id)?.name ?? "an existing account";
   const busy = setMapping.isPending;
-  const failure = accounts.error ?? setMapping.error;
+  const failure = screenError(accounts) ?? setMapping.error;
   return (
     <div className="mb-mercury__accounts">
       <h3 className="mb-section-title">Accounts</h3>
       <p className="mb-settings__text">Choose which account in your books each Mercury account syncs into.</p>
       <ErrorAlert message={failure ? `Mercury accounts: ${failure.message}` : null} />
-      {rows.length === 0 ? <p className="mb-muted">No Mercury accounts listed yet. Sync lists them.</p> : null}
+      {accounts.data !== undefined && rows.length === 0 ? (
+        <p className="mb-muted">No Mercury accounts listed yet. Sync lists them.</p>
+      ) : null}
       {rows.length > 0 ? (
         <table className="mb-mini-table mb-mercury__table" aria-label="Mercury accounts">
           <thead>

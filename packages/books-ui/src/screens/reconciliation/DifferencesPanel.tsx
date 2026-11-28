@@ -2,6 +2,7 @@ import { useReconciliationDifferences } from "../../api/hooks";
 import type { IsoDate, ReconcileDifferences, ReconcileSuspect, ReconciliationPeriod } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { screenError } from "../../components/loadState";
 import { SidePanel } from "../../components/SidePanel";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
@@ -94,12 +95,13 @@ function Findings({ d, period, onGoTo }: { d: ReconcileDifferences; period: Reco
 /** "Find the difference": the diff finder for one period, in a side panel (focus trapped, Esc closes). */
 export function DifferencesPanel({ sourceAccountId, period, onClose, onGoTo }: DifferencesPanelProps) {
   const query = useReconciliationDifferences(sourceAccountId, period.endDate);
+  const failed = screenError(query);
   return (
     <SidePanel open onClose={onClose} title="Find the difference" subtitle={formatDate(period.endDate, "long")}>
-      {query.error ? <ErrorAlert message={`Could not look for the difference: ${query.error.message}`} /> : null}
+      {failed ? <ErrorAlert message={`Could not look for the difference: ${failed.message}`} /> : null}
       {query.data ? (
         <Findings d={query.data} period={period} onGoTo={onGoTo} />
-      ) : query.error ? null : (
+      ) : failed ? null : (
         <p className="mb-report__loading">Looking…</p>
       )}
     </SidePanel>

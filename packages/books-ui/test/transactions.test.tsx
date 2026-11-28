@@ -16,6 +16,7 @@ import {
   TransactionsScreen,
 } from "../src/index";
 import {
+  apiError,
   type Call,
   captureDownloads,
   defaultRoutes,
@@ -1132,5 +1133,37 @@ describe("Transactions: empty states", () => {
     renderAt(`/transactions?${PERIOD}&q=zzz`, emptyRoutes(0, 0));
     expect(await screen.findByText(YET)).toBeInTheDocument();
     expect(screen.queryByText("No transactions match these filters.")).not.toBeInTheDocument();
+  });
+
+  it("a count that fails says so, not Loading transactions… forever (M2)", async () => {
+    renderAt(
+      `/transactions?${PERIOD}`,
+      screenRoutes({
+        [`GET ${co}/transactions`]: { rows: [], total: 0 },
+        [`GET ${co}/transactions?limit=1&offset=0`]: apiError(500, "INTERNAL", "The count broke"),
+      }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not load transactions: The count broke");
+    expect(screen.queryByText("Loading transactions…")).not.toBeInTheDocument();
+    expect(screen.queryByText(YET)).not.toBeInTheDocument();
+  });
+
+  it("a count that can't reach the server shows the loading line and the one banner, never an empty sentence", async () => {
+    renderAt(
+      `/transactions?${PERIOD}`,
+      screenRoutes({
+        [`GET ${co}/transactions`]: { rows: [], total: 0 },
+        [`GET ${co}/transactions?limit=1&offset=0`]: () => {
+          throw new TypeError("Failed to fetch");
+        },
+      }),
+    );
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveTextContent("Can't reach Maslow Books. It may have stopped.");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByText("Loading transactions…")).toBeInTheDocument();
+    expect(screen.queryByText(YET)).not.toBeInTheDocument();
+    expect(screen.queryByText("No transactions in this period.")).not.toBeInTheDocument();
   });
 });

@@ -13,9 +13,11 @@ import { useCompany } from "../../api/provider";
 import type { Receipt, ReceiptFieldsInput, ReceiptMatch } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
-import { useToast } from "../../components/Toast";
-import { isIsoDate } from "../../format/date";
+import { useFailureToast } from "../../components/Toast";
+import { isIsoDate, todayIso } from "../../format/date";
 import { formatCents, parseDecimalCents } from "../../format/money";
+import type { PlainErrorContext } from "../../format/plainError";
+import { monthName } from "../home/needsYouText";
 import { MatchPicker } from "./MatchPicker";
 import { matchLabel } from "./text";
 
@@ -45,13 +47,11 @@ export function ReceiptPreview({ receipt }: { receipt: Pick<Receipt, "fileId" | 
   return <img className="mb-receipt__preview" src={url} alt={`Receipt ${receipt.fileName}`} />;
 }
 
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : "Something went wrong");
-
-/** Runs a receipt write; a failure is a toast (the card stays as it was). */
+/** Runs a receipt write; a failure is a toast in plain words, with its fix (the card stays as it was). */
 function useRun() {
-  const toast = useToast();
-  return (what: string, p: Promise<unknown>) =>
-    void p.catch((e: unknown) => toast.show(`Could not ${what}: ${messageOf(e)}`, { tone: "error" }));
+  const failed = useFailureToast();
+  return (what: string, p: Promise<unknown>, ctx?: PlainErrorContext) =>
+    void p.catch((e: unknown) => failed(what, e, ctx));
 }
 
 /** The figures read from the receipt (or typed in), editable; saving matches it again. */
@@ -133,13 +133,19 @@ function Candidates({ receipt, readOnly }: { receipt: Receipt; readOnly: boolean
   );
 }
 
-/** A matched receipt: its transaction, Detach, and the suggested category on request. */
+/**
+ * A matched receipt: its transaction, Detach, and the suggested category on request. A transaction in a locked month
+ * can't change category, so it isn't offered (Detach is: attachments don't change the books).
+ */
 function Matched({ receipt, readOnly }: { receipt: Receipt; readOnly: boolean }) {
   const detach = useDetachReceipt();
   const apply = useApplyReceiptCategory();
   const run = useRun();
+  const closeDate = useCompany().company?.closeDate ?? null;
   const entry = receipt.matchedEntry;
   if (!entry) return null;
+  const locked = closeDate !== null && entry.date <= closeDate;
+  const ctx = { month: monthName(entry.date, todayIso()), correctEntryId: entry.id };
   return (
     <div className="mb-receipt__matched">
       <p>
@@ -148,8 +154,11 @@ function Matched({ receipt, readOnly }: { receipt: Receipt; readOnly: boolean })
       </p>
       {readOnly ? null : (
         <div className="mb-receipt__actions">
-          {receipt.suggestedLedger ? (
-            <Button size="sm" onClick={() => run("change the category", apply.mutateAsync({ receiptId: receipt.id }))}>
+          {receipt.suggestedLedger && !locked ? (
+            <Button
+              size="sm"
+              onClick={() => run("change the category", apply.mutateAsync({ receiptId: receipt.id }), ctx)}
+            >
               {`Use suggested category: ${receipt.suggestedLedger.name}`}
             </Button>
           ) : null}

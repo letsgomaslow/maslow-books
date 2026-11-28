@@ -4,6 +4,7 @@ import type { MercuryProfileField, MercuryProfileSuggestion, ProfileField } from
 import { Button } from "../../../components/Button";
 import { Dialog } from "../../../components/Dialog";
 import { ErrorAlert } from "../../../components/ErrorAlert";
+import { screenError } from "../../../components/loadState";
 import { useToast } from "../../../components/Toast";
 
 const LABELS: Record<MercuryProfileField, string> = {
@@ -117,12 +118,13 @@ function SuggestionForm({ suggestion, onClose }: { suggestion: MercuryProfileSug
 /** Settings → Business details: fill fields from Mercury, choosing row by row. Nothing saves until Save. */
 export function FillFromMercuryDialog({ onClose }: { onClose: () => void }) {
   const suggestion = useMercuryProfileSuggestion();
+  const failed = screenError(suggestion);
   return (
     <Dialog open onClose={onClose} title="Fill from Mercury" size="lg">
-      {suggestion.error ? <ErrorAlert message={`Could not read Mercury: ${suggestion.error.message}`} /> : null}
+      {failed ? <ErrorAlert message={`Could not read Mercury: ${failed.message}`} /> : null}
       {suggestion.data ? (
         <SuggestionForm suggestion={suggestion.data} onClose={onClose} />
-      ) : suggestion.error ? null : (
+      ) : failed ? null : (
         <p className="mb-report__loading">Asking Mercury…</p>
       )}
     </Dialog>

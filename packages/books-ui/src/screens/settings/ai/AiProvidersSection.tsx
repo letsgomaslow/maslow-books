@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { useAiProviders, useCheckProvider, useRemoveProviderKey, useUpdateAiSettings } from "../../../api/hooks";
 import type { AiProviderId, AiProviderListing, AiSettings, AiSettingsPatch, IsoDate } from "../../../api/types";
 import { ErrorAlert } from "../../../components/ErrorAlert";
+import { screenError } from "../../../components/loadState";
 import { useToast } from "../../../components/Toast";
 import { useHashTarget } from "../../../components/useHashTarget";
 import { addDays } from "../../../format/date";
@@ -96,7 +97,7 @@ export function AiProvidersSection({ today }: { today: IsoDate }) {
   const [keyFor, setKeyFor] = useState<AiProviderListing | null>(null);
   const { update, busy, failure: writeFailure, rowFor } = useProviderRows(setKeyFor);
   const data = providers.data && { ...providers.data, providers: providers.data.providers.filter(isSupported) };
-  const failure = providers.error ?? writeFailure;
+  const failure = screenError(providers) ?? writeFailure;
   const row = (p: AiProviderListing) => (data ? rowFor(p, data.settings) : null);
   // Home's AI note links here when the AI needs a sign-in (`/settings#ai-providers`).
   useHashTarget("ai-providers", providers.data !== undefined || providers.error !== null);

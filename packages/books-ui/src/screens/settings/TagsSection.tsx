@@ -12,6 +12,7 @@ import { useCompany } from "../../api/provider";
 import type { TagGroup, TagItem, UngroupedTagGroupId } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { useToast } from "../../components/Toast";
 import { Section } from "./Section";
 
@@ -30,9 +31,10 @@ export function TagsSection() {
   const { readOnly } = useCompany();
   const tags = useTags();
   const groups = tags.data?.groups ?? [];
+  const load = loadState(tags);
   let body: ReactNode;
-  if (tags.error) body = <ErrorAlert message={`Could not load tags: ${tags.error.message}`} />;
-  else if (tags.isPending) body = <p className="mb-report__loading">Loading tags…</p>;
+  if (load.kind === "failed") body = <ErrorAlert message={`Could not load tags: ${load.error.message}`} />;
+  else if (load.kind === "loading") body = <p className="mb-report__loading">Loading tags…</p>;
   else if (groups.length === 0) {
     body = <p className="mb-muted">{readOnly ? "No tags." : "No tags yet. Add a group, then add tags to it."}</p>;
   } else body = groups.map((g) => <TagGroupBlock key={g.id} group={g} readOnly={readOnly} />);
@@ -40,7 +42,7 @@ export function TagsSection() {
     <Section title="Tags" id="tags">
       <p className="mb-settings__text">{readOnly ? "This copy of your Mercury Books is read-only." : INTRO}</p>
       {body}
-      {readOnly || tags.isPending || tags.error ? null : <AddForms groups={groups} />}
+      {readOnly || load.kind !== "ready" ? null : <AddForms groups={groups} />}
     </Section>
   );
 }

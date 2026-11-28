@@ -5,6 +5,7 @@ import { useCompany } from "../../api/provider";
 import type { ShadowFilter, ShadowReport, ShadowRow, ShadowSource } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { screenError } from "../../components/loadState";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
@@ -212,10 +213,11 @@ export function MercuryComparisonScreen() {
   const filterId = useId();
   const { readOnly } = useCompany();
   const r = report.data;
+  const failed = screenError(report);
   return (
     <div className="mb-comparison">
       <PageHeader title="Mercury comparison" />
-      <ErrorAlert message={report.error ? `Could not load the comparison: ${report.error.message}` : null} />
+      <ErrorAlert message={failed ? `Could not load the comparison: ${failed.message}` : null} />
       {r ? <Headline report={r} /> : <p className="mb-report__loading">Loading the comparison…</p>}
       {r && !readOnly && (r.pausedMessage || r.frozenOn) ? <PullAgain /> : null}
       {r && r.byMethod.length > 0 ? <ByMethod report={r} /> : null}

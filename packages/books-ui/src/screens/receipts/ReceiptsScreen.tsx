@@ -5,6 +5,7 @@ import type { ReceiptStatus } from "../../api/types";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { ReceiptCard } from "./ReceiptCard";
@@ -34,12 +35,13 @@ function EmptyReceipts({ status }: { status: ReceiptStatus }) {
 
 function ReceiptList({ status }: { status: ReceiptStatus }) {
   const receipts = useReceipts(status);
-  if (receipts.isPending) return <p className="mb-muted">Loading receipts…</p>;
-  if (receipts.error) return <ErrorAlert message={`Could not load receipts: ${receipts.error.message}`} />;
-  if (receipts.data.length === 0) return <EmptyReceipts status={status} />;
+  const load = loadState(receipts);
+  if (load.kind === "loading") return <p className="mb-muted">Loading receipts…</p>;
+  if (load.kind === "failed") return <ErrorAlert message={`Could not load receipts: ${load.error.message}`} />;
+  if (load.data.length === 0) return <EmptyReceipts status={status} />;
   return (
     <div className="mb-receipts__list">
-      {receipts.data.map((r) => (
+      {load.data.map((r) => (
         <ReceiptCard key={r.id} receipt={r} />
       ))}
     </div>

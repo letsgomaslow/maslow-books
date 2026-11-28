@@ -4,6 +4,7 @@ import { useCompany } from "../../api/provider";
 import type { BusinessProfile, Company } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { SidePanel } from "../../components/SidePanel";
 import { formatDate } from "../../format/date";
 import { BusinessProfileForm } from "./BusinessProfileForm";
@@ -32,7 +33,8 @@ export function BusinessSection({ readOnly }: { readOnly: boolean }) {
   const [filling, setFilling] = useState(false);
   const mercury = useMercuryConnection(!readOnly && company?.isDemo === false);
   let body: ReactNode;
-  if (profile.error) body = <ErrorAlert message={`Could not load business details: ${profile.error.message}`} />;
+  const load = loadState(profile);
+  if (load.kind === "failed") body = <ErrorAlert message={`Could not load business details: ${load.error.message}`} />;
   else if (!profile.data) body = <p className="mb-report__loading">Loading business details…</p>;
   else body = <BusinessFacts profile={profile.data} company={company ?? undefined} />;
   return (

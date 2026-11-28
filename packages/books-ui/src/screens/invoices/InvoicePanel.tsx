@@ -7,6 +7,7 @@ import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { SidePanel } from "../../components/SidePanel";
 import { Tabs } from "../../components/Tabs";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
@@ -340,8 +341,9 @@ const who = (d: DepositCandidate): string => d.counterparty ?? d.description;
 
 function Suggestions({ invoiceId, onMatch }: { invoiceId: string; onMatch: (d: DepositCandidate) => void }) {
   const suggestions = useInvoiceSuggestions(invoiceId);
-  if (suggestions.error) {
-    return <ErrorAlert message={`Could not load the suggested deposits: ${suggestions.error.message}`} />;
+  const load = loadState(suggestions);
+  if (load.kind === "failed") {
+    return <ErrorAlert message={`Could not load the suggested deposits: ${load.error.message}`} />;
   }
   if (!suggestions.data) return <p className="mb-report__loading">Loading deposits…</p>;
   if (suggestions.data.length === 0) {

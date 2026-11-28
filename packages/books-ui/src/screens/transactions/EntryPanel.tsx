@@ -11,9 +11,10 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { Icon } from "../../components/icons";
 import { SidePanel } from "../../components/SidePanel";
 import { Tabs } from "../../components/Tabs";
-import { useToast } from "../../components/Toast";
-import { formatDate } from "../../format/date";
+import { useFailureToast } from "../../components/Toast";
+import { formatDate, todayIso } from "../../format/date";
 import { formatCents, sumCents, toBigCents } from "../../format/money";
+import { monthName } from "../home/needsYouText";
 import { EntryReceipts } from "../receipts/EntryReceipts";
 import { MercuryReceipts } from "./MercuryReceipts";
 import { ledgerNameOf, type RuleOffer, ruleOfferLabel } from "./ruleOffer";
@@ -372,12 +373,13 @@ function CategoryLines({ detail }: { detail: EntryDetail }) {
 
 function ReviewToggle({ detail }: { detail: EntryDetail }) {
   const setReview = useSetReview();
-  const toast = useToast();
+  const failed = useFailureToast();
   const reviewed = detail.entry.reviewStatus === "reviewed";
+  const month = monthName(detail.entry.date, todayIso());
   const toggle = () =>
     setReview.mutate(
       { entryIds: [detail.entry.id], status: reviewed ? "unreviewed" : "reviewed" },
-      { onError: (e) => toast.show(`Could not update review: ${e.message}`, { tone: "error" }) },
+      { onError: (e) => failed("update review", e, { month }) },
     );
   return (
     <label className="mb-switch">

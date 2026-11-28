@@ -1064,7 +1064,7 @@ describe("Discard and Undo say what happens (final review C I2)", () => {
 });
 
 describe("Import history on Accounts", () => {
-  test("Undo asks for confirmation and shows the locked message on 409", async () => {
+  test("Undo asks for confirmation and shows the locked month in plain words on 409", async () => {
     const { calls } = renderInShell(
       "/accounts",
       {
@@ -1100,7 +1100,11 @@ describe("Import history on Accounts", () => {
     const confirm = await screen.findByRole("dialog", { name: "Undo this import?" });
     expect(writes(calls)).toEqual([]);
     await userEvent.click(within(confirm).getByRole("button", { name: "Undo import" }));
-    expect(await within(confirm).findByText("Part of this import is in a closed period")).toBeInTheDocument();
+    // UNDO_LOCKED in plain words (spec §5.8), never the server's "closed period", with the way to unlock.
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert).toHaveTextContent("Part of this import is in a locked month, so it can't be undone.");
+    expect(alert).not.toHaveTextContent(/closed/);
+    expect(within(alert).getByRole("link", { name: "Unlock a month" })).toHaveAttribute("href", "/month-end/lock");
     expect(writes(calls).map((c) => c.path)).toEqual([`${B}/undo`]);
   });
 });

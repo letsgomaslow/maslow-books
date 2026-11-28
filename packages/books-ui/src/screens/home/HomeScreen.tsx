@@ -3,6 +3,7 @@ import { useDashboard } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Dashboard, LedgerShare } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { screenError } from "../../components/loadState";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { type Period, useUrlPeriod } from "../../components/shell/period";
 import { todayIso } from "../../format/date";
@@ -54,6 +55,7 @@ export function HomeScreen({ today }: { today?: string }) {
   const sameDays = isWholeMonth(period);
   const dashboard = useDashboard(sameDays ? { ...period, compare: "sameDays" } : period);
   const data = dashboard.data;
+  const failed = screenError(dashboard);
   // The month in progress is cut at today: say which days are being compared.
   const meta =
     data && sameDays && data.period.to !== period.to
@@ -65,7 +67,7 @@ export function HomeScreen({ today }: { today?: string }) {
       <GettingStartedCard />
       {/* The read-only mirror is never synced or approved: nothing in it needs the owner. */}
       {readOnly ? null : <NeedsYouList today={today ?? todayIso()} />}
-      {dashboard.error ? <ErrorAlert message={`Could not load the dashboard: ${dashboard.error.message}`} /> : null}
+      {failed ? <ErrorAlert message={`Could not load the dashboard: ${failed.message}`} /> : null}
       {data ? (
         <div className="mb-home__grid">
           <CashCard data={data} />
@@ -73,7 +75,7 @@ export function HomeScreen({ today }: { today?: string }) {
           <RevenueCard data={data} period={period} />
           <EstimatedTaxCard />
         </div>
-      ) : dashboard.isPending ? (
+      ) : !failed ? (
         <p className="mb-report__loading">Loading…</p>
       ) : null}
     </div>

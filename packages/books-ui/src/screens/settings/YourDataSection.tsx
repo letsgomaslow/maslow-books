@@ -2,6 +2,7 @@ import { useDataLocation, useRevealDataLocation } from "../../api/hooks";
 import type { DataLocationKey } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { useToast } from "../../components/Toast";
 import { Section } from "./Section";
 
@@ -28,8 +29,10 @@ export function YourDataSection() {
       onError: (e) => toast.show(`Could not show that in Finder: ${e.message}`, { tone: "error" }),
     });
   let body = <p className="mb-report__loading">Looking up where your data is…</p>;
-  if (location.error) body = <ErrorAlert message={`Could not find where your data is: ${location.error.message}`} />;
-  else if (location.data) {
+  const load = loadState(location);
+  if (load.kind === "failed") {
+    body = <ErrorAlert message={`Could not find where your data is: ${load.error.message}`} />;
+  } else if (location.data) {
     const paths = location.data;
     body = (
       <dl className="mb-facts mb-settings__facts">

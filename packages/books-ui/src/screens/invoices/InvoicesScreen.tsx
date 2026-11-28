@@ -5,6 +5,7 @@ import type { InvoiceRow, IsoDate } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
@@ -87,10 +88,11 @@ function InvoiceTabs({ invoices, rows, onOpen }: InvoiceTabsProps) {
   const { readOnly } = useCompany();
   const [tab, setTab] = useState<TabId>("all");
   const content = (id: StatusTab) => {
-    if (invoices.error) {
-      return <ErrorAlert message={`Could not load invoices: ${invoices.error.message}`} />;
+    const load = loadState(invoices);
+    if (load.kind === "failed") {
+      return <ErrorAlert message={`Could not load invoices: ${load.error.message}`} />;
     }
-    if (invoices.isPending) return <p className="mb-report__loading">Loading invoices…</p>;
+    if (load.kind === "loading") return <p className="mb-report__loading">Loading invoices…</p>;
     const shown = rows.filter((r) => inTab(id, r.status.kind));
     if (shown.length === 0) {
       // Invoices exist (the screen shows its own empty state otherwise), so a status tab that is empty is a filter.

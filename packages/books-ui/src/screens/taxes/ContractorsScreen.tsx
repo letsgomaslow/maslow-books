@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { HelpTerm } from "../../components/HelpTerm";
+import { screenError } from "../../components/loadState";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
@@ -45,6 +46,8 @@ export function ContractorsScreen({ today }: { today?: IsoDate }) {
   useFocusHeadingOnClose(editing);
   const [finding, setFinding] = useState(false);
   const data = summary.isPlaceholderData ? undefined : summary.data;
+  const summaryFailed = screenError({ data, error: summary.error });
+  const payeesFailed = screenError(payees);
   const payee = payees.data?.find((p) => p.id === editing);
   return (
     <div className="mb-report mb-tax">
@@ -61,9 +64,9 @@ export function ContractorsScreen({ today }: { today?: IsoDate }) {
       <div className="mb-report__controls">
         <TaxYearPicker years={years} value={year} onChange={setYear} />
       </div>
-      <ErrorAlert message={summary.error ? `Could not load the contractors: ${summary.error.message}` : null} />
-      <ErrorAlert message={payees.error ? `Could not load the payees: ${payees.error.message}` : null} />
-      {!data && !summary.error ? <p className="mb-report__loading">Loading contractors…</p> : null}
+      <ErrorAlert message={summaryFailed ? `Could not load the contractors: ${summaryFailed.message}` : null} />
+      <ErrorAlert message={payeesFailed ? `Could not load the payees: ${payeesFailed.message}` : null} />
+      {!data && !summaryFailed ? <p className="mb-report__loading">Loading contractors…</p> : null}
       {data ? <SummaryBody summary={data} onEdit={setEditing} /> : null}
       <NotContractors payees={payees.data ?? []} onEdit={setEditing} />
       {payee ? <PayeePanel payee={payee} onClose={() => setEditing(null)} /> : null}

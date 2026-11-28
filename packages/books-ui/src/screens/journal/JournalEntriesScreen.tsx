@@ -7,6 +7,7 @@ import { Button } from "../../components/Button";
 import { EmptyState, emptyCase } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
+import { loadState } from "../../components/loadState";
 import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { useUrlPeriod } from "../../components/shell/period";
@@ -100,10 +101,11 @@ function JournalList({
   /** The ledger-type tab is the one filter: Clear filters goes back to All. */
   onClearFilters: (() => void) | null;
 }) {
-  if (journal.error) {
-    return <ErrorAlert message={`Could not load journal entries: ${journal.error.message}`} />;
+  const load = loadState(journal);
+  if (load.kind === "failed") {
+    return <ErrorAlert message={`Could not load journal entries: ${load.error.message}`} />;
   }
-  if (journal.isPending) return <p className="mb-report__loading">Loading journal entries…</p>;
+  if (load.kind === "loading") return <p className="mb-report__loading">Loading journal entries…</p>;
   const rows = journal.data?.rows ?? NO_ROWS;
   if (rows.length === 0) return <EmptyJournal period={period} onClearFilters={onClearFilters} />;
   const total = journal.data?.total ?? rows.length;
@@ -128,8 +130,21 @@ function EmptyJournal({
   const inPeriod = useJournalEntries({ creationSources: SOURCES, ...period, limit: 1 }, onClearFilters !== null);
   const needAll = onClearFilters === null || inPeriod.data?.total === 0;
   const anywhere = useJournalEntries({ creationSources: SOURCES, limit: 1 }, needAll);
-  const which = emptyCase(onClearFilters !== null, inPeriod.data?.total, anywhere.data?.total);
+  const count = (q: typeof inPeriod) => ({
+    data: q.data?.total,
+    error: q.error,
+    isPlaceholderData: q.isPlaceholderData,
+  });
+  const which = emptyCase(onClearFilters !== null, count(inPeriod), count(anywhere));
   if (which === "loading") return <p className="mb-report__loading">Loading journal entries…</p>;
+  if (which === "failed") {
+    const error = inPeriod.error ?? anywhere.error;
+    return (
+      <ErrorAlert
+        message={error ? `Could not load journal entries: ${error.message}` : "Could not load journal entries."}
+      />
+    );
+  }
   if (which === "filters" && onClearFilters) {
     return (
       <EmptyState

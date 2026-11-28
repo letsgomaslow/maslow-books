@@ -8,6 +8,7 @@ import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
+import { loadState } from "../../components/loadState";
 import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
@@ -63,8 +64,9 @@ export function TasksScreen() {
   useTitleFocusWhenNoTarget("task-", tasks.data !== undefined, correction.value !== null);
   const all = tasks.data ?? NO_TASKS;
   const content = (status: TaskStatus, label: string) => {
-    if (tasks.error) return <ErrorAlert message={`Could not load tasks: ${tasks.error.message}`} />;
-    if (tasks.isPending) return <p className="mb-report__loading">Loading tasks…</p>;
+    const load = loadState(tasks);
+    if (load.kind === "failed") return <ErrorAlert message={`Could not load tasks: ${load.error.message}`} />;
+    if (load.kind === "loading") return <p className="mb-report__loading">Loading tasks…</p>;
     const rows = all.filter((t) => t.status === status);
     if (rows.length === 0) return <EmptyState message={emptyTasks(status, label)} />;
     const cardPaymentsOpen = all.filter((t) => t.kind === CARD_PAYMENT_KIND && t.status === "open").length;

@@ -7,6 +7,7 @@ import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
+import { loadState } from "../../components/loadState";
 import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
@@ -48,8 +49,9 @@ export function ChartOfAccountsScreen() {
   const all = ledgers.data ?? NO_LEDGERS;
   const roots = byTypeThenCode(tab === "all" ? all : filterByType(all, tab));
   const content = () => {
-    if (ledgers.error) return <ErrorAlert message={`Could not load categories: ${ledgers.error.message}`} />;
-    if (ledgers.isPending) return <p className="mb-report__loading">Loading categories…</p>;
+    const load = loadState(ledgers);
+    if (load.kind === "failed") return <ErrorAlert message={`Could not load categories: ${load.error.message}`} />;
+    if (load.kind === "loading") return <p className="mb-report__loading">Loading categories…</p>;
     if (roots.length === 0 && all.length === 0) {
       return (
         <EmptyState

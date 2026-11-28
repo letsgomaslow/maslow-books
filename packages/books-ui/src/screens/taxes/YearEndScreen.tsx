@@ -4,6 +4,7 @@ import { useYearEnd } from "../../api/hooks";
 import type { IsoDate, OwnerPayFacts, YearEndChecklist, YearEndItem } from "../../api/types";
 import { CategorizeLink } from "../../components/CategorizeLink";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { screenError } from "../../components/loadState";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents } from "../../format/money";
 import { PackageButton } from "./PackageDialog";
@@ -131,6 +132,7 @@ export function YearEndScreen({ today }: { today?: IsoDate }) {
   const { year, setYear, years } = useTaxYear(today);
   const checklist = useYearEnd(year);
   const data = checklist.isPlaceholderData ? undefined : checklist.data;
+  const failed = screenError({ data, error: checklist.error });
   return (
     <div className="mb-report mb-tax">
       <PageHeader
@@ -145,8 +147,8 @@ export function YearEndScreen({ today }: { today?: IsoDate }) {
       <div className="mb-report__controls">
         <TaxYearPicker years={years} value={year} onChange={setYear} />
       </div>
-      <ErrorAlert message={checklist.error ? `Could not load the checklist: ${checklist.error.message}` : null} />
-      {!data && !checklist.error ? <p className="mb-report__loading">Loading the checklist…</p> : null}
+      <ErrorAlert message={failed ? `Could not load the checklist: ${failed.message}` : null} />
+      {!data && !failed ? <p className="mb-report__loading">Loading the checklist…</p> : null}
       {data ? <YearEndChecklistView checklist={data} /> : null}
       {data?.ownerPay ? <OwnerPay facts={data.ownerPay} /> : null}
     </div>

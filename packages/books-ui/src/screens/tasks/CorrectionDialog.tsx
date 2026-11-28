@@ -7,6 +7,7 @@ import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
+import { type LoadState, loadState } from "../../components/loadState";
 import { useToast } from "../../components/Toast";
 import { formatDate, isIsoDate, nextDay } from "../../format/date";
 import { formatCents, parseDecimalCents, toBigCents } from "../../format/money";
@@ -152,9 +153,9 @@ function missingInputs(lines: DraftLine[], sums: DraftTotals, note: string, edit
   return null;
 }
 
-function notCorrectableMessage(entry: ReturnType<typeof useEntry>, locked: boolean, closeDate: string | null) {
-  if (entry.error) return `Could not load the transaction: ${entry.error.message}`;
-  if (!entry.data) return "Loading the transaction…";
+function notCorrectableMessage(load: LoadState<unknown>, locked: boolean, closeDate: string | null) {
+  if (load.kind === "failed") return `Could not load the transaction: ${load.error.message}`;
+  if (load.kind === "loading") return "Loading the transaction…";
   if (!locked || !closeDate) return "This transaction is in a month that isn't locked: change it directly instead.";
   return "This transaction has no categories to fix.";
 }
@@ -174,10 +175,11 @@ export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
   const submit = useSubmitCorrection(entryId, onClose);
   const locked = detail?.entry.locked === true;
   if (!detail || !closeDate || !locked || draft.lines.length === 0) {
-    const message = notCorrectableMessage(entry, locked, closeDate);
+    const load = loadState({ data: detail, error: entry.error });
+    const message = notCorrectableMessage(load, locked, closeDate);
     return (
       <Dialog open onClose={onClose} title={TITLE} footer={<Button onClick={onClose}>Close</Button>} size="lg">
-        <p role={entry.error ? "alert" : undefined}>{message}</p>
+        <p role={load.kind === "failed" ? "alert" : undefined}>{message}</p>
       </Dialog>
     );
   }

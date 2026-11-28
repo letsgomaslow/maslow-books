@@ -13,6 +13,7 @@ import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
 import { LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
+import { screenError } from "../../components/loadState";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate, lastDay, monthOf, todayIso } from "../../format/date";
@@ -291,6 +292,8 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
   const list = accounts.data ?? [];
   const { account, year, end, select } = useSelection(list, years);
   const periods = useReconciliationPeriods(account?.sourceAccountId ?? null, year);
+  const accountsFailed = screenError(accounts);
+  const periodsFailed = screenError(periods);
   const shown = periods.isPlaceholderData ? undefined : periods.data;
   const period = shown ? pickPeriod(shown, end) : undefined;
   const working = company?.kind === "working" && !company.isDemo;
@@ -307,8 +310,8 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
         meta={<HelpTerm id="matches-the-bank" />}
         subtitle="Each month your books should match your bank statement. That's how your CPA knows the numbers are right."
       />
-      <ErrorAlert message={accounts.error ? `Could not load the accounts: ${accounts.error.message}` : null} />
-      {accounts.isPending ? <p className="mb-report__loading">Loading accounts…</p> : null}
+      <ErrorAlert message={accountsFailed ? `Could not load the accounts: ${accountsFailed.message}` : null} />
+      {accounts.data === undefined && !accountsFailed ? <p className="mb-report__loading">Loading accounts…</p> : null}
       {noStatements && !readOnly ? <NoStatementsNote connected={connected} /> : null}
       {mercury ? (
         <LoadFailureAlert what={`Could not check the ${BANK_CONNECTION_NAME} connection`} failure={connectionFailure} />
@@ -325,7 +328,7 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
         </div>
       ) : null}
       {account && working ? <AccountFix accountId={account.sourceAccountId} /> : null}
-      <ErrorAlert message={periods.error ? `Could not load the periods: ${periods.error.message}` : null} />
+      <ErrorAlert message={periodsFailed ? `Could not load the periods: ${periodsFailed.message}` : null} />
       <PeriodPills periods={periods} value={period?.endDate} onChange={(e) => select({ end: e })} />
       {account && period ? (
         <PeriodView

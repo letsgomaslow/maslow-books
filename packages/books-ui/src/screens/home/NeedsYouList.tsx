@@ -24,6 +24,7 @@ import type {
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
+import { loadState } from "../../components/loadState";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { plainStoredError } from "../../format/plainError";
@@ -70,7 +71,8 @@ export function NeedsYouList({ today }: { today: IsoDate }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const afterWrite = useCallback(() => heading.current?.focus(), []);
   let body: ReactNode;
-  if (needs.error) body = <ErrorAlert message={`Could not load what needs you: ${needs.error.message}`} />;
+  const load = loadState(needs);
+  if (load.kind === "failed") body = <ErrorAlert message={`Could not load what needs you: ${load.error.message}`} />;
   else if (!data) body = <p className="mb-report__loading">Loading…</p>;
   else if (data.items.length === 0) body = <p className="mb-needs__empty">{caughtUpText(data.syncedAt, new Date())}</p>;
   else body = <Items items={data.items} today={today} afterWrite={afterWrite} />;

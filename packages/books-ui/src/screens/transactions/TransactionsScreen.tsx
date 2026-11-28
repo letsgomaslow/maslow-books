@@ -24,6 +24,7 @@ import { Button } from "../../components/Button";
 import { DataGrid, type DataGridApi, type GridColumn, type GridSort } from "../../components/DataGrid";
 import { Dialog } from "../../components/Dialog";
 import { EmptyState, emptyCase } from "../../components/EmptyState";
+import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
@@ -33,6 +34,7 @@ import { usePeriod } from "../../components/shell/period";
 import { useSavedUndoToast, useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
+import { isUnreachable } from "../../format/plainError";
 import { RuleForm } from "../rules/RuleForm";
 import { categoryName } from "./category";
 import { EntryPanel } from "./EntryPanel";
@@ -196,9 +198,11 @@ function GridSection({
   onRowKeyDown,
   gridApi,
 }: GridSectionProps) {
-  const empty = data.error ? (
-    `Could not load transactions: ${data.error.message}`
-  ) : data.isPending ? (
+  // No rows and no server: the loading line, never the empty state (the app-wide banner says why, spec H3).
+  const failed = data.error && !isUnreachable(data.error) ? data.error : null;
+  const empty = failed ? (
+    `Could not load transactions: ${failed.message}`
+  ) : data.isPending || data.error ? (
     "Loading transactions…"
   ) : (
     <EmptyTransactions filtersActive={filtersActive} readOnly={readOnly} onClearFilters={onClearFilters} />
@@ -251,8 +255,14 @@ function EmptyTransactions({ filtersActive, readOnly, onClearFilters }: EmptyTra
   const inPeriod = useTransactionCount({ from, to }, filtersActive);
   const needAll = !filtersActive || inPeriod.data === 0;
   const anywhere = useTransactionCount({}, needAll);
-  const which = emptyCase(filtersActive, inPeriod.data, anywhere.data);
+  const which = emptyCase(filtersActive, inPeriod, anywhere);
   if (which === "loading") return "Loading transactions…";
+  if (which === "failed") {
+    const error = inPeriod.error ?? anywhere.error;
+    return (
+      <ErrorAlert message={error ? `Could not load transactions: ${error.message}` : "Could not load transactions."} />
+    );
+  }
   if (which === "filters") {
     const clear = { label: "Clear filters", onClick: onClearFilters };
     return <EmptyState message="No transactions match these filters." action={clear} />;

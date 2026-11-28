@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { BANK_CONNECTION_NAME } from "../src/format/bankName";
 import { plainError, plainStoredError } from "../src/format/plainError";
+import { findRetiredWords } from "../src/help/retired";
 import { ApiError, ErrorAlert } from "../src/index";
 
 const api = (code: string, message = "server words", status = 409) => new ApiError(status, code, message);
@@ -49,6 +50,32 @@ describe("plainError", () => {
     expect(fix).toEqual({ label: "Unlock a month", to: "/month-end/lock" });
   });
 
+  it("CLOSED_PERIOD with the entry in hand offers Fix in a later month for it (spec §5.8)", () => {
+    const { message, fix } = plainError(api("CLOSED_PERIOD", "Entry x is in a closed period"), {
+      month: "March",
+      correctEntryId: "e 1",
+    });
+    expect(message).toBe("March is locked, so this can't change it.");
+    expect(fix).toEqual({ label: "Fix in a later month", to: "/cleanup-tasks?correct=e%201" });
+  });
+
+  it("UNDO_LOCKED says part of the import is in a locked month and links to Unlock", () => {
+    const { message, fix } = plainError(
+      api("UNDO_LOCKED", "The books are closed over this batch, so it can't be undone"),
+    );
+    expect(message).toBe("Part of this import is in a locked month, so it can't be undone.");
+    expect(fix).toEqual({ label: "Unlock a month", to: "/month-end/lock" });
+  });
+
+  it("the locked-month words use no retired word", () => {
+    const texts = [
+      plainError(api("UNDO_LOCKED")),
+      plainError(api("CLOSED_PERIOD"), { month: "March", correctEntryId: "e-1" }),
+      plainError(api("CLOSED_PERIOD")),
+    ].flatMap(({ message, fix }) => [message, fix?.label ?? ""]);
+    expect(texts.flatMap(findRetiredWords)).toEqual([]);
+  });
+
   it("UNREACHABLE says Maslow Books may have stopped and offers Try again", () => {
     const onRetry = vi.fn();
     const { message, fix } = plainError(new ApiError(0, "UNREACHABLE", "x"), { onRetry });
@@ -59,6 +86,12 @@ describe("plainError", () => {
   it("an unknown code keeps the server message, tidied", () => {
     const e = api("SOMETHING", "Entry 3f2b8c1a-1111-4222-8333-444455556666 is off by 12345 cents on 2026-10-03.", 422);
     expect(plainError(e)).toEqual({ message: "Entry is off by $123.45 on Oct 3, 2026.", fix: null });
+  });
+
+  it("a negative amount reads -$5.00, the way the app's money formatter writes it (not $-5.00)", () => {
+    expect(plainError(api("SOMETHING", "Off by -500 cents and 12345 cents", 422)).message).toBe(
+      "Off by -$5.00 and $123.45",
+    );
   });
 
   it("builds the bank's name from the constant", () => {

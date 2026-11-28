@@ -6,6 +6,7 @@ import type { SourceAccount, SourceAccountKind } from "../../api/types";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { loadState } from "../../components/loadState";
 import { SidePanel } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
@@ -46,7 +47,8 @@ export function AccountsScreen() {
     </Button>
   );
   let body: ReactNode;
-  if (accounts.error) body = <ErrorAlert message={`Could not load accounts: ${accounts.error.message}`} />;
+  const load = loadState(accounts);
+  if (load.kind === "failed") body = <ErrorAlert message={`Could not load accounts: ${load.error.message}`} />;
   else if (!accounts.data) body = <p className="mb-report__loading">Loading accounts…</p>;
   else if (accounts.data.length === 0)
     body = (
