@@ -396,7 +396,7 @@ describe("every screen renders for an empty business", () => {
     expect(h1).toBeInTheDocument();
     await waitFor(() => expect(document.querySelector(".mb-report__loading")).toBeNull());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    if (path === "/invoices") expect(screen.getByText("No invoices")).toBeInTheDocument();
+    if (path === "/invoices") expect(screen.getByText(/^No invoices yet\./)).toBeInTheDocument();
   });
 });
 

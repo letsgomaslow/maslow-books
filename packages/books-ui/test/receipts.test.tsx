@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import {
   type EntryDetail,
   type Receipt,
@@ -173,5 +173,18 @@ describe("Receipts", () => {
     await waitFor(() =>
       expect(calls.some((c) => c.method === "POST" && c.path === `${co}/receipts/r-1/apply-category`)).toBe(true),
     );
+  });
+});
+
+describe("Receipts: empty state", () => {
+  it("says why it's empty and offers the next step", async () => {
+    renderInShell("/receipts", defaultRoutes(), SCREENS);
+    const message = await screen.findByText(
+      "No receipts yet. Upload a photo or PDF and the app matches it to a transaction.",
+    );
+    // The tabs are separate inboxes (not filters), so there is no "filters hide everything" state.
+    const empty = message.closest<HTMLElement>(".mb-empty") as HTMLElement;
+    const link = within(empty).getByRole("link", { name: "Upload receipts" });
+    expect(link).toHaveAttribute("href", "/receipts/upload");
   });
 });

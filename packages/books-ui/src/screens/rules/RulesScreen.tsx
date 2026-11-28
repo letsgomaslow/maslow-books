@@ -218,7 +218,10 @@ export function RulesScreen() {
       <ErrorAlert message={rules.error ? `Could not load rules: ${rules.error.message}` : null} />
       {rules.isPending ? <p className="mb-muted">Loading rules…</p> : null}
       {rules.data && list.length === 0 ? (
-        <EmptyState title="No rules yet" description="A rule categorizes matching transactions as they are imported." />
+        <EmptyState
+          message="No rules yet. When you categorize the same payee twice, the app offers to make one."
+          action={{ label: "See transactions", to: "/transactions" }}
+        />
       ) : null}
       {list.length > 0 ? (
         <RulesTable rules={list} accountName={accountName} readOnly={readOnly} onEdit={setEditing} />

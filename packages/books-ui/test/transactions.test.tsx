@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, test, vi } from "vitest";
 import { findRetiredWords } from "../src/help/retired";
 import {
   AppShell,
@@ -1074,5 +1074,38 @@ describe("Transactions: plain words", () => {
     await userEvent.click(spot);
     expect(spot).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "More in Help" })).toHaveAttribute("href", "/help#words-category");
+  });
+});
+
+describe("Transactions: empty states", () => {
+  const emptyRoutes = () => screenRoutes({ [`GET ${co}/transactions`]: { rows: [], total: 0 } });
+  const box = (text: string) => {
+    const el = screen.getByText(text).closest<HTMLElement>(".mb-empty");
+    if (!el) throw new Error(`no empty state around ${text}`);
+    return el;
+  };
+
+  it("says why it's empty and offers the next step", async () => {
+    renderAt(`/transactions?${PERIOD}`, emptyRoutes());
+    await screen.findByText("No transactions yet. Connect your bank or add a statement file.");
+    const link = within(box("No transactions yet. Connect your bank or add a statement file.")).getByRole("link", {
+      name: "Add transactions",
+    });
+    expect(link).toHaveAttribute("href", "/import");
+  });
+
+  it("says filters hide everything and offers Clear filters", async () => {
+    const { router } = renderAt(`/transactions?${PERIOD}&q=zzz&tab=card`, emptyRoutes());
+    await screen.findByText("No transactions match these filters.");
+    expect(screen.queryByText(/No transactions yet/)).not.toBeInTheDocument();
+    await userEvent.click(
+      within(box("No transactions match these filters.")).getByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() => expect(router.state.location.search).not.toContain("q="));
+    expect(router.state.location.search).not.toContain("tab=");
+    expect(router.state.location.search).toContain("from=2025-01-01");
+    expect(
+      await screen.findByText("No transactions yet. Connect your bank or add a statement file."),
+    ).toBeInTheDocument();
   });
 });

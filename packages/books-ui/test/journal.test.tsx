@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { COMPANY_STORAGE_KEY, JournalEntriesScreen } from "../src/index";
 import { type Call, MIRROR, renderInShell, requestedUrls } from "./helpers";
 import { co, journalRoutes } from "./journal-fixtures";
@@ -216,5 +216,32 @@ describe("Journal entries", () => {
     }
     expect(screen.queryByRole("button", { name: "New journal entry" })).not.toBeInTheDocument();
     expect(writes(calls)).toEqual([]);
+  });
+});
+
+describe("Journal entries: empty states", () => {
+  const emptyRoutes = () => ({ ...journalRoutes(), [`GET ${co}/journal-entries`]: { rows: [], total: 0 } });
+  const render = () =>
+    renderInShell(`/journal-entries?${YEAR}`, emptyRoutes(), [
+      { path: "journal-entries", element: <JournalEntriesScreen /> },
+    ]);
+
+  it("says why it's empty and offers the next step", async () => {
+    render();
+    const message = await screen.findByText("No entries yet. They appear as transactions are added.");
+    // No button on this page.
+    expect(within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).queryByRole("button")).toBeNull();
+  });
+
+  it("says filters hide everything and offers Clear filters", async () => {
+    render();
+    await screen.findByText("No entries yet. They appear as transactions are added.");
+    await userEvent.click(screen.getByRole("tab", { name: "Expenses" }));
+    const message = await screen.findByText("No entries match these filters.");
+    await userEvent.click(
+      within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).getByRole("button", { name: "Clear filters" }),
+    );
+    expect(await screen.findByText("No entries yet. They appear as transactions are added.")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
   });
 });

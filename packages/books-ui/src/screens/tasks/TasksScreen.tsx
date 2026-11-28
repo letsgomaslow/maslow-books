@@ -66,7 +66,7 @@ export function TasksScreen() {
     if (tasks.error) return <ErrorAlert message={`Could not load tasks: ${tasks.error.message}`} />;
     if (tasks.isPending) return <p className="mb-report__loading">Loading tasks…</p>;
     const rows = all.filter((t) => t.status === status);
-    if (rows.length === 0) return <EmptyState title={`No ${label.toLowerCase()} tasks`} />;
+    if (rows.length === 0) return <EmptyState message={emptyTasks(status, label)} />;
     const cardPaymentsOpen = all.filter((t) => t.kind === CARD_PAYMENT_KIND && t.status === "open").length;
     return <TaskGroups tasks={rows} onCorrect={correction.open} cardPaymentsOpen={cardPaymentsOpen} />;
   };
@@ -91,6 +91,10 @@ export function TasksScreen() {
     </div>
   );
 }
+
+/** Open: nothing to fix. The other tabs are lists of what was already dealt with. */
+const emptyTasks = (status: TaskStatus, label: string): string =>
+  status === "open" ? "Nothing to fix. The app checks again after every sync." : `No ${label.toLowerCase()} tasks`;
 
 /** Card-payment tasks are worked through on their own worksheet (`/cleanup-tasks/card-payments`). */
 const CARD_PAYMENT_KIND = "cardPaymentToCardPayable";

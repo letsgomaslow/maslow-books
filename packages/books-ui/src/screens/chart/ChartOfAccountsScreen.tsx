@@ -50,7 +50,18 @@ export function ChartOfAccountsScreen() {
   const content = () => {
     if (ledgers.error) return <ErrorAlert message={`Could not load categories: ${ledgers.error.message}`} />;
     if (ledgers.isPending) return <p className="mb-report__loading">Loading categories…</p>;
-    if (roots.length === 0) return <EmptyState title="No categories of this type" />;
+    if (roots.length === 0 && all.length === 0) {
+      return (
+        <EmptyState
+          message="No categories yet. Finish setup to get the standard list."
+          action={{ label: "Continue setup", to: "/onboarding" }}
+        />
+      );
+    }
+    if (roots.length === 0) {
+      const clear = { label: "Clear filters", onClick: () => setTab("all") };
+      return <EmptyState message="No categories match these filters." action={clear} />;
+    }
     return <ChartTable roots={roots} details={details} onOpen={panel.open} />;
   };
   return (

@@ -370,3 +370,20 @@ describe("Rules", () => {
     expect(document.activeElement).toBe(within(panel).getByRole("button", { name: label }));
   });
 });
+
+describe("Rules: empty state", () => {
+  it("says why it's empty and offers the next step", async () => {
+    renderInShell("/rules", { ...common(), [`GET ${co}/rules`]: [] }, [
+      ...RULE_SCREENS,
+      { path: "transactions", element: <p>Transactions screen</p> },
+    ]);
+    const message = await screen.findByText(
+      "No rules yet. When you categorize the same payee twice, the app offers to make one.",
+    );
+    // Rules has no filters or search, so there is no "filters hide everything" state to show.
+    const link = within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).getByRole("link", {
+      name: "See transactions",
+    });
+    expect(link).toHaveAttribute("href", "/transactions");
+  });
+});

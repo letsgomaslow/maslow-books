@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   type DepositCandidate,
   type EntryDetail,
@@ -885,5 +885,40 @@ describe("Entry panel: the paid invoice", () => {
     await userEvent.click(link);
     expect(await panel()).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("/invoices?invoice=inv-2");
+  });
+});
+
+describe("Invoices: empty states", () => {
+  const render = (invoices: InvoiceRow[]) =>
+    renderInShell(
+      "/invoices",
+      {
+        "GET /api/companies": [WORKING, MIRROR],
+        [`GET ${co}/tasks`]: [],
+        [`GET ${co}/invoices`]: invoices,
+        [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
+      },
+      [{ path: "invoices", element: <InvoicesScreen today={TODAY} /> }],
+    );
+
+  it("says why it's empty and offers the next step", async () => {
+    render([]);
+    const message = await screen.findByText(
+      "No invoices yet. Invoices you send from Mercury appear here after a sync.",
+    );
+    // No button on this page.
+    expect(within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).queryByRole("button")).toBeNull();
+  });
+
+  it("says filters hide everything and offers Clear filters", async () => {
+    render([INVOICES[3] as InvoiceRow]);
+    await screen.findByRole("table", { name: "Invoices" });
+    await userEvent.click(screen.getByRole("tab", { name: /^Overdue/ }));
+    const message = await screen.findByText("No invoices match these filters.");
+    await userEvent.click(
+      within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).getByRole("button", { name: "Clear filters" }),
+    );
+    expect(await screen.findByRole("table", { name: "Invoices" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^All/ })).toHaveAttribute("aria-selected", "true");
   });
 });

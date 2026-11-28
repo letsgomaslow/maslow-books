@@ -16,6 +16,7 @@ import { Badge, type BadgeTone } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { DataGrid, type DataGridApi, type GridColumn, type GridSort } from "../../components/DataGrid";
 import { Dialog } from "../../components/Dialog";
+import { EmptyState } from "../../components/EmptyState";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
@@ -103,6 +104,8 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
         selection={selection}
         sort={filters.values.sort}
         onSort={(sort) => filters.update({ sort })}
+        filtersActive={filters.active}
+        onClearFilters={filters.clear}
         nav={nav}
         onRowKeyDown={onRowKeyDown}
         gridApi={gridApi}
@@ -164,6 +167,9 @@ interface GridSectionProps {
   selection: ReturnType<typeof useRowSelection>;
   sort: TransactionSort;
   onSort: (sort: string | null) => void;
+  /** Any filter or the search is on: an empty list is then the filters' doing. */
+  filtersActive: boolean;
+  onClearFilters: () => void;
   nav: ReturnType<typeof useEntryNavigation>;
   onRowKeyDown: ReturnType<typeof useRowKeys>;
   gridApi: RefObject<DataGridApi | null>;
@@ -176,6 +182,8 @@ function GridSection({
   selection,
   sort,
   onSort,
+  filtersActive,
+  onClearFilters,
   nav,
   onRowKeyDown,
   gridApi,
@@ -184,7 +192,7 @@ function GridSection({
     ? `Could not load transactions: ${data.error.message}`
     : data.isPending
       ? "Loading transactions…"
-      : "No transactions match these filters";
+      : emptyTransactions(filtersActive, readOnly, onClearFilters);
   return (
     <div className="mb-tx__grid">
       <DataGrid
@@ -216,6 +224,20 @@ function GridSection({
       ) : null}
     </div>
   );
+}
+
+/** Nothing listed: the filters hid everything, or there is nothing yet (the next step is adding some). */
+function emptyTransactions(filtersActive: boolean, readOnly: boolean, onClearFilters: () => void) {
+  if (filtersActive) {
+    return (
+      <EmptyState
+        message="No transactions match these filters."
+        action={{ label: "Clear filters", onClick: onClearFilters }}
+      />
+    );
+  }
+  const message = "No transactions yet. Connect your bank or add a statement file.";
+  return <EmptyState message={message} action={readOnly ? undefined : { label: "Add transactions", to: "/import" }} />;
 }
 
 // ---------- Data, selection and panel navigation ----------

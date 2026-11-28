@@ -69,7 +69,14 @@ export function JournalEntriesScreen({ today }: { today?: IsoDate }) {
         onChange={(id) => setTab(id as TabId)}
         tabs={TABS.map((t) => ({
           ...t,
-          content: t.id === tab ? <JournalList journal={journal} onOpen={panel.open} /> : null,
+          content:
+            t.id === tab ? (
+              <JournalList
+                journal={journal}
+                onOpen={panel.open}
+                onClearFilters={t.id === "all" ? null : () => setTab("all")}
+              />
+            ) : null,
         }))}
       />
       <EntryDetailPanel key={panel.value ?? ""} entryId={panel.value} onClose={panel.close} />
@@ -83,16 +90,28 @@ export function JournalEntriesScreen({ today }: { today?: IsoDate }) {
 function JournalList({
   journal,
   onOpen,
+  onClearFilters,
 }: {
   journal: ReturnType<typeof useJournalEntries>;
   onOpen: (id: string) => void;
+  /** The ledger-type tab is the one filter: Clear filters goes back to All. */
+  onClearFilters: (() => void) | null;
 }) {
   if (journal.error) {
     return <ErrorAlert message={`Could not load journal entries: ${journal.error.message}`} />;
   }
   if (journal.isPending) return <p className="mb-report__loading">Loading journal entries…</p>;
   const rows = journal.data?.rows ?? NO_ROWS;
-  if (rows.length === 0) return <EmptyState title="No journal entries in this period" />;
+  if (rows.length === 0) {
+    return onClearFilters ? (
+      <EmptyState
+        message="No entries match these filters."
+        action={{ label: "Clear filters", onClick: onClearFilters }}
+      />
+    ) : (
+      <EmptyState message="No entries yet. They appear as transactions are added." />
+    );
+  }
   const total = journal.data?.total ?? rows.length;
   return (
     <>

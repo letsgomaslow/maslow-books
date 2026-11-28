@@ -60,7 +60,9 @@ export function InvoicesScreen({ today }: { today?: IsoDate }) {
     return (
       <div className="mb-report">
         {header}
-        <EmptyState title="No invoices" description={`Invoices from ${BANK_CONNECTION_NAME} appear here.`} />
+        <EmptyState
+          message={`No invoices yet. Invoices you send from ${BANK_CONNECTION_NAME} appear here after a sync.`}
+        />
       </div>
     );
   }
@@ -90,7 +92,11 @@ function InvoiceTabs({ invoices, rows, onOpen }: InvoiceTabsProps) {
     }
     if (invoices.isPending) return <p className="mb-report__loading">Loading invoices…</p>;
     const shown = rows.filter((r) => inTab(id, r.status.kind));
-    if (shown.length === 0) return <EmptyState title="No invoices here" />;
+    if (shown.length === 0) {
+      // Invoices exist (the screen shows its own empty state otherwise), so a status tab that is empty is a filter.
+      const clear = { label: "Clear filters", onClick: () => setTab("all") };
+      return <EmptyState message="No invoices match these filters." action={clear} />;
+    }
     return <InvoiceTable rows={shown} onOpen={onOpen} />;
   };
   const statusTabs = TABS.map((t) => ({

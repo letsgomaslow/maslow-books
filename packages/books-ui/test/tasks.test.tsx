@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   AppShell,
   BOOKS_NAV,
@@ -665,5 +665,15 @@ describe("CorrectionDialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Fix in a later month E4 Card payment" })).toHaveFocus();
+  });
+});
+
+describe("To fix: empty state", () => {
+  it("says why it's empty and offers the next step", async () => {
+    renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [] }));
+    const message = await screen.findByText("Nothing to fix. The app checks again after every sync.");
+    // No button, and no filters: the tabs are separate lists.
+    expect(within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).queryByRole("button")).toBeNull();
+    expect(within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).queryByRole("link")).toBeNull();
   });
 });

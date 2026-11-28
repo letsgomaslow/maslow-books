@@ -357,3 +357,26 @@ describe("Categories", () => {
     expect(within(panel).getByLabelText("Code")).toHaveValue("21010");
   });
 });
+
+describe("Categories: empty states", () => {
+  it("says why it's empty and offers the next step", async () => {
+    renderChart(chartRoutes({ [`GET ${co}/ledgers`]: [] }));
+    const message = await screen.findByText("No categories yet. Finish setup to get the standard list.");
+    const link = within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).getByRole("link", {
+      name: "Continue setup",
+    });
+    expect(link).toHaveAttribute("href", "/onboarding");
+  });
+
+  it("says filters hide everything and offers Clear filters", async () => {
+    const only = [ledgerNode("cash", "10000", "Cash and Cash Equivalents", "asset", { subType: "currentAssets" })];
+    renderChart(chartRoutes({ [`GET ${co}/ledgers`]: only }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Expenses" }));
+    const message = await screen.findByText("No categories match these filters.");
+    await userEvent.click(
+      within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).getByRole("button", { name: "Clear filters" }),
+    );
+    expect(await screen.findByRole("table", { name: "Categories" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
+  });
+});

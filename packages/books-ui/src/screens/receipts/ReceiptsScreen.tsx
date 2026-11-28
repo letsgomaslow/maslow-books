@@ -15,12 +15,28 @@ const TABS: { id: ReceiptStatus; label: string; empty: string }[] = [
   { id: "dismissed", label: "Dismissed", empty: "No receipts are dismissed." },
 ];
 
+/** An empty tab: the inbox is empty altogether (say how to start), or only this tab is (say which). */
+function EmptyReceipts({ status }: { status: ReceiptStatus }) {
+  const readOnly = useCompany().readOnly;
+  const others = TABS.filter((t) => t.id !== status).map((t) => t.id);
+  const first = useReceipts(others[0] as ReceiptStatus);
+  const second = useReceipts(others[1] as ReceiptStatus);
+  const tabEmpty = TABS.find((t) => t.id === status)?.empty ?? "";
+  const othersEmpty = first.data?.length === 0 && second.data?.length === 0;
+  if (!othersEmpty) return <EmptyState message={tabEmpty} />;
+  return (
+    <EmptyState
+      message="No receipts yet. Upload a photo or PDF and the app matches it to a transaction."
+      action={readOnly ? undefined : { label: "Upload receipts", to: "/receipts/upload" }}
+    />
+  );
+}
+
 function ReceiptList({ status }: { status: ReceiptStatus }) {
   const receipts = useReceipts(status);
-  const empty = TABS.find((t) => t.id === status)?.empty ?? "";
   if (receipts.isPending) return <p className="mb-muted">Loading receipts…</p>;
   if (receipts.error) return <ErrorAlert message={`Could not load receipts: ${receipts.error.message}`} />;
-  if (receipts.data.length === 0) return <EmptyState title={empty} />;
+  if (receipts.data.length === 0) return <EmptyReceipts status={status} />;
   return (
     <div className="mb-receipts__list">
       {receipts.data.map((r) => (
