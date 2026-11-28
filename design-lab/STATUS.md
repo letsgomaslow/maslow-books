@@ -29,5 +29,7 @@
 - The Summit card shows a small credit balance by design (seeded card-payment mistakes); resolving the tasks fixes it
 
 ## Next
-- Phase 1 (Nov 28): the Coach navigation map and token sheet, as a spec, then a plan for Phase 2 (Coach look in production) and Phase 3 (Tax money in the Coach look).
+- Phase 1 (Nov 28), done on branch `docs/coach-phase-1`: the owner's 8 decisions, a clickable preview (`coach-preview/coach-preview.html`, https://claude.ai/artifact/P1MZGXkmj4FXMTW3y6uoW2), and the spec `docs/superpowers/specs/2026-11-28-coach-phase-1-design.md` (approved Nov 28).
+- Plan for Phase 2 (Coach look in production, desktop and phone) and Phase 3 (Tax money in the Coach look): `docs/superpowers/plans/2026-11-28-coach-phases-2-3.md`, awaiting the owner's review.
+- Gated: the letter and check-in engines wait for a paper test with 5–8 owners; Next 6 weeks and Check a purchase wait for a trusted forecast.
 - The Aurora "Next" items (walk-through, dark-first, celebration level, Ask in v1) are closed by the Coach choice.
