@@ -9,7 +9,7 @@
 | # | What the owner gets | Commits |
 |---|---|---|
 | 1 | One glossary file, a retired-word matcher, and guards that fail when a retired word shows on an owner page (UI) or in an owner message from core | 5a04730..dda0789 |
-| 2 | The bank's name from one constant; `plainError`, the owner's words for an error with its fix (a revoked token, a write into a locked month, a lost server), wired into the receipts, entry panel and import undo writes in the final-review fix wave; one "can't reach the app" banner that keeps the data on screen (on every owner screen since that wave) | dda0789..e8dd88a |
+| 2 | The bank's name from one constant; `plainError`, the owner's words for an error with its fix (a revoked token, a write into a locked month, a lost server), wired into the receipts, entry panel and import undo writes in the final-review fix wave; one "can't reach the app" banner that keeps the data on screen (on every screen that branched on its own query error since that wave; see the `useLoadFailure` backlog line) | dda0789..e8dd88a |
 | 3 | The nav grouped around the owner's questions (§5.1), with "For your accountant" folded; `/taxes` and `/reports` send to their first page | e8dd88a..4ee3dfe |
 | 4 | Below 800px a Menu button opens the nav as a panel; the header and the sidebar brand line up at every width | 4ee3dfe..c83ce6a |
 | 5 | Lock a month (`/month-end/lock`) and Tax money (`/taxes/tax-money`) get their own pages; links repointed | c83ce6a..c849e7e |
@@ -24,7 +24,7 @@
 | 14 | Plain words in messages core writes (task titles, sync and import messages), refreshed at start-up; CLI output keeps the old words | 7208d97..49ec025 |
 | 15 | One sentence and one next step on every empty page; "Clear filters" when filters hide everything | 49ec025..b78e2f9 |
 | 16 | Closing guards (`STILL_TO_FIX` and `CORE_STILL_TO_FIX` empty, bank name equal in UI and core); e2e on the new words; this doc; the walkthrough fixes (16b) | b78e2f9..1073334 (16b is b406d24..1073334) |
-| Fix | The final-review fix wave (R36): a lost server keeps the data on screen on every owner screen, two core task titles in To fix's words, locked-month write errors in plain words with their fix, and five one-line word fixes | 1073334..317c79a, plus this doc |
+| Fix | The final-review fix wave (R36): a lost server keeps the data on screen on every screen that branched on its own query error, two core task titles in To fix's words, locked-month write errors in plain words with their fix, and five one-line word fixes | 1073334..317c79a, plus this doc |
 
 ## Verification (after the final-review fix wave, 317c79a)
 
@@ -59,7 +59,7 @@ The walkthrough found 8 issues (issue 4 has two parts, 4a and 4b). Issues 1, 2, 
 All three important issues were fixed, by ruling R36 (the reviewer left I3 to the owner; it was ruled fix because it
 is UI-only, reachable at tax time, and row 2 otherwise overstated what shipped):
 - **I1, a lost server swapped the data on screen for a second alert.** One helper, `loadState` (with `screenError` for
-  an alert beside data), decides every owner screen's load: its own data stays with no alert of its own; no data and
+  an alert beside data), decides the load of every screen that branched on its own query error (and `screenError` the alerts beside data): its own data stays with no alert of its own; no data and
   `UNREACHABLE` shows the loading line, never the empty state; any other error keeps the screen's alert. The banner and
   the helper share one `UNREACHABLE` predicate.
 - **I2, two core task titles used accounting words.** "Debt with no recorded borrowing: …" and "Owner money
@@ -125,6 +125,11 @@ the connection is meant; build them from `BANK_CONNECTION_NAME` in one sweep (no
   Fold into the next accessibility pass with the panel's dialog semantics.
 - M8: "Show in Finder" on a receipts folder that doesn't exist yet returns 500 "Could not show that in Finder."; say
   there is nothing there yet. `revealInFinder` resolves `open` through `PATH`; `/usr/bin/open` would be stricter.
+- I1 leftover: the `useLoadFailure` / `LoadFailureAlert` callers (Check against the bank's connection check,
+  TaxMoneySection, EstimatedTaxCard, SyncInvoices ×2, TaxMappingScreen ×2, TagPicker's tag list) keep data on a
+  failed refetch, but a *first* load that fails as UNREACHABLE shows their own alert beside the banner. Fix: skip a
+  query whose last error was UNREACHABLE in `failed()`; then check each caller doesn't fall through to an empty line
+  when `failure` is null and there is no data (TaxMoneySection first).
 - M9: the Needs you title for a statement mismatch prints an ISO date ("… on 2026-10-31", `detectors.ts:200`).
   Changing the stored title changes CLI output, so it needs a legacy path in `legacyTitle` first.
 
