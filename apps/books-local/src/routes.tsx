@@ -17,6 +17,7 @@ import {
   NotFoundScreen,
   OnboardingFlow,
   PriorPeriodCorrectionsScreen,
+  QuestionsScreen,
   ReceiptsScreen,
   ReceiptUpload,
   ReconciliationScreen,
@@ -60,6 +61,7 @@ function Shell() {
 /** Screens inside the app shell; with no business at all the shell sends the user to `/welcome`. */
 const shellRoutes: RouteObject[] = [
   { index: true, element: <HomeScreen /> },
+  { path: "questions", element: <QuestionsScreen /> },
   { path: "transactions", element: <TransactionsScreen /> },
   { path: "transactions/mercury-comparison", element: <MercuryComparisonScreen /> },
   { path: "accounts", element: <AccountsScreen /> },

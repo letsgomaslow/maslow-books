@@ -39,7 +39,10 @@ const mutationStates = (qc: QueryClient) =>
     .getAll()
     .map((m) => m.state);
 const renderSettings = (r: Record<string, unknown>) =>
-  renderInShell("/settings", r, [{ path: "settings", element: <SettingsScreen today="2026-11-22" /> }]);
+  renderInShell("/settings", r, [
+    { path: "settings", element: <SettingsScreen today="2026-11-22" /> },
+    { path: "questions", element: <p>Questions page</p> },
+  ]);
 const section = () => screen.findByRole("region", { name: "Mercury connection" });
 
 describe("Settings → Mercury connection", () => {
@@ -145,7 +148,7 @@ describe("Settings → Mercury connection", () => {
       `POST ${co}/mercury/sync`,
     ]);
     await userEvent.click(within(region).getByRole("button", { name: "See what needs you" }));
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/questions$/));
   });
 
   test("the AI switch saves autoCategorize, in Settings → Mercury and in Settings → AI", async () => {

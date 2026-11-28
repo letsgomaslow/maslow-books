@@ -100,6 +100,7 @@ export { NotFoundScreen } from "./screens/NotFoundScreen";
 export { GettingStartedCard, gettingStartedKey } from "./screens/onboarding/GettingStartedCard";
 export { OnboardingFlow } from "./screens/onboarding/OnboardingFlow";
 export { WelcomeScreen } from "./screens/onboarding/WelcomeScreen";
+export { QuestionsScreen } from "./screens/questions/QuestionsScreen";
 export { ReceiptCard } from "./screens/receipts/ReceiptCard";
 export { ReceiptsScreen } from "./screens/receipts/ReceiptsScreen";
 export { NO_RECEIPT_PROVIDER_NOTE, ReceiptUpload, receiptProviderOn } from "./screens/receipts/ReceiptUpload";

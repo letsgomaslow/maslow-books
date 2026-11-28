@@ -25,7 +25,7 @@ function syncLabel(running: MercurySyncStatus["running"], pending: boolean): str
 function LastSync({ status, now }: { status: MercurySyncStatus; now: Date }) {
   if (status.lastRun?.ok === false) {
     return (
-      <Link className="mb-sync__line" to="/">
+      <Link className="mb-sync__line" to="/questions">
         Sync stopped. See Needs you
       </Link>
     );
@@ -34,12 +34,12 @@ function LastSync({ status, now }: { status: MercurySyncStatus; now: Date }) {
   return <span className="mb-sync__line">{`Synced ${syncedWhen(status.lastOkAt, now)}`}</span>;
 }
 
-/** "Needs you · N", a link to Home; nothing when nothing needs the owner. */
+/** "Needs you · N", a link to Questions; nothing when nothing needs the owner. */
 function NeedsYouCount() {
   const count = useNeedsYou().data?.count ?? 0;
   if (count === 0) return null;
   return (
-    <Link className="mb-sync__needs" to="/">
+    <Link className="mb-sync__needs" to="/questions">
       {`Needs you · ${count}`}
     </Link>
   );

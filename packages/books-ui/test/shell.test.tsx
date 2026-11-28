@@ -475,10 +475,10 @@ describe("the header Sync", () => {
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  test("the header shows Needs you · 3 from the list, a link to Home", async () => {
+  test("the header shows Needs you · 3 from the list, a link to Questions", async () => {
     renderHeader(headerRoutes({ [`GET ${co}/needs-you`]: { items: [], count: 3, syncedAt: nineToday } }));
     const link = await within(header()).findByRole("link", { name: "Needs you · 3" });
-    expect(link).toHaveAttribute("href", "/");
+    expect(link).toHaveAttribute("href", "/questions");
   });
 
   test("no Needs you link when nothing needs the owner", async () => {
@@ -487,11 +487,11 @@ describe("the header Sync", () => {
     expect(within(header()).queryByRole("link", { name: /Needs you/ })).toBeNull();
   });
 
-  test("after a failed run: Sync stopped. See Needs you, a link to Home", async () => {
+  test("after a failed run: Sync stopped. See Needs you, a link to Questions", async () => {
     const failed = { ...SYNCED, lastRun: { ...SYNCED.lastRun, ok: false, message: "Couldn't reach Mercury." } };
     renderHeader(headerRoutes({ [`GET ${co}/mercury/sync/status`]: failed }));
     const link = await within(header()).findByRole("link", { name: "Sync stopped. See Needs you" });
-    expect(link).toHaveAttribute("href", "/");
+    expect(link).toHaveAttribute("href", "/questions");
   });
 
   test("a run the header didn't start: when it ends, Needs you and Home refresh (I1)", async () => {
@@ -508,7 +508,7 @@ describe("the header Sync", () => {
     expect(await within(header()).findByRole("button", { name: "Syncing…" })).toBeInTheDocument();
     // The 2 s poll sees the run end: the company's figures are read again, the count included.
     const link = await within(header()).findByRole("link", { name: "Needs you · 2" }, { timeout: 4000 });
-    expect(link).toHaveAttribute("href", "/");
+    expect(link).toHaveAttribute("href", "/questions");
     expect(within(header()).getByRole("button", { name: "Sync" })).toBeInTheDocument();
   });
 
@@ -559,7 +559,7 @@ describe("the header Sync", () => {
       }),
     );
     const link = await within(header()).findByRole("link", { name: "Needs you · 2" });
-    expect(link).toHaveAttribute("href", "/");
+    expect(link).toHaveAttribute("href", "/questions");
     expect(within(header()).queryByRole("button", { name: /Sync/ })).toBeNull();
   });
 

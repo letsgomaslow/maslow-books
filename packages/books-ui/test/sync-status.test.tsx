@@ -218,3 +218,20 @@ describe("Cleanup tasks → Mercury changed a transaction", () => {
     expect(screen.queryByRole("button", { name: /Apply Mercury's change/ })).toBeNull();
   });
 });
+
+describe("Header → Sync stopped", () => {
+  test("Sync stopped. See Needs you opens Questions", async () => {
+    const failed: MercurySyncStatus = {
+      ...STATUS,
+      lastRun: STATUS.lastRun && { ...STATUS.lastRun, ok: false, message: "Couldn't reach Mercury." },
+    };
+    renderInShell("/settings", routes(failed), [
+      { path: "settings", element: <SettingsScreen today="2026-11-22" /> },
+      { path: "questions", element: <p>Questions page</p> },
+    ]);
+    const link = await within(screen.getByRole("banner")).findByRole("link", { name: "Sync stopped. See Needs you" });
+    await userEvent.click(link);
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/questions$/));
+    expect(screen.getByText("Questions page")).toBeInTheDocument();
+  });
+});

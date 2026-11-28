@@ -70,7 +70,7 @@ async function syncFromHeader(page: Page): Promise<void> {
  */
 async function postedUncategorized(page: Page, world: MercuryWorld): Promise<void> {
   await connect(page, world);
-  await page.goto("/");
+  await page.goto("/questions");
   await needsYou(page).getByRole("button", { name: "Add Mercury Checking" }).click();
   await expect(needsYou(page)).toContainText("All caught up.");
   world.txns.push(...NEW);
@@ -80,15 +80,15 @@ async function postedUncategorized(page: Page, world: MercuryWorld): Promise<voi
     .click();
   await page.getByRole("button", { name: "Add 3 transactions" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Added 3" })).toBeVisible();
-  await nav(page).getByRole("link", { name: "Home" }).click();
+  await page.goto("/questions");
   await expect(needsYou(page)).toContainText("3 need a category");
 }
 
-/** With the test provider on: its answer for both groups, then the header's Sync; resolves with Home's list. */
+/** With the test provider on: its answer for both groups, then the header's Sync; resolves with the Questions page's Needs you list. */
 async function syncWithAi(page: Page, aiDir: string): Promise<Locator> {
   await writeSchemaAnswer(aiDir, "auto_categories", AUTO_CATEGORIES);
   await syncFromHeader(page);
-  await nav(page).getByRole("link", { name: "Home" }).click();
+  await page.goto("/questions");
   const list = needsYou(page);
   await expect(list.getByText("3 waiting for your OK: check and approve")).toBeVisible();
   return list;
@@ -145,7 +145,7 @@ test("14. Change a group with Always do this, then Undo", async ({ page, mercury
   await expect(page.getByText("No rules yet")).toBeVisible();
   await expect(page.getByRole("table", { name: "Rules" })).toHaveCount(0);
 
-  await nav(page).getByRole("link", { name: "Home" }).click();
+  await page.goto("/questions");
   await expect(list.getByText("3 waiting for your OK: check and approve")).toBeVisible();
   await expect(group(list, NORTHWIND)).toContainText("Software and Subscriptions");
   await expect(group(list, NORTHWIND)).toContainText("AI");

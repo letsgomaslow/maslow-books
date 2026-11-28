@@ -1,0 +1,71 @@
+/* Questions (spec §6.5): the page's sections, and the Needs you list in the Coach look. Tokens only. */
+.mb-questions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--coach-page-gap);
+  max-width: var(--coach-measure-narrow);
+  min-width: 0;
+}
+
+.mb-questions__section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mb-questions__heading {
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+}
+
+.mb-questions__note {
+  margin: 0 0 8px;
+  font: var(--coach-type-body);
+}
+
+.mb-questions__note:last-child {
+  margin-bottom: 0;
+}
+
+/* The Needs you card: a Coach card, radius 20, Coach type. Behaviour and wording are the list's own. */
+.mb-needs-card {
+  gap: 16px;
+  padding: var(--coach-card-pad);
+  background: var(--coach-card);
+  border-color: var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+}
+
+.mb-needs-card .mb-home-card__title {
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+}
+
+.mb-needs-card .mb-needs__item {
+  font: var(--coach-type-body);
+  border-top-color: var(--coach-line);
+}
+
+.mb-needs-card .mb-needs__text {
+  color: var(--coach-ink);
+}
+
+.mb-needs-card .mb-needs-group {
+  background: var(--coach-card);
+  border-color: var(--coach-line);
+  border-radius: var(--coach-radius-card);
+}
+
+.mb-needs-card .mb-needs-group__source,
+.mb-needs-card .mb-needs-group__count,
+.mb-needs-card .mb-needs-group__note,
+.mb-needs-card .mb-needs__empty {
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
+}
+
+@media (max-width: 799px) {
+  .mb-needs-card {
+    padding: var(--coach-card-pad-phone);
+  }
+}

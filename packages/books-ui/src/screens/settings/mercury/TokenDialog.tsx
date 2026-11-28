@@ -29,7 +29,7 @@ export function FirstSyncSummary({ result, seeLink = true }: { result: MercurySy
       <p role="status">{firstSyncText(result)}</p>
       {seeLink ? (
         <div className="mb-settings__actions">
-          <Button variant="primary" onClick={() => navigate("/")}>
+          <Button variant="primary" onClick={() => navigate("/questions")}>
             See what needs you
           </Button>
         </div>

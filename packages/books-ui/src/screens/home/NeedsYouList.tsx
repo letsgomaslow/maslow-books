@@ -60,7 +60,7 @@ function Line({ text, children }: { text: ReactNode; children?: ReactNode }) {
 }
 
 /**
- * Home's "Needs you": everything that needs the owner, in the engine's order, each with what to press; "All caught
+ * The "Needs you" list (on Questions): everything that needs the owner, in the engine's order, each with what to press; "All caught
  * up" when nothing does. It replaces the old "Needs attention" counter card.
  */
 export function NeedsYouList({ today }: { today: IsoDate }) {
@@ -77,7 +77,7 @@ export function NeedsYouList({ today }: { today: IsoDate }) {
   else if (data.items.length === 0) body = <p className="mb-needs__empty">{caughtUpText(data.syncedAt, new Date())}</p>;
   else body = <Items items={data.items} today={today} afterWrite={afterWrite} />;
   return (
-    <Card title="Needs you" wide headingRef={heading}>
+    <Card title="Needs you" wide className="mb-needs-card" headingRef={heading}>
       {body}
     </Card>
   );
