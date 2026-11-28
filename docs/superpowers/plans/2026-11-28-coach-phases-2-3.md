@@ -153,8 +153,8 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
 ### Task 3: Coach navigation data
 
 **Files:**
-- Modify: `ui/components/shell/nav.ts`. Replace `BOOKS_NAV` with `COACH_AREAS`, and keep `activeNavItem` working on pages.
-- Test: `ui-test/coach-nav.test.ts` (new). Delete the `BOOKS_NAV`-order assertions in `ui-test/shell.test.tsx` that the new file replaces.
+- Modify: `ui/components/shell/nav.ts`. **Add** `COACH_AREAS` beside `BOOKS_NAV`, so the old shell keeps building. Task 4 deletes `BOOKS_NAV`. Keep `activeNavItem` working on pages.
+- Test: `ui-test/coach-nav.test.ts` (new).
 
 **Interfaces:**
 - Produces, in `nav.ts`:
@@ -171,7 +171,7 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
   export function activeArea(pathname: string): AreaId;           // longest matching prefix wins; "/" only for "/"
   export function areaPages(area: AreaId, ctx: { mercuryComparison: boolean; invoices: boolean }): NavItem[]; // applies `when`
   ```
-- `NavItem` keeps `label`, `to`, `usesPeriod` and `when`. The `badge`, `collapsible` and `children` fields are removed.
+- `NavItem` gains an optional `matches?: string[]`. Its `badge`, `collapsible` and `children` fields stay until Task 4 removes them with `BOOKS_NAV`.
 - The values, from spec §5.1 and §6.4:
   - **home:** `to: "/"`, `owns: []`.
   - **questions:** `to: "/questions"`, `owns: ["/questions", "/cleanup-tasks", "/receipts", "/reconciliation", "/month-end"]`.
@@ -231,7 +231,7 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
   - `test("Taxes says Send to your accountant")`: a taxes page label is `"Send to your accountant"`, and no label anywhere contains "CPA".
 - [ ] **Step 2: Run** `npm test -w @maslow/books-ui -- test/coach-nav.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** the types and table above. `activeArea` falls back to `"home"` for unknown paths, so `/help` and the 404 page light Home.
-- [ ] **Step 4: Run** the tests. Expected: PASS. `shell.test.tsx` is still red until Task 4; that's expected. Commit with `--no-verify` only if a pre-commit hook runs the whole suite, and say so in the commit body.
+- [ ] **Step 4: Run** the UI suite and `npm run typecheck`. Expected: PASS. The old shell still reads `BOOKS_NAV`, so nothing else changes yet.
 - [ ] **Step 5: Commit** `feat(ui): map every screen to the five Coach areas`.
 
 ### Task 4: The Coach shell (header tabs, bottom tab bar, badge)
@@ -243,11 +243,14 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
 - Create:
   - `ui/components/shell/CoachHeader.tsx`, `ui/components/shell/BottomTabs.tsx`;
   - `ui/components/shell/useQuestionsCount.ts`.
-- Delete: `ui/components/shell/MenuPanel.tsx`, `ui/components/shell/NavGroup.tsx` (after moving `OpenTaskCount` and `ReceiptInboxCount` logic as needed).
+- Delete:
+  - `ui/components/shell/MenuPanel.tsx`, `ui/components/shell/NavGroup.tsx` (after moving `OpenTaskCount` and `ReceiptInboxCount` logic as needed);
+  - `BOOKS_NAV`, and `NavItem`'s `badge`, `collapsible` and `children` fields, in `nav.ts`.
 - Test:
   - modify `ui-test/shell.test.tsx`, replacing the "nav order", "Month end current", "collapsible group", "Menu button" and "Needs you · 3" tests;
   - modify `ui-test/header-layout.test.ts` (the sidebar and brand rules go);
-  - modify `ui-test/sync-status.test.tsx`.
+  - modify `ui-test/sync-status.test.tsx`;
+  - modify `local/e2e/narrow.spec.ts`: replace the Menu-button tests with `test("at 375px the bottom tab bar reaches Questions and Wrap up")` and `test("at 800px the header tabs show and there is no bottom bar")`, so e2e stays green from this task on.
 
 **Interfaces:**
 - Consumes: `COACH_AREAS` and `activeArea` (Task 3); `useNeedsYou()` and the receipts-inbox query already used by `ReceiptInboxCount`; `useNarrow()`; `Badge tone="count"` (Task 2).
@@ -271,7 +274,7 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
   - The current tab has a `--coach-soft` background and an inset 3px teal underline.
   - The bottom bar is sticky at `bottom: 0` with `padding-bottom: env(safe-area-inset-bottom)`; the current tab is teal on mint.
   - In `header-layout.test.ts`, drop the sidebar and brand assertions, and keep "the page title is never truncated" and "the header wraps".
-- [ ] **Step 4: Run** the whole UI suite. Expected: PASS.
+- [ ] **Step 4: Run** the whole UI suite, `npm run typecheck` and `npm run e2e -- narrow.spec.ts`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(ui): Coach header tabs and phone tab bar replace the sidebar and Menu`.
 
 ### Task 5: In-area pills and the period picker in pages
@@ -379,6 +382,7 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
   - `test("nothing waiting shows the mint panel")`.
 - [ ] **Step 2: Run** `npm test -w @maslow/books-ui -- test/questions.test.tsx`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Update `local/e2e/needs-you.spec.ts` to open `/questions` instead of Home for the list steps. Its steps 13 and 14 keep their assertions.
+- [ ] **Step 3b: Repoint every link into the Needs you list.** Run `grep -rn "See Needs you\|needs-you\|to=\"/\"" packages/books-ui/src`. Point each one at `/questions`; that includes the Sync failure message in `SyncButton.tsx:29` ("Sync stopped. See Needs you") and any toast that sends the owner to Home for an item. Add `test("Sync stopped. See Needs you opens Questions")` to `sync-status.test.tsx`, and `test("a link to a Needs you item lands on that item on /questions")` to `questions.test.tsx`.
 - [ ] **Step 4: Run** the UI suite and `npm run e2e -- needs-you.spec.ts`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(ui): a Questions page that holds Needs you, To fix, receipts and wrap-up`.
 
@@ -457,7 +461,7 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
   - `test("DataGrid owner rows are 44px and dense rows 36px")`: CSS rule check on `.mb-grid--owner` and `.mb-grid--dense`.
   - `test("accountant screens use the dense grid")`: render the General ledger and check for the `mb-grid--dense` class.
   - `test("the P&L shows What you earned and spent with Profit & loss under it")`.
-  - `coach-sweep.test.ts`: `app.css` has no literal `border-radius: 2px` and no `#9D4B8E`. Every `border-radius` declaration uses a `var(--coach-radius-*)`, `50%` or `var(--radius-capsule)`.
+  - `coach-sweep.test.ts`: `app.css` has no literal `border-radius: 2px` and no `#9D4B8E`. Every `border-radius` declaration uses a `var(--coach-radius-*)`, `var(--app-control-radius)`, `50%` or `var(--radius-capsule)`.
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Implement** the sweep, screen by screen, in §5.1's order. Commit after each area: Money screens, then Questions-area screens, then Taxes and Settings, then Help, onboarding, welcome and 404.
 - [ ] **Step 4: Run** the UI suite after each area. Expected: PASS.
@@ -594,7 +598,7 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
   - **Hero:** the eyebrow "Next payment · [weekday, Mon D, YYYY]", the headline "Estimated tax: $X", and the source line "[Whose] estimate, entered [Mon D]". With no amount, the headline is "No amount entered" and the button reads "Add [whose] amount".
   - **Progress:** a bar plus "$A set aside · $B to go". It shows only when `progress` is non-null.
   - **Weekly line:** "$B over the N weeks left is about $Z a week". It shows only when `aboutPerWeek` is non-null.
-  - **Dates:** each date shows "Paid [Mon D]" with a ✓ when `paidOn` is set. Past dates have a "Mark paid" button, which sets today; Undo clears it.
+  - **Dates:** each date shows "Paid [Mon D]" with a ✓ when `paidOn` is set. Past dates and the next date have a "Mark paid" button. It opens a small form whose date defaults to the **due date** and which the owner can edit, then saves. Undo clears it.
   - **Notes:** the 1040-ES note "Whether to pay them from the business is a question for [who]." and "Maslow does the arithmetic. It doesn't work out your tax, and it never moves money."
 
 - [ ] **Step 1: Write failing tests:**
@@ -602,7 +606,8 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
   - `test("no weekly line when nothing is left to set aside, or the due date is under a week away")`: `aboutPerWeek(0, …)` is null; due in 3 days is null. This is Review Focus 5.
   - `test("with no tax account the hero shows the amount but no bar and no weekly line")`.
   - `test("with no amount the hero says No amount entered")`.
-  - `test("Mark paid sets today's date and Undo clears it")`.
+  - `test("Mark paid defaults to the due date, saves an edited date, and Undo clears it")`.
+  - `test("the next date can be marked paid early")`.
   - `test("on the mirror Mark paid and Change amounts are disabled with the read-only note")`, for Review Focus 2.
   - `test("the source line uses the accountant's name when set")`.
 - [ ] **Step 2: Run** `npm test -w @maslow/books-ui -- test/tax-money-math.test.ts test/taxes.test.tsx`. Expected: FAIL.
