@@ -6,7 +6,7 @@ import { Panel } from "../../components/coach/Panel";
 import { Term } from "../../components/coach/Term";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { useUrlPeriod } from "../../components/shell/period";
-import { todayIso } from "../../format/date";
+import { formatDate, todayIso } from "../../format/date";
 import { dollars, sumCents, toBigCents } from "../../format/money";
 import { accountType } from "../accounts/AccountsScreen";
 import { LineChart } from "../home/charts";
@@ -35,9 +35,24 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const centsOf = (accounts: SourceAccount[]): bigint => sumCents(accounts.map((a) => a.balanceCents));
 
-/** "Latest statement ends Nov 3": only what the data says; nothing when the account has no statement yet. */
+/** Imported Mercury accounts have no kind of their own; their ledger's class says what they are. */
+const isCash = (a: SourceAccount): boolean =>
+  a.kind === "checking" || a.kind === "savings" || (a.kind === null && a.accountClass === "bank");
+const isCard = (a: SourceAccount): boolean => a.kind === "creditCard" || (a.kind === null && a.accountClass === "card");
+
+/** An account says something about cash once it has a statement or a balance; a brand-new one says nothing. */
+const hasBalance = (a: SourceAccount): boolean => a.lastImport !== null || BigInt(a.balanceCents) !== 0n;
+
+/** "Statement through Nov 3, 2026": only what the data says; nothing when the account has no statement yet. */
 function statementNote(a: SourceAccount): string {
-  return a.lastImport?.periodEnd ? `Statement through ${a.lastImport.periodEnd}` : "No statement yet";
+  return a.lastImport?.periodEnd
+    ? `Statement through ${formatDate(a.lastImport.periodEnd, "long")}`
+    : "No statement yet";
+}
+
+function cardsLine(owed: bigint): string {
+  if (owed > 0n) return `You owe ${dollars(owed)} on cards`;
+  return owed < 0n ? `Your cards are in credit by ${dollars(-owed)}` : "You owe nothing on cards";
 }
 
 function CashToday() {
@@ -59,17 +74,20 @@ function CashToday() {
 }
 
 function CashTable({ accounts }: { accounts: SourceAccount[] }) {
-  const cash = accounts.filter((a) => a.kind === "checking" || a.kind === "savings");
-  const cards = accounts.filter((a) => a.kind === "creditCard" || (a.kind === null && a.accountClass === "card"));
-  const owed = centsOf(cards);
+  const cash = accounts.filter(isCash);
+  const cards = accounts.filter(isCard);
   return (
     <>
-      <p className="mb-money__total mb-num">{dollars(centsOf(cash))}</p>
-      <p className="mb-money__note">In checking and savings</p>
-      {cards.length > 0 ? (
-        <p className="mb-money__owed mb-num">
-          {owed > 0n ? `You owe ${dollars(owed)} on cards` : "You owe nothing on cards"}
-        </p>
+      {cash.some(hasBalance) ? (
+        <>
+          <p className="mb-money__total mb-num">{dollars(centsOf(cash))}</p>
+          <p className="mb-money__note">In checking and savings</p>
+        </>
+      ) : (
+        <p className="mb-money__note">No balances yet. Add a statement or connect your bank to see cash here.</p>
+      )}
+      {cards.length > 0 && cards.some(hasBalance) ? (
+        <p className="mb-money__owed mb-num">{cardsLine(centsOf(cards))}</p>
       ) : null}
       <div className="mb-money__table-wrap">
         <table className="mb-money__table">

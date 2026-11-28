@@ -89,6 +89,51 @@ describe("Money overview", () => {
     expect(screen.queryByText("$0.00")).toBeNull();
   });
 
+  test("Mercury accounts (no kind) count by their class: bank in the total, card in what's owed", async () => {
+    renderMoney([
+      sourceAccount({ id: "m1", name: "Mercury Checking", kind: null, accountClass: "bank", balanceCents: "250000" }),
+      sourceAccount({ id: "m2", name: "Mercury Card", kind: null, accountClass: "card", balanceCents: "4000" }),
+    ]);
+    expect(await screen.findByText("You owe $40.00 on cards")).toBeTruthy();
+    expect(document.querySelector(".mb-money__total")?.textContent).toBe("$2,500.00");
+    expect(screen.getByText("You owe $40.00 on cards")).toBeTruthy();
+  });
+
+  test("an overpaid card says it is in credit", async () => {
+    renderMoney([
+      sourceAccount({ id: "a1", balanceCents: "100000" }),
+      sourceAccount({ id: "a3", name: "Visa", kind: "creditCard", accountClass: "card", balanceCents: "-2500" }),
+    ]);
+    expect(await screen.findByText("Your cards are in credit by $25.00")).toBeTruthy();
+  });
+
+  test("with only loans, or brand-new accounts, no $0.00 total is shown", async () => {
+    const { unmount } = renderMoney([sourceAccount({ id: "l1", name: "Loan", kind: "loan", balanceCents: "900000" })]);
+    expect(await screen.findByText(/No balances yet/)).toBeTruthy();
+    expect(document.querySelector(".mb-money__total")).toBeNull();
+    unmount();
+    renderMoney([sourceAccount({ id: "n1", name: "New account", balanceCents: "0", lastImport: null })]);
+    expect(await screen.findByText(/No balances yet/)).toBeTruthy();
+    expect(document.querySelector(".mb-money__total")).toBeNull();
+    expect(screen.getByText("New account")).toBeTruthy();
+  });
+
+  test("an archived account is not shown", async () => {
+    renderMoney([...ACCOUNTS, sourceAccount({ id: "z", name: "Old closed account", archived: true })]);
+    await screen.findByText("$1,500.00");
+    expect(screen.queryByText("Old closed account")).toBeNull();
+  });
+
+  test("the statement date reads as a date, not as ISO", async () => {
+    renderMoney([
+      sourceAccount({
+        balanceCents: "1000",
+        lastImport: { batchId: "b", date: "2026-11-05", periodEnd: "2026-11-03" },
+      }),
+    ]);
+    expect(await screen.findByText("Statement through Nov 3, 2026")).toBeTruthy();
+  });
+
   test("the Coming later block is shown and is not a link or button", async () => {
     renderMoney(ACCOUNTS);
     const later = await screen.findByRole("region", { name: "Coming later: next 6 weeks, and Check a purchase" });
