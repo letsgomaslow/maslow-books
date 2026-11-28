@@ -41,7 +41,7 @@
 
 ## Walkthrough fixes (Task 16b)
 
-Six of the eight walkthrough issues (1, 2, 3, 4a, 6, 8) were fixed before merge (R35):
+The walkthrough found 8 issues (issue 4 has two parts, 4a and 4b). Issues 1, 2, 3, 4a, 6 and 8 were fixed before merge (R35):
 - Balance sheet **?** popovers show: a name cell holding a **?** no longer clips (`mb-report-cell--help`).
 - A locked entry says "Locked through {date}. Transactions on or before this date can't change."
 - No category codes on owner pages: Tax summary and Send to my CPA's "has a tax category" list show names, plus the
@@ -71,7 +71,7 @@ git-ignored workspace.
     popovers outside reports.
   - Not exercised in this data: the "says …" lines (To fix was empty) and "Return filed for · Not set" (a return date
     is set).
-- **8 issues found**: 6 fixed in Task 16b (above), 3 left in the backlog below (4b, 5, 7).
+- **8 issues found** (issue 4 has two parts, 4a and 4b): 1, 2, 3, 4a, 6 and 8 fixed in Task 16b (above); 4b, 5 and 7 left in the backlog below.
 
 ## Backlog (deferred)
 
@@ -187,7 +187,7 @@ Balance sheet under "Owner money (equity)". Renaming it is a starter change plus
 - `SyncStatus.errorCode?` is optional where `string | null` is meant; `cli.ts LEGACY_LEADS` is a plain-object lookup (use a Map or `Object.hasOwn`).
 
 *Task 16b fixes and Task 16 review*
-- The Lock dialog's checklist amount still has no "$" ("· 4,286.11").
+- The Lock dialog's checklist amount still has no "$" ("· N,NNN.NN").
 - Core duplicates the name · type · code rule (`ownerCategoryNames` in `year-end.ts`; the pickers' `withPlainLabels` in UI), because UI and core share no code.
 - A help-cell with `overflow: visible` could let a long name overlap the next column (current rows are short); the popover inside `.mb-report__scroll` scrolls the table near its bottom.
 - `owner-layout-fixes.test.ts` matches CSS text, not layout; the 112px status column is fragile under large fonts (the label is nowrap).
