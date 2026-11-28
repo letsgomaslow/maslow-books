@@ -358,7 +358,7 @@ describe("Transactions: tags", () => {
     expect(within(tags).getByText("Engineering")).toBeInTheDocument();
     // The category stays locked: no split editor, only the correction.
     expect(within(panel).queryByRole("group", { name: "Splits" })).not.toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Post correcting entry" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Fix in a later month" })).toBeInTheDocument();
     const add = within(tags).getByRole("combobox", { name: "Add tag" });
     // Neither a tag the entry has nor a disabled one is offered.
     expect(within(add).queryByRole("option", { name: "Engineering" })).not.toBeInTheDocument();

@@ -173,15 +173,15 @@ describe("Journal entries", () => {
     expect(writes(calls)).toEqual([]);
   });
 
-  test("a locked entry offers only a correcting entry", async () => {
+  test("a locked entry offers only Fix in a later month", async () => {
     renderJournal(`/journal-entries?${YEAR}&entry=je-old`);
     const panel = await screen.findByRole("dialog", { name: "June accrual" });
     await within(panel).findByRole("table", { name: /Journal entry/ });
     const buttons = within(panel)
       .getAllByRole("button")
       .map((b) => b.textContent);
-    expect(buttons).toEqual(["", "Post correcting entry"]); // the close (icon) button, then the action
-    await userEvent.click(within(panel).getByRole("button", { name: "Post correcting entry" }));
+    expect(buttons).toEqual(["", "Fix in a later month"]); // the close (icon) button, then the action
+    await userEvent.click(within(panel).getByRole("button", { name: "Fix in a later month" }));
     expect(await screen.findByText("Cleanup tasks screen")).toBeInTheDocument();
     expect(location()).toBe("/cleanup-tasks?correct=je-old");
   });
@@ -211,7 +211,7 @@ describe("Journal entries", () => {
     const { calls } = renderJournal(`/journal-entries?${YEAR}&entry=je-rent`);
     const panel = await screen.findByRole("dialog", { name: "Accrue March rent" });
     await within(panel).findByRole("table", { name: /Journal entry/ });
-    for (const name of ["Edit", "Delete", "Post correcting entry"]) {
+    for (const name of ["Edit", "Delete", "Fix in a later month"]) {
       expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
     }
     expect(screen.queryByRole("button", { name: "New journal entry" })).not.toBeInTheDocument();

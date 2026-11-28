@@ -6,12 +6,15 @@ import { Button } from "../../components/Button";
 import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
-import { LedgerPicker } from "../../components/LedgerPicker";
+import { HelpTerm } from "../../components/HelpTerm";
 import { useToast } from "../../components/Toast";
 import { formatDate, isIsoDate, nextDay } from "../../format/date";
 import { formatCents, parseDecimalCents, toBigCents } from "../../format/money";
+import { monthName } from "../home/needsYouText";
+import { CorrectionEditor } from "./CorrectionEditor";
+import { CorrectionPlainRows } from "./CorrectionPlainRows";
 
-const TITLE = "Post correcting entry";
+const TITLE = "Fix in a later month";
 const NO_LEDGERS: LedgerNode[] = [];
 
 export interface CorrectionDialogProps {
@@ -23,7 +26,7 @@ export interface CorrectionDialogProps {
 type Side = "debit" | "credit";
 
 /** One line of the correcting entry, amounts as typed (positive decimals on `side`). */
-interface DraftLine {
+export interface DraftLine {
   key: string;
   side: Side;
   ledgerId: string | null;
@@ -32,6 +35,13 @@ interface DraftLine {
   /** The original line's ledger name, used to label this line's controls. */
   forName: string;
   amount: string;
+}
+
+/** Exact bigint totals; `valid` only when every amount is a positive decimal. */
+export interface DraftTotals {
+  debit: bigint;
+  credit: bigint;
+  valid: boolean;
 }
 
 const abs = (v: bigint): bigint => (v < 0n ? -v : v);
@@ -63,8 +73,7 @@ function draftLines(detail: EntryDetail): DraftLine[] {
     });
 }
 
-/** Exact bigint totals; `valid` only when every amount is a positive decimal. */
-function totals(lines: DraftLine[]) {
+function totals(lines: DraftLine[]): DraftTotals {
   let debit = 0n;
   let credit = 0n;
   let valid = true;
@@ -84,52 +93,82 @@ function toInput(lines: DraftLine[]): EntryLineInput[] {
   });
 }
 
-/** The editable lines, set once from the entry when it loads, the note and the date (the first open day). */
+/** Whether `lines` still carry the draft's sides and amounts (the categories picked don't count as an edit). */
+function sameAmounts(lines: DraftLine[], draft: DraftLine[]): boolean {
+  return (
+    lines.length === draft.length &&
+    lines.every((l, i) => {
+      const d = draft[i];
+      return d !== undefined && l.side === d.side && parseDecimalCents(l.amount) === parseDecimalCents(d.amount);
+    })
+  );
+}
+
+/**
+ * The lines (one array, whichever form changes it), the note and the date (the first open day). "plain": the
+ * Move rows pick each `-correct` line's category. "edited": Accounting view changed the lines, and they are what
+ * gets saved; closing it unchanged, or Reset, goes back to "plain".
+ */
 function useDraft(detail: EntryDetail | undefined, firstOpenDay: string | null) {
-  const [lines, setLines] = useState<DraftLine[] | null>(null);
+  const [state, setState] = useState<{ mode: "plain" | "edited"; lines: DraftLine[] } | null>(null);
   const [note, setNote] = useState("");
   const [date, setDate] = useState(firstOpenDay ?? "");
   // Initialise from the loaded entry during render (React's "adjust state on prop change" pattern).
-  if (detail && lines === null) setLines(draftLines(detail));
-  const update = (key: string, patch: Partial<DraftLine>) =>
-    setLines((all) => (all ?? []).map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  return { lines: lines ?? [], note, setNote, update, date, setDate };
+  if (detail && state === null) setState({ mode: "plain", lines: draftLines(detail) });
+  const patch = (lines: DraftLine[], key: string, p: Partial<DraftLine>) =>
+    lines.map((l) => (l.key === key ? { ...l, ...p } : l));
+  const pick = (key: string, ledgerId: string) =>
+    setState((s) => s && { ...s, lines: patch(s.lines, key, { ledgerId }) });
+  const edit = (key: string, p: Partial<DraftLine>) =>
+    setState((s) => s && { mode: "edited", lines: patch(s.lines, key, p) });
+  const reset = () => detail && setState({ mode: "plain", lines: draftLines(detail) });
+  const viewClosed = () =>
+    detail &&
+    setState((s) => (s?.mode === "edited" && sameAmounts(s.lines, draftLines(detail)) ? { ...s, mode: "plain" } : s));
+  const lines = state?.lines ?? [];
+  return { lines, edited: state?.mode === "edited", pick, edit, reset, viewClosed, note, setNote, date, setDate };
 }
 
-/** Why the chosen date can't be posted (the server checks it too); null when it can. */
+/** Why the chosen date can't take the fix (the server checks it too); null when it can. */
 function dateProblem(date: string, closeDate: string): string | null {
-  if (!isIsoDate(date)) return "Choose a date for the correcting entry.";
-  if (date <= closeDate) return `Choose a date after ${formatDate(closeDate, "long")}, the close date.`;
+  if (!isIsoDate(date)) return "Choose a date for the fix.";
+  if (date <= closeDate)
+    return `Choose a date after ${formatDate(closeDate, "long")}: your books are locked through it.`;
   return null;
 }
 
-/** Why Post is still disabled, besides the amounts (the balance line says those); null when nothing is missing. */
-function missingInputs(lines: DraftLine[], note: string): string | null {
-  const noLedger = lines.some((l) => l.ledgerId === null);
+/**
+ * Why "Add the fix" is still disabled, besides the date (its field says that); null when nothing is missing. Once
+ * Accounting view has changed the lines, the categories left to choose are in there, so the hint says so.
+ */
+function missingInputs(lines: DraftLine[], sums: DraftTotals, note: string, edited: boolean): string | null {
+  if (!sums.valid || sums.debit !== sums.credit) return "Check the amounts in Accounting view.";
+  const noCategory = lines.some((l) => l.ledgerId === null);
   const noNote = note.trim() === "";
-  if (noLedger && noNote) return "Choose the correct ledger and add a note to post.";
-  if (noLedger) return "Choose the correct ledger to post.";
-  if (noNote) return "Add a note to post.";
+  const where = edited ? "every line in Accounting view" : "every row";
+  if (noCategory && noNote) return `Choose a category for ${where}, and add a note.`;
+  if (noCategory) return `Choose a category for ${where}.`;
+  if (noNote) return "Add a note.";
   return null;
 }
 
 function notCorrectableMessage(entry: ReturnType<typeof useEntry>, locked: boolean, closeDate: string | null) {
-  if (entry.error) return `Could not load the entry: ${entry.error.message}`;
-  if (!entry.data) return "Loading entry…";
-  if (!locked || !closeDate)
-    return "This entry is in an open period: edit it directly instead of posting a correction.";
-  return "This entry has no category lines to correct.";
+  if (entry.error) return `Could not load the transaction: ${entry.error.message}`;
+  if (!entry.data) return "Loading the transaction…";
+  if (!locked || !closeDate) return "This transaction is in a month that isn't locked: change it directly instead.";
+  return "This transaction has no categories to fix.";
 }
 
 /**
- * Corrects a closed-period entry without touching it: a new entry dated the first open day reverses the
- * original's non-bank lines to the ledgers the user picks. The server resolves the entry's open tasks in the
- * same transaction; the dialog then re-checks, since the correction moves balances other tasks report.
- * Mount it keyed by `entryId`: the draft is initialised once from the entry.
+ * Fixes a locked-month entry without touching it: a new entry dated the first open day moves each of the
+ * original's non-bank lines to the category the owner picks (or as edited in Accounting view). The server resolves
+ * the entry's open tasks in the same transaction; the dialog then re-checks, since the fix moves balances other
+ * tasks report. Mount it keyed by `entryId`: the draft is initialised once from the entry.
  */
 export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
   const closeDate = useCompany().company?.closeDate ?? null;
   const entry = useEntry(entryId);
+  const ledgers = useLedgers().data ?? NO_LEDGERS;
   const detail = entry.data?.entry.id === entryId ? entry.data : undefined;
   const draft = useDraft(detail, closeDate ? nextDay(closeDate) : null);
   const submit = useSubmitCorrection(entryId, onClose);
@@ -145,43 +184,84 @@ export function CorrectionDialog({ entryId, onClose }: CorrectionDialogProps) {
   const { date } = draft;
   const badDate = dateProblem(date, closeDate);
   const sums = totals(draft.lines);
-  const missing = missingInputs(draft.lines, draft.note);
-  const ready = sums.valid && sums.debit === sums.credit && missing === null && badDate === null;
-  const post = () => submit.run({ date, lines: toInput(draft.lines), note: draft.note.trim() });
+  const missing = missingInputs(draft.lines, sums, draft.note, draft.edited);
+  const ready = missing === null && badDate === null;
+  const add = () => submit.run({ date, lines: toInput(draft.lines), note: draft.note.trim() });
   const footer = (
     <>
       <Button onClick={onClose}>Cancel</Button>
-      <Button variant="primary" disabled={!ready || submit.pending} onClick={post}>
-        {submit.pending ? "Posting…" : "Post"}
+      <Button variant="primary" disabled={!ready || submit.pending} onClick={add}>
+        {submit.pending ? "Adding…" : "Add the fix"}
       </Button>
     </>
   );
-  const description = describe(closeDate, badDate === null ? date : null);
+  const description = describe(detail.entry.date, closeDate, badDate === null ? date : null);
   return (
-    <Dialog open onClose={onClose} title={TITLE} description={description} footer={footer} size="lg">
-      <p className="mb-correction__original">
-        {`Corrects “${detail.entry.description}”, dated ${formatDate(detail.entry.date, "long")}.`}
-      </p>
-      <DateField
-        label="Correction date"
-        value={date}
-        min={nextDay(closeDate)}
-        problem={badDate}
-        onChange={draft.setDate}
-      />
-      <CorrectionLines lines={draft.lines} onChange={draft.update} />
-      <Balance debit={sums.debit} credit={sums.credit} valid={sums.valid} />
-      <NoteField value={draft.note} onChange={draft.setNote} />
+    <Dialog
+      open
+      onClose={onClose}
+      title={TITLE}
+      titleMeta={<HelpTerm id="fix-in-a-later-month" />}
+      description={description}
+      footer={footer}
+      size="lg"
+    >
+      <FixFields detail={detail} closeDate={closeDate} draft={draft} badDate={badDate} sums={sums} ledgers={ledgers} />
       {missing ? <p className="mb-correction__hint">{missing}</p> : null}
       <ErrorAlert message={submit.error} />
     </Dialog>
   );
 }
 
-/** The dialog's description, with the chosen date once it is a valid one. */
-function describe(closeDate: string, date: string | null): string {
-  const dated = date === null ? "dated after the close date" : `dated ${formatDate(date, "long")}`;
-  return `Your ${closeDate.slice(0, 4)} books stay unchanged; this entry is ${dated} and flagged for your accountant.`;
+/** The form's fields: what it fixes, the date, the Move rows, the note and Accounting view's editor. */
+function FixFields(props: {
+  detail: EntryDetail;
+  closeDate: string;
+  draft: ReturnType<typeof useDraft>;
+  badDate: string | null;
+  sums: DraftTotals;
+  ledgers: LedgerNode[];
+}) {
+  const { detail, draft, ledgers } = props;
+  return (
+    <>
+      <p className="mb-correction__original">
+        {`Fixes “${detail.entry.description}”, dated ${formatDate(detail.entry.date, "long")}.`}
+      </p>
+      <DateField
+        label="Add the fix on"
+        value={draft.date}
+        min={nextDay(props.closeDate)}
+        problem={props.badDate}
+        onChange={draft.setDate}
+      />
+      <CorrectionPlainRows
+        lines={draft.lines}
+        edited={draft.edited}
+        ledgers={ledgers}
+        onPick={draft.pick}
+        onReset={draft.reset}
+      />
+      <NoteField value={draft.note} onChange={draft.setNote} />
+      <CorrectionEditor
+        lines={draft.lines}
+        sums={props.sums}
+        ledgers={ledgers}
+        onChange={draft.edit}
+        onClosed={draft.viewClosed}
+      />
+    </>
+  );
+}
+
+/**
+ * Spec A7: the locked entry's month stays locked ("January", or "November 2025" in another year than the fix); the
+ * fix is added on the chosen date, once it is a valid one.
+ */
+function describe(entryDate: string, closeDate: string, date: string | null): string {
+  const on = date === null ? `on a day after ${formatDate(closeDate, "long")}` : `on ${formatDate(date, "long")}`;
+  const month = monthName(entryDate, date ?? nextDay(closeDate));
+  return `${month} stays locked. The fix is added ${on}, marked as a fix for your CPA.`;
 }
 
 function NoteField({ value, onChange }: { value: string; onChange: (note: string) => void }) {
@@ -203,87 +283,7 @@ function NoteField({ value, onChange }: { value: string; onChange: (note: string
   );
 }
 
-function CorrectionLines(props: { lines: DraftLine[]; onChange: (key: string, patch: Partial<DraftLine>) => void }) {
-  const ledgers = useLedgers().data ?? NO_LEDGERS;
-  return (
-    <table className="mb-correction">
-      <thead>
-        <tr>
-          <th scope="col">Ledger account</th>
-          <th scope="col" className="mb-num">
-            Debit
-          </th>
-          <th scope="col" className="mb-num">
-            Credit
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {props.lines.map((l) => (
-          <tr key={l.key}>
-            <td>
-              {l.fixedLabel ?? (
-                <LedgerPicker
-                  label={`Correct ledger for ${l.forName}`}
-                  hideLabel
-                  ledgers={ledgers}
-                  value={l.ledgerId}
-                  onChange={(ledgerId) => props.onChange(l.key, { ledgerId })}
-                  placeholder="Choose the correct ledger"
-                />
-              )}
-            </td>
-            {(["debit", "credit"] as const).map((side) => (
-              <td key={side} className="mb-num">
-                {l.side === side ? (
-                  <AmountInput line={l} onChange={(amount) => props.onChange(l.key, { amount })} />
-                ) : null}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function AmountInput({ line, onChange }: { line: DraftLine; onChange: (amount: string) => void }) {
-  const cents = parseDecimalCents(line.amount);
-  const side = line.side === "debit" ? "Debit" : "Credit";
-  const target = line.fixedLabel === null ? `correct ledger for ${line.forName}` : line.forName;
-  return (
-    <input
-      className="mb-input mb-num mb-correction__amount"
-      inputMode="decimal"
-      aria-label={`${side} to ${target}`}
-      aria-invalid={cents === null || cents <= 0n ? true : undefined}
-      value={line.amount}
-      onChange={(e) => onChange(e.target.value)}
-    />
-  );
-}
-
-function Balance({ debit, credit, valid }: { debit: bigint; credit: bigint; valid: boolean }) {
-  const status = !valid
-    ? "Enter a positive amount on every line"
-    : debit === credit
-      ? "Balanced"
-      : `Out of balance by ${formatCents(abs(debit - credit))}`;
-  return (
-    <div className="mb-correction__balance">
-      <span className="mb-num">{`Debits ${formatCents(debit)} · Credits ${formatCents(credit)}`}</span>
-      <span
-        className="mb-correction__status"
-        aria-live="polite"
-        data-balanced={valid && debit === credit ? "" : undefined}
-      >
-        {status}
-      </span>
-    </div>
-  );
-}
-
-/** Posts the correction, then re-checks the tasks; a failed re-check after a successful post only toasts. */
+/** Saves the fix, then re-checks the tasks; a failed re-check after a successful save only toasts. */
 function useSubmitCorrection(entryId: string, onClose: () => void) {
   const post = usePostCorrection();
   const refresh = useRefreshTasks();
@@ -297,10 +297,10 @@ function useSubmitCorrection(entryId: string, onClose: () => void) {
       await post.mutateAsync({ correctsEntryId: entryId, ...input });
     } catch (e) {
       setPending(false);
-      setError(`Could not post the correction: ${e instanceof Error ? e.message : String(e)}`);
+      setError(`Could not add the fix: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
-    toast.show("Correcting entry posted", { tone: "success" });
+    toast.show("Fix added", { tone: "success" });
     try {
       await refresh.mutateAsync(undefined);
     } catch (e) {

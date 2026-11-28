@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
-import { type EntryDetail, type PriorPeriodCorrection, PriorPeriodCorrectionsScreen } from "../src/index";
-import { defaultRoutes, renderInShell, WORKING } from "./helpers";
+import { describe, expect, it, test } from "vitest";
+import { findRetiredWords } from "../src/help/retired";
+import { type EntryDetail, type PriorPeriodCorrection, PriorPeriodCorrectionsScreen, TasksScreen } from "../src/index";
+import { OLD_EDITOR_PAYLOAD, TWO_LINE_ENTRY, TWO_LINE_LEDGERS } from "./fixtures/correction-payload";
+import { type Call, defaultRoutes, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -118,6 +120,175 @@ describe("Prior-period corrections screen", () => {
     expect(within(nav).getByRole("link", { name: "Fixes in a later month" })).toHaveAttribute(
       "href",
       "/reports/prior-period-corrections",
+    );
+  });
+});
+
+/** The locked two-category entry's "Fix in a later month" dialog, opened from To fix (`?correct=x1`). */
+async function openFix() {
+  const user = userEvent.setup();
+  const { calls } = renderInShell(
+    "/cleanup-tasks?correct=x1",
+    {
+      ...defaultRoutes(),
+      [`GET ${co}/ledgers`]: TWO_LINE_LEDGERS,
+      [`GET ${co}/entries/x1`]: TWO_LINE_ENTRY,
+      [`POST ${co}/corrections`]: { id: "fix-1" },
+      [`POST ${co}/tasks/refresh`]: { created: 0, updated: 0, autoResolved: 0, reopened: 0, open: [] },
+    },
+    [{ path: "cleanup-tasks", element: <TasksScreen /> }],
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Fix in a later month" });
+  await within(dialog).findByRole("combobox", { name: "Move $45.00 from Office supplies to" });
+  return { user, calls, dialog };
+}
+
+const moveTo = (name: string) => `Move ${name === "Office supplies" ? "$45.00" : "$12.00"} from ${name} to`;
+
+async function pick(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, from: string, to: string) {
+  await user.type(within(dialog).getByRole("combobox", { name: moveTo(from) }), to);
+  await user.keyboard("{Enter}");
+}
+
+const saved = (calls: Call[]) => calls.find((c) => c.method === "POST" && c.path === `${co}/corrections`)?.body;
+
+/** Changes one amount inside Accounting view ("" leaves it empty). */
+async function setAmount(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, label: string, to: string) {
+  const input = within(dialog).getByLabelText(label);
+  await user.clear(input);
+  if (to !== "") await user.type(input, to);
+}
+
+describe("Fix in a later month", () => {
+  it("shows one Move row per category line", async () => {
+    const { dialog } = await openFix();
+    const moves = within(dialog)
+      .getAllByRole("combobox")
+      .filter((c) => c.closest("[data-cpa-word]") === null);
+    expect(moves).toHaveLength(2);
+    expect(moves[0]).toHaveAccessibleName("Move $45.00 from Office supplies to");
+    expect(moves[1]).toHaveAccessibleName("Move $12.00 from Meals to");
+    for (const move of moves) expect(move).toHaveValue("");
+    expect(within(dialog).getByText("Move $45.00 from Office supplies to")).toBeVisible();
+    expect(within(dialog).getByText("Move $12.00 from Meals to")).toBeVisible();
+  });
+
+  it("enables Add the fix only when every row has a category", async () => {
+    const { user, dialog } = await openFix();
+    const add = within(dialog).getByRole("button", { name: "Add the fix" });
+    await user.type(within(dialog).getByLabelText("Note"), "Both were travel");
+    expect(add).toBeDisabled();
+    await pick(user, dialog, "Office supplies", "Travel");
+    expect(add).toBeDisabled();
+    await pick(user, dialog, "Meals", "Travel");
+    expect(add).toBeEnabled();
+  });
+
+  it("says the month stays locked and when the fix is added", async () => {
+    const { dialog } = await openFix();
+    expect(
+      within(dialog).getByText(
+        "November 2025 stays locked. The fix is added on Jan 1, 2026, marked as a fix for your CPA.",
+      ),
+    ).toBeInTheDocument();
+    const date = within(dialog).getByLabelText("Add the fix on");
+    expect(date).toHaveValue("2026-01-01");
+    expect(date).toHaveAttribute("min", "2026-01-01");
+  });
+
+  it("saves the same entry as the old editor", async () => {
+    const { user, calls, dialog } = await openFix();
+    await pick(user, dialog, "Office supplies", "Travel");
+    await pick(user, dialog, "Meals", "Travel");
+    await user.type(within(dialog).getByLabelText("Note"), "Both were travel");
+    await user.click(within(dialog).getByRole("button", { name: "Add the fix" }));
+    await waitFor(() => expect(saved(calls)).toBeDefined());
+    expect(saved(calls)).toEqual(OLD_EDITOR_PAYLOAD);
+    expect(await screen.findByText("Fix added")).toBeInTheDocument();
+  });
+
+  it("an edit in Accounting view is what gets saved", async () => {
+    const { user, calls, dialog } = await openFix();
+    // Edited before any pick: the categories left to choose are in Accounting view, and the hint says so.
+    const view = within(dialog).getByText("Accounting view");
+    await user.click(view);
+    await setAmount(user, dialog, "Credit to Office supplies", "");
+    expect(within(dialog).getByText("Check the amounts in Accounting view.")).toBeInTheDocument();
+    await setAmount(user, dialog, "Credit to Office supplies", "45");
+    expect(
+      within(dialog).getByText("Choose a category for every line in Accounting view, and add a note."),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Reset" }));
+    await user.click(view);
+
+    await pick(user, dialog, "Office supplies", "Travel");
+    await pick(user, dialog, "Meals", "Travel");
+    await user.type(within(dialog).getByLabelText("Note"), "Only $40 of it was travel");
+    await user.click(view);
+    expect(view.closest("details")).toHaveAttribute("open");
+
+    // Changed and changed back, then closed: nothing was edited, so the plain rows stay.
+    await setAmount(user, dialog, "Credit to Office supplies", "40");
+    expect(within(dialog).getAllByText("Edited in Accounting view")).toHaveLength(2);
+    await setAmount(user, dialog, "Credit to Office supplies", "45.00");
+    await user.click(view);
+    await waitFor(() => expect(within(dialog).queryByText("Edited in Accounting view")).not.toBeInTheDocument());
+    expect(within(dialog).getByRole("combobox", { name: moveTo("Office supplies") })).toHaveValue("Travel");
+
+    // Reset returns to the plain rows, as first drafted.
+    await user.click(view);
+    await setAmount(user, dialog, "Credit to Office supplies", "40");
+    await user.click(view);
+    expect(within(dialog).getAllByText("Edited in Accounting view")).toHaveLength(2);
+    expect(within(dialog).queryByRole("combobox", { name: moveTo("Office supplies") })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Reset" }));
+    expect(within(dialog).queryByText("Edited in Accounting view")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: moveTo("Office supplies") })).toHaveValue("");
+    expect(within(dialog).getByLabelText("Credit to Office supplies")).toHaveValue("45.00");
+
+    // Edited again: the edited lines are what gets saved.
+    await pick(user, dialog, "Office supplies", "Travel");
+    await pick(user, dialog, "Meals", "Travel");
+    await user.click(view);
+    await setAmount(user, dialog, "Credit to Office supplies", "40");
+    await setAmount(user, dialog, "Debit to correct ledger for Office supplies", "40");
+    await user.click(within(dialog).getByRole("button", { name: "Add the fix" }));
+    await waitFor(() => expect(saved(calls)).toBeDefined());
+    expect(saved(calls)).toEqual({
+      ...OLD_EDITOR_PAYLOAD,
+      lines: [
+        { ledgerId: "office", amountCents: "-4000" },
+        { ledgerId: "travel", amountCents: "4000" },
+        { ledgerId: "meals", amountCents: "-1200" },
+        { ledgerId: "travel", amountCents: "1200" },
+      ],
+      note: "Only $40 of it was travel",
+    });
+  });
+
+  it("keeps debit and credit inside Accounting view only", async () => {
+    const { dialog } = await openFix();
+    const view = within(dialog).getByText("Accounting view").closest("details");
+    expect(view).toHaveAttribute("data-cpa-word");
+    expect(view).not.toHaveAttribute("open");
+    expect(view?.textContent).toMatch(/Debit/);
+    const copy = dialog.cloneNode(true) as HTMLElement;
+    for (const el of copy.querySelectorAll("[data-cpa-word]")) el.remove();
+    const texts = [copy.textContent ?? ""];
+    for (const el of copy.querySelectorAll("[aria-label], [title], [placeholder]")) {
+      for (const name of ["aria-label", "title", "placeholder"]) texts.push(el.getAttribute(name) ?? "");
+    }
+    expect(texts.flatMap(findRetiredWords)).toEqual([]);
+  });
+
+  it("explains Fix in a later month with a ?", async () => {
+    const { user, dialog } = await openFix();
+    await user.click(within(dialog).getByRole("button", { name: "What does Fix in a later month mean?" }));
+    const note = within(dialog).getByRole("note", { name: "Fix in a later month" });
+    expect(note).toHaveTextContent("Corrects a locked month by adding the fix to the first open day");
+    expect(within(note).getByRole("link", { name: "More in Help" })).toHaveAttribute(
+      "href",
+      "/help#words-fix-in-a-later-month",
     );
   });
 });

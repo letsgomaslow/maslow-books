@@ -40,7 +40,7 @@ function parseCents(text: string): bigint {
 /** A closed entry's panel: the closed-period note and a correction button, and no edit controls. */
 async function expectReadOnlyEntry(dialog: Locator, closedThrough: string): Promise<void> {
   await expect(dialog.getByText(`This period is closed (books closed through ${closedThrough})`)).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Post correcting entry" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Fix in a later month" })).toBeVisible();
   await expect(dialog.getByRole("group", { name: "Splits" })).toHaveCount(0);
   await expect(dialog.getByRole("switch", { name: "Reviewed" })).toHaveCount(0);
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
@@ -126,15 +126,17 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
     .getByRole("navigation", { name: "Books" })
     .getByRole("link", { name: /^Cleanup tasks/ })
     .click();
-  const fix = page.getByRole("button", { name: "Post correcting entry E4 Mercury Credit payment" });
+  const fix = page.getByRole("button", { name: "Fix in a later month E4 Mercury Credit payment" });
   await fix.click();
 
-  const dialog = page.getByRole("dialog", { name: "Post correcting entry" });
-  await dialog.getByRole("combobox", { name: "Correct ledger for Credit Cards Payable" }).fill("Transfers Between");
+  const dialog = page.getByRole("dialog", { name: "Fix in a later month" });
+  // The plain form: one Move row for E4's one category line (the debit/credit editor stays in Accounting view).
+  await dialog.getByRole("combobox", { name: "Move $300.00 from Credit Cards Payable to" }).fill("Transfers Between");
   await page.keyboard.press("Enter");
   await dialog.getByRole("textbox", { name: "Note" }).fill("Card payment is a transfer, not a payable");
-  await expect(dialog.getByText("Balanced", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Post", exact: true }).click();
+  const add = dialog.getByRole("button", { name: "Add the fix" });
+  await expect(add).toBeEnabled();
+  await add.click();
   await expect(dialog).toHaveCount(0);
 
   await expect(fix).toHaveCount(0);

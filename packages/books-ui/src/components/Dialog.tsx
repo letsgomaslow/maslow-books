@@ -7,6 +7,8 @@ export interface DialogProps {
   open: boolean;
   onClose: () => void;
   title: string;
+  /** Beside the title, e.g. a `HelpTerm` "?" for the word the title names. */
+  titleMeta?: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
   /** Action buttons, right-aligned; put the primary action last. */
@@ -15,12 +17,18 @@ export interface DialogProps {
 }
 
 /** Modal dialog: traps focus, closes on Esc or the scrim, returns focus to the trigger. */
-export function Dialog({ open, onClose, title, description, children, footer, size = "md" }: DialogProps) {
+export function Dialog(props: DialogProps) {
+  const { open, onClose, title, titleMeta, description, children, footer, size = "md" } = props;
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   useFocusTrap(ref, open, onClose);
   if (!open) return null;
+  const heading = (
+    <h2 id={titleId} className="mb-dialog__title">
+      {title}
+    </h2>
+  );
   return createPortal(
     <div className="mb-overlay">
       <div className="mb-scrim" onClick={onClose} aria-hidden="true" />
@@ -34,9 +42,14 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         tabIndex={-1}
       >
         <div className="mb-dialog__header">
-          <h2 id={titleId} className="mb-dialog__title">
-            {title}
-          </h2>
+          {titleMeta ? (
+            <div className="mb-dialog__heading">
+              {heading}
+              {titleMeta}
+            </div>
+          ) : (
+            heading
+          )}
           <button type="button" className="mb-icon-button" onClick={onClose} aria-label="Close dialog">
             <Icon name="close" />
           </button>

@@ -417,8 +417,8 @@ describe("CardPaymentsScreen", () => {
     await userEvent.click(within(aug).getByRole("button", { name: /^Paid card…/ }));
     const picker = await pickerDialog();
     await userEvent.click(within(picker).getByRole("button", { name: "Something else…" }));
-    const correction = await screen.findByRole("dialog", { name: "Post correcting entry" });
-    expect(await within(correction).findByText("Corrects “Mercury Credit”, dated Aug 1, 2025.")).toBeInTheDocument();
+    const correction = await screen.findByRole("dialog", { name: "Fix in a later month" });
+    expect(await within(correction).findByText("Fixes “Mercury Credit”, dated Aug 1, 2025.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Which card did this pay?" })).not.toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("/cleanup-tasks/card-payments?correct=e-t-aug");
   });

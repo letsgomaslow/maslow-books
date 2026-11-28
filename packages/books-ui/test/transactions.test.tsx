@@ -458,7 +458,7 @@ describe("Transactions screen", () => {
       [`GET ${co}/entries/e3`]: entryDetail("e3", { locked: true, bankCents: "-4025", splitCents: "4025" }),
     });
     const panel = await screen.findByRole("dialog", { name: "Entry e3" });
-    expect(await within(panel).findByRole("button", { name: "Post correcting entry" })).toBeInTheDocument();
+    expect(await within(panel).findByRole("button", { name: "Fix in a later month" })).toBeInTheDocument();
     expect(within(panel).getByText("This period is closed (books closed through Dec 31, 2025)")).toBeInTheDocument();
     expect(within(panel).queryByRole("group", { name: "Splits" })).not.toBeInTheDocument();
     expect(within(panel).queryByRole("switch", { name: "Reviewed" })).not.toBeInTheDocument();
@@ -800,7 +800,7 @@ describe("Transactions screen", () => {
     await within(panel).findByText("Money out");
     expect(within(panel).queryByRole("group", { name: "Splits" })).not.toBeInTheDocument();
     expect(within(panel).queryByRole("switch", { name: "Reviewed" })).not.toBeInTheDocument();
-    expect(within(panel).queryByRole("button", { name: "Post correcting entry" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Fix in a later month" })).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await findRow("E9 Owner deposit");
     expect(screen.queryByRole("checkbox", { name: /^Select/ })).not.toBeInTheDocument();
@@ -1055,7 +1055,7 @@ describe("Transactions: plain words", () => {
     expect(retiredInPanel(panel)).toEqual([]);
   });
 
-  test("a locked entry's panel uses no retired word outside Accounting view (Post correcting entry is Task 10's)", async () => {
+  test("a locked entry's panel uses no retired word outside Accounting view", async () => {
     renderAt(`/transactions?${PERIOD}&entry=e3`, {
       ...screenRoutes(),
       [`GET ${co}/entries/e3`]: entryDetail("e3", { locked: true, bankCents: "-4025", splitCents: "4025" }),
@@ -1063,7 +1063,7 @@ describe("Transactions: plain words", () => {
     const panel = await screen.findByRole("dialog", { name: "Entry e3" });
     await within(panel).findByText("Accounting view");
     expect(within(panel).getByRole("columnheader", { name: "Category" })).toBeInTheDocument();
-    expect(retiredInPanel(panel).filter((w) => w !== "post correcting entry")).toEqual([]);
+    expect(retiredInPanel(panel)).toEqual([]);
   });
 
   test("the Category ? explains the word and opens Help", async () => {

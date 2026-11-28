@@ -27,7 +27,7 @@ export interface EntryPanelProps {
   /** Move to the previous / next entry in grid order; omitted at either end (the button disables). */
   onPrev?: () => void;
   onNext?: () => void;
-  /** "Post correcting entry" on a locked entry (Task 10's CorrectionDialog). */
+  /** "Fix in a later month" on a locked entry (opens the CorrectionDialog). */
   onPostCorrection: (entryId: string) => void;
   /** Whether the split editor holds unsaved edits (for the screen's leave and unload guards). */
   onSplitDirtyChange?: (dirty: boolean) => void;
@@ -249,7 +249,7 @@ function TransactionTab(props: TransactionTabProps) {
           <ClosedPeriodNote />
           {readOnly ? null : (
             <Button variant="primary" onClick={() => onPostCorrection(detail.entry.id)}>
-              Post correcting entry
+              Fix in a later month
             </Button>
           )}
         </div>
@@ -383,9 +383,14 @@ function ReviewToggle({ detail }: { detail: EntryDetail }) {
  * CPA. Marked `data-cpa-word`, so debit, credit and the rest of the accountant's words stay inside it. Reused by the
  * "Fix in a later month" form for its own editor.
  */
-export function AccountingView({ children }: { children: ReactNode }) {
+export function AccountingView(props: { children: ReactNode; onToggle?: (open: boolean) => void }) {
+  const { children, onToggle } = props;
   return (
-    <details className="mb-accounting-view" data-cpa-word>
+    <details
+      className="mb-accounting-view"
+      data-cpa-word
+      onToggle={onToggle ? (e) => onToggle(e.currentTarget.open) : undefined}
+    >
       <summary>Accounting view</summary>
       {children}
     </details>

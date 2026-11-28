@@ -124,7 +124,7 @@ function Fact({ term, value }: { term: string; value: string }) {
   );
 }
 
-/** Locked: only a correcting entry. Unlocked manual: edit or delete. Anything else: nothing. */
+/** Locked: only "Fix in a later month". Unlocked manual: edit or delete. Anything else: nothing. */
 function EntryActions({
   detail,
   onEdit,
@@ -140,7 +140,7 @@ function EntryActions({
     return (
       <div className="mb-form-actions">
         <Button variant="primary" onClick={() => navigate(`${CORRECTION_PATH}?correct=${encodeURIComponent(id)}`)}>
-          Post correcting entry
+          Fix in a later month
         </Button>
       </div>
     );

@@ -497,36 +497,36 @@ describe("CorrectionDialog", () => {
   async function openFromRow() {
     const e4 = await row("E4 Card payment");
     await userEvent.click(within(e4).getByRole("button", { name: "Fix in a later month E4 Card payment" }));
-    return screen.findByRole("dialog", { name: "Post correcting entry" });
+    return screen.findByRole("dialog", { name: "Fix in a later month" });
   }
 
-  test("prefills a reversal of E4's non-bank line against a ledger still to be chosen", async () => {
+  test("prefills a reversal of E4's non-bank line against a category still to be chosen", async () => {
     renderAt("/cleanup-tasks");
     const dialog = await openFromRow();
     expect(location()).toBe("/cleanup-tasks?correct=e4");
     expect(
       await within(dialog).findByText(
-        "Your 2025 books stay unchanged; this entry is dated Jan 1, 2026 and flagged for your accountant.",
+        "August 2025 stays locked. The fix is added on Jan 1, 2026, marked as a fix for your CPA.",
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Credit to Credit Cards Payable")).toHaveValue("300.00");
     expect(within(dialog).getByLabelText("Debit to correct ledger for Credit Cards Payable")).toHaveValue("300.00");
-    expect(within(dialog).getByRole("combobox", { name: "Correct ledger for Credit Cards Payable" })).toHaveValue("");
-    expect(within(dialog).getByRole("button", { name: "Post" })).toBeDisabled();
-    expect(within(dialog).getByText("Choose the correct ledger and add a note to post.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("combobox", { name: "Move $300.00 from Credit Cards Payable to" })).toHaveValue("");
+    expect(within(dialog).getByRole("button", { name: "Add the fix" })).toBeDisabled();
+    expect(within(dialog).getByText("Choose a category for every row, and add a note.")).toBeInTheDocument();
   });
 
-  test("choosing Transfers Between Accounts and a note enables Post; posting sends a balanced correction", async () => {
+  test("choosing Transfers Between Accounts and a note enables Add the fix, which sends a balanced fix", async () => {
     const { calls } = renderAt("/cleanup-tasks");
     const dialog = await openFromRow();
-    const picker = await within(dialog).findByRole("combobox", { name: "Correct ledger for Credit Cards Payable" });
+    const picker = await within(dialog).findByRole("combobox", { name: "Move $300.00 from Credit Cards Payable to" });
     await userEvent.type(picker, "Transfers");
     await userEvent.keyboard("{Enter}");
-    expect(within(dialog).getByRole("button", { name: "Post" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add the fix" })).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText("Note"), "Card payment was a transfer");
-    const post = within(dialog).getByRole("button", { name: "Post" });
-    expect(post).toBeEnabled();
-    await userEvent.click(post);
+    const add = within(dialog).getByRole("button", { name: "Add the fix" });
+    expect(add).toBeEnabled();
+    await userEvent.click(add);
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(writes(calls)).toEqual([
@@ -547,47 +547,49 @@ describe("CorrectionDialog", () => {
       { method: "POST", path: `${co}/tasks/refresh`, body: {} },
     ]);
     expect(location()).toBe("/cleanup-tasks");
-    expect(await screen.findByText("Correcting entry posted")).toBeInTheDocument();
+    expect(await screen.findByText("Fix added")).toBeInTheDocument();
   });
 
-  async function readyToPost(dialog: HTMLElement) {
-    const picker = await within(dialog).findByRole("combobox", { name: "Correct ledger for Credit Cards Payable" });
+  async function readyToAdd(dialog: HTMLElement) {
+    const picker = await within(dialog).findByRole("combobox", { name: "Move $300.00 from Credit Cards Payable to" });
     await userEvent.type(picker, "Transfers");
     await userEvent.keyboard("{Enter}");
     await userEvent.type(within(dialog).getByLabelText("Note"), "Card payment was a transfer");
   }
 
-  test("the correction date can be changed: the description and the POST use the chosen date", async () => {
+  test("the fix's date can be changed: the description and the POST use the chosen date", async () => {
     const { calls } = renderAt("/cleanup-tasks");
     const dialog = await openFromRow();
-    const date = await within(dialog).findByLabelText("Correction date");
+    const date = await within(dialog).findByLabelText("Add the fix on");
     expect(date).toHaveValue("2026-01-01");
     expect(date).toHaveAttribute("min", "2026-01-01");
-    await readyToPost(dialog);
+    await readyToAdd(dialog);
     await userEvent.clear(date);
     await userEvent.type(date, "2026-02-15");
     expect(
       within(dialog).getByText(
-        "Your 2025 books stay unchanged; this entry is dated Feb 15, 2026 and flagged for your accountant.",
+        "August 2025 stays locked. The fix is added on Feb 15, 2026, marked as a fix for your CPA.",
       ),
     ).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Post" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add the fix" }));
     await waitFor(() => expect(writes(calls)[0]).toMatchObject({ body: { date: "2026-02-15" } }));
   });
 
-  test("a correction date on or before the close date blocks Post with a message", async () => {
+  test("a date on or before the locked-through date blocks Add the fix with a message", async () => {
     renderAt("/cleanup-tasks");
     const dialog = await openFromRow();
-    await readyToPost(dialog);
-    const date = within(dialog).getByLabelText("Correction date");
+    await readyToAdd(dialog);
+    const date = within(dialog).getByLabelText("Add the fix on");
     await userEvent.clear(date);
     await userEvent.type(date, "2025-12-31");
-    expect(within(dialog).getByText("Choose a date after Dec 31, 2025, the close date.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Post" })).toBeDisabled();
+    expect(
+      within(dialog).getByText("Choose a date after Dec 31, 2025: your books are locked through it."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Add the fix" })).toBeDisabled();
     await userEvent.clear(date);
     await userEvent.type(date, "2026-01-02");
     expect(within(dialog).queryByText(/^Choose a date after/)).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Post" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Add the fix" })).toBeEnabled();
   });
 
   test("the server's refusal of the date shows inline", async () => {
@@ -598,15 +600,15 @@ describe("CorrectionDialog", () => {
       }),
     );
     const dialog = await openFromRow();
-    await readyToPost(dialog);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Post" }));
+    await readyToAdd(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add the fix" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("2026-01-01 is in a closed period");
   });
 
-  test("Post stays disabled while debits and credits differ", async () => {
+  test("Add the fix stays disabled while Accounting view's debits and credits differ", async () => {
     renderAt("/cleanup-tasks");
     const dialog = await openFromRow();
-    const picker = await within(dialog).findByRole("combobox", { name: "Correct ledger for Credit Cards Payable" });
+    const picker = await within(dialog).findByRole("combobox", { name: "Move $300.00 from Credit Cards Payable to" });
     await userEvent.type(picker, "Transfers");
     await userEvent.keyboard("{Enter}");
     await userEvent.type(within(dialog).getByLabelText("Note"), "n");
@@ -614,16 +616,16 @@ describe("CorrectionDialog", () => {
     await userEvent.clear(debit);
     await userEvent.type(debit, "290");
     expect(within(dialog).getByText("Out of balance by 10.00")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Post" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Add the fix" })).toBeDisabled();
     await userEvent.clear(debit);
     await userEvent.type(debit, "300");
     expect(within(dialog).getByText("Balanced")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Post" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Add the fix" })).toBeEnabled();
   });
 
   test("?correct=<entry> opens the dialog; closing it drops the param and focuses the heading", async () => {
     renderAt("/cleanup-tasks?correct=e4");
-    const dialog = await screen.findByRole("dialog", { name: "Post correcting entry" });
+    const dialog = await screen.findByRole("dialog", { name: "Fix in a later month" });
     expect(await within(dialog).findByLabelText("Credit to Credit Cards Payable")).toHaveValue("300.00");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -633,21 +635,21 @@ describe("CorrectionDialog", () => {
 
   test("a different ?correct= entry gets its own prefilled lines, and posts against that entry", async () => {
     const { calls, router } = renderAt("/cleanup-tasks?correct=e4");
-    const first = await screen.findByRole("dialog", { name: "Post correcting entry" });
+    const first = await screen.findByRole("dialog", { name: "Fix in a later month" });
     expect(await within(first).findByLabelText("Credit to Credit Cards Payable")).toHaveValue("300.00");
     await act(() => router.navigate("/cleanup-tasks?correct=e5"));
-    const dialog = await screen.findByRole("dialog", { name: "Post correcting entry" });
+    const dialog = await screen.findByRole("dialog", { name: "Fix in a later month" });
     expect(await within(dialog).findByLabelText("Credit to Software and Subscriptions")).toHaveValue("15.00");
     expect(within(dialog).queryByLabelText("Credit to Credit Cards Payable")).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText("Debit to correct ledger for Software and Subscriptions")).toHaveValue(
       "15.00",
     );
 
-    const picker = within(dialog).getByRole("combobox", { name: "Correct ledger for Software and Subscriptions" });
+    const picker = within(dialog).getByRole("combobox", { name: "Move $15.00 from Software and Subscriptions to" });
     await userEvent.type(picker, "Transfers");
     await userEvent.keyboard("{Enter}");
     await userEvent.type(within(dialog).getByLabelText("Note"), "n");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Post" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add the fix" }));
     await waitFor(() => expect(writes(calls)[0]?.body).toMatchObject({ correctsEntryId: "e5" }));
     expect(writes(calls)[0]?.body).toMatchObject({
       lines: [

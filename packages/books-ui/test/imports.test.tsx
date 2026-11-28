@@ -588,7 +588,7 @@ describe("Statement review", () => {
     expect(within(heldRow).queryByRole("button", { name: /^Add/ })).not.toBeInTheDocument();
     const held = screen.getByRole("region", { name: "Too old to add (books locked through Dec 31, 2025)" });
     expect(within(held).getByRole("button", { name: "Dismiss: LATE FEE" })).toBeInTheDocument();
-    expect(within(held).getByRole("button", { name: "Post as correction: LATE FEE" })).toBeInTheDocument();
+    expect(within(held).getByRole("button", { name: "Fix in a later month: LATE FEE" })).toBeInTheDocument();
   });
 
   test("a scan explains itself and offers Read with <provider>; without one, the Settings hint", async () => {

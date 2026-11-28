@@ -33,7 +33,7 @@ import { BADGE_LABEL, type TransactionSort, TransactionsFilters, useTransactionF
 import { type PendingEdit, usePendingEdits } from "./usePendingEdits";
 
 /**
- * Where "Post correcting entry" goes when no `onPostCorrection` is given: the Cleanup tasks screen, which
+ * Where "Fix in a later month" goes when no `onPostCorrection` is given: the Cleanup tasks screen, which
  * hosts Task 10's CorrectionDialog (ruling R1 names `/tasks`; the app's route is `/cleanup-tasks`).
  */
 export const CORRECTION_PATH = "/cleanup-tasks";
@@ -312,7 +312,7 @@ function useRuleOffers() {
   return { create, offerFromPanel, panelOffer, form };
 }
 
-/** "Post correcting entry": the caller's handler, else Cleanup tasks with `?correct=<entryId>` (ruling R1). */
+/** "Fix in a later month": the caller's handler, else Cleanup tasks with `?correct=<entryId>` (ruling R1). */
 function useCorrectionHandler(onPostCorrection: ((entryId: string) => void) | undefined) {
   const navigate = useNavigate();
   return onPostCorrection ?? ((id: string) => navigate(`${CORRECTION_PATH}?correct=${encodeURIComponent(id)}`));

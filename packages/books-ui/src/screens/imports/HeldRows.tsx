@@ -12,7 +12,7 @@ import { formatCents } from "../../format/money";
 import { TextField } from "../chart/fields";
 import { tooOldToAdd } from "./RowsTable";
 
-/** "Post as correction": books the held row in the open period against a category, with a note. */
+/** "Fix in a later month": adds the held row on an open day against a category, with a note. */
 function CorrectionDialog(props: {
   batchId: string;
   row: ImportReviewRow;
@@ -40,19 +40,19 @@ function CorrectionDialog(props: {
     <Dialog
       open
       onClose={props.onClose}
-      title="Post as correction"
+      title="Fix in a later month"
       description={`${formatDate(props.row.date, "grid")} · ${props.row.description} · ${formatCents(props.row.amountCents)}`}
     >
       <form onSubmit={(e) => void submit(e)} className="mb-import__row-form">
         <LedgerPicker label="Category" ledgers={props.ledgers} value={ledgerId} onChange={setLedgerId} />
         <TextField label="Note" value={note} disabled={false} onChange={setNote} problem={tried ? problem : null} />
-        <DateField label="Date" value={date} onChange={setDate} />
-        <p className="mb-field__hint">Leave the date empty to use the first day after the close date.</p>
-        <ErrorAlert message={post.error ? `Could not post the correction: ${post.error.message}` : null} />
+        <DateField label="Add the fix on" value={date} onChange={setDate} />
+        <p className="mb-field__hint">Leave the date empty to add the fix on the first open day.</p>
+        <ErrorAlert message={post.error ? `Could not add the fix: ${post.error.message}` : null} />
         <div className="mb-settings__actions">
           <Button onClick={props.onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={post.isPending}>
-            Post correction
+            Add the fix
           </Button>
         </div>
       </form>
@@ -86,8 +86,8 @@ function HeldRow(props: { row: ImportReviewRow; batchId: string; editable: boole
             Dismiss
           </Button>
           {row.alreadyInBooks ? null : (
-            <Button size="sm" aria-label={`Post as correction: ${row.description}`} onClick={props.onCorrect}>
-              Post as correction
+            <Button size="sm" aria-label={`Fix in a later month: ${row.description}`} onClick={props.onCorrect}>
+              Fix in a later month
             </Button>
           )}
         </div>

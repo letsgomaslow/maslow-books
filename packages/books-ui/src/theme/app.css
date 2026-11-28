@@ -2566,6 +2566,26 @@ kbd {
   padding-left: 18px;
 }
 
+/* A dialog title with a "?" beside it. */
+.mb-dialog__heading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* "Fix in a later month": one Move row per category line, above the note. */
+.mb-correction__move-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-correction__move > p {
+  margin: 0;
+}
+
 .mb-correction__original {
   color: var(--text-heading);
 }
