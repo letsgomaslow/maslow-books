@@ -131,6 +131,18 @@ export function useTransactionPages(filter: Omit<TransactionFilter, "limit" | "o
   });
 }
 
+/** How many transactions match `filter` (one row fetched): for telling an empty period from an empty business. */
+export function useTransactionCount(filter: Omit<TransactionFilter, "limit" | "offset">, enabled: boolean) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQuery({
+    queryKey: [...queryKeys.transactions(c ?? ""), "count", filter],
+    queryFn:
+      c && enabled ? ({ signal }) => client.transactions(c, { ...filter, limit: 1, offset: 0 }, signal) : skipToken,
+    select: (page) => page.total,
+  });
+}
+
 /** Entry detail for the side panel; idle when `entryId` is null. */
 export function useEntry(entryId: string | null) {
   const client = useBooksApi();
@@ -141,12 +153,12 @@ export function useEntry(entryId: string | null) {
   });
 }
 
-export function useJournalEntries(filter: JournalFilter = {}) {
+export function useJournalEntries(filter: JournalFilter = {}, enabled = true) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.journal(c ?? "", filter),
-    queryFn: c ? ({ signal }) => client.journalEntries(c, filter, signal) : skipToken,
+    queryFn: c && enabled ? ({ signal }) => client.journalEntries(c, filter, signal) : skipToken,
     placeholderData: keepWithinCompany(c),
   });
 }

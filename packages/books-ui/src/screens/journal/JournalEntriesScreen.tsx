@@ -4,7 +4,7 @@ import { useCompany } from "../../api/provider";
 import type { IsoDate, JournalFilter, JournalRow, LedgerType } from "../../api/types";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
-import { EmptyState } from "../../components/EmptyState";
+import { EmptyState, emptyCase } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
@@ -74,6 +74,7 @@ export function JournalEntriesScreen({ today }: { today?: IsoDate }) {
               <JournalList
                 journal={journal}
                 onOpen={panel.open}
+                period={{ from: period.from, to: period.to }}
                 onClearFilters={t.id === "all" ? null : () => setTab("all")}
               />
             ) : null,
@@ -90,10 +91,12 @@ export function JournalEntriesScreen({ today }: { today?: IsoDate }) {
 function JournalList({
   journal,
   onOpen,
+  period,
   onClearFilters,
 }: {
   journal: ReturnType<typeof useJournalEntries>;
   onOpen: (id: string) => void;
+  period: { from: IsoDate; to: IsoDate };
   /** The ledger-type tab is the one filter: Clear filters goes back to All. */
   onClearFilters: (() => void) | null;
 }) {
@@ -102,16 +105,7 @@ function JournalList({
   }
   if (journal.isPending) return <p className="mb-report__loading">Loading journal entries…</p>;
   const rows = journal.data?.rows ?? NO_ROWS;
-  if (rows.length === 0) {
-    return onClearFilters ? (
-      <EmptyState
-        message="No entries match these filters."
-        action={{ label: "Clear filters", onClick: onClearFilters }}
-      />
-    ) : (
-      <EmptyState message="No entries yet. They appear as transactions are added." />
-    );
-  }
+  if (rows.length === 0) return <EmptyJournal period={period} onClearFilters={onClearFilters} />;
   const total = journal.data?.total ?? rows.length;
   return (
     <>
@@ -121,6 +115,31 @@ function JournalList({
       <JournalTable rows={rows} onOpen={onOpen} />
     </>
   );
+}
+
+/** Nothing listed: the business has no entries at all, the tab hid what the period has, or the period is empty. */
+function EmptyJournal({
+  period,
+  onClearFilters,
+}: {
+  period: { from: IsoDate; to: IsoDate };
+  onClearFilters: (() => void) | null;
+}) {
+  const inPeriod = useJournalEntries({ creationSources: SOURCES, ...period, limit: 1 }, onClearFilters !== null);
+  const needAll = onClearFilters === null || inPeriod.data?.total === 0;
+  const anywhere = useJournalEntries({ creationSources: SOURCES, limit: 1 }, needAll);
+  const which = emptyCase(onClearFilters !== null, inPeriod.data?.total, anywhere.data?.total);
+  if (which === "loading") return <p className="mb-report__loading">Loading journal entries…</p>;
+  if (which === "filters" && onClearFilters) {
+    return (
+      <EmptyState
+        message="No entries match these filters."
+        action={{ label: "Clear filters", onClick: onClearFilters }}
+      />
+    );
+  }
+  if (which === "period") return <EmptyState message="No entries in this period." />;
+  return <EmptyState message="No entries yet. They appear as transactions are added." />;
 }
 
 const HEADERS = [

@@ -44,3 +44,19 @@ export function EmptyState({ message, title, description, action }: EmptyStatePr
     </div>
   );
 }
+
+/** Why a list is empty: still finding out, nothing at all, the filters, or only the chosen period. */
+export type EmptyCase = "loading" | "yet" | "filters" | "period";
+
+/**
+ * `period`: how many rows the chosen period has with no filters (only needed when filters are on); `all`: how many
+ * the business has in any period (only needed once the period is empty). A count not asked for may be undefined.
+ */
+export function emptyCase(filtersActive: boolean, period: number | undefined, all: number | undefined): EmptyCase {
+  if (filtersActive) {
+    if (period === undefined) return "loading";
+    if (period > 0) return "filters";
+  }
+  if (all === undefined) return "loading";
+  return all > 0 ? "period" : "yet";
+}

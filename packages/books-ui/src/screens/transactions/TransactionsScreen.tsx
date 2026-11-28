@@ -1,7 +1,14 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
-import { useLedgers, useSetReview, useTags, useTransactionPages, useUndoCategorizeEntries } from "../../api/hooks";
+import {
+  useLedgers,
+  useSetReview,
+  useTags,
+  useTransactionCount,
+  useTransactionPages,
+  useUndoCategorizeEntries,
+} from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type {
   Badge as BadgeKind,
@@ -16,12 +23,13 @@ import { Badge, type BadgeTone } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { DataGrid, type DataGridApi, type GridColumn, type GridSort } from "../../components/DataGrid";
 import { Dialog } from "../../components/Dialog";
-import { EmptyState } from "../../components/EmptyState";
+import { EmptyState, emptyCase } from "../../components/EmptyState";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { usePeriod } from "../../components/shell/period";
 import { useSavedUndoToast, useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
@@ -188,11 +196,13 @@ function GridSection({
   onRowKeyDown,
   gridApi,
 }: GridSectionProps) {
-  const empty = data.error
-    ? `Could not load transactions: ${data.error.message}`
-    : data.isPending
-      ? "Loading transactions…"
-      : emptyTransactions(filtersActive, readOnly, onClearFilters);
+  const empty = data.error ? (
+    `Could not load transactions: ${data.error.message}`
+  ) : data.isPending ? (
+    "Loading transactions…"
+  ) : (
+    <EmptyTransactions filtersActive={filtersActive} readOnly={readOnly} onClearFilters={onClearFilters} />
+  );
   return (
     <div className="mb-tx__grid">
       <DataGrid
@@ -226,16 +236,28 @@ function GridSection({
   );
 }
 
-/** Nothing listed: the filters hid everything, or there is nothing yet (the next step is adding some). */
-function emptyTransactions(filtersActive: boolean, readOnly: boolean, onClearFilters: () => void) {
-  if (filtersActive) {
-    return (
-      <EmptyState
-        message="No transactions match these filters."
-        action={{ label: "Clear filters", onClick: onClearFilters }}
-      />
-    );
+interface EmptyTransactionsProps {
+  filtersActive: boolean;
+  readOnly: boolean;
+  onClearFilters: () => void;
+}
+
+/**
+ * Nothing listed. Say which it is: the business has nothing at all (the next step is adding some), the filters hid
+ * everything the period has, or the chosen period is empty while other periods have transactions.
+ */
+function EmptyTransactions({ filtersActive, readOnly, onClearFilters }: EmptyTransactionsProps) {
+  const { from, to } = usePeriod();
+  const inPeriod = useTransactionCount({ from, to }, filtersActive);
+  const needAll = !filtersActive || inPeriod.data === 0;
+  const anywhere = useTransactionCount({}, needAll);
+  const which = emptyCase(filtersActive, inPeriod.data, anywhere.data);
+  if (which === "loading") return "Loading transactions…";
+  if (which === "filters") {
+    const clear = { label: "Clear filters", onClick: onClearFilters };
+    return <EmptyState message="No transactions match these filters." action={clear} />;
   }
+  if (which === "period") return <EmptyState message="No transactions in this period." />;
   const message = "No transactions yet. Connect your bank or add a statement file.";
   return <EmptyState message={message} action={readOnly ? undefined : { label: "Add transactions", to: "/import" }} />;
 }

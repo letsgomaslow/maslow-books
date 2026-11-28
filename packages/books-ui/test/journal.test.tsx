@@ -220,28 +220,59 @@ describe("Journal entries", () => {
 });
 
 describe("Journal entries: empty states", () => {
-  const emptyRoutes = () => ({ ...journalRoutes(), [`GET ${co}/journal-entries`]: { rows: [], total: 0 } });
-  const render = () =>
-    renderInShell(`/journal-entries?${YEAR}`, emptyRoutes(), [
+  const SRC = "creationSources=manual%2Ccorrection";
+  /** An empty list; the one-row counts say what the year holds (any tab) and what the business holds in all. */
+  const emptyRoutes = (inPeriod: number, anywhere: number) => ({
+    ...journalRoutes(),
+    [`GET ${co}/journal-entries`]: { rows: [], total: 0 },
+    [`GET ${co}/journal-entries?${SRC}&from=2026-01-01&to=2026-12-31&limit=1`]: { rows: [], total: inPeriod },
+    [`GET ${co}/journal-entries?${SRC}&limit=1`]: { rows: [], total: anywhere },
+  });
+  const render = (inPeriod: number, anywhere: number) =>
+    renderInShell(`/journal-entries?${YEAR}`, emptyRoutes(inPeriod, anywhere), [
       { path: "journal-entries", element: <JournalEntriesScreen /> },
     ]);
+  const box = (text: string) => {
+    const el = screen.getByText(text).closest<HTMLElement>(".mb-empty");
+    if (!el) throw new Error(`no empty state around ${text}`);
+    return el;
+  };
+  const YET = "No entries yet. They appear as transactions are added.";
 
   it("says why it's empty and offers the next step", async () => {
-    render();
-    const message = await screen.findByText("No entries yet. They appear as transactions are added.");
+    render(0, 0);
+    await screen.findByText(YET);
     // No button on this page.
-    expect(within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).queryByRole("button")).toBeNull();
+    expect(within(box(YET)).queryByRole("button")).toBeNull();
   });
 
   it("says filters hide everything and offers Clear filters", async () => {
-    render();
-    await screen.findByText("No entries yet. They appear as transactions are added.");
-    await userEvent.click(screen.getByRole("tab", { name: "Expenses" }));
+    render(4, 4);
+    await userEvent.click(await screen.findByRole("tab", { name: "Expenses" }));
     const message = await screen.findByText("No entries match these filters.");
-    await userEvent.click(
-      within(message.closest<HTMLElement>(".mb-empty") as HTMLElement).getByRole("button", { name: "Clear filters" }),
-    );
-    expect(await screen.findByText("No entries yet. They appear as transactions are added.")).toBeInTheDocument();
+    await userEvent.click(within(box(message.textContent ?? "")).getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText("No entries in this period.")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("says none yet, not filters, on a tab when the business has no entries at all", async () => {
+    render(0, 0);
+    await userEvent.click(await screen.findByRole("tab", { name: "Expenses" }));
+    expect(await screen.findByText(YET)).toBeInTheDocument();
+    expect(screen.queryByText("No entries match these filters.")).not.toBeInTheDocument();
+  });
+
+  it("says the period is empty, with no button, when other periods have entries", async () => {
+    render(0, 6);
+    await screen.findByText("No entries in this period.");
+    expect(within(box("No entries in this period.")).queryByRole("button")).toBeNull();
+    expect(screen.queryByText(YET)).not.toBeInTheDocument();
+  });
+
+  it("on a tab with an empty period, says the period is empty, not that filters hide things", async () => {
+    render(0, 6);
+    await userEvent.click(await screen.findByRole("tab", { name: "Expenses" }));
+    expect(await screen.findByText("No entries in this period.")).toBeInTheDocument();
+    expect(screen.queryByText("No entries match these filters.")).not.toBeInTheDocument();
   });
 });

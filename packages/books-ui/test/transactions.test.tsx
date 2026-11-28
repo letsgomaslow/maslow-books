@@ -1078,34 +1078,57 @@ describe("Transactions: plain words", () => {
 });
 
 describe("Transactions: empty states", () => {
-  const emptyRoutes = () => screenRoutes({ [`GET ${co}/transactions`]: { rows: [], total: 0 } });
+  /** An empty list; the one-row counts say what the chosen period holds and what the business holds in all. */
+  const emptyRoutes = (inPeriod: number, anywhere: number) =>
+    screenRoutes({
+      [`GET ${co}/transactions`]: { rows: [], total: 0 },
+      [`GET ${co}/transactions?from=2025-01-01&to=2026-12-31&limit=1&offset=0`]: { rows: [], total: inPeriod },
+      [`GET ${co}/transactions?limit=1&offset=0`]: { rows: [], total: anywhere },
+    });
   const box = (text: string) => {
     const el = screen.getByText(text).closest<HTMLElement>(".mb-empty");
     if (!el) throw new Error(`no empty state around ${text}`);
     return el;
   };
+  const YET = "No transactions yet. Connect your bank or add a statement file.";
 
   it("says why it's empty and offers the next step", async () => {
-    renderAt(`/transactions?${PERIOD}`, emptyRoutes());
-    await screen.findByText("No transactions yet. Connect your bank or add a statement file.");
-    const link = within(box("No transactions yet. Connect your bank or add a statement file.")).getByRole("link", {
-      name: "Add transactions",
-    });
+    renderAt(`/transactions?${PERIOD}`, emptyRoutes(0, 0));
+    await screen.findByText(YET);
+    const link = within(box(YET)).getByRole("link", { name: "Add transactions" });
     expect(link).toHaveAttribute("href", "/import");
   });
 
   it("says filters hide everything and offers Clear filters", async () => {
-    const { router } = renderAt(`/transactions?${PERIOD}&q=zzz&tab=card`, emptyRoutes());
+    const { router } = renderAt(`/transactions?${PERIOD}&q=zzz&tab=card`, emptyRoutes(3, 3));
     await screen.findByText("No transactions match these filters.");
-    expect(screen.queryByText(/No transactions yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(YET)).not.toBeInTheDocument();
     await userEvent.click(
       within(box("No transactions match these filters.")).getByRole("button", { name: "Clear filters" }),
     );
     await waitFor(() => expect(router.state.location.search).not.toContain("q="));
     expect(router.state.location.search).not.toContain("tab=");
     expect(router.state.location.search).toContain("from=2025-01-01");
-    expect(
-      await screen.findByText("No transactions yet. Connect your bank or add a statement file."),
-    ).toBeInTheDocument();
+  });
+
+  it("says the period is empty, with no button, when other periods have transactions", async () => {
+    renderAt(`/transactions?${PERIOD}`, emptyRoutes(0, 5));
+    const message = await screen.findByText("No transactions in this period.");
+    expect(within(box("No transactions in this period.")).queryByRole("link")).toBeNull();
+    expect(within(box("No transactions in this period.")).queryByRole("button")).toBeNull();
+    expect(screen.queryByText(YET)).not.toBeInTheDocument();
+    expect(message).toBeInTheDocument();
+  });
+
+  it("with filters on and an empty period, still says the period is empty, not that filters hide things", async () => {
+    renderAt(`/transactions?${PERIOD}&q=zzz`, emptyRoutes(0, 5));
+    expect(await screen.findByText("No transactions in this period.")).toBeInTheDocument();
+    expect(screen.queryByText("No transactions match these filters.")).not.toBeInTheDocument();
+  });
+
+  it("with filters on and nothing anywhere, says there are none yet", async () => {
+    renderAt(`/transactions?${PERIOD}&q=zzz`, emptyRoutes(0, 0));
+    expect(await screen.findByText(YET)).toBeInTheDocument();
+    expect(screen.queryByText("No transactions match these filters.")).not.toBeInTheDocument();
   });
 });
