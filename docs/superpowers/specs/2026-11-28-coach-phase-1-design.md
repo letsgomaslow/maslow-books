@@ -1,6 +1,6 @@
 # Maslow Books: Coach, Phase 1 (navigation map, tokens and components)
 
-Date: 2026-11-28 · Status: **draft for owner approval**
+Date: 2026-11-28 · Status: design APPROVED by the owner on 2026-11-28 ("Approve the spec"), including every call in §13.
 
 Sources:
 - the owner's choice of **Coach** (canvas option B) on Nov 23, 2026. See `design-lab/README.md` and `design-lab/STATUS.md`;
@@ -165,8 +165,7 @@ The Money area reserves a place, shown as a dashed "Coming later" block on Money
 - **Next 6 weeks** (the "Ahead" content: the 6-week view, room above your cushion, the heads-up record);
 - **Check a purchase.**
 
-Both wait for a trusted forecast (decision 2). Whether the block shows in production is left to the owner in
-Phase 2's plan; the preview shows it.
+Both wait for a trusted forecast (decision 2). **The owner chose to show the block in production** (Nov 28).
 
 ### 5.4 Parked, not placed
 
