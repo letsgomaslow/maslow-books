@@ -20,7 +20,10 @@ describe("the Coach parts", () => {
       />,
     );
     for (const mark of ["✓", "!", "…"]) expect(screen.getByText(mark)).toBeVisible();
-    for (const word of ["Done", "Needs you", "Not yet"]) expect(screen.getByText(word)).toBeInTheDocument();
+    for (const word of ["Done", "Needs you", "Not yet"]) {
+      const el = screen.getByText(word);
+      expect(el.closest("[aria-hidden='true']")).toBeNull();
+    }
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
   });
 
