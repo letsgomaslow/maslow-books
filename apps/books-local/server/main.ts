@@ -112,9 +112,13 @@ async function backfillOwnerPicks(db: BooksDb): Promise<void> {
 }
 
 /**
- * Re-runs the cleanup detectors once per working company at start-up, so open tasks saved with older words get their
- * current titles before the owner looks (spec §5.3). Resolved and dismissed tasks are left as they were. A failure is
- * logged, never fatal.
+ * Runs the full cleanup detection (`detectCleanupTasks`, the same work a sync does) for every working business that
+ * isn't a demo, at every start, before the server listens. Open tasks saved with older words get their current titles
+ * before the owner looks (spec §5.3), but that is not all it does: it can create tasks, auto-resolve open tasks that no
+ * longer apply, reopen auto-resolved ones that apply again, and retire `uncategorizedBalance` tasks (each with a
+ * `task.status` audit row). Tasks the owner resolved or dismissed are never touched. Demo businesses are skipped, so a
+ * demo keeps its old titles until its next write. It is idempotent: a second run changes nothing. A failure is logged
+ * per business, never fatal.
  */
 export async function refreshOpenTaskTitles(db: BooksDb): Promise<void> {
   for (const c of await listCompanies(db)) {

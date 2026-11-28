@@ -162,17 +162,22 @@ async function cmdParity(values: { export?: string }): Promise<{ output: string;
  * The words a task title had before Wave 2 (CLI output keeps them, spec §5.3): the stored title carries the owner words,
  * and its interpolated tail (a description, ledger name or date) is the same in both, so only the lead is swapped.
  */
-const LEGACY_LEADS: Record<string, [owner: string, legacy: string]> = {
-  cardPaymentToCardPayable: ["Card payment added to the card's balance: ", "Card payment posted to card liability: "],
-  clearingBalanceNonZero: ["Transfers that don't match up: ", "Clearing balance not zero: "],
-  mercuryStatementMismatch: ["Doesn't match the bank: ", "Mercury's statement doesn't match the books: "],
-};
+const LEGACY_LEADS = new Map<string, [owner: string, legacy: string]>([
+  [
+    "cardPaymentToCardPayable",
+    ["Card payment added to the card's balance: ", "Card payment posted to card liability: "],
+  ],
+  ["clearingBalanceNonZero", ["Transfers that don't match up: ", "Clearing balance not zero: "]],
+  ["debtWithoutOrigination", ["Debt with no recorded borrowing: ", "Debt with no origination: "]],
+  ["automatedEquityCategorization", ["Owner money categorized automatically: ", "Equity categorized automatically: "]],
+  ["mercuryStatementMismatch", ["Doesn't match the bank: ", "Mercury's statement doesn't match the books: "]],
+]);
 
 export function legacyTitle(kind: string, title: string): string {
-  const [owner, legacy] = LEGACY_LEADS[kind] ?? [];
-  return owner !== undefined && legacy !== undefined && title.startsWith(owner)
-    ? legacy + title.slice(owner.length)
-    : title;
+  const leads = LEGACY_LEADS.get(kind);
+  if (!leads) return title;
+  const [owner, legacy] = leads;
+  return title.startsWith(owner) ? legacy + title.slice(owner.length) : title;
 }
 
 function formatTasks(open: TaskRow[], r: DetectResult, asOf: string): string {

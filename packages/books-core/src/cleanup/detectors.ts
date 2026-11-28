@@ -124,7 +124,7 @@ function debtWithoutOrigination(ctx: Ctx): Promise<Pass> {
     ctx,
     sql`
     select 'debtWithoutOrigination' as kind, ${ctx.asOf}::date as period_date,
-      'Debt with no origination: ' || lg.name as title,
+      'Debt with no recorded borrowing: ' || lg.name as title,
       jsonb_build_object('amountCents', bal.natural::text, 'ledgerName', lg.name,
         'priorPeriod', ${priorBalance(ctx)}) as detail,
       null::text as journal_entry_id, lg.id as ledger_id
@@ -148,7 +148,7 @@ function automatedEquityCategorization(ctx: Ctx): Promise<Pass> {
     ctx,
     sql`
     select 'automatedEquityCategorization' as kind, e.entry_date as period_date,
-      'Equity categorized automatically: ' || coalesce(e.description, e.id) as title,
+      'Owner money categorized automatically: ' || coalesce(e.description, e.id) as title,
       jsonb_build_object('amountCents', abs(sum(l.amount_cents))::text, 'ledgerName', min(lg.name),
         'categorizationMethod', e.categorization_method, 'priorPeriod', ${prior(ctx, sql`e.entry_date`)}) as detail,
       e.id as journal_entry_id, null::text as ledger_id

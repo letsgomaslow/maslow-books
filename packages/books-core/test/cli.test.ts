@@ -86,7 +86,11 @@ describe("books CLI", () => {
     // CLI output keeps the pre-Wave-2 words (R31); the stored titles carry the owner words.
     expect(t.stdout).toContain("Clearing balance not zero: ");
     expect(t.stdout).toContain("Card payment posted to card liability: ");
-    expect(t.stdout).not.toMatch(/Transfers that don't match up|Card payment added to the card's balance/);
+    expect(t.stdout).toContain("Debt with no origination: ");
+    expect(t.stdout).toContain("Equity categorized automatically: ");
+    expect(t.stdout).not.toMatch(
+      /Transfers that don't match up|Card payment added to the card's balance|recorded borrowing|Owner money/,
+    );
   }, 120_000);
 
   it("prints each task kind's pre-Wave-2 title (R31)", () => {
@@ -97,8 +101,12 @@ describe("books CLI", () => {
         "Card payment posted to card liability: Pay",
       ],
       ["clearingBalanceNonZero", "Transfers that don't match up: Transfers", "Clearing balance not zero: Transfers"],
-      ["debtWithoutOrigination", "Debt with no origination: Loan", "Debt with no origination: Loan"],
-      ["automatedEquityCategorization", "Equity categorized automatically: E9", "Equity categorized automatically: E9"],
+      ["debtWithoutOrigination", "Debt with no recorded borrowing: Loan", "Debt with no origination: Loan"],
+      [
+        "automatedEquityCategorization",
+        "Owner money categorized automatically: E9",
+        "Equity categorized automatically: E9",
+      ],
       [
         "mercuryChangedAfterPost",
         "Mercury changed a transaction you already have: amount",
@@ -111,6 +119,12 @@ describe("books CLI", () => {
       ],
     ];
     for (const [kind, stored, old] of cases) expect(legacyTitle(kind, stored)).toBe(old);
+  });
+
+  it("leaves a title alone when its kind has no old lead, even a key on Object's prototype", () => {
+    expect(legacyTitle("constructor", "Anything: x")).toBe("Anything: x");
+    expect(legacyTitle("toString", "Anything: x")).toBe("Anything: x");
+    expect(legacyTitle("clearingBalanceNonZero", "Some other words: x")).toBe("Some other words: x");
   });
 
   it("changes reports Mercury's 2026 recategorizations; a working re-run refuses with the same report", async () => {

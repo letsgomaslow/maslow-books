@@ -123,6 +123,9 @@ describe("detectCleanupTasks", () => {
       ledgerName: "Transfers Between Accounts",
       priorPeriod: false,
     });
+    // The titles lead with the To fix headings' words (taskCopy.ts); the CLI swaps the old lead back in (R31).
+    expect(get("debtWithoutOrigination").title).toBe("Debt with no recorded borrowing: Short Term Debt");
+    expect(get("automatedEquityCategorization").title).toMatch(/^Owner money categorized automatically: /);
     expect(detail(get("debtWithoutOrigination"))).toMatchObject({
       amountCents: "-10000",
       ledgerName: "Short Term Debt",
