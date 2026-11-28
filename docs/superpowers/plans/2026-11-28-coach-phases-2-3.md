@@ -52,6 +52,10 @@ Paths are relative to the repo root `maslow-books/`. The short forms are:
   - touch targets are at least 44px on narrow screens;
   - the page body never scrolls sideways at 390px.
 - **Before every commit**, run `npm run lint`, `npm run typecheck` and `npm test` from the repo root (they must pass). For e2e, run `npm run e2e`.
+- **Where e2e can run:**
+  - e2e fails from any worktree under a dot-folder such as `.claude/`, because `res.sendFile` refuses dot-folder paths. Run it from a copy at a path without a dot-folder.
+  - Chromium needs its sandbox off.
+  - `npm ci` needs a private `--cache`.
 
 ## Review Focus
 
