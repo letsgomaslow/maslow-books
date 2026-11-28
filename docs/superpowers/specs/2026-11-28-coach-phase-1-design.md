@@ -42,7 +42,8 @@ It also records the owner's decisions (§3), and defines the two phases that fol
    home in the map, or is explicitly parked.
 2. One token sheet and one component sheet. Both are small enough to keep in your head, and every value is taken from
    the canvases or from the owner's brand decision.
-3. A Phase 2 that changes the look and the nav without changing web addresses, data or behaviour.
+3. A Phase 2 that changes the look and the nav without changing data or behaviour. Every existing web address keeps
+   working; three new pages are added (§5.1).
 
 **Non-goals (this phase and Phase 2)**
 - New engines. The weekly-letter heads-up engine, the ranked check-in and the forecast stay out.
@@ -95,9 +96,17 @@ Sync also sit in the header.
 
 ### 5.1 Every route
 
-**Web addresses do not change in Phase 2.** The map changes only which tab is current and what the in-area
-navigation shows. `activeNavItem` in `ui/components/shell/nav.ts` already matches by path, so the work is the data in
-`BOOKS_NAV` and its renderer.
+**Existing web addresses keep working in Phase 2.** The map changes which tab is current and what the in-area
+navigation shows. `activeNavItem` in `ui/components/shell/nav.ts` already matches by path, so most of the work is the
+data in `BOOKS_NAV` and its renderer.
+
+**Three new pages**, each a landing page for an area or group that today has no route of its own:
+- **`/questions`**: the Questions tab (§6.5);
+- **`/money`**: Money › Overview (§6.4);
+- **`/for-your-accountant`**: the folded group's landing page. `nav.ts` already uses this path as the group's match key.
+  It shows the four ledgers as folds, each with a link to its existing page.
+
+Old Home links carrying `?from=&to=` keep working; Coach Home ignores the parameters.
 
 | Route (today) | Today's nav place (Wave 2) | Coach area › in-area label | Phase 2 treatment |
 |---|---|---|---|
@@ -130,7 +139,7 @@ navigation shows. `activeNavItem` in `ui/components/shell/nav.ts` already matche
 | `/taxes` | redirect to year-end | **redirect to `/taxes/tax-money`** | The one routing change: Taxes opens on Tax money, the page the owner looks at most |
 | `/chart-of-accounts` | Setup › Categories | **Settings › Categories** | Restyle |
 | `/rules` | Setup › Rules | **Settings › Rules** | Restyle |
-| `/settings` | Setup › Settings | **Settings** | Restyle; adds "Your accountant" (§9) |
+| `/settings` | Setup › Settings | **Settings** | Restyle. Every existing section stays, including Taxes ("Return filed for" and its dialog). "Your accountant" is added in Phase 3 (§9) |
 | `/help` | Help | **`?` in the header** opens `/help` | Restyle; glossary content unchanged |
 | `/welcome`, `/onboarding`, `/onboarding/:step` | outside the shell | outside the tabs | Restyle with the same tokens |
 | `*` (not found) | outside nav | outside the tabs | Restyle |
@@ -140,7 +149,7 @@ navigation shows. `activeNavItem` in `ui/components/shell/nav.ts` already matche
 | Surface | Coach home |
 |---|---|
 | Sync button (`SyncButton.tsx`) | Header, every screen. "Sync" with "Synced 7:42 am" beside it on desktop; icon only on phone |
-| Needs you list (`home/NeedsYouList.tsx`) | **Questions** is its full home. Home shows only the letter and the Questions card that summarise it |
+| Needs you list (`home/NeedsYouList.tsx`) | **Questions** (`/questions`) is its full home; it moves off Home. Home shows only the letter and the Questions card that summarise it |
 | Estimated tax card (`home/EstimatedTaxCard.tsx`) | Home › Coming up, as the "Jan 15 · Estimated tax …" line linking to Taxes |
 | Home charts (`home/charts.tsx`) | **Money › Overview.** Home keeps the three figures only, which keeps Home calm |
 | Period picker (`shell/PeriodPicker.tsx`) | Inside the Money pages that use it (`usesPeriod`), not in the global header |
@@ -148,7 +157,7 @@ navigation shows. `activeNavItem` in `ui/components/shell/nav.ts` already matche
 | Demo banner, unreachable banner | Above the header, unchanged in function |
 | Entry side panel, dialogs (`SidePanel`, `Dialog`, lock/unlock, rename, taxes filed, package) | Wherever they open today, restyled (§8.13) |
 | Glossary `?` popovers (`HelpTerm.tsx`) | Unchanged in function, restyled |
-| Wave 2 narrow menu (`MenuPanel.tsx`) | **Retired below 700px**, replaced by the bottom tab bar (§6.3). The in-area pills replace its sub-items |
+| Wave 2 narrow menu (`MenuPanel.tsx`) | **Retired**, replaced by the bottom tab bar at narrow widths (§6.3). The in-area pills replace its sub-items |
 
 ### 5.3 Reserved, not built
 
@@ -174,14 +183,21 @@ These are ideas from Aurora and the canvases that get no home now:
 Phase 2's Home uses the Coach layout and **only data the app already has**. The heads-up engine (`06` build order #2)
 is gated by the paper test (decision 8). The page is a narrow column (720px), and its parts are, in order:
 1. **Date line**, for example "Saturday, November 28".
-2. **The letter**: a headline and one or two sentences, in one of four states chosen by fixed rules:
-   - **Can't tell yet**, when the newest sync or import is older than 7 days, or no account has data. It names what's
-     missing, for example "Mercury last synced Nov 20. Open Sync to catch up."
-   - **One thing**, when Needs you has items. The headline names the biggest one, using Needs you's existing order and
-     wording, plus a button that goes to it.
-   - **Ready to wrap up**, when Needs you is empty and last month is unlocked and its checks pass.
-   - **All clear**, when nothing waits. It lists **only the checks the app actually ran**, for example "Checking and Amex
-     synced through this morning" or "Last month matches the bank". It never lists a check that had no fresh data.
+2. **The letter**: a headline and one or two sentences, in one of four states. The first matching rule wins. The
+   rules read the existing Needs you items (`core/needs-you/needs-you.ts`):
+   - **Can't tell yet**, when there is a `syncProblem` item, or when the newest sync or import is older than 7 days, or
+     when no account has data. It names what's missing, for example "Mercury last synced Nov 20. Open Sync to catch
+     up."
+   - **One thing**, when there is any item that asks the owner to act: `continueImport`, `newMercuryAccount`,
+     `booksNotBank`, `toFix`, `matchPayment`, `checkAndApprove` or `needsCategory`. The headline names the first such
+     item, using Needs you's existing order and wording, plus a button that goes to it.
+   - **Ready to wrap up**, when a `readyToLock` item is present and nothing above matched. Its button opens the wrap-up
+     page.
+   - **All clear**, otherwise. It lists **only the checks the app actually ran**, for example "Checking and Amex synced
+     through this morning" or "Last month matches the bank". It never lists a check that had no fresh data.
+
+   `aiNote` never changes the letter; it shows on Questions only. `cpaReady` never changes the letter either; it
+   becomes a Coming up line ("Send to your accountant: N steps left").
 3. **A freshness line**: "Based on [accounts], synced [time]". It is always present.
 4. **"[Month] so far"**: three figure tiles, Money in, Money out and Kept, with accounting names underneath. Kept uses
    the mint tile.
@@ -190,16 +206,23 @@ is gated by the paper test (decision 8). The page is a narrow column (720px), an
 6. **Coming up**: dated lines. These are the next estimated tax date (from Tax money data), "Wrap up [month]" when a
    month is ready or due, and Jan 31 1099s when there are contractors.
 
-### 6.2 Header (wide, over 700px)
+### 6.2 Header (wide)
+
+"Wide" and "narrow" use the existing breakpoint, `NARROW_QUERY` `(max-width: 799px)` in `shell/useNarrow.ts`, so
+nothing else that reads it has to change. (The preview switched at 700px; that was a prototype detail.)
 
 The header is sticky and white, with a 1px line under it, its content capped at 1120px. Its parts, left to right:
 - the mark and "Maslow Books";
-- the five tabs, with the Questions badge showing the open Needs you count;
+- the five tabs, with the Questions badge;
 - the business switcher, Sync and `?`.
 
 The current tab has a `--soft` background and a 3px teal underline.
 
-### 6.3 Phone (700px and narrower, down to 390px)
+**The Questions badge** is the Needs you item count (`NeedsYou.count`) plus the receipts-inbox count. Both are fetched
+by the UI today, so the badge needs no API change. The old `openTasks` badge is dropped, because `toFix` items already
+count those tasks and adding them again would double-count.
+
+### 6.3 Phone (narrow, down to 390px)
 
 - **Header:** the mark, the current page's name, Sync as an icon, `?`, and the business switcher in compact form.
 - **Bottom tab bar:** five icon-plus-label tabs. It is sticky and respects `safe-area-inset-bottom`. The current tab is teal on mint, and the badge sits on Questions.
@@ -218,11 +241,29 @@ Money, Taxes and Settings show a row of pills under the page title, one per page
 - **Questions:** one scrolling page with sections, plus the Wrap up page.
 - **Settings:** one page with sections, plus Categories and Rules as their own pages.
 
-**Money › Overview** is new, and it is the only new page in Phase 2. It shows:
+**Money › Overview** (`/money`) is new. It shows:
 - cash today per account (existing balances), with the total in Checking and Savings and what's owed on cards;
 - the three report links;
 - the Home charts;
 - the reserved block (§5.3).
+
+### 6.5 Questions in Phase 2
+
+`/questions` is **the existing Needs you list, restyled**, in Needs you's existing order. Each item uses the §8 part
+that fits it:
+- `checkAndApprove` uses the batch review;
+- `needsCategory`, `toFix` and `matchPayment` use cards whose buttons go to the existing screens;
+- `readyToLock` uses the Wrap up CTA card.
+
+Then come two link sections: "To fix" (to `/cleanup-tasks`) and "Receipts to match" (to `/receipts`). **Those pages
+stay pages of their own**; they aren't embedded.
+
+**What Phase 2 does not have, though the preview showed it:**
+- question cards with answer buttons for things the app doesn't ask today, such as the owner-pay question;
+- an "Asked first because…" line.
+
+Both come from the ranked check-in engine, which waits for the paper test. Answering in place with the question card
+and answered row (§8.5, §8.6) is used only where an existing Needs you item already offers its choices inline.
 
 ## 7. Token sheet
 
@@ -361,8 +402,9 @@ is a reference, not code to copy, because production is React with `DataGrid` an
   not be "CPA". The page title follows. The Wave 2 glossary word list stays the source of truth for other words.
 - **"Money"** names the area. Reports keep their plain names ("What you earned and spent"), with the accounting name
   ("Profit & loss") underneath.
-- **The accountant's name (decision 7).** Settings gains a "Your accountant" section with an optional name field: 1–60
-  characters, trimmed, stored per business. Every place that says "your accountant", "your CPA" or "your tax
+- **The accountant's name (decision 7) ships in Phase 3**, with Tax money, so that Phase 2 stays free of data changes.
+  Until then, the words are the generic ones. Settings gains a "Your accountant" section with an optional name field:
+  1–60 characters, trimmed, stored per business alongside the tax-money settings. That location is the builder's call. Every place that says "your accountant", "your CPA" or "your tax
   professional" in Tax money, Send to your accountant, Taxes and the Home Coming up line uses one helper:
   - with a name: "Priya", "Priya's estimate", "a question for Priya";
   - without a name: "your accountant", "your accountant's estimate".
@@ -378,14 +420,15 @@ is a reference, not code to copy, because production is React with `DataGrid` an
 - §7 tokens through `theme/coach.css`;
 - the §6 shell (header, tabs, phone bottom bar, in-area pills, period picker moved into pages);
 - Home (§6.1);
-- the new Money › Overview page;
+- the three new pages `/questions`, `/money` and `/for-your-accountant`;
 - the `/taxes` redirect change;
 - restyling every route in §5.1 with the §8 components, on desktop and phone;
-- the §9 words, including the accountant's name field and helper.
+- the §9 words, except the accountant's name (Phase 3).
 
 **Size.** About Wave 2's size, plus about half again for the phone layouts (decision 6).
 
-**Stays the same:** data, the API, web addresses (except the `/taxes` redirect target), engines, and the glossary content.
+**Stays the same:** data, the API, existing web addresses (except the `/taxes` redirect target), engines, and the
+glossary content apart from the new "Wrap up" entry.
 
 **Done when:**
 - every route renders in the Coach look at 1440px and 390px with no horizontal page scroll;
@@ -396,7 +439,7 @@ is a reference, not code to copy, because production is React with `DataGrid` an
 
 ### 10.2 Phase 3: Tax money in the Coach look
 
-**Scope:** turn `/taxes/tax-money` from today's settings-style form (`settings/TaxMoneySection.tsx`, reused by
+**Scope:** the accountant's name (§9: field, storage, API and the naming helper), and turning `/taxes/tax-money` from today's settings-style form (`settings/TaxMoneySection.tsx`, reused by
 `taxes/TaxMoneyScreen.tsx`) into the Coach Tax money screen (the canvas `V2-TaxMoney.dc.html`, the S-corp case). It has:
 - **The next payment hero.** The date, the amount, and "[Accountant]'s estimate, entered [date]". It needs a stored
   entered-on date per amount; add one if the schema lacks it.
@@ -453,4 +496,13 @@ account, and the Schedule C case.
    the Coach look passes WCAG; see §7.1 notes 1 and 2.
 8. **Phase 3 "Paid" is a manual tick,** never detected.
 9. **The "Can't tell yet" letter triggers after 7 days without fresh data.**
-10. **The Wave 2 narrow menu is retired** in favour of the bottom tab bar below 700px.
+10. **The Wave 2 narrow menu is retired** in favour of the bottom tab bar. It uses the existing 800px breakpoint, not
+    the preview's 700px.
+11. **Three new pages** (`/questions`, `/money`, `/for-your-accountant`), and the Needs you list moves off Home to
+    Questions.
+12. **Letter precedence** (§6.1). Can't tell yet beats One thing, which beats Ready to wrap up, which beats All clear.
+    An AI note and the year-end package never change the letter.
+13. **The Questions badge** is the Needs you count plus receipts waiting.
+14. **The accountant's name moves to Phase 3,** so Phase 2 changes no data.
+15. **Phase 2's Questions page is the existing Needs you list in the Coach look.** The preview's owner-pay question and
+    "asked first because" lines come with the check-in engine, after the paper test.
