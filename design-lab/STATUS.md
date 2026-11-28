@@ -1,4 +1,9 @@
-# Prototype status — Nov 23, 2026
+# Design lab status — Nov 28, 2026
+
+**Direction: Coach (canvas option B), chosen by the owner on Nov 23.** The Aurora Glass prototype below is kept as reference only. The production upgrade is specified in `docs/superpowers/specs/2026-11-28-coach-phase-1-design.md`.
+
+## Aurora prototype (Nov 23, superseded)
+
 
 **Done:** full working prototype v1, published privately at https://claude.ai/artifact/VPryWWiE8NctDcfJHNR2us. Local: `design-lab/prototype/` (serve with the `ux-lab` launch config, open `/prototype/`).
 
@@ -23,7 +28,6 @@
 - A partial invoice payment still categorizes the whole deposit
 - The Summit card shows a small credit balance by design (seeded card-payment mistakes); resolving the tasks fixes it
 
-## Next (suggested)
-- Walk through it and mark what to keep, change or cut
-- Decide the open design questions: dark-first vs system theme; celebration level; whether Ask ships in v1
-- Turn approved screens into implementation plans for `packages/books-ui`
+## Next
+- Phase 1 (Nov 28): the Coach navigation map and token sheet, as a spec, then a plan for Phase 2 (Coach look in production) and Phase 3 (Tax money in the Coach look).
+- The Aurora "Next" items (walk-through, dark-first, celebration level, Ask in v1) are closed by the Coach choice.

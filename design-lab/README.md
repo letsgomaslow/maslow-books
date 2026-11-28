@@ -88,11 +88,14 @@ The ledger engine is trustworthy, but the UI is a set of spreadsheets. It has 14
 | Cleanup you dread | An inbox you clear in two minutes, one key per decision |
 | Closing as a settings toggle | Closing as a moment: hold, lock, celebrate |
 
-## 3. Three directions explored
+## 3. Three directions explored (first pass, Nov 22–23)
+
+These are render directions for the first pass. Their letters are not the canvas's A/B/C (Aurora, Coach, Money map).
+
 
 | | Direction | Feel | Verdict |
 |---|---|---|---|
-| A | **Aurora Glass** (`concepts/direction-a-aurora-glass.png`) | Dark-first, translucent materials, living gradient, Apple Liquid Glass era | **Chosen.** The furthest from today's flat white tables, current with Apple's design language, and the gradient can carry meaning (health of the books). |
+| A | **Aurora Glass** (`concepts/direction-a-aurora-glass.png`) | Dark-first, translucent materials, living gradient, Apple Liquid Glass era | First-pass pick, **since superseded.** On Nov 23 the owner found it too colourful for owners who don't know bookkeeping and chose **Coach** (option B on the canvas, not this table's B). See the top of this README. |
 | B | Paper & Ink (`direction-b-paper-ink.png`) | Editorial serif, ledger-book warmth, stamped "Closed" seal | Lovely, but it's the most common "AI-generated" aesthetic right now, and it reads as nostalgic rather than modern. Its *daily-brief voice* was kept. |
 | C | Instrument (`direction-c-instrument.png`) | Swiss hardware, tactile toggles, signal orange | Most playful. Its *tactile controls* idea (segmented thumbs, hold-to-confirm) was folded into A. |
 
@@ -160,15 +163,13 @@ Screen changes use the **View Transitions API** (cross-fade with a slight blur a
 - Glass never sits under figures (see Principle 4). Day theme provided.
 - Responsive down to 390px (`screens/mobile-today.png`): the rail becomes a scrolling tab bar.
 
-## 8. If we bring this into the real app (suggested order)
-1. **Tokens + dark mode.** Port the motion and colour tokens into `packages/books-ui/src/theme/`. This is low risk and makes everything else cheaper.
-2. **Undo toasts + optimistic categorize** on Transactions. It's the biggest daily-feel win.
-3. **Inbox.** Merge uncategorized transactions and cleanup tasks into one queue with keyboard triage.
-4. **Today brief.** Generate the headline and insights from data that already exists (period deltas, new vendors, plan changes).
-5. **Close flow + hold-to-close**, replacing `CloseDialog.tsx`.
-6. **⌘K palette.** Navigation first, "ask your books" later.
+## 8. If we bring this into the real app
 
-## 9. Open questions for you
+Superseded. The Aurora port order that stood here (tokens and dark mode, undo toasts, inbox, Today brief, hold-to-close, ⌘K) is no longer the plan. The owner chose **Coach**, and the upgrade now follows `docs/superpowers/specs/2026-11-28-coach-phase-1-design.md` (Phase 1: the Coach navigation map and a token and component sheet) and its plan for Phase 2 (the Coach look in production) and Phase 3 (Tax money in the Coach look).
+
+Ideas from Aurora that may still be worth carrying into Coach are listed in that spec, not here.
+
+## 9. Open questions for you (Aurora; closed by the Coach choice)
 - Dark-first, or follow the system setting by default?
 - How much celebration is right for closing a month: the current motes, or quieter?
 - Should "Ask your books" ship in v1, or wait until answers can always cite their entries?
