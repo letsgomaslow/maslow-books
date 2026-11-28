@@ -402,7 +402,7 @@ describe("Tax summary", () => {
     renderAt("/taxes/summary", { [`GET ${co}/transactions`]: { rows: [], total: 2 } });
     const totals = await screen.findByRole("region", { name: "Totals" });
     expect(
-      within(totals).getByText("Uncategorized in 2026, money in and out added together: 50.00"),
+      within(totals).getByText("Uncategorized in 2026, as this tax summary adds up income and expenses: 50.00"),
     ).toBeInTheDocument();
     expect(await within(totals).findByRole("link", { name: "Categorize 2 transactions" })).toHaveAttribute(
       "href",

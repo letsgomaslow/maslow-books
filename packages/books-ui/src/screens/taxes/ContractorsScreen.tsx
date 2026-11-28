@@ -128,7 +128,7 @@ function ContractorTable({ rows, onEdit }: { rows: ContractorRow[]; onEdit: (pay
                 </span>
               ) : null}
             </td>
-            <td className="mb-report-cell">{contractorStatus(r)}</td>
+            <td className="mb-report-cell">{contractorStatus(r, true)}</td>
           </tr>
         ))}
       </tbody>

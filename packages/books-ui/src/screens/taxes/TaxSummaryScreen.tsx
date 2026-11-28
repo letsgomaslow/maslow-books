@@ -339,7 +339,7 @@ function Totals({ summary }: { summary: TaxSummary }) {
       </dl>
       {toBigCents(summary.uncategorizedCents) === 0n ? null : (
         <p className="mb-report__note">
-          {`Uncategorized in ${summary.taxYear}, money in and out added together: ${formatCents(summary.uncategorizedCents)} `}
+          {`Uncategorized in ${summary.taxYear}, as this tax summary adds up income and expenses: ${formatCents(summary.uncategorizedCents)} `}
           <CategorizeLink from={summary.period.from} to={summary.period.to} />
         </p>
       )}

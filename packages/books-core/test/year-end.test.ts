@@ -169,7 +169,7 @@ describe("year-end checklist", () => {
     expect(JSON.stringify(business)).not.toContain("0000123");
   });
 
-  it("uncategorized activity fails item 2 and shows as an account with no tax line in item 7", async () => {
+  it("uncategorized activity fails item 2 and is never listed as needing a tax category in item 8", async () => {
     await updateBusinessProfile(db, companyId, COMPLETE, "test");
     await post("2026-06-07", "59900", "10000", 5_000n);
     // A refund back to the same ledger nets: the year's activity is what counts (as in the tax summary).
@@ -179,7 +179,7 @@ describe("year-end checklist", () => {
       ok: false,
       count: 1,
       amountCents: 4_000n,
-      detail: "$40.00 uncategorized in 2026, money in and out added together",
+      detail: "$40.00 still uncategorized in 2026: each category's net, shown as a positive amount",
       // Journal-only activity (no bank row): the link opens that one ledger's lines for the year.
       link: `/reports/general-ledger?from=2026-01-01&to=2026-12-31&ledger=${ledger("59900")}`,
     });

@@ -12,6 +12,7 @@ import {
   createCompany,
   createDemoBusiness,
   createFileStore,
+  createLedger,
   createSourceAccount,
   type FileStore,
   incomeStatement,
@@ -197,6 +198,30 @@ describe("the CPA package", () => {
     );
     expect(files.get("business-details.txt")).toContain("EIN (masked): Not on file");
     expect(files.get("README.txt")).not.toContain("Year-end facts");
+  }, 120_000);
+
+  it("an S corporation's README owner-pay lines keep the pre-Wave-2 wording, with uncounted accounts", async () => {
+    const { id } = await createCompany(db, { name: "Pay Co", booksStartDate: "2026-01-01", chart: "starter" }, "t");
+    await updateBusinessProfile(db, id, { legalName: "Pay Co", taxClassification: "s_corp_1120s" }, "t");
+    const cash = await createSourceAccount(db, id, { name: "Checking", kind: "checking" }, "t");
+    if (!cash.ledgerId) throw new Error("fixture ledger missing");
+    for (const [code, name] of [
+      ["58800", "Owner Pay"],
+      ["58900", "Owner Perks"],
+    ] as const) {
+      const made = await createLedger(db, id, { sortCode: code, name, type: "expense", normalSide: "debit" }, "t");
+      const lines = [
+        { ledgerId: made.id, amountCents: 10_000n },
+        { ledgerId: cash.ledgerId, amountCents: -10_000n },
+      ];
+      await postEntry(db, id, { date: "2026-03-05", description: name, creationSource: "manual", lines }, "t");
+    }
+    const readme = (await unzipped(false, id)).get("README.txt") ?? "";
+    // Worded as `git show 7834f6a:.../tax/year-end.ts` had it.
+    expect(readme).toContain(
+      "2 accounts with activity in 2026 have no tax line, so they aren't counted: Owner Pay, Owner Perks.",
+    );
+    expect(readme).not.toContain("categories with activity");
   }, 120_000);
 
   it('the README prints the failing bank item and "not ready"', async () => {

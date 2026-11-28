@@ -122,7 +122,7 @@ async function uncategorizedItem(db: BooksDb, companyId: string, y: number, cpa:
         ? `Nothing uncategorized in ${y}`
         : cpa
           ? `${dollars(amountCents)} on ${plural(count, "uncategorized account")} in ${y}`
-          : `${dollars(amountCents)} uncategorized in ${y}, money in and out added together`,
+          : `${dollars(amountCents)} still uncategorized in ${y}: each category's net, shown as a positive amount`,
     link: `/reports/general-ledger?from=${from}&to=${to}${only}`,
     look: false,
   };

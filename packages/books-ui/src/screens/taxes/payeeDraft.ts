@@ -15,17 +15,22 @@ export const ENTITY_TYPE_LABELS: Record<EntityType, string> = {
 const ENTITY_TYPES = Object.keys(ENTITY_TYPE_LABELS) as EntityType[];
 
 const MISSING_LABELS: Record<MissingItem, string> = {
-  tin: "Tax ID",
+  tin: "TIN",
   w9: "W-9",
   address: "address",
   entityType: "entity type",
 };
 
-/** A row's status as text, in the ruled order (F20): exempt, below threshold, missing items, needs a 1099. */
-export function contractorStatus(row: ContractorRow): string {
+/**
+ * A row's status as text, in the ruled order (F20): exempt, below threshold, missing items, needs a 1099. By default it
+ * is the words the downloaded CSV uses (core's `contractorStatusText`, pinned by the CSV parity test); `onScreen` says
+ * "Tax ID" where the CSV says "TIN".
+ */
+export function contractorStatus(row: ContractorRow, onScreen = false): string {
   if (row.exemptReason === "corporation") return "Exempt: corporation";
   if (!row.needs1099) return "Below threshold";
-  if (row.missing.length > 0) return `Missing: ${row.missing.map((m) => MISSING_LABELS[m]).join(", ")}`;
+  if (row.missing.length > 0)
+    return `Missing: ${row.missing.map((m) => (onScreen && m === "tin" ? "Tax ID" : MISSING_LABELS[m])).join(", ")}`;
   return "Needs a 1099";
 }
 

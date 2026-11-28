@@ -29,7 +29,7 @@ export const NOT_READY: YearEndChecklist = {
       ok: false,
       count: 1,
       amountCents: "4000",
-      detail: "$40.00 uncategorized in 2026, money in and out added together",
+      detail: "$40.00 still uncategorized in 2026: each category's net, shown as a positive amount",
       link: "/reports/general-ledger?from=2026-01-01&to=2026-12-31&ledger=l-uncat-out",
     }),
     item({ key: "clearing", label: "Transfers clear to zero", count: 0, amountCents: "0", link: "/cleanup-tasks" }),
