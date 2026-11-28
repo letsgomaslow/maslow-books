@@ -1,0 +1,260 @@
+/* Coach parts (spec §8): figure tile, CTA card, checklist, panel, fold, term, plus the Button lg and Badge count
+   variants. Colour comes only from --coach-* tokens. */
+
+.mb-term {
+  display: block;
+  font: var(--coach-type-term);
+  letter-spacing: var(--coach-track-term);
+  color: var(--coach-muted);
+}
+
+/* Button: lg is the Coach default (48px, radius 14); sm is 38px, radius 12. md is untouched for existing screens. */
+.mb-button--lg {
+  height: var(--coach-h-button);
+  padding: 0 22px;
+  font: 700 15px / 1 var(--font-primary);
+  border-radius: var(--coach-radius-button);
+}
+
+.mb-button--sm {
+  height: var(--coach-h-button-small);
+  border-radius: var(--coach-radius-button-small);
+}
+
+/* Badge: a count is a number pill, so no tone dot. */
+.mb-badge--count {
+  color: var(--coach-card);
+  background: var(--coach-teal);
+  font-weight: 800;
+}
+
+/* Figure tile */
+.mb-figure {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-width: 0;
+  padding: var(--coach-card-pad);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
+}
+
+.mb-figure--kept {
+  background: var(--coach-mint);
+  border-color: var(--coach-mint-line);
+}
+
+.mb-figure__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
+}
+
+.mb-figure--kept .mb-figure__label,
+.mb-figure--kept .mb-term {
+  color: var(--coach-teal-deep);
+}
+
+.mb-figure__value {
+  font: var(--coach-type-figure);
+  letter-spacing: var(--coach-track-figure);
+  color: var(--coach-navy);
+  overflow-wrap: anywhere;
+}
+
+/* CTA card: the whole card is the link. */
+.mb-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: var(--coach-card-pad);
+  color: var(--coach-navy);
+  text-decoration: none;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  transition:
+    background var(--coach-ease),
+    border-color var(--coach-ease);
+}
+
+.mb-cta:hover {
+  background: var(--coach-soft);
+  border-color: var(--coach-line-strong);
+}
+
+.mb-cta__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mb-cta__title {
+  font: var(--coach-type-section);
+  overflow-wrap: anywhere;
+}
+
+.mb-cta__text {
+  font: var(--coach-type-body);
+  color: var(--coach-ink);
+  overflow-wrap: anywhere;
+}
+
+.mb-cta__go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  font: 700 15px / 1 var(--font-primary);
+  color: var(--coach-card);
+  background: var(--coach-navy);
+  border-radius: var(--coach-radius-pill);
+}
+
+/* Checklist */
+.mb-checklist {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-checklist__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mb-tick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  font: 800 14px / 1 var(--font-primary);
+  border-radius: 50%;
+}
+
+.mb-tick--done {
+  color: var(--coach-teal-deep);
+  background: var(--coach-mint);
+  border: 1px solid var(--coach-mint-line);
+}
+
+.mb-tick--needsYou {
+  color: var(--coach-amber-ink);
+  background: var(--coach-amber-bg);
+  border: 1px solid var(--coach-amber-line);
+}
+
+.mb-tick--notYet {
+  color: var(--coach-muted);
+  background: var(--coach-soft);
+  border: 1px solid var(--coach-line);
+}
+
+.mb-checklist__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mb-checklist__title {
+  font: 700 15px / 23px var(--font-primary);
+  color: var(--coach-navy);
+  overflow-wrap: anywhere;
+}
+
+.mb-checklist__detail {
+  font: var(--coach-type-body);
+  color: var(--coach-ink);
+  overflow-wrap: anywhere;
+}
+
+/* Panel */
+.mb-panel {
+  padding: var(--coach-card-pad);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-button);
+  overflow-wrap: anywhere;
+}
+
+.mb-panel--mint {
+  color: var(--coach-teal-deep);
+  background: var(--coach-mint);
+  border-color: var(--coach-mint-line);
+}
+
+.mb-panel--amber {
+  color: var(--coach-amber-ink);
+  background: var(--coach-amber-bg);
+  border-color: var(--coach-amber-line);
+}
+
+.mb-panel--later {
+  color: var(--coach-muted);
+  background: transparent;
+  border: 1px dashed var(--coach-line-strong);
+}
+
+/* Fold */
+.mb-fold {
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
+}
+
+.mb-fold__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 14px 20px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.mb-fold__summary::-webkit-details-marker {
+  display: none;
+}
+
+.mb-fold__heading {
+  display: grid;
+  min-width: 0;
+}
+
+.mb-fold__title {
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+  overflow-wrap: anywhere;
+}
+
+/* The word comes from CSS so it follows the open state without script. */
+.mb-fold__toggle {
+  flex: none;
+  font: var(--coach-type-small);
+  color: var(--coach-teal);
+}
+
+.mb-fold__toggle::before {
+  content: "Show";
+}
+
+.mb-fold[open] .mb-fold__toggle::before {
+  content: "Hide";
+}
+
+.mb-fold__body {
+  padding: 0 20px 20px;
+  overflow-x: auto;
+}

@@ -1,4 +1,4 @@
-export type BadgeTone = "neutral" | "positive" | "negative" | "warning" | "info";
+export type BadgeTone = "neutral" | "positive" | "negative" | "warning" | "info" | "count";
 
 export interface BadgeProps {
   /** Always a readable text label: status is never conveyed by colour alone. */
@@ -12,7 +12,7 @@ export interface BadgeProps {
 export function Badge({ children, tone = "neutral", title }: BadgeProps) {
   return (
     <span className={`mb-badge mb-badge--${tone}`} title={title} data-taxonomy-label="">
-      <span className="mb-badge__dot" aria-hidden="true" />
+      {tone === "count" ? null : <span className="mb-badge__dot" aria-hidden="true" />}
       {children}
     </span>
   );

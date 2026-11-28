@@ -3,6 +3,8 @@
  * re-points the existing semantic aliases and --app-* variables, so most screens change without editing their CSS.
  * The vendored maslow/tokens/* stay byte-for-byte.
  */
+@import "../components/coach/coach-parts.css";
+
 :root {
   /* 7.1 Colour */
   --coach-navy: #192332; /* = --maslow-dark-navy */

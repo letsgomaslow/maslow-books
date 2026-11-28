@@ -27,6 +27,12 @@ export {
 export type * from "./api/types";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
 export { Button, type ButtonProps, type ButtonVariant } from "./components/Button";
+export { Checklist, type ChecklistItem, type ChecklistState } from "./components/coach/Checklist";
+export { CtaCard, type CtaCardProps } from "./components/coach/CtaCard";
+export { FigureTile, type FigureTileProps } from "./components/coach/FigureTile";
+export { Fold, type FoldProps } from "./components/coach/Fold";
+export { Panel, type PanelProps } from "./components/coach/Panel";
+export { Term } from "./components/coach/Term";
 export { DataGrid, type DataGridApi, type DataGridProps, type GridColumn, type GridSort } from "./components/DataGrid";
 export { Dialog, type DialogProps } from "./components/Dialog";
 export { EmptyState, type EmptyStateProps } from "./components/EmptyState";

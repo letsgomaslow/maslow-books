@@ -5,14 +5,14 @@ export type ButtonVariant = "primary" | "secondary" | "ghost";
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** `primary`: navy action (one per view); `secondary`: outlined; `ghost`: text only. */
   variant?: ButtonVariant;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   /** Decorative leading icon; the button's text remains its label. */
   icon?: ReactNode;
   ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({ variant = "secondary", size = "md", icon, className, children, type, ...rest }: ButtonProps) {
-  const classes = ["mb-button", `mb-button--${variant}`, size === "sm" ? "mb-button--sm" : "", className ?? ""];
+  const classes = ["mb-button", `mb-button--${variant}`, size === "md" ? "" : `mb-button--${size}`, className ?? ""];
   return (
     <button type={type ?? "button"} className={classes.filter(Boolean).join(" ")} {...rest}>
       {icon ? (

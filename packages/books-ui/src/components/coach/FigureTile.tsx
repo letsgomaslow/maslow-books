@@ -1,0 +1,28 @@
+import type { ReactNode } from "react";
+import { Term } from "./Term";
+
+export interface FigureTileProps {
+  /** The plain-words label; it comes first. */
+  label: string;
+  value: string;
+  /** The accounting name, shown under the figure. */
+  term?: string;
+  /** The mint "Kept" variant. */
+  kept?: boolean;
+  /** A glossary `?` beside the label. */
+  help?: ReactNode;
+}
+
+/** A label, a figure and the accounting name (spec §8.3). */
+export function FigureTile({ label, value, term, kept = false, help }: FigureTileProps) {
+  return (
+    <div className={kept ? "mb-figure mb-figure--kept" : "mb-figure"}>
+      <div className="mb-figure__label">
+        {label}
+        {help}
+      </div>
+      <div className="mb-figure__value">{value}</div>
+      {term ? <Term>{term}</Term> : null}
+    </div>
+  );
+}
