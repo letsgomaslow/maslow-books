@@ -1,0 +1,875 @@
+<title>Maslow Books Coach Preview</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+/* Layout: Coach. One calm 720px column for the letter and questions, 1040px for tables.
+   Five tabs across the top; under 640px they move to a bottom tab bar. Light only (Coach is light by decision). */
+:root {
+  --navy: #192332;      /* text, primary buttons (Maslow) */
+  --ink: #33404F;       /* body copy */
+  --muted: #545F70;     /* secondary text, 6.5:1 */
+  --line: #E3E7EE;
+  --line-2: #C9D0DB;
+  --page: #F6F7F9;
+  --card: #FFFFFF;
+  --soft: #EEF1F5;
+  --teal: #2E7D6B;      /* links, active tab, ticks, 4.9:1 */
+  --teal-deep: #1F5A4D;
+  --mint: #E9F5F1;      /* done / reply panels */
+  --mint-line: #C5E6DC;
+  --focus: #73C1AE;     /* Maslow teal: focus ring only */
+  --amber-bg: #FFF6E6;
+  --amber-line: #F3DDB0;
+  --amber-ink: #7A4E06;
+  --guess-bg: #F1ECF7;  /* "Maslow's guess" provenance */
+  --guess-ink: #4B3870;
+  --proto: #E4E8EE;
+  --proto-line: #B4BDCA;
+  --r-control: 10px;
+  --r-button: 14px;
+  --r-card: 16px;
+  --r-panel: 20px;
+  --font: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { background: var(--page); color: var(--navy); font: 500 15px/1.55 var(--font); font-variant-numeric: tabular-nums; }
+a { color: var(--teal); font-weight: 700; text-decoration: none; }
+a:hover { color: var(--teal-deep); text-decoration: underline; }
+button { font: inherit; cursor: pointer; color: inherit; }
+button:disabled { cursor: not-allowed; }
+:where(a, button, input, select, summary):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+p { margin: 0; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+/* Prototype bar: not part of the product */
+.proto { background: var(--proto); border-bottom: 2px dashed var(--proto-line); }
+.proto .wrap { max-width: 1120px; margin: 0 auto; padding-block: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13px; color: var(--muted); }
+.proto strong { color: var(--navy); }
+.seg { display: inline-flex; background: var(--card); border: 1px solid var(--line-2); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 13px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--navy); color: #fff; }
+.chip-btn { border: 1px solid var(--line-2); background: var(--card); border-radius: 999px; padding: 7px 12px; font-weight: 700; font-size: 13px; color: var(--navy); }
+.proto .spacer { flex: 1 1 auto; }
+
+/* Stage: full width on desktop; a 390px phone frame in Phone view */
+.stage { min-height: 70vh; }
+.stage.phone { padding-block: 24px 48px; display: flex; justify-content: center; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.stage.phone .app { width: 390px; max-width: 100%; height: min(800px, calc(100vh - 140px)); min-height: 560px; overflow-y: auto; border: 1px solid var(--line-2); border-radius: 32px; background: var(--page); box-shadow: 0 24px 60px rgb(25 35 50 / 0.16); }
+.app { container: app / inline-size; background: var(--page); display: flex; flex-direction: column; min-height: 70vh; }
+
+/* Header */
+.top { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--card); }
+.stage.phone .top { top: 0; }
+.top .wrap { max-width: 1120px; width: 100%; margin: 0 auto; padding-block: 12px; display: flex; align-items: center; gap: 10px 24px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--navy); font-weight: 800; font-size: 16px; white-space: nowrap; }
+.brand:hover { text-decoration: none; color: var(--navy); }
+.brand svg { width: 34px; height: 23px; flex: none; }
+.biz { font-weight: 600; color: var(--muted); font-size: 13px; }
+.mainnav { display: flex; gap: 4px; flex: 1 1 auto; }
+.mainnav a { position: relative; padding: 10px 14px; border-radius: var(--r-control); color: var(--muted); font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.mainnav a:hover { background: var(--soft); color: var(--navy); text-decoration: none; }
+.mainnav a[aria-current="page"] { background: var(--soft); color: var(--navy); font-weight: 800; box-shadow: inset 0 -3px 0 var(--teal); }
+.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--teal); color: #fff; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.tools { display: flex; align-items: center; gap: 8px; }
+.sync { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: var(--r-control); border: 1px solid var(--line-2); background: var(--card); font-weight: 700; font-size: 14px; color: var(--navy); white-space: nowrap; }
+.sync small { font-weight: 600; color: var(--muted); font-size: 12px; }
+.sync svg { flex: none; }
+.sync.busy svg { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.helpbtn { width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card); font-weight: 800; color: var(--navy); }
+.pagename { display: none; font-weight: 800; font-size: 17px; flex: 1 1 auto; }
+
+/* Bottom tabs (narrow only) */
+.tabs { display: none; }
+
+main { flex: 1 1 auto; }
+.page { max-width: 1040px; margin: 0 auto; padding-block: 40px 72px; display: flex; flex-direction: column; gap: 32px; }
+.page.narrow { max-width: 720px; }
+.eyebrow { font-size: 14px; font-weight: 700; color: var(--muted); }
+.h-letter { font-size: 38px; line-height: 1.18; font-weight: 700; letter-spacing: -0.8px; }
+.h-page { font-size: 30px; line-height: 1.2; font-weight: 800; letter-spacing: -0.6px; }
+.lead { font-size: 19px; line-height: 1.6; color: var(--ink); max-width: 62ch; }
+.sub { font-size: 16px; color: var(--muted); max-width: 62ch; }
+.h2 { font-size: 20px; font-weight: 800; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+.stack-s { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.between { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.meta { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.term { display: block; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.2px; }
+
+/* Buttons */
+.btn { min-height: 48px; padding: 0 20px; border-radius: var(--r-button); border: 1px solid var(--navy); background: var(--navy); color: #fff; font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn:hover:not(:disabled) { background: #121D35; text-decoration: none; color: #fff; }
+.btn.secondary { background: var(--card); color: var(--navy); border-color: var(--line-2); }
+.btn.secondary:hover:not(:disabled) { background: var(--soft); color: var(--navy); }
+.btn.small { min-height: 38px; padding: 0 14px; font-size: 14px; border-radius: 12px; }
+.btn:disabled { background: var(--soft); border-color: var(--line); color: #7D8696; }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--teal); font-weight: 700; }
+.linkbtn:hover { color: var(--teal-deep); text-decoration: underline; }
+
+/* Surfaces */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 22px 24px; }
+.card.tight { padding: 16px 18px; border-radius: var(--r-card); }
+.panel-mint { background: var(--mint); border: 1px solid var(--mint-line); color: var(--teal-deep); border-radius: var(--r-button); padding: 14px 16px; font-weight: 600; }
+.panel-amber { background: var(--amber-bg); border: 1px solid var(--amber-line); color: var(--amber-ink); border-radius: var(--r-button); padding: 14px 16px; font-weight: 600; }
+.later { border: 2px dashed var(--line-2); border-radius: var(--r-panel); padding: 18px 22px; color: var(--muted); background: transparent; }
+.later strong { color: var(--ink); }
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; color: var(--navy); }
+.cta:hover { text-decoration: none; color: var(--navy); border-color: var(--line-2); }
+.cta .grow { flex: 1 1 300px; display: flex; flex-direction: column; gap: 4px; }
+.cta .title { font-size: 19px; font-weight: 800; }
+.cta .text { font-size: 15px; color: var(--muted); font-weight: 500; }
+.cta .go { min-height: 48px; padding: 0 22px; border-radius: var(--r-button); background: var(--navy); color: #fff; font-weight: 700; display: flex; align-items: center; }
+
+/* Figures */
+.figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fig { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); padding: 16px 18px; }
+.fig .label { font-size: 14px; font-weight: 700; color: var(--muted); }
+.fig .value { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; padding-top: 4px; }
+.fig.kept { background: var(--mint); border-color: var(--mint-line); }
+.fig.kept .label, .fig.kept .value, .fig.kept .term { color: var(--teal-deep); }
+
+/* Lists */
+.lines { display: flex; flex-direction: column; }
+.line { display: flex; gap: 20px; padding: 14px 0; border-top: 1px solid var(--line); align-items: baseline; }
+.line:last-child { border-bottom: 1px solid var(--line); }
+.line .when { flex: 0 0 72px; font-weight: 800; }
+.line .what { flex: 1 1 auto; color: var(--ink); min-width: 0; }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.checks li { display: flex; gap: 12px; align-items: flex-start; font-size: 16px; color: var(--ink); }
+.tick { width: 24px; height: 24px; border-radius: 999px; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--mint); color: var(--teal); font-weight: 800; font-size: 13px; }
+.tick.todo { background: var(--amber-bg); color: var(--amber-ink); }
+.tick.num { background: var(--soft); color: var(--navy); }
+
+/* Questions */
+.q { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; }
+.q .ask { font-size: 20px; font-weight: 800; line-height: 1.35; }
+.q .why { font-size: 14px; color: var(--muted); display: flex; gap: 8px; }
+.q .why b { color: var(--navy); }
+.answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.answer { text-align: left; border: 1px solid var(--line-2); background: var(--card); border-radius: var(--r-button); padding: 12px 14px; font-weight: 700; font-size: 15px; color: var(--navy); min-height: 56px; }
+.answer:hover { border-color: var(--teal); background: #F3FAF7; }
+.answered { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; background: var(--mint); border: 1px solid var(--mint-line); border-radius: var(--r-card); padding: 14px 18px; color: var(--teal-deep); font-weight: 700; }
+.answered .small { font-weight: 600; font-size: 14px; color: var(--ink); }
+.guess { display: inline-flex; align-items: center; gap: 6px; background: var(--guess-bg); color: var(--guess-ink); font-weight: 800; font-size: 12px; border-radius: 999px; padding: 4px 10px; }
+.batch { display: flex; flex-direction: column; }
+.brow { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 190px; gap: 6px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.brow .date { font-weight: 700; color: var(--muted); font-size: 14px; }
+.brow .payee { font-weight: 700; }
+.brow .reason { font-size: 13px; color: var(--muted); font-weight: 500; }
+.brow .amt { font-weight: 800; text-align: right; }
+select, input[type="text"], input[type="search"] { font: 600 15px var(--font); color: var(--navy); border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--card); height: 42px; padding: 0 12px; width: 100%; }
+
+/* Sub navigation inside an area */
+.subnav { display: flex; gap: 6px; flex-wrap: wrap; }
+.subnav a { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card); color: var(--muted); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.subnav a:hover { text-decoration: none; color: var(--navy); border-color: var(--navy); }
+.subnav a[aria-current="page"] { background: var(--navy); border-color: var(--navy); color: #fff; }
+
+/* Tables */
+.tablewrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-panel); overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 700; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
+td { padding: 13px 16px; border-bottom: 1px solid var(--line); color: var(--ink); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td.total { font-weight: 800; color: var(--navy); }
+tr.group td { background: var(--page); font-weight: 800; color: var(--navy); font-size: 14px; }
+.cat { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--soft); font-size: 13px; font-weight: 700; color: var(--navy); }
+.cat.review { background: var(--guess-bg); color: var(--guess-ink); }
+.dense td, .dense th { padding: 8px 12px; font-size: 13px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.dense th { font-family: var(--font); }
+
+/* Progress */
+.bar { height: 14px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--teal); border-radius: 999px; }
+.big { font-size: 40px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; }
+
+/* Glossary ? */
+.qmark { width: 20px; height: 20px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card); font-size: 12px; font-weight: 800; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; vertical-align: 2px; margin-left: 4px; padding: 0; }
+.pop { position: fixed; z-index: 40; max-width: 300px; background: var(--navy); color: #fff; border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 500; box-shadow: 0 8px 24px rgb(25 35 50 / 0.24); }
+.pop b { display: block; font-size: 15px; margin-bottom: 4px; }
+.pop .cpa { display: block; margin-top: 6px; color: #B8C4D9; font-size: 13px; }
+
+details.fold { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); }
+details.fold > summary { list-style: none; padding: 16px 18px; font-weight: 800; display: flex; justify-content: space-between; gap: 12px; cursor: pointer; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::after { content: "Show"; color: var(--teal); font-size: 14px; }
+details.fold[open] > summary::after { content: "Hide"; }
+details.fold > summary .term { display: inline; margin-left: 8px; }
+details.fold .inner { padding: 0 18px 18px; }
+
+/* Sheet (map, help) */
+.scrim { position: fixed; inset: 0; background: rgb(25 35 50 / 0.36); z-index: 50; display: flex; justify-content: flex-end; }
+.sheet { background: var(--card); width: min(560px, 100%); height: 100%; overflow-y: auto; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 48px 24px; padding-top: calc(24px + env(safe-area-inset-top, 0px)); display: flex; flex-direction: column; gap: 18px; box-shadow: -12px 0 40px rgb(25 35 50 / 0.2); }
+.sheet .between { align-items: center; }
+.maptable td { font-size: 14px; padding: 10px 12px; }
+.maptable th { padding: 10px 12px; }
+.maptable .old { color: var(--muted); }
+.maptable tr.parked td { color: var(--muted); }
+.tag { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+.tag.new { background: var(--mint); color: var(--teal-deep); }
+
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--navy); color: #fff; padding: 12px 18px; border-radius: 12px; font-weight: 700; z-index: 60; display: flex; gap: 14px; align-items: center; max-width: calc(100% - 32px); }
+.toast button { background: none; border: 0; color: var(--focus); font-weight: 800; padding: 0; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.linkcard { display: flex; flex-direction: column; gap: 4px; color: var(--navy); }
+.linkcard:hover { text-decoration: none; color: var(--navy); border-color: var(--teal); }
+.linkcard .t { font-weight: 800; font-size: 17px; }
+.linkcard .d { font-weight: 500; color: var(--muted); font-size: 14px; }
+
+/* Narrow: phone layout */
+@container app (max-width: 700px) {
+  .mainnav, .sync small, .biz, .brand span { display: none; }
+  .pagename { display: block; }
+  .top .wrap { gap: 10px; padding-block: 10px; }
+  .sync { padding: 0 10px; }
+  .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: sticky; bottom: 0; z-index: 5; background: var(--card); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .tabs a { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; color: var(--muted); font-size: 11px; font-weight: 700; border-radius: 10px; position: relative; }
+  .tabs a:hover { text-decoration: none; }
+  .tabs a[aria-current="page"] { color: var(--teal); background: var(--mint); }
+  .tabs .badge { position: absolute; top: 0; right: calc(50% - 22px); min-width: 18px; height: 18px; font-size: 11px; }
+  .page { padding-block: 24px 40px; gap: 24px; }
+  .h-letter { font-size: 28px; letter-spacing: -0.5px; }
+  .h-page { font-size: 24px; }
+  .lead { font-size: 17px; }
+  .figs, .three, .two { grid-template-columns: minmax(0, 1fr); }
+  .answers { grid-template-columns: minmax(0, 1fr); }
+  .brow { grid-template-columns: minmax(0, 1fr) auto; }
+  .brow .date { grid-column: 1 / -1; }
+  .brow select { grid-column: 1 / -1; }
+  .card, .q { padding: 18px; }
+  .subnav { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; margin-right: -16px; }
+  table.stackable thead { display: none; }
+  table.stackable tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  table.stackable td { border: 0; padding: 2px 0; }
+  table.stackable td.c-date { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+  table.stackable td.c-cat { grid-column: 1 / -1; }
+  .line .when { flex-basis: 56px; }
+}
+@media (prefers-reduced-motion: reduce) { .sync.busy svg { animation: none; } }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="0 0 374 249"><defs> <linearGradient id="mbLogoGrad" x1="0" y1="0" x2="374" y2="0" gradientUnits="userSpaceOnUse"> <stop offset="0%" stop-color="#F377B3"/> <stop offset="100%" stop-color="#6DC4AD"/> </linearGradient> </defs> <path fill="url(#mbLogoGrad)" d=" M1.000001,178.468658 C1.688143,177.197479 2.669322,176.505783 3.020948,175.575989 C9.404071,158.697510 21.711843,148.673904 39.130043,145.121658 C48.488544,143.213120 58.165264,142.847641 67.506783,140.877411 C79.711952,138.303192 89.916199,131.556442 99.675453,123.939751 C110.990547,115.108803 119.354568,103.903183 125.028717,91.095688 C128.937180,82.273643 131.485016,72.520081 132.749908,62.933338 C134.601440,48.900452 136.596252,35.567970 147.400253,24.915564 C160.321762,12.175372 175.494705,8.581501 192.678268,12.069199 C212.277771,16.047258 225.671646,32.884037 228.198730,51.187004 C230.437012,67.398170 225.898331,81.181107 215.387589,92.749557 C207.985413,100.896637 197.813004,105.370659 186.583069,105.944740 C151.527328,107.736801 125.245743,124.106361 107.101868,153.732788 C99.641487,165.914536 96.431320,179.369644 95.824829,193.803375 C94.902451,215.754868 80.543152,234.241150 58.310936,238.896912 C35.744545,243.622681 12.880526,233.834213 3.538067,210.072495 C2.999092,208.701691 2.380183,207.362305 1.399236,206.004150 C1.000000,196.979111 1.000000,187.958206 1.000001,178.468658 z"/> <path fill="url(#mbLogoGrad)" d=" M1.000000,44.468658 C1.671921,43.362690 2.541840,42.839355 2.984623,42.070145 C6.726472,35.569778 9.171102,27.713512 14.405622,22.845449 C20.137600,17.514751 28.035061,13.392330 35.675919,11.459098 C53.602905,6.923348 70.355446,10.355319 83.633522,24.220697 C101.381149,42.753304 101.723389,72.645485 83.352478,91.246910 C72.428970,102.307465 59.211864,107.523651 44.122322,105.801254 C24.063766,103.511665 9.938890,92.588737 2.955896,73.198242 C2.784192,72.721443 2.180711,72.400154 1.389305,72.003166 C1.000000,62.979103 1.000000,53.958210 1.000000,44.468658 z"/> <path fill="url(#mbLogoGrad)" d=" M180.028305,240.000000 C156.852783,239.654587 137.846664,225.075668 133.918365,202.433487 C130.640747,183.541809 135.387573,167.547699 149.795425,154.803543 C156.617950,148.768829 164.985565,145.540451 174.010849,145.087616 C195.452255,144.011749 214.779083,137.936966 231.626328,124.038017 C249.666962,109.154564 260.414886,90.233528 264.913177,67.586357 C266.363403,60.285011 266.327545,52.662563 268.059662,45.448261 C272.305237,27.765118 284.240112,16.648781 301.301300,12.252806 C317.908478,7.973805 333.657349,11.643458 346.698914,23.341251 C353.838043,29.744761 358.049683,38.202606 359.945160,47.581432 C363.180878,63.592037 359.955048,78.381149 349.408630,90.871613 C343.048798,98.403770 334.437775,103.143852 324.563690,104.974670 C313.612915,107.005135 302.322266,107.822128 291.720886,110.982979 C272.163239,116.814194 256.774567,128.918518 244.762573,145.530777 C233.892105,160.564362 228.546890,177.017975 227.766373,195.633484 C227.041077,212.931915 217.833328,225.927277 202.806229,234.657501 C195.899185,238.670227 188.381805,240.076950 180.028305,240.000000 z"/> <path fill="url(#mbLogoGrad)" d=" M350.813843,159.317047 C359.929474,170.666367 362.449280,183.574127 360.883118,197.215027 C359.437134,209.809479 353.209106,220.151169 343.174835,227.951523 C332.853363,235.975128 320.967133,239.272064 308.035553,237.928223 C295.392975,236.614426 284.947418,231.105469 276.511505,221.218567 C267.867401,211.087692 264.314758,199.530807 265.076965,186.636383 C266.330627,165.427795 282.057434,146.866806 303.042633,142.950516 C322.001648,139.412323 337.651062,145.051178 350.813843,159.317047 z"/></symbol>
+</svg>
+
+<div class="proto" role="region" aria-label="Prototype controls">
+  <div class="wrap">
+    <span><strong>Prototype</strong> · Coach direction · made-up data for Fernhill Labs</span>
+    <span class="seg" role="group" aria-label="View as">
+      <button type="button" id="v-desktop" data-view="desktop" aria-pressed="true">Desktop</button>
+      <button type="button" id="v-phone" data-view="phone" aria-pressed="false">Phone</button>
+    </span>
+    <span class="spacer"></span>
+    <button type="button" class="chip-btn" id="open-map" data-act="map">Where did my screen go?</button>
+    <button type="button" class="chip-btn" id="reset" data-act="reset">Start over</button>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <div class="app" id="app">
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="#home" aria-label="Maslow Books, Home"><svg aria-hidden="true"><use href="#mark"></use></svg><span>Maslow Books</span></a>
+        <span class="pagename" id="pagename">Home</span>
+        <nav class="mainnav" aria-label="Main" id="mainnav"></nav>
+        <div class="tools">
+          <button type="button" class="sync" id="sync" data-act="sync" aria-live="polite"></button>
+          <button type="button" class="helpbtn" id="helpbtn" data-act="help" aria-label="Help and word list">?</button>
+        </div>
+      </div>
+    </header>
+    <main id="main" tabindex="-1"></main>
+    <nav class="tabs" aria-label="Main" id="tabs"></nav>
+  </div>
+</div>
+
+<div id="overlay"></div>
+<div id="toastbox" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var ICON = {
+    home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    questions: '<circle cx="12" cy="12" r="9.5"/><path d="M9.2 9a3 3 0 0 1 5.7 1c0 2-2.9 2.6-2.9 4M12 17.5h.01"/>',
+    money: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/>',
+    taxes: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
+    setup: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    sync: '<path d="M21 12a9 9 0 0 1-15.5 6.2M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18 2v4h-4M6 22v-4h4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'
+  };
+  function icon(name, size) {
+    size = size || 22;
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[name] + '</svg>';
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function money(n) { var neg = n < 0; var s = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return (neg ? "−$" : "$") + s; }
+  function whole(n) { return "$" + Math.round(n).toLocaleString("en-US"); }
+
+  /* ---------- State ---------- */
+  function fresh() {
+    return { answers: {}, batch: false, fixed: false, receipts: false, locked: false, cpa: "Priya", view: "desktop", synced: "7:42 am" };
+  }
+  var S = fresh();
+  try { var saved = JSON.parse(localStorage.getItem("coach-preview") || "null"); if (saved) S = Object.assign(fresh(), saved); } catch (e) { /* storage unavailable */ }
+  function save() { try { localStorage.setItem("coach-preview", JSON.stringify(S)); } catch (e) { /* ignore */ } }
+
+  function cpa(possessive) {
+    var n = (S.cpa || "").trim();
+    if (!n) return possessive ? "your accountant's" : "your accountant";
+    return possessive ? esc(n) + "'s" : esc(n);
+  }
+  function Cpa(possessive) { var t = cpa(possessive); return t.charAt(0).toUpperCase() + t.slice(1); }
+
+  /* ---------- Content ---------- */
+  var QUESTIONS = [
+    { id: "q1", ask: "$5,000 went from Checking to your personal account on Oct 20. What was it?",
+      why: "Money paid to you is never guessed, because it changes what your accountant files.",
+      options: [
+        { id: "dist", label: "A distribution to me", term: "Shareholder distribution" },
+        { id: "salary", label: "Part of my salary", term: "Officer wages, usually paid through payroll" },
+        { id: "loan", label: "Money I'll pay back", term: "Loan to shareholder" },
+        { id: "ask", label: "Not sure yet", term: "Goes on the list for your accountant" }
+      ] },
+    { id: "q2", ask: "Blue Bottle Coffee, $86.40 on Oct 27. Business or personal?",
+      why: "A new place, and more than your usual coffee runs.",
+      options: [
+        { id: "client", label: "Meal with a client", term: "Meals, 50% deductible" },
+        { id: "team", label: "Coffee for the team", term: "Office snacks and coffee" },
+        { id: "personal", label: "Personal", term: "Not a business cost" },
+        { id: "ask", label: "Not sure yet", term: "Ask me again next week" }
+      ] },
+    { id: "q3", ask: "Sam Okafor has been paid $2,150 this year. Are they a contractor?",
+      why: "Contractors paid $2,000 or more in a year usually need a 1099-NEC by Jan 31.",
+      options: [
+        { id: "w9", label: "Yes, and I have their W-9", term: "Form 1099-NEC" },
+        { id: "now9", label: "Yes, W-9 still needed", term: "We'll remind you before Jan 31" },
+        { id: "no", label: "No", term: "No 1099 for Sam" },
+        { id: "ask", label: "Not sure yet", term: "Goes on the list for your accountant" }
+      ] }
+  ];
+  var BATCH = [
+    { date: "Oct 29", payee: "Cloudline", amt: -129.00, cat: "Software", why: "Same as 14 earlier Cloudline charges" },
+    { date: "Oct 28", payee: "Gusto payroll", amt: -8612.00, cat: "Payroll", why: "Your rule: Gusto is payroll" },
+    { date: "Oct 26", payee: "Juniper Health", amt: 12000.00, cat: "Client work", why: "Matches invoice INV-1039" },
+    { date: "Oct 24", payee: "Figma", amt: -45.00, cat: "Software", why: "Same as last 9 months" },
+    { date: "Oct 22", payee: "WeWork", amt: -2500.00, cat: "Rent", why: "Same amount, same day each month" }
+  ];
+  var CATS = ["Client work", "Product sales", "Software", "Payroll", "Rent", "Contractors", "Meals", "Office snacks and coffee", "Bank fees", "Personal"];
+  var TX = [
+    ["Nov 27", "Northwind Studio", "Client work", 9400.00],
+    ["Nov 25", "Cloudline", "Software", -129.00],
+    ["Nov 24", "Lena Ortiz", "Contractors", -2800.00],
+    ["Nov 20", "Gusto payroll", "Payroll", -8612.00],
+    ["Nov 18", "Delta Air Lines", "Travel", -412.60],
+    ["Nov 14", "Alder & Co", "Client work", 22000.00],
+    ["Nov 9", "Stripe payout", "Product sales", 2100.00],
+    ["Nov 3", "Amex payment", "Card payment", -3011.75]
+  ];
+
+  var GLOSSARY = {
+    lock: { term: "Lock", meaning: "Stops accidental changes to a finished month.", cpa: "Your accountant may say: close the period" },
+    unlock: { term: "Unlock", meaning: "Opens a locked month so it can be changed again." },
+    matches: { term: "Matches the bank", meaning: "Your books and the bank statement end the month on the same balance.", cpa: "Your accountant may say: reconciled" },
+    category: { term: "Category", meaning: "What a payment was for, like Rent or Software. Your accountant uses categories to fill in tax forms.", cpa: "Your accountant may say: account" },
+    kept: { term: "Kept", meaning: "Money in minus money out, before your own taxes.", cpa: "Your accountant may say: net income" },
+    later: { term: "Fix in a later month", meaning: "Corrects a locked month by adding the fix to the first open day, so the locked month stays as it was.", cpa: "Your accountant may say: prior-period correction" },
+    guess: { term: "Maslow's guess", meaning: "The app picked this from your rules, your past choices or AI. Nothing counts until you approve it." }
+  };
+  function q(id) { return '<button type="button" class="qmark" data-term="' + id + '" aria-label="What does ' + esc(GLOSSARY[id].term) + ' mean?">?</button>'; }
+
+  /* ---------- Derived ---------- */
+  function openQuestions() { return QUESTIONS.filter(function (x) { return !S.answers[x.id]; }).length; }
+  function openItems() { return openQuestions() + (S.batch ? 0 : 1) + (S.fixed ? 0 : 1) + (S.receipts ? 0 : 1); }
+  function readyToLock() { return openQuestions() === 0 && S.fixed; }
+
+  /* ---------- Shell ---------- */
+  var AREAS = [
+    { id: "home", label: "Home", icon: "home" },
+    { id: "questions", label: "Questions", icon: "questions" },
+    { id: "money", label: "Money", icon: "money" },
+    { id: "taxes", label: "Taxes", icon: "taxes" },
+    { id: "setup", label: "Settings", icon: "setup" }
+  ];
+  var ROUTES = {
+    home: { area: "home", title: "Home", render: home },
+    questions: { area: "questions", title: "Questions", render: questions },
+    "wrap-up": { area: "questions", title: "Wrap up October", render: wrapUp },
+    money: { area: "money", title: "Money", render: moneyOverview },
+    transactions: { area: "money", title: "Transactions", render: transactions },
+    reports: { area: "money", title: "Reports", render: reports },
+    accounts: { area: "money", title: "Accounts", render: accounts },
+    invoices: { area: "money", title: "Invoices", render: invoices },
+    "for-accountant": { area: "money", title: "For your accountant", render: forAccountant },
+    taxes: { area: "taxes", title: "Tax money", render: taxMoney },
+    "send-package": { area: "taxes", title: "Send to your accountant", render: sendPackage },
+    contractors: { area: "taxes", title: "1099 contractors", render: contractors },
+    "tax-summary": { area: "taxes", title: "Tax summary", render: taxSummary },
+    "tax-categories": { area: "taxes", title: "Tax categories", render: taxCategories },
+    setup: { area: "setup", title: "Settings", render: setup }
+  };
+  var reportKind = "pl";
+  var txFilter = "";
+
+  function current() { var h = location.hash.replace("#", ""); return ROUTES[h] ? h : "home"; }
+
+  function renderNav(route) {
+    var area = ROUTES[route].area, n = openItems();
+    var html = AREAS.map(function (a) {
+      var cur = a.id === area ? ' aria-current="page"' : "";
+      var b = a.id === "questions" && n ? '<span class="badge" aria-label="' + n + ' waiting">' + n + "</span>" : "";
+      return '<a href="#' + a.id + '"' + cur + ">" + a.label + b + "</a>";
+    }).join("");
+    document.getElementById("mainnav").innerHTML = html;
+    document.getElementById("tabs").innerHTML = AREAS.map(function (a) {
+      var cur = a.id === area ? ' aria-current="page"' : "";
+      var b = a.id === "questions" && n ? '<span class="badge" aria-label="' + n + ' waiting">' + n + "</span>" : "";
+      return '<a href="#' + a.id + '"' + cur + ">" + icon(a.icon) + a.label + b + "</a>";
+    }).join("");
+    document.getElementById("pagename").textContent = ROUTES[route].title;
+    var sync = document.getElementById("sync");
+    if (!sync.classList.contains("busy")) sync.innerHTML = icon("sync", 18) + "<span>Sync</span><small>" + esc(S.synced === "now" ? "Synced just now" : "Synced " + S.synced) + "</small>";
+  }
+
+  function subnav(items, route) {
+    return '<nav class="subnav" aria-label="In this section">' + items.map(function (i) {
+      return '<a href="#' + i[0] + '"' + (i[0] === route ? ' aria-current="page"' : "") + ">" + i[1] + "</a>";
+    }).join("") + "</nav>";
+  }
+  var MONEY_NAV = [["money", "Overview"], ["transactions", "Transactions"], ["reports", "Reports"], ["accounts", "Accounts"], ["invoices", "Invoices"], ["for-accountant", "For your accountant"]];
+  var TAX_NAV = [["taxes", "Tax money"], ["send-package", "Send to your accountant"], ["contractors", "1099 contractors"], ["tax-summary", "Tax summary"], ["tax-categories", "Tax categories"]];
+
+  function head(title, sub, nav) {
+    return '<div class="stack"><h1 class="h-page">' + title + "</h1>" + (sub ? '<p class="sub">' + sub + "</p>" : "") + (nav || "") + "</div>";
+  }
+
+  /* ---------- Home ---------- */
+  function home() {
+    var nq = openQuestions(), state = S.locked ? "clear" : (readyToLock() ? "ready" : "one");
+    var letter;
+    if (state === "one") {
+      letter = '<h1 class="h-letter">One thing this week: ' + (nq ? nq + " question" + (nq === 1 ? "" : "s") + " stand" + (nq === 1 ? "s" : "") + " between you and wrapping up October." : "one card payment looks recorded twice.") + "</h1>" +
+        '<p class="lead">Everything else looks normal. Checking and your Amex card both match the bank through October 31.</p>' +
+        '<div class="row"><a class="btn" href="#questions">' + (nq ? "Answer the questions" : "See what to fix") + '</a><button type="button" class="btn secondary" data-act="later">Not now</button></div>';
+    } else if (state === "ready") {
+      letter = '<h1 class="h-letter">All clear. October is ready to wrap up.</h1>' +
+        '<p class="lead">You answered every question. Locking October stops accidental changes to it.</p>' +
+        '<div class="row"><a class="btn" href="#wrap-up">Wrap up October</a></div>';
+    } else {
+      letter = '<h1 class="h-letter">All clear this week.</h1>' +
+        '<p class="lead">October is locked. Here is what the app checked, so you know what “all clear” covers.</p>' +
+        '<ul class="checks">' +
+        '<li><span class="tick">✓</span><span>Checking, Savings and Amex synced through this morning</span></li>' +
+        '<li><span class="tick">✓</span><span>No new monthly charges since last week</span></li>' +
+        '<li><span class="tick">✓</span><span>No payment went out twice</span></li>' +
+        '<li><span class="tick">✓</span><span>Tax money: $2,950 of ' + cpa(true) + ' $4,200 set aside for Jan 15</span></li></ul>';
+    }
+    var card = nq
+      ? cta("questions", nq + " question" + (nq === 1 ? "" : "s") + " from October", "About 2 minutes. Each one says why it was asked.", "Start")
+      : (!S.batch ? cta("questions", "14 categorized for you: check and approve", "Maslow's guesses from your rules and past choices. Nothing counts until you approve.", "Check")
+        : '<div class="panel-mint">Nothing is waiting for you. New questions appear here after the next sync.</div>');
+    return '<div class="page narrow">' +
+      '<section class="stack" aria-labelledby="letter"><p class="eyebrow">Saturday, November 28</p>' + letter.replace("<h1 ", '<h1 id="letter" ') +
+      '<p class="meta">' + icon("clock", 14) + "Based on Mercury Checking, Mercury Savings and Amex, synced today at 7:42 am.</p></section>" +
+      '<section class="stack" aria-labelledby="month"><div class="between"><h2 id="month" class="h2">November so far</h2><span class="meta">Nov 1 to 28</span></div>' +
+      '<div class="figs">' +
+      fig("Money in", "$31,400", "Revenue") + fig("Money out", "$18,962", "Expenses") +
+      '<div class="fig kept"><div class="label">Kept ' + q("kept") + '</div><div class="value">$12,438</div><span class="term">Net income</span></div></div></section>' +
+      card +
+      '<section aria-labelledby="coming"><div class="between" style="margin-bottom:10px"><h2 id="coming" class="h2">Coming up</h2><a href="#taxes">See tax money</a></div><div class="lines">' +
+      (S.locked ? "" : '<div class="line"><div class="when">Now</div><div class="what">Wrap up October. Once the questions are answered, it takes one click.</div></div>') +
+      '<div class="line"><div class="when">Dec 1</div><div class="what">Wrap up November, after the month ends.</div></div>' +
+      '<div class="line"><div class="when">Jan 15</div><div class="what">Estimated tax, about $4,200. That is ' + cpa(true) + ' estimate. $2,950 set aside so far.</div></div>' +
+      '<div class="line"><div class="when">Jan 31</div><div class="what">1099-NEC forms for contractors paid $2,000 or more.</div></div>' +
+      "</div></section></div>";
+  }
+  function fig(label, value, term) { return '<div class="fig"><div class="label">' + label + '</div><div class="value">' + value + '</div><span class="term">' + term + "</span></div>"; }
+  function cta(href, title, text, go) {
+    return '<a class="card cta" href="#' + href + '"><span class="grow"><span class="title">' + title + '</span><span class="text">' + text + '</span></span><span class="go">' + go + "</span></a>";
+  }
+
+  /* ---------- Questions ---------- */
+  function questions() {
+    var html = '<div class="page narrow">' + head("Questions", "Things only you can answer. Each answer teaches the app, so you see fewer next time.");
+    html += '<section class="stack" aria-labelledby="h-q"><h2 id="h-q" class="h2">' + QUESTIONS.length + " questions from October</h2>";
+    QUESTIONS.forEach(function (x, i) {
+      var a = S.answers[x.id];
+      if (a) {
+        var opt = x.options.filter(function (o) { return o.id === a; })[0];
+        html += '<div class="answered"><span>✓ ' + esc(opt.label) + ' <span class="small">· ' + esc(x.ask.split("?")[0].slice(0, 60)) + '…</span></span><button type="button" class="linkbtn" data-undo="' + x.id + '">Undo</button></div>';
+      } else {
+        html += '<div class="q"><p class="ask">' + esc(x.ask) + '</p><p class="why"><b>Asked ' + ["first", "second", "third"][i] + ":</b> " + esc(x.why) + '</p><div class="answers">' +
+          x.options.map(function (o) { return '<button type="button" class="answer" data-q="' + x.id + '" data-a="' + o.id + '">' + esc(o.label) + '<span class="term">' + esc(o.term) + "</span></button>"; }).join("") + "</div></div>";
+      }
+    });
+    html += "</section>";
+
+    html += '<section class="card stack" aria-labelledby="h-b"><div class="between"><h2 id="h-b" class="h2">Categorized for you</h2><span class="guess">Maslow\'s guess ' + q("guess") + "</span></div>";
+    if (S.batch) {
+      html += '<div class="answered"><span>✓ 14 approved. The app will use the same categories next time.</span><button type="button" class="linkbtn" data-act="unbatch">Undo</button></div>';
+    } else {
+      html += '<p class="sub">Routine ones, picked from your rules and past choices. Change any that look wrong, then approve.</p><div class="batch">' +
+        BATCH.map(function (b, i) {
+          return '<div class="brow"><span class="date">' + b.date + '</span><span><span class="payee">' + esc(b.payee) + '</span><span class="reason term">' + esc(b.why) + '</span></span><span class="amt">' + money(b.amt) + '</span>' +
+            '<label class="vh" for="cat-' + i + '">Category for ' + esc(b.payee) + '</label><select id="cat-' + i + '">' + CATS.map(function (c) { return "<option" + (c === b.cat ? " selected" : "") + ">" + c + "</option>"; }).join("") + "</select></div>";
+        }).join("") + '</div><div class="row"><button type="button" class="btn" data-act="batch">Approve all 14</button><span class="meta">Showing 5 of 14</span></div>';
+    }
+    html += "</section>";
+
+    html += '<section class="stack" aria-labelledby="h-f"><h2 id="h-f" class="h2">To fix</h2>' +
+      (S.fixed ? '<div class="answered"><span>✓ Kept one Amex payment and removed the copy.</span><button type="button" class="linkbtn" data-act="unfix">Undo</button></div>'
+        : '<div class="card tight between"><span><b>The Oct 3 Amex payment, $3,011.75, looks recorded twice.</b><span class="term">Card payments: one from the bank, one from the card</span></span><button type="button" class="btn small" data-act="fix">Keep one</button></div>') +
+      "</section>";
+    html += '<section class="stack" aria-labelledby="h-r"><h2 id="h-r" class="h2">Receipts to match</h2>' +
+      (S.receipts ? '<div class="answered"><span>✓ 2 receipts attached to their payments.</span><button type="button" class="linkbtn" data-act="unreceipts">Undo</button></div>'
+        : '<div class="card tight between"><span><b>2 receipts are waiting.</b><span class="term">Delta Air Lines $412.60 and Blue Bottle $86.40 look like matches</span></span><button type="button" class="btn small secondary" data-act="receipts">Attach both</button></div>') +
+      "</section>";
+    html += '<section class="stack" aria-labelledby="h-w"><h2 id="h-w" class="h2">Wrap up a month</h2>' +
+      (S.locked ? '<div class="panel-mint">October is locked. November can be wrapped up after Nov 30.</div>'
+        : cta("wrap-up", "Wrap up October", readyToLock() ? "Everything is answered and matches the bank. Ready to lock." : "Check against the bank, answer what's left, then lock the month.", "Open")) + "</section></div>";
+    return html;
+  }
+
+  /* ---------- Wrap up ---------- */
+  function wrapUp() {
+    var nq = openQuestions();
+    var items = [
+      [true, 'Checked against the bank ' + q("matches"), "Checking ends October at $41,882.10, the same as the bank's statement. Amex matches too.", "Reconciliation"],
+      [true, "Every October payment has a category " + q("category"), "212 payments. 14 were approved today.", ""],
+      [nq === 0, nq === 0 ? "October questions answered" : nq + " October question" + (nq === 1 ? "" : "s") + " left", nq === 0 ? "All 3 answered." : '<a href="#questions">Answer them</a>', ""],
+      [S.fixed, S.fixed ? "Nothing left to fix" : "1 thing to fix", S.fixed ? "The duplicate Amex payment is gone." : '<a href="#questions">The Amex payment that looks recorded twice</a>', ""]
+    ];
+    var html = '<div class="page narrow"><p class="eyebrow"><a href="#questions">← Questions</a></p>' + head("Wrap up October", "Four checks, then one click. The app ticks them off as you go.");
+    html += '<ul class="checks card" style="gap:16px">' + items.map(function (it) {
+      return '<li><span class="tick' + (it[0] ? "" : " todo") + '">' + (it[0] ? "✓" : "!") + '</span><span class="stack-s"><b style="color:var(--navy)">' + it[1] + "</b><span>" + it[2] + "</span>" + (it[3] ? '<span class="term">' + it[3] + "</span>" : "") + "</span></li>";
+    }).join("") + "</ul>";
+    if (S.locked) {
+      html += '<div class="panel-mint stack-s"><b style="font-size:18px">October is locked. ' + q("lock") + "</b><span>Nothing in October can change by accident. A fix found later goes in November " + q("later") + '.</span></div><div class="row"><button type="button" class="btn secondary" data-act="unlock">Unlock October</button><a href="#home">Back to Home</a></div>';
+    } else {
+      html += '<div class="row"><button type="button" class="btn" data-act="lock"' + (readyToLock() ? "" : " disabled") + ">Lock October</button>" + q("lock") +
+        '<span class="meta">' + (readyToLock() ? "You can unlock it later if you need to." : "Available once everything above is ticked.") + "</span></div>";
+    }
+    return html + "</div>";
+  }
+
+  /* ---------- Money ---------- */
+  function moneyOverview() {
+    return '<div class="page">' + head("Money", "Where your money stands. Facts from your books, nothing guessed.", subnav(MONEY_NAV, "money")) +
+      '<section class="card stack" aria-labelledby="h-cash"><div class="between"><h2 id="h-cash" class="h2">Cash today</h2><span class="meta">' + icon("clock", 14) + "Synced today at 7:42 am</span></div>" +
+      '<div class="big">$51,160.55</div><p class="sub">In Checking and Savings. Your Amex card has $3,184.20 to pay on Dec 12.</p>' +
+      '<div class="tablewrap" style="border-radius:var(--r-card)"><table><tbody>' +
+      "<tr><td>Mercury Checking ••4021</td><td class=\"num total\">$48,210.55</td></tr>" +
+      "<tr><td>Mercury Savings ••7730 <span class=\"term\">Where you keep tax money</span></td><td class=\"num total\">$2,950.00</td></tr>" +
+      "<tr><td>Amex Business Gold ••1008 <span class=\"term\">Owed on the card</span></td><td class=\"num total\">−$3,184.20</td></tr>" +
+      "</tbody></table></div></section>" +
+      '<section class="stack" aria-labelledby="h-rep"><div class="between"><h2 id="h-rep" class="h2">Reports</h2><a href="#reports">Open reports</a></div><div class="three">' +
+      linkcard("reports", "What you earned and spent", "Profit & loss") + linkcard("reports", "What you own and owe", "Balance sheet") + linkcard("reports", "Where cash came from and went", "Cash flow") +
+      "</div></section>" +
+      '<section class="later stack-s" aria-labelledby="h-later"><h2 id="h-later" class="h2" style="color:var(--ink)">Coming later: next 6 weeks, and Check a purchase</h2>' +
+      "<p>These need a forecast of your cash. They'll arrive once forecasts are accurate enough to trust. <strong>This space is held for them.</strong></p></section></div>";
+  }
+  function linkcard(href, title, term) { return '<a class="card tight linkcard" href="#' + href + '"><span class="t">' + title + '</span><span class="term">' + term + "</span></a>"; }
+
+  function transactions() {
+    var rows = TX.filter(function (t) { return !txFilter || (t[1] + " " + t[2]).toLowerCase().indexOf(txFilter.toLowerCase()) !== -1; });
+    return '<div class="page">' + head("Transactions", "Every payment in and out. Pick a category to change it.", subnav(MONEY_NAV, "transactions")) +
+      '<div class="row"><div style="flex:1 1 260px"><label class="vh" for="txq">Find a payment</label><input type="search" id="txq" placeholder="Find a payee or category" value="' + esc(txFilter) + '"></div>' +
+      '<label class="vh" for="txm">Month</label><select id="txm" style="width:auto"><option>November 2026</option><option>October 2026 (locked)</option></select>' +
+      '<button type="button" class="btn secondary small" data-act="toast" data-msg="Opens Add transactions: upload a CSV or PDF statement.">Add transactions</button></div>' +
+      '<div class="tablewrap"><table class="stackable"><thead><tr><th>Date</th><th>Payee</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>' +
+      (rows.length ? rows.map(function (t) {
+        return '<tr><td class="c-date">' + t[0] + "</td><td><b>" + esc(t[1]) + '</b></td><td class="c-cat"><span class="cat">' + esc(t[2]) + '</span></td><td class="num total">' + money(t[3]) + "</td></tr>";
+      }).join("") : '<tr><td colspan="4">No payments match “' + esc(txFilter) + "”.</td></tr>") +
+      '</tbody></table></div><p class="meta">Showing 8 of 64 in November. Table layout and columns stay as they are today; only the look changes.</p></div>';
+  }
+
+  function reports() {
+    var tabs = '<div class="seg" role="group" aria-label="Report">' + [["pl", "What you earned and spent"], ["bs", "What you own and owe"], ["cf", "Where cash went"]].map(function (r) {
+      return '<button type="button" data-report="' + r[0] + '" aria-pressed="' + (reportKind === r[0]) + '">' + r[1] + "</button>";
+    }).join("") + "</div>";
+    var body;
+    if (reportKind === "pl") {
+      body = table("October 2026 · Profit & loss", [
+        ["g", "Money in", "Revenue"], ["Client work", 40600], ["Product sales", 2200], ["t", "Total money in", 42800],
+        ["g", "Money out", "Expenses"], ["Payroll", 8000, "Officer wages"], ["Contractors", 8400], ["Rent", 2500], ["Software", 1940], ["Payroll taxes", 612], ["Meals", 312, "50% deductible"], ["Bank fees", 48], ["t", "Total money out", 21812],
+        ["k", "Kept", 20988, "Net income"]
+      ]);
+    } else if (reportKind === "bs") {
+      body = table("October 31, 2026 · Balance sheet", [
+        ["g", "What you own", "Assets"], ["Cash", 44832.10], ["Owed to you", 6400, "Accounts receivable"], ["t", "Total you own", 51232.10],
+        ["g", "What you owe", "Liabilities"], ["Amex card", 3184.20, "Credit card"], ["Payroll taxes due", 612], ["t", "Total you owe", 3796.20],
+        ["k", "What's left for you", 47435.90, "Equity"]
+      ]);
+    } else {
+      body = table("October 2026 · Cash flow", [
+        ["Cash on Oct 1", 26350], ["Came in", 39200, "Operating receipts"], ["Went out", -20717.90, "Operating payments"], ["k", "Cash on Oct 31", 44832.10]
+      ]);
+    }
+    return '<div class="page">' + head("Reports", "Plain names first. The accounting name sits underneath, for your accountant.", subnav(MONEY_NAV, "reports")) + tabs + body +
+      '<p class="meta">Every amount opens the payments behind it, as today.</p></div>';
+  }
+  function table(caption, rows) {
+    return '<div class="tablewrap"><table><caption class="vh">' + caption + '</caption><thead><tr><th>' + caption + '</th><th class="num">Amount</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        if (r[0] === "g") return '<tr class="group"><td colspan="2">' + r[1] + ' <span class="term" style="display:inline;margin-left:6px">' + r[2] + "</span></td></tr>";
+        if (r[0] === "t") return '<tr><td class="total">' + r[1] + '</td><td class="num total">' + money(r[2]) + "</td></tr>";
+        if (r[0] === "k") return '<tr style="background:var(--mint)"><td class="total" style="color:var(--teal-deep)">' + r[1] + (r[3] ? '<span class="term">' + r[3] + "</span>" : "") + '</td><td class="num total" style="color:var(--teal-deep);font-size:18px">' + money(r[2]) + "</td></tr>";
+        return "<tr><td>" + r[0] + (r[2] ? '<span class="term">' + r[2] + "</span>" : "") + '</td><td class="num">' + money(r[1]) + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+
+  function accounts() {
+    return '<div class="page">' + head("Accounts", "Your bank and card accounts, and whether each one matches the bank.", subnav(MONEY_NAV, "accounts")) +
+      '<div class="two">' + acct("Mercury Checking ••4021", "$48,210.55", true, "Synced daily from Mercury") + acct("Mercury Savings ••7730", "$2,950.00", true, "Synced daily from Mercury") +
+      acct("Amex Business Gold ••1008", "−$3,184.20", true, "From a monthly statement you upload") +
+      '<div class="card tight stack-s" style="justify-content:center"><b>Add an account</b><span class="sub">Connect Mercury or upload statements for any other bank or card.</span></div></div>' +
+      '<p class="meta">Import history and Undo stay on each account, as today.</p></div>';
+  }
+  function acct(name, bal, ok, how) {
+    return '<div class="card tight stack-s"><div class="between"><b>' + name + '</b><span class="total" style="font-weight:800">' + bal + "</span></div>" +
+      '<span class="row" style="gap:8px"><span class="tick">✓</span><span>Matches the bank through Oct 31 ' + q("matches") + '</span></span><span class="term">' + how + "</span></div>";
+  }
+
+  function invoices() {
+    return '<div class="page">' + head("Invoices", "Shown when you use invoices. Money you're owed, and what's been paid.", subnav(MONEY_NAV, "invoices")) +
+      '<div class="tablewrap"><table class="stackable"><thead><tr><th>Due</th><th>Client</th><th>Status</th><th class="num">Amount</th></tr></thead><tbody>' +
+      '<tr><td class="c-date">Dec 15</td><td><b>Juniper Health</b> <span class="term">INV-1042</span></td><td class="c-cat"><span class="cat review">Waiting to be paid</span></td><td class="num total">$6,400.00</td></tr>' +
+      '<tr><td class="c-date">Nov 9</td><td><b>Northwind Studio</b> <span class="term">INV-1041</span></td><td class="c-cat"><span class="cat">Paid Nov 27</span></td><td class="num total">$12,000.00</td></tr>' +
+      '<tr><td class="c-date">Oct 30</td><td><b>Alder & Co</b> <span class="term">INV-1040</span></td><td class="c-cat"><span class="cat">Paid Nov 14</span></td><td class="num total">$22,000.00</td></tr>' +
+      "</tbody></table></div></div>";
+  }
+
+  function forAccountant() {
+    function fold(title, term, inner) { return '<details class="fold"><summary><span>' + title + '<span class="term">' + term + "</span></span></summary><div class=\"inner\">" + inner + "</div></details>"; }
+    var gl = '<div class="tablewrap"><table class="dense"><thead><tr><th>Date</th><th>Account</th><th>Memo</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>' +
+      "<tr><td>2026-10-28</td><td>6010 Payroll</td><td>Gusto payroll</td><td class=\"num\">8,000.00</td><td class=\"num\"></td></tr>" +
+      "<tr><td>2026-10-28</td><td>6020 Payroll taxes</td><td>Gusto payroll</td><td class=\"num\">612.00</td><td class=\"num\"></td></tr>" +
+      "<tr><td>2026-10-28</td><td>1010 Mercury Checking</td><td>Gusto payroll</td><td class=\"num\"></td><td class=\"num\">8,612.00</td></tr></tbody></table></div>";
+    return '<div class="page">' + head("For your accountant", "Kept for your accountant. These keep their tables and accounting words, folded away until you need them.", subnav(MONEY_NAV, "for-accountant")) +
+      '<div class="stack">' + fold("Journal entries", "Manual entries: corrections, recurring, reversing", '<p class="sub">Same screen as today, in the Coach look.</p>') +
+      fold("General ledger", "Every line, every account", gl) +
+      fold("Trial balance", "Account totals on one date", '<p class="sub">Same screen as today, in the Coach look.</p>') +
+      fold("Fixes in a later month", "Prior-period corrections", '<p class="sub">Fixes made to locked months, and where they landed.</p>') + "</div></div>";
+  }
+
+  /* ---------- Taxes ---------- */
+  function taxDisclaimer() { return '<p class="meta">Maslow does the arithmetic. It doesn\'t work out your tax, and it never moves money.</p>'; }
+  function taxMoney() {
+    return '<div class="page">' + head("Taxes", "", subnav(TAX_NAV, "taxes")) +
+      '<section class="card stack" aria-labelledby="h-next"><p class="eyebrow">Next payment · Thursday, Jan 15, 2027</p>' +
+      '<h2 id="h-next" class="h-letter" style="font-size:32px">Estimated tax: $4,200</h2>' +
+      '<p class="sub">' + Cpa(true) + " estimate, entered Oct 2. You told the app to keep tax money in Mercury Savings.</p>" +
+      '<div class="stack-s"><div class="bar" role="img" aria-label="$2,950 of $4,200 set aside"><span style="width:70.2%"></span></div>' +
+      '<div class="between"><b>$2,950 set aside</b><span class="sub">$1,250 to go</span></div></div>' +
+      '<div class="panel-mint">$1,250 over the 7 weeks left is about $179 a week.</div></section>' +
+      '<section aria-labelledby="h-dates"><h2 id="h-dates" class="h2" style="margin-bottom:10px">2026 estimated tax dates</h2><div class="lines">' +
+      '<div class="line"><div class="when">Apr 15</div><div class="what">$4,000 paid</div><span class="tick">✓</span></div>' +
+      '<div class="line"><div class="when">Jun 15</div><div class="what">$4,000 paid</div><span class="tick">✓</span></div>' +
+      '<div class="line"><div class="when">Sep 15</div><div class="what">$4,200 paid</div><span class="tick">✓</span></div>' +
+      '<div class="line"><div class="when">Jan 15</div><div class="what">$4,200, ' + cpa(true) + ' estimate</div><span class="tick num">4</span></div></div>' +
+      '<p class="meta" style="margin-top:12px">These are your personal estimated taxes (Form 1040-ES). Whether to pay them from the business is a question for ' + cpa(false) + ".</p></section>" + taxDisclaimer() + "</div>";
+  }
+  function sendPackage() {
+    var dist = S.answers.q1 === "dist" ? "$35,000" : "$30,000";
+    return '<div class="page narrow">' + head("Send to your accountant", "Everything " + cpa(false) + " needs for 2026, in one package you send yourself.", subnav(TAX_NAV, "send-package")) +
+      '<ul class="checks card" style="gap:14px">' +
+      '<li><span class="tick' + (S.locked ? "" : " todo") + '">' + (S.locked ? "✓" : "!") + "</span><span>" + (S.locked ? "Books locked through October" : "Books locked through September. October is ready to wrap up.") + "</span></li>" +
+      '<li><span class="tick num">…</span><span>November and December, after each month ends</span></li>' +
+      '<li><span class="tick' + (S.answers.q3 ? "" : " todo") + '">' + (S.answers.q3 ? "✓" : "!") + "</span><span>" + (S.answers.q3 ? "Contractors checked" : "1 contractor to confirm (Sam Okafor)") + "</span></li></ul>" +
+      '<section class="stack" aria-labelledby="h-facts"><h2 id="h-facts" class="h2">Facts and questions for ' + cpa(false) + "</h2>" +
+      '<div class="card tight stack-s"><b>Your salary so far: $88,000. Distributions so far: ' + dist + '.</b><span class="sub">Is that mix right for 2026?</span><span class="term">Officer wages · shareholder distributions</span></div>' +
+      (S.answers.q1 === "ask" || S.answers.q2 === "ask" || S.answers.q3 === "ask" ? '<div class="card tight"><b>You marked a question “Not sure yet”.</b> <span class="sub">It is on this list.</span></div>' : "") + "</section>" +
+      '<div class="row"><button type="button" class="btn" disabled>Prepare the package</button><span class="meta">Opens after Dec 31.</span></div></div>';
+  }
+  function contractors() {
+    var sam = { w9: ["W-9 on file", ""], now9: ["W-9 still needed", "review"], no: ["Not a contractor", ""], ask: ["Asking " + cpa(false), "review"] }[S.answers.q3] || ["Answer in Questions", "review"];
+    return '<div class="page">' + head("1099 contractors", "People you paid $2,000 or more this year, and whether you have what you need to send their 1099-NEC.", subnav(TAX_NAV, "contractors")) +
+      '<div class="tablewrap"><table class="stackable"><thead><tr><th>Contractor</th><th>W-9</th><th class="num">Paid in 2026</th></tr></thead><tbody>' +
+      '<tr><td><b>Lena Ortiz</b></td><td class="c-cat"><span class="cat">W-9 on file</span></td><td class="num total">$9,800.00</td></tr>' +
+      '<tr><td><b>Sam Okafor</b></td><td class="c-cat"><span class="cat ' + sam[1] + '">' + sam[0] + '</span></td><td class="num total">$2,150.00</td></tr>' +
+      "</tbody></table></div>" + taxDisclaimer() + "</div>";
+  }
+  function taxSummary() {
+    return '<div class="page">' + head("Tax summary", "Your year so far, grouped the way your business tax return groups it.", subnav(TAX_NAV, "tax-summary")) +
+      table("2026 through October · Form 1120-S lines", [["Sales", 412300, "Line 1a, gross receipts"], ["Your salary", 80000, "Line 7, compensation of officers"], ["Other staff pay", 0, "Line 8, salaries and wages"], ["Rent", 25000, "Line 11"], ["Everything else", 96140, "Line 19, other deductions"]]) + taxDisclaimer() + "</div>";
+  }
+  function taxCategories() {
+    return '<div class="page">' + head("Tax categories", "Which tax-form line each of your categories feeds. Mostly for your accountant.", subnav(TAX_NAV, "tax-categories")) +
+      '<div class="tablewrap"><table class="stackable"><thead><tr><th>Your category</th><th>Tax-form line</th></tr></thead><tbody>' +
+      [["Client work", "1120-S line 1a"], ["Payroll", "1120-S line 7"], ["Rent", "1120-S line 11"], ["Software", "1120-S line 19"], ["Meals", "1120-S line 19 (50%)"]].map(function (r) {
+        return "<tr><td><b>" + r[0] + "</b></td><td>" + r[1] + "</td></tr>";
+      }).join("") + "</tbody></table></div></div>";
+  }
+
+  /* ---------- Settings ---------- */
+  function setup() {
+    function sec(title, body) { return '<section class="card tight stack-s"><h2 class="h2" style="font-size:18px">' + title + "</h2>" + body + "</section>"; }
+    return '<div class="page narrow">' + head("Settings", "How your books are set up.") +
+      sec("Your business", '<span>Fernhill Labs · S corporation · EIN ••-•••4821</span>') +
+      sec("Connections", "<span>Mercury: connected. Syncs daily and when you open the app, while the app is open.</span><span>AI: uses the subscription on this Mac.</span>") +
+      sec('Your accountant <span class="tag new">New</span>',
+        '<label for="cpa-name" style="font-weight:700">Name (optional)</label><input type="text" id="cpa-name" value="' + esc(S.cpa) + '" placeholder="For example, Priya" autocomplete="off">' +
+        '<span class="sub" id="cpa-preview">The app will say “' + cpa(true) + ' estimate” and “a question for ' + cpa(false) + '”.</span><span class="term">Name only. The app never contacts your accountant; you send the package yourself.</span>') +
+      sec("Categories and rules", '<span>38 categories · 12 rules you wrote · 4 tags</span><span class="term">Chart of accounts · categorization rules</span>') +
+      sec("Your data", "<span>Saved on this Mac. Backups run before every update.</span>") + "</div>";
+  }
+
+  /* ---------- Sheets ---------- */
+  var MAP = [
+    ["Home", "Home", "Letter, this month, Coming up"],
+    ["Home › Needs you", "Questions", "Home keeps the one-line summary"],
+    ["Transactions › All transactions", "Money › Transactions", ""],
+    ["Transactions › Add transactions", "Money › Transactions › Add", "An import's review shows up in Questions"],
+    ["Transactions › Receipts", "Questions › Receipts to match", ""],
+    ["Transactions › Mercury comparison", "Money (owner only)", "Removed Jan 1"],
+    ["Month end › Check against the bank", "Questions › Wrap up a month", "Step 1 of wrapping up"],
+    ["Month end › To fix", "Questions › To fix", "Card payments live here too"],
+    ["Month end › Lock a month", "Questions › Wrap up a month", "Button still says Lock"],
+    ["Reports › Profit & loss, Balance sheet, Cash flow", "Money › Reports", ""],
+    ["Taxes & CPA › Tax money", "Taxes › Tax money", "Phase 3"],
+    ["Taxes & CPA › Send to my CPA", "Taxes › Send to your accountant", ""],
+    ["Taxes & CPA › 1099 contractors, Tax summary", "Taxes", ""],
+    ["Invoices", "Money › Invoices", "Shown when you use invoices"],
+    ["Setup › Bank & card accounts", "Money › Accounts", ""],
+    ["Setup › Categories, Rules, Settings", "Settings", ""],
+    ["For your accountant › Journal, General ledger, Trial balance, Fixes in a later month", "Money › For your accountant", "Folded away"],
+    ["For your accountant › Tax categories", "Taxes › Tax categories", ""],
+    ["Help", "? in the header", "Word list and Help page"]
+  ];
+  var PARKED = ["Ask chat (cut in Coach v2: search only)", "Search box in the header (new feature, later)", "Next 6 weeks and Check a purchase (when forecasts are reliable)", "Weekly email (still open)", "Automation level, team access, dark mode, reports by tag, ⌘K palette (Aurora ideas)"];
+  var MAP_LINK = { "Home": "home", "Questions": "questions", "Money › Transactions": "transactions", "Money › Transactions › Add": "transactions", "Questions › Receipts to match": "questions", "Money (owner only)": "money", "Questions › Wrap up a month": "wrap-up", "Questions › To fix": "questions", "Money › Reports": "reports", "Taxes › Tax money": "taxes", "Taxes › Send to your accountant": "send-package", "Taxes": "contractors", "Money › Invoices": "invoices", "Money › Accounts": "accounts", "Settings": "setup", "Money › For your accountant": "for-accountant", "Taxes › Tax categories": "tax-categories" };
+
+  function openSheet(kind) {
+    var inner;
+    if (kind === "map") {
+      inner = '<div class="between"><h2 class="h-page" style="font-size:24px" id="sheet-title">Where did my screen go?</h2><button type="button" class="chip-btn" data-act="close">Close</button></div>' +
+        '<p class="sub">Every screen in today\'s app has a home in Coach. Web addresses stay the same, so bookmarks keep working.</p>' +
+        '<div class="tablewrap"><table class="maptable"><thead><tr><th>Today</th><th>In Coach</th></tr></thead><tbody>' +
+        MAP.map(function (m) {
+          var link = MAP_LINK[m[1]] ? '<a href="#' + MAP_LINK[m[1]] + '" data-act="close">' + m[1] + "</a>" : "<b>" + m[1] + "</b>";
+          return '<tr><td class="old">' + m[0] + "</td><td>" + link + (m[2] ? '<span class="term">' + m[2] + "</span>" : "") + "</td></tr>";
+        }).join("") + '</tbody></table></div><h3 class="h2" style="font-size:17px">Parked, not placed</h3><ul class="checks">' +
+        PARKED.map(function (p) { return '<li><span class="tick num">–</span><span>' + p + "</span></li>"; }).join("") + "</ul>";
+    } else {
+      inner = '<div class="between"><h2 class="h-page" style="font-size:24px" id="sheet-title">Help</h2><button type="button" class="chip-btn" data-act="close">Close</button></div>' +
+        '<p class="sub">The words the app uses, and what your accountant may call them. Every ? in the app opens one of these.</p><div class="stack">' +
+        Object.keys(GLOSSARY).map(function (k) { var g = GLOSSARY[k]; return '<div class="card tight stack-s"><b>' + g.term + "</b><span>" + g.meaning + "</span>" + (g.cpa ? '<span class="term">' + g.cpa + "</span>" : "") + "</div>"; }).join("") + "</div>";
+    }
+    var ov = document.getElementById("overlay");
+    ov.innerHTML = '<div class="scrim" data-act="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">' + inner + "</div></div>";
+    ov.querySelector(".sheet").focus();
+  }
+  function closeSheet() { document.getElementById("overlay").innerHTML = ""; }
+
+  var popEl = null;
+  function showPop(btn) {
+    hidePop();
+    var g = GLOSSARY[btn.getAttribute("data-term")];
+    popEl = document.createElement("div");
+    popEl.className = "pop"; popEl.setAttribute("role", "tooltip");
+    popEl.innerHTML = "<b>" + g.term + "</b>" + g.meaning + (g.cpa ? '<span class="cpa">' + g.cpa + "</span>" : "");
+    document.body.appendChild(popEl);
+    var r = btn.getBoundingClientRect(), w = popEl.offsetWidth, h = popEl.offsetHeight;
+    var left = Math.max(12, Math.min(window.innerWidth - w - 12, r.left + r.width / 2 - w / 2));
+    var top = r.bottom + 8 + h > window.innerHeight ? r.top - h - 8 : r.bottom + 8;
+    popEl.style.left = left + "px"; popEl.style.top = top + "px";
+  }
+  function hidePop() { if (popEl) { popEl.remove(); popEl = null; } }
+
+  var toastTimer = null;
+  function toast(msg, undo) {
+    var box = document.getElementById("toastbox");
+    box.innerHTML = '<div class="toast"><span>' + msg + "</span>" + (undo ? '<button type="button" data-act="toast-undo">Undo</button>' : "") + "</div>";
+    toastUndo = undo || null;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { box.innerHTML = ""; toastUndo = null; }, 5000);
+  }
+  var toastUndo = null;
+
+  /* ---------- Render ---------- */
+  function render(keepScroll) {
+    var route = current();
+    renderNav(route);
+    var main = document.getElementById("main");
+    main.innerHTML = ROUTES[route].render();
+    document.title = ROUTES[route].title + " · Maslow Books Coach Preview";
+    if (!keepScroll) {
+      var app = document.getElementById("app");
+      if (S.view === "phone") app.scrollTop = 0; else window.scrollTo(0, 0);
+    }
+  }
+  function setView(v) {
+    S.view = v; save();
+    document.getElementById("stage").classList.toggle("phone", v === "phone");
+    document.getElementById("v-desktop").setAttribute("aria-pressed", String(v === "desktop"));
+    document.getElementById("v-phone").setAttribute("aria-pressed", String(v === "phone"));
+  }
+  function change(fn, msg, undoFn) { fn(); save(); render(true); if (msg) toast(msg, undoFn ? function () { undoFn(); save(); render(true); } : null); }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-term]");
+    if (t) { e.preventDefault(); if (popEl && popEl.dataset.for === t.getAttribute("data-term")) { hidePop(); return; } showPop(t); popEl.dataset.for = t.getAttribute("data-term"); return; }
+    hidePop();
+    var v = e.target.closest("[data-view]"); if (v) { setView(v.getAttribute("data-view")); render(); return; }
+    var ans = e.target.closest("[data-q]");
+    if (ans) { var qid = ans.getAttribute("data-q"); change(function () { S.answers[qid] = ans.getAttribute("data-a"); }, "Saved. The app will remember this.", function () { delete S.answers[qid]; }); return; }
+    var un = e.target.closest("[data-undo]"); if (un) { var uid = un.getAttribute("data-undo"); change(function () { delete S.answers[uid]; }); return; }
+    var rk = e.target.closest("[data-report]"); if (rk) { reportKind = rk.getAttribute("data-report"); render(true); return; }
+    var a = e.target.closest("[data-act]"); if (!a) return;
+    var act = a.getAttribute("data-act");
+    if (act === "scrim" && e.target !== a) return;
+    switch (act) {
+      case "map": openSheet("map"); break;
+      case "help": openSheet("help"); break;
+      case "close": case "scrim": closeSheet(); break;
+      case "reset": var view = S.view; S = fresh(); S.view = view; save(); reportKind = "pl"; txFilter = ""; location.hash = "#home"; render(); toast("Back to the start: Saturday, November 28."); break;
+      case "later": toast("OK. It stays on Questions until you're ready."); break;
+      case "batch": change(function () { S.batch = true; }, "14 approved.", function () { S.batch = false; }); break;
+      case "unbatch": change(function () { S.batch = false; }); break;
+      case "fix": change(function () { S.fixed = true; }, "Kept one payment, removed the copy.", function () { S.fixed = false; }); break;
+      case "unfix": change(function () { S.fixed = false; }); break;
+      case "receipts": change(function () { S.receipts = true; }, "2 receipts attached.", function () { S.receipts = false; }); break;
+      case "unreceipts": change(function () { S.receipts = false; }); break;
+      case "lock": change(function () { S.locked = true; }, "October is locked."); break;
+      case "unlock": change(function () { S.locked = false; }, "October is open again."); break;
+      case "toast": toast(a.getAttribute("data-msg")); break;
+      case "toast-undo": if (toastUndo) toastUndo(); document.getElementById("toastbox").innerHTML = ""; break;
+      case "sync":
+        var s = document.getElementById("sync");
+        if (s.classList.contains("busy")) return;
+        s.classList.add("busy"); s.innerHTML = icon("sync", 18) + "<span>Syncing…</span>";
+        setTimeout(function () { s.classList.remove("busy"); S.synced = "now"; save(); renderNav(current()); toast("Synced. Nothing new since 7:42 am."); }, 1400);
+        break;
+    }
+  });
+  document.addEventListener("input", function (e) {
+    if (e.target.id === "cpa-name") {
+      S.cpa = e.target.value; save();
+      var p = document.getElementById("cpa-preview");
+      if (p) p.innerHTML = "The app will say “" + cpa(true) + " estimate” and “a question for " + cpa(false) + "”.";
+    } else if (e.target.id === "txq") {
+      txFilter = e.target.value;
+      var pos = e.target.selectionStart; render(true);
+      var i = document.getElementById("txq"); i.focus(); i.setSelectionRange(pos, pos);
+    }
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { hidePop(); closeSheet(); } });
+  window.addEventListener("scroll", hidePop, true);
+  window.addEventListener("hashchange", function () { closeSheet(); render(); });
+
+  setView(S.view);
+  render();
+})();
+</script>
