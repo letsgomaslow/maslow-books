@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** plan APPROVED by the owner on 2026-11-28 ("Approve the plan"). Execution method: **subagent-driven**, in its own session and branch.
+
 **Goal:**
 - **Phase 2:** give production the Coach look and navigation on desktop and phone, with no data changes.
 - **Phase 3:** rebuild Tax money as the Coach screen, with the accountant's name and "Mark paid".
