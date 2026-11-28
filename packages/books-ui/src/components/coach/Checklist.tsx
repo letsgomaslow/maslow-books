@@ -1,23 +1,23 @@
 import type { ReactNode } from "react";
 import { Term } from "./Term";
 
-export type ChecklistState = "done" | "needsYou" | "notYet";
+export type CoachChecklistState = "done" | "needsYou" | "notYet";
 
-export interface ChecklistItem {
-  state: ChecklistState;
+export interface CoachChecklistItem {
+  state: CoachChecklistState;
   title: ReactNode;
   detail?: ReactNode;
   term?: string;
 }
 
-const TICKS: Record<ChecklistState, { mark: string; word: string }> = {
+const TICKS: Record<CoachChecklistState, { mark: string; word: string }> = {
   done: { mark: "✓", word: "Done" },
   needsYou: { mark: "!", word: "Needs you" },
   notYet: { mark: "…", word: "Not yet" },
 };
 
 /** A list with a round tick per item; the state is a mark and a word, never colour alone (spec §8.8). */
-export function Checklist({ items }: { items: ChecklistItem[] }) {
+export function Checklist({ items }: { items: CoachChecklistItem[] }) {
   return (
     <ul className="mb-checklist">
       {items.map((item, index) => {

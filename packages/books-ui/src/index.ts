@@ -27,7 +27,7 @@ export {
 export type * from "./api/types";
 export { Badge, type BadgeProps, type BadgeTone } from "./components/Badge";
 export { Button, type ButtonProps, type ButtonVariant } from "./components/Button";
-export { Checklist, type ChecklistItem, type ChecklistState } from "./components/coach/Checklist";
+export { Checklist, type CoachChecklistItem, type CoachChecklistState } from "./components/coach/Checklist";
 export { CtaCard, type CtaCardProps } from "./components/coach/CtaCard";
 export { FigureTile, type FigureTileProps } from "./components/coach/FigureTile";
 export { Fold, type FoldProps } from "./components/coach/Fold";
