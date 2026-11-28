@@ -150,7 +150,7 @@ describe("POST /invoices/sync", () => {
       body: {
         status: "unavailable",
         reason: "forbidden",
-        message: "Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.",
+        message: "Mercury didn't share invoices with this token. Invoices added Nov 21 still work.",
       },
     });
     expect(JSON.stringify(r.body)).not.toContain("abcdef");

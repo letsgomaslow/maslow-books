@@ -234,7 +234,10 @@ describe("onboarding wizard", () => {
       "What the account held at the start of that day. It's the opening balance on your first statement.",
     );
     expect(within(hint).getByText("opening balance")).toHaveAttribute("data-cpa-word");
-    expect(screen.getByLabelText("Starting balance")).toHaveAccessibleDescription(/What the account held/);
+    // (The ? spot beside the hint has a note named the same, so ask for the text box.)
+    expect(screen.getByRole("textbox", { name: "Starting balance" })).toHaveAccessibleDescription(
+      /What the account held/,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Save account" }));
     const added = await screen.findByRole("list", { name: "Added accounts" });
     expect(await within(added).findByText("Summit Card")).toBeInTheDocument();

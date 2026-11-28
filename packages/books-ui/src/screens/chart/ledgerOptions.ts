@@ -9,7 +9,47 @@ export const LEDGER_TYPES: { type: LedgerType; label: string; plural: string }[]
   { type: "expense", label: "Expense", plural: "Expenses" },
 ];
 
-export const typeLabel = (type: LedgerType): string => LEDGER_TYPES.find((t) => t.type === type)?.label ?? type;
+/** The owner's words for the five types (the accountant screens keep `LEDGER_TYPES`' own). */
+export const PLAIN_TYPES: { type: LedgerType; label: string }[] = [
+  { type: "asset", label: "What you own" },
+  { type: "liability", label: "Money you owe" },
+  { type: "equity", label: "Owner money" },
+  { type: "revenue", label: "Income" },
+  { type: "expense", label: "Expenses" },
+];
+
+export const typeLabel = (type: LedgerType): string => PLAIN_TYPES.find((t) => t.type === type)?.label ?? type;
+
+/** The five-digit code range each type's categories sit in (the starter list's: 1xxxx owned … 5xxxx expenses). */
+const CODE_RANGES: Record<LedgerType, [first: number, last: number]> = {
+  asset: [10000, 19999],
+  liability: [20000, 29999],
+  equity: [30000, 39999],
+  revenue: [40000, 49999],
+  expense: [50000, 59999],
+};
+
+const FIVE_DIGITS = /^\d{5}$/;
+
+/**
+ * The next free code for a new category of `type`: ten past the highest code already in the type's range (system
+ * categories such as Uncategorized sit at the far end and are left out), or the range's first when it is empty. Empty
+ * when the range is full, so the form then shows the Code field for the owner to fill.
+ */
+export function nextFreeCode(nodes: LedgerNode[], type: LedgerType): string {
+  const [first, last] = CODE_RANGES[type];
+  const taken = new Set<string>();
+  let top = first - 10;
+  for (const { node } of treeRows(nodes)) {
+    taken.add(node.sortCode);
+    const n = Number(node.sortCode);
+    if (FIVE_DIGITS.test(node.sortCode) && n >= first && n <= last && !isRequiredLedger(node)) top = Math.max(top, n);
+  }
+  for (let n = Math.floor(top / 10) * 10 + 10; n <= last; n += 10) {
+    if (!taken.has(String(n))) return String(n);
+  }
+  return "";
+}
 
 /** Mercury's subtypes per type (docs/mercury-books research §SubType map); the first is the default. */
 export const SUBTYPES: Record<LedgerType, string[]> = {

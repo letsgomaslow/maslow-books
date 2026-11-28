@@ -515,7 +515,7 @@ describe("the mirror", () => {
     expect(within(section).getByText("Operations").closest("li")).toHaveTextContent("Disabled");
     expect(within(section).queryAllByRole("button")).toEqual([]);
     expect(within(section).queryAllByRole("checkbox")).toEqual([]);
-    expect(within(section).getByText("The Mercury mirror is read-only.")).toBeInTheDocument();
+    expect(within(section).getByText("This copy of your Mercury Books is read-only.")).toBeInTheDocument();
   });
 
   test("the mirror's grid and panel show tags with no way to change them", async () => {

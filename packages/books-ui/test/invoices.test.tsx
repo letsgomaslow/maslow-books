@@ -248,7 +248,7 @@ describe("Invoices: sync from Mercury", () => {
       {
         status: "unavailable",
         reason: "forbidden",
-        message: "Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.",
+        message: "Mercury didn't share invoices with this token. Invoices added Nov 21 still work.",
       },
     ];
     const { calls } = renderAt("/invoices", {
@@ -260,23 +260,23 @@ describe("Invoices: sync from Mercury", () => {
     await userEvent.click(button);
     const result = await screen.findByRole("status", { name: "What the invoice sync did" });
     expect(result).toHaveTextContent(
-      "Invoices: 2 new, 1 updated, 3 linked to invoices from the export, 4 unchanged. Customers: 1 new, 0 updated.",
+      "Invoices: 2 new, 1 updated, 3 linked to invoices added Nov 21, 4 unchanged. Customers: 1 new, 0 updated.",
     );
-    const skipped = within(result).getByRole("list", { name: "Left out of the sync (nothing changed for these)" });
+    expect(within(result).getByRole("alert")).toHaveTextContent("4 invoices couldn't be added.");
+    expect(within(result).getByRole("link", { name: "Open invoices" })).toHaveAttribute("href", "/invoices");
+    const skipped = within(result).getByRole("list", { name: "Not added (nothing changed for these)" });
     const items = within(skipped)
       .getAllByRole("listitem")
       .map((li) => li.textContent);
     expect(items).toEqual([
-      "INV-0200: an invoice from the export has this number with a different amount.",
+      "INV-0200: An invoice added Nov 21 already has this number, with a different amount.",
       "INV-0201: Mercury's copy has no invoice date, no due date or no line items.",
       "INV-0202: Mercury listed it but didn't return its details.",
-      "INV-0203: it isn't in US dollars.",
+      "INV-0203: It isn't in US dollars.",
     ]);
     await userEvent.click(button);
     expect(
-      await screen.findByText(
-        "Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.",
-      ),
+      await screen.findByText("Mercury didn't share invoices with this token. Invoices added Nov 21 still work."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/2 new/)).not.toBeInTheDocument();
     expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
@@ -313,8 +313,12 @@ describe("Invoices: sync from Mercury", () => {
       [`GET ${co}/mercury/sync/status`]: syncStatus({ at: "2026-11-21T14:00:00.000Z", outcome }),
     });
     const daily = await screen.findByRole("region", { name: /^Last daily sync, Nov 21 at/ });
-    expect(daily).toHaveTextContent("Invoices: 1 new, 0 updated, 0 linked to invoices from the export, 30 unchanged.");
-    expect(daily).toHaveTextContent("INV-0300: an invoice from the export has this number with a different amount.");
+    expect(daily).toHaveTextContent("Invoices: 1 new, 0 updated, 0 linked to invoices added Nov 21, 30 unchanged.");
+    // One reason for the one invoice: the sentence carries it, and the list just names the invoice.
+    expect(within(daily).getByRole("alert")).toHaveTextContent(
+      "1 invoice couldn't be added. An invoice added Nov 21 already has this number, with a different amount.",
+    );
+    expect(within(daily).getByRole("listitem")).toHaveTextContent("INV-0300");
   });
 
   test("a daily run whose invoice sync failed says so in one sentence", async () => {
@@ -385,7 +389,16 @@ describe("Invoices: the invoice panel", () => {
         .getAllByRole("row")
         .slice(1)
         .map((r) => r.textContent),
-    ).toEqual(["DesignSales600.00", "Sales taxNo ledger yet400.00"]);
+    ).toEqual(["DesignSales600.00", "Sales taxNo category yet400.00"]);
+  });
+
+  test("an invoice that wasn't synced says From Mercury, and the lines column says Category", async () => {
+    renderAt("/invoices?invoice=inv-2", matchRoutes({ [`GET ${co}/invoices/inv-2`]: detailOf() }));
+    const p = await panel();
+    expect(await within(p).findByText("From Mercury")).toBeInTheDocument();
+    expect(p).not.toHaveTextContent("Mercury Books export");
+    const lines = within(p).getByRole("table", { name: "Line items" });
+    expect(within(lines).getByRole("columnheader", { name: "Category" })).toBeInTheDocument();
   });
 
   test("Suggested deposits lists the candidate with its reasons as text", async () => {
@@ -448,7 +461,7 @@ describe("Invoices: the invoice panel", () => {
     expect(calls.filter((c) => c.path === `${co}/invoices/inv-2/match-preview`)).toHaveLength(1);
     const matchButton = within(dialog).getByRole("button", { name: "Match payment" });
     expect(matchButton).toBeDisabled();
-    const picker = within(dialog).getByRole("combobox", { name: "Revenue ledger for lines without one" });
+    const picker = within(dialog).getByRole("combobox", { name: "Income category for lines without one" });
     await userEvent.type(picker, "Services");
     await userEvent.keyboard("{Enter}");
     expect(within(split).getAllByRole("row")[2]).toHaveTextContent("Sales taxServices Revenue400.00");
@@ -582,7 +595,7 @@ describe("Invoices: the invoice panel", () => {
     expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeEnabled();
   });
 
-  test("the Match dialog says when the ledgers can't be loaded", async () => {
+  test("the Match dialog says when the categories can't be loaded", async () => {
     renderAt(
       "/invoices?invoice=inv-2",
       matchRoutes({ [`GET ${co}/ledgers`]: apiError(500, "INTERNAL_ERROR", "Internal server error") }),
@@ -591,7 +604,7 @@ describe("Invoices: the invoice panel", () => {
     await userEvent.click(within(p).getByRole("tab", { name: "Suggested deposits" }));
     await userEvent.click(await within(p).findByRole("button", { name: /^Match/ }));
     const dialog = await screen.findByRole("dialog", { name: "Match deposit to INV-2" });
-    expect(await within(dialog).findByText("Could not load the ledgers: Internal server error")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Could not load the categories: Internal server error")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Match payment" })).toBeDisabled();
   });
 
@@ -691,11 +704,12 @@ describe("Invoices: the invoice panel", () => {
     const rows = within(await within(p).findByRole("table", { name: "Payments booked to this invoice" }))
       .getAllByRole("row")
       .slice(1);
-    expect(rows[0]).toHaveTextContent("Closed period");
-    expect(rows[0]).toHaveTextContent("This payment is in a closed period.");
+    expect(rows[0]).toHaveTextContent("Locked month");
+    expect(rows[0]).toHaveTextContent("This payment is in a locked month.");
     expect(rows[1]).toHaveTextContent(
-      "This deposit pays more than one invoice, so it can't be unmatched here. A correcting entry can change it.",
+      "This deposit pays more than one invoice, so it can't be unmatched here. Use Fix in a later month to change it.",
     );
+    expect(rows[1]).not.toHaveTextContent("correcting entry");
     expect(within(p).queryByRole("button", { name: /^Unmatch/ })).not.toBeInTheDocument();
   });
 
@@ -794,7 +808,7 @@ describe("Invoices: unmatched deposits", () => {
     await new Promise((r) => setTimeout(r, 400));
     expect([previews("inv-2"), previews("inv-3")]).toEqual([1, 0]);
     await userEvent.click(
-      await within(dialog).findByRole("combobox", { name: "Revenue ledger for lines without one" }),
+      await within(dialog).findByRole("combobox", { name: "Income category for lines without one" }),
     );
     await userEvent.keyboard("Sales{Enter}");
     await userEvent.click(within(dialog).getByRole("button", { name: "Match payment" }));
@@ -813,7 +827,7 @@ describe("Invoices: unmatched deposits", () => {
     renderAt("/invoices", matchRoutes({ [`GET ${co}/invoices/unmatched-deposits`]: [UNMATCHED[1]] }));
     await screen.findByRole("table", { name: "Invoices" });
     await userEvent.click(screen.getByRole("tab", { name: /^Unmatched deposits/ }));
-    expect(await screen.findByText("No deposit in an open period fits an open invoice.")).toBeInTheDocument();
+    expect(await screen.findByText("No deposit in an unlocked month fits an open invoice.")).toBeInTheDocument();
   });
 });
 

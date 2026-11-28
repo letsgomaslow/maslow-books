@@ -43,8 +43,8 @@ describe("Accounts screen", () => {
         }),
       ],
     });
-    expect(await screen.findByRole("heading", { level: 1, name: "Accounts" })).toBeInTheDocument();
-    const table = await screen.findByRole("table", { name: "Accounts" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Bank & card accounts" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Bank & card accounts" });
     const amex = within(table).getByRole("row", { name: /Amex/ });
     expect(within(amex).getByText("Credit card")).toBeInTheDocument();
     expect(within(amex).getByText("American Express")).toBeInTheDocument();
@@ -94,7 +94,7 @@ describe("Accounts screen", () => {
       name: "Amex Gold",
       last4: "4242",
     });
-    const table = await screen.findByRole("table", { name: "Accounts" });
+    const table = await screen.findByRole("table", { name: "Bank & card accounts" });
     const row = within(table).getByRole("row", { name: /Amex Gold/ });
     expect(within(row).getByText("••4242")).toBeInTheDocument();
     expect(within(row).getByText("Credit card")).toBeInTheDocument();
@@ -114,8 +114,8 @@ describe("Accounts screen", () => {
     expect(await within(panel).findByText("Enter exactly 4 digits")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
     await userEvent.clear(within(panel).getByLabelText("Last 4 digits"));
-    // The glossary word, as in Edit and the offers.
-    await userEvent.type(within(panel).getByLabelText("Starting balance"), "2,500.00");
+    // The glossary word, as in Edit and the offers. (The ? spot's note carries the same name, so ask for the textbox.)
+    await userEvent.type(within(panel).getByRole("textbox", { name: "Starting balance" }), "2,500.00");
     await userEvent.type(within(panel).getByLabelText("Starting balance date"), "2026-01-01");
     await userEvent.click(within(panel).getByRole("button", { name: "Save account" }));
     await waitFor(() =>
@@ -130,7 +130,7 @@ describe("Accounts screen", () => {
   test("the mirror lists accounts but offers no Add account", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderAccounts({ [`GET /api/companies/${MIRROR.id}/source-accounts`]: [account({})] });
-    await screen.findByRole("table", { name: "Accounts" });
+    await screen.findByRole("table", { name: "Bank & card accounts" });
     expect(screen.queryByRole("button", { name: "Add account" })).not.toBeInTheDocument();
   });
 });
@@ -183,6 +183,20 @@ describe("Edit account", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Save account" }));
     expect(await within(panel).findByText("Enter exactly 4 digits")).toBeInTheDocument();
     expect(puts(calls)).toHaveLength(0);
+  });
+
+  test("the Starting balance field has a ? that opens its meaning and the Help entry", async () => {
+    renderAccounts({ [`GET ${co}/source-accounts`]: [] });
+    await screen.findByText("No accounts yet");
+    await userEvent.click(screen.getAllByRole("button", { name: "Add account" })[0] as HTMLElement);
+    const panel = await screen.findByRole("dialog", { name: "Add account" });
+    const spot = within(panel).getByRole("button", { name: "What does Starting balance mean?" });
+    expect(spot).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(spot);
+    expect(spot).toHaveAttribute("aria-expanded", "true");
+    const note = within(panel).getByRole("note", { name: "Starting balance" });
+    expect(note).toBeVisible();
+    expect(within(note).getByRole("link")).toHaveAttribute("href", "/help#words-starting-balance");
   });
 
   test("setting a starting balance sends it", async () => {
@@ -288,7 +302,7 @@ describe("Edit account", () => {
   test("the mirror shows no Edit", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderAccounts({ [`GET /api/companies/${MIRROR.id}/source-accounts`]: [account({})] });
-    await screen.findByRole("table", { name: "Accounts" });
+    await screen.findByRole("table", { name: "Bank & card accounts" });
     expect(screen.queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
   });
 });

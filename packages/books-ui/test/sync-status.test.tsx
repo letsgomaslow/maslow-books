@@ -85,7 +85,10 @@ describe("Settings → Mercury connection → Daily sync", () => {
     const items = within(region)
       .getAllByRole("listitem")
       .map((li) => li.textContent);
-    expect(items).toEqual(["Mercury Checking: Synced", "Mercury Credit: Paused: card sign"]);
+    expect(items).toEqual([
+      "Mercury Checking: Synced",
+      "Mercury Credit: Paused: can't tell this card's charges from its payments yet",
+    ]);
   });
 
   test("Daily sync says it syncs while Maslow Books is open", async () => {
@@ -99,7 +102,7 @@ describe("Settings → Mercury connection → Daily sync", () => {
     renderSettings(routes(waiting));
     const region = await syncRegion();
     expect(
-      await within(region).findByText("Mercury Checking: Waiting for first statement check: review 3 staged"),
+      await within(region).findByText("Mercury Checking: Waiting for the first statement: 3 waiting for your OK"),
     ).toBeInTheDocument();
   });
 
@@ -121,7 +124,7 @@ describe("Settings → Mercury connection → Daily sync", () => {
     );
     expect(
       screen.getByText(
-        "New accounts post on their own once their first monthly statement confirms them. Until then you can check and post these yourself.",
+        "New accounts are added on their own once their first monthly statement matches. Until then you can check and add these yourself.",
       ),
     ).toBeInTheDocument();
   });

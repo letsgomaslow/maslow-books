@@ -6,9 +6,10 @@ import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { type LoadFailure, LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
 import { syncedWhen } from "../settings/mercury/syncText";
-import { SKIP_TEXT, syncCountsText } from "./invoiceText";
+import { SKIP_TEXT, skippedMessage, syncCountsText } from "./invoiceText";
 
 type Sync = ReturnType<typeof useSyncInvoices>;
+type SyncSkipped = Extract<InvoiceSyncResult, { status: "ok" }>["invoices"]["skipped"];
 
 /**
  * Whether this business can sync invoices: a working (non-demo, writable) business with a saved Mercury token. A
@@ -70,23 +71,30 @@ function DailyOutcome({ last }: { last: MercurySyncStatus["lastInvoiceSync"] }) 
 }
 
 function SyncOutcome({ result }: { result: InvoiceSyncResult }) {
-  const skippedId = useId();
   if (result.status === "unavailable") return <p>{result.message}</p>;
   if (result.status === "notConnected") return <p>No Mercury token is saved for this business.</p>;
-  const { skipped } = result.invoices;
   return (
     <>
       <p>{syncCountsText(result)}</p>
-      {skipped.length > 0 ? (
-        <>
-          <p id={skippedId}>Left out of the sync (nothing changed for these)</p>
-          <ul aria-labelledby={skippedId}>
-            {skipped.map((s) => (
-              <li key={`${s.invoiceNumber}-${s.reason}`}>{`${s.invoiceNumber}: ${SKIP_TEXT[s.reason]}`}</li>
-            ))}
-          </ul>
-        </>
-      ) : null}
+      <SkippedInvoices skipped={result.invoices.skipped} />
+    </>
+  );
+}
+
+/** What the sync couldn't add, in one sentence with "Open invoices", and which invoices (each with its reason if they differ). */
+function SkippedInvoices({ skipped }: { skipped: SyncSkipped }) {
+  if (skipped.length === 0) return null;
+  const sameReason = new Set(skipped.map((s) => s.reason)).size === 1;
+  return (
+    <>
+      <ErrorAlert message={skippedMessage(skipped)} fix={{ label: "Open invoices", to: "/invoices" }} />
+      <ul aria-label="Not added (nothing changed for these)">
+        {skipped.map((s) => (
+          <li key={`${s.invoiceNumber}-${s.reason}`}>
+            {sameReason ? s.invoiceNumber : `${s.invoiceNumber}: ${SKIP_TEXT[s.reason]}`}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

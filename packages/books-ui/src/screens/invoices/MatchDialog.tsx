@@ -151,11 +151,11 @@ function SplitPreview({ plan, ledger }: { plan: InvoiceMatchPreview; ledger: Led
       </dl>
       <SplitTable lines={plan.lines} pickedName={pickedName} />
       {plan.needsLedger && ledgerList.error ? (
-        <ErrorAlert message={`Could not load the ledgers: ${ledgerList.error.message}`} />
+        <ErrorAlert message={`Could not load the categories: ${ledgerList.error.message}`} />
       ) : null}
       {plan.needsLedger && !ledgerList.error ? (
         <LedgerPicker
-          label="Revenue ledger for lines without one"
+          label="Income category for lines without one"
           ledgers={revenueOnly(ledgers)}
           value={ledger.ledgerId}
           onChange={ledger.setLedgerId}
@@ -181,7 +181,7 @@ function SplitTable(props: { lines: InvoiceMatchPreview["lines"]; pickedName: st
       <thead>
         <tr>
           <th scope="col">Invoice line</th>
-          <th scope="col">Ledger account</th>
+          <th scope="col">Category</th>
           <th scope="col" className="mb-num">
             Amount
           </th>

@@ -26,7 +26,7 @@ export function costText(u: AiUsageSummary, personalUseOnly: boolean): string {
 
 const count = (n: number): string => n.toLocaleString("en-US");
 
-/** Per provider, the runs since `since` (the last 30 days): runs, failures, tokens in and out, and cost. */
+/** Per provider, the runs since `since` (the last 30 days): runs, failures, tokens in and out, and cost. Collapsed. */
 export function UsageSummary({ providers, since }: { providers: AiProviderListing[]; since: IsoDate }) {
   const usage = useAiUsage({ since });
   const byId = new Map(providers.map((p) => [p.descriptor.id, p.descriptor]));
@@ -34,8 +34,8 @@ export function UsageSummary({ providers, since }: { providers: AiProviderListin
   if (!usage.data) return <p className="mb-report__loading">Loading AI usage…</p>;
   const rows = usage.data.filter((u) => u.runs > 0);
   return (
-    <div className="mb-ai__usage">
-      <h3 className="mb-section-title">Usage</h3>
+    <details className="mb-ai__usage">
+      <summary>Usage details</summary>
       {rows.length === 0 ? (
         <p className="mb-muted">No AI runs in the last 30 days.</p>
       ) : (
@@ -68,6 +68,6 @@ export function UsageSummary({ providers, since }: { providers: AiProviderListin
           </tbody>
         </table>
       )}
-    </div>
+    </details>
   );
 }

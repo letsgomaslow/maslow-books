@@ -20,6 +20,9 @@ import {
   US_STATE_NAMES,
 } from "./businessProfile";
 
+/** Spec §5.9: what the form is for, once, at the top. */
+const DETAILS_HINT = "Your CPA needs your legal name, tax ID and address. The rest is optional.";
+
 const TAX_HINT =
   "The form your business files its taxes on. An LLC can elect to be taxed as an S corporation. The form number " +
   "is on the first page of last year's return.";
@@ -107,6 +110,7 @@ export function BusinessProfileForm({ profile, onDone, actions }: BusinessProfil
   const props = { draft, errors, set };
   return (
     <form className="mb-ledger-form mb-profile-form" onSubmit={onSubmit} noValidate>
+      <p className="mb-field__hint">{DETAILS_HINT}</p>
       <IdentityFields {...props} />
       <TaxFields {...props} />
       <AddressFields {...props} />

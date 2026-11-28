@@ -4,6 +4,7 @@ import type { SourceAccount, SourceAccountCreateInput, SourceAccountKind } from 
 import { Button } from "../../components/Button";
 import { DateField } from "../../components/DateField";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { HelpTerm } from "../../components/HelpTerm";
 import { useToast } from "../../components/Toast";
 import { isIsoDate } from "../../format/date";
 import { parseDecimalCents } from "../../format/money";
@@ -37,7 +38,7 @@ interface Draft {
 const STARTING_BALANCE_HINT = (
   <>
     What the account held at the start of that day. It's the <span data-cpa-word>opening balance</span> on your first
-    statement.
+    statement. <HelpTerm id="starting-balance" />
   </>
 );
 

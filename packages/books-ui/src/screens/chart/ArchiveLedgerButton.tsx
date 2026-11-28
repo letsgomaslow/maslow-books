@@ -7,16 +7,18 @@ import { useToast } from "../../components/Toast";
 
 export interface ArchiveLedgerButtonProps {
   ledger: LedgerNode;
+  /** Name the category by its code and name (accounting details on), else by its name. */
+  showCode: boolean;
   onArchived: () => void;
   onError: (message: string | null) => void;
 }
 
 /** Archive, after a confirmation; the server's refusal (balance, children, required) shows in the form. */
-export function ArchiveLedgerButton({ ledger, onArchived, onError }: ArchiveLedgerButtonProps) {
+export function ArchiveLedgerButton({ ledger, showCode, onArchived, onError }: ArchiveLedgerButtonProps) {
   const archive = useArchiveLedger();
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
-  const label = `${ledger.sortCode} ${ledger.name}`;
+  const label = showCode ? `${ledger.sortCode} ${ledger.name}` : ledger.name;
   const run = async () => {
     onError(null);
     try {
@@ -47,7 +49,7 @@ export function ArchiveLedgerButton({ ledger, onArchived, onError }: ArchiveLedg
         onClose={() => setConfirming(false)}
         size="sm"
         title={`Archive ${label}?`}
-        description="It leaves the pickers; reports keep its history. Only accounts with a zero balance and no active sub-accounts can be archived."
+        description="It leaves the pickers; reports keep its history. Only categories with a zero balance and no active sub-categories can be archived."
         footer={footer}
       />
     </>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ApiError } from "../../../api/client";
 import {
   useImportMercuryToken,
   useMercuryConnection,
@@ -10,6 +11,8 @@ import { Button } from "../../../components/Button";
 import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
 import { useHashTarget } from "../../../components/useHashTarget";
+import { BANK_CONNECTION_NAME } from "../../../format/bankName";
+import { type PlainError, plainError } from "../../../format/plainError";
 import { AutoCategorizeSwitch } from "../ai/AutoCategorizeSwitch";
 import { Section } from "../Section";
 import { AccountMapping } from "./AccountMapping";
@@ -33,13 +36,38 @@ function EnvImportAdvice() {
   );
 }
 
-function ConnectionStatus({ connection }: { connection: MercuryConnection }) {
+/** The plain words for a connection the bank refused or didn't answer, with the fix; null when it is fine. */
+function connectionProblem(c: MercuryConnection, onReplaceToken: () => void): PlainError | null {
+  if (c.status === "unauthorized" || c.status === "forbidden") {
+    return plainError(new ApiError(401, "MERCURY_UNAUTHORIZED", c.statusMessage ?? ""), { onReplaceToken });
+  }
+  if (c.status === "unreachable") {
+    const message = c.statusMessage ?? `${BANK_CONNECTION_NAME} didn't answer.`;
+    return plainError(new ApiError(502, "MERCURY_UNREACHABLE", message));
+  }
+  return null;
+}
+
+/** The connection in a line, then what is wrong with it, or (right after "Test connection") that it worked. */
+function ConnectionStatus({ connection, tested, onReplaceToken }: StatusProps) {
+  const problem = connectionProblem(connection, onReplaceToken);
   return (
     <>
       <p>{connectionText(connection)}</p>
-      {connection.statusMessage ? <p className="mb-report__error">{connection.statusMessage}</p> : null}
+      <ErrorAlert message={problem?.message} fix={problem?.fix} />
+      {tested && connection.status === "connected" ? (
+        <p role="status">{`Connected. ${BANK_CONNECTION_NAME} answered.`}</p>
+      ) : null}
+      {!problem && connection.statusMessage ? <p className="mb-report__error">{connection.statusMessage}</p> : null}
     </>
   );
+}
+
+interface StatusProps {
+  connection: MercuryConnection;
+  /** "Test connection" has just answered for this connection. */
+  tested: boolean;
+  onReplaceToken: () => void;
 }
 
 /**
@@ -57,24 +85,35 @@ export function MercurySection() {
   const [imported, setImported] = useState(false);
   const [firstSync, setFirstSync] = useState<MercurySyncResult | null>(null);
   const startSync = useFirstSync(setFirstSync);
-  const c = connection.data;
+  // What "Test connection" just found is what's shown, until a new token is being set.
+  const c = test.data ?? connection.data;
+  const openTokenDialog = () => {
+    test.reset();
+    setAdding(true);
+  };
   const runImport = async () => {
+    test.reset();
     const saved = await importToken.mutateAsync(undefined).catch(() => null);
     if (!saved) return;
     setImported(true);
     startSync();
   };
   const failure = connection.error ?? importToken.error ?? remove.error ?? test.error;
+  const failed = failure ? plainError(failure, { onReplaceToken: openTokenDialog }) : null;
   useHashTarget("mercury", c !== undefined);
   return (
     <Section title="Mercury connection" id="mercury" level={3}>
-      {c ? <ConnectionStatus connection={c} /> : <p className="mb-report__loading">Loading the connection…</p>}
+      {c ? (
+        <ConnectionStatus connection={c} tested={test.data !== undefined} onReplaceToken={openTokenDialog} />
+      ) : (
+        <p className="mb-report__loading">Loading the connection…</p>
+      )}
       {imported ? <EnvImportAdvice /> : null}
       {firstSync && c?.connected ? <FirstSyncSummary result={firstSync} /> : null}
-      <ErrorAlert message={failure ? `Mercury connection: ${failure.message}` : null} />
+      <ErrorAlert message={failed?.message} fix={failed?.fix} />
       {c ? (
         <div className="mb-settings__actions">
-          <Button onClick={() => setAdding(true)}>{c.connected ? "Replace token" : "Add token"}</Button>
+          <Button onClick={openTokenDialog}>{c.connected ? "Replace token" : "Add token"}</Button>
           {c.envFileExists ? (
             <Button disabled={importToken.isPending} onClick={() => void runImport()}>
               Import token from .env.local
@@ -86,7 +125,13 @@ export function MercurySection() {
             </Button>
           ) : null}
           {c.connected ? (
-            <Button disabled={remove.isPending} onClick={() => remove.mutate(undefined)}>
+            <Button
+              disabled={remove.isPending}
+              onClick={() => {
+                test.reset();
+                remove.mutate(undefined);
+              }}
+            >
               Remove token
             </Button>
           ) : null}

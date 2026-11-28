@@ -3,14 +3,14 @@ import type { MercurySyncAccount, MercurySyncAccountStatus } from "../../../api/
 const STATUS_TEXT: Record<Exclude<MercurySyncAccountStatus, "awaitingStatement">, string> = {
   synced: "Synced",
   needsMapping: "Needs mapping",
-  paused: "Paused: card sign",
+  paused: "Paused: can't tell this card's charges from its payments yet",
   error: "Error",
 };
 
 /** An account's sync status, as text (never a color alone). */
 export const syncStatusText = (a: Pick<MercurySyncAccount, "status" | "needsReview">): string =>
   a.status === "awaitingStatement"
-    ? `Waiting for first statement check: review ${a.needsReview} staged`
+    ? `Waiting for the first statement: ${a.needsReview} waiting for your OK`
     : STATUS_TEXT[a.status];
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;

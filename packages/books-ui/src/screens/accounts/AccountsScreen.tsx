@@ -59,7 +59,7 @@ export function AccountsScreen() {
   else body = <AccountsTable rows={accounts.data} readOnly={readOnly} onEdit={setEditing} onHistory={setHistory} />;
   return (
     <div className="mb-report">
-      <PageHeader title="Accounts" subtitle="The real accounts your money moves through." actions={add} />
+      <PageHeader title="Bank & card accounts" subtitle="The real accounts your money moves through." actions={add} />
       {body}
       <SidePanel open={adding} onClose={() => setAdding(false)} title="Add account" width={520}>
         <AccountForm initialKind={addKind} onDone={() => setAdding(false)} />
@@ -104,7 +104,7 @@ interface AccountsTableProps {
 
 function AccountsTable({ rows, readOnly, onEdit, onHistory }: AccountsTableProps) {
   return (
-    <table className="mb-journal mb-accounts" aria-label="Accounts">
+    <table className="mb-journal mb-accounts" aria-label="Bank & card accounts">
       <thead>
         <tr>
           {HEADERS.map(([label, className], i) => (

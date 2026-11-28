@@ -9,6 +9,7 @@ import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { SidePanel } from "../../components/SidePanel";
 import { Tabs } from "../../components/Tabs";
+import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { invoiceStatus } from "./invoiceStatus";
@@ -121,7 +122,9 @@ function DetailsTab({ detail, today }: { detail: InvoiceDetail; today: IsoDate }
   const note = mercuryNote(detail);
   return (
     <div className="mb-invoice">
-      <p className="mb-muted">{detail.mercury ? "From Mercury Invoicing" : "From the Mercury Books export"}</p>
+      <p className="mb-muted">
+        {detail.mercury ? `From ${BANK_CONNECTION_NAME} Invoicing` : `From ${BANK_CONNECTION_NAME}`}
+      </p>
       {note ? <p className="mb-report__note">{note}</p> : null}
       <dl className="mb-facts">
         <Fact term="Customer">{inv.customerName ?? "—"}</Fact>
@@ -148,7 +151,7 @@ function LineItems({ lines }: { lines: InvoiceDetail["lines"] }) {
       <thead>
         <tr>
           <th scope="col">Description</th>
-          <th scope="col">Ledger account</th>
+          <th scope="col">Category</th>
           <th scope="col" className="mb-num">
             Amount
           </th>
@@ -159,7 +162,7 @@ function LineItems({ lines }: { lines: InvoiceDetail["lines"] }) {
           // biome-ignore lint/suspicious/noArrayIndexKey: invoice lines and Mercury payments have no id; the list is read-only.
           <tr key={`${i}-${l.description ?? ""}`}>
             <td>{l.description ?? "—"}</td>
-            <td>{l.ledgerName ?? "No ledger yet"}</td>
+            <td>{l.ledgerName ?? "No category yet"}</td>
             <td className="mb-num">{formatCents(l.amountCents)}</td>
           </tr>
         ))}
@@ -253,7 +256,7 @@ function UnmatchCell({ payment, onUnmatch }: { payment: Payment; onUnmatch: (p: 
   if (block) {
     return (
       <span className="mb-invoice__block">
-        {block === "closedPeriod" ? <Badge>Closed period</Badge> : null}
+        {block === "closedPeriod" ? <Badge>Locked month</Badge> : null}
         <span>{UNMATCH_BLOCK_TEXT[block]}</span>
       </span>
     );
@@ -274,11 +277,11 @@ interface UnmatchConfirmProps {
   onUnmatched: () => void;
 }
 
-/** Where a payment came from: matched here, matched by Sync (its certain match), or Mercury's export. */
+/** Where a payment came from: matched here, matched by Sync (its certain match), or the bank's own records. */
 const PAYMENT_SOURCE: Record<Payment["method"], string> = {
   user: "Matched here",
   auto: "Matched by Sync",
-  import: "From the Mercury Books export",
+  import: `From ${BANK_CONNECTION_NAME}`,
 };
 
 function UnmatchConfirm({ detail, payment, onClose, onUnmatched }: UnmatchConfirmProps) {
@@ -342,7 +345,7 @@ function Suggestions({ invoiceId, onMatch }: { invoiceId: string; onMatch: (d: D
   }
   if (!suggestions.data) return <p className="mb-report__loading">Loading deposits…</p>;
   if (suggestions.data.length === 0) {
-    return <p className="mb-muted">No deposit in an open period fits this invoice.</p>;
+    return <p className="mb-muted">No deposit in an unlocked month fits this invoice.</p>;
   }
   return (
     <table className="mb-mini-table">

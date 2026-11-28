@@ -485,7 +485,7 @@ describe("syncMercuryInvoices", () => {
     expect(r).toEqual({
       status: "unavailable",
       reason: "forbidden",
-      message: "Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.",
+      message: "Mercury didn't share invoices with this token. Invoices added Nov 21 still work.",
     });
     const after = await tableCounts();
     expect(after).toEqual({ ...before, audit: before.audit + 1 });

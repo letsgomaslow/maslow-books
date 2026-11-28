@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { COMPANY_STORAGE_KEY, type MercuryConnection, type MercurySyncResult, SettingsScreen } from "../src/index";
 import { AI_SETTINGS, apiError, type Call, MIRROR, NO_AI_ROUTES, renderInShell, WORKING } from "./helpers";
 
@@ -254,6 +254,31 @@ describe("Settings → Mercury connection", () => {
     const region = await section();
     await within(region).findByRole("button", { name: "Add token" });
     expect(within(region).queryByRole("button", { name: "Import token from .env.local" })).toBeNull();
+  });
+
+  it("says Test connection worked", async () => {
+    const connected = { ...SAVED, status: "connected" as const, org: { id: "o1", name: "Fictional Studio LLC" } };
+    const { calls } = renderSettings(routes(SAVED, { [`POST ${co}/mercury/connection/test`]: connected }));
+    const region = await section();
+    await userEvent.click(await within(region).findByRole("button", { name: "Test connection" }));
+    expect(await within(region).findByRole("status")).toHaveTextContent("Connected. Mercury answered.");
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`${co}/mercury/connection/test`]);
+  });
+
+  it("says Test connection failed in plain words, with Replace token", async () => {
+    const refused = {
+      ...SAVED,
+      status: "unauthorized" as const,
+      statusMessage: "Mercury answered 401: invalid_token",
+    };
+    renderSettings(routes(SAVED, { [`POST ${co}/mercury/connection/test`]: refused }));
+    const region = await section();
+    await userEvent.click(await within(region).findByRole("button", { name: "Test connection" }));
+    const alert = await within(region).findByRole("alert");
+    expect(alert).toHaveTextContent("Mercury stopped accepting the saved token.");
+    expect(alert).not.toHaveTextContent("invalid_token");
+    await userEvent.click(within(alert).getByRole("button", { name: "Replace token" }));
+    expect(await screen.findByRole("dialog", { name: "Connect Mercury" })).toBeInTheDocument();
   });
 
   test("the mirror has no Mercury connection section", async () => {

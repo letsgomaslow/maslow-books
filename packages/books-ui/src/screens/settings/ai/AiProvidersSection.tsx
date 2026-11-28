@@ -1,12 +1,5 @@
 import { type ReactNode, useState } from "react";
-import {
-  useAiProviders,
-  useCheckProvider,
-  useRemoveProviderKey,
-  useTestProviderRun,
-  useUpdateAiSettings,
-} from "../../../api/hooks";
-import { useCompany } from "../../../api/provider";
+import { useAiProviders, useCheckProvider, useRemoveProviderKey, useUpdateAiSettings } from "../../../api/hooks";
 import type { AiProviderId, AiProviderListing, AiSettings, AiSettingsPatch, IsoDate } from "../../../api/types";
 import { ErrorAlert } from "../../../components/ErrorAlert";
 import { useToast } from "../../../components/Toast";
@@ -33,6 +26,9 @@ export function togglePatch(settings: AiSettings, id: AiProviderId, on: boolean)
   if (Object.values(settings.overrides).includes(id)) patch.overrides = overridesWithout(settings.overrides, id);
   return patch;
 }
+
+/** The Gemini CLI can't be used for anything yet, so it has no row. */
+const isSupported = (p: AiProviderListing): boolean => p.descriptor.id !== "gemini-cli";
 
 function modelPatch(settings: AiSettings, id: AiProviderId, model: string | null): AiSettingsPatch {
   const models = { ...settings.models };
@@ -61,18 +57,12 @@ function ProviderGroup({ title, note, providers, row }: GroupProps) {
   );
 }
 
-/**
- * The writes a provider row drives (settings, "Check again", "Test a run", key removal) and each row built from them.
- * "Test a run" is recorded against the selected business, so it is offered only for a working one, never the mirror.
- */
+/** The writes a provider row drives (settings, "Check again", key removal) and each row built from them. */
 function useProviderRows(onAddKey: (p: AiProviderListing) => void) {
   const update = useUpdateAiSettings();
   const check = useCheckProvider();
   const removeKey = useRemoveProviderKey();
-  const test = useTestProviderRun();
-  const { company, readOnly } = useCompany();
   const busy = update.isPending || removeKey.isPending;
-  const testingId = test.variables?.providerId;
   const rowFor = (p: AiProviderListing, settings: AiSettings) => {
     const id = p.descriptor.id;
     return (
@@ -82,34 +72,30 @@ function useProviderRows(onAddKey: (p: AiProviderListing) => void) {
         model={settings.models[id]}
         busy={busy}
         checking={check.isPending && check.variables?.providerId === id}
-        canTest={p.enabled && company !== null && !readOnly}
-        testing={test.isPending && testingId === id}
-        testOutcome={testingId === id ? (test.data ?? null) : null}
         onToggle={(on) => update.mutate(togglePatch(settings, id, on))}
         onCheck={() => check.mutate({ providerId: id })}
-        onTest={() => company && test.mutate({ providerId: id, companyId: company.id })}
         onModel={(model) => update.mutate(modelPatch(settings, id, model))}
         onAddKey={() => onAddKey(p)}
         onRemoveKey={() => removeKey.mutate({ providerId: id })}
       />
     );
   };
-  const failure = update.error ?? check.error ?? removeKey.error ?? test.error;
+  const failure = update.error ?? check.error ?? removeKey.error;
   return { update, busy, failure, rowFor };
 }
 
 /**
  * Settings → AI providers (app-wide): the subscription CLIs on this Mac and the API-key providers, each with its
  * status as text (and a failed last run beside it) and an on/off switch; which provider does which task; and the last
- * 30 days' usage. Listing checks nothing with a vendor; "Check again" and "Test a run" are the owner's explicit
- * requests (ruling P17, P5-16).
+ * 30 days' usage, behind "Usage details". Listing checks nothing with a vendor; "Check again" is the owner's explicit
+ * request (ruling P17, P5-16). The Gemini CLI isn't supported, so it isn't listed.
  */
 export function AiProvidersSection({ today }: { today: IsoDate }) {
   const providers = useAiProviders();
   const toast = useToast();
   const [keyFor, setKeyFor] = useState<AiProviderListing | null>(null);
   const { update, busy, failure: writeFailure, rowFor } = useProviderRows(setKeyFor);
-  const data = providers.data;
+  const data = providers.data && { ...providers.data, providers: providers.data.providers.filter(isSupported) };
   const failure = providers.error ?? writeFailure;
   const row = (p: AiProviderListing) => (data ? rowFor(p, data.settings) : null);
   // Home's AI note links here when the AI needs a sign-in (`/settings#ai-providers`).

@@ -66,6 +66,14 @@ async function openForm() {
 }
 
 describe("Business details", () => {
+  test("says what the CPA needs at the top of the form", async () => {
+    renderSettings();
+    const form = await openForm();
+    expect(
+      within(form).getByText("Your CPA needs your legal name, tax ID and address. The rest is optional."),
+    ).toBeVisible();
+  });
+
   test("shows the saved details above the Connections section, with the EIN masked until shown", async () => {
     renderSettings();
     const region = await section();

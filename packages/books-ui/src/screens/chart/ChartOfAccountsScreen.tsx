@@ -11,12 +11,13 @@ import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { formatCents } from "../../format/money";
+import { useAccountingDetails } from "./accountingDetails";
 import { LedgerForm } from "./LedgerForm";
 import {
   byTypeThenCode,
   filterByType,
   findLedger,
-  LEDGER_TYPES,
+  PLAIN_TYPES,
   sideLabel,
   subTypeLabel,
   treeRows,
@@ -26,45 +27,53 @@ import {
 type TabId = "all" | LedgerType;
 const TABS: { id: TabId; label: string }[] = [
   { id: "all", label: "All" },
-  ...LEDGER_TYPES.map((t) => ({ id: t.type, label: t.plural })),
+  ...PLAIN_TYPES.map((t) => ({ id: t.type, label: t.label })),
 ];
 const NO_LEDGERS: LedgerNode[] = [];
-/** `?ledger=new` opens the add form; `?ledger=<id>` that ledger. */
+/** `?ledger=new` opens the add form; `?ledger=<id>` that category. */
 const NEW = "new";
 
 /**
- * Chart of accounts: the ledger tree by type tab with today's balances. Add account and a row open `LedgerForm`
- * in a side panel (`?ledger=`). The read-only mirror opens ledgers for viewing only.
+ * Categories (`/chart-of-accounts`): the tree by type tab with today's balances. Add category and a row open
+ * `LedgerForm` in a side panel (`?ledger=`). The Code and Normal side columns, and the same two fields in the form,
+ * are the accountant's: they sit behind "Show accounting details". The read-only mirror opens categories for viewing.
  */
 export function ChartOfAccountsScreen() {
   const { readOnly } = useCompany();
   const ledgers = useLedgers();
   const [tab, setTab] = useState<TabId>("all");
   const panel = useSidePanelParam("ledger");
+  const [details, setDetails] = useAccountingDetails();
   useFocusHeadingOnClose(panel.value);
   const all = ledgers.data ?? NO_LEDGERS;
   const roots = byTypeThenCode(tab === "all" ? all : filterByType(all, tab));
   const content = () => {
-    if (ledgers.error) return <ErrorAlert message={`Could not load accounts: ${ledgers.error.message}`} />;
-    if (ledgers.isPending) return <p className="mb-report__loading">Loading accounts…</p>;
-    if (roots.length === 0) return <EmptyState title="No accounts of this type" />;
-    return <ChartTable roots={roots} onOpen={panel.open} />;
+    if (ledgers.error) return <ErrorAlert message={`Could not load categories: ${ledgers.error.message}`} />;
+    if (ledgers.isPending) return <p className="mb-report__loading">Loading categories…</p>;
+    if (roots.length === 0) return <EmptyState title="No categories of this type" />;
+    return <ChartTable roots={roots} details={details} onOpen={panel.open} />;
   };
   return (
     <div className="mb-report">
       <PageHeader
-        title="Chart of accounts"
+        title="Categories"
         subtitle="Your full list of categories. Your CPA sees these on your reports."
         actions={
-          readOnly ? null : (
-            <Button variant="primary" onClick={() => panel.open(NEW)}>
-              Add account
-            </Button>
-          )
+          <>
+            <label className="mb-settings__check">
+              <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
+              Show accounting details
+            </label>
+            {readOnly ? null : (
+              <Button variant="primary" onClick={() => panel.open(NEW)}>
+                Add category
+              </Button>
+            )}
+          </>
         }
       />
       <Tabs
-        label="Account type"
+        label="Category type"
         value={tab}
         onChange={(id) => setTab(id as TabId)}
         tabs={TABS.map((t) => ({ ...t, content: t.id === tab ? content() : null }))}
@@ -74,6 +83,8 @@ export function ChartOfAccountsScreen() {
         ledgers={all}
         defaultType={tab === "all" ? "asset" : tab}
         readOnly={readOnly}
+        details={details}
+        loaded={!ledgers.isPending}
         onClose={panel.close}
       />
     </div>
@@ -85,47 +96,59 @@ interface LedgerPanelProps {
   ledgers: LedgerNode[];
   defaultType: LedgerType;
   readOnly: boolean;
+  details: boolean;
+  /** The categories have loaded: a new one's code is suggested from them. */
+  loaded: boolean;
   onClose: () => void;
 }
 
-function LedgerPanel({ value, ledgers, defaultType, readOnly, onClose }: LedgerPanelProps) {
+function LedgerPanel({ value, ledgers, defaultType, readOnly, details, loaded, onClose }: LedgerPanelProps) {
   const ledger = value && value !== NEW ? findLedger(ledgers, value) : undefined;
   const adding = value === NEW && !readOnly;
-  const title = adding ? "Add account" : ledger ? `${ledger.sortCode} ${ledger.name}` : "Account";
+  const name = ledger && details ? `${ledger.sortCode} ${ledger.name}` : ledger?.name;
+  const title = adding ? "Add category" : (name ?? "Category");
   return (
     <SidePanel open={value !== null} onClose={onClose} title={title} width={480}>
-      {adding || ledger ? (
+      {(adding && loaded) || ledger ? (
         <LedgerForm
           key={value}
           ledger={ledger ?? null}
           ledgers={ledgers}
           defaultType={defaultType}
           readOnly={readOnly}
+          details={details}
           onDone={onClose}
         />
       ) : (
-        <p className="mb-muted">{ledgers.length === 0 ? "Loading account…" : "This account was not found."}</p>
+        <p className="mb-muted">{!loaded ? "Loading category…" : "This category was not found."}</p>
       )}
     </SidePanel>
   );
 }
 
+/** Label, class and whether it is an accounting detail (the accountant's word, so the guard skips it). */
 const HEADERS = [
-  ["Code", "mb-coa__code"],
-  ["Name", "mb-coa__name"],
-  ["Type", ""],
-  ["Subtype", ""],
-  ["Normal side", ""],
-  ["Balance", "mb-num"],
+  ["Code", "mb-coa__code", true],
+  ["Name", "mb-coa__name", false],
+  ["Type", "", false],
+  ["Subtype", "", false],
+  ["Normal side", "", true],
+  ["Balance", "mb-num", false],
 ] as const;
 
-function ChartTable({ roots, onOpen }: { roots: LedgerNode[]; onOpen: (id: string) => void }) {
+interface TableProps {
+  roots: LedgerNode[];
+  details: boolean;
+  onOpen: (id: string) => void;
+}
+
+function ChartTable({ roots, details, onOpen }: TableProps) {
   return (
-    <table className="mb-coa" aria-label="Chart of accounts">
+    <table className="mb-coa" aria-label="Categories">
       <thead>
         <tr>
-          {HEADERS.map(([label, className]) => (
-            <th key={label} scope="col" className={className}>
+          {HEADERS.filter(([, , accounting]) => details || !accounting).map(([label, className, accounting]) => (
+            <th key={label} scope="col" className={className} data-cpa-word={accounting || undefined}>
               {label}
             </th>
           ))}
@@ -133,14 +156,24 @@ function ChartTable({ roots, onOpen }: { roots: LedgerNode[]; onOpen: (id: strin
       </thead>
       <tbody>
         {treeRows(roots).map(({ node, depth }) => (
-          <ChartRow key={node.id} node={node} depth={depth} onOpen={onOpen} />
+          <ChartRow key={node.id} node={node} depth={depth} details={details} onOpen={onOpen} />
         ))}
       </tbody>
     </table>
   );
 }
 
-function ChartRow({ node, depth, onOpen }: { node: LedgerNode; depth: number; onOpen: (id: string) => void }) {
+function ChartRow({
+  node,
+  depth,
+  details,
+  onOpen,
+}: {
+  node: LedgerNode;
+  depth: number;
+  details: boolean;
+  onOpen: (id: string) => void;
+}) {
   // A click anywhere on the row opens it too; the name button is the keyboard path and gets focus back on close.
   const onRowClick = (e: MouseEvent<HTMLTableRowElement>) => {
     if ((e.target as HTMLElement).closest("button")) return;
@@ -149,7 +182,11 @@ function ChartRow({ node, depth, onOpen }: { node: LedgerNode; depth: number; on
   };
   return (
     <tr className="mb-coa__row" data-depth={depth} data-archived={node.archived || undefined} onClick={onRowClick}>
-      <td className="mb-coa__code">{node.sortCode}</td>
+      {details ? (
+        <td className="mb-coa__code" data-cpa-word>
+          {node.sortCode}
+        </td>
+      ) : null}
       <th scope="row" className="mb-coa__name" style={{ paddingInlineStart: 12 + depth * 20 }}>
         <button type="button" className="mb-coa__open" onClick={() => onOpen(node.id)}>
           {node.name}
@@ -158,7 +195,7 @@ function ChartRow({ node, depth, onOpen }: { node: LedgerNode; depth: number; on
       </th>
       <td>{typeLabel(node.type)}</td>
       <td>{subTypeLabel(node.subType)}</td>
-      <td>{sideLabel(node.normalSide)}</td>
+      {details ? <td data-cpa-word>{sideLabel(node.normalSide)}</td> : null}
       <td className="mb-num">{formatCents(node.balanceCents)}</td>
     </tr>
   );

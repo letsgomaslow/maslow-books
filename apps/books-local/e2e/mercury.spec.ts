@@ -80,7 +80,8 @@ test("8. Mercury daily sync: connect, map by overlap, sync 3 new, the export's r
   // Saving the token is the first sync: it brings the 3 new payments in.
   const section = await connect(page, world);
   await expectCheckingMapped(section);
-  await expect(section.getByRole("status").filter({ hasText: /^Connected\./ })).toHaveText(
+  // Test connection's own "Connected. Mercury answered." is a status too: pick the first sync's by what it says.
+  await expect(section.getByRole("status").filter({ hasText: "waiting for your OK" })).toHaveText(
     "Connected. 1 account, 3 transactions waiting for your OK.",
   );
   await expect(section.getByRole("listitem").filter({ hasText: "Mercury Checking:" })).toHaveText(

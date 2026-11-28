@@ -18,13 +18,14 @@ import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { type Cents, toCents } from "../money.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
 import { loadMercuryCompany } from "./errors.ts";
+import { BANK_CONNECTION_NAME } from "./name.ts";
 
 export interface InvoiceSyncCounts {
   customers: { created: number; updated: number };
   invoices: {
     created: number;
     updated: number;
-    /** Invoices from the Nov 21 export that now carry their Mercury id (never copied). */
+    /** Invoices added Nov 21 (from the earlier export) that now carry their Mercury id (never copied). */
     adopted: number;
     unchanged: number;
     skipped: { invoiceNumber: string; reason: InvoiceSkipReason }[];
@@ -44,8 +45,7 @@ export type InvoiceSyncResult =
   | ({ status: "ok" } & InvoiceSyncCounts)
   | { status: "unavailable"; reason: "forbidden" | "notFound"; message: string };
 
-export const INVOICES_FORBIDDEN_MESSAGE =
-  "Mercury didn't share invoices with this token. Invoices from the Nov 21 export still work.";
+export const INVOICES_FORBIDDEN_MESSAGE = `${BANK_CONNECTION_NAME} didn't share invoices with this token. Invoices added Nov 21 still work.`;
 export const INVOICES_NOT_FOUND_MESSAGE = "Mercury Invoicing isn't available for this business.";
 
 interface ArCustomer {

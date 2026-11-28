@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { type EntryDetail, type Rule, RulesScreen, type TransactionRow, TransactionsScreen } from "../src/index";
 import { apiError, type Call, defaultRoutes, ledgerNode, renderInShell, stubLayout, WORKING } from "./helpers";
 
@@ -206,8 +206,6 @@ describe("Rules", () => {
     const table = await screen.findByRole("table", { name: "Rules" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((r) => within(r).getAllByRole("cell")[1]?.textContent)).toEqual(["First rule", "Second rule"]);
-    expect(within(rows[0] as HTMLElement).getByText("GITHUB")).toBeInTheDocument();
-    expect(within(rows[0] as HTMLElement).getByText("Money out")).toBeInTheDocument();
     expect(within(table).getByRole("button", { name: "Move First rule up" })).toBeDisabled();
     await userEvent.click(within(table).getByRole("button", { name: "Move Second rule up" }));
     await waitFor(() =>
@@ -230,6 +228,31 @@ describe("Rules", () => {
         },
       }),
     );
+  });
+
+  it("shows a rule as a sentence", async () => {
+    const both = rule({
+      id: "r-c",
+      name: "Two words",
+      priority: 30,
+      match: { descriptionContains: ["UBER", "LYFT"], direction: "in" },
+      ledgerName: "Meals",
+    });
+    renderInShell("/rules", { ...common(), [`GET ${co}/rules`]: [...RULES, both] }, RULE_SCREENS);
+    const table = await screen.findByRole("table", { name: "Rules" });
+    expect(within(table).getByRole("columnheader", { name: "What it does" })).toBeInTheDocument();
+    for (const old of ["If description contains", "Direction", "Then category"]) {
+      expect(within(table).queryByRole("columnheader", { name: old })).not.toBeInTheDocument();
+    }
+    const sentences = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) => within(r).getAllByRole("cell")[2]?.textContent);
+    expect(sentences).toEqual([
+      'When a money out description contains "GITHUB", put it in Office Supplies.',
+      'When a transaction description contains "ZOOM", put it in Office Supplies.',
+      'When a money in description contains "UBER" or "LYFT", put it in Meals.',
+    ]);
   });
 
   test("the Why tab names the rule and what it matched", async () => {

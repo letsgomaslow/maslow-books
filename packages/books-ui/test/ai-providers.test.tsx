@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, it, test } from "vitest";
 import {
   type AiProviderDescriptor,
   type AiProviderId,
@@ -9,7 +9,6 @@ import {
   type AiProviders,
   type AiSettings,
   type AiUsageSummary,
-  COMPANY_STORAGE_KEY,
   SettingsScreen,
 } from "../src/index";
 import { type Call, MIRROR, renderInShell, requestedUrls, WORKING } from "./helpers";
@@ -194,7 +193,6 @@ describe("Settings → AI providers", () => {
     expect(codex).toHaveTextContent("Installed — not signed in");
     expect(codex).toHaveTextContent("Run `codex login` in Terminal");
     expect(codex).toHaveTextContent("Reads images · Reports usage");
-    expect(await row("Gemini CLI")).toHaveTextContent("Detected — not supported yet");
     expect(await row("Anthropic API (your key)")).toHaveTextContent("Key needed");
     const openai = await row("OpenAI API (your key)");
     expect(openai).toHaveTextContent("Key rejected");
@@ -380,6 +378,7 @@ describe("Settings → AI providers", () => {
     ];
     const providers = [listing("claude-code"), listing("anthropic"), listing("openai"), listing("fake")];
     const { fetch } = renderSettings(routes(body(providers), { "GET /api/ai/usage": usage }));
+    await userEvent.click(await within(await section()).findByText("Usage details"));
     const table = await within(await section()).findByRole("table", { name: "AI usage, last 30 days" });
     const cells = (label: string) =>
       within(within(table).getByRole("rowheader", { name: label }).closest("tr") as HTMLElement)
@@ -398,7 +397,31 @@ describe("Settings → AI providers", () => {
     expect(requestedUrls(fetch).some((u) => u.endsWith("/api/ai/usage?since=2026-10-23"))).toBe(true);
   });
 
-  describe("last run and Test a run (P5-16)", () => {
+  it("has no Test a run or Gemini CLI", async () => {
+    renderSettings(routes(body(STANDARD, { enabled: ["claude-code"] })));
+    const region = await section();
+    await row("Claude Code (your Claude subscription)");
+    expect(within(region).queryByRole("button", { name: "Test a run" })).not.toBeInTheDocument();
+    expect(within(region).queryByText(/Gemini/)).not.toBeInTheDocument();
+    expect(within(region).queryByRole("group", { name: "Gemini CLI" })).not.toBeInTheDocument();
+    // The other CLI and the keyed providers are still there.
+    expect(within(region).getByRole("group", { name: "Codex (your ChatGPT plan)" })).toBeInTheDocument();
+  });
+
+  it("keeps the usage table behind a collapsed Usage details", async () => {
+    const usage = [{ ...noUsage("anthropic"), runs: 3, inputTokens: 12000, outputTokens: 800 }];
+    renderSettings(routes(body(STANDARD), { "GET /api/ai/usage": usage }));
+    const summary = await within(await section()).findByText("Usage details");
+    const disclosure = summary.closest("details");
+    expect(disclosure).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+    expect(disclosure).toHaveAttribute("open");
+    expect(
+      within(disclosure as HTMLElement).getByRole("table", { name: "AI usage, last 30 days" }),
+    ).toBeInTheDocument();
+  });
+
+  describe("last run (P5-16)", () => {
     afterEach(() => {
       localStorage.clear();
     });
@@ -419,47 +442,6 @@ describe("Settings → AI providers", () => {
       const codex = await row("Codex (your ChatGPT plan)");
       expect(codex).toHaveTextContent("Connected");
       expect(codex).not.toHaveTextContent("last run failed");
-    });
-
-    test("Test a run shows the outcome", async () => {
-      let ok = false;
-      const { calls } = renderSettings(
-        routes(body([listing("claude-code")], { enabled: ["claude-code"] }), {
-          "POST /api/ai/providers/claude-code/test": () =>
-            ok
-              ? { ok: true }
-              : { ok: false, code: "PROVIDER_ERROR", message: "The AI provider failed to answer. (Claude Code)" },
-        }),
-      );
-      const claude = await row("Claude Code (your Claude subscription)");
-      await userEvent.click(within(claude).getByRole("button", { name: "Test a run" }));
-      expect(
-        await within(claude).findByText("Test run failed: The AI provider failed to answer. (Claude Code)"),
-      ).toBeVisible();
-      const posts = calls.filter((c) => c.method === "POST");
-      expect(posts).toEqual([
-        { method: "POST", path: "/api/ai/providers/claude-code/test", body: { companyId: WORKING.id } },
-      ]);
-      ok = true;
-      await userEvent.click(within(claude).getByRole("button", { name: "Test a run" }));
-      expect(await within(claude).findByText("Test run worked.")).toBeVisible();
-      expect(within(claude).queryByText(/Test run failed/)).toBeNull();
-    });
-
-    test("Test a run is offered only for a provider that is on", async () => {
-      const providers = [listing("claude-code"), listing("codex")];
-      renderSettings(routes(body(providers, { enabled: ["claude-code"] })));
-      const codex = await row("Codex (your ChatGPT plan)");
-      expect(within(codex).getByRole("button", { name: "Test a run" })).toBeDisabled();
-      const claude = await row("Claude Code (your Claude subscription)");
-      expect(within(claude).getByRole("button", { name: "Test a run" })).toBeEnabled();
-    });
-
-    test("on the Mercury mirror, Test a run is disabled", async () => {
-      localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
-      renderSettings(routes(body([listing("claude-code")], { enabled: ["claude-code"] })));
-      const claude = await row("Claude Code (your Claude subscription)");
-      await waitFor(() => expect(within(claude).getByRole("button", { name: "Test a run" })).toBeDisabled());
     });
   });
 });

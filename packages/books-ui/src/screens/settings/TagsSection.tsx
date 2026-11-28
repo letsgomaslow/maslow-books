@@ -38,7 +38,7 @@ export function TagsSection() {
   } else body = groups.map((g) => <TagGroupBlock key={g.id} group={g} readOnly={readOnly} />);
   return (
     <Section title="Tags" id="tags">
-      <p className="mb-settings__text">{readOnly ? "The Mercury mirror is read-only." : INTRO}</p>
+      <p className="mb-settings__text">{readOnly ? "This copy of your Mercury Books is read-only." : INTRO}</p>
       {body}
       {readOnly || tags.isPending || tags.error ? null : <AddForms groups={groups} />}
     </Section>

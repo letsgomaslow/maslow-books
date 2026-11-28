@@ -8,6 +8,7 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
+import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate, todayIso } from "../../format/date";
 import { formatCents, sumCents } from "../../format/money";
 import { InvoicePanel } from "./InvoicePanel";
@@ -31,7 +32,7 @@ interface Row {
 }
 
 /**
- * Invoices from the Mercury Books export and Mercury Invoicing, by status tab, with a per-customer summary. A row
+ * Invoices from the bank and the earlier export, by status tab, with a per-customer summary. A row
  * opens its panel (`?invoice=`), where deposits are matched to it. Working books also get "Unmatched deposits" and,
  * with a Mercury connection, "Sync invoices from Mercury".
  */
@@ -59,10 +60,7 @@ export function InvoicesScreen({ today }: { today?: IsoDate }) {
     return (
       <div className="mb-report">
         {header}
-        <EmptyState
-          title="No invoices"
-          description="Invoices from the Mercury Books export and from Mercury Invoicing appear here."
-        />
+        <EmptyState title="No invoices" description={`Invoices from ${BANK_CONNECTION_NAME} appear here.`} />
       </div>
     );
   }

@@ -57,7 +57,7 @@ function DepositList(props: {
   if (error) return <ErrorAlert message={`Could not load the unmatched deposits: ${error.message}`} />;
   if (!data) return <p className="mb-report__loading">Loading deposits…</p>;
   const fitting = data.filter((d) => d.bestInvoice !== null);
-  if (fitting.length === 0) return <p className="mb-muted">No deposit in an open period fits an open invoice.</p>;
+  if (fitting.length === 0) return <p className="mb-muted">No deposit in an unlocked month fits an open invoice.</p>;
   return <DepositTable deposits={fitting} onMatch={props.onMatch} />;
 }
 

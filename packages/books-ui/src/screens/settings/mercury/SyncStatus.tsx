@@ -36,8 +36,8 @@ function ReviewBatches({ batches }: { batches: MercuryReviewBatch[] }) {
         Waiting for your OK
       </h4>
       <p>
-        New accounts post on their own once their first monthly statement confirms them. Until then you can check and
-        post these yourself.
+        New accounts are added on their own once their first monthly statement matches. Until then you can check and add
+        these yourself.
       </p>
       <ul aria-labelledby={headingId}>
         {batches.map((b) => (

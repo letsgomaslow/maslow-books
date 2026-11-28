@@ -100,7 +100,7 @@ export function SelectField({ label, value, options, disabled, onChange, ...note
   );
 }
 
-/** Today's balance, and the imported opening balance when there is one (read-only: its editing is deferred). */
+/** Today's balance, and the imported starting balance when there is one (read-only: its editing is deferred). */
 export function LedgerFacts({ ledger }: { ledger: LedgerNode }) {
   const opening = toBigCents(ledger.openingBalanceCents);
   return (
@@ -111,7 +111,7 @@ export function LedgerFacts({ ledger }: { ledger: LedgerNode }) {
       </div>
       {opening === 0n ? null : (
         <div className="mb-facts__row">
-          <dt>Opening balance</dt>
+          <dt>Starting balance</dt>
           <dd className="mb-num">{formatCents(opening)}</dd>
         </div>
       )}

@@ -11,7 +11,13 @@ import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { RuleForm } from "./RuleForm";
 
-const DIRECTION: Record<"in" | "out" | "any", string> = { in: "Money in", out: "Money out", any: "In or out" };
+const DIRECTION: Record<"in" | "out" | "any", string> = { in: "money in", out: "money out", any: "transaction" };
+
+/** `When a money out description contains "GITHUB" or "ZOOM", put it in Software.` (spec §5.11) */
+export function ruleSentence(r: Rule): string {
+  const words = r.match.descriptionContains.map((w) => `"${w}"`).join(" or ");
+  return `When a ${DIRECTION[r.match.direction ?? "any"]} description contains ${words}, put it in ${r.ledgerName}.`;
+}
 
 /** `10.00–50.00`, `From 10.00`, `Up to 50.00`, or `Any amount`. */
 function amountRange(r: Rule): string {
@@ -92,11 +98,9 @@ function RuleRow({ rule, index, count, accountName, readOnly, onMove, onToggle, 
         <OrderButtons name={rule.name} index={index} count={count} readOnly={readOnly} onMove={onMove} />
       </td>
       <td>{rule.name}</td>
-      <td>{rule.match.descriptionContains.join(", ")}</td>
-      <td>{DIRECTION[rule.match.direction ?? "any"]}</td>
+      <td>{ruleSentence(rule)}</td>
       <td>{accountName}</td>
       <td>{amountRange(rule)}</td>
-      <td>{rule.ledgerName}</td>
       <td className="mb-num">{rule.hitCount}</td>
       <td>{last}</td>
       <td>
@@ -116,11 +120,9 @@ function RuleRow({ rule, index, count, accountName, readOnly, onMove, onToggle, 
 const HEADINGS = [
   "Order",
   "Name",
-  "If description contains",
-  "Direction",
+  "What it does",
   "Account",
   "Amount range",
-  "Then category",
   "Hits",
   "Last applied",
   "Enabled",

@@ -11,7 +11,8 @@ import {
   defaultSide,
   findLedger,
   isRequiredLedger,
-  LEDGER_TYPES,
+  nextFreeCode,
+  PLAIN_TYPES,
   parentOptions,
   SUBTYPES,
   sideLabel,
@@ -19,16 +20,18 @@ import {
   subTypeOptions,
 } from "./ledgerOptions";
 
-export const LOCKED_NOTE = "Locked: this account has activity in a closed period";
+export const LOCKED_NOTE = "Locked: this category has activity in a locked month";
 
 export interface LedgerFormProps {
   /** The ledger to edit, or null to add one. */
   ledger: LedgerNode | null;
-  /** The whole chart (for the parent picker). */
+  /** All the categories (for the parent picker and the next free code). */
   ledgers: LedgerNode[];
   /** Type of a new ledger (the active tab's). */
   defaultType: LedgerType;
   readOnly: boolean;
+  /** "Show accounting details" is on: the Code and Normal side fields and codes in the parent picker. */
+  details: boolean;
   onDone: () => void;
 }
 
@@ -50,8 +53,9 @@ const draftOf = (l: LedgerNode): Draft => ({
   parentId: l.parentId,
 });
 
-const newDraft = (type: LedgerType): Draft => ({
-  sortCode: "",
+/** A new category starts with the next free code in its type's range, so the owner never has to type one. */
+const newDraft = (type: LedgerType, ledgers: LedgerNode[]): Draft => ({
+  sortCode: nextFreeCode(ledgers, type),
   name: "",
   type,
   subType: SUBTYPES[type][0] ?? "",
@@ -100,7 +104,7 @@ function useSaveLedger(props: LedgerFormProps, setDraft: (fn: (d: Draft) => Draf
       } else setError(messageOf(e));
       return;
     }
-    toast.show(ledger ? "Account saved" : "Account added", { tone: "success" });
+    toast.show(ledger ? "Category saved" : "Category added", { tone: "success" });
     props.onDone();
   };
   return { save, locked, error, setError, pending: create.isPending || update.isPending };
@@ -113,7 +117,7 @@ function useSaveLedger(props: LedgerFormProps, setDraft: (fn: (d: Draft) => Draf
 function typeChangeBlocker(ledger: LedgerNode | null, d: Draft): string | null {
   if (!ledger || d.type === ledger.type) return null;
   if (ledger.children.some((c) => !c.archived)) {
-    return "An account with sub-accounts keeps its type: move or archive them first.";
+    return "A category with sub-categories keeps its type: move or archive them first.";
   }
   if (ledger.parentId !== null && d.parentId === null) {
     return "Choose a parent of the new type: a parent can be changed but not removed.";
@@ -122,16 +126,30 @@ function typeChangeBlocker(ledger: LedgerNode | null, d: Draft): string | null {
 }
 
 /**
- * Add or edit one ledger: code (fixed once created), name, type, subtype (by type), normal side and a same-type
- * parent. Structural fields lock when the server answers LEDGER_LOCKED. Archive is offered on non-required ledgers.
+ * Add or edit one category: name, type, subtype (by type) and a same-type parent, plus the accounting details (code,
+ * fixed once created, and normal side) when those are shown. Structural fields lock when the server answers
+ * LEDGER_LOCKED. Archive is offered on non-required categories.
  */
 export function LedgerForm(props: LedgerFormProps) {
   const { ledger, readOnly } = props;
-  const [draft, setDraft] = useState<Draft>(() => (ledger ? draftOf(ledger) : newDraft(props.defaultType)));
+  const [draft, setDraft] = useState<Draft>(() =>
+    ledger ? draftOf(ledger) : newDraft(props.defaultType, props.ledgers),
+  );
   const saver = useSaveLedger(props, setDraft);
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const setType = (type: LedgerType) =>
-    set({ type, subType: SUBTYPES[type][0] ?? "", normalSide: defaultSide(type), parentId: null });
+    setDraft((d) => ({
+      ...d,
+      type,
+      subType: SUBTYPES[type][0] ?? "",
+      normalSide: defaultSide(type),
+      parentId: null,
+      // A code still on its own suggestion follows the type; one the owner typed stays.
+      sortCode:
+        ledger === null && d.sortCode === nextFreeCode(props.ledgers, d.type)
+          ? nextFreeCode(props.ledgers, type)
+          : d.sortCode,
+    }));
   const blocker = typeChangeBlocker(ledger, draft);
   const filled = draft.name.trim() !== "" && draft.subType !== "" && (ledger !== null || draft.sortCode.trim() !== "");
   const ready = filled && blocker === null;
@@ -146,6 +164,7 @@ export function LedgerForm(props: LedgerFormProps) {
         draft={draft}
         ledger={ledger}
         ledgers={props.ledgers}
+        details={props.details}
         disabled={readOnly}
         structureLocked={saver.locked}
         set={set}
@@ -160,7 +179,12 @@ export function LedgerForm(props: LedgerFormProps) {
         ) : (
           <>
             {ledger && !isRequiredLedger(ledger) && !ledger.archived ? (
-              <ArchiveLedgerButton ledger={ledger} onArchived={props.onDone} onError={saver.setError} />
+              <ArchiveLedgerButton
+                ledger={ledger}
+                showCode={props.details}
+                onArchived={props.onDone}
+                onError={saver.setError}
+              />
             ) : null}
             <Button onClick={props.onDone}>Cancel</Button>
             <Button type="submit" variant="primary" disabled={!ready || saver.pending}>
@@ -177,27 +201,34 @@ interface FieldsProps {
   draft: Draft;
   ledger: LedgerNode | null;
   ledgers: LedgerNode[];
+  details: boolean;
   disabled: boolean;
   structureLocked: boolean;
   set: (patch: Partial<Draft>) => void;
   setType: (type: LedgerType) => void;
 }
 
-const TYPE_OPTIONS = LEDGER_TYPES.map((t): [string, string] => [t.type, t.label]);
+const TYPE_OPTIONS = PLAIN_TYPES.map((t): [string, string] => [t.type, t.label]);
 const SIDE_OPTIONS = (["debit", "credit"] as const).map((s): [string, string] => [s, sideLabel(s)]);
 
-function LedgerFields({ draft, ledger, ledgers, disabled, structureLocked, set, setType }: FieldsProps) {
+function LedgerFields({ draft, ledger, ledgers, details, disabled, structureLocked, set, setType }: FieldsProps) {
   const structural = disabled || structureLocked;
   const subTypes = subTypeOptions(draft.type, draft.subType).map((s): [string, string] => [s, subTypeLabel(s)]);
+  // The code is the owner's to type only when no free one is left to suggest.
+  const needsCode = ledger === null && draft.sortCode.trim() === "";
   return (
     <div className="mb-ledger-form__fields">
-      <TextField
-        label="Code"
-        value={draft.sortCode}
-        disabled={disabled}
-        fixed={ledger !== null}
-        onChange={(sortCode) => set({ sortCode })}
-      />
+      {details || needsCode ? (
+        <div className="mb-ledger-form__accounting" data-cpa-word>
+          <TextField
+            label="Code"
+            value={draft.sortCode}
+            disabled={disabled}
+            fixed={ledger !== null}
+            onChange={(sortCode) => set({ sortCode })}
+          />
+        </div>
+      ) : null}
       <TextField label="Name" value={draft.name} disabled={disabled} onChange={(name) => set({ name })} />
       <SelectField
         label="Type"
@@ -213,20 +244,28 @@ function LedgerFields({ draft, ledger, ledgers, disabled, structureLocked, set, 
         disabled={structural}
         onChange={(subType) => set({ subType })}
       />
-      <SelectField
-        label="Normal side"
-        value={draft.normalSide}
-        options={SIDE_OPTIONS}
-        disabled={structural}
-        onChange={(v) => set({ normalSide: v as NormalSide })}
-      />
-      <ParentField
-        ledgers={parentOptions(ledgers, draft.type, ledger?.id ?? null)}
-        parent={draft.parentId ? findLedger(ledgers, draft.parentId) : undefined}
-        clearable={ledger === null}
-        disabled={structural}
-        onChange={(parentId) => set({ parentId })}
-      />
+      {details ? (
+        <div className="mb-ledger-form__accounting" data-cpa-word>
+          <SelectField
+            label="Normal side"
+            value={draft.normalSide}
+            options={SIDE_OPTIONS}
+            disabled={structural}
+            onChange={(v) => set({ normalSide: v as NormalSide })}
+          />
+        </div>
+      ) : null}
+      {/* With details on the picker searches by code and speaks the accountant's language, so it is marked. */}
+      <div className="mb-ledger-form__accounting" data-cpa-word={details || undefined}>
+        <ParentField
+          ledgers={parentOptions(ledgers, draft.type, ledger?.id ?? null)}
+          parent={draft.parentId ? findLedger(ledgers, draft.parentId) : undefined}
+          details={details}
+          clearable={ledger === null}
+          disabled={structural}
+          onChange={(parentId) => set({ parentId })}
+        />
+      </div>
     </div>
   );
 }
@@ -235,23 +274,26 @@ interface ParentFieldProps {
   /** Allowed parents (same type, not the ledger's own subtree). */
   ledgers: LedgerNode[];
   parent: LedgerNode | undefined;
+  /** Codes are shown (in the picker and on the chosen parent), as on the page. */
+  details: boolean;
   /** A new ledger's parent can be removed again; a stored one can only be changed (the engine never clears it). */
   clearable: boolean;
   disabled: boolean;
   onChange: (parentId: string | null) => void;
 }
 
-function ParentField({ ledgers, parent, clearable, disabled, onChange }: ParentFieldProps) {
+function ParentField({ ledgers, parent, details, clearable, disabled, onChange }: ParentFieldProps) {
   return (
     <div className="mb-ledger-form__parent">
       <LedgerPicker
-        label="Parent account"
+        label="Parent category"
         ledgers={ledgers}
+        showCodes={details}
         value={parent?.id ?? null}
         onChange={onChange}
         placeholder="None (top level)"
         disabled={disabled}
-        selectedLabel={parent ? `${parent.sortCode} ${parent.name}` : undefined}
+        selectedLabel={parent ? (details ? `${parent.sortCode} ${parent.name}` : parent.name) : undefined}
       />
       {clearable && parent && !disabled ? (
         <Button size="sm" variant="ghost" onClick={() => onChange(null)}>

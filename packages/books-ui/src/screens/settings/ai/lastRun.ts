@@ -1,4 +1,4 @@
-import type { AiErrorCode, AiProviderListing, AiTestRun } from "../../../api/types";
+import type { AiErrorCode, AiProviderListing } from "../../../api/types";
 import { formatDate, todayIso } from "../../../format/date";
 
 /**
@@ -37,6 +37,3 @@ export function lastRunNote(p: AiProviderListing): string {
   const reason = AI_ERROR_TEXT[run.errorCode ?? "PROVIDER_ERROR"].replace(/\.$/, "");
   return ` · last run failed (${reason}) on ${formatDate(todayIso(new Date(run.at)), "long")}`;
 }
-
-/** "Test a run"'s outcome in words. */
-export const testRunText = (r: AiTestRun): string => (r.ok ? "Test run worked." : `Test run failed: ${r.message}`);

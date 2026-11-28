@@ -2731,6 +2731,11 @@ kbd {
   gap: 12px 16px;
 }
 
+/* A field the accountant's word marks (Code, Normal side): it keeps its place in the grid. */
+.mb-ledger-form__accounting {
+  display: contents;
+}
+
 .mb-ledger-form__parent {
   display: flex;
   grid-column: 1 / -1;
@@ -2842,6 +2847,25 @@ kbd {
   line-height: 24px;
   font-weight: 700;
   border-bottom: 1px solid var(--border-structural);
+}
+
+/* The contents list: one wrapping line of links, not a bulleted list. */
+.mb-settings__contents ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-ai__usage > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.mb-ai__usage table {
+  margin-top: 8px;
 }
 
 .mb-settings__facts .mb-facts__row {

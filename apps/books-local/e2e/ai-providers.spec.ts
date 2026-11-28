@@ -16,6 +16,8 @@ test("4. a scanned statement is read with the test provider, ties out, posts, an
   await page.goto("/");
   const ai = await openAiSettings(page);
   await useTestProvider(ai);
+  // The usage table sits behind a collapsed "Usage details".
+  await ai.getByText("Usage details").click();
   await expect(ai.getByText("No AI runs in the last 30 days.")).toBeVisible();
 
   await uploadStatement(page, "bank", CHECKING_NAME, files.scannedPdf);
@@ -25,7 +27,9 @@ test("4. a scanned statement is read with the test provider, ties out, posts, an
   await expect(page.getByRole("region", { name: "Tie-out" })).toContainText("✓ Matches your statement");
   await postImport(page, scanned.rows.length);
 
-  const usage = (await openAiSettings(page)).getByRole("table", { name: "AI usage, last 30 days" });
+  const aiAgain = await openAiSettings(page);
+  await aiAgain.getByText("Usage details").click();
+  const usage = aiAgain.getByRole("table", { name: "AI usage, last 30 days" });
   const row = usage.getByRole("row").filter({ hasText: "Test provider" });
   // Provider, Runs, Failures, …: one run, no failures.
   await expect(row.getByRole("cell").nth(0)).toHaveText("1");

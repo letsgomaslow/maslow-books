@@ -1,7 +1,7 @@
 import { useId } from "react";
-import type { AiProviderListing, AiProviderState, AiTestRun } from "../../../api/types";
+import type { AiProviderListing, AiProviderState } from "../../../api/types";
 import { Button } from "../../../components/Button";
-import { lastRunNote, testRunText } from "./lastRun";
+import { lastRunNote } from "./lastRun";
 
 const STATE_TEXT: Record<AiProviderState, string> = {
   connected: "Connected",
@@ -42,14 +42,8 @@ export interface ProviderRowProps {
   model: string | undefined;
   busy: boolean;
   checking: boolean;
-  /** "Test a run" can be asked for: the provider is on and a working business is selected (never the mirror). */
-  canTest: boolean;
-  testing: boolean;
-  /** The outcome of this provider's latest "Test a run" on this screen, if any. */
-  testOutcome: AiTestRun | null;
   onToggle: (on: boolean) => void;
   onCheck: () => void;
-  onTest: () => void;
   onModel: (model: string | null) => void;
   onAddKey: () => void;
   onRemoveKey: () => void;
@@ -57,8 +51,8 @@ export interface ProviderRowProps {
 
 /**
  * One provider: its status (with a failed last run beside it), version and capabilities as text, where files go, the
- * on/off switch (it can be turned on only once it is connected, and off at any time), "Check again", "Test a run"
- * (one tiny request, for a provider that is on), and for API providers its key and model.
+ * on/off switch (it can be turned on only once it is connected, and off at any time), "Check again", and for API
+ * providers its key and model.
  */
 export function ProviderRow(props: ProviderRowProps) {
   const { provider: p, busy } = props;
@@ -109,22 +103,14 @@ export function ProviderRow(props: ProviderRowProps) {
   );
 }
 
-/** "Check again", "Test a run", and the test run's outcome as text. */
+/** "Check again": asks the vendor whether the sign-in or key still works. */
 function RowActions(props: ProviderRowProps) {
   return (
-    <>
-      <div className="mb-settings__actions">
-        <Button size="sm" disabled={props.checking} onClick={props.onCheck}>
-          {props.checking ? "Checking…" : "Check again"}
-        </Button>
-        <Button size="sm" disabled={!props.canTest || props.testing} onClick={props.onTest}>
-          {props.testing ? "Testing…" : "Test a run"}
-        </Button>
-      </div>
-      <p className="mb-settings__text" role="status">
-        {props.testOutcome ? testRunText(props.testOutcome) : null}
-      </p>
-    </>
+    <div className="mb-settings__actions">
+      <Button size="sm" disabled={props.checking} onClick={props.onCheck}>
+        {props.checking ? "Checking…" : "Check again"}
+      </Button>
+    </div>
   );
 }
 

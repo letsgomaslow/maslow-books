@@ -88,9 +88,7 @@ const ACCOUNTANT = [
  * is `/import/b-1`). Entries only ever shrink (ruling R8): each words task removes the words it fixed and deletes
  * routes left empty, and never adds a word or a route. Task 16 asserts this is empty.
  */
-const STILL_TO_FIX: Record<string, string[]> = {
-  "/chart-of-accounts": ["chart of accounts", "credit", "debit"],
-};
+const STILL_TO_FIX: Record<string, string[]> = {};
 
 /** Skipped: the CPA's own words (`data-cpa-word`), hidden parts, and the test harness's location readout. */
 const SKIP = "[data-cpa-word], [hidden], [data-testid='location']";

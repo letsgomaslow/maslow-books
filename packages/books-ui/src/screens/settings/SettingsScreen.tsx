@@ -39,9 +39,9 @@ const SECTIONS: SectionInfo[] = [
 /** The pointer to Tax money's new home is shown through this day. */
 const TAX_MONEY_POINTER_UNTIL: IsoDate = "2027-01-31";
 
-/** Scrolls to the section the URL's hash names, once the page has what it needs. */
-function HashTarget({ id, ready }: { id: string; ready: boolean }) {
-  useHashTarget(id, ready);
+/** Scrolls to the section the URL's hash names (the sections are on the page from the first render). */
+function HashTarget({ id }: { id: string }) {
+  useHashTarget(id, true);
   return null;
 }
 
@@ -64,7 +64,7 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
       <PageHeader title="Settings" subtitle="Your business details, connections and data." />
       <Contents sections={visible} />
       {visible.map((s) => (
-        <HashTarget key={s.id} id={s.id} ready />
+        <HashTarget key={s.id} id={s.id} />
       ))}
       {company ? <BusinessSection readOnly={readOnly} /> : <p className="mb-report__loading">Loading your business…</p>}
       <Section title="Connections" id="connections">
