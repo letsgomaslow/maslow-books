@@ -163,12 +163,10 @@ describe("Mercury comparison", () => {
     ).toBeInTheDocument();
   });
 
-  test("the nav shows Mercury comparison only while connected or once a comparison exists", async () => {
+  test("Mercury comparison is in the Money area", async () => {
     renderScreen(routes(REPORT));
-    expect(await screen.findByRole("link", { name: "Mercury comparison" })).toHaveAttribute(
-      "href",
-      "/transactions/mercury-comparison",
-    );
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
   });
 
   test("not connected and nothing compared: no nav entry", async () => {

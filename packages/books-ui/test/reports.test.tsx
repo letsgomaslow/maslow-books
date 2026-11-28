@@ -7,7 +7,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, test, vi } from "
 import {
   AppShell,
   type BalanceSheet,
-  BOOKS_NAV,
   BooksApiProvider,
   type CashFlow,
   type EntryDetail,
@@ -345,7 +344,7 @@ function renderAt(path: string, routes: Record<string, unknown> = routesWith()) 
         path: "/",
         element: (
           <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
-            <AppShell nav={BOOKS_NAV}>
+            <AppShell>
               <Outlet />
             </AppShell>
             <LocationProbe />

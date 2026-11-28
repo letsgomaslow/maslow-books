@@ -6,7 +6,6 @@ import { describe, expect, test } from "vitest";
 import {
   type ApproveGroup,
   AppShell,
-  BOOKS_NAV,
   BooksApiProvider,
   COMPANY_STORAGE_KEY,
   type NeedsYou,
@@ -136,7 +135,7 @@ function renderQuestions(extra: Record<string, unknown> = {}, path = "/questions
         path: "/",
         element: (
           <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
-            <AppShell nav={BOOKS_NAV}>
+            <AppShell>
               <Outlet />
             </AppShell>
             <LocationProbe />
@@ -839,10 +838,11 @@ describe("Questions page", () => {
     expect(within(wrap).getByRole("link", { name: "Open Wrap up" })).toHaveAttribute("href", "/month-end/lock");
   });
 
-  test("a link to a Needs you item lands on that item on /questions", async () => {
+  test("the Questions tab, with its count, lands on the Needs you items on /questions", async () => {
     renderQuestions({ [`GET ${co}/needs-you`]: needsYou(EVERY_KIND) }, "/");
     expect(await screen.findByText("Home screen")).toBeInTheDocument();
-    await userEvent.click(await within(screen.getByRole("banner")).findByRole("link", { name: "Needs you · 11" }));
+    const nav = within(screen.getByRole("banner")).getByRole("navigation", { name: "Main" });
+    await userEvent.click(await within(nav).findByRole("link", { name: /^Questions, \d+ waiting$/ }));
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/questions$/));
     const region = await needsYouCard();
     expect(await within(region).findByText("Debt with no recorded borrowing")).toBeInTheDocument();

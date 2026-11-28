@@ -4,7 +4,6 @@ import type { ReactElement } from "react";
 import { beforeEach, describe, expect, test } from "vitest";
 import {
   AppShell,
-  BOOKS_NAV,
   ChartOfAccountsScreen,
   type Company,
   GeneralLedgerScreen,
@@ -152,7 +151,7 @@ function renderShell(companies: Company[], extra: Record<string, unknown> = {}) 
   const mocked = mockFetch(routesFor(companies, extra));
   render(
     <TestProviders fetch={mocked.fetch}>
-      <AppShell nav={BOOKS_NAV}>
+      <AppShell>
         <Probe />
       </AppShell>
     </TestProviders>,
@@ -352,7 +351,7 @@ describe("company switcher", () => {
     };
     render(
       <TestProviders fetch={pendingFetch as typeof fetch}>
-        <AppShell nav={BOOKS_NAV}>
+        <AppShell>
           <Probe />
         </AppShell>
       </TestProviders>,

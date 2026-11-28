@@ -6,7 +6,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, test, vi } from "
 import { findRetiredWords } from "../src/help/retired";
 import {
   AppShell,
-  BOOKS_NAV,
   BooksApiProvider,
   COMPANY_STORAGE_KEY,
   DEMO_MODE_STORAGE_KEY,
@@ -234,7 +233,7 @@ function renderAt(
         path: "/",
         element: (
           <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
-            <AppShell nav={BOOKS_NAV}>
+            <AppShell>
               <Outlet />
             </AppShell>
             <LocationProbe />
@@ -473,7 +472,7 @@ describe("Transactions screen", () => {
     await stageCategory("E9 Owner deposit", "Sales");
     expect(await screen.findByText("1 pending")).toBeInTheDocument();
 
-    const nav = screen.getByRole("navigation", { name: "Books" });
+    const nav = screen.getByRole("navigation", { name: "Main" });
     await userEvent.click(within(nav).getByRole("link", { name: "Home" }));
     const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved changes?" });
     await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));

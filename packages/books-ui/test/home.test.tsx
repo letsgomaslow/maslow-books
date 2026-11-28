@@ -5,7 +5,6 @@ import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
 import {
   AppShell,
-  BOOKS_NAV,
   BooksApiProvider,
   COMPANY_STORAGE_KEY,
   type Dashboard,
@@ -95,7 +94,7 @@ function renderHome(
         path: "/",
         element: (
           <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
-            <AppShell nav={BOOKS_NAV}>
+            <AppShell>
               <Outlet />
             </AppShell>
             <LocationProbe />

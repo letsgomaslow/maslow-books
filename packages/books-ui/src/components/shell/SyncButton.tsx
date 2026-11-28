@@ -4,7 +4,6 @@ import {
   isSyncAlreadyRunning,
   useMercuryConnection,
   useMercurySyncStatus,
-  useNeedsYou,
   useRefreshCompany,
   useSyncMercury,
   useSyncPending,
@@ -13,6 +12,7 @@ import { useCompany } from "../../api/provider";
 import type { MercurySyncStatus } from "../../api/types";
 import { syncedWhen } from "../../screens/settings/mercury/syncText";
 import { Button } from "../Button";
+import { Icon } from "../icons";
 import { useToast } from "../Toast";
 
 /** The button's words: the categorize step after "Synced", any other part of a run, or ready. */
@@ -21,8 +21,8 @@ function syncLabel(running: MercurySyncStatus["running"], pending: boolean): str
   return pending || running === "sync" ? "Syncing…" : "Sync";
 }
 
-/** Beside the button: a stopped run (its reasons are in Needs you), else when it last synced. */
-function LastSync({ status, now }: { status: MercurySyncStatus; now: Date }) {
+/** Beside the button: a stopped run (its reasons are in Needs you), else when it last synced (not when compact). */
+function LastSync({ status, now, compact }: { status: MercurySyncStatus; now: Date; compact: boolean }) {
   if (status.lastRun?.ok === false) {
     return (
       <Link className="mb-sync__line" to="/questions">
@@ -30,19 +30,8 @@ function LastSync({ status, now }: { status: MercurySyncStatus; now: Date }) {
       </Link>
     );
   }
-  if (!status.lastOkAt) return null;
+  if (!status.lastOkAt || compact) return null;
   return <span className="mb-sync__line">{`Synced ${syncedWhen(status.lastOkAt, now)}`}</span>;
-}
-
-/** "Needs you · N", a link to Questions; nothing when nothing needs the owner. */
-function NeedsYouCount() {
-  const count = useNeedsYou().data?.count ?? 0;
-  if (count === 0) return null;
-  return (
-    <Link className="mb-sync__needs" to="/questions">
-      {`Needs you · ${count}`}
-    </Link>
-  );
 }
 
 /**
@@ -66,11 +55,11 @@ function useRefreshAfterRun(status: MercurySyncStatus | undefined, pending: bool
 }
 
 /**
- * The one Sync, its last run and "Needs you · N". A run started anywhere (here, Home, a saved token, the schedule) shows
+ * The one Sync and its last run. A run started anywhere (here, Home, a saved token, the schedule) shows
  * as "Syncing…" or "Categorizing…", and the button then waits (`aria-disabled`, a press does nothing). A press that
  * finds a run already going joins it (#70): "Syncing…", never an error.
  */
-function ConnectedSync({ now }: { now: Date }) {
+function ConnectedSync({ now, compact }: { now: Date; compact: boolean }) {
   const sync = useSyncMercury();
   const pending = useSyncPending();
   const status = useMercurySyncStatus(true, pending).data;
@@ -88,28 +77,23 @@ function ConnectedSync({ now }: { now: Date }) {
   };
   return (
     <div className="mb-sync">
-      <Button size="sm" aria-disabled={busy || undefined} onClick={press}>
-        {syncLabel(running, pending)}
+      <Button size="sm" icon={<Icon name="sync" />} aria-disabled={busy || undefined} onClick={press}>
+        {/* Icon only on a phone (spec §5.2); the words stay the button's name. */}
+        <span className={compact ? "mb-sr-only" : undefined}>{syncLabel(running, pending)}</span>
       </Button>
-      {status ? <LastSync status={status} now={now} /> : null}
-      <NeedsYouCount />
+      {status ? <LastSync status={status} now={now} compact={compact} /> : null}
     </div>
   );
 }
 
 /**
- * The header's Sync, for a connected working business; a working business without a token shows only "Needs you · N"
- * (review M4: the same list, a file-only business too). Nothing for the mirror or a demo.
+ * The header's Sync, for a connected working business only: nothing for a business without a token (file uploads
+ * only), the mirror or a demo. `compact` (a phone): the icon alone, without when it last synced.
  */
-export function SyncButton({ now = new Date() }: { now?: Date }) {
+export function SyncButton({ now = new Date(), compact = false }: { now?: Date; compact?: boolean }) {
   const { company } = useCompany();
   const working = company?.kind === "working" && !company.isDemo;
   const connection = useMercuryConnection(working);
-  if (!working) return null;
-  if (connection.data?.connected === true) return <ConnectedSync now={now} />;
-  return (
-    <div className="mb-sync">
-      <NeedsYouCount />
-    </div>
-  );
+  if (!working || connection.data?.connected !== true) return null;
+  return <ConnectedSync now={now} compact={compact} />;
 }

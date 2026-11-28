@@ -42,22 +42,48 @@ export async function createBooks(
   return { companyId: company.id, checkingId: checking.id, cardId: card.id };
 }
 
-const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
+export type AreaName = "Home" | "Questions" | "Money" | "Taxes" | "Settings";
+
+/** The five tabs: in the header when wide, in the bottom bar below 800px (only one is in the page at a time). */
+export const mainNav = (page: Page): Locator => page.getByRole("navigation", { name: "Main" });
+
+/** Opens an area by its tab. The Questions tab's name may carry its count ("Questions, 2 waiting"). */
+export async function openArea(page: Page, area: AreaName): Promise<void> {
+  await mainNav(page)
+    .getByRole("link", { name: new RegExp(`^${area}(, \\d+ waiting)?$`) })
+    .click();
+}
+
+/** Questions → a section's link: "To fix", "Receipts to match" or "Wrap up a month" (its card or "Open Wrap up"). */
+export async function openQuestion(page: Page, section: "To fix" | "Receipts to match" | "Wrap up a month") {
+  await openArea(page, "Questions");
+  await page.getByRole("region", { name: section }).getByRole("link").first().click();
+}
+
+/** An area's pill ("In this section", under the page title): opens the area by its tab, then the pill. */
+export async function openPage(page: Page, area: AreaName, pill: string): Promise<void> {
+  await openArea(page, area);
+  await page
+    .getByRole("navigation", { name: "In this section" })
+    .getByRole("link", { name: pill, exact: true })
+    .click();
+}
 
 /**
- * A link in the "For your accountant" nav group. The group starts folded (and remembers), so open it first unless it
- * says it is open: reads `aria-expanded`, which waits for the button, rather than guessing from the link's visibility.
+ * One of the accountant's pages: Money › For your accountant, then that page's fold and its "Open …" link. Tax
+ * categories moved to Taxes, so it opens from its pill there.
  */
 export async function accountantLink(page: Page, name: string): Promise<void> {
-  const group = nav(page).getByRole("button", { name: "For your accountant" });
-  if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
-  await expect(group).toHaveAttribute("aria-expanded", "true");
-  await nav(page).getByRole("link", { name, exact: true }).click();
+  if (name === "Tax categories") return openPage(page, "Taxes", name);
+  await openPage(page, "Money", "For your accountant");
+  await page.locator("summary").filter({ hasText: name }).first().click();
+  await page.getByRole("link", { name: `Open ${name}`, exact: true }).click();
 }
 
 /** Import → the statement kind → the account → the file. Resolves once the file is chosen. */
 export async function chooseStatement(page: Page, kind: "bank" | "card", account: string, file: UploadFile) {
-  await nav(page).getByRole("link", { name: "Add transactions" }).click();
+  await openPage(page, "Money", "Transactions");
+  await page.getByRole("main").getByRole("link", { name: "Add transactions" }).first().click();
   const choice = kind === "bank" ? "Bank account statement" : "Credit card statement";
   await page.getByRole("button", { name: new RegExp(`^${choice}`) }).click();
   await page.getByRole("radio", { name: account }).check();
@@ -82,7 +108,7 @@ export const reviewRows = (page: Page): Locator => page.getByRole("region", { na
 
 /** Settings → AI providers. */
 export async function openAiSettings(page: Page): Promise<Locator> {
-  await nav(page).getByRole("link", { name: "Settings" }).click();
+  await openArea(page, "Settings");
   const section = page.getByRole("region", { name: "AI providers" });
   await expect(section).toBeVisible();
   return section;

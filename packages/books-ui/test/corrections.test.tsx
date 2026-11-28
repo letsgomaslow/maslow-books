@@ -114,13 +114,10 @@ describe("Prior-period corrections screen", () => {
     expect(await screen.findByText("No prior-period corrections")).toBeInTheDocument();
   });
 
-  test("Reports lists it in the nav", async () => {
+  test("it is in the Money area", async () => {
     renderAt();
-    const nav = await screen.findByRole("navigation", { name: "Books" });
-    expect(within(nav).getByRole("link", { name: "Fixes in a later month" })).toHaveAttribute(
-      "href",
-      "/reports/prior-period-corrections",
-    );
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
   });
 });
 

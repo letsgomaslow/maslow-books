@@ -5,7 +5,6 @@ import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
 import {
   AppShell,
-  BOOKS_NAV,
   BooksApiProvider,
   type BusinessProfile,
   type Company,
@@ -66,7 +65,7 @@ function renderApp(path: string, routes: Record<string, unknown>) {
   const { fetch, calls } = mockFetch(routes);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const shell = (
-    <AppShell nav={BOOKS_NAV}>
+    <AppShell>
       <Outlet />
     </AppShell>
   );
@@ -209,7 +208,8 @@ describe("onboarding wizard", () => {
       screen.getByText("The first day you want in your books. Usually Jan 1 of the year you're working on."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
+    // Onboarding shows without the tabs, so setup has one way forward.
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Enter a business name")).toBeInTheDocument();
     expect(screen.getByText("Choose one, or Not sure yet")).toBeInTheDocument();

@@ -3,14 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createMemoryRouter, MemoryRouter, Outlet, type RouteObject, RouterProvider, useLocation } from "react-router";
 import { vi } from "vitest";
-import {
-  AppShell,
-  BOOKS_NAV,
-  BooksApiProvider,
-  COMPANY_STORAGE_KEY,
-  type LedgerNode,
-  type SourceAccount,
-} from "../src/index";
+import { AppShell, BooksApiProvider, COMPANY_STORAGE_KEY, type LedgerNode, type SourceAccount } from "../src/index";
 
 export const WORKING = {
   id: "co-working",
@@ -265,7 +258,7 @@ export function renderInShell(path: string, routes: Record<string, unknown>, scr
         path: "/",
         element: (
           <BooksApiProvider baseUrl="/api" fetch={fetch} queryClient={queryClient}>
-            <AppShell nav={BOOKS_NAV}>
+            <AppShell>
               <Outlet />
             </AppShell>
             <LocationProbe />

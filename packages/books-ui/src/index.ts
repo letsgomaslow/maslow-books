@@ -43,6 +43,8 @@ export { Icon, type IconName } from "./components/icons";
 export { LedgerPicker, type LedgerPickerProps, ledgerLabel } from "./components/LedgerPicker";
 export { SidePanel, type SidePanelProps, useSidePanelParam } from "./components/SidePanel";
 export { AppShell, type AppShellProps, MIRROR_BANNER } from "./components/shell/AppShell";
+export { BottomTabs } from "./components/shell/BottomTabs";
+export { CoachHeader, type CoachHeaderProps, MainTabs } from "./components/shell/CoachHeader";
 export { CompanySwitcher, companyLabel } from "./components/shell/CompanySwitcher";
 export { CreateBusinessDialog, defaultBooksStart } from "./components/shell/CreateBusinessDialog";
 export { COMPANY_ID_PARAMS, useSwitchCompany, withoutCompanyIds } from "./components/shell/companySwitch";
@@ -53,7 +55,6 @@ export {
   activeArea,
   activeNavItem,
   areaPages,
-  BOOKS_NAV,
   COACH_AREAS,
   type CoachArea,
   type NavItem,
@@ -69,8 +70,10 @@ export {
   periodKind,
   presetPeriod,
   usePeriod,
+  usePeriodSearch,
   useUrlPeriod,
 } from "./components/shell/period";
+export { useQuestionsCount } from "./components/shell/useQuestionsCount";
 export { type TabItem, Tabs, type TabsProps } from "./components/Tabs";
 export { type ToastAction, ToastProvider, type ToastTone, useToast } from "./components/Toast";
 export { BANK_CONNECTION_NAME } from "./format/bankName";

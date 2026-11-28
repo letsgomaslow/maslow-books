@@ -5,7 +5,6 @@
  * focus = 3px --focus-ring outline plus a 1px navy inner line; status always carries a text label.
  */
 :root {
-  --app-sidebar-width: 232px;
   --mb-header-height: 56px;
   --app-row-height: 36px;
   --app-control-height: 32px;
@@ -110,10 +109,11 @@ fieldset {
 
 /* ---------- App frame ---------- */
 
+/* One column: banners, the sticky header, the page (which scrolls), and below 800px the bottom tab bar. */
 .mb-app {
-  display: grid;
-  grid-template-columns: var(--app-sidebar-width) minmax(0, 1fr);
-  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -133,166 +133,6 @@ fieldset {
   color: var(--action-button-ink);
 }
 
-.mb-sidebar {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--surface-alt);
-  border-right: 1px solid var(--border-hairline);
-}
-
-.mb-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: var(--mb-brand-height, var(--mb-header-height));
-  padding: 0 20px;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.mb-brand__mark {
-  width: 18px;
-  height: 18px;
-  background: var(--maslow-dark-navy);
-}
-
-.mb-brand__name {
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: -0.2px;
-  color: var(--text-heading);
-}
-
-.mb-nav {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px 0;
-}
-
-.mb-nav__list,
-.mb-nav__sublist {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.mb-nav__link,
-.mb-nav__group-label {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 32px;
-  padding: 0 16px 0 20px;
-  color: var(--text-body);
-  text-decoration: none;
-  font-weight: 500;
-}
-
-.mb-nav__link:hover {
-  color: var(--text-heading);
-  background: var(--maslow-light-grey);
-}
-
-.mb-nav__link:focus-visible {
-  outline-offset: -2px;
-}
-
-.mb-nav__link[aria-current="page"] {
-  color: var(--text-heading);
-  font-weight: 700;
-  background: var(--surface-page);
-}
-
-/* The current nav item: a teal underline (the sidebar itself goes away in a later task). */
-.mb-nav__link[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  box-shadow: inset 0 -3px 0 var(--coach-teal);
-}
-
-.mb-nav__link .mb-icon,
-.mb-nav__group-label .mb-icon {
-  color: var(--text-secondary);
-}
-
-.mb-nav__link[aria-current="page"] .mb-icon {
-  color: var(--text-heading);
-}
-
-.mb-nav__group {
-  margin-top: 4px;
-}
-
-.mb-nav__group-label {
-  color: var(--text-secondary);
-  cursor: default;
-}
-
-.mb-nav__group-toggle {
-  width: 100%;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-
-.mb-nav__group-toggle:hover {
-  color: var(--text-heading);
-}
-
-.mb-nav__group-toggle:focus-visible {
-  outline-offset: -2px;
-}
-
-.mb-nav__chevron {
-  display: inline-flex;
-  margin-left: auto;
-}
-
-/* A group whose page is open: its label reads as current (the link inside carries the pink bar). */
-.mb-nav__group[data-current="true"] > .mb-nav__group-label {
-  color: var(--text-heading);
-  font-weight: 700;
-}
-
-.mb-nav__link--nested {
-  height: 28px;
-  padding-left: 46px;
-  font-size: 13px;
-}
-
-.mb-nav__label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mb-nav__count {
-  flex: none;
-  padding: 0 6px;
-  font: 500 11px / 18px var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-heading);
-  background: var(--maslow-nav-border);
-  border-radius: var(--radius-capsule);
-}
-
-.mb-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
 .mb-banner {
   display: flex;
   align-items: center;
@@ -306,22 +146,77 @@ fieldset {
   font-size: 13px;
 }
 
-/* The header may grow to a second row: the title keeps its words and the tools wrap under it rather than overlap. */
+/*
+ * The Coach header (spec §6.2): sticky and white with a hairline under it, its content capped at the header measure.
+ * It may grow to a second row: the tools wrap under the tabs rather than overlap them.
+ */
 .mb-header {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 8px 24px;
   flex: none;
   min-height: var(--mb-header-height);
-  padding: 8px 24px;
-  border-bottom: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  padding: 8px max(24px, calc((100% - var(--coach-measure-header)) / 2));
+  border-bottom: 1px solid var(--coach-line);
+  background: var(--coach-card);
 }
 
-.mb-header__title {
-  flex: 1 1 20rem;
+.mb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.mb-brand__mark {
+  width: 18px;
+  height: 18px;
+  background: var(--maslow-dark-navy);
+}
+
+.mb-brand__name {
+  font-weight: 800;
+  font-size: 16px;
+  letter-spacing: -0.2px;
+  color: var(--coach-navy);
+  white-space: nowrap;
+}
+
+.mb-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.mb-tabs__link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--coach-radius-control);
+  color: var(--coach-muted);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.mb-tabs__link:hover {
+  color: var(--coach-navy);
+  background: var(--coach-soft);
+}
+
+.mb-tabs__link[aria-current="page"] {
+  color: var(--coach-navy);
+  font-weight: 800;
+  background: var(--coach-soft);
+  box-shadow: inset 0 -3px 0 var(--coach-teal);
 }
 
 .mb-header__tools {
@@ -331,15 +226,30 @@ fieldset {
   justify-content: flex-end;
   gap: 8px 12px;
   margin-left: auto;
+  min-width: 0;
 }
 
-.mb-header__period {
+.mb-header__help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  padding: 8px 24px;
-  border-bottom: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--coach-line-strong);
+  border-radius: var(--coach-radius-pill);
+  background: var(--coach-card);
+  color: var(--coach-navy);
+  font-weight: 800;
+  text-decoration: none;
 }
 
+.mb-header__help:hover {
+  color: var(--coach-navy);
+  background: var(--coach-soft);
+}
+
+/* The page scrolls under the header; its content lines up with the header's, in one column. */
 .mb-content {
   flex: 1;
   min-height: 0;
@@ -347,7 +257,7 @@ fieldset {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 20px 24px 24px;
+  padding: 20px max(24px, calc((100% - var(--coach-measure-header)) / 2)) 24px;
 }
 
 .mb-content:focus {
@@ -2971,7 +2881,7 @@ kbd {
   gap: 4px;
 }
 
-/* The header's Sync: the button, when it last synced (or that it stopped), and "Needs you · N". */
+/* The header's Sync: the button, and when it last synced (or that it stopped). */
 .mb-sync {
   display: flex;
   align-items: center;
@@ -2979,16 +2889,10 @@ kbd {
   flex-wrap: wrap;
 }
 
-.mb-sync__line,
-.mb-sync__needs {
+.mb-sync__line {
   color: var(--text-secondary);
   font-size: 13px;
   white-space: nowrap;
-}
-
-.mb-sync__needs {
-  font-weight: 600;
-  color: var(--text-heading);
 }
 
 .mb-settings__tag-group {
@@ -3126,10 +3030,6 @@ kbd {
 }
 
 @media (max-width: 960px) {
-  :root {
-    --app-sidebar-width: 196px;
-  }
-
   .mb-period {
     flex-wrap: wrap;
   }
@@ -3223,61 +3123,101 @@ kbd {
   padding-top: 8px;
 }
 
-/* ---------- Onboarding wizard (shown without the left nav) ---------- */
+/* ---------- Narrow windows (below 800px): the phone header and the bottom tab bar (spec §6.3) ---------- */
 
-.mb-app--bare {
-  grid-template-columns: minmax(0, 1fr);
+.mb-app--narrow .mb-header {
+  gap: 8px 10px;
+  padding: 8px 16px;
 }
 
-/* ---------- Narrow windows (below 800px): the nav folds into a Menu button and a panel ---------- */
-
-.mb-app--narrow {
-  grid-template-columns: minmax(0, 1fr);
+.mb-app--narrow .mb-content {
+  padding: 16px 16px 24px;
 }
 
-.mb-menu-button {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--app-control-height);
-  padding: 0 10px;
-  font: inherit;
-  font-weight: 600;
-  color: var(--text-heading);
-  background: var(--surface-page);
-  border: 1px solid var(--app-control-border);
-  border-radius: var(--app-control-radius);
-  cursor: pointer;
+/* The open page's name beside the mark; the page's own h1 keeps every word, so this one may shorten. */
+.mb-header__page {
+  flex: 1 1 6rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 800;
+  font-size: 17px;
+  color: var(--coach-navy);
 }
 
-.mb-navmenu {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
+/* Touch targets in the phone header are 44px or more. */
+.mb-header--narrow .mb-button,
+.mb-header--narrow .mb-select,
+.mb-header--narrow .mb-header__help {
+  min-height: 44px;
+  min-width: 44px;
 }
 
-.mb-navmenu__scrim {
-  position: absolute;
-  inset: 0;
-  background: var(--app-scrim);
+/* The switcher in compact form: no lock date, and a long business name shortens rather than widening the page. */
+.mb-header--narrow .mb-company {
+  min-width: 0;
 }
 
-.mb-navmenu__panel {
-  position: absolute;
-  top: 0;
+.mb-header--narrow .mb-company__meta {
+  display: none;
+}
+
+.mb-header--narrow .mb-company .mb-select,
+.mb-header--narrow .mb-company__name {
+  min-width: 0;
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mb-bottom-tabs {
+  position: sticky;
   bottom: 0;
-  left: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  flex: none;
+  padding: 6px 4px;
+  padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--coach-line);
+  background: var(--coach-card);
+}
+
+.mb-bottom-tabs__link {
+  position: relative;
   display: flex;
   flex-direction: column;
-  width: min(20rem, 85vw);
-  background: var(--surface-alt);
-  border-right: 1px solid var(--border-hairline);
-  box-shadow: var(--app-shadow-popup);
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-radius: var(--coach-radius-control);
+  color: var(--coach-muted);
+  font-weight: 700;
+  font-size: 11px;
+  line-height: 14px;
+  text-decoration: none;
 }
 
-.mb-navmenu__panel:focus {
-  outline: none;
+.mb-bottom-tabs__link:hover {
+  color: var(--coach-navy);
+}
+
+.mb-bottom-tabs__link[aria-current="page"] {
+  color: var(--coach-teal);
+  background: var(--coach-mint);
+}
+
+.mb-bottom-tabs__link .mb-badge {
+  position: absolute;
+  top: 0;
+  right: calc(50% - 26px);
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .mb-onboarding {

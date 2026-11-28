@@ -1,9 +1,8 @@
 import { createContext, type ReactNode, useContext, useEffect } from "react";
-import { createPortal } from "react-dom";
 import { useOptionalCompany } from "../../api/provider";
 
-/** The AppShell header element that screen titles render into. */
-export const PageTitleSlot = createContext<HTMLElement | null>(null);
+/** Set by the AppShell: tells the narrow header which page is open (its title). */
+export const PageNameContext = createContext<((name: string) => void) | null>(null);
 
 export interface PageHeaderProps {
   /** The screen's single `h1`; also the document title (with the business name). */
@@ -16,14 +15,15 @@ export interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/** Puts the screen's title and actions into the shell header (or renders in place outside a shell). */
+/** The screen's title, meta and actions at the top of the page; the title also names the page in the narrow header. */
 export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) {
-  const slot = useContext(PageTitleSlot);
   const business = useOptionalCompany()?.company?.name;
+  const setPageName = useContext(PageNameContext);
   useEffect(() => {
     document.title = business ? `${title} · ${business} · Maslow Books` : `${title} · Maslow Books`;
   }, [title, business]);
-  const content = (
+  useEffect(() => setPageName?.(title), [title, setPageName]);
+  return (
     <div className="mb-page-header">
       {/* Focusable by script, e.g. when a dialog closes and its opener is gone. */}
       <h1 className="mb-page-header__title" tabIndex={-1}>
@@ -34,5 +34,4 @@ export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) 
       {subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null}
     </div>
   );
-  return slot ? createPortal(content, slot) : content;
 }

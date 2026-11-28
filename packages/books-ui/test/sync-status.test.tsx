@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { type MercuryConnection, type MercurySyncStatus, SettingsScreen } from "../src/index";
 import { MIRROR, renderInShell, WORKING } from "./helpers";
 
@@ -233,5 +233,32 @@ describe("Header → Sync stopped", () => {
     await userEvent.click(link);
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/questions$/));
     expect(screen.getByText("Questions page")).toBeInTheDocument();
+  });
+});
+
+describe("Header → Sync on a phone", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("below 800px Sync is an icon whose name is still Sync, without the Synced line", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 799px)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    renderSettings(routes(STATUS));
+    const header = screen.getByRole("banner");
+    const sync = await within(header).findByRole("button", { name: "Sync" });
+    expect(sync.querySelector("svg")).not.toBeNull();
+    expect(sync.querySelector(".mb-sr-only")).toHaveTextContent("Sync");
+    await syncRegion();
+    expect(within(header).queryByText(/^Synced /)).toBeNull();
+  });
+
+  test("the Needs you count is no longer beside Sync: the Questions tab carries it", async () => {
+    renderSettings(routes(STATUS, { [`GET ${co}/needs-you`]: { items: [], count: 2, syncedAt: null } }));
+    const header = screen.getByRole("banner");
+    expect(await within(header).findByRole("link", { name: "Questions, 2 waiting" })).toBeInTheDocument();
+    expect(within(header).queryByText(/Needs you ·/)).toBeNull();
   });
 });

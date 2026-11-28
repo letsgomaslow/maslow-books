@@ -1,7 +1,6 @@
 import {
   AccountsScreen,
   AppShell,
-  BOOKS_NAV,
   BooksApiProvider,
   CardPaymentsScreen,
   ChartOfAccountsScreen,
@@ -54,7 +53,7 @@ function Redirect({ to }: { to: string }) {
 
 function Shell() {
   return (
-    <AppShell nav={BOOKS_NAV}>
+    <AppShell>
       <Outlet />
     </AppShell>
   );

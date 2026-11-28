@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { addMonths, firstDay, isIsoDate, lastDay, monthOf, todayIso } from "../../format/date";
 
 export interface Period {
@@ -90,4 +90,17 @@ export function useUrlPeriod(preset: PeriodPreset, today: string = todayIso()): 
     );
   }, [valid, fallback.from, fallback.to, setParams]);
   return valid ? { from: rawFrom, to: rawTo } : fallback;
+}
+
+/** `?from=…&to=…` of the current URL, so moving between screens by the tabs and pills keeps the selected period. */
+export function usePeriodSearch(): string {
+  const { search } = useLocation();
+  const current = new URLSearchParams(search);
+  const kept = new URLSearchParams();
+  for (const key of ["from", "to"]) {
+    const value = current.get(key);
+    if (value) kept.set(key, value);
+  }
+  const qs = kept.toString();
+  return qs ? `?${qs}` : "";
 }

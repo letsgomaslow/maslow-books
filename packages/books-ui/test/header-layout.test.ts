@@ -8,7 +8,7 @@ const css = readFileSync(resolve(process.cwd(), "src/theme/app.css"), "utf8");
 
 /** The declarations of the one rule whose selector is exactly `selector`. */
 function rule(selector: string): string {
-  const escaped = selector.replace(/[.\\]/g, "\\$&");
+  const escaped = selector.replace(/[.\\[\]="]/g, "\\$&");
   const hit = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css);
   if (!hit?.[1]) throw new Error(`no rule for ${selector}`);
   return hit[1];
@@ -23,10 +23,6 @@ describe("the shell header layout (N7)", () => {
     expect(rule(".mb-page-header")).toMatch(/flex-wrap:\s*wrap/);
   });
 
-  test("the title slot wraps the tools beneath it before it gives up room", () => {
-    expect(rule(".mb-header__title")).toMatch(/flex:\s*1 1 \d+(\.\d+)?rem/);
-  });
-
   test("the page title is never truncated", () => {
     const title = rule(".mb-page-header__title");
     expect(title).not.toMatch(/text-overflow/);
@@ -34,15 +30,40 @@ describe("the shell header layout (N7)", () => {
     expect(title).not.toMatch(/overflow:\s*hidden/);
   });
 
-  test("the header and the sidebar brand share one height variable, the brand following the header when it wraps", () => {
-    expect(rule(".mb-header")).toMatch(/min-height:\s*var\(--mb-header-height\)/);
-    expect(rule(".mb-brand")).toMatch(/(^|[\s;])height:\s*var\(--mb-brand-height,\s*var\(--mb-header-height\)\)/);
-    expect(rule(":root")).toMatch(/--mb-header-height:\s*\d+px/);
-    expect(css).not.toContain("--app-header-height");
+  test("the period range may wrap", () => {
+    expect(rule(".mb-period__range")).not.toMatch(/white-space:\s*nowrap/);
+  });
+});
+
+describe("the Coach header and bottom tab bar (spec §6.2, §6.3)", () => {
+  test("the header is sticky under the safe area, its content capped at the header measure", () => {
+    const header = rule(".mb-header");
+    expect(header).toMatch(/position:\s*sticky/);
+    expect(header).toMatch(/top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    expect(header).toMatch(/var\(--coach-measure-header\)/);
+    expect(header).toMatch(/border-bottom:\s*1px solid var\(--coach-line\)/);
   });
 
-  test("the narrow layout drops the sidebar column and the period range may wrap under the title", () => {
-    expect(rule(".mb-app--narrow")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-    expect(rule(".mb-period__range")).not.toMatch(/white-space:\s*nowrap/);
+  test("the current tab has the soft ground and a 3px teal underline", () => {
+    const current = rule('.mb-tabs__link[aria-current="page"]');
+    expect(current).toMatch(/background:\s*var\(--coach-soft\)/);
+    expect(current).toMatch(/box-shadow:\s*inset 0 -3px 0 var\(--coach-teal\)/);
+  });
+
+  test("the bottom bar is sticky at the bottom, clear of the home indicator, its tabs 44px or taller", () => {
+    const bar = rule(".mb-bottom-tabs");
+    expect(bar).toMatch(/position:\s*sticky/);
+    expect(bar).toMatch(/bottom:\s*0/);
+    expect(bar).toMatch(/padding-bottom:\s*[^;]*env\(safe-area-inset-bottom/);
+    expect(rule(".mb-bottom-tabs__link")).toMatch(/min-height:\s*44px/);
+    const current = rule('.mb-bottom-tabs__link[aria-current="page"]');
+    expect(current).toMatch(/color:\s*var\(--coach-teal\)/);
+    expect(current).toMatch(/background:\s*var\(--coach-mint\)/);
+  });
+
+  test("the sidebar, its brand column and the Menu panel are gone", () => {
+    for (const gone of [".mb-sidebar", ".mb-nav__link", ".mb-navmenu", ".mb-menu-button", "--mb-brand-height"]) {
+      expect(css).not.toContain(gone);
+    }
   });
 });

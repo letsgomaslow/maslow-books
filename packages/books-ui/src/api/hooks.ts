@@ -206,12 +206,12 @@ export function useDashboard(range: DashboardRange | null) {
 }
 
 /** Everything that needs the owner, in order (Home's list; the header count is its length). */
-export function useNeedsYou() {
+export function useNeedsYou(enabled = true) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.needsYou(c ?? ""),
-    queryFn: c ? ({ signal }) => client.needsYou(c, signal) : skipToken,
+    queryFn: c && enabled ? ({ signal }) => client.needsYou(c, signal) : skipToken,
   });
 }
 
@@ -956,12 +956,12 @@ export const useUndoImport = () =>
 // ---------- Receipts ----------
 
 /** The company's receipts with `status` (the inbox is `needsReview`), newest first. */
-export function useReceipts(status: ReceiptStatus) {
+export function useReceipts(status: ReceiptStatus, enabled = true) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.receipts(c ?? "", { status }),
-    queryFn: c ? ({ signal }) => client.receipts(c, { status }, signal) : skipToken,
+    queryFn: c && enabled ? ({ signal }) => client.receipts(c, { status }, signal) : skipToken,
   });
 }
 

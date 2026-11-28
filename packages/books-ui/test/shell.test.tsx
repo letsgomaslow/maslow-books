@@ -1,18 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { matchRoutes, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, test, vi } from "vitest";
 import { routes as appRoutes } from "../../../apps/books-local/src/routes";
 import {
   AppShell,
-  BOOKS_NAV,
   COMPANY_STORAGE_KEY,
-  Dialog,
   type MercurySyncResult,
   type MercurySyncStatus,
   NotFoundScreen,
+  PageHeader,
   pickCompany,
   syncStatusPollMs,
   useCompany,
@@ -54,7 +53,7 @@ function Probe() {
 function renderShell(fetchImpl: typeof fetch) {
   return render(
     <TestProviders fetch={fetchImpl}>
-      <AppShell nav={BOOKS_NAV}>
+      <AppShell>
         <Probe />
       </AppShell>
     </TestProviders>,
@@ -62,19 +61,14 @@ function renderShell(fetchImpl: typeof fetch) {
 }
 
 describe("AppShell and company selection", () => {
-  test("opens on Working books with no banner and the full left nav", async () => {
-    const { fetch } = mockFetch({ ...defaultRoutes(), [`GET /api/companies/${WORKING.id}/tasks`]: [{}, {}, {}] });
-    renderShell(fetch);
+  test("opens on Working books with no banner, the five tabs and no sidebar", async () => {
+    renderShell(mockFetch(defaultRoutes()).fetch);
     expect(await screen.findByText("company:Working books readOnly:false")).toBeInTheDocument();
     expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Books" });
-    for (const label of ["Home", "All transactions", "To fix", "Categories", "Help"]) {
-      expect(within(nav).getByRole("link", { name: new RegExp(`^${label}`) })).toBeInTheDocument();
-    }
-    for (const label of ["Balance sheet", "Profit & loss", "Cash flow", "Tax summary", "Settings"]) {
-      expect(within(nav).getByRole("link", { name: label })).toBeInTheDocument();
-    }
-    expect(await within(nav).findByText("3 open")).toBeInTheDocument();
+    const nav = within(header()).getByRole("navigation", { name: "Main" });
+    expect(within(nav).getAllByRole("link")).toHaveLength(5);
+    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
+    expect(document.querySelector(".mb-sidebar")).toBeNull();
   });
 
   test("mirror banner and disabled writes", async () => {
@@ -93,7 +87,7 @@ describe("AppShell and company selection", () => {
     const { fetch } = mockFetch(defaultRoutes());
     render(
       <TestProviders fetch={fetch} initialPath="/no/such/page">
-        <AppShell nav={BOOKS_NAV}>
+        <AppShell>
           <Routes>
             <Route path="*" element={<NotFoundScreen />} />
           </Routes>
@@ -111,18 +105,18 @@ describe("AppShell and company selection", () => {
     const { fetch } = mockFetch(defaultRoutes());
     render(
       <TestProviders fetch={fetch} initialPath="/transactions?from=2026-03-01&to=2026-03-31&entry=e1">
-        <AppShell nav={BOOKS_NAV}>
+        <AppShell>
           <Probe />
         </AppShell>
       </TestProviders>,
     );
     await screen.findByText("company:Working books readOnly:false");
-    const nav = screen.getByRole("navigation", { name: "Books" });
-    expect(within(nav).getByRole("link", { name: "Balance sheet" })).toHaveAttribute(
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Taxes" })).toHaveAttribute(
       "href",
-      "/reports/balance-sheet?from=2026-03-01&to=2026-03-31",
+      "/taxes/tax-money?from=2026-03-01&to=2026-03-31",
     );
-    expect(within(nav).getByRole("link", { name: /^All transactions/ })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
   });
 
   test("an unknown stored company falls back to Working books", async () => {
@@ -133,68 +127,108 @@ describe("AppShell and company selection", () => {
   });
 });
 
-/** The owner-facing nav as the eye reads it: group labels and link labels, top to bottom, skipping hidden parts. */
-function navLabels(nav: HTMLElement): string[] {
-  const hidden = nav.querySelectorAll("[hidden]");
-  return [...nav.querySelectorAll(".mb-nav__group-label, .mb-nav__label")]
-    .filter((el) => ![...hidden].some((h) => h.contains(el)))
-    .map((el) => el.textContent?.trim() ?? "");
-}
+const tabNames = (nav: HTMLElement): string[] =>
+  within(nav)
+    .getAllByRole("link")
+    .map((a) => a.textContent ?? "");
+const mainNav = () => screen.getByRole("navigation", { name: "Main" });
+const questionsTab = () => within(mainNav()).getByRole("link", { name: /^Questions/ });
 
-const withInvoice = { [`GET /api/companies/${WORKING.id}/invoices`]: [{}] };
-const accountantToggle = () => screen.getByRole("button", { name: /For your accountant/ });
-
-describe("the nav", () => {
-  it("lists the nav in the owner's order", async () => {
-    renderShell(mockFetch({ ...defaultRoutes(), ...withInvoice }).fetch);
-    const nav = screen.getByRole("navigation", { name: "Books" });
-    await within(nav).findByRole("link", { name: "Invoices" });
-    expect(navLabels(nav)).toEqual([
-      "Home",
-      "Transactions",
-      "All transactions",
-      "Add transactions",
-      "Receipts",
-      "Month end",
-      "Check against the bank",
-      "To fix",
-      "Lock a month",
-      "Reports",
-      "Profit & loss",
-      "Balance sheet",
-      "Cash flow",
-      "Taxes & CPA",
-      "Send to my CPA",
-      "Tax money",
-      "1099 contractors",
-      "Tax summary",
-      "Invoices",
-      "Setup",
-      "Bank & card accounts",
-      "Categories",
-      "Rules",
-      "Settings",
-      "For your accountant",
-      "Help",
-    ]);
-    expect(accountantToggle()).toHaveAttribute("aria-expanded", "false");
+describe("the header tabs", () => {
+  test("the header shows five tabs in order and marks the current area", async () => {
+    render(
+      <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath="/reports/balance-sheet">
+        <AppShell />
+      </TestProviders>,
+    );
+    const nav = within(header()).getByRole("navigation", { name: "Main" });
+    expect(tabNames(nav)).toEqual(["Home", "Questions", "Money", "Taxes", "Settings"]);
+    const current = within(nav)
+      .getAllByRole("link")
+      .filter((a) => a.getAttribute("aria-current") === "page");
+    expect(current.map((a) => a.textContent)).toEqual(["Money"]);
   });
 
-  it("shows Mercury comparison in the Transactions group once connected", async () => {
-    const fetch = mockFetch({
-      ...defaultRoutes(),
-      [`GET ${co}/mercury/connection`]: CONNECTED,
-      [`GET ${co}/mercury/sync/status`]: SYNCED,
-      [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: nineToday },
-    }).fetch;
+  test("the Questions tab is current on /reconciliation, /cleanup-tasks and /month-end/lock", async () => {
+    for (const path of ["/reconciliation", "/cleanup-tasks/card-payments", "/month-end/lock"]) {
+      const { unmount } = render(
+        <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath={path}>
+          <AppShell />
+        </TestProviders>,
+      );
+      expect(questionsTab()).toHaveAttribute("aria-current", "page");
+      expect(within(mainNav()).getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
+      unmount();
+    }
+  });
+
+  test("the Questions badge adds Needs you and receipts waiting", async () => {
+    renderShell(
+      mockFetch({
+        ...defaultRoutes(),
+        [`GET ${co}/needs-you`]: { items: [], count: 3, syncedAt: null },
+        [`GET ${co}/receipts`]: [{}, {}],
+      }).fetch,
+    );
+    const tab = await within(mainNav()).findByRole("link", { name: "Questions, 5 waiting" });
+    expect(tab).toHaveTextContent(/^Questions5$/);
+    expect(tab).toHaveAttribute("href", "/questions");
+  });
+
+  test("no badge when nothing waits, never 0", async () => {
+    const routes = { ...defaultRoutes(), [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: null } };
+    const { fetch, calls } = mockFetch(routes);
     renderShell(fetch);
-    const nav = screen.getByRole("navigation", { name: "Books" });
-    await within(nav).findByRole("link", { name: "Mercury comparison" });
-    const labels = navLabels(nav);
-    expect(labels.slice(labels.indexOf("Receipts"), labels.indexOf("Month end"))).toEqual([
-      "Receipts",
-      "Mercury comparison",
+    await waitFor(() => expect(calls.some((c) => c.path === `${co}/needs-you`)).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.path === `${co}/receipts`)).toBe(true));
+    expect(questionsTab()).toHaveAccessibleName("Questions");
+    expect(questionsTab()).toHaveTextContent(/^Questions$/);
+    expect(within(mainNav()).queryByText("0")).toBeNull();
+  });
+
+  test("? in the header opens Help", async () => {
+    renderInShell("/", defaultRoutes(), [
+      { index: true, element: <p>Home screen</p> },
+      { path: "help", element: <p>Help page</p> },
     ]);
+    const help = await within(header()).findByRole("link", { name: "Help" });
+    expect(help).toHaveAttribute("href", "/help");
+    expect(help).toHaveTextContent("?");
+    await userEvent.click(help);
+    expect(await screen.findByText("Help page")).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/help$/);
+    // Help has no tab of its own: Home stays lit, as for a page outside the five areas.
+    expect(within(mainNav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+  });
+
+  test.each(["/questions", "/money", "/for-your-accountant"])(
+    "switching business on /questions, /money or /for-your-accountant stays on the page (%s)",
+    async (path) => {
+      const other = { ...WORKING, id: "co-other", name: "Other books" };
+      renderInShell(path, { ...defaultRoutes(), "GET /api/companies": [WORKING, other, MIRROR] }, [
+        { path: path.slice(1), element: <p>The page</p> },
+      ]);
+      const select = await within(header()).findByRole("combobox", { name: "Business" });
+      await userEvent.selectOptions(select, "Other books");
+      await waitFor(() => expect(select).toHaveValue("co-other"));
+      expect(screen.getByTestId("location")).toHaveTextContent(new RegExp(`^${path}$`));
+      expect(screen.getByText("The page")).toBeInTheDocument();
+      cleanup();
+    },
+  );
+
+  test("a business without a Mercury token shows no Sync and no badge when nothing waits", async () => {
+    const { calls } = renderHeader(
+      headerRoutes({
+        [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
+        [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: null },
+      }),
+    );
+    await screen.findByText("Home screen");
+    await waitFor(() => expect(calls.some((c) => c.path === `${co}/mercury/connection`)).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.path === `${co}/needs-you`)).toBe(true));
+    expect(within(header()).queryByRole("button", { name: /Sync/ })).toBeNull();
+    expect(questionsTab()).toHaveAccessibleName("Questions");
   });
 
   it("keeps every existing address", () => {
@@ -258,112 +292,6 @@ describe("the nav", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/reports/profit-and-loss"));
     unmount();
   });
-
-  it("marks Month end current on /reconciliation, /cleanup-tasks and /month-end/lock", async () => {
-    for (const path of ["/reconciliation", "/cleanup-tasks/card-payments", "/month-end/lock"]) {
-      const { unmount } = render(
-        <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath={path}>
-          <AppShell nav={BOOKS_NAV} />
-        </TestProviders>,
-      );
-      const nav = await screen.findByRole("navigation", { name: "Books" });
-      const groups = [...nav.querySelectorAll('[data-current="true"] > .mb-nav__group-label')];
-      expect(groups.map((g) => g.textContent?.trim())).toEqual(["Month end"]);
-      unmount();
-    }
-  });
-});
-
-describe("the accountant group", () => {
-  afterEach(() => localStorage.clear());
-
-  const renderAt = (path: string) =>
-    render(
-      <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath={path}>
-        <AppShell nav={BOOKS_NAV} />
-      </TestProviders>,
-    );
-
-  it("opens when the current page is inside it, whatever was remembered", async () => {
-    localStorage.setItem("maslow-books.nav.accountant", "closed");
-    renderAt("/reports/general-ledger");
-    const nav = await screen.findByRole("navigation", { name: "Books" });
-    expect(accountantToggle()).toHaveAttribute("aria-expanded", "true");
-    expect(within(nav).getByRole("link", { name: "General ledger" })).toHaveAttribute("aria-current", "page");
-  });
-
-  it("keeps its items out of sight while collapsed, and wires the button to them", async () => {
-    renderAt("/");
-    await screen.findByRole("navigation", { name: "Books" });
-    const button = accountantToggle();
-    expect(screen.queryByRole("link", { name: "Journal entries" })).not.toBeInTheDocument();
-    const list = document.getElementById(button.getAttribute("aria-controls") ?? "");
-    expect(list).toHaveAttribute("hidden");
-  });
-
-  it("remembers open or closed", async () => {
-    const first = renderAt("/");
-    await screen.findByRole("navigation", { name: "Books" });
-    await userEvent.click(accountantToggle());
-    expect(accountantToggle()).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("link", { name: "Journal entries" })).toBeInTheDocument();
-    expect(localStorage.getItem("maslow-books.nav.accountant")).toBe("open");
-    first.unmount();
-
-    renderAt("/");
-    await screen.findByRole("navigation", { name: "Books" });
-    expect(accountantToggle()).toHaveAttribute("aria-expanded", "true");
-    await userEvent.click(accountantToggle());
-    expect(localStorage.getItem("maslow-books.nav.accountant")).toBe("closed");
-    expect(accountantToggle()).toHaveAttribute("aria-expanded", "false");
-  });
-});
-
-describe("the Invoices item", () => {
-  const invoicesLink = () => screen.queryByRole("link", { name: "Invoices" });
-  const settled = (calls: { path: string }[]) =>
-    waitFor(() => {
-      expect(calls.some((c) => c.path === `${co}/invoices`)).toBe(true);
-      expect(calls.some((c) => c.path === `${co}/mercury/connection`)).toBe(true);
-    });
-
-  it("shows Invoices only with an invoice or a Mercury connection", async () => {
-    // None: hidden.
-    const none = mockFetch(defaultRoutes());
-    const first = render(
-      <TestProviders fetch={none.fetch}>
-        <AppShell nav={BOOKS_NAV} />
-      </TestProviders>,
-    );
-    await settled(none.calls);
-    await screen.findByRole("link", { name: "Help" });
-    expect(invoicesLink()).not.toBeInTheDocument();
-    first.unmount();
-
-    // One invoice: shown.
-    const some = mockFetch({ ...defaultRoutes(), ...withInvoice });
-    const second = render(
-      <TestProviders fetch={some.fetch}>
-        <AppShell nav={BOOKS_NAV} />
-      </TestProviders>,
-    );
-    expect(await screen.findByRole("link", { name: "Invoices" })).toBeInTheDocument();
-    second.unmount();
-
-    // Connected, no invoices: shown.
-    const linked = mockFetch({
-      ...defaultRoutes(),
-      [`GET ${co}/mercury/connection`]: CONNECTED,
-      [`GET ${co}/mercury/sync/status`]: SYNCED,
-      [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: nineToday },
-    });
-    render(
-      <TestProviders fetch={linked.fetch}>
-        <AppShell nav={BOOKS_NAV} />
-      </TestProviders>,
-    );
-    expect(await screen.findByRole("link", { name: "Invoices" })).toBeInTheDocument();
-  });
 });
 
 function Refetcher() {
@@ -378,24 +306,24 @@ function Refetcher() {
 describe("unreachable banner", () => {
   it("keeps data already on screen, shows one banner, and clears it on Try again", async () => {
     let down = false;
-    const gate = (answer: unknown[]) => () => {
+    const gate = (answer: unknown) => () => {
       if (down) throw new TypeError("Failed to fetch");
       return answer;
     };
     const { fetch } = mockFetch({
       ...defaultRoutes(),
-      [`GET /api/companies/${WORKING.id}/tasks`]: gate([{}, {}, {}]),
-      [`GET /api/companies/${WORKING.id}/receipts`]: gate([]),
+      [`GET /api/companies/${WORKING.id}/needs-you`]: gate({ items: [], count: 1, syncedAt: null }),
+      [`GET /api/companies/${WORKING.id}/receipts`]: gate([{}, {}]),
     });
     render(
       <TestProviders fetch={fetch}>
-        <AppShell nav={BOOKS_NAV}>
+        <AppShell>
           <Refetcher />
         </AppShell>
       </TestProviders>,
     );
-    const nav = screen.getByRole("navigation", { name: "Books" });
-    expect(await within(nav).findByText("3 open")).toBeInTheDocument();
+    const waiting = "Questions, 3 waiting";
+    expect(await within(mainNav()).findByRole("link", { name: waiting })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     down = true;
@@ -403,12 +331,12 @@ describe("unreachable banner", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Can't reach Maslow Books. It may have stopped.");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
-    expect(within(nav).getByText("3 open")).toBeInTheDocument();
+    expect(within(mainNav()).getByRole("link", { name: waiting })).toBeInTheDocument();
 
     down = false;
     await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(within(nav).getByText("3 open")).toBeInTheDocument();
+    expect(within(mainNav()).getByRole("link", { name: waiting })).toBeInTheDocument();
   });
 });
 
@@ -481,18 +409,6 @@ describe("the header Sync", () => {
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  test("the header shows Needs you · 3 from the list, a link to Questions", async () => {
-    renderHeader(headerRoutes({ [`GET ${co}/needs-you`]: { items: [], count: 3, syncedAt: nineToday } }));
-    const link = await within(header()).findByRole("link", { name: "Needs you · 3" });
-    expect(link).toHaveAttribute("href", "/questions");
-  });
-
-  test("no Needs you link when nothing needs the owner", async () => {
-    renderHeader(headerRoutes());
-    await within(header()).findByText("Synced today at 9:02 AM");
-    expect(within(header()).queryByRole("link", { name: /Needs you/ })).toBeNull();
-  });
-
   test("after a failed run: Sync stopped. See Needs you, a link to Questions", async () => {
     const failed = { ...SYNCED, lastRun: { ...SYNCED.lastRun, ok: false, message: "Couldn't reach Mercury." } };
     renderHeader(headerRoutes({ [`GET ${co}/mercury/sync/status`]: failed }));
@@ -500,7 +416,7 @@ describe("the header Sync", () => {
     expect(link).toHaveAttribute("href", "/questions");
   });
 
-  test("a run the header didn't start: when it ends, Needs you and Home refresh (I1)", async () => {
+  test("a run the header didn't start: when it ends, the Questions badge and Home refresh (I1)", async () => {
     let statusCalls = 0;
     const running: MercurySyncStatus = { ...SYNCED, running: "sync" };
     const ended: MercurySyncStatus = { ...SYNCED, lastRun: SYNCED.lastRun && { ...SYNCED.lastRun, id: "run-2" } };
@@ -513,8 +429,8 @@ describe("the header Sync", () => {
     );
     expect(await within(header()).findByRole("button", { name: "Syncing…" })).toBeInTheDocument();
     // The 2 s poll sees the run end: the company's figures are read again, the count included.
-    const link = await within(header()).findByRole("link", { name: "Needs you · 2" }, { timeout: 4000 });
-    expect(link).toHaveAttribute("href", "/questions");
+    const tab = await within(mainNav()).findByRole("link", { name: "Questions, 2 waiting" }, { timeout: 4000 });
+    expect(tab).toHaveAttribute("href", "/questions");
     expect(within(header()).getByRole("button", { name: "Sync" })).toBeInTheDocument();
   });
 
@@ -528,10 +444,10 @@ describe("the header Sync", () => {
       }),
     );
     await within(header()).findByText("Synced today at 9:02 AM");
-    expect(within(header()).queryByRole("link", { name: /Needs you/ })).toBeNull();
+    expect(questionsTab()).toHaveAccessibleName("Questions");
     // The slow poll's next read, done here at once.
     await queryClient.refetchQueries({ predicate: (q) => q.queryKey.includes("sync-status") });
-    expect(await within(header()).findByRole("link", { name: "Needs you · 4" })).toBeInTheDocument();
+    expect(await within(mainNav()).findByRole("link", { name: "Questions, 4 waiting" })).toBeInTheDocument();
   });
 
   test("the status is read every 2 s during a run, else every minute (I1)", () => {
@@ -557,15 +473,15 @@ describe("the header Sync", () => {
     expect(screen.queryByText(/Could not sync/)).toBeNull();
   });
 
-  test("a business with no Mercury token still shows Needs you · N; never 0 (M4)", async () => {
+  test("a business with no Mercury token still shows the Questions badge (M4)", async () => {
     renderHeader(
       headerRoutes({
         [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
         [`GET ${co}/needs-you`]: { items: [], count: 2, syncedAt: null },
       }),
     );
-    const link = await within(header()).findByRole("link", { name: "Needs you · 2" });
-    expect(link).toHaveAttribute("href", "/questions");
+    const tab = await within(mainNav()).findByRole("link", { name: "Questions, 2 waiting" });
+    expect(tab).toHaveAttribute("href", "/questions");
     expect(within(header()).queryByRole("button", { name: /Sync/ })).toBeNull();
   });
 
@@ -631,152 +547,45 @@ function stubViewport(narrow: boolean): void {
   );
 }
 
-/** A screen with a dialog over it: open from the start, or from a "Show dialog" button. */
-function PageWithDialog({ startOpen = false }: { startOpen?: boolean }) {
-  const [open, setOpen] = useState(startOpen);
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}>
-        Show dialog
-      </button>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Over the page">
-        <button type="button">Inside</button>
-      </Dialog>
-    </>
-  );
-}
-
-describe("the nav at narrow widths", () => {
+describe("the tabs at narrow widths", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     localStorage.clear();
   });
 
-  const renderNarrow = (screen: ReactNode = <p>Home screen</p>) => {
+  test("below 800px the tabs move to a bottom bar and there is no Menu button", async () => {
     stubViewport(true);
-    return render(
-      <TestProviders fetch={mockFetch(defaultRoutes()).fetch}>
-        <AppShell nav={BOOKS_NAV}>{screen}</AppShell>
+    render(
+      <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath="/transactions">
+        <AppShell>
+          <PageHeader title="Transactions" />
+        </AppShell>
       </TestProviders>,
     );
-  };
-  const openButton = () => screen.findByRole("button", { name: "Open menu" });
-
-  it("folds the nav into a Menu button below 800px", async () => {
-    renderNarrow();
-    expect(await openButton()).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
-    expect(document.querySelector(".mb-sidebar")).toBeNull();
+    await screen.findByRole("heading", { level: 1, name: "Transactions" });
+    const navs = document.querySelectorAll('nav[aria-label="Main"]');
+    expect(navs).toHaveLength(1);
+    const [nav] = navs;
+    const main = screen.getByRole("main");
+    expect(main.compareDocumentPosition(nav as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(header()).queryByRole("navigation")).toBeNull();
+    expect(tabNames(nav as HTMLElement)).toEqual(["Home", "Questions", "Money", "Taxes", "Settings"]);
+    expect(within(nav as HTMLElement).getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: /menu/i })).toBeNull();
+    // The narrow header names the page beside the mark, with Sync, the switcher and ? (spec §6.3).
+    expect(within(header()).getByText("Transactions")).toBeInTheDocument();
+    expect(within(header()).getByRole("link", { name: "Help" })).toBeInTheDocument();
   });
 
-  it("keeps the sidebar and no Menu button at 800px and wider", async () => {
+  test("at 800px and wider the tabs sit in the header and there is no bottom bar", async () => {
     stubViewport(false);
     render(
       <TestProviders fetch={mockFetch(defaultRoutes()).fetch}>
-        <AppShell nav={BOOKS_NAV} />
+        <AppShell />
       </TestProviders>,
     );
-    expect(await screen.findByRole("navigation", { name: "Books" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open menu" })).not.toBeInTheDocument();
-  });
-
-  it("shows the same nav in the panel, accountant group included", async () => {
-    renderNarrow();
-    await userEvent.click(await openButton());
-    const nav = await screen.findByRole("navigation", { name: "Books" });
-    expect(within(nav).getByRole("link", { name: "Home" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Lock a month" })).toBeInTheDocument();
-    const toggle = within(nav).getByRole("button", { name: /For your accountant/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(within(nav).queryByRole("link", { name: "Journal entries" })).not.toBeInTheDocument();
-    await userEvent.click(toggle);
-    expect(within(nav).getByRole("link", { name: "Journal entries" })).toBeInTheDocument();
-  });
-
-  it("moves focus into the menu and back", async () => {
-    renderNarrow();
-    const button = await openButton();
-    await userEvent.click(button);
-    const nav = await screen.findByRole("navigation", { name: "Books" });
-    const links = within(nav).getAllByRole("link");
-    expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(links[0]).toHaveFocus();
-
-    // Tab from the last visible focusable (the Help link, after the collapsed accountant group) wraps to the first.
-    const last = within(nav).getByRole("link", { name: "Help" });
-    last.focus();
-    await userEvent.tab();
-    expect(links[0]).toHaveFocus();
-    await userEvent.tab({ shift: true });
-    expect(last).toHaveFocus();
-
-    // Esc works with focus on the accountant toggle too.
-    within(nav)
-      .getByRole("button", { name: /For your accountant/ })
-      .focus();
-    await userEvent.click(within(nav).getByRole("button", { name: /For your accountant/ }));
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
-    expect(button).toHaveFocus();
-    expect(button).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("keeps Tab inside when the accountant group is open", async () => {
-    renderNarrow();
-    await userEvent.click(await openButton());
-    const nav = await screen.findByRole("navigation", { name: "Books" });
-    await userEvent.click(within(nav).getByRole("button", { name: /For your accountant/ }));
-    const links = within(nav).getAllByRole("link");
-    links.at(-1)?.focus();
-    await userEvent.tab();
-    expect(links[0]).toHaveFocus();
-    await userEvent.tab({ shift: true });
-    expect(links.at(-1)).toHaveFocus();
-  });
-
-  it("closes on a link click, and navigates", async () => {
-    renderNarrow();
-    const button = await openButton();
-    await userEvent.click(button);
-    const nav = await screen.findByRole("navigation", { name: "Books" });
-    await userEvent.click(within(nav).getByRole("link", { name: "Lock a month" }));
-    expect(screen.getByTestId("location")).toHaveTextContent("/month-end/lock");
-    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
-    expect(button).toHaveFocus();
-  });
-
-  it("closes on a click outside the panel", async () => {
-    renderNarrow();
-    const button = await openButton();
-    await userEvent.click(button);
-    await screen.findByRole("navigation", { name: "Books" });
-    await userEvent.click(document.querySelector(".mb-navmenu__scrim") as Element);
-    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
-    expect(button).toHaveFocus();
-  });
-
-  it("Esc closes only the top layer", async () => {
-    renderNarrow(<PageWithDialog startOpen />);
-    const button = await openButton();
-    expect(screen.getByRole("dialog", { name: "Over the page" })).toBeInTheDocument();
-    // A dialog over the page: Esc closes the dialog and leaves the menu state alone.
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(button).toHaveAttribute("aria-expanded", "false");
-  });
-
-  it("Esc in a dialog does not also close an open menu, and Esc in the menu closes the menu", async () => {
-    renderNarrow(<PageWithDialog />);
-    const button = await openButton();
-    await userEvent.click(button);
-    await userEvent.keyboard("{Escape}");
-    expect(button).toHaveAttribute("aria-expanded", "false");
-    // Open the menu again, then a dialog over it (opened programmatically from the page behind).
-    await userEvent.click(button);
-    act(() => screen.getByRole("button", { name: "Show dialog", hidden: true }).click());
-    expect(await screen.findByRole("dialog", { name: "Over the page" })).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(within(header()).getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(document.querySelectorAll('nav[aria-label="Main"]')).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /menu/i })).toBeNull();
   });
 });

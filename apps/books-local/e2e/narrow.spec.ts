@@ -1,82 +1,48 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { mainNav, openQuestion } from "./setup.ts";
 
-// The nav at narrow widths (spec §5.1): below 800px the sidebar folds into a Menu button; at 800px it is back, and
-// the header lines up with the sidebar brand and the period is never cut off.
+// The Coach shell at narrow widths (spec §6.2, §6.3): below 800px the five tabs move to a bottom bar after the page;
+// from 800px they sit in the header and there is no bottom bar. There is no Menu button at any width.
 
-const lockTitle = (page: Page): Locator => page.getByRole("heading", { name: "Lock a month", level: 1 });
-
-/** Fails when any of the period's visible text is cut off by its box. */
-async function expectNotTruncated(page: Page): Promise<void> {
-  await expect(page.locator(".mb-period__range")).toBeVisible();
-  for (const el of await page.locator(".mb-period__range, .mb-period .mb-chip").all()) {
-    const fits = await el.evaluate((node) => node.scrollWidth <= node.clientWidth);
-    expect(fits).toBe(true);
-  }
+/** The page body never scrolls sideways (the Wave 2 floor). */
+async function expectNoSideScroll(page: Page): Promise<void> {
+  const overflow = await page.locator("html").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
 }
 
-test("at 375px the Menu button opens the nav, and Lock a month shows its title", async ({ page }) => {
+test("at 375px the bottom tab bar reaches Questions and Wrap up", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
-  await expect(page.locator(".mb-sidebar")).toHaveCount(0);
-  await expectNotTruncated(page);
-  const open = page.getByRole("button", { name: "Open menu" });
-  await expect(open).toHaveAttribute("aria-expanded", "false");
-  await open.click();
-  const nav = page.getByRole("navigation", { name: "Books" });
-  await expect(nav.getByRole("link").first()).toBeFocused();
-  await nav.getByRole("link", { name: "Lock a month" }).click();
+  await expect(page.getByRole("button", { name: /menu/i })).toHaveCount(0);
+  await expect(mainNav(page)).toHaveCount(1);
+  await expect(page.getByRole("banner").getByRole("navigation", { name: "Main" })).toHaveCount(0);
+  const tabs = mainNav(page).getByRole("link");
+  await expect(tabs).toHaveCount(5);
+  for (const tab of await tabs.all()) {
+    expect((await tab.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  // The bar sits at the bottom of the window, under the page.
+  const bar = await mainNav(page).boundingBox();
+  expect((bar?.y ?? 0) + (bar?.height ?? 0)).toBeGreaterThan(812 - 2);
+  await expectNoSideScroll(page);
+
+  await openQuestion(page, "Wrap up a month");
   await expect(page).toHaveURL(/\/month-end\/lock/);
-  await expect(lockTitle(page)).toBeVisible();
-  await expect(nav).toHaveCount(0);
-  await expect(open).toBeFocused();
-  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(mainNav(page).getByRole("link", { name: /^Questions/ })).toHaveAttribute("aria-current", "page");
+  await expectNoSideScroll(page);
 });
 
-const bottom = (page: Page, selector: string): Promise<number> =>
-  page
-    .locator(selector)
-    .first()
-    .evaluate((el) => el.getBoundingClientRect().bottom);
-
-// The header may wrap onto a second row; the sidebar brand follows it, so the two borders meet at every width with a
-// sidebar. The pages are the ones that show the period chip.
-for (const width of [800, 960]) {
-  for (const path of [
-    "/",
-    "/reports/profit-and-loss",
-    "/reports/balance-sheet",
-    "/reports/cash-flow",
-    "/transactions",
-  ]) {
-    test(`at ${width}px ${path}: the header lines up with the brand and the period fits`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(path);
-      await expect(page.getByRole("button", { name: "Open menu" })).toHaveCount(0);
-      await expectNotTruncated(page);
-      expect(Math.abs((await bottom(page, ".mb-header")) - (await bottom(page, ".mb-brand")))).toBeLessThanOrEqual(1);
-    });
-  }
-}
-
-test("at 800px the sidebar reaches Lock a month", async ({ page }) => {
+test("at 800px the header tabs show and there is no bottom bar", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto("/");
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Lock a month" }).click();
-  await expect(lockTitle(page)).toBeVisible();
-});
-
-test("at 800px the brand follows a header that wraps onto a second row", async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 900 });
-  await page.goto("/reports/profit-and-loss");
-  await page.locator(".mb-header__title").evaluate((el) => {
-    const long = el.ownerDocument.createElement("p");
-    long.textContent = "A very long screen title that has to wrap onto several lines in the header ".repeat(4);
-    el.append(long);
-  });
-  const height = await page.locator(".mb-header").evaluate((el) => el.getBoundingClientRect().height);
-  expect(height).toBeGreaterThan(56);
-  await expect
-    .poll(async () => Math.abs((await bottom(page, ".mb-header")) - (await bottom(page, ".mb-brand"))))
-    .toBeLessThanOrEqual(1);
+  await expect(page.getByRole("button", { name: /menu/i })).toHaveCount(0);
+  await expect(mainNav(page)).toHaveCount(1);
+  const tabs = page.getByRole("banner").getByRole("navigation", { name: "Main" });
+  await expect(tabs.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+  await tabs.getByRole("link", { name: "Money" }).click();
+  await expect(page).toHaveURL(/\/money(\?|$)/);
+  await expect(tabs.getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
+  await expectNoSideScroll(page);
 });
