@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coach v2: The letter</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F7F9}
+a{color:#2E7D6B}a:hover{color:#1F5A4D}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #73C1AE;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F6F7F9; color: #192332; font-family: Manrope, -apple-system, BlinkMacSystemFont, sans-serif; font-variant-numeric: tabular-nums;">
+
+  <div style="border-bottom: 2px dashed #B4BDCA; background: #EEF1F5;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; color: #4F5A6B;">
+      <span style="font-weight: 700;">Prototype: view as</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+        <sc-for list="{{fixtures}}" as="f" hint-placeholder-count="2">
+          <button type="button" onClick="{{f.pick}}" aria-pressed="{{f.pressed}}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: {{f.border}}; background: {{f.bg}}; color: #192332; font: 600 13px Manrope, sans-serif;">{{f.label}}</button>
+        </sc-for>
+      </div>
+      <span style="font-weight: 700;">Letter</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+        <sc-for list="{{states}}" as="s" hint-placeholder-count="2">
+          <button type="button" onClick="{{s.pick}}" aria-pressed="{{s.pressed}}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: {{s.border}}; background: {{s.bg}}; color: #192332; font: 600 13px Manrope, sans-serif;">{{s.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+
+  <header style="background: #FFFFFF; border-bottom: 1px solid #E3E7EE;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px;">
+      <a href="V2-Home.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #192332;">
+        <img src="/_blob/58afcb70254765551de2620bd935b20e" alt="" style="width: 34px; height: 23px;">
+        <span style="font-weight: 700; font-size: 16px;">Maslow Books</span>
+      </a>
+      <nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto;">
+        <a href="V2-Home.dc.html" aria-current="page" style="padding: 10px 14px; border-radius: 10px; background: #EEF1F5; color: #192332; font-weight: 700; font-size: 15px; text-decoration: none;">Home</a>
+        <a href="V2-Checkin.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Questions</a>
+        <a href="V2-Ahead.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Ahead</a>
+        <a href="V2-TaxMoney.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Taxes</a>
+        <a href="V2-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Settings</a>
+      </nav>
+      <label style="flex: 0 1 260px; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid #C9D0DB; background: #FFFFFF; color: #545F70;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input type="search" placeholder="Search your books" aria-label="Search your books" style="border: 0; outline: none; font: 500 15px Manrope, sans-serif; color: #192332; width: 100%; background: transparent;">
+      </label>
+    </div>
+  </header>
+
+  <main style="max-width: 720px; margin: 0 auto; padding: 48px 24px 72px; display: flex; flex-direction: column; gap: 40px;">
+
+    <section aria-labelledby="letter" style="display: flex; flex-direction: column; gap: 16px;">
+      <p style="margin: 0; font-size: 14px; color: #545F70; font-weight: 600;">Monday, November 23</p>
+      <h1 id="letter" style="margin: 0; font-size: 38px; line-height: 45px; font-weight: 700; letter-spacing: -0.8px;">{{v.headline}}</h1>
+      <p style="margin: 0; font-size: 19px; line-height: 31px; color: #33404F;">{{v.body}}</p>
+
+      <sc-if value="{{v.hasActions}}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; padding-top: 4px;">
+          <sc-for list="{{actions}}" as="a" hint-placeholder-count="2">
+            <button type="button" onClick="{{a.pick}}" style="min-height: 48px; padding: 0 20px; border-radius: 14px; border: {{a.border}}; background: {{a.bg}}; color: {{a.fg}}; font: 700 15px Manrope, sans-serif;">{{a.label}}</button>
+          </sc-for>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{hasResponse}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 0; padding: 14px 16px; border-radius: 14px; background: #E9F5F1; color: #1F5A4D; font-size: 15px; line-height: 23px; font-weight: 600;">{{response}}</p>
+      </sc-if>
+
+      <sc-if value="{{v.hasChecks}}" hint-placeholder-val="{{ false }}">
+        <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px;">
+          <sc-for list="{{v.checks}}" as="k" hint-placeholder-count="4">
+            <li style="display: flex; gap: 12px; align-items: flex-start; font-size: 16px; line-height: 24px; color: #33404F;">
+              <span style="width: 24px; height: 24px; border-radius: 999px; background: {{k.bg}}; color: {{k.fg}}; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800;">{{k.mark}}</span>
+              <span>{{k.text}}</span>
+            </li>
+          </sc-for>
+        </ul>
+      </sc-if>
+
+      <p style="margin: 0; font-size: 13px; line-height: 20px; color: #545F70; display: flex; gap: 8px; align-items: center;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+        {{v.freshness}}
+      </p>
+    </section>
+
+    <section aria-labelledby="month" style="display: flex; flex-direction: column; gap: 12px;">
+      <h2 id="month" style="margin: 0; font-size: 20px; font-weight: 700;">{{v.monthTitle}}</h2>
+      <div style="display: flex; flex-wrap: wrap; gap: 12px;">
+        <sc-for list="{{v.figures}}" as="g" hint-placeholder-count="3">
+          <div style="flex: 1 1 180px; padding: 16px 18px; background: {{g.bg}}; border: 1px solid {{g.line}}; border-radius: 16px;">
+            <div style="font-size: 14px; color: {{g.fg}}; font-weight: 600;">{{g.label}}</div>
+            <div style="font-size: 26px; font-weight: 700; letter-spacing: -0.5px; padding-top: 4px; color: {{g.fg}};">{{g.value}}</div>
+            <div style="font-size: 13px; color: {{g.fg}}; padding-top: 2px;">{{g.note}}</div>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <a href="V2-Checkin.dc.html" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 22px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; text-decoration: none; color: #192332;">
+      <span style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px;">
+        <span style="font-size: 19px; font-weight: 700;">{{v.checkinTitle}}</span>
+        <span style="font-size: 15px; line-height: 23px; color: #545F70;">{{v.checkinText}}</span>
+      </span>
+      <span style="height: 48px; padding: 0 22px; border-radius: 14px; background: #192332; color: #FFFFFF; font-weight: 700; font-size: 15px; display: flex; align-items: center;">Start</span>
+    </a>
+
+    <section aria-labelledby="coming" style="display: flex; flex-direction: column;">
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px;">
+        <h2 id="coming" style="margin: 0; font-size: 20px; font-weight: 700;">Coming up</h2>
+        <a href="V2-Ahead.dc.html" style="font-weight: 700; font-size: 15px;">See what's ahead</a>
+      </div>
+      <sc-for list="{{v.coming}}" as="c" hint-placeholder-count="3">
+        <div style="display: flex; gap: 20px; padding: 14px 0; border-top: 1px solid #E3E7EE;">
+          <div style="flex: 0 0 64px; font-weight: 700; font-size: 15px;">{{c.date}}</div>
+          <div style="flex: 1 1 auto; font-size: 15px; line-height: 23px; color: #33404F;">{{c.text}}</div>
+        </div>
+      </sc-for>
+    </section>
+
+    <p style="margin: 0; font-size: 13px; line-height: 20px; color: #545F70; border-top: 1px solid #E3E7EE; padding-top: 14px;">We speak up at most once a week. Everything else waits here until you look. Heads-ups are on; you can turn them off in Settings.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1120}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { fixture: 'fern', letter: 'one', response: '' };
+  }
+
+  views() {
+    const ok = (text) => ({ text, mark: '✓', bg: '#2E7D6B', fg: '#FFFFFF' });
+    const miss = (text) => ({ text, mark: '!', bg: '#FCE7C4', fg: '#7A4E06' });
+    const wait = (text) => ({ text, mark: '…', bg: '#E3E7EE', fg: '#4F5A6B' });
+    const fig = (label, value, note, tone) => tone === 'good'
+      ? { label, value, note, bg: '#E9F5F1', line: '#C5E6DC', fg: '#1F5A4D' }
+      : tone === 'warn'
+        ? { label, value, note, bg: '#FFF6E6', line: '#F3DDB0', fg: '#6B4505' }
+        : { label, value, note, bg: '#FFFFFF', line: '#E3E7EE', fg: '#192332' };
+    const fernFigures = [fig('Money in', '$33,300', 'From 4 clients'), fig('Money out', '$21,060', 'Biggest: payroll, $11,400'), fig('Kept', '$12,240', '$2,100 more than September', 'good')];
+    const fernComing = [
+      { date: 'Dec 1', text: 'Wrap up October. 3 answers left.' },
+      { date: 'Jan 15', text: 'Estimated tax: $3,100 put aside of $4,200. Amount from Priya, entered Feb 12.' },
+      { date: 'Feb 1', text: 'Contractor forms, if the 2 people you paid over $2,000 are contractors.' }
+    ];
+    const fernCheckin = { checkinTitle: '3 questions from this week', checkinText: 'About 2 minutes. We picked the ones that change your numbers most; 9 smaller ones can wait.' };
+    const diazComing = [
+      { date: 'Dec 1', text: 'Upload November statements for checking and the card.' },
+      { date: 'Jan 15', text: 'Estimated tax payment date. Pick a set-aside amount and we’ll keep a running total.' }
+    ];
+    return {
+      fern: {
+        one: {
+          headline: 'Good morning, Jordan. One thing this week.',
+          body: 'Northlight Co.’s $8,200 retainer hasn’t arrived this month. It came on the 5th for the last six months. If it has ended, a usual month brings in about $25,100 instead of $33,300, and we’ll update what’s ahead.',
+          hasActions: true, hasChecks: false, checks: [],
+          actions: [['It has ended', 'Got it. Ahead now shows your months without Northlight.'], ['It’s just late', 'Okay. We’ll look again Friday and only mention it if it’s still missing.'], ['Don’t tell me about this', 'We won’t mention Northlight’s payments again. You can undo this in Settings.']],
+          freshness: 'Checked this morning, using Mercury checking and savings through November 23.',
+          monthTitle: 'October: you kept $12,240', figures: fernFigures, coming: fernComing, ...fernCheckin
+        },
+        clear: {
+          headline: 'Good morning, Jordan. Nothing needs a decision this week.',
+          body: 'Here is what we checked, so you can see why.',
+          hasActions: false, hasChecks: true, actions: [],
+          checks: [
+            ok('Checking stays above your $15,000 cushion for the next 6 weeks, through January 4.'),
+            ok('Tax money: $4,200 put aside, matching Priya’s January 15 amount.'),
+            ok('Every client who usually pays by now has paid.'),
+            ok('No new or higher repeating costs since last week.')
+          ],
+          freshness: 'Checked this morning, using Mercury checking and savings through November 23.',
+          monthTitle: 'October: you kept $12,240', figures: fernFigures, ...fernCheckin,
+          checkinTitle: '3 quick questions, when you have 2 minutes',
+          coming: [
+            { date: 'Dec 1', text: 'Wrap up October. 3 answers left.' },
+            { date: 'Jan 15', text: 'Estimated tax: $4,200 put aside of $4,200. Amount from Priya, entered Feb 12.' },
+            { date: 'Feb 1', text: 'Contractor forms, if the 2 people you paid over $2,000 are contractors.' }
+          ]
+        }
+      },
+      diaz: {
+        cant: {
+          headline: 'Good morning, Marco. We can’t tell much yet.',
+          body: 'Your October card statement isn’t in, so we can’t check October’s spending, what was personal, or what to put aside for taxes. Checking is in through October 31.',
+          hasActions: true, hasChecks: true,
+          actions: [['Upload card statement', 'Drop the PDF or CSV here. We’ll check it adds up before anything is saved.'], ['I don’t have it yet', 'No problem. We’ll ask again when your November statements are due.']],
+          checks: [
+            ok('Checking (Ledgerline ••2290): in through October 31.'),
+            miss('Card (••8812): October statement missing. Last one ends September 30.'),
+            wait('Looking ahead: needs 3 months of history. You have 2 of 3.')
+          ],
+          freshness: 'Your newest data is from October 31, uploaded November 22.',
+          monthTitle: 'October so far: checking only',
+          figures: [fig('Came in', '$9,200', 'Customer payments into checking'), fig('Went out', '$3,480', 'From checking only'), fig('Card spending', 'Not in yet', 'Upload the October statement', 'warn')],
+          coming: diazComing,
+          checkinTitle: '3 questions from your checking statement', checkinText: 'About 2 minutes. The card questions come when its statement is in.'
+        },
+        one: {
+          headline: 'Good morning, Marco. Your October statements are in.',
+          body: 'One thing: October brought in $9,200 from customers, and you haven’t picked an amount to put aside for taxes yet. Most self-employed people set aside part of each payment so the bill in January and April isn’t a shock.',
+          hasActions: true, hasChecks: false, checks: [],
+          actions: [['Pick an amount', 'Opening Tax money, where you can choose a percentage.'], ['Not now', 'Okay. We’ll keep a list of what you’d have put aside, and ask again after November.']],
+          freshness: 'Checking and card are in through October 31, uploaded November 22.',
+          monthTitle: 'October: business only',
+          figures: [fig('Came in', '$9,200', 'From 6 customers'), fig('Business costs', '$5,900', 'Biggest: materials, $3,150'), fig('Personal on the business card', '$640', 'Not counted in your business numbers', 'warn')],
+          coming: diazComing,
+          checkinTitle: '3 questions, then 20 routine items', checkinText: 'About 5 minutes for all 64 of October’s transactions. We filed 41 from what you’ve told us before.'
+        }
+      }
+    };
+  }
+
+  renderVals() {
+    const { fixture, letter, response } = this.state;
+    const all = this.views();
+    const v = all[fixture][letter] || Object.values(all[fixture])[0];
+    const seg = (on) => ({ pressed: on ? 'true' : 'false', border: on ? '2px solid #192332' : '1px solid #C9D0DB', bg: on ? '#FFFFFF' : 'transparent' });
+    const fixtures = [['fern', 'Fernhill Labs: S-corp, daily sync'], ['diaz', 'Diaz Electric: sole prop, monthly upload']].map(([id, label]) => ({
+      label, ...seg(fixture === id),
+      pick: () => this.setState({ fixture: id, letter: id === 'fern' ? 'one' : 'cant', response: '' })
+    }));
+    const stateLabels = fixture === 'fern' ? [['one', 'One thing'], ['clear', 'All clear']] : [['cant', 'Can’t tell yet'], ['one', 'After upload']];
+    const states = stateLabels.map(([id, label]) => ({ label, ...seg(letter === id), pick: () => this.setState({ letter: id, response: '' }) }));
+    const actions = (v.actions || []).map(([label, reply], i) => ({
+      label,
+      border: i === 0 ? '0' : '1px solid #C9D0DB',
+      bg: i === 0 ? '#192332' : '#FFFFFF',
+      fg: i === 0 ? '#FFFFFF' : '#192332',
+      pick: () => this.setState({ response: reply })
+    }));
+    return { v, fixtures, states, actions, response, hasResponse: response !== '' };
+  }
+}
+</script>
+</body>
+</html>

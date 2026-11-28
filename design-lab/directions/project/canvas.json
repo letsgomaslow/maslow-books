@@ -1,0 +1,51 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-11-23T10:05:00Z" },
+  "title": "Maslow Books: two more directions",
+  "launch": { "view": "canvas", "page": "cfo" },
+  "pages": [
+    { "id": "directions", "name": "Directions B and C" },
+    { "id": "cfo", "name": "Coach v2: CFO habits" }
+  ],
+  "boards": {
+    "Main.dc.html": { "x": 0, "y": 0, "w": 1280, "h": 1060, "title": "B. Coach: Home", "expand": "fill", "is_interactive": true },
+    "B-Question.dc.html": { "x": 1360, "y": 0, "w": 1280, "h": 900, "title": "B. Coach: Weekly check-in", "expand": "fill", "is_interactive": true },
+    "B-Taxes.dc.html": { "x": 2720, "y": 0, "w": 1280, "h": 1060, "title": "B. Coach: Taxes, step by step", "expand": "fill" },
+    "B-Phone.dc.html": { "x": 4080, "y": 0, "w": 390, "h": 844, "title": "B. Coach: Phone" },
+    "C-Home.dc.html": { "x": 0, "y": 1500, "w": 1280, "h": 1120, "title": "C. Money map: Home", "expand": "fill", "is_interactive": true },
+    "C-Month.dc.html": { "x": 1360, "y": 1500, "w": 1280, "h": 1060, "title": "C. Money map: October", "expand": "fill", "is_interactive": true },
+    "C-Taxes.dc.html": { "x": 2720, "y": 1500, "w": 1280, "h": 1060, "title": "C. Money map: Taxes", "expand": "fill" },
+    "C-Phone.dc.html": { "x": 4080, "y": 1500, "w": 390, "h": 844, "title": "C. Money map: Phone" },
+    "V2-Home.dc.html": { "x": 0, "y": 0, "w": 1280, "h": 1120, "title": "1. The letter: one thing, all clear, or can't tell yet", "page": "cfo", "expand": "fill", "is_interactive": true },
+    "V2-Checkin.dc.html": { "x": 1360, "y": 0, "w": 1280, "h": 1180, "title": "2. Check-in after import", "page": "cfo", "expand": "fill", "is_interactive": true },
+    "V2-TaxMoney.dc.html": { "x": 2720, "y": 0, "w": 1280, "h": 1060, "title": "3. Tax money", "page": "cfo", "expand": "fill", "is_interactive": true },
+    "V2-Ahead.dc.html": { "x": 4080, "y": 0, "w": 1280, "h": 1300, "title": "4. Ahead: the CFO's home", "page": "cfo", "expand": "fill", "is_interactive": true },
+    "V2-Purchase.dc.html": { "x": 5440, "y": 0, "w": 1280, "h": 1060, "title": "5. Check a purchase", "page": "cfo", "expand": "fill", "is_interactive": true }
+  },
+  "order": [
+    "Main.dc.html",
+    "B-Question.dc.html",
+    "B-Taxes.dc.html",
+    "B-Phone.dc.html",
+    "C-Home.dc.html",
+    "C-Month.dc.html",
+    "C-Taxes.dc.html",
+    "C-Phone.dc.html",
+    "V2-Home.dc.html",
+    "V2-Checkin.dc.html",
+    "V2-TaxMoney.dc.html",
+    "V2-Ahead.dc.html",
+    "V2-Purchase.dc.html"
+  ],
+  "notes": {
+    "titleB": { "x": 0, "y": -300, "text": "Option B: Coach. Books as a short weekly conversation", "kind": "title1", "maxW": 4470 },
+    "stickyB": { "x": 4550, "y": 0, "w": 440, "size": "m", "fill": "teal", "text": "Coach\n\nFor owners who don't know bookkeeping and don't want to learn it.\n\nThe app asks plain questions (\"What was this lunch?\") instead of showing categories and ledgers. Accounting terms appear small, under the everyday answer, so people learn them by osmosis.\n\nLook: white, navy text, one teal accent. The only gradient is the Maslow mark.\n\nFeels like: a calm letter from a good bookkeeper." },
+    "titleC": { "x": 0, "y": 1200, "text": "Option C: Money map. Where your money is, at a glance", "kind": "title1", "maxW": 4470 },
+    "stickyC": { "x": 4550, "y": 1500, "w": 440, "size": "m", "fill": "blue", "text": "Money map\n\nFor owners who think in \"what's mine to spend\" and \"what do I owe\", not debits and credits.\n\nHome splits cash into taxes to set aside, bills coming up and safe to spend. The year is a row of 12 months, each showing whether its books are done. Time is the navigation.\n\nLook: cool grey ground, white surfaces, flat Maslow data colours. No glass, no gradients.\n\nFeels like: a banking app's clarity, with the books underneath." },
+    "stickyA": { "x": 4550, "y": 760, "w": 440, "size": "s", "fill": "purple", "text": "Option A (already built): Aurora Glass. Dark-first, glass, living gradient, full working prototype.\nhttps://claude.ai/artifact/VPryWWiE8NctDcfJHNR2us" },
+    "titleV2": { "x": 0, "y": -300, "page": "cfo", "text": "Coach v2: the CFO habits, without the CFO", "kind": "title1", "maxW": 6720 },
+    "stickyV2": { "x": 6800, "y": 0, "w": 460, "size": "m", "fill": "teal", "page": "cfo", "text": "How to read this page\n\nEach screen has a dashed prototype bar at the top. Switch between two owners:\n\nFernhill Labs: S-corp, bank syncs daily, has a CPA.\nDiaz Electric: sole proprietor, uploads a statement each month, 2 months of history, mixes personal spending, no accountant.\n\nThe rules every screen follows:\n- At most 1 new heads-up a week, plus 3 questions.\n- Arithmetic, not advice: tax rates come from you or your accountant.\n- Every number says what data it's based on.\n- Drafts, never sends. Never moves money.\n- No chat window, no AI character." },
+    "stickyV2b": { "x": 6800, "y": 760, "w": 460, "size": "s", "fill": "gray", "page": "cfo", "text": "Not drawn yet: phone (needs hosting), year-end questions for your accountant, the monthly leak line, the accountant cover note. Research and critique: design-lab/research/ai-cfo/." }
+  },
+  "designSystems": []
+}

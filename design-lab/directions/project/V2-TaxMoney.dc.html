@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coach v2: Tax money</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F7F9}
+a{color:#2E7D6B}a:hover{color:#1F5A4D}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid #73C1AE;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F6F7F9; color: #192332; font-family: Manrope, -apple-system, BlinkMacSystemFont, sans-serif; font-variant-numeric: tabular-nums;">
+
+  <div style="border-bottom: 2px dashed #B4BDCA; background: #EEF1F5;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; color: #4F5A6B;">
+      <span style="font-weight: 700;">Prototype: view as</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+        <sc-for list="{{fixtures}}" as="f" hint-placeholder-count="2">
+          <button type="button" onClick="{{f.pick}}" aria-pressed="{{f.pressed}}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: {{f.border}}; background: {{f.bg}}; color: #192332; font: 600 13px Manrope, sans-serif;">{{f.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+
+  <header style="background: #FFFFFF; border-bottom: 1px solid #E3E7EE;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px;">
+      <a href="V2-Home.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #192332;">
+        <img src="/_blob/58afcb70254765551de2620bd935b20e" alt="" style="width: 34px; height: 23px;">
+        <span style="font-weight: 700; font-size: 16px;">Maslow Books</span>
+      </a>
+      <nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto;">
+        <a href="V2-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Home</a>
+        <a href="V2-Checkin.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Questions</a>
+        <a href="V2-Ahead.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Ahead</a>
+        <a href="V2-TaxMoney.dc.html" aria-current="page" style="padding: 10px 14px; border-radius: 10px; background: #EEF1F5; color: #192332; font-weight: 700; font-size: 15px; text-decoration: none;">Taxes</a>
+        <a href="V2-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Settings</a>
+      </nav>
+    </div>
+  </header>
+
+  <main style="max-width: 1040px; margin: 0 auto; padding: 44px 24px 72px; display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start;">
+
+    <div style="flex: 999 1 580px; min-width: 0; display: flex; flex-direction: column; gap: 22px;">
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <h1 style="margin: 0; font-size: 38px; line-height: 45px; font-weight: 700; letter-spacing: -0.8px;">Tax money</h1>
+        <p style="margin: 0; font-size: 17px; line-height: 27px; color: #33404F;">{{v.intro}}</p>
+        <p style="margin: 0; font-size: 13px; color: #545F70;">{{v.freshness}}</p>
+      </div>
+
+      <sc-if value="{{fern}}" hint-placeholder-val="{{ true }}">
+        <section aria-labelledby="fsrc" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 14px;">
+          <h2 id="fsrc" style="margin: 0; font-size: 20px; font-weight: 700;">For January 15</h2>
+          <p style="margin: 0; font-size: 17px; line-height: 27px; color: #33404F;"><strong style="color: #192332; font-size: 24px;">$3,100</strong> put aside in Mercury Savings ••4410, toward <strong style="color: #192332;">$4,200</strong>.</p>
+          <div style="height: 12px; border-radius: 999px; background: #E3E7EE; overflow: hidden;" role="img" aria-label="$3,100 of $4,200"><div style="width: 74%; height: 12px; background: #2E7D6B;"></div></div>
+          <p style="margin: 0; font-size: 15px; line-height: 23px; color: #33404F;">Moving $1,100 more would match the January amount. You move money in your own bank; we'll notice it when it lands.</p>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px 16px; padding-top: 4px; border-top: 1px solid #E3E7EE; font-size: 14px; color: #545F70;">
+            <span style="padding-top: 10px;"><strong style="color: #192332;">$4,200</strong> from Priya's estimate (you entered it Feb 12)</span>
+            <span style="padding-top: 10px;"><strong style="color: #192332;">25%</strong> set-aside rate from Priya (you entered it Feb 12)</span>
+          </div>
+        </section>
+
+        <section aria-labelledby="fdep" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 4px;">
+          <h2 id="fdep" style="margin: 0 0 10px; font-size: 20px; font-weight: 700;">From recent client payments</h2>
+          <sc-for list="{{deposits}}" as="d" hint-placeholder-count="3">
+            <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 12px 0; border-top: 1px solid #E3E7EE;">
+              <span style="font-size: 15px; font-weight: 700;">{{d.who}}</span>
+              <span style="font-size: 15px; font-weight: 700; text-align: right;">{{d.share}}</span>
+              <span style="font-size: 14px; color: #545F70;">{{d.detail}}</span>
+              <span style="font-size: 14px; color: {{d.statusColor}}; text-align: right; font-weight: 600;">{{d.status}}</span>
+            </div>
+          </sc-for>
+        </section>
+      </sc-if>
+
+      <sc-if value="{{diaz}}" hint-placeholder-val="{{ false }}">
+        <sc-if value="{{choosing}}" hint-placeholder-val="{{ true }}">
+          <section aria-labelledby="dpick" style="background: #FFFFFF; border: 2px solid #192332; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 14px;">
+            <h2 id="dpick" style="margin: 0; font-size: 22px; line-height: 29px; font-weight: 700;">How much of what you keep should we set aside?</h2>
+            <p style="margin: 0; font-size: 16px; line-height: 25px; color: #33404F;">A rule of thumb many tax-prep and banking apps for the self-employed use is <strong>25 to 30%</strong> of profit, to cover self-employment tax and income tax. It's a general guide, not a number for you: your whole tax picture decides that, and an accountant or tax software can give you a better one.</p>
+            <div role="group" aria-label="Set-aside amount" style="display: flex; flex-wrap: wrap; gap: 10px;">
+              <sc-for list="{{choices}}" as="c" hint-placeholder-count="4">
+                <button type="button" onClick="{{c.pick}}" style="min-height: 52px; padding: 0 20px; border-radius: 14px; border: {{c.border}}; background: {{c.bg}}; color: {{c.fg}}; font: 700 15px Manrope, sans-serif;">{{c.label}}</button>
+              </sc-for>
+            </div>
+          </section>
+        </sc-if>
+
+        <sc-if value="{{asked}}" hint-placeholder-val="{{ false }}">
+          <p style="margin: 0; padding: 16px 18px; border-radius: 16px; background: #EEF1F5; font-size: 15px; line-height: 23px; color: #33404F;">Okay. We'll leave the amount blank, not guess one, and ask again after your November statements. <button type="button" onClick="{{reset}}" style="border: 0; background: transparent; color: #2E7D6B; font: 700 15px Manrope, sans-serif; padding: 0;">Pick one now</button></p>
+        </sc-if>
+
+        <sc-if value="{{chosen}}" hint-placeholder-val="{{ false }}">
+          <section aria-labelledby="dsum" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 14px;">
+            <h2 id="dsum" style="margin: 0; font-size: 20px; font-weight: 700;">Should be put aside so far</h2>
+            <p style="margin: 0; font-size: 17px; line-height: 27px; color: #33404F;"><strong style="color: #192332; font-size: 24px;">{{dAmount}}</strong> at {{dRate}} of the $5,600 you kept after business costs in September and October.</p>
+            <div style="display: flex; flex-direction: column; gap: 0;">
+              <div style="display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid #E3E7EE; font-size: 15px;"><span>September: kept $2,300</span><strong>{{dSep}}</strong></div>
+              <div style="display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid #E3E7EE; border-bottom: 1px solid #E3E7EE; font-size: 15px;"><span>October: kept $3,300</span><strong>{{dOct}}</strong></div>
+            </div>
+            <p style="margin: 0; font-size: 14px; line-height: 22px; color: #545F70;">{{dRate}}, your choice from a general guide. <button type="button" onClick="{{reset}}" style="border: 0; background: transparent; color: #2E7D6B; font: 700 14px Manrope, sans-serif; padding: 0;">Change it</button></p>
+            <div style="padding: 14px 16px; border-radius: 14px; background: #FFF6E6; font-size: 15px; line-height: 23px; color: #5C3D05;">You don't have a separate account for tax money yet, so this is a running total, not money we can see set aside. If you open one, mark it here and we'll count what you move into it.</div>
+          </section>
+        </sc-if>
+
+        <section aria-labelledby="djan" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 8px;">
+          <h2 id="djan" style="margin: 0; font-size: 18px; font-weight: 700;">January 15: estimated tax payment date</h2>
+          <p style="margin: 0; font-size: 15px; line-height: 24px; color: #33404F;">How much to pay is something to confirm with a tax professional or the IRS worksheet for estimated tax (Form 1040-ES). When you have a number, enter it and we'll track it here.</p>
+        </section>
+      </sc-if>
+    </div>
+
+    <aside style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 16px;">
+      <div style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 700;">What we do, and don't</h2>
+        <p style="margin: 0; font-size: 14px; line-height: 22px; color: #33404F;">We do the arithmetic with a rate you or your accountant chose, and show where each number came from.</p>
+        <p style="margin: 0; font-size: 14px; line-height: 22px; color: #33404F;">We don't work out what you owe, and we never move your money.</p>
+      </div>
+      <sc-if value="{{fern}}" hint-placeholder-val="{{ true }}">
+        <div style="background: #F1ECF7; border-radius: 20px; padding: 20px 22px; font-size: 14px; line-height: 22px; color: #4B3870;">Fernhill Labs is an S corporation. Estimated tax is often paid by you personally, so how to pay it from the business is on your list of questions for Priya.</div>
+      </sc-if>
+      <p style="margin: 0; font-size: 13px; line-height: 20px; color: #545F70;">Estimates, not tax advice. Review them with your tax professional.</p>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1060}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { fixture: 'fern', rate: null, asked: false };
+  }
+
+  renderVals() {
+    const { fixture, rate, asked } = this.state;
+    const seg = (on) => ({ pressed: on ? 'true' : 'false', border: on ? '2px solid #192332' : '1px solid #C9D0DB', bg: on ? '#FFFFFF' : 'transparent' });
+    const fixtures = [['fern', 'Fernhill Labs: S-corp, has a CPA'], ['diaz', 'Diaz Electric: sole prop, no accountant']].map(([id, label]) => ({
+      label, ...seg(fixture === id), pick: () => this.setState({ fixture: id, rate: null, asked: false })
+    }));
+    const fmt = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+    const choices = [['25%', 0.25], ['30%', 0.30], ['I’ll ask someone first', null]].map(([label, r], i) => ({
+      label,
+      border: i < 2 ? '0' : '1px solid #C9D0DB',
+      bg: i < 2 ? '#192332' : '#FFFFFF',
+      fg: i < 2 ? '#FFFFFF' : '#192332',
+      pick: () => (r === null ? this.setState({ asked: true }) : this.setState({ rate: r }))
+    }));
+    const r = rate || 0.25;
+    return {
+      fixtures,
+      fern: fixture === 'fern',
+      diaz: fixture === 'diaz',
+      v: {
+        freshness: fixture === 'fern' ? 'Checked this morning, using Mercury data through November 23.' : 'Using your statements through October 31, uploaded November 22.',
+        intro: fixture === 'fern'
+          ? 'Money for taxes, kept separate so January and April aren’t a shock. The amounts come from Priya; we track them.'
+          : 'Self-employed people usually pay tax during the year, not just in April. Setting part of each payment aside makes that easier.'
+      },
+      deposits: [
+        { who: 'Paloma Health paid $11,000', detail: 'Nov 20. 25% of it', share: '$2,750', status: 'Not moved yet', statusColor: '#7A4E06' },
+        { who: 'Juniper Studio paid $14,500', detail: 'Oct 24. 25% of it', share: '$3,625', status: '$1,150 moved Oct 27', statusColor: '#1F5A4D' },
+        { who: 'Brightwater paid $7,800', detail: 'Oct 9. 25% of it', share: '$1,950', status: 'Moved Oct 10', statusColor: '#1F5A4D' }
+      ],
+      choices,
+      choosing: rate === null && !asked,
+      asked: rate === null && asked,
+      chosen: rate !== null,
+      dRate: `${Math.round(r * 100)}%`,
+      dAmount: fmt(5600 * r),
+      dSep: fmt(2300 * r),
+      dOct: fmt(3300 * r),
+      reset: () => this.setState({ rate: null, asked: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

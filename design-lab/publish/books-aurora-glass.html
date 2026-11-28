@@ -1,0 +1,1448 @@
+<title>Books Aurora Glass</title>
+<style>
+/* ==========================================================================
+   Books — "Aurora Glass" concept mockup
+   Motion is the product here, so its tokens come first.
+   ========================================================================== */
+
+:root {
+  /* ---- Motion tokens ---------------------------------------------------- */
+  /* Springs approximated with linear(): critically-damped-ish, iOS-like. */
+  --spring-snappy: linear(0, 0.2348 7.3%, 0.6309 16.7%, 0.9196 26.5%, 1.0471 34.5%, 1.0731 39.7%, 1.0623 45.9%, 1.0186 59.5%, 0.9982 72.5%, 1);
+  --spring-gentle: linear(0, 0.0862, 0.2865 10.3%, 0.5466 16.6%, 0.7905 23.5%, 0.9578 30.7%, 1.0346 36.6%, 1.0581 41.9%, 1.0545 47.9%, 1.0111 64.4%, 0.9951 79.6%, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-instant: 100ms;  /* press feedback */
+  --dur-quick: 180ms;    /* hovers, toggles */
+  --dur-base: 320ms;     /* panels, popovers */
+  --dur-spring: 560ms;   /* anything using a spring curve */
+  --dur-story: 900ms;    /* one orchestrated moment per screen */
+  --stagger: 45ms;
+
+  /* ---- Type ------------------------------------------------------------- */
+  --font-ui: -apple-system, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-num: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 19px;
+  --fs-xl: 28px;
+  --fs-2xl: 40px;
+  --fs-hero: 64px;
+
+  /* ---- Radii: hierarchy, not one-size-fits-all -------------------------- */
+  --r-chip: 999px;
+  --r-control: 12px;
+  --r-card: 22px;
+  --r-stage: 32px;
+}
+
+/* ---- Night (default) ---------------------------------------------------- */
+:root,
+[data-mode="night"] {
+  --bg: #060a17;
+  --bg-2: #0c1330;
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-strong: rgba(255, 255, 255, 0.09);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-shine: rgba(255, 255, 255, 0.22);
+  --text: #eef1ff;
+  --text-2: rgba(232, 236, 255, 0.66);
+  --text-3: rgba(232, 236, 255, 0.42);
+  --teal: #35e3b9;
+  --violet: #9b84ff;
+  --amber: #ffb764;
+  --rose: #ff7d9a;
+  --focus: #9be7ff;
+  --shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.7);
+  --aurora-1: rgba(53, 227, 185, 0.32);
+  --aurora-2: rgba(140, 110, 255, 0.34);
+  --aurora-3: rgba(255, 170, 90, 0.2);
+  color-scheme: dark;
+}
+
+[data-mode="day"] {
+  --bg: #e9edf7;
+  --bg-2: #f6f7fc;
+  --glass: rgba(255, 255, 255, 0.58);
+  --glass-strong: rgba(255, 255, 255, 0.78);
+  --glass-edge: rgba(20, 30, 70, 0.1);
+  --glass-shine: rgba(255, 255, 255, 0.95);
+  --text: #0d1430;
+  --text-2: rgba(13, 20, 48, 0.66);
+  --text-3: rgba(13, 20, 48, 0.44);
+  --teal: #0a9f7d;
+  --violet: #5b43e0;
+  --amber: #b86a00;
+  --rose: #d23b62;
+  --focus: #2a6bff;
+  --shadow: 0 24px 50px -28px rgba(30, 40, 90, 0.35);
+  --aurora-1: rgba(60, 220, 190, 0.35);
+  --aurora-2: rgba(150, 130, 255, 0.32);
+  --aurora-3: rgba(255, 190, 120, 0.35);
+  color-scheme: light;
+}
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font: 400 var(--fs-md)/1.45 var(--font-ui);
+  color: var(--text);
+  background: radial-gradient(120% 90% at 50% 0%, var(--bg-2), var(--bg) 70%);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.muted { color: var(--text-2); }
+.faint { color: var(--text-3); }
+.pos { color: var(--teal); }
+.neg { color: var(--rose); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 10px;
+}
+
+/* ---- Aurora backdrop + grain ------------------------------------------- */
+.aurora { position: fixed; inset: -20%; z-index: 0; pointer-events: none; filter: blur(70px) saturate(1.2); }
+.aurora span {
+  position: absolute; border-radius: 50%;
+  animation: drift 28s var(--ease-in-out) infinite alternate;
+}
+.aurora span:nth-child(1) { width: 55vw; height: 40vw; left: 5%; top: 0; background: var(--aurora-1); }
+.aurora span:nth-child(2) { width: 50vw; height: 45vw; right: 0; top: 10%; background: var(--aurora-2); animation-duration: 34s; animation-delay: -8s; }
+.aurora span:nth-child(3) { width: 40vw; height: 30vw; left: 35%; bottom: 5%; background: var(--aurora-3); animation-duration: 40s; animation-delay: -16s; }
+@keyframes drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(6vw, 4vh, 0) scale(1.12); }
+  100% { transform: translate3d(-4vw, -3vh, 0) scale(0.95); }
+}
+.grain {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0.06; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* ---- Glass material ----------------------------------------------------- */
+.glass {
+  background: linear-gradient(160deg, var(--glass-strong), var(--glass) 40%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-shine), var(--shadow);
+  backdrop-filter: blur(28px) saturate(1.6);
+  -webkit-backdrop-filter: blur(28px) saturate(1.6);
+}
+
+/* Data material: near-opaque so numbers keep contrast (glass is for chrome,
+   not for the figures people make decisions from). */
+.data {
+  background: color-mix(in oklab, var(--bg-2) 84%, transparent);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--glass-shine) 50%, transparent), var(--shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* ==========================================================================
+   Shell
+   ========================================================================== */
+.shell {
+  position: relative; z-index: 2;
+  display: grid; grid-template-columns: 232px 1fr;
+  height: 100%; gap: 20px; padding: 20px;
+}
+.rail {
+  border-radius: var(--r-stage);
+  display: flex; flex-direction: column; gap: 6px; padding: 18px 12px;
+}
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; font-weight: 600; font-size: var(--fs-lg); }
+.brand-mark {
+  width: 26px; height: 26px; border-radius: 8px;
+  background: conic-gradient(from 200deg, var(--teal), var(--violet), var(--amber), var(--teal));
+  box-shadow: 0 0 18px var(--aurora-2);
+}
+.company { font-size: var(--fs-xs); color: var(--text-3); font-weight: 500; display: block; }
+
+.search-pill {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 9px 12px; margin-bottom: 10px; border-radius: var(--r-control);
+  border: 1px solid var(--glass-edge); background: var(--glass); color: var(--text-2);
+  cursor: pointer; transition: background var(--dur-quick) var(--ease-out);
+}
+.search-pill:hover { background: var(--glass-strong); }
+.search-pill kbd { margin-left: auto; }
+kbd {
+  font: 500 11px/1 var(--font-ui); padding: 4px 6px; border-radius: 6px;
+  border: 1px solid var(--glass-edge); background: var(--glass); color: var(--text-2);
+}
+
+.nav { position: relative; display: flex; flex-direction: column; gap: 2px; }
+.nav-indicator {
+  position: absolute; left: 0; right: 0; height: 40px; border-radius: var(--r-control);
+  background: var(--glass-strong); border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--glass-shine);
+  transition: transform var(--dur-spring) var(--spring-snappy);
+}
+.nav button {
+  position: relative; z-index: 1; display: flex; align-items: center; gap: 12px;
+  height: 40px; padding: 0 12px; border: 0; background: none; border-radius: var(--r-control);
+  color: var(--text-2); cursor: pointer; text-align: left; font-weight: 500;
+  transition: color var(--dur-quick) var(--ease-out);
+}
+.nav button[aria-current="page"], .nav button:hover { color: var(--text); }
+.nav svg { width: 18px; height: 18px; flex: none; }
+.badge {
+  margin-left: auto; min-width: 22px; padding: 2px 7px; border-radius: var(--r-chip);
+  font: 600 var(--fs-xs)/1.3 var(--font-num); text-align: center;
+  background: var(--violet); color: #fff;
+  transition: transform var(--dur-spring) var(--spring-snappy), opacity var(--dur-quick);
+}
+.badge.bump { animation: bump var(--dur-spring) var(--spring-snappy); }
+.badge.is-zero { transform: scale(0); opacity: 0; }
+@keyframes bump { 0% { transform: scale(1); } 35% { transform: scale(0.72); } 100% { transform: scale(1); } }
+
+.rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 0 4px; }
+.sync { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--text-3); }
+.sync i { width: 7px; height: 7px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 0 var(--teal); animation: pulse 2.6s infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--teal) 70%, transparent); } 70%, 100% { box-shadow: 0 0 0 8px transparent; } }
+
+.theme-toggle {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-control);
+  border: 1px solid var(--glass-edge); background: var(--glass); color: var(--text-2); cursor: pointer;
+}
+.theme-toggle svg { width: 16px; height: 16px; transition: transform var(--dur-spring) var(--spring-gentle); }
+[data-mode="day"] .theme-toggle svg { transform: rotate(180deg); }
+
+/* ---- Stage -------------------------------------------------------------- */
+.stage { position: relative; overflow: hidden auto; border-radius: var(--r-stage); padding: 8px 8px 80px; scrollbar-width: thin; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 8px 22px; }
+.period {
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: var(--r-chip);
+  border: 1px solid var(--glass-edge); background: var(--glass); cursor: pointer; font-weight: 500;
+}
+.period small { color: var(--text-3); font-weight: 400; }
+
+.screen { display: none; }
+.screen.is-active { display: block; }
+::view-transition-old(stage), ::view-transition-new(stage) { animation-duration: var(--dur-base); animation-timing-function: var(--ease-out); }
+::view-transition-old(stage) { animation-name: stage-out; }
+::view-transition-new(stage) { animation-name: stage-in; }
+@keyframes stage-out { to { opacity: 0; transform: translateY(-6px) scale(0.99); filter: blur(4px); } }
+@keyframes stage-in { from { opacity: 0; transform: translateY(10px) scale(0.99); filter: blur(6px); } }
+.stage-content { view-transition-name: stage; }
+
+/* Entrance: one orchestrated stagger per screen, not per-card sprinkles. */
+.enter > * { animation: rise var(--dur-spring) var(--spring-gentle) both; animation-delay: calc(var(--i, 0) * var(--stagger)); }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+/* ==========================================================================
+   Shared components
+   ========================================================================== */
+.card { border-radius: var(--r-card); padding: 22px; }
+.card h3 { margin: 0 0 4px; font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding: 0 16px; border-radius: var(--r-control); cursor: pointer;
+  border: 1px solid var(--glass-edge); background: var(--glass-strong); font-weight: 500;
+  transition: transform var(--dur-instant) var(--ease-out), background var(--dur-quick);
+}
+.btn:hover { background: color-mix(in oklab, var(--glass-strong) 70%, var(--text) 8%); }
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: var(--text); color: var(--bg); border-color: transparent; }
+.btn.primary:hover { background: color-mix(in oklab, var(--text) 88%, var(--violet)); }
+.btn kbd { background: transparent; }
+.btn.primary kbd { color: inherit; border-color: color-mix(in oklab, var(--bg) 30%, transparent); }
+.link { background: none; border: 0; padding: 0; color: var(--text-2); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-3); }
+.link:hover { color: var(--text); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: var(--r-chip);
+  font-size: var(--fs-sm); font-weight: 500; border: 1px solid var(--glass-edge); background: var(--glass);
+}
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--violet)); }
+
+.delta { display: inline-flex; align-items: center; gap: 4px; font: 600 var(--fs-sm) var(--font-num); }
+
+/* ---- Odometer ----------------------------------------------------------- */
+.odo { display: inline-flex; overflow: hidden; line-height: 1; height: 1em; vertical-align: top; }
+.odo .col { display: inline-flex; flex-direction: column; transition: transform var(--dur-story) var(--spring-gentle); }
+.odo .col span { height: 1em; text-align: center; }
+.odo .sym { display: inline-block; }
+
+/* ---- Sparkline draw-in -------------------------------------------------- */
+.spark path.line { fill: none; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.spark .draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw 1400ms var(--ease-out) 250ms forwards; }
+.spark .fill { opacity: 0; animation: fade 900ms var(--ease-out) 900ms forwards; }
+.spark .head { opacity: 0; animation: fade 300ms ease 1500ms forwards; }
+.spark .head-ring { transform-box: fill-box; transform-origin: center; animation: ping 2.4s var(--ease-out) 1.6s infinite; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes fade { to { opacity: 1; } }
+@keyframes ping { from { transform: scale(1); opacity: 0.6; } to { transform: scale(3.2); opacity: 0; } }
+
+/* ==========================================================================
+   Today
+   ========================================================================== */
+.brief { max-width: 880px; margin: 0 8px 26px; }
+.brief h1 { margin: 0 0 10px; font: 600 var(--fs-2xl)/1.12 var(--font-ui); letter-spacing: -0.025em; text-wrap: balance; }
+.brief p { margin: 0; font-size: var(--fs-lg); color: var(--text-2); max-width: 62ch; text-wrap: pretty; }
+
+.today-grid { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; padding: 0 8px; }
+.hero { position: relative; padding: 26px 26px 0; overflow: hidden; min-height: 330px; display: flex; flex-direction: column; }
+.hero-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.hero-amount { font: 600 var(--fs-hero)/1 var(--font-num); letter-spacing: -0.035em; margin: 8px 0 12px; display: flex; align-items: baseline; }
+.hero-amount .cents { font-size: 0.45em; color: var(--text-3); margin-left: 2px; }
+.hero-meta { display: flex; gap: 18px; align-items: center; font-size: var(--fs-sm); color: var(--text-2); }
+.runway { text-align: right; }
+.runway b { display: block; font: 600 var(--fs-xl)/1 var(--font-num); color: var(--text); }
+.hero .spark { margin: auto -26px 0; width: calc(100% + 52px); height: 150px; display: block; }
+
+.seg { display: inline-flex; padding: 3px; border-radius: var(--r-chip); background: var(--glass); border: 1px solid var(--glass-edge); position: relative; }
+.seg button { position: relative; z-index: 1; border: 0; background: none; padding: 5px 12px; border-radius: var(--r-chip); cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); font-weight: 500; }
+.seg button[aria-pressed="true"] { color: var(--text); }
+.seg .thumb { position: absolute; top: 3px; bottom: 3px; border-radius: var(--r-chip); background: var(--glass-strong); border: 1px solid var(--glass-edge); box-shadow: inset 0 1px 0 var(--glass-shine); transition: transform var(--dur-spring) var(--spring-snappy), width var(--dur-spring) var(--spring-snappy); }
+
+.needs { display: flex; flex-direction: column; gap: 10px; }
+.needs h2 { margin: 2px 4px 4px; font-size: var(--fs-md); font-weight: 600; }
+.task {
+  display: grid; grid-template-columns: 40px 1fr auto; gap: 14px; align-items: center; width: 100%;
+  padding: 14px 16px; border-radius: 18px; cursor: pointer; text-align: left;
+  transition: transform var(--dur-base) var(--spring-snappy), background var(--dur-quick);
+}
+.task:hover { transform: translateY(-2px); }
+.task:active { transform: scale(0.985); }
+.task .ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in oklab, var(--c) 18%, transparent); color: var(--c); }
+.task .ico svg { width: 20px; height: 20px; }
+.task b { display: block; font-weight: 600; }
+.task small { color: var(--text-2); font-size: var(--fs-sm); }
+.task .go { color: var(--text-3); transition: transform var(--dur-quick) var(--ease-out); }
+.task:hover .go { transform: translateX(3px); color: var(--text); }
+
+.trio { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.metric .val { font: 600 var(--fs-xl)/1.1 var(--font-num); letter-spacing: -0.02em; margin: 6px 0 10px; }
+.bars { display: flex; align-items: flex-end; gap: 5px; height: 46px; }
+.bars i { flex: 1; border-radius: 4px; background: color-mix(in oklab, var(--c) 35%, transparent); transform-origin: bottom; animation: grow var(--dur-spring) var(--spring-gentle) both; animation-delay: calc(400ms + var(--i) * 40ms); }
+.bars i:last-child { background: var(--c); }
+@keyframes grow { from { transform: scaleY(0); } }
+
+.insights { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+.insight { display: flex; gap: 16px; align-items: flex-start; }
+.insight .glyph { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in oklab, var(--c) 18%, transparent); color: var(--c); }
+.insight p { margin: 2px 0 10px; color: var(--text-2); }
+.insight b { color: var(--text); font-weight: 600; }
+
+/* ==========================================================================
+   Inbox
+   ========================================================================== */
+.inbox { display: grid; grid-template-columns: 300px 1fr; gap: 20px; padding: 0 8px; min-height: 560px; }
+.queue { border-radius: var(--r-card); padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.queue-head { display: flex; align-items: center; gap: 12px; padding: 6px 8px 12px; }
+.ring { width: 44px; height: 44px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 4; }
+.ring .track { stroke: var(--glass-edge); }
+.ring .prog { stroke: var(--teal); stroke-linecap: round; transition: stroke-dashoffset var(--dur-story) var(--spring-gentle); }
+.queue-head b { display: block; font: 600 var(--fs-lg)/1.1 var(--font-num); }
+.q-item {
+  display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center;
+  padding: 9px 10px; border-radius: 12px; border: 0; background: none; text-align: left; cursor: pointer;
+  transition: background var(--dur-quick), opacity var(--dur-base), transform var(--dur-base) var(--ease-out);
+}
+.q-item:hover { background: var(--glass); }
+.q-item[aria-current="true"] { background: var(--glass-strong); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.q-item .mono { width: 30px; height: 30px; font-size: 12px; border-radius: 9px; }
+.q-item span { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-item .num { font-size: var(--fs-sm); color: var(--text-2); }
+.q-item.is-done { opacity: 0; transform: translateX(-16px); height: 0; padding-block: 0; overflow: hidden; }
+.q-item.is-done { transition: opacity var(--dur-quick), transform var(--dur-quick), height var(--dur-base) var(--ease-out) 80ms, padding var(--dur-base) var(--ease-out) 80ms; }
+
+.mono { display: grid; place-items: center; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--a), var(--b)); }
+
+.deck { position: relative; display: grid; place-items: center; perspective: 1200px; }
+.deck-card {
+  position: absolute; width: min(540px, 92%); border-radius: 28px; padding: 28px;
+  touch-action: none; user-select: none; cursor: grab;
+  transition: transform var(--dur-spring) var(--spring-snappy), opacity var(--dur-base) var(--ease-out);
+}
+.deck-card.behind { transform: translateY(40px) scale(0.94); opacity: 0.6; pointer-events: none; filter: saturate(0.7); }
+.deck-card.behind-2 { transform: translateY(76px) scale(0.88); opacity: 0.3; pointer-events: none; }
+.deck-card.dragging { transition: none; cursor: grabbing; }
+.deck-card.fly-right { transform: translateX(130%) rotate(14deg) !important; opacity: 0; transition: transform 420ms var(--ease-out), opacity 420ms; }
+.deck-card.fly-left { transform: translateX(-130%) rotate(-14deg) !important; opacity: 0; transition: transform 420ms var(--ease-out), opacity 420ms; }
+.deck-card .stamp {
+  position: absolute; top: 24px; padding: 6px 12px; border-radius: 10px; font-weight: 700; font-size: var(--fs-sm);
+  border: 2px solid currentColor; opacity: var(--o, 0); transform: rotate(var(--rot, 0deg)); pointer-events: none;
+}
+.stamp.accept { right: 24px; color: var(--teal); --rot: 8deg; }
+.stamp.later { left: 24px; color: var(--amber); --rot: -8deg; }
+.dc-head { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+.dc-head .mono { width: 52px; height: 52px; border-radius: 16px; font-size: 20px; }
+.dc-head b { display: block; font-size: var(--fs-lg); font-weight: 600; }
+.dc-head small { color: var(--text-2); }
+.dc-amount { font: 600 56px/1 var(--font-num); letter-spacing: -0.03em; margin: 4px 0 22px; }
+.suggest { border-radius: 18px; padding: 16px; display: grid; gap: 10px; background: var(--glass); border: 1px solid var(--glass-edge); }
+.suggest-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.confidence { height: 4px; border-radius: 4px; background: var(--glass-edge); overflow: hidden; }
+.confidence i { display: block; height: 100%; width: var(--w); background: linear-gradient(90deg, var(--violet), var(--teal)); transform-origin: left; animation: grow-x 900ms var(--ease-out) 200ms both; }
+@keyframes grow-x { from { transform: scaleX(0); } }
+.why { font-size: var(--fs-sm); color: var(--text-2); }
+.dc-actions { display: flex; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+.dc-actions .btn { flex: 1; }
+.hint { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; font-size: var(--fs-xs); color: var(--text-3); }
+
+.picker {
+  position: absolute; z-index: 5; width: 320px; border-radius: 20px; padding: 10px;
+  transform-origin: top center; animation: pop var(--dur-base) var(--spring-snappy);
+}
+@keyframes pop { from { opacity: 0; transform: scale(0.92) translateY(-6px); } }
+.picker input {
+  width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--glass-edge);
+  background: var(--glass); color: var(--text); font: inherit; margin-bottom: 6px;
+}
+.picker input:focus { outline: none; border-color: var(--focus); }
+.picker button { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 10px; border: 0; background: none; border-radius: 10px; cursor: pointer; text-align: left; }
+.picker button:hover, .picker button.is-hl { background: var(--glass-strong); }
+.picker kbd { margin-left: auto; }
+
+.zero { text-align: center; display: grid; place-items: center; gap: 12px; animation: rise var(--dur-story) var(--spring-gentle); }
+.zero .orb { width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff8, transparent 40%), conic-gradient(from 0deg, var(--teal), var(--violet), var(--amber), var(--teal)); filter: blur(0.3px); box-shadow: 0 0 60px var(--aurora-1); animation: spin 14s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.zero h2 { margin: 6px 0 0; font-size: var(--fs-xl); letter-spacing: -0.02em; }
+.zero p { margin: 0; color: var(--text-2); }
+
+/* ---- Toast -------------------------------------------------------------- */
+.toasts { position: fixed; z-index: 50; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.toast {
+  display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 16px; border-radius: var(--r-chip);
+  animation: toast-in var(--dur-spring) var(--spring-snappy);
+}
+.toast.out { animation: toast-out var(--dur-base) var(--ease-out) forwards; }
+.toast .btn { height: 30px; padding: 0 12px; border-radius: var(--r-chip); font-size: var(--fs-sm); }
+.toast .timer { width: 18px; height: 18px; transform: rotate(-90deg); }
+.toast .timer circle { fill: none; stroke: var(--text-3); stroke-width: 2.5; stroke-dasharray: 50.3; animation: countdown 8s linear forwards; }
+@keyframes countdown { to { stroke-dashoffset: 50.3; } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(20px) scale(0.9); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(10px) scale(0.95); } }
+
+/* ==========================================================================
+   Close the month
+   ========================================================================== */
+.close-wrap { max-width: 760px; margin: 0 auto; padding: 0 8px; }
+.steps { display: grid; gap: 10px; margin: 22px 0 28px; }
+.step { display: grid; grid-template-columns: 34px 1fr auto; gap: 14px; align-items: center; padding: 16px 18px; border-radius: 18px; }
+.check { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--glass-edge); display: grid; place-items: center; transition: background var(--dur-base) var(--ease-out), border-color var(--dur-base); }
+.check svg { width: 16px; height: 16px; stroke: var(--bg); stroke-width: 3; fill: none; stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset var(--dur-base) var(--ease-out) 120ms; }
+.step.is-done .check { background: var(--teal); border-color: var(--teal); animation: bump var(--dur-spring) var(--spring-snappy); }
+.step.is-done .check svg { stroke-dashoffset: 0; }
+.step b { font-weight: 600; display: block; }
+.step small { color: var(--text-2); font-size: var(--fs-sm); }
+
+.hold {
+  position: relative; width: 100%; height: 64px; border-radius: 20px; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--glass-edge); background: var(--glass-strong); font-weight: 600; font-size: var(--fs-md);
+  transition: transform var(--dur-instant) var(--ease-out);
+}
+.hold:disabled { cursor: not-allowed; opacity: 0.5; }
+.hold .fill { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, var(--teal), var(--violet)); transition: transform 250ms var(--ease-out); }
+.hold.is-holding { transform: scale(0.985); }
+.hold.is-holding .fill { transform: scaleX(1); transition: transform 1400ms linear; }
+.hold span { position: relative; z-index: 1; }
+
+.closed { text-align: center; padding-top: 40px; position: relative; }
+.closed canvas { position: absolute; inset: -40px 0 0; width: 100%; height: 480px; pointer-events: none; }
+.seal { width: 150px; height: 150px; margin: 0 auto 22px; position: relative; }
+.seal svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.seal .r { fill: none; stroke: url(#sealGrad); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 440; stroke-dashoffset: 440; animation: ring 1100ms var(--ease-out) forwards; filter: drop-shadow(0 0 14px var(--aurora-1)); }
+.seal .tick { fill: none; stroke: var(--text); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 80; stroke-dashoffset: 80; animation: ring 500ms var(--spring-gentle) 950ms forwards; transform: rotate(90deg); transform-origin: 75px 75px; }
+@keyframes ring { to { stroke-dashoffset: 0; } }
+.closed h2 { margin: 0; font-size: 44px; letter-spacing: -0.03em; animation: rise var(--dur-spring) var(--spring-gentle) 1.1s both; }
+.closed > p { color: var(--text-2); margin: 8px 0 26px; animation: rise var(--dur-spring) var(--spring-gentle) 1.2s both; }
+.closed-stats { display: inline-flex; gap: 0; border-radius: 20px; padding: 6px; animation: rise var(--dur-spring) var(--spring-gentle) 1.3s both; }
+.closed-stats div { padding: 12px 26px; text-align: left; }
+.closed-stats div + div { border-left: 1px solid var(--glass-edge); }
+.closed-stats b { display: block; font: 600 var(--fs-xl)/1.1 var(--font-num); }
+.closed-stats small { color: var(--text-2); }
+
+/* ==========================================================================
+   Reports
+   ========================================================================== */
+.reports { display: grid; grid-template-columns: 1.6fr 1fr; gap: 18px; padding: 0 8px; }
+.report-head { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: flex-end; }
+.report-head h1 { margin: 0; font-size: var(--fs-2xl); letter-spacing: -0.025em; }
+.chart { position: relative; height: 290px; }
+.chart svg { width: 100%; height: 100%; overflow: visible; }
+.chart .bar { transform-box: fill-box; transform-origin: bottom; animation: grow var(--dur-spring) var(--spring-gentle) both; transition: opacity var(--dur-quick); cursor: pointer; }
+.chart.has-hover .bar:not(.is-hover) { opacity: 0.35; }
+.chart text { fill: var(--text-3); font: 500 11px var(--font-ui); }
+.chart .net { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 4 5; }
+.tip { position: absolute; pointer-events: none; padding: 10px 12px; border-radius: 14px; font-size: var(--fs-sm); min-width: 150px; transform: translate(-50%, -110%); transition: left var(--dur-base) var(--spring-snappy), top var(--dur-base) var(--spring-snappy), opacity var(--dur-quick); }
+.tip div { display: flex; justify-content: space-between; gap: 12px; }
+.legend { display: flex; gap: 16px; font-size: var(--fs-sm); color: var(--text-2); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--c); vertical-align: -1px; }
+
+.moved h3 { margin-bottom: 14px; }
+.mover { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--glass-edge); }
+.mover:first-of-type { border-top: 0; }
+.mover small { grid-column: 1 / -1; color: var(--text-2); font-size: var(--fs-sm); }
+
+.pl { grid-column: 1 / -1; padding: 8px; }
+.pl-row { display: grid; grid-template-columns: 1fr repeat(3, 130px); align-items: center; padding: 12px 16px; border-radius: 12px; }
+.pl-row > :not(:first-child) { text-align: right; }
+.pl-head { color: var(--text-3); font-size: var(--fs-sm); }
+.pl-group > button { width: 100%; border: 0; background: none; cursor: pointer; font-weight: 600; text-align: left; }
+.pl-group > button:hover { background: var(--glass); }
+.pl-group > button svg { width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; transition: transform var(--dur-base) var(--spring-snappy); }
+.pl-group[data-open="true"] > button svg { transform: rotate(90deg); }
+.pl-kids { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-base) var(--ease-out); }
+.pl-group[data-open="true"] .pl-kids { grid-template-rows: 1fr; }
+.pl-kids > div { overflow: hidden; }
+.pl-kids .pl-row { color: var(--text-2); padding-left: 38px; }
+.pl-total { font-weight: 700; border-top: 1px solid var(--glass-edge); border-radius: 0; margin-top: 6px; }
+
+/* ==========================================================================
+   Command palette
+   ========================================================================== */
+.scrim { position: fixed; inset: 0; z-index: 40; background: color-mix(in oklab, var(--bg) 45%, transparent); backdrop-filter: blur(6px); animation: fade var(--dur-base) var(--ease-out) both; display: grid; justify-items: center; align-items: start; padding-top: 14vh; }
+.scrim[hidden] { display: none; }
+.palette { width: min(640px, 92vw); border-radius: 24px; overflow: hidden; animation: pop var(--dur-base) var(--spring-snappy); }
+.palette-input { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--glass-edge); }
+.palette-input input { flex: 1; border: 0; background: none; color: var(--text); font: 400 var(--fs-lg) var(--font-ui); outline: none; }
+.palette-input svg { width: 20px; height: 20px; color: var(--text-3); }
+.palette-list { max-height: 360px; overflow: auto; padding: 8px; }
+.palette-list .group { padding: 8px 12px 4px; font-size: var(--fs-xs); color: var(--text-3); font-weight: 500; }
+.palette-list button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border: 0; border-radius: 12px; background: none; cursor: pointer; text-align: left; }
+.palette-list button.is-hl { background: var(--glass-strong); }
+.palette-list button svg { width: 18px; height: 18px; color: var(--text-2); }
+.palette-list button kbd { margin-left: auto; }
+.answer { padding: 18px 20px 20px; border-top: 1px solid var(--glass-edge); }
+.answer p { margin: 0 0 12px; min-height: 1.4em; }
+.answer .caret { display: inline-block; width: 2px; height: 1em; background: var(--violet); vertical-align: -2px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.answer .mini { display: flex; align-items: flex-end; gap: 6px; height: 60px; }
+.answer .mini i { flex: 1; border-radius: 4px 4px 2px 2px; background: color-mix(in oklab, var(--violet) 55%, transparent); transform-origin: bottom; animation: grow var(--dur-spring) var(--spring-gentle) both; animation-delay: calc(var(--i) * 50ms); }
+.answer .mini i:last-child { background: var(--violet); }
+
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+@media (max-width: 1100px) {
+  .today-grid, .reports { grid-template-columns: 1fr; }
+  .trio, .insights { grid-template-columns: 1fr; }
+  .inbox { grid-template-columns: 1fr; }
+  .queue { display: none; }
+  .deck { min-height: 560px; }
+}
+@media (max-width: 760px) {
+  body { overflow: auto; }
+  .shell { grid-template-columns: 1fr; height: auto; padding: 10px; }
+  .rail { flex-direction: row; overflow-x: auto; padding: 8px; border-radius: 20px; position: sticky; top: 10px; z-index: 10; }
+  .brand, .rail-foot, .search-pill { display: none; }
+  .nav { flex-direction: row; }
+  .nav-indicator { display: none; }
+  .nav button[aria-current="page"] { background: var(--glass-strong); }
+  .nav button, .period { white-space: nowrap; }
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .brief h1 { font-size: var(--fs-xl); }
+  .hero { min-height: 0; }
+  .hero-top { flex-direction: column; gap: 14px; }
+  .runway { text-align: left; display: flex; flex-direction: column-reverse; gap: 12px; }
+  .runway > div { margin-top: 0 !important; }
+  .hero .spark { height: 110px; }
+  .hero-amount { font-size: 44px; }
+  .pl-row { grid-template-columns: 1fr 90px; }
+  .pl-row > :nth-child(2), .pl-row > :nth-child(3) { display: none; }
+}
+
+/* ==========================================================================
+   Reduced motion: keep meaning (state changes), drop travel and decoration.
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .aurora span, .zero .orb, .sync i { animation: none !important; }
+  ::view-transition-old(stage), ::view-transition-new(stage) { animation: none !important; }
+  .spark .draw { stroke-dashoffset: 0; }
+}
+
+.task[hidden] { display: none; }
+
+:root { color-scheme: dark; }
+[data-mode="day"] { color-scheme: light; }
+</style>
+<script>document.documentElement.dataset.mode = "night";</script>
+
+  <!-- Concept mockup. All names and numbers are fictional (Fernhill Labs). -->
+  <div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="sparkStroke" x1="0" x2="1"><stop offset="0" stop-color="var(--violet)"/><stop offset="1" stop-color="var(--teal)"/></linearGradient>
+      <linearGradient id="sparkFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--teal)" stop-opacity=".28"/><stop offset="1" stop-color="var(--teal)" stop-opacity="0"/></linearGradient>
+      <linearGradient id="sealGrad" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="var(--teal)"/><stop offset=".6" stop-color="var(--violet)"/><stop offset="1" stop-color="var(--amber)"/></linearGradient>
+    </defs>
+    <symbol id="i-today" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l2.5-7.5A2 2 0 0 1 7.4 4h9.2a2 2 0 0 1 1.9 1.5L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 13h5l1.5 2.5h5L16 13h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="currentColor"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <div class="shell">
+    <!-- ================= Rail ================= -->
+    <aside class="rail glass" aria-label="Main">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>Books<span class="company">Fernhill Labs</span></span></div>
+      <button class="search-pill" id="openPalette" type="button">
+        <svg width="16" height="16"><use href="#i-search"/></svg> Search or ask <kbd>⌘K</kbd>
+      </button>
+      <nav class="nav" id="nav">
+        <span class="nav-indicator" aria-hidden="true"></span>
+        <button type="button" data-screen="today" aria-current="page"><svg><use href="#i-today"/></svg>Today</button>
+        <button type="button" data-screen="inbox"><svg><use href="#i-inbox"/></svg>Inbox<span class="badge" id="navBadge">7</span></button>
+        <button type="button" data-screen="close"><svg><use href="#i-close"/></svg>Close October</button>
+        <button type="button" data-screen="reports"><svg><use href="#i-reports"/></svg>Reports</button>
+      </nav>
+      <div class="rail-foot">
+        <div class="sync"><i aria-hidden="true"></i>Synced with your bank 4 min ago</div>
+        <button class="theme-toggle" id="themeToggle" type="button"><svg><use href="#i-moon"/></svg><span>Switch to day</span></button>
+      </div>
+    </aside>
+
+    <!-- ================= Stage ================= -->
+    <main class="stage" id="stage">
+      <div class="topbar">
+        <button class="period" type="button">October 2026 <small>Oct 1 – 31</small></button>
+        <span class="faint" style="font-size:13px">Concept mockup · fictional data</span>
+      </div>
+
+      <div class="stage-content">
+        <!-- ---------- Today ---------- -->
+        <section class="screen is-active" id="screen-today" aria-labelledby="h-today">
+          <div class="brief enter" id="todayEnter">
+            <h1 id="h-today" style="--i:0">Good evening. October is almost ready to close.</h1>
+            <p style="--i:1">Revenue came in above September thanks to the Northlight retainer. Seven transactions and one doubled card payment need a quick look, then you can lock the month.</p>
+          </div>
+
+          <div class="today-grid enter">
+            <article class="card hero glass" style="--i:2" aria-label="Cash on hand">
+              <div class="hero-top">
+                <div>
+                  <h3>Cash on hand</h3>
+                  <div class="hero-amount num" id="heroAmount"></div>
+                  <div class="hero-meta">
+                    <span class="delta pos">▲ $12,310</span><span>since September 30</span>
+                  </div>
+                </div>
+                <div class="runway">
+                  <div class="seg" id="rangeSeg" role="group" aria-label="Chart range">
+                    <span class="thumb" aria-hidden="true"></span>
+                    <button type="button" aria-pressed="false">30D</button>
+                    <button type="button" aria-pressed="true">90D</button>
+                    <button type="button" aria-pressed="false">1Y</button>
+                  </div>
+                  <div style="margin-top:18px"><b class="num">14.2 mo</b><small class="muted">runway at current burn</small></div>
+                </div>
+              </div>
+              <svg class="spark" id="spark" viewBox="0 0 600 150" preserveAspectRatio="none" aria-hidden="true"></svg>
+            </article>
+
+            <div class="needs" style="--i:3">
+              <h2>Needs you</h2>
+              <button class="task glass" type="button" data-go="inbox" style="--c:var(--violet)">
+                <span class="ico"><svg><use href="#i-inbox"/></svg></span>
+                <span><b><span id="taskCount">7</span> transactions to review</b><small>Most have a suggested category</small></span>
+                <svg class="go" width="18" height="18"><use href="#i-arrow"/></svg>
+              </button>
+              <button class="task glass" type="button" data-go="inbox" id="dupTask" style="--c:var(--amber)">
+                <span class="ico"><svg><use href="#i-alert"/></svg></span>
+                <span><b>A card payment was posted twice</b><small>$2,150 on Oct 14, from the card and the bank</small></span>
+                <svg class="go" width="18" height="18"><use href="#i-arrow"/></svg>
+              </button>
+              <button class="task glass" type="button" data-go="close" style="--c:var(--teal)">
+                <span class="ico"><svg><use href="#i-close"/></svg></span>
+                <span><b>Close October</b><small id="closeProgress">2 of 5 checks done</small></span>
+                <svg class="go" width="18" height="18"><use href="#i-arrow"/></svg>
+              </button>
+            </div>
+
+            <div class="trio" style="--i:4">
+              <article class="card metric glass" style="--c:var(--teal)"><h3>Money in</h3><div class="val num">$46,800</div><div class="bars" data-bars="28,31,26,34,30,39"></div></article>
+              <article class="card metric glass" style="--c:var(--violet)"><h3>Money out</h3><div class="val num">$34,490</div><div class="bars" data-bars="30,29,33,31,35,34"></div></article>
+              <article class="card metric glass" style="--c:var(--amber)"><h3>Profit</h3><div class="val num">$12,310</div><div class="bars" data-bars="4,6,2,7,3,9"></div></article>
+            </div>
+
+            <div class="insights" style="--i:5">
+              <article class="card insight glass" style="--c:var(--violet)">
+                <span class="glyph"><svg width="16" height="16"><use href="#i-spark"/></svg></span>
+                <div><h3>Hosting costs are up 18%</h3><p><b>Cloudline Hosting</b> added a second plan on Oct 12. That's an extra <b class="num">$640</b> a month from now on.</p><button class="link" type="button" data-ask="hosting">See the charges</button></div>
+              </article>
+              <article class="card insight glass" style="--c:var(--teal)">
+                <span class="glyph"><svg width="16" height="16"><use href="#i-spark"/></svg></span>
+                <div><h3>Best revenue month this year</h3><p>Three invoices from <b>Northlight Co.</b> were paid within 9 days on average, faster than any client this year.</p><button class="link" type="button" data-go="reports">Open profit and loss</button></div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---------- Inbox ---------- -->
+        <section class="screen" id="screen-inbox" aria-labelledby="h-inbox">
+          <h1 id="h-inbox" class="sr-only">Inbox</h1>
+          <div class="inbox">
+            <aside class="queue glass" aria-label="Queue">
+              <div class="queue-head">
+                <svg class="ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="track" cx="22" cy="22" r="18"/><circle class="prog" id="ringProg" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"/></svg>
+                <div><b id="leftCount">7 left</b><small class="muted">About 2 minutes</small></div>
+              </div>
+              <div id="queueList"></div>
+            </aside>
+            <div class="deck" id="deck" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <!-- ---------- Close ---------- -->
+        <section class="screen" id="screen-close" aria-labelledby="h-close">
+          <div class="close-wrap" id="closeWrap"></div>
+        </section>
+
+        <!-- ---------- Reports ---------- -->
+        <section class="screen" id="screen-reports" aria-labelledby="h-reports">
+          <div class="reports enter">
+            <div class="report-head" style="--i:0">
+              <div><h1 id="h-reports">Profit and loss</h1><p class="muted" style="margin:6px 0 0">May to October 2026</p></div>
+              <div class="seg" id="reportSeg" role="group" aria-label="Report">
+                <span class="thumb" aria-hidden="true"></span>
+                <button type="button" aria-pressed="true">Profit and loss</button>
+                <button type="button" aria-pressed="false">Balance sheet</button>
+                <button type="button" aria-pressed="false">Cash flow</button>
+              </div>
+            </div>
+            <article class="card data" style="--i:1">
+              <h3>Money in and out by month</h3>
+              <div class="chart" id="chart"></div>
+              <div class="legend"><span><i style="--c:var(--teal)"></i>Money in</span><span><i style="--c:var(--violet)"></i>Money out</span><span><i style="--c:var(--text)"></i>Profit</span></div>
+            </article>
+            <article class="card moved data" style="--i:2">
+              <h3>What moved since September</h3>
+              <div class="mover"><b>Client revenue</b><span class="delta pos">+$8,200</span><small>Northlight retainer started</small></div>
+              <div class="mover"><b>Hosting</b><span class="delta neg">+$640</span><small>Cloudline second plan</small></div>
+              <div class="mover"><b>Travel</b><span class="delta pos">−$1,120</span><small>No trips booked this month</small></div>
+              <div class="mover"><b>Contractors</b><span class="delta neg">+$2,400</span><small>New illustrator on the Juniper project</small></div>
+            </article>
+            <article class="card pl data" style="--i:3" id="plTable"></article>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ================= Command palette ================= -->
+  <div class="scrim" id="scrim" hidden>
+    <div class="palette glass" role="dialog" aria-modal="true" aria-label="Search or ask">
+      <div class="palette-input"><svg><use href="#i-search"/></svg><input id="paletteInput" placeholder="Search, jump, or ask your books a question" autocomplete="off" /><kbd>esc</kbd></div>
+      <div class="palette-list" id="paletteList" role="listbox"></div>
+      <div class="answer" id="answer" hidden></div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+  
+
+<script>
+/* Books — Aurora Glass concept. Plain JS, no dependencies. All data is fictional. */
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const money = (n, d = 2) =>
+    `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
+
+  /** Run a DOM update inside a View Transition when the browser supports it. */
+  function transition(update) {
+    if (!document.startViewTransition || reduced()) return update();
+    return document.startViewTransition(update);
+  }
+
+  /* ---------------------------------------------------------------- Nav */
+  const nav = $("#nav");
+  const indicator = $(".nav-indicator", nav);
+  let current = "today";
+
+  function placeIndicator() {
+    const active = $('button[aria-current="page"]', nav);
+    if (active) indicator.style.transform = `translateY(${active.offsetTop}px)`;
+  }
+
+  function go(screen) {
+    if (screen === current) return;
+    transition(() => {
+      $$(".screen").forEach((s) => s.classList.toggle("is-active", s.id === `screen-${screen}`));
+      $$("button[data-screen]", nav).forEach((b) =>
+        b.dataset.screen === screen ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"),
+      );
+      current = screen;
+      placeIndicator();
+      $("#stage").scrollTop = 0;
+      onEnter[screen]?.();
+    });
+  }
+  nav.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-screen]");
+    if (b) go(b.dataset.screen);
+  });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-go]");
+    if (b) go(b.dataset.go);
+  });
+
+  /* ---------------------------------------------------------- Segmented */
+  function seg(el, onPick) {
+    const thumb = $(".thumb", el);
+    const place = () => {
+      const on = $('button[aria-pressed="true"]', el);
+      thumb.style.width = `${on.offsetWidth}px`;
+      thumb.style.transform = `translateX(${on.offsetLeft - 3}px)`;
+      thumb.style.left = "3px";
+    };
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      $$("button", el).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      place();
+      onPick?.(b.textContent.trim());
+    });
+    requestAnimationFrame(place);
+    return place;
+  }
+
+  /* ----------------------------------------------------------- Odometer */
+  function odometer(el, value) {
+    const [whole, cents] = money(value).split(".");
+    el.innerHTML = "";
+    const digits = [];
+    for (const ch of whole) {
+      if (/\d/.test(ch)) {
+        const wrap = document.createElement("span");
+        wrap.className = "odo";
+        const col = document.createElement("span");
+        col.className = "col";
+        col.innerHTML = Array.from({ length: 10 }, (_, i) => `<span>${i}</span>`).join("");
+        wrap.append(col);
+        el.append(wrap);
+        digits.push([col, Number(ch)]);
+      } else {
+        const s = document.createElement("span");
+        s.className = "sym";
+        s.textContent = ch;
+        el.append(s);
+      }
+    }
+    const c = document.createElement("span");
+    c.className = "cents";
+    c.textContent = `.${cents}`;
+    el.append(c);
+    // The rolling columns are decoration; screen readers get the plain value.
+    [...el.children].forEach((child) => child.setAttribute("aria-hidden", "true"));
+    const sr = document.createElement("span");
+    sr.className = "sr-only";
+    sr.textContent = money(value);
+    el.append(sr);
+    // Each column lands a little later than the one before: reads as "counting up".
+    requestAnimationFrame(() =>
+      digits.forEach(([col, d], i) => {
+        col.style.transitionDelay = reduced() ? "0ms" : `${120 + i * 55}ms`;
+        col.style.transform = `translateY(-${d}em)`;
+      }),
+    );
+  }
+
+  /* ---------------------------------------------------------- Sparkline */
+  const SERIES = {
+    "30D": [171, 169, 172, 170, 174, 173, 176, 175, 178, 177, 180, 179, 182, 181, 185],
+    "90D": [148, 152, 150, 157, 155, 160, 158, 165, 162, 168, 166, 171, 169, 176, 174, 179, 178, 185],
+    "1Y": [96, 104, 101, 112, 118, 115, 126, 131, 129, 140, 148, 146, 158, 163, 171, 185],
+  };
+  function spark(range) {
+    const svg = $("#spark");
+    const pts = SERIES[range];
+    const W = 600, H = 150, pad = 16;
+    const min = Math.min(...pts) - 4, max = Math.max(...pts) + 2;
+    const xy = pts.map((v, i) => [(i / (pts.length - 1)) * W, H - pad - ((v - min) / (max - min)) * (H - pad * 2)]);
+    // Smooth with a simple cardinal spline.
+    let d = `M${xy[0][0]},${xy[0][1]}`;
+    for (let i = 0; i < xy.length - 1; i++) {
+      const [x0, y0] = xy[i - 1] || xy[i], [x1, y1] = xy[i], [x2, y2] = xy[i + 1], [x3, y3] = xy[i + 2] || xy[i + 1];
+      d += ` C${x1 + (x2 - x0) / 6},${y1 + (y2 - y0) / 6} ${x2 - (x3 - x1) / 6},${y2 - (y3 - y1) / 6} ${x2},${y2}`;
+    }
+    const [hx, hy] = xy.at(-1);
+    svg.innerHTML = `
+      <path class="fill" d="${d} L${W},${H} L0,${H} Z" fill="url(#sparkFill)"/>
+      <path class="line draw" d="${d}" stroke="url(#sparkStroke)"/>
+      <g class="head"><circle class="head-ring" cx="${hx - 6}" cy="${hy}" r="5" fill="var(--teal)"/><circle cx="${hx - 6}" cy="${hy}" r="5" fill="var(--teal)"/></g>`;
+    const line = $(".line", svg);
+    line.style.setProperty("--len", line.getTotalLength());
+  }
+
+  function bars() {
+    $$("[data-bars]").forEach((el) => {
+      const v = el.dataset.bars.split(",").map(Number);
+      const max = Math.max(...v);
+      el.innerHTML = v.map((n, i) => `<i style="--i:${i};height:${(n / max) * 100}%"></i>`).join("");
+    });
+  }
+
+  /* -------------------------------------------------------------- Toast */
+  function toast(text, undo) {
+    const t = document.createElement("div");
+    t.className = "toast glass";
+    t.innerHTML = `<svg class="timer" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/></svg><span>${text}</span>${
+      undo ? '<button class="btn" type="button">Undo <kbd>Z</kbd></button>' : ""
+    }`;
+    const close = () => {
+      t.classList.add("out");
+      setTimeout(() => t.remove(), 320);
+    };
+    if (undo) $("button", t).onclick = () => { undo(); close(); };
+    $("#toasts").append(t);
+    while ($("#toasts").children.length > 1) $("#toasts").firstElementChild.remove();
+    setTimeout(close, 8000);
+    return t;
+  }
+
+  /* -------------------------------------------------------------- Inbox */
+  const CATS = [
+    ["Software", "var(--violet)"], ["Hosting", "var(--teal)"], ["Meals", "var(--amber)"],
+    ["Travel", "var(--rose)"], ["Contractors", "#5ab0ff"], ["Office", "#c39bff"],
+  ];
+  const TXNS = [
+    { id: 1, who: "Cloudline Hosting", amt: -640, date: "Oct 12", acct: "Card ··4021", cat: "Hosting", conf: 97, why: "Matches 14 earlier Cloudline charges", a: "#35e3b9", b: "#2a7fff" },
+    { id: 2, who: "Bluebird Coffee Co.", amt: -38.5, date: "Oct 14", acct: "Card ··4021", cat: "Meals", conf: 91, why: "Coffee shop, under $50, weekday", a: "#ffb764", b: "#ff6f91" },
+    { id: 8, kind: "dup", who: "Card payment posted twice", amt: -2150, date: "Oct 14", acct: "Card ··4021 and Checking ··7730", why: "Same amount, same day. One line came from the card statement, the other from the bank.", a: "#ffb764", b: "#ff7d9a" },
+    { id: 3, who: "Northlight Co.", amt: 8200, date: "Oct 15", acct: "Checking ··7730", cat: "Client revenue", conf: 99, why: "Matches invoice #1042 to the cent", a: "#9b84ff", b: "#35e3b9" },
+    { id: 4, who: "Lumen Design Tools", amt: -144, date: "Oct 18", acct: "Card ··4021", cat: "Software", conf: 95, why: "Annual plan, same as last October", a: "#c39bff", b: "#6b5bff" },
+    { id: 5, who: "Tandem Travel", amt: -1286.2, date: "Oct 21", acct: "Card ··4021", cat: "Travel", conf: 72, why: "Airline fare; trip purpose unknown", a: "#ff7d9a", b: "#ffb764" },
+    { id: 6, who: "Harbor Coworking", amt: -450, date: "Oct 24", acct: "Checking ··7730", cat: "Office", conf: 88, why: "Monthly desk membership", a: "#5ab0ff", b: "#35e3b9" },
+    { id: 7, who: "Ivy Okafor (illustration)", amt: -2400, date: "Oct 28", acct: "Checking ··7730", cat: "Contractors", conf: 84, why: "Paid by transfer, memo says Juniper", a: "#ffb764", b: "#9b84ff" },
+  ];
+  const TOTAL = TXNS.length;
+  let queue = [...TXNS];
+  const done = [];
+
+  const mono = (t, size = "") => `<span class="mono ${size}" style="--a:${t.a};--b:${t.b}" aria-hidden="true">${t.who[0]}</span>`;
+
+  function renderQueue() {
+    $("#queueList").innerHTML = TXNS.map((t) => {
+      const isDone = !queue.includes(t);
+      return `<button class="q-item${isDone ? " is-done" : ""}" type="button" data-id="${t.id}" ${queue[0] === t ? 'aria-current="true"' : ""} ${isDone ? 'tabindex="-1" aria-hidden="true"' : ""}>
+        ${mono(t)}<span>${t.who}</span><span class="num ${t.amt > 0 ? "pos" : ""}">${money(t.amt, t.amt % 1 ? 2 : 0)}</span></button>`;
+    }).join("");
+    const left = queue.length;
+    $("#leftCount").textContent = left ? `${left} left` : "All clear";
+    $("#leftCount").nextElementSibling.textContent = left ? `About ${Math.max(1, Math.round(left * 0.3))} min` : "Nothing left to review";
+    $("#ringProg").style.strokeDashoffset = String(113.1 * (left / TOTAL));
+    const badge = $("#navBadge");
+    badge.textContent = left;
+    badge.classList.toggle("is-zero", left === 0);
+    badge.classList.remove("bump");
+    void badge.offsetWidth;
+    badge.classList.add("bump");
+    $("#taskCount").textContent = queue.filter((t) => !t.kind).length;
+    $("#dupTask").hidden = !queue.some((t) => t.kind === "dup");
+    syncCloseStep();
+  }
+
+  /** Cleanup tasks share the deck: same gestures, different decision. */
+  function dupCardHTML(t, cls) {
+    const line = (src) => `<div class="suggest-row"><span>${src}</span><span class="num">${money(t.amt)}</span></div>`;
+    return `<article class="deck-card data ${cls}" data-id="${t.id}" aria-label="${t.who}, ${money(t.amt)}">
+      <span class="stamp accept">Merge</span><span class="stamp later">Later</span>
+      <div class="dc-head">${mono(t)}<div><b>${t.who}</b><small>${t.date} · ${t.acct}</small></div></div>
+      <div class="dc-amount num">${money(t.amt)} <span class="muted" style="font-size:20px">× 2</span></div>
+      <div class="suggest">
+        ${line("Card statement payment")}${line("Bank transfer to card")}
+        <div class="why">${t.why} Merging keeps one and links them.</div>
+      </div>
+      <div class="dc-actions">
+        <button class="btn primary" type="button" data-act="accept">Merge <kbd>E</kbd></button>
+        <button class="btn" type="button" data-act="keep">Keep both <kbd>K</kbd></button>
+        <button class="btn" type="button" data-act="later">Later <kbd>L</kbd></button>
+      </div>
+    </article>`;
+  }
+
+  function cardHTML(t, cls) {
+    if (t.kind === "dup") return dupCardHTML(t, cls);
+    return `<article class="deck-card data ${cls}" data-id="${t.id}" aria-label="${t.who}, ${money(t.amt)}">
+      <span class="stamp accept">Accept</span><span class="stamp later">Later</span>
+      <div class="dc-head">${mono(t)}<div><b>${t.who}</b><small>${t.date} · ${t.acct}</small></div></div>
+      <div class="dc-amount num ${t.amt > 0 ? "pos" : ""}">${money(t.amt)}</div>
+      <div class="suggest">
+        <div class="suggest-row"><span class="chip"><span class="dot" style="--c:${catColor(t.cat)}"></span>${t.cat}</span><span class="num muted">${t.conf}% sure</span></div>
+        <div class="confidence"><i style="--w:${t.conf}%"></i></div>
+        <div class="why">${t.why}</div>
+      </div>
+      <div class="dc-actions">
+        <button class="btn primary" type="button" data-act="accept">Accept <kbd>E</kbd></button>
+        <button class="btn" type="button" data-act="change">Change <kbd>C</kbd></button>
+        <button class="btn" type="button" data-act="later">Later <kbd>L</kbd></button>
+      </div>
+    </article>`;
+  }
+  const catColor = (c) => (CATS.find(([n]) => n === c) || [0, "var(--teal)"])[1];
+
+  function renderDeck() {
+    const deck = $("#deck");
+    if (!queue.length) {
+      deck.innerHTML = `<div class="zero"><div class="orb" aria-hidden="true"></div><h2>Inbox zero</h2><p>Every October transaction has a home and nothing is doubled.</p><button class="btn primary" type="button" data-go="close">Close October</button></div>`;
+      return;
+    }
+    deck.innerHTML =
+      queue.slice(0, 3).map((t, i) => cardHTML(t, ["", "behind", "behind-2"][i])).reverse().join("") +
+      `<p class="hint">${queue[0].kind === "dup" ? "Drag right to merge" : "Drag right to accept"}, left for later · ← → or E / L</p>`;
+    bindDrag($(".deck-card:not(.behind):not(.behind-2)", deck));
+  }
+
+  function resolve(kind, catOverride) {
+    const t = queue[0];
+    if (!t) return;
+    const card = $(`.deck-card[data-id="${t.id}"]`);
+    const commit = () => {
+      queue = queue.filter((x) => x !== t);
+      if (kind === "later") queue.push(t);
+      else done.push({ t, cat: catOverride || t.cat });
+      renderQueue();
+      renderDeck();
+    };
+    if (card && !reduced()) {
+      card.classList.add(kind === "later" ? "fly-left" : "fly-right");
+      setTimeout(commit, 260);
+    } else commit();
+
+    if (kind === "later") return toast(`${t.who} moved to the end`);
+    const label = t.kind === "dup" ? (kind === "keep" ? "Kept both payments" : "Payments merged") : `Filed under ${catOverride || t.cat}`;
+    toast(label, () => {
+      const i = done.findIndex((d) => d.t === t);
+      if (i > -1) done.splice(i, 1);
+      queue = [t, ...queue.filter((x) => x !== t)];
+      renderQueue();
+      renderDeck();
+    });
+  }
+
+  function bindDrag(card) {
+    if (!card) return;
+    let x0 = 0, dx = 0, dragging = false;
+    card.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button")) return;
+      dragging = true; x0 = e.clientX; dx = 0;
+      card.setPointerCapture(e.pointerId);
+      card.classList.add("dragging");
+    });
+    card.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      dx = e.clientX - x0;
+      card.style.transform = `translateX(${dx}px) rotate(${dx / 22}deg)`;
+      $(".stamp.accept", card).style.setProperty("--o", Math.max(0, Math.min(1, dx / 120)));
+      $(".stamp.later", card).style.setProperty("--o", Math.max(0, Math.min(1, -dx / 120)));
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      card.classList.remove("dragging");
+      if (Math.abs(dx) > 120) resolve(dx > 0 ? "accept" : "later");
+      else {
+        card.style.transform = ""; // springs home via the CSS transition
+        $$(".stamp", card).forEach((s) => s.style.setProperty("--o", 0));
+      }
+    };
+    card.addEventListener("pointerup", end);
+    card.addEventListener("pointercancel", end);
+  }
+
+  function openPicker(anchor) {
+    closePicker();
+    const p = document.createElement("div");
+    p.className = "picker glass";
+    p.id = "picker";
+    p.innerHTML = `<input placeholder="Pick a category" aria-label="Category" /><div>${CATS.map(
+      ([n, c], i) => `<button type="button" data-cat="${n}"><span class="chip" style="border:0;background:none;padding:0"><span class="dot" style="--c:${c}"></span></span>${n}<kbd>${i + 1}</kbd></button>`,
+    ).join("")}</div>`;
+    const r = anchor.getBoundingClientRect(), d = $("#deck").getBoundingClientRect();
+    p.style.left = `${r.left - d.left}px`;
+    p.style.top = `${r.bottom - d.top + 8}px`;
+    $("#deck").append(p);
+    const input = $("input", p);
+    input.focus();
+    input.addEventListener("input", () =>
+      $$("button", p).forEach((b) => (b.hidden = !b.dataset.cat.toLowerCase().includes(input.value.toLowerCase()))),
+    );
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") $("button:not([hidden])", p)?.click();
+      if (/^[1-6]$/.test(e.key)) { e.preventDefault(); $$("button", p)[Number(e.key) - 1].click(); }
+      if (e.key === "Escape") closePicker();
+    });
+    p.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-cat]");
+      if (b) { closePicker(); resolve("accept", b.dataset.cat); }
+    });
+  }
+  const closePicker = () => $("#picker")?.remove();
+
+  $("#deck").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    if (b.dataset.act === "change") openPicker(b);
+    else resolve(b.dataset.act);
+  });
+  $("#queueList").addEventListener("click", (e) => {
+    const b = e.target.closest(".q-item");
+    if (!b) return;
+    const t = queue.find((x) => x.id === Number(b.dataset.id));
+    if (!t) return;
+    queue = [t, ...queue.filter((x) => x !== t)];
+    renderQueue();
+    renderDeck();
+  });
+
+  /* -------------------------------------------------------------- Close */
+  const STEPS = [
+    { key: "sync", title: "Bank and card feeds are up to date", sub: "Last sync 4 minutes ago", done: true },
+    { key: "inbox", title: "Every transaction has a category", sub: "", done: false },
+    { key: "cards", title: "Card payments matched to statements", sub: "", done: false },
+    { key: "depr", title: "Record this month's equipment depreciation", sub: "$212.50 across 3 laptops", done: false, action: "Record" },
+    { key: "review", title: "Spending checked against September", sub: "No category moved more than 25%", done: true },
+  ];
+  let closed = false;
+
+  function syncCloseStep() {
+    const toCategorize = queue.filter((t) => !t.kind).length;
+    const s = STEPS.find((x) => x.key === "inbox");
+    s.done = toCategorize === 0;
+    s.sub = s.done ? "All clear" : `${toCategorize} still to review in your inbox`;
+    s.action = s.done ? undefined : "Review";
+    const c = STEPS.find((x) => x.key === "cards");
+    c.done = !queue.some((t) => t.kind === "dup");
+    c.sub = c.done ? "Oct 14 duplicate resolved" : "One payment on Oct 14 was posted twice";
+    c.action = c.done ? undefined : "Review";
+    const n = STEPS.filter((x) => x.done).length;
+    $("#closeProgress").textContent = n === STEPS.length ? "Ready to close" : `${n} of ${STEPS.length} checks done`;
+    if (current === "close" && !closed) renderClose();
+  }
+
+  function renderClose() {
+    const wrap = $("#closeWrap");
+    if (closed) return renderClosed(wrap);
+    const n = STEPS.filter((s) => s.done).length;
+    wrap.innerHTML = `
+      <div class="brief" style="margin:0"><h1>Close October</h1><p>${n === STEPS.length ? "Everything checks out. Hold the button to lock the month." : `${n} of ${STEPS.length} checks done. Finish the rest and the month can be locked.`}</p></div>
+      <div class="steps enter">${STEPS.map((s, i) => `
+        <div class="step glass${s.done ? " is-done" : ""}" style="--i:${i}">
+          <span class="check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          <span><b>${s.title}</b><small>${s.sub}</small></span>
+          ${s.done ? '<span class="faint" style="font-size:13px">Done</span>' : `<button class="btn" type="button" data-step="${s.key}">${s.action}</button>`}
+        </div>`).join("")}</div>
+      <button class="hold" id="hold" type="button" ${n < STEPS.length ? "disabled" : ""} aria-describedby="holdHint"><span class="fill"></span><span>${n < STEPS.length ? "Finish the checks to close" : "Hold to close October"}</span></button>
+      <p class="faint" id="holdHint" style="text-align:center;font-size:13px">Closing locks October so nothing changes by accident. You can reopen it from Settings.</p>`;
+    bindHold($("#hold"));
+  }
+
+  $("#closeWrap").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-step]");
+    if (!b) return;
+    if (b.dataset.step === "inbox" || b.dataset.step === "cards") return go("inbox");
+    const s = STEPS.find((x) => x.key === b.dataset.step);
+    s.done = true;
+    s.sub = "Recorded just now";
+    syncCloseStep();
+    renderClose();
+    toast("Depreciation recorded");
+  });
+
+  function bindHold(btn) {
+    if (!btn || btn.disabled) return;
+    let timer;
+    const start = (e) => {
+      if (e.type === "keydown" && (e.repeat || (e.key !== " " && e.key !== "Enter"))) return;
+      e.preventDefault();
+      btn.classList.add("is-holding");
+      timer = setTimeout(finish, reduced() ? 600 : 1400);
+    };
+    const cancel = () => { clearTimeout(timer); btn.classList.remove("is-holding"); };
+    const finish = () => transition(() => { closed = true; renderClose(); });
+    btn.addEventListener("pointerdown", start);
+    btn.addEventListener("keydown", start);
+    ["pointerup", "pointerleave", "keyup", "blur"].forEach((ev) => btn.addEventListener(ev, cancel));
+  }
+
+  function renderClosed(wrap) {
+    wrap.innerHTML = `
+      <div class="closed">
+        <canvas id="confetti" aria-hidden="true"></canvas>
+        <div class="seal"><svg viewBox="0 0 150 150" aria-hidden="true"><circle class="r" cx="75" cy="75" r="70"/><path class="tick" d="M48 77l18 18 37-40"/></svg></div>
+        <h2>October is closed</h2>
+        <p>Your books are locked through October 31. Reports for the month are final.</p>
+        <div class="closed-stats glass">
+          <div><b class="num" data-count="46800">$0</b><small>Money in</small></div>
+          <div><b class="num" data-count="34490">$0</b><small>Money out</small></div>
+          <div><b class="num" data-count="12310">$0</b><small>Profit</small></div>
+        </div>
+        <p style="margin-top:28px"><button class="btn" type="button" data-go="reports">See October's report</button> <button class="link" type="button" id="reopen" style="margin-left:14px">Reopen</button></p>
+      </div>`;
+    $("#reopen").onclick = () => { closed = false; renderClose(); toast("October reopened"); };
+    countUp($$("[data-count]", wrap));
+    if (!reduced()) particles($("#confetti"));
+  }
+
+  function countUp(els) {
+    const t0 = performance.now() + (reduced() ? 0 : 1300), dur = reduced() ? 1 : 1100;
+    const tick = (now) => {
+      const p = Math.min(1, Math.max(0, (now - t0) / dur));
+      const e = 1 - (1 - p) ** 4;
+      els.forEach((el) => (el.textContent = money(Math.round(Number(el.dataset.count) * e), 0)));
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /** Light motes that drift up from the seal: a calm celebration, not confetti cannons. */
+  function particles(canvas) {
+    const ctx = canvas.getContext("2d");
+    const dpr = devicePixelRatio || 1;
+    const W = (canvas.width = canvas.offsetWidth * dpr), H = (canvas.height = canvas.offsetHeight * dpr);
+    const cs = getComputedStyle(document.documentElement);
+    const colors = ["--teal", "--violet", "--amber"].map((v) => cs.getPropertyValue(v).trim());
+    const motes = Array.from({ length: 90 }, () => ({
+      x: W / 2 + (Math.random() - 0.5) * 160 * dpr, y: 150 * dpr,
+      vx: (Math.random() - 0.5) * 2.2 * dpr, vy: -(1.2 + Math.random() * 3) * dpr,
+      r: (1 + Math.random() * 2.4) * dpr, life: 0, max: 90 + Math.random() * 90,
+      c: colors[(Math.random() * 3) | 0],
+    }));
+    let frame = 0;
+    const draw = () => {
+      ctx.clearRect(0, 0, W, H);
+      motes.forEach((m) => {
+        if (frame < 55) return; // wait for the ring to finish
+        m.life++; m.x += m.vx; m.y += m.vy; m.vy *= 0.985; m.vx *= 0.99;
+        const a = Math.max(0, 1 - m.life / m.max);
+        ctx.globalAlpha = a; ctx.fillStyle = m.c;
+        ctx.shadowColor = m.c; ctx.shadowBlur = 12 * dpr;
+        ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2); ctx.fill();
+      });
+      frame++;
+      if (frame < 260) requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+  }
+
+  /* ------------------------------------------------------------ Reports */
+  const MONTHS = [
+    ["May", 31200, 29800], ["Jun", 33400, 30100], ["Jul", 33900, 31800],
+    ["Aug", 36100, 32400], ["Sep", 38600, 33900], ["Oct", 46800, 34490],
+  ];
+  function chart() {
+    const host = $("#chart");
+    const W = 640, H = 270, base = 240, top = 20, gw = W / MONTHS.length;
+    const max = 50000, y = (v) => base - (v / max) * (base - top);
+    const net = MONTHS.map(([, i, o], k) => `${k ? "L" : "M"}${gw * k + gw / 2},${y((i - o) * 2.5)}`).join(" ");
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Money in and out by month">
+      ${[0, 25000, 50000].map((v) => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--glass-edge)"/><text x="0" y="${y(v) - 6}">${v ? `$${v / 1000}k` : ""}</text>`).join("")}
+      ${MONTHS.map(([m, i, o], k) => {
+        const x = gw * k + gw / 2;
+        return `<g data-k="${k}">
+          <rect class="bar" x="${x - 26}" y="${y(i)}" width="22" height="${base - y(i)}" rx="6" fill="var(--teal)" style="animation-delay:${k * 60}ms"/>
+          <rect class="bar" x="${x + 4}" y="${y(o)}" width="22" height="${base - y(o)}" rx="6" fill="var(--violet)" style="animation-delay:${k * 60 + 30}ms"/>
+          <rect x="${x - gw / 2}" y="0" width="${gw}" height="${base}" fill="transparent"/>
+          <text x="${x}" y="${base + 20}" text-anchor="middle">${m}</text></g>`;
+      }).join("")}
+      <path class="net" d="${net}"/>
+    </svg><div class="tip glass" id="tip" style="opacity:0"></div>`;
+    const tip = $("#tip");
+    host.addEventListener("pointermove", (e) => {
+      const g = e.target.closest("g[data-k]");
+      $$(".bar", host).forEach((b) => b.classList.toggle("is-hover", !!g && b.parentNode === g));
+      host.classList.toggle("has-hover", !!g);
+      if (!g) return (tip.style.opacity = 0);
+      const [m, i, o] = MONTHS[g.dataset.k];
+      const r = host.getBoundingClientRect(), br = g.getBoundingClientRect();
+      tip.style.left = `${br.left - r.left + br.width / 2}px`;
+      tip.style.top = `${y(i) * (r.height / H)}px`;
+      tip.style.opacity = 1;
+      tip.innerHTML = `<b>${m} 2026</b><div><span class="muted">In</span><span class="num">${money(i, 0)}</span></div><div><span class="muted">Out</span><span class="num">${money(o, 0)}</span></div><div><span class="muted">Profit</span><span class="num pos">${money(i - o, 0)}</span></div>`;
+    });
+    host.addEventListener("pointerleave", () => { tip.style.opacity = 0; host.classList.remove("has-hover"); });
+  }
+
+  const PL = [
+    ["Money in", [["Client revenue", 38600, 46800], ["Workshops", 0, 0]], true],
+    ["Money out", [["Contractors", 9600, 12000], ["Payroll", 15200, 15200], ["Hosting", 3560, 4200], ["Software", 1410, 1554], ["Travel", 1490, 370], ["Office and meals", 2640, 1166]], false],
+  ];
+  function plTable() {
+    const row = (a, b, c, d, cls = "") => `<div class="pl-row ${cls}"><span>${a}</span><span class="num">${b}</span><span class="num">${c}</span><span class="num">${d}</span></div>`;
+    const dl = (s, o) => { const v = o - s; return v ? `<span class="${v > 0 ? "pos" : "neg"}">${v > 0 ? "+" : "−"}${money(Math.abs(v), 0).slice(1)}</span>` : '<span class="faint">—</span>'; };
+    $("#plTable").innerHTML = row("", "September", "October", "Change", "pl-head") +
+      PL.map(([name, kids, open]) => {
+        const s = kids.reduce((a, k) => a + k[1], 0), o = kids.reduce((a, k) => a + k[2], 0);
+        return `<div class="pl-group" data-open="${open}"><button class="pl-row" type="button" aria-expanded="${open}"><span><svg><use href="#i-chev"/></svg>${name}</span><span class="num">${money(s, 0)}</span><span class="num">${money(o, 0)}</span><span class="num">${dl(name === "Money out" ? o : s, name === "Money out" ? s : o)}</span></button>
+          <div class="pl-kids"><div>${kids.map(([n, a, b]) => row(n, money(a, 0), money(b, 0), name === "Money out" ? dl(b, a) : dl(a, b))).join("")}</div></div></div>`;
+      }).join("") + row("Profit", money(38600 - 33900, 0), money(46800 - 34490, 0), dl(4700, 12310), "pl-total");
+    $("#plTable").addEventListener("click", (e) => {
+      const b = e.target.closest(".pl-group > button");
+      if (!b) return;
+      const g = b.parentNode, open = g.dataset.open !== "true";
+      g.dataset.open = open;
+      b.setAttribute("aria-expanded", open);
+    });
+  }
+
+  /* ------------------------------------------------------------ Palette */
+  const COMMANDS = [
+    { g: "Go to", label: "Today", icon: "i-today", run: () => go("today"), key: "G T" },
+    { g: "Go to", label: "Inbox", icon: "i-inbox", run: () => go("inbox"), key: "G I" },
+    { g: "Go to", label: "Close October", icon: "i-close", run: () => go("close"), key: "G C" },
+    { g: "Go to", label: "Profit and loss", icon: "i-reports", run: () => go("reports"), key: "G R" },
+    { g: "Ask your books", label: "How much did we spend on hosting this year?", icon: "i-spark", ask: "hosting" },
+    { g: "Ask your books", label: "Which client paid fastest?", icon: "i-spark", ask: "client" },
+    { g: "Actions", label: "Switch to day theme", icon: "i-moon", run: () => toggleTheme() },
+  ];
+  const ANSWERS = {
+    hosting: { text: "You've spent $34,880 on hosting in 2026. October was the highest month at $4,200 after Cloudline added a second plan.", bars: [28, 29, 30, 31, 30, 32, 33, 34, 36, 42] },
+    client: { text: "Northlight Co. paid in 9 days on average across 3 invoices. Juniper Studio is next at 17 days.", bars: [9, 17, 22, 31] },
+    fallback: { text: "This concept has two sample answers. Try “How much did we spend on hosting this year?” or “Which client paid fastest?”", bars: [] },
+  };
+  let hl = 0, visible = [];
+
+  function openPalette(prefill = "") {
+    $("#scrim").hidden = false;
+    $("#answer").hidden = true;
+    const input = $("#paletteInput");
+    input.value = prefill;
+    renderPalette();
+    input.focus();
+  }
+  const closePalette = () => { $("#scrim").hidden = true; };
+
+  function renderPalette() {
+    const q = $("#paletteInput").value.trim().toLowerCase();
+    visible = COMMANDS.filter((c) => !q || c.label.toLowerCase().includes(q) || c.g.toLowerCase().includes(q));
+    const esc = (s) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+    if (q && !visible.some((c) => c.ask)) visible.push({ g: "Ask your books", label: `Ask: “${esc($("#paletteInput").value.trim())}”`, icon: "i-spark", ask: "fallback" });
+    hl = Math.min(hl, visible.length - 1);
+    let last = "";
+    $("#paletteList").innerHTML = visible.map((c, i) => {
+      const head = c.g !== last ? `<div class="group">${(last = c.g)}</div>` : "";
+      return `${head}<button type="button" role="option" data-i="${i}" class="${i === hl ? "is-hl" : ""}" aria-selected="${i === hl}"><svg><use href="#${c.icon}"/></svg>${c.label}${c.key ? `<kbd>${c.key}</kbd>` : ""}</button>`;
+    }).join("");
+  }
+
+  function runCommand(c) {
+    if (!c) return;
+    if (c.run) { closePalette(); return c.run(); }
+    answer(ANSWERS[c.ask]);
+  }
+
+  function answer({ text, bars: b }) {
+    const box = $("#answer");
+    box.hidden = false;
+    box.innerHTML = `<p><span id="typed"></span><span class="caret"></span></p><div class="mini" aria-hidden="true"></div>${b.length ? '<button class="link" type="button" data-go="inbox" style="margin-top:12px">Show the transactions behind this</button>' : ""}`;
+    const typed = $("#typed");
+    let i = reduced() ? text.length : 0;
+    const step = () => {
+      typed.textContent = text.slice(0, (i += 3));
+      if (i < text.length) setTimeout(step, 14);
+      else {
+        $(".caret", box).remove();
+        const max = Math.max(...b);
+        $(".mini", box).innerHTML = b.map((v, k) => `<i style="--i:${k};height:${(v / max) * 100}%"></i>`).join("");
+      }
+    };
+    step();
+    $("button", box)?.addEventListener("click", closePalette);
+  }
+
+  $("#paletteInput").addEventListener("input", () => { hl = 0; renderPalette(); $("#answer").hidden = true; });
+  $("#paletteInput").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); hl = (hl + 1) % visible.length; renderPalette(); }
+    if (e.key === "ArrowUp") { e.preventDefault(); hl = (hl - 1 + visible.length) % visible.length; renderPalette(); }
+    if (e.key === "Enter") runCommand(visible[hl]);
+    if (e.key === "Escape") closePalette();
+  });
+  $("#paletteList").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-i]");
+    if (b) runCommand(visible[Number(b.dataset.i)]);
+  });
+  $("#scrim").addEventListener("click", (e) => { if (e.target === e.currentTarget) closePalette(); });
+  $("#openPalette").addEventListener("click", () => openPalette());
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ask]");
+    if (b) { openPalette("hosting"); answer(ANSWERS[b.dataset.ask]); }
+  });
+
+  /* -------------------------------------------------------------- Theme */
+  function toggleTheme(e) {
+    const html = document.documentElement;
+    const next = html.dataset.mode === "night" ? "day" : "night";
+    const apply = () => {
+      html.dataset.mode = next;
+      $("#themeToggle span").textContent = next === "night" ? "Switch to day" : "Switch to night";
+    };
+    if (!document.startViewTransition || reduced()) return apply();
+    // Reveal the new theme as a circle growing from the toggle.
+    const r = (e?.currentTarget || $("#themeToggle")).getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    document.startViewTransition(apply).ready.then(() =>
+      document.documentElement.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] },
+        { duration: 650, easing: "cubic-bezier(0.23, 1, 0.32, 1)", pseudoElement: "::view-transition-new(root)" },
+      ),
+    );
+  }
+  $("#themeToggle").addEventListener("click", toggleTheme);
+
+  /* ----------------------------------------------------------- Keyboard */
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); return $("#scrim").hidden ? openPalette() : closePalette(); }
+    if (e.target.matches("input") || !$("#scrim").hidden) return;
+    if (current === "inbox" && queue.length) {
+      const k = e.key.toLowerCase();
+      if (k === "e" || e.key === "ArrowRight") resolve("accept");
+      if (k === "l" || e.key === "ArrowLeft") resolve("later");
+      if (k === "k" && queue[0].kind === "dup") resolve("keep");
+      const change = $('.deck-card:not(.behind):not(.behind-2) [data-act="change"]');
+      if (k === "c" && change) { e.preventDefault(); openPicker(change); }
+    }
+    if (e.key.toLowerCase() === "z" && !e.metaKey) $(".toast:last-child .btn")?.click();
+  });
+
+  /* ------------------------------------------------------------ Screens */
+  const onEnter = {
+    today: () => { odometer($("#heroAmount"), 184920.4); spark(rangePick()); bars(); },
+    inbox: () => { renderQueue(); renderDeck(); },
+    close: () => renderClose(),
+    reports: () => { chart(); placeReportSeg(); },
+  };
+  const rangePick = () => $('#rangeSeg button[aria-pressed="true"]').textContent;
+  seg($("#rangeSeg"), (r) => spark(r));
+  const placeReportSeg = seg($("#reportSeg"), (r) => r !== "Profit and loss" && toast(`${r} isn't in this concept yet`));
+
+  plTable();
+  renderQueue();
+  onEnter.today();
+  placeIndicator();
+  addEventListener("resize", placeIndicator);
+})();
+
+</script>

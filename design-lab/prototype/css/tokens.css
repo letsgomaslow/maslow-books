@@ -1,0 +1,142 @@
+/* =============================================================================
+   Maslow Books prototype — design tokens
+   Maslow AI brand colours + Manrope, carried on the "Aurora Glass" material.
+   Night (dark-navy) is the default; Day uses Maslow off-white.
+   ============================================================================= */
+
+:root {
+  /* ---- Maslow brand palette (source: maslow-brand skill) ------------------ */
+  --m-dark-navy: #192332;
+  --m-navy-deep: #121d35;
+  --m-surface-navy: #1a2847;
+  --m-surface-alt: #243356;
+  --m-border-navy: #3a4a6b;
+  --m-darkish-purple: #401877;
+  --m-accent-pink: #da85b2;
+  --m-hot-pink: #ee7bb3;
+  --m-teal: #73c1ae;
+  --m-alt-teal: #6dc4ad;
+  --m-orange: #eba93d;
+  --m-purple: #a070a6;
+  --m-label-purple: #654c8f;
+  --m-purpleish: #9d4b8e;
+  --m-cool-blue: #469dbb;
+  --m-tan: #e19379;
+  --m-yellow: #fff860;
+  --m-off-white: #f6f7f9;
+  --m-border-grey: #e1e1e1;
+  --m-nav-border: #e6eaf3;
+  --m-black: #333333;
+  --m-text-grey: #666666;
+  --m-green: #2cd552;
+  --m-red: #d52c2c;
+  --m-logo-gradient: linear-gradient(90deg, #f377b3 0%, #a9a1b0 48.6%, #6dc4ad 100%);
+
+  /* ---- Motion ----------------------------------------------------------- */
+  --spring-snappy: linear(0, 0.2348 7.3%, 0.6309 16.7%, 0.9196 26.5%, 1.0471 34.5%, 1.0731 39.7%, 1.0623 45.9%, 1.0186 59.5%, 0.9982 72.5%, 1);
+  --spring-gentle: linear(0, 0.0862, 0.2865 10.3%, 0.5466 16.6%, 0.7905 23.5%, 0.9578 30.7%, 1.0346 36.6%, 1.0581 41.9%, 1.0545 47.9%, 1.0111 64.4%, 0.9951 79.6%, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-instant: 100ms;
+  --dur-quick: 180ms;
+  --dur-base: 320ms;
+  --dur-spring: 560ms;
+  --dur-story: 900ms;
+  --stagger: 45ms;
+
+  /* ---- Type: Manrope everywhere (brand), mono only for the logo "AI" ----- */
+  --font-ui: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-num: "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 24px;
+  --fs-2xl: 38px;
+  --fs-hero: 60px;
+
+  /* ---- Radii (brand: lg 8, xl 17 pills, 2xl 34 panels) ------------------- */
+  --r-sm: 4px;
+  --r-control: 8px;
+  --r-chip: 17px;
+  --r-card: 16px;
+  --r-panel: 24px;
+  --r-stage: 34px;
+
+  /* ---- Layout ---------------------------------------------------------- */
+  --rail-w: 248px;
+  --gap: 16px;
+}
+
+/* ---- Night (default) ----------------------------------------------------- */
+:root,
+[data-mode="night"] {
+  --bg: #0e1629;
+  --bg-2: var(--m-navy-deep);
+  --surface: rgba(26, 40, 71, 0.86);
+  --glass: rgba(255, 255, 255, 0.05);
+  --glass-strong: rgba(255, 255, 255, 0.085);
+  --glass-edge: rgba(184, 196, 217, 0.16);
+  --glass-shine: rgba(255, 255, 255, 0.18);
+  --line: rgba(184, 196, 217, 0.14);
+  --text: #ffffff;
+  --text-2: #b8c4d9;
+  --text-3: rgba(184, 196, 217, 0.62);
+  --brand: var(--m-hot-pink);
+  --brand-ink: #2a0f22;
+  --link: var(--m-accent-pink);
+  --pos: var(--m-teal);
+  --neg: var(--m-tan);
+  --warn: var(--m-orange);
+  --info: var(--m-cool-blue);
+  --ai: var(--m-purple);
+  --ok: var(--m-green);
+  --err: #ff6b6b;
+  --focus: var(--m-teal);
+  --shadow: 0 24px 60px -24px rgba(5, 10, 25, 0.75);
+  --aurora-1: rgba(115, 193, 174, 0.3);
+  --aurora-2: rgba(64, 24, 119, 0.55);
+  --aurora-3: rgba(238, 123, 179, 0.2);
+  --chart-1: var(--m-teal);
+  --chart-2: var(--m-purple);
+  --chart-3: var(--m-orange);
+  --chart-4: var(--m-hot-pink);
+  --chart-5: var(--m-cool-blue);
+  color-scheme: dark;
+}
+
+[data-mode="day"] {
+  --bg: #eef0f6;
+  --bg-2: var(--m-off-white);
+  --surface: rgba(255, 255, 255, 0.92);
+  --glass: rgba(255, 255, 255, 0.6);
+  --glass-strong: rgba(255, 255, 255, 0.82);
+  --glass-edge: rgba(25, 35, 50, 0.1);
+  --glass-shine: rgba(255, 255, 255, 0.95);
+  --line: var(--m-nav-border);
+  --text: var(--m-dark-navy);
+  --text-2: var(--m-text-grey);
+  --text-3: #8a8f99;
+  --brand: #d9579a;
+  --brand-ink: #ffffff;
+  --link: #b94a86;
+  --pos: #2f8f78;
+  --neg: #c2553a;
+  --warn: #b37812;
+  --info: #2f7f9c;
+  --ai: #7c4a85;
+  --ok: #1f9c3b;
+  --err: var(--m-red);
+  --focus: #2f7f9c;
+  --shadow: 0 20px 44px -26px rgba(25, 35, 50, 0.35);
+  --aurora-1: rgba(115, 193, 174, 0.38);
+  --aurora-2: rgba(160, 112, 166, 0.3);
+  --aurora-3: rgba(238, 123, 179, 0.3);
+  --chart-1: #3fa58c;
+  --chart-2: #8a5b91;
+  --chart-3: #d4911f;
+  --chart-4: #d9579a;
+  --chart-5: #2f7f9c;
+  color-scheme: light;
+}

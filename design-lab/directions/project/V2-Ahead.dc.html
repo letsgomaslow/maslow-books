@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coach v2: Ahead</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F7F9}
+a{color:#2E7D6B}a:hover{color:#1F5A4D}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #73C1AE;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F6F7F9; color: #192332; font-family: Manrope, -apple-system, BlinkMacSystemFont, sans-serif; font-variant-numeric: tabular-nums;">
+
+  <div style="border-bottom: 2px dashed #B4BDCA; background: #EEF1F5;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; color: #4F5A6B;">
+      <span style="font-weight: 700;">Prototype: view as</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+        <sc-for list="{{fixtures}}" as="f" hint-placeholder-count="2">
+          <button type="button" onClick="{{f.pick}}" aria-pressed="{{f.pressed}}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: {{f.border}}; background: {{f.bg}}; color: #192332; font: 600 13px Manrope, sans-serif;">{{f.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+
+  <header style="background: #FFFFFF; border-bottom: 1px solid #E3E7EE;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px;">
+      <a href="V2-Home.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #192332;">
+        <img src="/_blob/58afcb70254765551de2620bd935b20e" alt="" style="width: 34px; height: 23px;">
+        <span style="font-weight: 700; font-size: 16px;">Maslow Books</span>
+      </a>
+      <nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto;">
+        <a href="V2-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Home</a>
+        <a href="V2-Checkin.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Questions</a>
+        <a href="V2-Ahead.dc.html" aria-current="page" style="padding: 10px 14px; border-radius: 10px; background: #EEF1F5; color: #192332; font-weight: 700; font-size: 15px; text-decoration: none;">Ahead</a>
+        <a href="V2-TaxMoney.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Taxes</a>
+        <a href="V2-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Settings</a>
+      </nav>
+    </div>
+  </header>
+
+  <main style="max-width: 1040px; margin: 0 auto; padding: 44px 24px 72px; display: flex; flex-direction: column; gap: 22px;">
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      <h1 style="margin: 0; font-size: 38px; line-height: 45px; font-weight: 700; letter-spacing: -0.8px;">Ahead</h1>
+      <p style="margin: 0; font-size: 17px; line-height: 27px; color: #33404F; max-width: 680px;">{{intro}}</p>
+      <p style="margin: 0; font-size: 13px; color: #545F70;">{{freshness}}</p>
+    </div>
+
+    <sc-if value="{{fern}}" hint-placeholder-val="{{ true }}">
+      <section aria-labelledby="weeks" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 16px;">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
+          <h2 id="weeks" style="margin: 0; font-size: 20px; font-weight: 700;">Checking, the next 6 weeks</h2>
+          <div role="group" aria-label="Scenario" style="display: flex; flex-wrap: wrap; gap: 6px;">
+            <sc-for list="{{scenarios}}" as="s" hint-placeholder-count="2">
+              <button type="button" onClick="{{s.pick}}" aria-pressed="{{s.pressed}}" style="min-height: 40px; padding: 0 14px; border-radius: 999px; border: {{s.border}}; background: {{s.bg}}; color: #192332; font: 600 14px Manrope, sans-serif;">{{s.label}}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div style="position: relative; height: 220px; display: flex; align-items: flex-end; gap: 12px; padding-bottom: 0; border-bottom: 1px solid #DCE1E8;" role="img" aria-label="{{chartLabel}}">
+          <div style="position: absolute; left: 0; right: 0; bottom: 75px; border-top: 2px dashed #7A4E06;"></div>
+          <span style="position: absolute; right: 0; bottom: 80px; font-size: 12px; font-weight: 700; color: #7A4E06; background: #FFFFFF; padding: 0 4px;">Your cushion, $15,000</span>
+          <sc-for list="{{weeks}}" as="w" hint-placeholder-count="6">
+            <div style="flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%;">
+              <span style="font-size: 13px; font-weight: 700; color: {{w.fg}};">{{w.amount}}</span>
+              <div style="width: 100%; max-width: 72px; height: {{w.h}}; border-radius: 10px 10px 0 0; background: {{w.bg}}; transition: height 420ms cubic-bezier(.23,1,.32,1);"></div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display: flex; gap: 12px;">
+          <sc-for list="{{weeks}}" as="w" hint-placeholder-count="6">
+            <span style="flex: 1 1 0; text-align: center; font-size: 12px; color: #545F70; font-weight: 600;">{{w.label}}</span>
+          </sc-for>
+        </div>
+        <p style="margin: 0; font-size: 16px; line-height: 25px; color: #33404F;">{{summary}}</p>
+        <details>
+          <summary style="font-size: 14px; font-weight: 700; color: #545F70; cursor: pointer;">What this assumes</summary>
+          <ul style="margin: 8px 0 0; padding-left: 18px; font-size: 14px; line-height: 22px; color: #545F70;">
+            <li>Payroll on December 1 and 15, like the last 6 months.</li>
+            <li>Rent on December 1, and the Summit card payment around December 12, about $2,900.</li>
+            <li>Juniper Studio usually pays about 22 days after an invoice. Invoice #1046 was sent November 2.</li>
+            <li>Business accounts only. We don't see your personal accounts.</li>
+          </ul>
+        </details>
+      </section>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 16px;">
+        <section aria-labelledby="room" style="flex: 1 1 300px; background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 8px;">
+          <h2 id="room" style="margin: 0; font-size: 17px; font-weight: 700;">Room above your cushion</h2>
+          <p style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.5px;">{{room}}</p>
+          <p style="margin: 0; font-size: 14px; line-height: 22px; color: #33404F;">Through January 15, after bills and tax money. About $8,000 if Juniper's $14,500 arrives, $0 if it doesn't. Business cash only; how you take money out is a question for Priya.</p>
+        </section>
+        <section aria-labelledby="tax" style="flex: 1 1 300px; background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 8px;">
+          <h2 id="tax" style="margin: 0; font-size: 17px; font-weight: 700;">Tax money</h2>
+          <p style="margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.5px;">$3,100 of $4,200</p>
+          <p style="margin: 0; font-size: 14px; line-height: 22px; color: #33404F;">For January 15, from Priya's estimate. <a href="V2-TaxMoney.dc.html">Tax money</a></p>
+        </section>
+        <a href="V2-Purchase.dc.html" style="flex: 1 1 300px; background: #192332; color: #FFFFFF; border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 8px; text-decoration: none;">
+          <span style="font-size: 17px; font-weight: 700;">Check a purchase</span>
+          <span style="font-size: 14px; line-height: 22px; color: #C9D2DF;">See how a purchase or a new monthly cost changes the next 6 weeks before you commit.</span>
+          <span style="margin-top: auto; align-self: flex-start; height: 40px; padding: 0 16px; border-radius: 12px; background: #FFFFFF; color: #192332; font-weight: 700; font-size: 14px; display: flex; align-items: center;">Check one</span>
+        </a>
+      </div>
+
+      <section aria-labelledby="record" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 4px;">
+        <h2 id="record" style="margin: 0 0 4px; font-size: 20px; font-weight: 700;">Heads-ups we've sent, and how they turned out</h2>
+        <p style="margin: 0 0 10px; font-size: 14px; line-height: 22px; color: #545F70;">4 so far: 2 turned out about right, 1 was a false alarm, 1 you told us was expected, and there were no dips we didn't warn you about. We'll show how close our forecasts run once there are 8.</p>
+        <sc-for list="{{record}}" as="r" hint-placeholder-count="4">
+          <div style="display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 6px 16px; padding: 12px 0; border-top: 1px solid #E3E7EE; align-items: baseline;">
+            <span style="font-size: 14px; font-weight: 700;">{{r.date}}</span>
+            <span style="font-size: 15px; line-height: 23px; color: #33404F;">{{r.said}}</span>
+            <span style="font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: {{r.bg}}; color: {{r.fg}}; white-space: nowrap;">{{r.outcome}}</span>
+          </div>
+        </sc-for>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{diaz}}" hint-placeholder-val="{{ false }}">
+      <section aria-labelledby="see" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 14px;">
+        <h2 id="see" style="margin: 0; font-size: 20px; font-weight: 700;">What we can see yet</h2>
+        <sc-for list="{{gates}}" as="g" hint-placeholder-count="4">
+          <div style="display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-top: 1px solid #E3E7EE;">
+            <span style="width: 26px; height: 26px; border-radius: 999px; background: {{g.bg}}; color: {{g.fg}}; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800;">{{g.mark}}</span>
+            <span style="display: flex; flex-direction: column; gap: 3px;">
+              <span style="font-size: 16px; font-weight: 700;">{{g.title}}</span>
+              <span style="font-size: 14px; line-height: 22px; color: #545F70;">{{g.text}}</span>
+            </span>
+          </div>
+        </sc-for>
+      </section>
+
+      <sc-if value="{{needBalance}}" hint-placeholder-val="{{ true }}">
+        <section aria-labelledby="bal" style="background: #FFFFFF; border: 2px solid #192332; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 12px;">
+          <h2 id="bal" style="margin: 0; font-size: 20px; font-weight: 700;">What's in checking today?</h2>
+          <p style="margin: 0; font-size: 15px; line-height: 24px; color: #33404F;">Your newest statement ends October 31. With today's balance from your banking app, we can show the next 2 weeks roughly, using the bills we've seen twice.</p>
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
+            <label style="display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 700;">Checking balance today
+              <input type="text" value="$4,000" inputmode="decimal" style="height: 48px; width: 180px; padding: 0 14px; border-radius: 12px; border: 1px solid #C9D0DB; font: 700 17px Manrope, sans-serif; color: #192332;">
+            </label>
+            <button type="button" onClick="{{useBalance}}" style="height: 48px; padding: 0 20px; border-radius: 14px; border: 0; background: #192332; color: #FFFFFF; font: 700 15px Manrope, sans-serif;">Use this balance</button>
+          </div>
+        </section>
+      </sc-if>
+
+      <sc-if value="{{hasBalance}}" hint-placeholder-val="{{ false }}">
+        <section aria-labelledby="rough" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 12px;">
+          <h2 id="rough" style="margin: 0; font-size: 20px; font-weight: 700;">The next 2 weeks, roughly</h2>
+          <p style="margin: 0; font-size: 16px; line-height: 25px; color: #33404F;">Starting from <strong>$4,000</strong> today, the bills we've seen twice add up to <strong>$637</strong> by December 7, leaving about <strong>$3,363</strong> before any customer payments. We can't predict customer payments yet.</p>
+          <div style="display: flex; flex-direction: column;">
+            <div style="display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid #E3E7EE; font-size: 15px;"><span>Dec 1, truck payment (seen Sep and Oct)</span><strong>$410</strong></div>
+            <div style="display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid #E3E7EE; font-size: 15px;"><span>Dec 3, Northgate Insurance</span><strong>$142</strong></div>
+            <div style="display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px solid #E3E7EE; border-bottom: 1px solid #E3E7EE; font-size: 15px;"><span>Dec 6, Cellwave</span><strong>$85</strong></div>
+          </div>
+          <p style="margin: 6px 0 0; font-size: 15px; font-weight: 700;">Pick a cushion: the least you want to keep in checking</p>
+          <div role="group" aria-label="Cushion" style="display: flex; flex-wrap: wrap; gap: 8px;">
+            <sc-for list="{{cushions}}" as="c" hint-placeholder-count="3">
+              <button type="button" onClick="{{c.pick}}" aria-pressed="{{c.pressed}}" style="min-height: 44px; padding: 0 16px; border-radius: 12px; border: {{c.border}}; background: {{c.bg}}; color: #192332; font: 700 15px Manrope, sans-serif;">{{c.label}}</button>
+            </sc-for>
+          </div>
+          <sc-if value="{{hasCushion}}" hint-placeholder-val="{{ false }}">
+            <p style="margin: 0; padding: 12px 14px; border-radius: 12px; background: #E9F5F1; color: #1F5A4D; font-size: 15px; line-height: 23px; font-weight: 600;">{{cushionText}}</p>
+          </sc-if>
+        </section>
+      </sc-if>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1300}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { fixture: 'fern', scenario: 'paid', balance: false, cushion: null };
+  }
+
+  renderVals() {
+    const { fixture, scenario, balance, cushion } = this.state;
+    const seg = (on) => ({ pressed: on ? 'true' : 'false', border: on ? '2px solid #192332' : '1px solid #C9D0DB', bg: on ? '#FFFFFF' : 'transparent' });
+    const fixtures = [['fern', 'Fernhill Labs: S-corp, daily sync'], ['diaz', 'Diaz Electric: sole prop, monthly upload, 2 months in']].map(([id, label]) => ({
+      label, ...seg(fixture === id), pick: () => this.setState({ fixture: id, balance: false, cushion: null })
+    }));
+    const labels = ['Nov 23', 'Nov 30', 'Dec 7', 'Dec 14', 'Dec 21', 'Dec 28'];
+    const lows = scenario === 'paid' ? [24800, 36100, 30200, 27400, 25900, 22100] : [24800, 21600, 15700, 12900, 11400, 9800];
+    const max = 40000;
+    const weeks = lows.map((v, i) => {
+      const under = v < 15000;
+      return { label: labels[i], amount: `$${(v / 1000).toFixed(1)}k`, h: `${Math.round((v / max) * 200)}px`, bg: under ? '#EBA93D' : '#73C1AE', fg: under ? '#7A4E06' : '#1F5A4D' };
+    });
+    const scenarios = [['paid', 'If Juniper pays on their usual timing'], ['late', 'If Juniper hasn’t paid by Dec 15']].map(([id, label]) => ({ label, ...seg(scenario === id), pick: () => this.setState({ scenario: id }) }));
+    const pill = (kind) => kind === 'ok' ? { bg: '#E9F5F1', fg: '#1F5A4D' } : kind === 'off' ? { bg: '#FFF1D6', fg: '#7A4E06' } : { bg: '#EEF1F5', fg: '#4F5A6B' };
+    const gate = (kind, title, text) => ({ title, text, ...(kind === 'ok' ? { mark: '✓', bg: '#2E7D6B', fg: '#FFFFFF' } : kind === 'wait' ? { mark: '…', bg: '#E3E7EE', fg: '#4F5A6B' } : { mark: '!', bg: '#FCE7C4', fg: '#7A4E06' }) });
+    const cushions = [1000, 2000, 3000].map((c) => ({ label: `$${c.toLocaleString('en-US')}`, ...seg(cushion === c), pick: () => this.setState({ cushion: c }) }));
+    return {
+      fixtures,
+      fern: fixture === 'fern',
+      diaz: fixture === 'diaz',
+      intro: fixture === 'fern'
+        ? 'Where checking is heading, from your bills and your clients’ usual timing. Every number says what it depends on.'
+        : 'This page fills in as we learn your business. Here’s what we can and can’t see yet, and why.',
+      freshness: fixture === 'fern' ? 'Checked this morning, using Mercury data through November 23.' : 'Your newest data is from October 31, uploaded November 22.',
+      scenarios, weeks,
+      chartLabel: scenario === 'paid' ? 'Lowest weekly balance stays above the $15,000 cushion for all 6 weeks' : 'Lowest weekly balance drops below the $15,000 cushion from the week of December 14',
+      summary: scenario === 'paid'
+        ? 'If Juniper pays on their usual timing, checking stays above your $15,000 cushion for all 6 weeks. The lowest point is about $22,100 in the week of December 28.'
+        : 'If Juniper still hasn’t paid by December 15, checking dips below your cushion that week: about $12,900 after payroll and the card payment, and lower after that.',
+      room: scenario === 'paid' ? 'About $8,000' : '$0 for now',
+      record: [
+        { date: 'Nov 9', said: 'Brightwater’s payment hadn’t arrived by its usual day.', outcome: 'Arrived Nov 11', ...pill('ok') },
+        { date: 'Oct 6', said: 'Checking could dip to about $13,800 on October 15.', outcome: 'It was $14,200', ...pill('ok') },
+        { date: 'Sep 1', said: 'Cloudline Hosting went from $118 to $139 a month.', outcome: 'You said expected', ...pill('neutral') },
+        { date: 'Aug 4', said: 'Checking could dip below your cushion on August 15.', outcome: 'False alarm', ...pill('off') }
+      ],
+      gates: [
+        gate('wait', 'The next 6 weeks', 'Needs 3 months of history to spot your regular bills. You have 2 of 3 (September, October). Ready after your November statements.'),
+        gate(balance ? 'ok' : 'off', 'Today’s balance', balance ? 'You entered $4,000 today. We’ll ask again in a week, or when you upload.' : 'Your newest statement is 3 weeks old, so we ask for today’s balance instead of guessing.'),
+        gate('ok', 'Tax money', 'About $1,400 should be put aside so far, at the 25% you picked.'),
+        gate(cushion ? 'ok' : 'wait', 'Room above your cushion', cushion ? `With a $${cushion.toLocaleString('en-US')} cushion: about $${(3363 - cushion).toLocaleString('en-US')} through December 7, before customer payments.` : 'Needs today’s balance and a cushion you choose.')
+      ],
+      needBalance: !balance,
+      hasBalance: balance,
+      useBalance: () => this.setState({ balance: true }),
+      cushions,
+      hasCushion: cushion !== null,
+      cushionText: cushion ? `With a $${cushion.toLocaleString('en-US')} cushion, there's about $${(3363 - cushion).toLocaleString('en-US')} above it through December 7, before any customer payments.` : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

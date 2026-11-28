@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-mode="night">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Maslow Books</title>
+  <link rel="icon" href="assets/maslow-mark-gradient.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500&display=swap" />
+  <!-- build:css -->
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/screens/today.css" />
+  <link rel="stylesheet" href="css/screens/setup.css" />
+  <link rel="stylesheet" href="css/screens/money.css" />
+  <link rel="stylesheet" href="css/screens/books.css" />
+  <link rel="stylesheet" href="css/screens/accounts.css" />
+  <link rel="stylesheet" href="css/screens/close-tax.css" />
+  <link rel="stylesheet" href="css/screens/settings.css" />
+  <!-- /build:css -->
+</head>
+<body>
+  <!-- Maslow Books prototype. All names and numbers are fictional. -->
+  <div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="shell" id="shell">
+    <aside class="rail glass" id="rail" aria-label="Main"></aside>
+    <main class="stage" id="stage">
+      <div class="topbar" id="topbar"></div>
+      <div id="banner" hidden></div>
+      <div id="viewHost"></div>
+    </main>
+  </div>
+  <div id="bare" hidden></div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+  <!-- build:js -->
+  <script src="js/core/util.js"></script>
+  <script src="js/core/ui.js"></script>
+  <script src="js/core/chart.js"></script>
+  <script src="js/core/seed.js"></script>
+  <script src="js/core/store.js"></script>
+  <script src="js/core/ledger.js"></script>
+  <script src="js/core/ai.js"></script>
+  <script src="js/core/logo.js"></script>
+  <script src="js/core/app.js"></script>
+  <script src="js/screens/today.js"></script>
+  <script src="js/screens/setup.js"></script>
+  <script src="js/screens/money.js"></script>
+  <script src="js/screens/books.js"></script>
+  <script src="js/screens/accounts.js"></script>
+  <script src="js/screens/close-tax.js"></script>
+  <script src="js/screens/settings.js"></script>
+  <script>MB.app.boot();</script>
+  <!-- /build:js -->
+</body>
+</html>

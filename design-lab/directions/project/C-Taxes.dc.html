@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Money map: Taxes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#EDF0F4}
+a{color:#2E7D6B}a:hover{color:#1F5A4D}
+a:focus-visible,button:focus-visible{outline:3px solid #469DBB;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #EDF0F4; color: #192332; font-family: Manrope, -apple-system, BlinkMacSystemFont, sans-serif; font-variant-numeric: tabular-nums;">
+
+  <header style="background: #192332; color: #FFFFFF;">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px;">
+      <a href="C-Home.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #FFFFFF;">
+        <img src="/_blob/58afcb70254765551de2620bd935b20e" alt="" style="width: 34px; height: 23px;">
+        <span style="font-weight: 700; font-size: 16px;">Maslow Books</span>
+      </a>
+      <nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto;">
+        <a href="C-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #C9D2DF; font-weight: 600; font-size: 15px; text-decoration: none;">Home</a>
+        <a href="C-Month.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #C9D2DF; font-weight: 600; font-size: 15px; text-decoration: none;">Months</a>
+        <a href="C-Taxes.dc.html" aria-current="page" style="padding: 10px 14px; border-radius: 10px; background: #2A3749; color: #FFFFFF; font-weight: 700; font-size: 15px; text-decoration: none;">Taxes</a>
+        <a href="C-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #C9D2DF; font-weight: 600; font-size: 15px; text-decoration: none;">Settings</a>
+      </nav>
+    </div>
+  </header>
+
+  <main style="max-width: 1200px; margin: 0 auto; padding: 36px 24px 72px; display: flex; flex-direction: column; gap: 24px;">
+
+    <section aria-labelledby="est" style="background: #FFFFFF; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 22px;">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px;">
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <h1 id="est" style="margin: 0; font-size: 17px; font-weight: 700; color: #4F5A6B;">Your 2026 taxes, estimated</h1>
+          <p style="margin: 0; font-size: 56px; line-height: 60px; font-weight: 800; letter-spacing: -1.6px;">About $13,000</p>
+        </div>
+        <p style="margin: 0; max-width: 440px; font-size: 16px; line-height: 25px; color: #4F5A6B;">Based on $118,400 of profit so far. As an S corporation, the business reports the profit and you pay the tax on your share.</p>
+      </div>
+
+      <div role="img" aria-label="$3,600 paid, $4,200 due January 15, $5,200 due with your return" style="display: flex; gap: 4px; height: 56px;">
+        <div style="flex: 3600 1 0; border-radius: 16px 6px 6px 16px; background: #2E7D6B;"></div>
+        <div style="flex: 4200 1 0; border-radius: 6px; background: #A070A6;"></div>
+        <div style="flex: 5200 1 0; border-radius: 6px 16px 16px 6px; background: #DCCDE5;"></div>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 18px 28px;">
+        <div style="flex: 1 1 220px; display: flex; gap: 12px;">
+          <span style="width: 14px; height: 14px; border-radius: 4px; background: #2E7D6B; flex: 0 0 auto; margin-top: 5px;"></span>
+          <div><p style="margin: 0; font-size: 16px; font-weight: 700;">Already paid <span style="color: #4F5A6B; font-weight: 600;">$3,600</span></p><p style="margin: 4px 0 0; font-size: 14px; line-height: 21px; color: #4F5A6B;">Three estimated payments: April, June and September.</p></div>
+        </div>
+        <div style="flex: 1 1 220px; display: flex; gap: 12px;">
+          <span style="width: 14px; height: 14px; border-radius: 4px; background: #A070A6; flex: 0 0 auto; margin-top: 5px;"></span>
+          <div><p style="margin: 0; font-size: 16px; font-weight: 700;">Due January 15 <span style="color: #4F5A6B; font-weight: 600;">$4,200</span></p><p style="margin: 4px 0 0; font-size: 14px; line-height: 21px; color: #4F5A6B;">Your last estimated payment for 2026.</p></div>
+        </div>
+        <div style="flex: 1 1 220px; display: flex; gap: 12px;">
+          <span style="width: 14px; height: 14px; border-radius: 4px; background: #DCCDE5; border: 1px solid #A070A6; box-sizing: border-box; flex: 0 0 auto; margin-top: 5px;"></span>
+          <div><p style="margin: 0; font-size: 16px; font-weight: 700;">With your return <span style="color: #4F5A6B; font-weight: 600;">$5,200</span></p><p style="margin: 4px 0 0; font-size: 14px; line-height: 21px; color: #4F5A6B;">Paid when you file in April. Already in your "set aside for taxes".</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="dates" style="background: #FFFFFF; border-radius: 24px; padding: 28px 32px; display: flex; flex-direction: column; gap: 20px;">
+      <h2 id="dates" style="margin: 0; font-size: 20px; font-weight: 700;">The dates that matter</h2>
+      <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0;">
+        <li style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px 0;">
+          <span style="display: flex; align-items: center; gap: 0;"><span style="width: 18px; height: 18px; border-radius: 999px; background: #A070A6; flex: 0 0 auto;"></span><span style="flex: 1 1 auto; height: 3px; background: #DCE1E8;"></span></span>
+          <span style="font-size: 18px; font-weight: 800;">Jan 15</span>
+          <span style="font-size: 15px; line-height: 22px; color: #33404F;">Estimated tax payment, $4,200</span>
+          <span style="font-size: 13px; font-weight: 700; color: #6A4B7E;">You do this</span>
+        </li>
+        <li style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px 0;">
+          <span style="display: flex; align-items: center;"><span style="width: 18px; height: 18px; border-radius: 999px; background: #FFFFFF; border: 3px solid #192332; box-sizing: border-box; flex: 0 0 auto;"></span><span style="flex: 1 1 auto; height: 3px; background: #DCE1E8;"></span></span>
+          <span style="font-size: 18px; font-weight: 800;">Feb 1</span>
+          <span style="font-size: 15px; line-height: 22px; color: #33404F;">Tax forms to your 2 contractors</span>
+          <span style="font-size: 13px; font-weight: 700; color: #1F5A4D;">We prepare them</span>
+        </li>
+        <li style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px 0;">
+          <span style="display: flex; align-items: center;"><span style="width: 18px; height: 18px; border-radius: 999px; background: #FFFFFF; border: 3px solid #192332; box-sizing: border-box; flex: 0 0 auto;"></span><span style="flex: 1 1 auto; height: 3px; background: #DCE1E8;"></span></span>
+          <span style="font-size: 18px; font-weight: 800;">Mar 15</span>
+          <span style="font-size: 15px; line-height: 22px; color: #33404F;">Business return (Form 1120-S)</span>
+          <span style="font-size: 13px; font-weight: 700; color: #4F5A6B;">Your accountant files</span>
+        </li>
+        <li style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 10px; padding: 0 0 16px 0;">
+          <span style="display: flex; align-items: center;"><span style="width: 18px; height: 18px; border-radius: 999px; background: #FFFFFF; border: 3px solid #192332; box-sizing: border-box; flex: 0 0 auto;"></span></span>
+          <span style="font-size: 18px; font-weight: 800;">Apr 15</span>
+          <span style="font-size: 15px; line-height: 22px; color: #33404F;">Your personal return, $5,200 due</span>
+          <span style="font-size: 13px; font-weight: 700; color: #4F5A6B;">Your accountant files</span>
+        </li>
+      </ol>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px;">
+      <section aria-labelledby="ready" style="flex: 1 1 300px; background: #FFFFFF; border-radius: 24px; padding: 24px; display: flex; align-items: center; gap: 20px;">
+        <svg width="84" height="84" viewBox="0 0 84 84" role="img" aria-label="9 of 12 months done" style="flex: 0 0 auto;">
+          <circle cx="42" cy="42" r="34" fill="none" stroke="#E3E7EE" stroke-width="10"></circle>
+          <circle cx="42" cy="42" r="34" fill="none" stroke="#2E7D6B" stroke-width="10" stroke-linecap="round" stroke-dasharray="160.2 213.6" transform="rotate(-90 42 42)"></circle>
+          <text x="42" y="48" text-anchor="middle" font-family="Manrope, sans-serif" font-size="18" font-weight="800" fill="#192332">9/12</text>
+        </svg>
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <h2 id="ready" style="margin: 0; font-size: 17px; font-weight: 700;">Months with books done</h2>
+          <p style="margin: 0; font-size: 15px; line-height: 22px; color: #4F5A6B;">October needs 3 answers. <a href="C-Month.dc.html">Finish October</a></p>
+        </div>
+      </section>
+      <section aria-labelledby="contractors" style="flex: 1 1 300px; background: #FFFFFF; border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 10px;">
+        <h2 id="contractors" style="margin: 0; font-size: 17px; font-weight: 700;">Contractors who need a form</h2>
+        <div style="display: flex; justify-content: space-between; font-size: 15px; padding: 8px 0; border-top: 1px solid #E3E7EE;"><span>Ada Contracting</span><strong>$8,400</strong></div>
+        <div style="display: flex; justify-content: space-between; font-size: 15px; padding: 8px 0; border-top: 1px solid #E3E7EE;"><span>Wren Design Co.</span><strong>$3,150</strong></div>
+      </section>
+      <section aria-labelledby="cpa" style="flex: 1 1 300px; background: #FFFFFF; border-radius: 24px; padding: 24px; display: flex; flex-direction: column; gap: 12px;">
+        <h2 id="cpa" style="margin: 0; font-size: 17px; font-weight: 700;">Your accountant</h2>
+        <p style="margin: 0; font-size: 15px; line-height: 22px; color: #4F5A6B;">Priya Shah, CPA, can see your books. When the year is done, send her one package with everything sorted to match the tax form.</p>
+        <button type="button" disabled style="align-self: flex-start; height: 44px; padding: 0 18px; border-radius: 12px; border: 0; background: #E3E7EE; color: #6B7585; font: 700 15px Manrope, sans-serif;">Send package in January</button>
+      </section>
+    </div>
+
+    <p style="margin: 0; font-size: 13px; color: #4F5A6B;">Estimates, not tax advice. Review them with your tax professional.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1060}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

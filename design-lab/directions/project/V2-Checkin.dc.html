@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coach v2: Check-in after import</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F6F7F9}
+a{color:#2E7D6B}a:hover{color:#1F5A4D}
+button{cursor:pointer}
+summary{cursor:pointer}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #73C1AE;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #F6F7F9; color: #192332; font-family: Manrope, -apple-system, BlinkMacSystemFont, sans-serif; font-variant-numeric: tabular-nums;">
+
+  <div style="border-bottom: 2px dashed #B4BDCA; background: #EEF1F5;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; color: #4F5A6B;">
+      <span style="font-weight: 700;">Prototype: view as</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+        <sc-for list="{{fixtures}}" as="f" hint-placeholder-count="2">
+          <button type="button" onClick="{{f.pick}}" aria-pressed="{{f.pressed}}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: {{f.border}}; background: {{f.bg}}; color: #192332; font: 600 13px Manrope, sans-serif;">{{f.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+
+  <header style="background: #FFFFFF; border-bottom: 1px solid #E3E7EE;">
+    <div style="max-width: 1120px; margin: 0 auto; padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px;">
+      <a href="V2-Home.dc.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #192332;">
+        <img src="/_blob/58afcb70254765551de2620bd935b20e" alt="" style="width: 34px; height: 23px;">
+        <span style="font-weight: 700; font-size: 16px;">Maslow Books</span>
+      </a>
+      <nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto;">
+        <a href="V2-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Home</a>
+        <a href="V2-Checkin.dc.html" aria-current="page" style="padding: 10px 14px; border-radius: 10px; background: #EEF1F5; color: #192332; font-weight: 700; font-size: 15px; text-decoration: none;">Questions</a>
+        <a href="V2-Ahead.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Ahead</a>
+        <a href="V2-TaxMoney.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Taxes</a>
+        <a href="V2-Home.dc.html" style="padding: 10px 14px; border-radius: 10px; color: #545F70; font-weight: 600; font-size: 15px; text-decoration: none;">Settings</a>
+      </nav>
+    </div>
+  </header>
+
+  <main style="max-width: 1040px; margin: 0 auto; padding: 40px 24px 72px; display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start;">
+
+    <div style="flex: 999 1 580px; min-width: 0; display: flex; flex-direction: column; gap: 28px;">
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <h1 style="margin: 0; font-size: 34px; line-height: 42px; font-weight: 700; letter-spacing: -0.6px;">{{v.title}}</h1>
+        <p style="margin: 0; font-size: 17px; line-height: 27px; color: #33404F;">{{v.intro}}</p>
+      </div>
+
+      <section aria-label="Questions" style="display: flex; flex-direction: column; gap: 14px;">
+        <sc-for list="{{questions}}" as="q" hint-placeholder-count="3">
+          <article style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 22px 24px; display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <p style="margin: 0; font-size: 13px; font-weight: 700; color: #654C8F;">{{q.whyFirst}}</p>
+              <h2 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 700;">{{q.question}}</h2>
+            </div>
+            <sc-if value="{{q.open}}" hint-placeholder-val="{{ true }}">
+              <div role="group" aria-label="{{q.question}}" style="display: flex; flex-wrap: wrap; gap: 8px;">
+                <sc-for list="{{q.options}}" as="o" hint-placeholder-count="3">
+                  <button type="button" onClick="{{o.pick}}" style="text-align: left; min-height: 56px; padding: 8px 16px; border-radius: 14px; border: 1px solid #C9D0DB; background: #FFFFFF; color: #192332; font-family: Manrope, sans-serif; display: flex; flex-direction: column; justify-content: center; gap: 2px;">
+                    <span style="font-size: 15px; font-weight: 700;">{{o.label}}</span>
+                    <span style="font-size: 12px; color: #545F70;">{{o.term}}</span>
+                  </button>
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{q.answered}}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border-radius: 14px; background: #E9F5F1; color: #1F5A4D; font-size: 15px; font-weight: 700;">
+                <span style="flex: 1 1 260px;">{{q.answerText}}</span>
+                <button type="button" onClick="{{q.undo}}" style="min-height: 40px; padding: 0 12px; border: 0; background: transparent; color: #2E7D6B; font: 700 15px Manrope, sans-serif;">Undo</button>
+              </div>
+            </sc-if>
+            <details>
+              <summary style="font-size: 14px; font-weight: 700; color: #545F70;">Why we're asking</summary>
+              <p style="margin: 8px 0 0; font-size: 14px; line-height: 22px; color: #545F70;">{{q.why}}</p>
+            </details>
+          </article>
+        </sc-for>
+      </section>
+
+      <section aria-labelledby="batch" style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 22px 24px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; flex-direction: column; gap: 4px;">
+          <h2 id="batch" style="margin: 0; font-size: 20px; font-weight: 700;">{{v.batchTitle}}</h2>
+          <p style="margin: 0; font-size: 15px; line-height: 23px; color: #545F70;">{{v.batchIntro}}</p>
+        </div>
+        <sc-if value="{{batchOpen}}" hint-placeholder-val="{{ true }}">
+          <div style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 520px;">
+              <thead>
+                <tr style="text-align: left; color: #545F70;">
+                  <th style="padding: 8px 8px 8px 0; font-weight: 700;">Date</th>
+                  <th style="padding: 8px; font-weight: 700;">Paid to</th>
+                  <th style="padding: 8px; font-weight: 700; text-align: right;">Amount</th>
+                  <th style="padding: 8px; font-weight: 700;">Maslow's guess</th>
+                  <th style="padding: 8px 0 8px 8px; font-weight: 700;">Because</th>
+                </tr>
+              </thead>
+              <tbody>
+                <sc-for list="{{v.rows}}" as="r" hint-placeholder-count="6">
+                  <tr style="border-top: 1px solid #E3E7EE;">
+                    <td style="padding: 10px 8px 10px 0; white-space: nowrap;">{{r.date}}</td>
+                    <td style="padding: 10px 8px; font-weight: 600;">{{r.payee}}</td>
+                    <td style="padding: 10px 8px; text-align: right; font-weight: 700;">{{r.amount}}</td>
+                    <td style="padding: 10px 8px;"><span style="padding: 4px 10px; border-radius: 999px; background: #F1ECF7; color: #4B3870; font-weight: 700; white-space: nowrap;">{{r.guess}}</span></td>
+                    <td style="padding: 10px 0 10px 8px; color: #545F70;">{{r.because}}</td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+          <p style="margin: 0; font-size: 14px; color: #545F70;">{{v.more}}</p>
+          <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+            <button type="button" onClick="{{approve}}" style="min-height: 48px; padding: 0 22px; border-radius: 14px; border: 0; background: #192332; color: #FFFFFF; font: 700 15px Manrope, sans-serif;">{{v.approveLabel}}</button>
+            <button type="button" style="min-height: 48px; padding: 0 20px; border-radius: 14px; border: 1px solid #C9D0DB; background: #FFFFFF; color: #192332; font: 600 15px Manrope, sans-serif;">Go through them one by one</button>
+          </div>
+        </sc-if>
+        <sc-if value="{{batchDone}}" hint-placeholder-val="{{ false }}">
+          <p style="margin: 0; padding: 14px 16px; border-radius: 14px; background: #E9F5F1; color: #1F5A4D; font-size: 15px; line-height: 23px; font-weight: 700;">{{v.batchDoneText}}</p>
+        </sc-if>
+      </section>
+    </div>
+
+    <aside style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 16px;">
+      <div style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 700;">How we pick questions</h2>
+        <p style="margin: 0; font-size: 14px; line-height: 22px; color: #33404F;">We ask about the few transactions where your answer changes your numbers most: big amounts, things that count differently at tax time, and anything we haven't seen before.</p>
+        <p style="margin: 0; font-size: 14px; line-height: 22px; color: #33404F;">Money moving between accounts, money you pay yourself and money you put in are always asked, never guessed.</p>
+      </div>
+      <div style="background: #FFFFFF; border: 1px solid #E3E7EE; border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 8px;">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 700;">Where this came from</h2>
+        <p style="margin: 0; font-size: 14px; line-height: 22px; color: #33404F;">{{v.source}}</p>
+      </div>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { fixture: 'fern', answers: {}, batchDone: false };
+  }
+
+  data() {
+    const personal = ['Personal', 'Paid by you, not a business cost'];
+    return {
+      fern: {
+        title: '3 questions from this week',
+        intro: 'About 2 minutes. Your answers file these and teach Maslow what to do next time.',
+        source: 'Mercury checking, savings and the Summit card, synced this morning through November 23.',
+        batchTitle: '9 smaller items can wait',
+        batchIntro: 'These match what you’ve told us before. If you’d rather check them now, they’re here. Otherwise we’ll ask before you wrap up November.',
+        more: 'And 4 more like these.',
+        approveLabel: 'These look right',
+        batchDoneText: '9 items filed. Each one is in this week’s activity list, where you can undo it.',
+        rows: [
+          { date: 'Nov 18', payee: 'Cloudline Hosting', amount: '$139.00', guess: 'Hosting', because: 'Same as the last 11 times' },
+          { date: 'Nov 18', payee: 'Pagecraft', amount: '$16.00', guess: 'Software', because: 'Your rule from June' },
+          { date: 'Nov 19', payee: 'Metro Rides', amount: '$22.40', guess: 'Travel', because: 'Same as the last 6 times' },
+          { date: 'Nov 20', payee: 'Orbit Payroll fee', amount: '$45.00', guess: 'Payroll fees', because: 'Same as the last 10 times' },
+          { date: 'Nov 21', payee: 'Bluebird Office Supply', amount: '$48.20', guess: 'Office supplies', because: 'Small, and matches your October answer' }
+        ],
+        questions: [
+          { whyFirst: 'Asked first: the largest unanswered amount', question: '$5,000 went from checking to an account ending 7781 on October 30. What was it?', why: 'Money moved to your own savings isn’t spending. Paying yourself is recorded differently, and your accountant needs to see it. We never guess these.', options: [['Our business savings', 'Transfer, not spending'], ['I paid myself', 'Owner distribution'], ['A loan payment', 'Loan payment']] },
+          { whyFirst: 'Asked now: Ivy is close to the $2,000 line', question: 'You’ve paid Ivy Okafor $1,650 this year, all by bank transfer. Is Ivy an independent contractor?', why: 'If Ivy is an independent contractor and your payments reach $2,000 in 2026, a 1099-NEC is usually due by February 1, 2027. Asking for a W-9 now is easier than in January. Whether someone is a contractor is a question for your accountant.', options: [['Yes, and I have her W-9', 'Contractor, form on file'], ['Yes, I need her W-9', 'We’ll draft a request for you to send'], ['No', 'Not a contractor'], ['Not sure', 'Added to your questions for your accountant']] },
+          { whyFirst: 'Asked because it counts differently at tax time', question: 'You paid Corner Bistro $84.20 on October 14 with the card ending 4021. What was it for?', why: 'Meals with clients are usually only half deductible; food for your team usually counts in full. Sorting it now saves a question in March.', options: [['A meal with a client', 'Meals, usually 50% deductible'], ['Food for the team', 'Team meals'], personal] }
+        ]
+      },
+      diaz: {
+        title: 'Your October statements: 3 questions first',
+        intro: '64 transactions came in. We filed 41 from what you’ve told us before. These 3 change your numbers most; the routine ones are below.',
+        source: 'Ledgerline checking ••2290 and card ••8812, from the statements you uploaded on November 22. Both add up to the bank’s ending balance.',
+        batchTitle: '20 routine items to glance at',
+        batchIntro: 'Our guesses come from your September answers. Check the list, then file them all at once.',
+        more: 'And 14 more like these.',
+        approveLabel: 'These look right',
+        batchDoneText: '20 items filed. October is ready to wrap up once the 3 questions are answered.',
+        rows: [
+          { date: 'Oct 2', payee: 'Valley Fuel', amount: '$64.10', guess: 'Vehicle fuel', because: 'Same as September' },
+          { date: 'Oct 3', payee: 'Ridgeline Supply', amount: '$212.40', guess: 'Job materials', because: 'Same as September' },
+          { date: 'Oct 9', payee: 'Cellwave', amount: '$85.00', guess: 'Phone', because: 'Same amount every month' },
+          { date: 'Oct 12', payee: 'Ridgeline Supply', amount: '$96.75', guess: 'Job materials', because: 'Same as September' },
+          { date: 'Oct 16', payee: 'Valley Fuel', amount: '$58.30', guess: 'Vehicle fuel', because: 'Same as September' },
+          { date: 'Oct 21', payee: 'Northgate Insurance', amount: '$142.00', guess: 'Insurance', because: 'Same amount every month' }
+        ],
+        questions: [
+          { whyFirst: 'Asked first: deposits decide what to put aside for taxes', question: 'A $1,500 deposit from J. Alvarez landed in checking on October 18. What was it?', why: 'Customer payments are income and count toward taxes. Your own money moved in, or a refund, doesn’t. We never guess deposits.', options: [['A customer paying me', 'Income'], ['My own money moved in', 'Not income: money you put in'], ['A refund', 'Lowers a cost']] },
+          { whyFirst: 'Asked because it’s your largest unanswered cost', question: '$1,240 at Ridgeline Supply on October 7. What was it for?', why: 'Materials used on jobs count this year. A tool that lasts years may be spread over several years. Your September answers were all materials, but this one is bigger than usual.', options: [['Materials for a job', 'Job materials'], ['A tool that lasts years', 'Equipment'], personal] },
+          { whyFirst: 'Asked once: it repeats every month', question: 'Streamline TV charges $18.99 to the business card every month. Business or personal?', why: 'Personal spending on the business card isn’t a business cost. One answer sorts every past and future charge from Streamline TV.', options: [['Business', 'Business subscription'], personal] }
+        ]
+      }
+    };
+  }
+
+  renderVals() {
+    const { fixture, answers, batchDone } = this.state;
+    const v = this.data()[fixture];
+    const seg = (on) => ({ pressed: on ? 'true' : 'false', border: on ? '2px solid #192332' : '1px solid #C9D0DB', bg: on ? '#FFFFFF' : 'transparent' });
+    const fixtures = [['fern', 'Fernhill Labs: S-corp, daily sync'], ['diaz', 'Diaz Electric: sole prop, monthly upload']].map(([id, label]) => ({
+      label, ...seg(fixture === id), pick: () => this.setState({ fixture: id, answers: {}, batchDone: false })
+    }));
+    const questions = v.questions.map((q, i) => {
+      const a = answers[i];
+      return {
+        ...q,
+        open: a === undefined,
+        answered: a !== undefined,
+        answerText: a !== undefined ? `Filed: ${a[0]} (${a[1]}).` : '',
+        undo: () => { const next = { ...answers }; delete next[i]; this.setState({ answers: next }); },
+        options: q.options.map(([label, term]) => ({ label, term, pick: () => this.setState({ answers: { ...answers, [i]: [label, term] } }) }))
+      };
+    });
+    return {
+      v, fixtures, questions,
+      batchOpen: !batchDone, batchDone,
+      approve: () => this.setState({ batchDone: true })
+    };
+  }
+}
+</script>
+</body>
+</html>
