@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Download, Locator, Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, test } from "./fixtures.ts";
+import { accountantLink } from "./setup.ts";
 
 // A tax-ready year on the Demo business (an S corporation filing Form 1120-S, like the owner): Tax summary, Tax mapping,
 // 1099 contractors, Year end with the CPA package, and the estimated tax dates on Home with the Tax money page.
@@ -21,12 +22,6 @@ const EIN_MASKED = "••-•••1234";
 const TAX_AMOUNT = "1,234.00";
 
 const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
-/** A link in the "For your accountant" group, opening the group first when it is folded. */
-async function accountantLink(page: Page, name: string): Promise<void> {
-  const link = nav(page).getByRole("link", { name });
-  if (!(await link.isVisible())) await nav(page).getByRole("button", { name: "For your accountant" }).click();
-  await link.click();
-}
 const h1 = (page: Page, name: string): Locator => page.getByRole("heading", { level: 1, name });
 
 /** `12,921.21` / `-40.00` / `2,173.99 (50%)` → cents, by string math. */

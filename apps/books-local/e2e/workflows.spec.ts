@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { renderCsv } from "../../../packages/books-core/src/synth/csv.ts";
 import { expect, test } from "./fixtures.ts";
-import { postImport, uploadStatement } from "./setup.ts";
+import { accountantLink, postImport, uploadStatement } from "./setup.ts";
 import type { UploadFile } from "./synth-files.ts";
 
 /** The fixture's whole range (the app's default period, last month, holds no fixture data). */
@@ -64,9 +64,9 @@ test("1. inline categorize and save shows the new category with the Manual badge
   ).toBeVisible();
   await expect(row.getByText("Manual", { exact: true })).toBeVisible();
 
-  // Nothing is left in Uncategorized to block February's close.
+  // Nothing is left in Uncategorized to block locking February.
   const dialog = await openCloseDialog(page, "2026-02-28");
-  await expect(checklistItem(dialog, "Open cleanup tasks")).toHaveText("✓ Open cleanup tasks 0");
+  await expect(checklistItem(dialog, "Things to fix")).toHaveText("✓ Things to fix 0");
   await expect(checklistItem(dialog, "Uncategorized balance")).toHaveText("✓ Uncategorized balance 0");
 });
 
@@ -119,12 +119,12 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
   await expectReadOnlyEntry(e4, "Dec 31, 2025");
   await e4.getByRole("button", { name: "Close panel" }).click();
 
-  // No Mercury here, so no Sync: the close checklist checks for cleanup tasks (as Sync and every write do).
+  // No Mercury here, so no Sync: the lock checklist checks for things to fix (as Sync and every write do).
   const close = await openCloseDialog(page, "2026-01-31");
   await close.getByRole("button", { name: "Cancel" }).click();
   await page
     .getByRole("navigation", { name: "Books" })
-    .getByRole("link", { name: /^Cleanup tasks/ })
+    .getByRole("link", { name: /^To fix/ })
     .click();
   const fix = page.getByRole("button", { name: "Fix in a later month E4 Mercury Credit payment" });
   await fix.click();
@@ -145,26 +145,26 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
     page.getByRole("tabpanel").getByRole("row").filter({ hasText: "E4 Mercury Credit payment" }),
   ).toBeVisible();
 
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Journal entries" }).click();
+  await accountantLink(page, "Journal entries");
   const journal = page.getByRole("table", { name: "Journal entries" });
   const correction = journal.getByRole("row").filter({ hasText: "Correction" });
   await expect(correction).toHaveCount(1);
   await expect(correction).toContainText("Transfers Between Accounts");
 });
 
-/** Lock a month → "Close books through…" for `date`; returns the dialog once its checklist has loaded. */
+/** Lock a month → "Lock through…" for `date`; returns the dialog once its checklist has loaded. */
 async function openCloseDialog(page: Page, date: string): Promise<Locator> {
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Lock a month" }).click();
-  await page.getByRole("button", { name: "Close books through…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Close books" });
-  await dialog.getByLabel("Close books through").fill(date);
+  await page.getByRole("button", { name: "Lock through…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Lock a month" });
+  await dialog.getByLabel("Lock through").fill(date);
   // Five blocking checks and "Months with no statement", which is shown but never blocks.
-  await expect(dialog.getByRole("list", { name: "Close checklist" }).getByRole("listitem")).toHaveCount(6);
+  await expect(dialog.getByRole("list", { name: "Before locking" }).getByRole("listitem")).toHaveCount(6);
   return dialog;
 }
 
 const checklistItem = (dialog: Locator, label: string): Locator =>
-  dialog.getByRole("list", { name: "Close checklist" }).getByRole("listitem").filter({ hasText: label });
+  dialog.getByRole("list", { name: "Before locking" }).getByRole("listitem").filter({ hasText: label });
 
 test("5. a close blocked by a transaction to review succeeds once reviewed; filed taxes then floor a reopen", async ({
   page,
@@ -172,10 +172,10 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
   await openTransactions(page);
   let dialog = await openCloseDialog(page, "2026-01-31");
   await expect(checklistItem(dialog, "Transactions to review")).toHaveText(/^✗ Transactions to review 1/);
-  for (const ok of ["Open cleanup tasks 0", "Uncategorized balance 0", "Transfer clearing balance 0"]) {
+  for (const ok of ["Things to fix 0", "Uncategorized balance 0", "Transfers that don't match up 0"]) {
     await expect(checklistItem(dialog, ok.replace(/ 0$/, ""))).toHaveText(`✓ ${ok}`);
   }
-  await expect(dialog.getByRole("button", { name: "Close books", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Lock", exact: true })).toBeDisabled();
 
   await checklistItem(dialog, "Transactions to review").getByRole("link", { name: "Review transactions" }).click();
   await expect(bodyRows(page)).toHaveCount(1);
@@ -187,7 +187,7 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
 
   dialog = await openCloseDialog(page, "2026-01-31");
   await expect(checklistItem(dialog, "Transactions to review")).toHaveText(/^✓ Transactions to review 0/);
-  await dialog.getByRole("button", { name: "Close books", exact: true }).click();
+  await dialog.getByRole("button", { name: "Lock", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Settings" }).click();
   const business = page.getByRole("region", { name: "Your business" });
@@ -208,25 +208,30 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
   await expect(taxesDialog).toHaveCount(0);
   await expect(taxes.getByRole("definition")).toContainText("2025");
   await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Lock a month" }).click();
-  await page.getByRole("button", { name: "Reopen period" }).click();
-  const reopen = page.getByRole("dialog", { name: "Reopen period" });
-  await expect(reopen.getByText("Taxes are filed through Dec 31, 2025; earlier years stay locked.")).toBeVisible();
-  await expect(reopen.getByLabel("Keep books closed through")).toHaveAttribute("min", "2025-12-31");
+  await page.getByRole("button", { name: "Unlock", exact: true }).click();
+  const reopen = page.getByRole("dialog", { name: "Unlock a month" });
+  await expect(reopen.getByText("Return filed for 2025; earlier years stay locked.")).toBeVisible();
+  await expect(reopen.getByLabel("Keep locked through")).toHaveAttribute("min", "2025-12-31");
   await reopen.getByRole("button", { name: "Cancel" }).click();
 
   // In-app navigation (no reload), so this also checks the client dropped its cached, editable E6.
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Transactions" }).click();
+  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "All transactions" }).click();
   await expectReadOnlyEntry(await openEntry(page, "E6 Placeholder Software"), "Jan 31, 2026");
 });
 
-/** The Reports nav entries; each page's heading is its nav label. */
-const REPORTS = ["Balance sheet", "Profit & loss", "Cash flow", "General ledger", "Trial balance"];
+/** The Reports nav entries, then the accountant group's two reports; each page's heading is its nav label. */
+const REPORTS = ["Profit & loss", "Balance sheet", "Cash flow"];
+const ACCOUNTANT_REPORTS = ["General ledger", "Trial balance"];
 
 test("6. every report opens, and a balance sheet drill ties out to the clicked cell", async ({ page }) => {
   await page.goto("/reports/balance-sheet?from=2026-01-01&to=2026-03-31");
   const nav = page.getByRole("navigation", { name: "Books" });
   for (const report of REPORTS) {
     await nav.getByRole("link", { name: report, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: report })).toBeVisible();
+  }
+  for (const report of ACCOUNTANT_REPORTS) {
+    await accountantLink(page, report);
     await expect(page.getByRole("heading", { level: 1, name: report })).toBeVisible();
   }
   for (const statement of ["Profit & loss", "Cash flow", "Balance sheet"]) {
@@ -253,7 +258,7 @@ test("6. every report opens, and a balance sheet drill ties out to the clicked c
 test("7. the Mercury mirror isn't offered in the business picker, and its writes are refused", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("banner").getByText("Working books", { exact: true })).toBeVisible();
-  await expect(page.getByRole("banner").getByRole("combobox", { name: "Company" })).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("combobox", { name: "Business" })).toHaveCount(0);
 
   const companies = (await (await page.request.get("/api/companies")).json()) as { id: string; kind: string }[];
   const mirror = companies.find((c) => c.kind === "mirror");
@@ -317,7 +322,7 @@ test("9. create a business from the keyboard: Enter submits, Esc returns focus t
   await dialog.getByLabel("Business name").fill("Fictional Studio");
   await dialog.getByLabel("Business name").press("Enter");
   await expect(page).toHaveURL(/\/onboarding\/details$/);
-  const company = page.getByRole("banner").getByRole("combobox", { name: "Company" });
+  const company = page.getByRole("banner").getByRole("combobox", { name: "Business" });
   await expect(company.locator("option:checked")).toHaveText(/^Fictional Studio/);
 });
 
@@ -337,7 +342,7 @@ test("10. open the demo business: built offline, in demo mode, with real books b
 
   await page.getByRole("button", { name: "Exit demo mode" }).click();
   await expect(page.getByText("Demo business — sample data, not real books")).toHaveCount(0);
-  await expect(banner.getByRole("combobox", { name: "Company" }).locator("option:checked")).toHaveText(
+  await expect(banner.getByRole("combobox", { name: "Business" }).locator("option:checked")).toHaveText(
     /^Working books/,
   );
 });
@@ -378,7 +383,7 @@ test("11. reconcile a month: a wrong statement balance shows on Home as books �
   // February 2026 (ruling G1): E8 Unknown Merchant 7.50 is dated 2026-02-10. The books end February at 942.50:
   // E1 1,000.00 + E2 500.00 − E4 300.00 − E5 100.00 − E7 150.00 − E8 7.50 (E9 is March's).
   const before = await mismatchCount(page);
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Reconciliation" }).click();
+  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Check against the bank" }).click();
   await page.getByLabel("Account").selectOption({ label: CHECKING });
   await page.getByRole("group", { name: "Year" }).getByRole("button", { name: "2026" }).click();
   await page

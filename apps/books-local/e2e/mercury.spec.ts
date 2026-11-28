@@ -177,14 +177,14 @@ test("9. card sign stop: a card whose amounts flip against the overlap is paused
   world.ignoreDates = true;
   await table.getByRole("button", { name: "Confirm Mercury Credit for Mercury Credit" }).click();
   await expect(table.getByRole("row").filter({ hasText: "Mercury Credit" })).toContainText(
-    "Card sync paused: we couldn't confirm how Mercury signs this card's amounts. Nothing was posted for Mercury Credit.",
+    "Card sync paused: we couldn't confirm how Mercury signs this card's amounts. Nothing was added for Mercury Credit.",
   );
   world.ignoreDates = false;
   // The first sync brought Checking's 3; this one brings nothing for the paused card.
   await sync(page, "0 new transactions");
   const accounts = mercurySection(page).getByRole("list").filter({ hasText: "Mercury Credit:" });
   await expect(accounts.getByRole("listitem").filter({ hasText: "Mercury Credit:" })).toHaveText(
-    "Mercury Credit: Paused: card sign",
+    "Mercury Credit: Paused: can't tell this card's charges from its payments yet",
   );
   await page.goto("/transactions?from=2026-03-01&to=2026-03-31");
   await expect(page.getByRole("grid", { name: "Transactions" })).toContainText("Northwind Cloud");

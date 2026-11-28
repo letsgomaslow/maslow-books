@@ -78,8 +78,8 @@ async function postedUncategorized(page: Page, world: MercuryWorld): Promise<voi
   await needsYou(page)
     .getByRole("link", { name: "Continue where you left off: Mercury: Mercury Checking, 3 rows" })
     .click();
-  await page.getByRole("button", { name: "Post 3 transactions" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Posted 3" })).toBeVisible();
+  await page.getByRole("button", { name: "Add 3 transactions" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Added 3" })).toBeVisible();
   await nav(page).getByRole("link", { name: "Home" }).click();
   await expect(needsYou(page)).toContainText("3 need a category");
 }
@@ -90,13 +90,13 @@ async function syncWithAi(page: Page, aiDir: string): Promise<Locator> {
   await syncFromHeader(page);
   await nav(page).getByRole("link", { name: "Home" }).click();
   const list = needsYou(page);
-  await expect(list.getByText("3 categorized for you: check and approve")).toBeVisible();
+  await expect(list.getByText("3 waiting for your OK: check and approve")).toBeVisible();
   return list;
 }
 
 /** One payee's group row (not the "check and approve" item around them all). */
 const group = (list: Locator, label: string): Locator =>
-  list.getByRole("listitem").filter({ hasText: label, hasNotText: "categorized for you" });
+  list.getByRole("listitem").filter({ hasText: label, hasNotText: "waiting for your OK" });
 
 test("13. Sync categorizes new transactions and you approve them", async ({ page, mercuryMock, app }) => {
   test.setTimeout(120_000);
@@ -132,13 +132,13 @@ test("14. Change a group with Always do this, then Undo", async ({ page, mercury
   await page.keyboard.press("Enter");
   const undo = page.getByRole("button", { name: "Undo" });
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  await expect(list.getByText("1 categorized for you: check and approve")).toBeVisible();
+  await expect(list.getByText("1 waiting for your OK: check and approve")).toBeVisible();
 
   // "Always do this" saved a rule from the payee; the toast's Undo (still up: Rules is a link away) takes both back.
   await nav(page).getByRole("link", { name: "Rules" }).click();
   const rule = page.getByRole("table", { name: "Rules" }).getByRole("row").filter({ hasText: "Northwind Cloud" });
   await expect(rule).toContainText(NORTHWIND);
-  await expect(rule).toContainText("Money out");
+  await expect(rule).toContainText("When a money out description contains");
   await expect(rule).toContainText("Computers and Hardware");
   await undo.click();
   await expect(page.getByText("Undone.", { exact: true })).toBeVisible();
@@ -146,7 +146,7 @@ test("14. Change a group with Always do this, then Undo", async ({ page, mercury
   await expect(page.getByRole("table", { name: "Rules" })).toHaveCount(0);
 
   await nav(page).getByRole("link", { name: "Home" }).click();
-  await expect(list.getByText("3 categorized for you: check and approve")).toBeVisible();
+  await expect(list.getByText("3 waiting for your OK: check and approve")).toBeVisible();
   await expect(group(list, NORTHWIND)).toContainText("Software and Subscriptions");
   await expect(group(list, NORTHWIND)).toContainText("AI");
   await expect(list.getByRole("button", { name: `Approve 2 from ${NORTHWIND}` })).toBeVisible();

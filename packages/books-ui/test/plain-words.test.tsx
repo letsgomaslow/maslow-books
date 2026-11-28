@@ -120,6 +120,9 @@ function visibleWords(root: Element): string[] {
 }
 
 describe("the plain-words guard", () => {
+  it("has nothing left to fix", () => {
+    expect(STILL_TO_FIX).toEqual({});
+  });
   it("covers no accountant screen", () => {
     expect(OWNER_PAGES.map((p) => p.path).filter((p) => ACCOUNTANT.includes(p))).toEqual([]);
   });

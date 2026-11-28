@@ -24,7 +24,7 @@ test("4. a scanned statement is read with the test provider, ties out, posts, an
   const problem = page.getByRole("region", { name: "Can't read it" });
   await expect(problem).toContainText("This PDF looks like a scan: it has no text this computer can read.");
   await problem.getByRole("button", { name: "Read with Test provider" }).click();
-  await expect(page.getByRole("region", { name: "Tie-out" })).toContainText("✓ Matches your statement");
+  await expect(page.getByRole("region", { name: "Matches your statement" })).toContainText("✓ Matches your statement");
   await postImport(page, scanned.rows.length);
 
   const aiAgain = await openAiSettings(page);

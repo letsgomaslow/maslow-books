@@ -5,7 +5,7 @@ import { expect, test } from "./fixtures.ts";
 // test 10 covers its data).
 const BANNER = "Demo business — sample data, not real books";
 const DEMO = "Riverbend Studio (Demo)";
-const switcher = (page: Page): Locator => page.getByRole("banner").getByRole("combobox", { name: "Company" });
+const switcher = (page: Page): Locator => page.getByRole("banner").getByRole("combobox", { name: "Business" });
 
 /** In demo mode the switcher lists demos only: the one demo shows as text, with no choice of another business. */
 async function expectOnlyTheDemoListed(page: Page): Promise<void> {

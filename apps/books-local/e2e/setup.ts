@@ -44,6 +44,17 @@ export async function createBooks(
 
 const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
 
+/**
+ * A link in the "For your accountant" nav group. The group starts folded (and remembers), so open it first unless it
+ * says it is open: reads `aria-expanded`, which waits for the button, rather than guessing from the link's visibility.
+ */
+export async function accountantLink(page: Page, name: string): Promise<void> {
+  const group = nav(page).getByRole("button", { name: "For your accountant" });
+  if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await nav(page).getByRole("link", { name, exact: true }).click();
+}
+
 /** Import → the statement kind → the account → the file. Resolves once the file is chosen. */
 export async function chooseStatement(page: Page, kind: "bank" | "card", account: string, file: UploadFile) {
   await nav(page).getByRole("link", { name: "Add transactions" }).click();
