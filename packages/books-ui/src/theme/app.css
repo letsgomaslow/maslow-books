@@ -1863,6 +1863,15 @@ kbd {
   border-right: 1px solid var(--border-hairline);
 }
 
+/* A name cell with a "?" must not clip its popover; it rises above the sticky cells below while the popover is open. */
+.mb-report-cell--name.mb-report-cell--help {
+  overflow: visible;
+}
+
+.mb-report-cell--name.mb-report-cell--help:has([aria-expanded="true"]) {
+  z-index: 2;
+}
+
 .mb-report-cell--code {
   width: 88px;
   color: var(--text-secondary);
@@ -4036,7 +4045,8 @@ a.mb-button {
 
 .mb-year-end__item {
   display: grid;
-  grid-template-columns: 72px 1fr auto;
+  /* Wide enough for "! Needs a look" (the longest status), so the label never runs into the link beside it. */
+  grid-template-columns: 112px minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 12px;
   padding: 8px 12px;
@@ -4047,9 +4057,11 @@ a.mb-button {
   border-top: 1px solid var(--border-hairline);
 }
 
+/* Children keep their own width: the "Lock through" button is a button, not a full-width bar. */
 .mb-year-end__text {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
 }
 

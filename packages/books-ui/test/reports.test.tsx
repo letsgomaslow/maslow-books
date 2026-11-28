@@ -419,7 +419,7 @@ describe("Balance sheet", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((th) => th.textContent),
-    ).toEqual(["Account", "Jan 2026", "Feb 2026"]);
+    ).toEqual(["Category", "Jan 2026", "Feb 2026"]);
 
     const toggle = within(table).getByRole("button", { name: "Current Assets" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -468,6 +468,15 @@ describe("Balance sheet", () => {
       await userEvent.click(screen.getByRole("button", { name: `What does ${term} mean?` }));
       expect(screen.getByRole("note", { name: term })).toHaveTextContent(meaning ?? "");
       await userEvent.keyboard("{Escape}");
+    }
+  });
+
+  it("a name cell with a ? is marked so the stylesheet lets its popover show", async () => {
+    renderAt(`/reports/balance-sheet?${RANGE}`);
+    await screen.findByRole("table", { name: "Balance sheet" });
+    for (const term of ["Owner money", "Money you owe"]) {
+      const cell = screen.getByRole("button", { name: `What does ${term} mean?` }).closest("th");
+      expect(cell).toHaveClass("mb-report-cell--name", "mb-report-cell--help");
     }
   });
 
@@ -521,7 +530,7 @@ describe("Drill-down", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((th) => th.textContent),
-    ).toEqual(["Account", "Jan 2026", "Feb 2026", "Total"]);
+    ).toEqual(["Category", "Jan 2026", "Feb 2026", "Total"]);
     const cell = within(table).getByRole("button", { name: /Software and Subscriptions, Feb 2026/ });
     expect(cell).toHaveTextContent("20.00");
     await userEvent.click(cell);

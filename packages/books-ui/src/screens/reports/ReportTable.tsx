@@ -61,7 +61,7 @@ export function ReportTable({ label, model, collapsed, onToggle, onDrill }: Repo
         <thead>
           <tr>
             <th scope="col" className="mb-report-cell mb-report-cell--head mb-report-cell--name">
-              Account
+              Category
             </th>
             {model.columns.map((c) => (
               <th key={c.key} scope="col" className="mb-report-cell mb-report-cell--head mb-num">
@@ -107,7 +107,12 @@ function Row({ row, depth, columns, expanded, onToggle, onDrill }: RowProps) {
   const indent = { paddingInlineStart: 8 + depth * 16 };
   return (
     <tr className={`mb-report-table__row mb-report-table__row--${row.kind}`}>
-      <th scope="row" className="mb-report-cell mb-report-cell--name" style={indent} title={row.note}>
+      <th
+        scope="row"
+        className={`mb-report-cell mb-report-cell--name${row.help ? " mb-report-cell--help" : ""}`}
+        style={indent}
+        title={row.note}
+      >
         {row.children.length > 0 ? (
           <button
             type="button"
