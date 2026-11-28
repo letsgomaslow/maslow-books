@@ -459,7 +459,9 @@ describe("Transactions screen", () => {
     });
     const panel = await screen.findByRole("dialog", { name: "Entry e3" });
     expect(await within(panel).findByRole("button", { name: "Fix in a later month" })).toBeInTheDocument();
-    expect(within(panel).getByText("This period is closed (books closed through Dec 31, 2025)")).toBeInTheDocument();
+    expect(
+      within(panel).getByText("Locked through Dec 31, 2025. Transactions on or before this date can't change."),
+    ).toBeInTheDocument();
     expect(within(panel).queryByRole("group", { name: "Splits" })).not.toBeInTheDocument();
     expect(within(panel).queryByRole("switch", { name: "Reviewed" })).not.toBeInTheDocument();
     expect(within(panel).queryByRole("textbox")).not.toBeInTheDocument();

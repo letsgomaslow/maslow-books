@@ -1,7 +1,7 @@
 import type { CentsString, Task } from "../../api/types";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate, isIsoDate } from "../../format/date";
-import { formatCents, toBigCents } from "../../format/money";
+import { dollars, toBigCents } from "../../format/money";
 
 export interface TaskKindCopy {
   /** The group heading. */
@@ -101,8 +101,6 @@ function statementOf(detail: object): TaskFacts["statement"] {
 const FIELD_NAME: Record<string, string> = { amount: "Amount", date: "Date", status: "Status" };
 const changeValue = (v: string): string => (isIsoDate(v) ? formatDate(v, "long") : v);
 
-const dollars = (cents: bigint): string => `${cents < 0n ? "-" : ""}$${formatCents(cents < 0n ? -cents : cents)}`;
-
 /** The sync words an amount as "$45.00" or "-$45.00"; null for anything else. */
 function parseDollars(text: string): bigint | null {
   const m = /^(-?)\$([\d,]+)\.(\d{2})$/.exec(text);
@@ -114,7 +112,7 @@ function parseDollars(text: string): bigint | null {
 const absolute = (n: bigint): bigint => (n < 0n ? -n : n);
 
 const saysLine = (bankCents: bigint, booksCents: bigint): string =>
-  `${BANK_CONNECTION_NAME} says ${formatCents(bankCents)} · your books say ${formatCents(booksCents)} · ${formatCents(absolute(bankCents - booksCents))} apart`;
+  `${BANK_CONNECTION_NAME} says ${dollars(bankCents)} · your books say ${dollars(booksCents)} · ${dollars(absolute(bankCents - booksCents))} apart`;
 
 /**
  * What a row says beyond its description (A11). A transaction the bank changed after booking: for an amount change,

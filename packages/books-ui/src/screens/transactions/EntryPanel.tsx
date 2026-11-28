@@ -186,10 +186,26 @@ function panelSubtitle(detail: EntryDetail): string {
 const bankTotal = (detail: EntryDetail): bigint =>
   sumCents(detail.lines.filter((l) => l.bankTransactionId !== null).map((l) => l.amountCents));
 
-/** `creditCardTransaction` → `Credit card transaction`. */
-const humanize = (key: string): string => {
+const KIND_WORDS: Record<string, string> = {
+  debitCardTransaction: "Debit card",
+  creditCardTransaction: "Credit card",
+  creditCardPayment: "Credit card payment",
+  creditCardCredit: "Credit card refund",
+  ach: "ACH",
+};
+
+/**
+ * The bank's method kind in plain words: `debitCardTransaction` → `Debit card`. A kind not listed is spaced out
+ * (`incomingDomesticWire` → `Incoming domestic wire`), and one that would say a bare debit or credit says which way
+ * the money went instead ("debit card" and "credit card" are fine; the other two are retired words).
+ */
+export const plainKind = (key: string): string => {
+  const known = KIND_WORDS[key];
+  if (known) return known;
   const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  const spaced = words.charAt(0).toUpperCase() + words.slice(1);
+  if (!/\b(debit|credit)\b(?! card)/i.test(spaced)) return spaced;
+  return /debit|outgoing/i.test(spaced) ? "Money out" : "Money in";
 };
 
 interface RuleHooks {
@@ -305,7 +321,7 @@ function TransactionFacts({ detail }: { detail: EntryDetail }) {
     ["Date", formatDate(detail.entry.date, "long")],
     ["Description", detail.entry.description],
     ["Counterparty", bt?.counterparty],
-    ["Type", bt?.methodKind ? humanize(bt.methodKind) : null],
+    ["Type", bt?.methodKind ? plainKind(bt.methodKind) : null],
     ["Card", bt?.cardLast4 ? `••${bt.cardLast4}` : null],
     ["Team member", bt?.teamMember],
     ["Mercury category", bt?.mercuryCategory],

@@ -34,7 +34,9 @@ describe("shared UI parts", () => {
         <ClosedPeriodNote />
       </TestProviders>,
     );
-    expect(await screen.findByText("This period is closed (books closed through Dec 31, 2025)")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Locked through Dec 31, 2025. Transactions on or before this date can't change."),
+    ).toBeInTheDocument();
   });
 
   it("PageHeader shows a subtitle", () => {

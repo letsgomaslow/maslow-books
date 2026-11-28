@@ -5,7 +5,7 @@ import type {
   ReconciliationPeriod,
 } from "../../api/types";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
-import { formatCents, toBigCents } from "../../format/money";
+import { dollars, toBigCents } from "../../format/money";
 
 /** A period's status in words (the dot beside it is decoration only). */
 export const STATUS_TEXT: Record<ReconcilePeriodStatus, string> = {
@@ -31,14 +31,14 @@ export const SOURCE_TEXT: Record<ReconcileStatementSource, string> = {
 };
 
 /**
- * "{bank} says 700.00 · your books say 720.00 · 20.00 apart" (A11): who says what, and how far apart. A statement
+ * "{bank} says $700.00 · your books say $720.00 · $20.00 apart" (A11): who says what, and how far apart. A statement
  * the bank connection brought in is named by it; one from a file or typed in is just "the statement".
  */
 function differenceLine(p: ReconciliationPeriod): string {
   if (!p.statement || p.differenceCents === null) return "The books and the statement don't agree.";
   const apart = toBigCents(p.differenceCents);
   const speaker = p.statement.source === "mercury" ? BANK_CONNECTION_NAME : "The statement";
-  return `${speaker} says ${formatCents(p.statement.endingCents)} · your books say ${formatCents(p.ledgerCents)} · ${formatCents(apart < 0n ? -apart : apart)} apart`;
+  return `${speaker} says ${dollars(p.statement.endingCents)} · your books say ${dollars(p.ledgerCents)} · ${dollars(apart < 0n ? -apart : apart)} apart`;
 }
 
 /** What the period's numbers show, as evidence. */

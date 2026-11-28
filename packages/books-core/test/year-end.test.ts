@@ -211,9 +211,30 @@ describe("year-end checklist", () => {
     expect(item(await check(), "mapped")).toMatchObject({
       ok: false,
       count: 1,
-      detail: "1 category with activity in 2026 has no tax category: 58800 Owner Pay",
+      detail: "1 category with activity in 2026 has no tax category: Owner Pay",
       link: "/taxes/mapping?year=2026",
     });
+  });
+
+  it("the owner's list of categories with no tax category shows names (the type when two share one, the code when they still clash); the README keeps codes", async () => {
+    await updateBusinessProfile(db, companyId, COMPLETE, "test");
+    for (const [sortCode, type, normalSide] of [
+      ["58800", "expense", "debit"],
+      ["58810", "expense", "debit"],
+      ["58820", "revenue", "credit"],
+    ] as const) {
+      const created = await createLedger(db, companyId, { sortCode, name: "Owner Pay", type, normalSide }, "test");
+      byCode.set(sortCode, created.id);
+    }
+    await post("2026-06-07", "58800", "10000", 5_000n);
+    await post("2026-06-08", "58820", "10000", 7_000n);
+    expect(item(await check(), "mapped").detail).toBe(
+      "2 categories with activity in 2026 have no tax category: Owner Pay · Expenses · 58800, Owner Pay · Income",
+    );
+    const cpa = await yearEndChecklist(db, companyId, { taxYear: 2026, cpaWords: true });
+    expect(item(cpa, "mapped").detail).toBe(
+      "2 accounts with activity in 2026 have no tax line: 58800 Owner Pay, 58820 Owner Pay",
+    );
   });
 
   it("the package README asks for the CPA's words: accounts, tax lines and closed books", async () => {

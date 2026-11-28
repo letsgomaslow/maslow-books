@@ -1,11 +1,12 @@
-import { Fragment } from "react";
+import { Fragment, useMemo } from "react";
 import { Link } from "react-router";
-import { useTaxSummary, useTaxSummaryCsvUrl } from "../../api/hooks";
+import { useLedgers, useTaxSummary, useTaxSummaryCsvUrl } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { CentsString, IsoDate, TaxSummary, TaxSummaryLedger, TaxSummaryLine } from "../../api/types";
 import { CategorizeLink } from "../../components/CategorizeLink";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
+import { plainLedgerLabels } from "../../components/LedgerPicker";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents, toBigCents } from "../../format/money";
 import { DrillDrawer } from "../reports/DrillDrawer";
@@ -235,9 +236,16 @@ interface LedgerRowProps {
   onDrill: OnDrill;
 }
 
+/** A category as the owner reads it: its name, plus a type or the code only when the chart needs it (never the code first). */
+function useCategoryName(): (ledgerId: string, name: string) => string {
+  const chart = useLedgers().data;
+  const labels = useMemo(() => (chart ? plainLedgerLabels(chart) : null), [chart]);
+  return (ledgerId, name) => labels?.get(ledgerId) ?? name;
+}
+
 /** A ledger under its line; its amount opens the year's lines. A remainder row (half of meals) isn't a drill. */
 function LedgerRow({ ledger, depth, column, onDrill }: LedgerRowProps) {
-  const name = `${ledger.code} ${ledger.name}`;
+  const name = useCategoryName()(ledger.ledgerId, ledger.name);
   const row: ModelRow = {
     key: ledger.ledgerId,
     name,
@@ -275,6 +283,7 @@ function LedgerRow({ ledger, depth, column, onDrill }: LedgerRowProps) {
 
 /** Categories no line takes yet (`review`; never Uncategorized), with the way to choose their tax categories. */
 function NeedsTaxCategory({ summary }: { summary: TaxSummary }) {
+  const nameOf = useCategoryName();
   if (summary.unmapped.length === 0) return null;
   const to = `/taxes/mapping?year=${summary.taxYear}`;
   return (
@@ -287,7 +296,7 @@ function NeedsTaxCategory({ summary }: { summary: TaxSummary }) {
       <table className="mb-report-table mb-tax__table" aria-label="Needs a tax category">
         <thead>
           <tr>
-            {["Code", "Name", "Amount", ""].map((h) => (
+            {["Name", "Amount", ""].map((h) => (
               <th key={h} scope="col" className="mb-report-cell mb-report-cell--head">
                 {h}
               </th>
@@ -297,13 +306,12 @@ function NeedsTaxCategory({ summary }: { summary: TaxSummary }) {
         <tbody>
           {summary.unmapped.map((u) => (
             <tr key={u.ledgerId} className="mb-report-table__row">
-              <td className="mb-report-cell mb-report-cell--code">{u.code}</td>
               <th scope="row" className="mb-report-cell mb-tax__label">
-                {u.name}
+                {nameOf(u.ledgerId, u.name)}
               </th>
               <td className="mb-report-cell mb-num">{formatCents(u.amountCents)}</td>
               <td className="mb-report-cell">
-                <Link to={to} aria-label={`Choose a tax category for ${u.name}`}>
+                <Link to={to} aria-label={`Choose a tax category for ${nameOf(u.ledgerId, u.name)}`}>
                   Choose
                 </Link>
               </td>

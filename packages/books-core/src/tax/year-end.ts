@@ -7,7 +7,7 @@ import { type Cents, formatCents } from "../money.ts";
 import { getBusinessProfile } from "../profile/business-profile.ts";
 import type { BusinessProfile } from "../profile/fields.ts";
 import { bankMatch } from "../reconcile/bank-match.ts";
-import { ledgerActivity, loadLedgers } from "../reports/activity.ts";
+import { type LedgerRecord, ledgerActivity, loadLedgers } from "../reports/activity.ts";
 import { catalogFor } from "./catalog/index.ts";
 import { contractorSummary, listPayeeCandidates } from "./contractors.ts";
 import { TaxError } from "./errors.ts";
@@ -277,6 +277,38 @@ function closedItem(closeDate: string | null, y: number, cpa: boolean): YearEndI
   };
 }
 
+const PLAIN_TYPE = {
+  asset: "What you own",
+  liability: "Money you owe",
+  equity: "Owner money",
+  revenue: "Income",
+  expense: "Expenses",
+} as const;
+
+/**
+ * What the owner reads for each of `ids`: the category's name; "name · type" when another category in the chart shares
+ * it; the code too when name and type both clash (the same rule as the owner's pickers, spec §5.3).
+ */
+function ownerCategoryNames(all: LedgerRecord[], ids: string[]): string[] {
+  const active = all.filter((l) => !l.archived || ids.includes(l.id));
+  const tally = (key: (l: LedgerRecord) => string): Map<string, number> => {
+    const seen = new Map<string, number>();
+    for (const l of active) seen.set(key(l), (seen.get(key(l)) ?? 0) + 1);
+    return seen;
+  };
+  const byName = tally((l) => l.name.trim().toLowerCase());
+  const byNameAndType = tally((l) => `${l.type}|${l.name.trim().toLowerCase()}`);
+  return ids.flatMap((id) => {
+    const l = all.find((x) => x.id === id);
+    if (!l) return [];
+    if ((byName.get(l.name.trim().toLowerCase()) ?? 0) < 2) return [l.name];
+    const typed = `${l.name} · ${PLAIN_TYPE[l.type]}`;
+    return [
+      (byNameAndType.get(`${l.type}|${l.name.trim().toLowerCase()}`) ?? 0) < 2 ? typed : `${typed} · ${l.sortCode}`,
+    ];
+  });
+}
+
 /** The mapped item's sentence: the owner's words, or the CPA's (the README keeps accounting words). */
 function mappedDetail(cpa: boolean, y: number, n: number, names: string): string {
   const has = n === 1 ? "has" : "have";
@@ -300,7 +332,12 @@ async function mappedItem(db: BooksDb, companyId: string, y: number, cpa: boolea
   const base = { key: "mapped", label, amountCents: null } as const;
   try {
     const { unmapped } = await taxSummary(db, companyId, { taxYear: y });
-    const names = unmapped.map((u) => `${u.code} ${u.name}`).join(", ");
+    const names = cpa
+      ? unmapped.map((u) => `${u.code} ${u.name}`).join(", ")
+      : ownerCategoryNames(
+          await loadLedgers(db, companyId),
+          unmapped.map((u) => u.ledgerId),
+        ).join(", ");
     const n = unmapped.length;
     const detail = mappedDetail(cpa, y, n, names);
     return { ...base, ok: n === 0, count: n, detail, link: `/taxes/mapping?year=${y}`, look: false };

@@ -1,5 +1,5 @@
 import type { AiErrorCode, ApproveSource, IsoDate, NeedsYouItem } from "../../api/types";
-import { type CentsInput, formatCents, toBigCents } from "../../format/money";
+import { dollars } from "../../format/money";
 import { plural } from "../reconciliation/reconcileText";
 import { aiErrorReason } from "../settings/ai/lastRun";
 import { syncedWhen } from "../settings/mercury/syncText";
@@ -36,11 +36,7 @@ export function monthName(month: string, today: IsoDate): string {
   return year === today.slice(0, 4) ? name : `${name} ${year}`;
 }
 
-/** `$1,234.50`, or `-$1.00` for a negative amount. */
-export function dollars(cents: CentsInput): string {
-  const value = toBigCents(cents);
-  return value < 0n ? `-$${formatCents(-value)}` : `$${formatCents(value)}`;
-}
+export { dollars };
 
 export const rowsText = (n: number): string => plural(n, "row");
 

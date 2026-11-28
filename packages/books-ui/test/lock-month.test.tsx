@@ -328,7 +328,7 @@ describe("Lock a month", () => {
     const uncategorized = item(dialog, "Uncategorized balance");
     expect(uncategorized).toHaveTextContent(/^✓ Uncategorized balance 0/);
     const carry = within(uncategorized).getByText(/^Carried over from locked months/);
-    expect(carry).toHaveTextContent("Carried over from locked months: 1,234.00. Fix it in a later month.");
+    expect(carry).toHaveTextContent("Carried over from locked months: $1,234.00. Fix it in a later month.");
     expect(within(uncategorized).queryByRole("link", { name: "View in General ledger" })).not.toBeInTheDocument();
     // A zero carry-over shows nothing.
     expect(item(dialog, "Transfers that don't match up")).not.toHaveTextContent("Carried over");

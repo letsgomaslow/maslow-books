@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   defaultTaxYear,
+  type LedgerNode,
   type TaxCatalogChoice,
   type TaxLine,
   type TaxMapping,
@@ -311,7 +312,7 @@ describe("Tax summary", () => {
     expect(note).toHaveTextContent(DISCLAIMER);
     // The remainder row names its ledger but is not a drill; the Deductible column is for deductions only.
     const k = screen.getByRole("table", { name: "Schedule K" });
-    expect(within(k).getByText("55500 Meals — non-deductible part")).toBeInTheDocument();
+    expect(within(k).getByText("Meals — non-deductible part")).toBeInTheDocument();
     expect(within(k).queryByRole("button")).not.toBeInTheDocument();
     const k16c = within(k).getByRole("rowheader", { name: "Nondeductible expenses" }).closest("tr");
     expect(k16c?.querySelectorAll("td")[2]).toHaveTextContent(/^$/);
@@ -333,10 +334,10 @@ describe("Tax summary", () => {
     expect(labels).toEqual([
       "Line 20 total",
       "Other deductions",
-      "53180 Contractors and Consultants",
-      "54020 Software and Subscriptions",
+      "Contractors and Consultants",
+      "Software and Subscriptions",
       "Other deductions — meals",
-      "55500 Meals",
+      "Meals",
     ]);
     const meals = within(deductions).getByRole("rowheader", { name: "Other deductions — meals" }).closest("tr");
     expect(meals).toHaveTextContent("200.00 (50%)");
@@ -366,9 +367,9 @@ describe("Tax summary", () => {
   test("clicking a ledger's amount opens its lines for the year; Esc returns focus", async () => {
     const user = userEvent.setup();
     const { fetch } = renderAt("/taxes/summary");
-    const amount = await screen.findByRole("button", { name: "55500 Meals, 2026: 400.00" });
+    const amount = await screen.findByRole("button", { name: "Meals, 2026: 400.00" });
     await user.click(amount);
-    expect(await screen.findByRole("dialog", { name: "55500 Meals" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Meals" })).toBeInTheDocument();
     await waitFor(() => {
       const drills = requestedUrls(fetch)
         .map((u) => new URL(u, "http://localhost"))
@@ -408,6 +409,45 @@ describe("Tax summary", () => {
       "href",
       "/transactions?method=uncategorized&from=2026-01-01&to=2026-12-31",
     );
+  });
+
+  test("categories show by name, with no code column; a shared name gets its type, then its code (Goal 1)", async () => {
+    const node = (id: string, sortCode: string, name: string, type: LedgerNode["type"]): LedgerNode => ({
+      id,
+      companyId: "c",
+      sortCode,
+      name,
+      type,
+      subType: null,
+      normalSide: type === "expense" ? "debit" : "credit",
+      parentId: null,
+      requiredPurpose: null,
+      financialAccountType: null,
+      isRequired: false,
+      reportCashFlow: false,
+      archived: false,
+      extBooksId: null,
+      openingBalanceCents: "0",
+      balanceCents: "0",
+      children: [],
+    });
+    renderAt("/taxes/summary", {
+      [`GET ${co}/ledgers`]: [
+        node("L-meals", "55500", "Meals", "expense"),
+        node("L-pay", "58800", "Owner Pay", "expense"),
+        node("L-pay-in", "41900", "Owner Pay", "revenue"),
+      ],
+    });
+    const needs = await screen.findByRole("table", { name: "Needs a tax category" });
+    expect(
+      within(needs)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["Name", "Amount", ""]);
+    expect(within(needs).getByRole("rowheader")).toHaveTextContent(/^Owner Pay · Expenses$/);
+    const deductions = screen.getByRole("table", { name: "Deductions" });
+    expect(within(deductions).getByRole("rowheader", { name: "Meals" })).toBeInTheDocument();
+    expect(screen.queryByText(/55500|58800|41000/)).not.toBeInTheDocument();
   });
 
   test("a ? beside Tax category in the page header explains the word and opens, with or without a list", async () => {

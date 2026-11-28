@@ -39,7 +39,9 @@ function parseCents(text: string): bigint {
 
 /** A closed entry's panel: the closed-period note and a correction button, and no edit controls. */
 async function expectReadOnlyEntry(dialog: Locator, closedThrough: string): Promise<void> {
-  await expect(dialog.getByText(`This period is closed (books closed through ${closedThrough})`)).toBeVisible();
+  await expect(
+    dialog.getByText(`Locked through ${closedThrough}. Transactions on or before this date can't change.`),
+  ).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Fix in a later month" })).toBeVisible();
   await expect(dialog.getByRole("group", { name: "Splits" })).toHaveCount(0);
   await expect(dialog.getByRole("switch", { name: "Reviewed" })).toHaveCount(0);

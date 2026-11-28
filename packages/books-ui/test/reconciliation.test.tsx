@@ -164,7 +164,9 @@ describe("Check against the bank screen", () => {
     renderScreen();
     await userEvent.click(await monthPill(/^Apr/));
     const summary = await screen.findByRole("region", { name: "Period ending Apr 30, 2026" });
-    expect(within(summary).getByText("Mercury says 700.00 · your books say 720.00 · 20.00 apart")).toBeInTheDocument();
+    expect(
+      within(summary).getByText("Mercury says $700.00 · your books say $720.00 · $20.00 apart"),
+    ).toBeInTheDocument();
   });
 
   test("a typed or file statement is 'the statement', not the bank connection (A11)", async () => {
@@ -175,7 +177,7 @@ describe("Check against the bank screen", () => {
     await userEvent.click(await monthPill(/^Apr/));
     const summary = await screen.findByRole("region", { name: "Period ending Apr 30, 2026" });
     expect(
-      within(summary).getByText("The statement says 750.00 · your books say 720.00 · 30.00 apart"),
+      within(summary).getByText("The statement says $750.00 · your books say $720.00 · $30.00 apart"),
     ).toBeInTheDocument();
   });
 

@@ -24,6 +24,12 @@ export function formatCents(cents: CentsInput, opts: { sign?: "auto" | "always" 
   return `${sign}${whole}.${fraction}`;
 }
 
+/** `$1,234.50`, or `-$1.00` for a negative amount: money as the owner reads it in a sentence. */
+export function dollars(cents: CentsInput): string {
+  const value = toBigCents(cents);
+  return value < 0n ? `-$${formatCents(-value)}` : `$${formatCents(value)}`;
+}
+
 /** Sum of cent strings, in bigint. */
 export function sumCents(values: readonly CentsInput[]): bigint {
   return values.reduce<bigint>((acc, v) => acc + toBigCents(v), 0n);

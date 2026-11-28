@@ -49,6 +49,14 @@ function withPlainLabels(items: Item[]): Item[] {
   });
 }
 
+/**
+ * Owner labels for categories shown outside a picker (the Tax summary), by ledger id: the same rule as the pickers,
+ * counted over the whole chart.
+ */
+export function plainLedgerLabels(chart: LedgerNode[]): ReadonlyMap<string, string> {
+  return new Map(withPlainLabels(flatten(chart)).map((i) => [i.id, i.label]));
+}
+
 const matches = (item: Item, q: string, showCodes: boolean): boolean =>
   item.name.toLowerCase().includes(q) || (showCodes && item.code.toLowerCase().startsWith(q));
 

@@ -437,7 +437,7 @@ describe("To fix", () => {
     });
     renderAt("/cleanup-tasks", tasksRoutes({ [`GET ${co}/tasks`]: [changed, mismatch] }));
     const tr = await row("Changed amount");
-    expect(within(tr).getByText("Mercury says 54.00 · your books say 45.00 · 9.00 apart")).toBeInTheDocument();
+    expect(within(tr).getByText("Mercury says $54.00 · your books say $45.00 · $9.00 apart")).toBeInTheDocument();
     expect(within(tr).queryByText(/^Amount /)).not.toBeInTheDocument();
     expect(within(tr).getByText("Date Feb 3, 2026 → Feb 5, 2026")).toBeInTheDocument();
     const mm = await row("Checking");

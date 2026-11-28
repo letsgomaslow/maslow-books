@@ -9,7 +9,7 @@ import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
-import { formatCents, toBigCents } from "../../format/money";
+import { dollars, formatCents, toBigCents } from "../../format/money";
 import { StartingBalanceFixOffer } from "../accounts/StartingBalanceFixOffer";
 import { useCloseDateWrite } from "./closeShared";
 
@@ -184,7 +184,7 @@ function CarryOver({ cents }: { cents: string | null }) {
   if (cents === null || toBigCents(cents) === 0n) return null;
   return (
     <p className="mb-close__carry">
-      {`Carried over from locked months: ${formatCents(cents)}. Fix it in a later month.`}{" "}
+      {`Carried over from locked months: ${dollars(cents)}. Fix it in a later month.`}{" "}
       <Link className="mb-close__link" to="/cleanup-tasks">
         Open To fix
       </Link>
