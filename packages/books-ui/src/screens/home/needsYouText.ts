@@ -55,7 +55,7 @@ type BooksNotBank = Extract<NeedsYouItem, { kind: "booksNotBank" }>;
 export const booksNotBankText = (item: BooksNotBank, today: IsoDate): string =>
   `${item.accountName}, ${monthName(item.endDate, today)}: books ${dollars(item.booksCents)}, bank ${dollars(item.bankCents)}`;
 
-export const approveHeading = (n: number): string => `${n} categorized for you: check and approve`;
+export const approveHeading = (n: number): string => `${n} waiting for your OK: check and approve`;
 
 export const needsCategoryHeading = (n: number): string => `${n} need a category`;
 

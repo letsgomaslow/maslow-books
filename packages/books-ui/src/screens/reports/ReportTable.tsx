@@ -1,7 +1,8 @@
 import type { CentsString } from "../../api/types";
+import { HelpTerm } from "../../components/HelpTerm";
 import { Icon } from "../../components/icons";
 import { formatCents, toBigCents } from "../../format/money";
-import type { ModelColumn, ModelRow, ReportModel } from "./model";
+import { CHECK_ROW_KEY, type ModelColumn, type ModelRow, type ReportModel } from "./model";
 
 export interface ReportTableProps {
   /** The table's accessible name, e.g. "Balance sheet". */
@@ -31,9 +32,19 @@ export function parentKeys(rows: ModelRow[]): string[] {
   return rows.flatMap((r) => (r.children.length > 0 ? [r.key, ...parentKeys(r.children)] : []));
 }
 
-/** Zero in a ledger row reads as a dash (as in Mercury); totals and computed lines keep `0.00`. */
+/** Zero in a ledger row (or a passing column of the balance check) reads as a dash; totals and computed lines keep `0.00`. */
 const display = (row: ModelRow, value: CentsString): string =>
-  row.kind === "ledger" && toBigCents(value) === 0n ? "—" : formatCents(value);
+  (row.kind === "ledger" || row.key === CHECK_ROW_KEY) && toBigCents(value) === 0n ? "—" : formatCents(value);
+
+/** The balance check as the screen shows it: nothing while every column passes, else a "Needs a look" line. */
+function needsALook(footer: ModelRow | undefined): ModelRow | null {
+  if (!footer || footer.values.every((v) => toBigCents(v) === 0n)) return null;
+  return {
+    ...footer,
+    heading: "Needs a look",
+    note: "What you own should equal what you owe plus owner money. This is how far off it is.",
+  };
+}
 
 /**
  * A report tree as a table: a sticky first column of names (parents expand and collapse with a button
@@ -42,6 +53,7 @@ const display = (row: ModelRow, value: CentsString): string =>
  */
 export function ReportTable({ label, model, collapsed, onToggle, onDrill }: ReportTableProps) {
   const rows = visibleRows(model.rows, collapsed);
+  const footer = needsALook(model.footer);
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-scrollable (WCAG 2.1.1)
     <section className="mb-report__scroll" aria-label={`${label}, scrollable`} tabIndex={0}>
@@ -72,9 +84,9 @@ export function ReportTable({ label, model, collapsed, onToggle, onDrill }: Repo
             />
           ))}
         </tbody>
-        {model.footer ? (
+        {footer ? (
           <tfoot>
-            <Row row={model.footer} depth={0} columns={model.columns} expanded onToggle={onToggle} onDrill={onDrill} />
+            <Row row={footer} depth={0} columns={model.columns} expanded onToggle={onToggle} onDrill={onDrill} />
           </tfoot>
         ) : null}
       </table>
@@ -106,11 +118,12 @@ function Row({ row, depth, columns, expanded, onToggle, onDrill }: RowProps) {
             <span className="mb-report-table__chevron" data-expanded={expanded || undefined}>
               <Icon name="chevronDown" size={14} />
             </span>
-            {row.name}
+            {row.heading ?? row.name}
           </button>
         ) : (
-          <span className="mb-report-table__leaf">{row.name}</span>
+          <span className="mb-report-table__leaf">{row.heading ?? row.name}</span>
         )}
+        {row.help ? <HelpTerm id={row.help} /> : null}
       </th>
       {row.values.map((value, i) => {
         const column = columns[i];

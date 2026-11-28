@@ -29,9 +29,9 @@ import type {
   CpaPackageQuery,
   CsvPreview,
   Dashboard,
+  DashboardRange,
   DataLocation,
   DataLocationKey,
-  DateRange,
   DemoOpenInput,
   DepositCandidate,
   EntryDetail,
@@ -355,7 +355,7 @@ export function createBooksClient(opts: ClientOptions) {
       get<Reports[K]["result"]>(co(c, `/reports/${kind}${toQuery(params)}`), signal),
     lineEntries: (c: string, filter: LineFilter, signal?: AbortSignal) =>
       get<LineResult>(co(c, `/line-entries${toQuery(filter)}`), signal),
-    dashboard: (c: string, range: DateRange, signal?: AbortSignal) =>
+    dashboard: (c: string, range: DashboardRange, signal?: AbortSignal) =>
       get<Dashboard>(co(c, `/dashboard${toQuery(range)}`), signal),
     needsYou: (c: string, signal?: AbortSignal) => get<NeedsYou>(co(c, "/needs-you"), signal),
     tasks: (c: string, filter: { status?: TaskStatus } = {}, signal?: AbortSignal) =>

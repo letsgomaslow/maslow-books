@@ -23,6 +23,7 @@ import type {
 } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { HelpTerm } from "../../components/HelpTerm";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { MatchDialog } from "../invoices/MatchDialog";
@@ -380,7 +381,10 @@ function CheckAndApprove({ item, afterWrite }: { item: Item<"checkAndApprove">; 
     );
   return (
     <li className="mb-needs__item mb-needs__item--groups">
-      <span className="mb-needs__text">{approveHeading(item.total)}</span>
+      <span className="mb-needs__text">
+        {approveHeading(item.total)}
+        <HelpTerm id="waiting-for-your-ok" />
+      </span>
       {all.length > 0 ? (
         <span className="mb-needs__actions">
           <Button
@@ -434,7 +438,7 @@ function ReadyToLock({ item, today }: { item: Item<"readyToLock">; today: IsoDat
     close.mutate(
       { date: item.through },
       {
-        onSuccess: () => toast.show(`Books closed through ${formatDate(item.through, "long")}`, { tone: "success" }),
+        onSuccess: () => toast.show(`Locked through ${formatDate(item.through, "long")}`, { tone: "success" }),
         onError: (e) => toast.show(`Could not lock ${month}: ${e.message}`, { tone: "error" }),
       },
     );

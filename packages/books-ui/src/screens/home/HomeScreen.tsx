@@ -5,28 +5,33 @@ import type { Dashboard, LedgerShare } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { type Period, useUrlPeriod } from "../../components/shell/period";
-import { formatDate, todayIso } from "../../format/date";
+import { todayIso } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
 import { GettingStartedCard } from "../onboarding/GettingStartedCard";
 import { LineChart } from "./charts";
 import { EstimatedTaxCard } from "./EstimatedTaxCard";
 import { Card } from "./HomeCard";
 import { NeedsYouList } from "./NeedsYouList";
+import { comparedWith, isWholeMonth, rangeText } from "./periodText";
 
 /** Categories listed per card (the API sends up to 15). */
 const TOP_CATEGORIES = 5;
 
-/** `+12% vs prior`: always a sign and a word, never colour alone. */
-export function formatChange(pct: number | null): string {
-  if (pct === null) return "No prior-period activity to compare";
+/**
+ * `+12% vs September`: always a sign and a word, never colour alone. Nothing against something is "None this period",
+ * never −100%.
+ */
+export function formatChange(pct: number | null, against: string): string {
+  if (pct === null) return `Nothing in ${against} to compare`;
+  if (pct <= -100) return `None this period, vs ${against}`;
   const sign = pct > 0 ? "+" : pct < 0 ? "-" : "";
-  return `${sign}${Math.abs(pct)}% vs prior`;
+  return `${sign}${Math.abs(pct)}% vs ${against}`;
 }
 
 const formatPct = (pct: number | null): string => (pct === null ? "No revenue" : `${pct}%`);
 
 function formatCoverage(months: number | null): string {
-  if (months === null) return "Not burning";
+  if (months === null) return "Cash is growing";
   return `${months} ${months === 1 ? "month" : "months"}`;
 }
 
@@ -40,16 +45,20 @@ function withPeriod(path: string, extra: Record<string, string>, period: Period)
 
 /**
  * Home: what needs you, then cash, expenses and revenue for the shared period (default last month),
- * each compared with the equal-length period before it.
+ * each compared with the month before (the same days of it, for the month in progress) or, for any other range,
+ * the equal-length period before it.
  */
 export function HomeScreen({ today }: { today?: string }) {
   const { readOnly } = useCompany();
   const period = useUrlPeriod("lastMonth", today);
-  const dashboard = useDashboard({ from: period.from, to: period.to });
+  const sameDays = isWholeMonth(period);
+  const dashboard = useDashboard(sameDays ? { ...period, compare: "sameDays" } : period);
   const data = dashboard.data;
-  const meta = data
-    ? `${formatDate(data.period.from, "long")} – ${formatDate(data.period.to, "long")}, compared with ${formatDate(data.prior.from, "long")} – ${formatDate(data.prior.to, "long")}`
-    : undefined;
+  // The month in progress is cut at today: say which days are being compared.
+  const meta =
+    data && sameDays && data.period.to !== period.to
+      ? `${rangeText(data.period)} vs ${rangeText(data.prior)}`
+      : undefined;
   return (
     <div className="mb-home">
       <PageHeader title="Home" subtitle="What needs you, and how the business is doing." meta={meta} />
@@ -72,13 +81,14 @@ export function HomeScreen({ today }: { today?: string }) {
 }
 
 /** The card's main figure, with its change against the prior period. */
-function Headline({ label, value, change }: { label: string; value: string; change: number | null }) {
+function Headline(props: { label: string; value: string; change: number | null; against: string }) {
+  const { label, value, change, against } = props;
   return (
     <dl className="mb-home-headline">
       <div>
         <dt>{label}</dt>
         <dd className="mb-home__figure mb-num">{value}</dd>
-        <dd className="mb-home__change">{formatChange(change)}</dd>
+        <dd className="mb-home__change">{formatChange(change, against)}</dd>
       </div>
     </dl>
   );
@@ -99,19 +109,21 @@ function Facts({ rows, label }: { rows: { label: string; value: string }[]; labe
 
 function CashCard({ data }: { data: Dashboard }) {
   const { cash } = data;
+  const against = comparedWith(data.prior, data.period);
   return (
     <Card title="Cash">
       <Headline
         label="Net cash flow"
         value={formatCents(cash.netCents, { sign: "always" })}
         change={cash.netChangePct}
+        against={against}
       />
       <Facts
         rows={[
           { label: "Money in", value: formatCents(cash.inCents) },
           { label: "Money out", value: formatCents(cash.outCents) },
-          { label: "Cash coverage", value: formatCoverage(cash.coverageMonths) },
-          { label: "Monthly build", value: formatCents(cash.monthlyBuildCents, { sign: "always" }) },
+          { label: "Months of cash left", value: formatCoverage(cash.coverageMonths) },
+          { label: "Cash added per month", value: formatCents(cash.monthlyBuildCents, { sign: "always" }) },
         ]}
       />
       <LineChart
@@ -134,7 +146,12 @@ function ExpensesCard({ data, period }: { data: Dashboard; period: Period }) {
   const { expenses } = data;
   return (
     <Card title="Expenses">
-      <Headline label="Total expenses" value={formatCents(expenses.totalCents)} change={expenses.changePct} />
+      <Headline
+        label="Total expenses"
+        value={formatCents(expenses.totalCents)}
+        change={expenses.changePct}
+        against={comparedWith(data.prior, data.period)}
+      />
       <Facts
         rows={[
           { label: "Net margin", value: formatPct(expenses.netMarginPct) },
@@ -150,7 +167,12 @@ function RevenueCard({ data, period }: { data: Dashboard; period: Period }) {
   const { revenue } = data;
   return (
     <Card title="Revenue">
-      <Headline label="Total revenue" value={formatCents(revenue.totalCents)} change={revenue.changePct} />
+      <Headline
+        label="Total revenue"
+        value={formatCents(revenue.totalCents)}
+        change={revenue.changePct}
+        against={comparedWith(data.prior, data.period)}
+      />
       <LineChart
         title="Weekly revenue"
         points={revenue.weekly.map((w) => ({ weekStart: w.weekStart, cents: toBigCents(w.cents) }))}

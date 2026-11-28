@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, test } from "vitest";
@@ -172,7 +172,7 @@ describe("company switcher", () => {
     renderShell([ACME]);
     expect(await screen.findByText("company:Acme")).toBeInTheDocument();
     expect(within(header()).getByText("Acme")).toBeInTheDocument();
-    expect(within(header()).queryByRole("combobox", { name: "Company" })).not.toBeInTheDocument();
+    expect(within(header()).queryByRole("combobox", { name: "Business" })).not.toBeInTheDocument();
     expect(businessesMenu()).toBeInTheDocument();
     expect(screen.queryByText(MIRROR_BANNER)).not.toBeInTheDocument();
   });
@@ -181,19 +181,41 @@ describe("company switcher", () => {
     renderShell([WORKING, MIRROR]);
     expect(await screen.findByText("company:Working books")).toBeInTheDocument();
     expect(within(header()).getByText("Working books")).toBeInTheDocument();
-    expect(within(header()).queryByRole("combobox", { name: "Company" })).not.toBeInTheDocument();
+    expect(within(header()).queryByRole("combobox", { name: "Business" })).not.toBeInTheDocument();
     expect(within(header()).queryByText(/Mercury mirror/)).not.toBeInTheDocument();
   });
 
   test("the mirror is not offered beside several working businesses", async () => {
     renderShell([WORKING, ACME, MIRROR]);
     expect(await screen.findByText("company:Working books")).toBeInTheDocument();
-    const select = within(header()).getByRole("combobox", { name: "Company" });
+    const select = within(header()).getByRole("combobox", { name: "Business" });
     expect(
       within(select)
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual(["Acme", "Working books"]);
+  });
+
+  test("leaves the Mercury Books copy out", async () => {
+    renderShell([WORKING, ACME, DEMO, MIRROR]);
+    expect(await screen.findByText("company:Working books")).toBeInTheDocument();
+    const select = within(header()).getByRole("combobox", { name: "Business" });
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Acme", "Working books", "Pawsome Demo Co (Demo)"]);
+    expect(within(header()).queryByText(/Mercury/)).not.toBeInTheDocument();
+  });
+
+  test("hides the lock chip until the first lock", async () => {
+    renderShell([ACME]);
+    expect(await screen.findByText("company:Acme")).toBeInTheDocument();
+    expect(within(header()).queryByText(/No closed periods/)).not.toBeInTheDocument();
+    expect(within(header()).queryByText(/Locked through/)).not.toBeInTheDocument();
+    cleanup();
+    renderShell([business("co-locked", "Locked Co", { closeDate: "2026-03-31" })]);
+    expect(await within(header()).findByText("Locked through Mar 31, 2026")).toBeInTheDocument();
   });
 
   test("demo mode hides real businesses", async () => {
@@ -204,7 +226,7 @@ describe("company switcher", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Open the demo business" }));
     expect(await screen.findByText("company:Pawsome Demo Co")).toBeInTheDocument();
     expect(screen.getByText(DEMO_BANNER)).toBeInTheDocument();
-    expect(within(header()).queryByRole("combobox", { name: "Company" })).not.toBeInTheDocument();
+    expect(within(header()).queryByRole("combobox", { name: "Business" })).not.toBeInTheDocument();
     expect(within(header()).queryByText("Acme")).not.toBeInTheDocument();
     await userEvent.click(businessesMenu());
     expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/companies/demo", body: {} });
@@ -281,7 +303,7 @@ describe("company switcher", () => {
       name: "Fictional Studio",
       booksStartDate: `${year}-01-01`,
     });
-    expect(within(header()).getByRole("combobox", { name: "Company" })).toHaveDisplayValue("Fictional Studio");
+    expect(within(header()).getByRole("combobox", { name: "Business" })).toHaveDisplayValue("Fictional Studio");
     // The switch completes first; the onboarding navigation runs in its callback.
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/onboarding/details"));
   });

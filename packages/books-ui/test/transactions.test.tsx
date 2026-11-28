@@ -488,11 +488,11 @@ describe("Transactions screen", () => {
   test("pending edits ask before switching company", async () => {
     renderAt(`/transactions?${PERIOD}`);
     await stageCategory("E9 Owner deposit", "Sales");
-    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Company" }), OTHER.id);
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Business" }), OTHER.id);
     const prompt = await screen.findByRole("dialog", { name: "Discard 1 unsaved changes?" });
     await userEvent.click(within(prompt).getByRole("button", { name: "Cancel" }));
     expect(localStorage.getItem(COMPANY_STORAGE_KEY)).not.toBe(OTHER.id);
-    expect(screen.getByRole("combobox", { name: "Company" })).toHaveValue(WORKING.id);
+    expect(screen.getByRole("combobox", { name: "Business" })).toHaveValue(WORKING.id);
   });
 
   test("r on the focused row sends a review mutation", async () => {
@@ -618,7 +618,7 @@ describe("Transactions screen", () => {
       [`GET ${co}/entries/e10`]: entryDetail("e10", { bankCents: "-1000", splitCents: "1000" }),
     });
     await screen.findByRole("dialog", { name: "Entry e10" });
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Company" }), OTHER.id);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Business" }), OTHER.id);
     await waitFor(() =>
       expect(screen.getByTestId("location")).toHaveTextContent(
         `/transactions?${PERIOD}&review=unreviewed&method=auto`,

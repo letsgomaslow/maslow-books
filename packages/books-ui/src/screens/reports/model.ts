@@ -32,6 +32,10 @@ export interface ModelRow {
   /** Unique path in the tree (expand/collapse state). */
   key: string;
   name: string;
+  /** What the screen shows in place of `name` (the downloads keep `name`). */
+  heading?: string;
+  /** Glossary id of a word in `heading`: the screen puts a ? beside it. */
+  help?: string;
   kind: "summary" | "ledger" | "computed";
   ledgerId?: string;
   /** Names its cells for assistive tech when `name` alone is ambiguous; defaults to `name`. */
@@ -109,6 +113,13 @@ const EARNINGS_NOTE: Record<string, string> = {
   currentYearEarnings: "Computed: net income from Jan 1 to the column end",
 };
 
+/** The plain word for each balance-sheet section, with its CPA word in brackets (spec §5.3); the ? goes where the word is new. */
+const SECTION_HEADINGS: Record<string, { heading: string; help?: string }> = {
+  asset: { heading: "What you own (assets)" },
+  liability: { heading: "Money you owe (liabilities)", help: "money-you-owe" },
+  equity: { heading: "Owner money (equity)", help: "owner-money" },
+};
+
 /**
  * Balance sheet rows as given (Asset → Liability → Equity), each showing its total. The retained- and
  * current-year-earnings ledgers carry computed net income (never posted as lines), so they show as
@@ -119,9 +130,11 @@ export function balanceSheetModel(bs: BalanceSheet, earningsLedgers: ReadonlyMap
     const key = `${parent}/${r.ledgerId ?? r.name}`;
     const purpose = r.ledgerId ? earningsLedgers.get(r.ledgerId) : undefined;
     const kind = purpose ? "computed" : r.rowKind;
+    const section = parent === "" ? SECTION_HEADINGS[r.type ?? ""] : undefined;
     return {
       key,
       name: r.name,
+      ...(section ?? {}),
       kind,
       ...(r.ledgerId ? { ledgerId: r.ledgerId } : {}),
       ...(purpose ? { note: EARNINGS_NOTE[purpose] } : {}),
@@ -133,13 +146,16 @@ export function balanceSheetModel(bs: BalanceSheet, earningsLedgers: ReadonlyMap
   return { columns: bs.columns.map(toColumn), rows: bs.rows.map((r) => toRow(r, "")), footer: checkRow(bs) };
 }
 
+/** The balance check's row: downloads always carry it; the screen shows it only when a column is off (B8). */
+export const CHECK_ROW_KEY = "/check";
+
 /** `Assets − (Liabilities + Equity)` per column (each on its natural side): 0.00 when the sheet balances. */
 function checkRow(bs: BalanceSheet): ModelRow {
   const of = (type: string, i: number): bigint =>
     toBigCents(bs.rows.find((r) => r.type === type)?.totalAmounts[i] ?? "0");
   const values = bs.columns.map((_, i) => (of("asset", i) - (of("liability", i) + of("equity", i))).toString());
   return {
-    key: "/check",
+    key: CHECK_ROW_KEY,
     name: "Check: Assets − (Liabilities + Equity)",
     kind: "computed",
     values,

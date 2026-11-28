@@ -1,4 +1,12 @@
-import type { DateRange, IsoDate, JournalFilter, LineFilter, ReportKind, TaskStatus, TransactionFilter } from "./types";
+import type {
+  DashboardRange,
+  IsoDate,
+  JournalFilter,
+  LineFilter,
+  ReportKind,
+  TaskStatus,
+  TransactionFilter,
+} from "./types";
 
 /**
  * Stable TanStack Query keys. Every company-scoped key starts `['books', 'company', id, <scope>]`, so
@@ -21,7 +29,7 @@ export const queryKeys = {
   lineEntries: scoped<LineFilter>("lineEntries"),
   reports: (companyId: string, kind?: ReportKind, params?: object): readonly unknown[] =>
     kind === undefined ? [...company(companyId), "reports"] : [...company(companyId), "reports", kind, params ?? {}],
-  dashboard: scoped<DateRange>("dashboard"),
+  dashboard: scoped<DashboardRange>("dashboard"),
   /** Home's "Needs you" list: every ledger, review, task, reconcile, import, rules, close and Mercury write refreshes it. */
   needsYou: scoped<never>("needsYou"),
   tasks: scoped<{ status?: TaskStatus }>("tasks"),

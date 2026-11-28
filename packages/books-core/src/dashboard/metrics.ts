@@ -94,6 +94,33 @@ export function weeksOf(range: DateRange): { weekStart: string; start: string; e
   return weeks;
 }
 
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+/** `date` one calendar month earlier, its day kept or, in a shorter month, moved to that month's last day. */
+function monthBefore(date: string): string {
+  const [y = 0, m = 1, d = 1] = date.split("-").map(Number);
+  const total = y * 12 + (m - 1) - 1;
+  const [year, month] = [Math.floor(total / 12), (total % 12) + 1];
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${String(year).padStart(4, "0")}-${pad2(month)}-${pad2(Math.min(d, last))}`;
+}
+
+const isMonthEnd = (date: string): boolean => addDays(date, 1).slice(8) === "01";
+
+/**
+ * `compare: "sameDays"`: the period from its first day through today (when today falls inside it), against the same
+ * days of the month before; a period ending on a month's last day is against that whole month before.
+ * Nov 1-30 on Nov 27 gives Nov 1-27 against Oct 1-27; Oct 1-31 gives Oct 1-31 against Sep 1-30.
+ */
+function sameDaysOf(range: DateRange, today: string): { period: DateRange; prior: DateRange } {
+  const to = range.to > today && range.from <= today ? today : range.to;
+  const from = monthBefore(range.from);
+  const priorTo = isMonthEnd(to) ? addDays(`${to.slice(0, 8)}01`, -1) : monthBefore(to);
+  // biome-ignore lint/complexity/useMathMinMax: ISO date strings, not numbers
+  const priorEnd = priorTo < from ? from : priorTo;
+  return { period: { from: range.from, to }, prior: { from, to: priorEnd } };
+}
+
 /** Same length as `range`, ending the day before it starts. */
 function priorOf(range: DateRange): DateRange {
   const days = Math.round((Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / DAY_MS) + 1;
@@ -190,17 +217,21 @@ async function cashSection(db: BooksDb, companyId: string, range: DateRange, pri
 /**
  * Everything the Home screen shows for `range` (inclusive ISO dates), versus the equal-length period before it.
  * `today` (default `localToday()`) sets the bank-match window: through the end of the month before it.
+ * `options.compare: "sameDays"` compares with the same days of the month before instead (see `sameDaysOf`).
  */
 export async function dashboardMetrics(
   db: BooksDb,
   companyId: string,
   range: DateRange,
   today: string = localToday(),
+  options: { compare?: "sameDays" } = {},
 ): Promise<Dashboard> {
   assertIsoDate(range.from);
   assertIsoDate(range.to);
-  const period = { from: range.from, to: range.to };
-  const prior = priorOf(period);
+  const { period, prior } =
+    options.compare === "sameDays"
+      ? sameDaysOf(range, today)
+      : { period: { from: range.from, to: range.to }, prior: priorOf(range) };
   const weeks = weeksOf(period);
   const all = await loadLedgers(db, companyId);
   const activity = await ledgerActivity(

@@ -89,7 +89,7 @@ export const reportQuery = z.object({
 });
 
 export const trialBalanceQuery = z.object({ asOf: isoDate });
-export const dashboardQuery = z.object({ from: isoDate, to: isoDate });
+export const dashboardQuery = z.object({ from: isoDate, to: isoDate, compare: z.literal("sameDays").optional() });
 export const dateQuery = z.object({ date: isoDate });
 export const dateBody = z.object({ date: isoDate });
 const profileText = z.string().nullable().optional();

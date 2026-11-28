@@ -25,8 +25,8 @@ import type {
   CorrectionsQuery,
   CpaPackageQuery,
   CsvMapping,
+  DashboardRange,
   DataLocationKey,
-  DateRange,
   DemoOpenInput,
   EntryTagsInput,
   GroupCategorizeInput,
@@ -183,7 +183,7 @@ export function useLineEntries(filter: LineFilter | null) {
   });
 }
 
-export function useDashboard(range: DateRange | null) {
+export function useDashboard(range: DashboardRange | null) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({

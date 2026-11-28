@@ -45,6 +45,28 @@ describe("dashboardMetrics (mini fixture, February 2026)", () => {
     expect(d.cash.byAccount.map((a) => [a.name, a.balanceCents])).toEqual([["Checking", 94250n]]);
   });
 
+  it("compare sameDays: the month in progress against the same days of the month before", async () => {
+    const d = await dashboardMetrics(db, companyId, FEB, "2026-02-20", { compare: "sameDays" });
+    expect(d.period).toEqual({ from: "2026-02-01", to: "2026-02-20" });
+    expect(d.prior).toEqual({ from: "2026-01-01", to: "2026-01-20" });
+  });
+
+  it("compare sameDays: a finished month against the whole month before; no option keeps equal length", async () => {
+    const done = await dashboardMetrics(db, companyId, FEB, "2026-03-05", { compare: "sameDays" });
+    expect(done.period).toEqual(FEB);
+    expect(done.prior).toEqual({ from: "2026-01-01", to: "2026-01-31" });
+    const plain = await dashboardMetrics(db, companyId, FEB, "2026-02-20");
+    expect(plain.period).toEqual(FEB);
+    expect(plain.prior).toEqual({ from: "2026-01-04", to: "2026-01-31" });
+  });
+
+  it("compare sameDays: a day the month before lacks lands on its last day", async () => {
+    const mar = { from: "2026-03-01", to: "2026-03-31" };
+    const d = await dashboardMetrics(db, companyId, mar, "2026-03-30", { compare: "sameDays" });
+    expect(d.period).toEqual({ from: "2026-03-01", to: "2026-03-30" });
+    expect(d.prior).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+  });
+
   it("computes expenses and revenue", async () => {
     const d = await dashboardMetrics(db, companyId, FEB);
     expect(d.expenses.totalCents).toBe(750n);

@@ -119,8 +119,8 @@ function Actions({ row, a }: { row: ShadowRow; a: RowActions }) {
   return (
     <div className="mb-tasks-table__buttons">
       {row.locked ? (
-        <Link to={`/cleanup-tasks?correct=${row.entryId}`} aria-label={`Post correcting entry for ${what}`}>
-          Post correcting entry
+        <Link to={`/cleanup-tasks?correct=${row.entryId}`} aria-label={`Fix in a later month for ${what}`}>
+          Fix in a later month
         </Link>
       ) : (
         <Button

@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { strFromU8, unzipSync } from "fflate";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, test, vi } from "vitest";
 import {
   AppShell,
   type BalanceSheet,
@@ -370,10 +370,15 @@ function renderAt(path: string, routes: Record<string, unknown> = routesWith()) 
 
 const RANGE = "from=2026-01-01&to=2026-02-28";
 const lineRequests = (urls: URL[]) => urls.filter((u) => u.pathname === `${co}/line-entries`);
+/** Row names as read, without the ? button some headings carry. */
 const rowNames = (table: HTMLElement) =>
   within(table)
     .getAllByRole("rowheader")
-    .map((th) => th.textContent);
+    .map((th) => {
+      const copy = th.cloneNode(true) as HTMLElement;
+      for (const help of copy.querySelectorAll(".mb-help-term")) help.remove();
+      return copy.textContent;
+    });
 const location = () => screen.getByTestId("location").textContent ?? "";
 
 let restoreLayout: () => void = () => {};
@@ -388,27 +393,26 @@ describe("Balance sheet", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Balance sheet" })).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Balance sheet" });
     expect(rowNames(table)).toEqual([
-      "Asset",
+      "What you own (assets)",
       "Current Assets",
       "Cash and Cash Equivalents",
       "Checking",
       "Non-Current Assets",
       "Transfers Between Accounts",
       "Transfers Between Accounts",
-      "Liability",
+      "Money you owe (liabilities)",
       "Current Liabilities",
       "Credit Cards Payable",
       "Card",
       "Short Term Debt",
       "Non-Current Liabilities",
-      "Equity",
+      "Owner money (equity)",
       "Equity",
       "Owner Contributions",
       "Retained Earnings",
       "Opening Balance RE",
       "Retained Earnings",
       "Current Year Earnings",
-      "Check: Assets − (Liabilities + Equity)",
     ]);
     // Point-in-time: one column per period end, no Total.
     expect(
@@ -428,16 +432,43 @@ describe("Balance sheet", () => {
     await userEvent.click(screen.getByRole("button", { name: "Expand all" }));
     expect(within(table).getByText("Checking")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Collapse all" }));
-    expect(rowNames(table)).toEqual(["Asset", "Liability", "Equity", "Check: Assets − (Liabilities + Equity)"]);
+    expect(rowNames(table)).toEqual(["What you own (assets)", "Money you owe (liabilities)", "Owner money (equity)"]);
+  });
 
-    const check = within(table)
-      .getByRole("rowheader", { name: /^Check:/ })
-      .closest("tr") as HTMLElement;
+  it("hides passing balance checks", async () => {
+    renderAt(`/reports/balance-sheet?${RANGE}`);
+    const table = await screen.findByRole("table", { name: "Balance sheet" });
+    expect(within(table).queryByText(/Needs a look/)).not.toBeInTheDocument();
+    expect(within(table).queryByText(/Check:/)).not.toBeInTheDocument();
+    expect(table.querySelector("tfoot")).toBeNull();
+  });
+
+  it("shows a failing balance check as Needs a look, with the difference", async () => {
+    const off: BalanceSheet = {
+      ...BALANCE_SHEET,
+      rows: BALANCE_SHEET.rows.map((r) => (r.type === "asset" ? { ...r, totalAmounts: ["110000", "109350"] } : r)),
+    };
+    renderAt(`/reports/balance-sheet?${RANGE}`, routesWith({ [`GET ${co}/reports/balance-sheet`]: off }));
+    const table = await screen.findByRole("table", { name: "Balance sheet" });
+    const check = within(table).getByRole("rowheader", { name: "Needs a look" }).closest("tr") as HTMLElement;
     expect(
       within(check)
         .getAllByRole("cell")
         .map((td) => td.textContent),
-    ).toEqual(["0.00", "0.00"]);
+    ).toEqual(["—", "1.00"]);
+  });
+
+  it("a ? beside Owner money and Money you owe opens its meaning", async () => {
+    renderAt(`/reports/balance-sheet?${RANGE}`);
+    await screen.findByRole("table", { name: "Balance sheet" });
+    for (const [term, meaning] of [
+      ["Owner money", "What the owners put in"],
+      ["Money you owe", "Card balances, loans and bills"],
+    ]) {
+      await userEvent.click(screen.getByRole("button", { name: `What does ${term} mean?` }));
+      expect(screen.getByRole("note", { name: term })).toHaveTextContent(meaning ?? "");
+      await userEvent.keyboard("{Escape}");
+    }
   });
 
   test("zero ledger cells show a dash; the computed earnings lines are not drillable", async () => {

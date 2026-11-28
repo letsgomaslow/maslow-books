@@ -851,6 +851,11 @@ export interface LedgerShare {
   sharePct: number;
 }
 
+/** `GET /dashboard` takes `compare: "sameDays"` to compare with the same days of the month before. */
+export interface DashboardRange extends DateRange {
+  compare?: "sameDays";
+}
+
 /** Weekly in/out are netted per counter-ledger per week: only weekly nets reconcile to the period net. */
 export interface Dashboard {
   period: DateRange;

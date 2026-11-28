@@ -7,7 +7,8 @@ import { companyOf } from "../scope.ts";
 export function dashboardRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
   router.get("/dashboard", async (req, res) => {
-    sendJson(res, await dashboardMetrics(db, companyOf(res).id, parse(dashboardQuery, req.query)));
+    const { from, to, compare } = parse(dashboardQuery, req.query);
+    sendJson(res, await dashboardMetrics(db, companyOf(res).id, { from, to }, undefined, { compare }));
   });
   return router;
 }

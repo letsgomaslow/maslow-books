@@ -118,7 +118,7 @@ describe("Mercury comparison", () => {
 
   test("a locked row offers the correcting entry instead of Use Mercury's", async () => {
     renderScreen(routes(REPORT));
-    const link = await screen.findByRole("link", { name: "Post correcting entry for Blue Bottle Coffee" });
+    const link = await screen.findByRole("link", { name: "Fix in a later month for Blue Bottle Coffee" });
     expect(link).toHaveAttribute("href", "/cleanup-tasks?correct=e-coffee");
     expect(screen.queryByRole("button", { name: "Use Mercury's for Blue Bottle Coffee" })).toBeNull();
   });

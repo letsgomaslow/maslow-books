@@ -157,11 +157,11 @@ describe("Home dashboard", () => {
     ]);
 
     expect(fact(cash, "Net cash flow")).toBe("-157.50");
-    expect(within(cash).getByText("-12.5% vs prior")).toBeInTheDocument();
+    expect(within(cash).getByText("-12.5% vs December")).toBeInTheDocument();
     expect(fact(cash, "Money in")).toBe("120.00");
     expect(fact(cash, "Money out")).toBe("277.50");
-    expect(fact(cash, "Cash coverage")).toBe("6 months");
-    expect(fact(cash, "Monthly build")).toBe("-157.50");
+    expect(fact(cash, "Months of cash left")).toBe("6 months");
+    expect(fact(cash, "Cash added per month")).toBe("-157.50");
     expect(fact(cash, "Checking")).toBe("842.50");
     expect(fact(cash, "Total cash")).toBe("942.50");
     expect(
@@ -172,13 +172,13 @@ describe("Home dashboard", () => {
 
     const expenses = await card("Expenses");
     expect(fact(expenses, "Total expenses")).toBe("20.00");
-    expect(within(expenses).getByText("+12% vs prior")).toBeInTheDocument();
+    expect(within(expenses).getByText("+12% vs December")).toBeInTheDocument();
     expect(fact(expenses, "Net margin")).toBe("98.4%");
     expect(fact(expenses, "Expense ratio")).toBe("1.6%");
 
     const revenue = await card("Revenue");
     expect(fact(revenue, "Total revenue")).toBe("1,234.50");
-    expect(within(revenue).getByText("No prior-period activity to compare")).toBeInTheDocument();
+    expect(within(revenue).getByText("Nothing in December to compare")).toBeInTheDocument();
     expect(
       within(revenue).getByRole("img", { name: "Weekly revenue, 5 weeks, from 0.00 to 1,234.50; latest 0.00" }),
     ).toBeInTheDocument();
@@ -194,11 +194,11 @@ describe("Home dashboard", () => {
     expect(tax.textContent).toContain("Maslow Books doesn't calculate tax");
   });
 
-  test("coverage reads Not burning when coverageMonths is null", async () => {
+  test("months of cash left reads Cash is growing when coverageMonths is null", async () => {
     const growing = { ...DASHBOARD, cash: { ...DASHBOARD.cash, netCents: "5000", coverageMonths: null } };
     renderHome(`/?${JAN}`, growing);
     const cash = await card("Cash");
-    expect(fact(cash, "Cash coverage")).toBe("Not burning");
+    expect(fact(cash, "Months of cash left")).toBe("Cash is growing");
   });
 
   test("each top expense category links to its general-ledger drill-down for the same period", async () => {
@@ -209,12 +209,48 @@ describe("Home dashboard", () => {
     expect(software).toHaveTextContent("75%");
   });
 
+  test("compares the same days for the month in progress", async () => {
+    const NOV = "from=2026-11-01&to=2026-11-30";
+    const inProgress: Dashboard = {
+      ...DASHBOARD,
+      period: { from: "2026-11-01", to: "2026-11-27" },
+      prior: { from: "2026-10-01", to: "2026-10-27" },
+    };
+    const { urls } = renderHome(`/?${NOV}`, inProgress, "2026-11-27");
+    expect(await screen.findByText("Nov 1–27 vs Oct 1–27")).toBeInTheDocument();
+    const cash = await card("Cash");
+    expect(within(cash).getByText("-12.5% vs Oct 1–27")).toBeInTheDocument();
+    expect(screen.queryByText(/compared with/)).not.toBeInTheDocument();
+    const asked = urls.filter((u) => u.pathname === `${co}/dashboard`);
+    expect(asked.at(-1)?.searchParams.get("compare")).toBe("sameDays");
+  });
+
+  test("a finished month names the month it is compared with, and shows no range line", async () => {
+    renderHome(`/?${JAN}`);
+    await card("Cash");
+    expect(screen.queryByText(/compared with/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/ vs December$/)).toHaveLength(2);
+  });
+
+  test("never shows −100%", async () => {
+    const nothing: Dashboard = {
+      ...DASHBOARD,
+      cash: { ...DASHBOARD.cash, netChangePct: -100 },
+      expenses: { ...DASHBOARD.expenses, changePct: -100 },
+      revenue: { ...DASHBOARD.revenue, changePct: -100 },
+    };
+    renderHome(`/?${JAN}`, nothing);
+    await card("Cash");
+    expect(screen.getByRole("main").textContent).not.toMatch(/[-−]100%/);
+    expect(screen.getAllByText("None this period, vs December")).toHaveLength(3);
+  });
+
   test("with no period in the URL, opens on last month and writes it into the URL", async () => {
     const { urls } = renderHome("/", DASHBOARD, "2026-02-15");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(`/?${JAN}`));
     await waitFor(() => {
       const requests = urls.filter((u) => u.pathname === `${co}/dashboard`);
-      expect(requests.at(-1)?.search).toBe(`?${JAN}`);
+      expect(requests.at(-1)?.search).toBe(`?${JAN}&compare=sameDays`);
     });
   });
 });
@@ -337,6 +373,23 @@ function itemWith(region: HTMLElement, text: string | RegExp): HTMLElement {
 }
 
 describe("Home → Needs you", () => {
+  test("a ? beside Waiting for your OK opens its meaning", async () => {
+    renderNeedsYou(EVERY_KIND);
+    const region = await needsYouCard();
+    await userEvent.click(await within(region).findByRole("button", { name: "What does Waiting for your OK mean?" }));
+    const note = within(region).getByRole("note", { name: "Waiting for your OK" });
+    expect(note).toHaveTextContent("New transactions the app has sorted, waiting for you to approve");
+    expect(within(note).getByRole("link")).toHaveAttribute("href", "/help#words-waiting-for-your-ok");
+  });
+
+  test("the counts are all-time: Needs you never asks for Home's period", async () => {
+    const { urls } = renderNeedsYou(EVERY_KIND);
+    await within(await needsYouCard()).findByText("5 waiting for your OK: check and approve");
+    const asked = urls.filter((u) => u.pathname === `${co}/needs-you`);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.map((u) => u.search)).toEqual(asked.map(() => ""));
+  });
+
   test("lists items in the engine's order with the spec's words", async () => {
     renderNeedsYou(EVERY_KIND);
     const region = await needsYouCard();
@@ -348,7 +401,7 @@ describe("Home → Needs you", () => {
       "Mercury Checking, December 2025: books $942.50, bank -$1.00",
       "Debt with no recorded borrowing",
       "Match a payment to an invoice",
-      "5 categorized for you: check and approve",
+      "5 waiting for your OK: check and approve",
       "1 need a category",
       "November is ready to lock",
       "Ready for your CPA: 3 steps left",

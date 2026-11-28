@@ -477,6 +477,14 @@ describe("reports, lines and dashboard", () => {
     expect(typeof r.body.cash.netCents).toBe("string");
     expect((await call(h, "GET", w("/dashboard?from=2026-01-01"))).status).toBe(400);
   });
+
+  it("dashboard takes compare=sameDays and refuses other values", async () => {
+    const q = "/dashboard?from=2026-01-01&to=2026-01-31";
+    const r = await call<{ prior: { from: string; to: string } }>(h, "GET", w(`${q}&compare=sameDays`));
+    expect(r.status).toBe(200);
+    expect(r.body.prior).toEqual({ from: "2025-12-01", to: "2025-12-31" });
+    expect((await call(h, "GET", w(`${q}&compare=weekly`))).status).toBe(400);
+  });
 });
 
 describe("tasks and close", () => {

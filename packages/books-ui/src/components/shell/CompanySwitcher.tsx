@@ -8,9 +8,9 @@ import { useSwitchCompany } from "./companySwitch";
 import { useDemoMode } from "./demoMode";
 import { ResetDemoDialog, useDemoOpener } from "./OpenDemoAction";
 
-/** How a business reads in the switcher: the mirror and demos say what they are (once, if the name already does). */
+/** How a business reads where it is named: the Mercury Books copy and demos say what they are (once, if the name already does). */
 export function companyLabel(c: Company): string {
-  if (c.kind === "mirror") return `${c.name} (Mercury mirror, read-only)`;
+  if (c.kind === "mirror") return `${c.name} (Mercury Books copy, read-only)`;
   if (c.isDemo && !c.name.endsWith("(Demo)")) return `${c.name} (Demo)`;
   return c.name;
 }
@@ -18,18 +18,18 @@ export function companyLabel(c: Company): string {
 const byName = (a: Company, b: Company) => a.name.localeCompare(b.name);
 
 /**
- * Real working businesses by name, then demos; in demo mode, demos only. The Mercury mirror is listed only while it
- * is the current company, so a select never shows a value it lacks.
+ * Real working businesses by name, then demos; in demo mode, demos only. The Mercury Books copy is never listed
+ * (B4): it is picked only when nothing else exists, and then it shows as text, not as a choice.
  */
-function listed(companies: Company[], demoMode: boolean, currentId: string): Company[] {
+function listed(companies: Company[], demoMode: boolean): Company[] {
   if (demoMode) return companies.filter((c) => c.isDemo).sort(byName);
-  const real = companies.filter((c) => !c.isDemo && (c.kind !== "mirror" || c.id === currentId)).sort(byName);
+  const real = companies.filter((c) => !c.isDemo && c.kind !== "mirror").sort(byName);
   return [...real, ...companies.filter((c) => c.isDemo).sort(byName)];
 }
 
 /**
- * Header business switcher: a select when there is a choice (one business alone shows as text), the close date as
- * context, and the "Businesses" menu (create a business; open, reset or exit the demo).
+ * Header business switcher: a select when there is a choice (one business alone shows as text), the lock date as
+ * context once there is one, and the "Businesses" menu (create a business; open, reset or exit the demo).
  */
 export function CompanySwitcher() {
   const id = useId();
@@ -40,7 +40,7 @@ export function CompanySwitcher() {
   const [resetting, setResetting] = useState(false);
   const opener = useDemoOpener();
   if (!company) return null;
-  const options = listed(companies, demo.on, company.id);
+  const options = listed(companies, demo.on);
   const menu = {
     onCreate: () => setCreating(true),
     onOpenDemo: () => void opener.run(),
@@ -51,7 +51,7 @@ export function CompanySwitcher() {
       {options.length > 1 ? (
         <>
           <label htmlFor={id} className="mb-sr-only">
-            Company
+            Business
           </label>
           <select id={id} className="mb-select" value={company.id} onChange={(e) => switchCompany(e.target.value)}>
             {options.map((c) => (
@@ -64,9 +64,9 @@ export function CompanySwitcher() {
       ) : (
         <span className="mb-company__name">{company.name}</span>
       )}
-      <span className="mb-company__meta">
-        {company.closeDate ? `Closed through ${formatDate(company.closeDate, "long")}` : "No closed periods"}
-      </span>
+      {company.closeDate ? (
+        <span className="mb-company__meta">{`Locked through ${formatDate(company.closeDate, "long")}`}</span>
+      ) : null}
       <BusinessesMenu {...menu} />
       {opener.pending ? (
         <span className="mb-company__meta" role="status">
