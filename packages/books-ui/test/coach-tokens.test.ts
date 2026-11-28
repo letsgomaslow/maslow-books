@@ -1,0 +1,71 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, test } from "vitest";
+
+const themeDir = resolve(process.cwd(), "src/theme");
+const read = (name: string): string => readFileSync(resolve(themeDir, name), "utf8");
+const coach = read("coach.css");
+const app = read("app.css");
+
+/** The declarations of the one rule whose selector is exactly `selector`. */
+function rule(css: string, selector: string): string {
+  const escaped = selector.replace(/[.\\:()[\]]/g, "\\$&");
+  const hit = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css);
+  if (!hit?.[1]) throw new Error(`no rule for ${selector}`);
+  return hit[1];
+}
+
+describe("the Coach token layer", () => {
+  test("index.css imports coach.css last", () => {
+    const imports = [...read("index.css").matchAll(/@import\s+"([^"]+)"/g)].map((m) => m[1]);
+    expect(imports.at(-1)).toBe("./coach.css");
+  });
+
+  test("coach tokens have the spec's values", () => {
+    const root = rule(coach, ":root");
+    const expected: Record<string, string> = {
+      "--coach-navy": "#192332",
+      "--coach-ink": "#33404F",
+      "--coach-muted": "#545F70",
+      "--coach-teal": "#2E7D6B",
+      "--coach-teal-deep": "#1F5A4D",
+      "--coach-mint": "#E9F5F1",
+      "--coach-control-border": "#7F8999",
+      "--coach-radius-control": "10px",
+      "--coach-radius-button": "14px",
+      "--coach-radius-card": "16px",
+      "--coach-radius-panel": "20px",
+      "--coach-h-button": "48px",
+      "--coach-h-control": "42px",
+    };
+    for (const [name, value] of Object.entries(expected)) {
+      // Biome lowercases hex digits in CSS, so compare case-insensitively.
+      expect(root.toLowerCase()).toContain(`${name}: ${value.toLowerCase()};`);
+    }
+  });
+
+  test("links are teal and the focus ring is the Maslow teal with a navy inner line", () => {
+    expect(rule(coach, ":root")).toContain("--action-link: var(--coach-teal);");
+    const focus = rule(coach, ":focus-visible");
+    expect(focus).toContain("outline: 3px solid var(--focus-ring);");
+    expect(focus).toContain("box-shadow: 0 0 0 1px var(--coach-navy);");
+  });
+
+  test("no pink signal remains in the app layer", () => {
+    for (const css of [app, coach]) {
+      expect(css).not.toContain("--action-signal");
+      expect(css).not.toContain("hot-pink");
+    }
+  });
+
+  test("vendored Maslow files are untouched", () => {
+    const source = read("maslow/SOURCE.md");
+    const pins = [...source.matchAll(/^([0-9a-f]{64})\s+(\S+)$/gm)];
+    expect(pins.length).toBeGreaterThan(0);
+    for (const [, sha, file] of pins) {
+      const bytes = readFileSync(resolve(themeDir, "maslow", file as string));
+      expect(createHash("sha256").update(bytes).digest("hex"), file).toBe(sha);
+    }
+  });
+});

@@ -1,8 +1,8 @@
 /*
- * Maslow Books density layer over the Maslow tokens: a calm, dense finance UI.
- * Rules: Manrope 14/20; 36px grid rows; tabular, right-aligned numbers; square structural surfaces;
- * 2px control radius; hairline borders; navy actions; pink only as the active-nav signal;
- * focus = 2px solid --focus-ring, offset 2px; status always carries a text label.
+ * Maslow Books density layer over the Maslow tokens. Coach tokens (coach.css, loaded after this file) set the values:
+ * Manrope 15/23; tabular, right-aligned numbers; 10/14/16/20 radii (controls/buttons/cards/panels);
+ * hairline borders; navy actions; teal links and current-item marker; no pink;
+ * focus = 3px --focus-ring outline plus a 1px navy inner line; status always carries a text label.
  */
 :root {
   --app-sidebar-width: 232px;
@@ -204,7 +204,7 @@ fieldset {
   background: var(--surface-page);
 }
 
-/* The one place pink appears: a small active-item signal bar. */
+/* The current nav item: a teal underline (the sidebar itself goes away in a later task). */
 .mb-nav__link[aria-current="page"]::before {
   content: "";
   position: absolute;
@@ -212,7 +212,7 @@ fieldset {
   top: 6px;
   bottom: 6px;
   width: 3px;
-  background: var(--action-signal);
+  box-shadow: inset 0 -3px 0 var(--coach-teal);
 }
 
 .mb-nav__link .mb-icon,

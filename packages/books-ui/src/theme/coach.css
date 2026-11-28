@@ -1,0 +1,100 @@
+/*
+ * Coach tokens (spec §7): a calm navy/teal layer loaded after app.css. It defines the --coach-* tokens and
+ * re-points the existing semantic aliases and --app-* variables, so most screens change without editing their CSS.
+ * The vendored maslow/tokens/* stay byte-for-byte.
+ */
+:root {
+  /* 7.1 Colour */
+  --coach-navy: #192332; /* = --maslow-dark-navy */
+  --coach-ink: #33404f;
+  --coach-muted: #545f70;
+  --coach-line: #e3e7ee;
+  --coach-line-strong: #c9d0db;
+  /* Inputs and selects need a 3:1 boundary (WCAG 1.4.11); --coach-line-strong is for secondary buttons only. */
+  --coach-control-border: #7f8999;
+  --coach-page: #f6f7f9; /* = --maslow-off-white */
+  --coach-card: #fff;
+  --coach-soft: #eef1f5;
+  --coach-teal: #2e7d6b;
+  --coach-teal-deep: #1f5a4d;
+  --coach-mint: #e9f5f1;
+  --coach-mint-line: #c5e6dc;
+  --coach-amber-bg: #fff6e6;
+  --coach-amber-line: #f3ddb0;
+  --coach-amber-ink: #7a4e06;
+  --coach-guess-bg: #f1ecf7;
+  --coach-guess-ink: #4b3870;
+
+  /* 7.2 Type: `font` shorthands (weight size / line-height family) plus separate tracking. Phone sizes are *-phone. */
+  --coach-type-letter: 700 38px / 45px var(--font-primary);
+  --coach-type-letter-phone: 700 28px / 34px var(--font-primary);
+  --coach-track-letter: -0.8px;
+  --coach-type-page: 800 30px / 36px var(--font-primary);
+  --coach-type-page-phone: 800 24px / 30px var(--font-primary);
+  --coach-track-page: -0.6px;
+  --coach-type-figure: 800 26px / 32px var(--font-primary);
+  --coach-type-figure-hero: 800 40px / 46px var(--font-primary);
+  --coach-track-figure: -0.5px;
+  --coach-type-section: 800 20px / 28px var(--font-primary);
+  --coach-type-lead: 500 19px / 31px var(--font-primary);
+  --coach-type-lead-phone: 500 17px / 27px var(--font-primary);
+  --coach-type-body: 500 15px / 23px var(--font-primary);
+  --coach-type-small: 600 14px / 21px var(--font-primary);
+  --coach-type-term: 600 12px / 16px var(--font-primary);
+  --coach-track-term: 0.2px;
+  --coach-prose-max: 62ch;
+
+  /* 7.3 Shape, space and size */
+  --coach-radius-control: 10px;
+  --coach-radius-button: 14px;
+  --coach-radius-button-small: 12px;
+  --coach-radius-card: 16px;
+  --coach-radius-panel: 20px;
+  --coach-radius-pill: 999px;
+  --coach-h-button: 48px;
+  --coach-h-button-small: 38px;
+  --coach-h-control: 42px;
+  --coach-row: 44px;
+  --coach-row-dense: 36px;
+  --coach-page-gap: 32px;
+  --coach-page-gap-phone: 24px;
+  --coach-card-pad: 22px 24px;
+  --coach-card-pad-phone: 18px;
+  --coach-measure-narrow: 720px;
+  --coach-measure-table: 1040px;
+  --coach-measure-header: 1120px;
+  --coach-ease: 180ms ease-out;
+  --coach-ease-sheet: 320ms ease-out;
+
+  /* Aliases re-pointed to Coach values. */
+  --action-link: var(--coach-teal);
+  --action-link-hover: var(--coach-teal-deep);
+  --focus-ring: var(--maslow-accent-teal);
+  --app-control-radius: var(--coach-radius-control);
+  --app-control-border: var(--coach-control-border);
+  --app-control-height: var(--coach-h-control);
+  --surface-page: var(--coach-page);
+  --text-body: var(--coach-ink);
+  --text-secondary: var(--coach-muted);
+  --border-hairline: var(--coach-line);
+}
+
+body {
+  font: 500 15px / 23px var(--font-primary);
+  background: var(--coach-page);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The 3px teal ring plus a 1px navy inner line keeps the indicator at 3:1 on white and the page ground. */
+:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 1px var(--coach-navy);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --coach-ease: 0ms;
+    --coach-ease-sheet: 0ms;
+  }
+}
