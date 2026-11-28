@@ -186,13 +186,13 @@ function panelSubtitle(detail: EntryDetail): string {
 const bankTotal = (detail: EntryDetail): bigint =>
   sumCents(detail.lines.filter((l) => l.bankTransactionId !== null).map((l) => l.amountCents));
 
-const KIND_WORDS: Record<string, string> = {
-  debitCardTransaction: "Debit card",
-  creditCardTransaction: "Credit card",
-  creditCardPayment: "Credit card payment",
-  creditCardCredit: "Credit card refund",
-  ach: "ACH",
-};
+const KIND_WORDS = new Map<string, string>([
+  ["debitCardTransaction", "Debit card"],
+  ["creditCardTransaction", "Credit card"],
+  ["creditCardPayment", "Credit card payment"],
+  ["creditCardCredit", "Credit card refund"],
+  ["ach", "ACH"],
+]);
 
 /**
  * The bank's method kind in plain words: `debitCardTransaction` → `Debit card`. A kind not listed is spaced out
@@ -200,7 +200,7 @@ const KIND_WORDS: Record<string, string> = {
  * the money went instead ("debit card" and "credit card" are fine; the other two are retired words).
  */
 export const plainKind = (key: string): string => {
-  const known = KIND_WORDS[key];
+  const known = KIND_WORDS.get(key);
   if (known) return known;
   const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
   const spaced = words.charAt(0).toUpperCase() + words.slice(1);

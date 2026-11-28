@@ -12,6 +12,7 @@ describe("the entry panel's Type row", () => {
 
   test("any other kind is spaced out, and none of the answers uses a retired word", () => {
     expect(plainKind("externalTransfer")).toBe("External transfer");
+    expect(plainKind("constructor")).toBe("Constructor");
     for (const kind of [
       "debitCardTransaction",
       "creditCardTransaction",
