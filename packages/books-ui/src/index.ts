@@ -48,7 +48,16 @@ export { CreateBusinessDialog, defaultBooksStart } from "./components/shell/Crea
 export { COMPANY_ID_PARAMS, useSwitchCompany, withoutCompanyIds } from "./components/shell/companySwitch";
 export { DEMO_BANNER, DemoBanner } from "./components/shell/DemoBanner";
 export { type DemoMode, useDemoMode } from "./components/shell/demoMode";
-export { activeNavItem, BOOKS_NAV, type NavItem } from "./components/shell/nav";
+export {
+  type AreaId,
+  activeArea,
+  activeNavItem,
+  areaPages,
+  BOOKS_NAV,
+  COACH_AREAS,
+  type CoachArea,
+  type NavItem,
+} from "./components/shell/nav";
 export { type DemoOpener, OpenDemoAction, ResetDemoDialog, useDemoOpener } from "./components/shell/OpenDemoAction";
 export { PageHeader, type PageHeaderProps } from "./components/shell/PageHeader";
 export { PeriodPicker, type PeriodPickerProps } from "./components/shell/PeriodPicker";
