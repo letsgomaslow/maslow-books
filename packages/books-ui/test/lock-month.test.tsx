@@ -184,6 +184,8 @@ describe("Lock a month", () => {
     const dialog = await openClose();
     await within(dialog).findByText("Uncategorized balance");
     expect(ledgerLink(dialog)).toHaveAttribute("href", "/reports/general-ledger?from=2026-01-01&to=2026-10-31");
+    // The amount is money, so it carries "$" (final review M1).
+    expect(within(item(dialog, "Uncategorized balance")).getByText("· $5.00")).toBeInTheDocument();
   });
 
   test("with exactly one uncategorized ledger the General ledger link opens on it", async () => {

@@ -103,7 +103,7 @@ export function MercurySection() {
   const failed = failure ? plainError(failure, { onReplaceToken: openTokenDialog }) : null;
   useHashTarget("mercury", c !== undefined);
   return (
-    <Section title="Mercury connection" id="mercury" level={3}>
+    <Section title={`${BANK_CONNECTION_NAME} connection`} id="mercury" level={3}>
       {c ? (
         <ConnectionStatus connection={c} tested={test.data !== undefined} onReplaceToken={openTokenDialog} />
       ) : (

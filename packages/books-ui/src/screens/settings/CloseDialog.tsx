@@ -10,7 +10,7 @@ import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { loadState } from "../../components/loadState";
 import { addMonths, formatDate, isIsoDate, lastDay, monthOf, nextDay } from "../../format/date";
-import { dollars, formatCents, toBigCents } from "../../format/money";
+import { dollars, toBigCents } from "../../format/money";
 import { StartingBalanceFixOffer } from "../accounts/StartingBalanceFixOffer";
 import { useCloseDateWrite } from "./closeShared";
 
@@ -162,7 +162,7 @@ function ChecklistRow({
       <span className="mb-close__mark">{markOf(item)}</span> <span className="mb-close__label">{item.label}</span>{" "}
       <span className="mb-close__count mb-num">{countText(item)}</span>
       {item.amountCents !== null && item.count > 0 ? (
-        <span className="mb-close__amount mb-num">{` · ${formatCents(item.amountCents)}`}</span>
+        <span className="mb-close__amount mb-num">{` · ${dollars(item.amountCents)}`}</span>
       ) : null}
       {!item.ok && !item.blocks ? <span className="mb-close__note"> · Doesn't block locking</span> : null}
       {link ? (

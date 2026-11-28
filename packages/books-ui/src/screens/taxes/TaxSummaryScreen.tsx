@@ -8,7 +8,7 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
 import { plainLedgerLabels } from "../../components/LedgerPicker";
 import { PageHeader } from "../../components/shell/PageHeader";
-import { formatCents, toBigCents } from "../../format/money";
+import { dollars, formatCents, toBigCents } from "../../format/money";
 import { DrillDrawer } from "../reports/DrillDrawer";
 import type { ModelColumn, ModelRow } from "../reports/model";
 import { useDrill } from "../reports/useDrill";
@@ -347,7 +347,7 @@ function Totals({ summary }: { summary: TaxSummary }) {
       </dl>
       {toBigCents(summary.uncategorizedCents) === 0n ? null : (
         <p className="mb-report__note">
-          {`Uncategorized in ${summary.taxYear}, as this tax summary adds up income and expenses: ${formatCents(summary.uncategorizedCents)} `}
+          {`Uncategorized in ${summary.taxYear}, as this tax summary adds up income and expenses: ${dollars(summary.uncategorizedCents)} `}
           <CategorizeLink from={summary.period.from} to={summary.period.to} />
         </p>
       )}

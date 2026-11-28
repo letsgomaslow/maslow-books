@@ -48,7 +48,7 @@ function lockedReason(a: SourceAccount, closeDate: string | null): string | null
   if (!sb) return null;
   if (sb.shared) return "Set together with other accounts' starting balances, so it can't change here.";
   if (closeDate !== null && sb.date <= closeDate) {
-    return `The books are closed through ${formatDate(closeDate, "long")}, so this starting balance can't change here.`;
+    return `Locked through ${formatDate(closeDate, "long")}, so this starting balance can't change here.`;
   }
   return null;
 }

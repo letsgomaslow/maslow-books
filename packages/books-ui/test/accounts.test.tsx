@@ -236,7 +236,7 @@ describe("Edit account", () => {
     });
     const panel = await openEdit();
     expect(
-      within(panel).getByText("The books are closed through Dec 31, 2025, so this starting balance can't change here."),
+      within(panel).getByText("Locked through Dec 31, 2025, so this starting balance can't change here."),
     ).toBeInTheDocument();
     expect(within(panel).getByText("2,500.00 on Dec 31, 2025")).toBeInTheDocument();
     expect(within(panel).queryByLabelText("Starting balance")).not.toBeInTheDocument();
