@@ -79,6 +79,7 @@ export { type CentsInput, formatCents, parseDecimalCents, sumCents, toBigCents }
 export { type ErrorFix, type PlainError, type PlainErrorContext, plainError } from "./format/plainError";
 export { GLOSSARY, type GlossaryEntry, type GlossaryMeaning, glossaryEntry } from "./help/glossary";
 export { findRetiredWords } from "./help/retired";
+export { ForYourAccountant } from "./screens/accountant/ForYourAccountant";
 export { AccountForm, type AccountFormProps, KIND_LABELS } from "./screens/accounts/AccountForm";
 export { AccountsScreen, accountType } from "./screens/accounts/AccountsScreen";
 export {
@@ -95,6 +96,7 @@ export { ImportHistory } from "./screens/imports/ImportHistory";
 export { ReviewScreen } from "./screens/imports/ReviewScreen";
 export { InvoicesScreen } from "./screens/invoices/InvoicesScreen";
 export { JournalEntriesScreen } from "./screens/journal/JournalEntriesScreen";
+export { MoneyOverview } from "./screens/money/MoneyOverview";
 export { LockMonthScreen } from "./screens/month-end/LockMonthScreen";
 export { NotFoundScreen } from "./screens/NotFoundScreen";
 export { GettingStartedCard, gettingStartedKey } from "./screens/onboarding/GettingStartedCard";

@@ -1,0 +1,131 @@
+/* Money › Overview (spec §6.4) and For your accountant (§5.1): scoped to .mb-money and .mb-accountant. Tokens only. */
+.mb-money,
+.mb-accountant {
+  display: flex;
+  flex-direction: column;
+  gap: var(--coach-page-gap);
+  max-width: var(--coach-measure-table);
+  min-width: 0;
+}
+
+.mb-money__section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mb-money__heading {
+  margin: 0;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+}
+
+.mb-money__note,
+.mb-accountant__text {
+  margin: 0;
+  font: var(--coach-type-body);
+  color: var(--coach-ink);
+}
+
+.mb-money__total {
+  margin: 0;
+  font: var(--coach-type-figure-hero);
+  letter-spacing: var(--coach-track-figure);
+  color: var(--coach-navy);
+  overflow-wrap: anywhere;
+}
+
+.mb-money__owed {
+  margin: 0;
+  font: var(--coach-type-body);
+  color: var(--coach-ink);
+}
+
+.mb-money__table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
+}
+
+.mb-money__table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--coach-type-body);
+  color: var(--coach-ink);
+}
+
+.mb-money__table th,
+.mb-money__table td {
+  padding: 12px 16px;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--coach-line);
+  overflow-wrap: anywhere;
+}
+
+.mb-money__table thead th {
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
+  border-top: 0;
+}
+
+.mb-money__table tbody th {
+  font-weight: 700;
+  color: var(--coach-navy);
+}
+
+.mb-money__sub {
+  display: block;
+  font: var(--coach-type-small);
+  font-weight: 500;
+  color: var(--coach-muted);
+}
+
+.mb-money__table .mb-money__amount {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mb-money__reports {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-money__report {
+  display: grid;
+  gap: 4px;
+  min-height: 44px;
+  height: 100%;
+  padding: var(--coach-card-pad);
+  color: var(--coach-navy);
+  text-decoration: none;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
+}
+
+.mb-money__report:hover {
+  background: var(--coach-soft);
+  border-color: var(--coach-line-strong);
+}
+
+.mb-money__report-name {
+  font: var(--coach-type-section);
+}
+
+.mb-accountant__folds {
+  display: grid;
+  gap: 12px;
+  max-width: var(--coach-measure-narrow);
+}
+
+.mb-accountant__folds .mb-fold__body {
+  display: grid;
+  gap: 8px;
+}

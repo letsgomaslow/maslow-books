@@ -227,6 +227,8 @@ describe("the nav", () => {
       "/reports/prior-period-corrections",
       "/taxes/mapping",
       "/help",
+      "/money",
+      "/for-your-accountant",
     ];
     for (const address of addresses) {
       const leaf = matchRoutes(appRoutes, address)?.at(-1)?.route;
@@ -235,22 +237,26 @@ describe("the nav", () => {
     expect(matchRoutes(appRoutes, "/no/such/page")?.at(-1)?.route.path).toBe("*");
   });
 
-  it("sends /taxes and /reports to their first item, keeping the period", async () => {
+  it("/taxes opens Tax money, keeping the period", async () => {
     vi.stubGlobal("fetch", mockFetch(defaultRoutes()).fetch);
     const { createMemoryRouter, RouterProvider } = await import("react-router");
-    for (const [from, to] of [
-      ["/taxes?from=2026-01-01&to=2026-03-31", "/taxes/year-end?from=2026-01-01&to=2026-03-31"],
-      // No period given: the period picker adds its own, so only the address is compared.
-      ["/reports", "/reports/profit-and-loss"],
-    ] as const) {
-      const router = createMemoryRouter(appRoutes, { initialEntries: [from] });
-      const { unmount } = render(<RouterProvider router={router} />);
-      await waitFor(() => {
-        const { pathname, search } = router.state.location;
-        expect(to.includes("?") ? pathname + search : pathname).toBe(to);
-      });
-      unmount();
-    }
+    const router = createMemoryRouter(appRoutes, { initialEntries: ["/taxes?from=2026-01-01&to=2026-03-31"] });
+    const { unmount } = render(<RouterProvider router={router} />);
+    await waitFor(() => {
+      const { pathname, search } = router.state.location;
+      expect(pathname + search).toBe("/taxes/tax-money?from=2026-01-01&to=2026-03-31");
+    });
+    unmount();
+  });
+
+  it("sends /reports to its first report", async () => {
+    vi.stubGlobal("fetch", mockFetch(defaultRoutes()).fetch);
+    const { createMemoryRouter, RouterProvider } = await import("react-router");
+    // No period given: the period picker adds its own, so only the address is compared.
+    const router = createMemoryRouter(appRoutes, { initialEntries: ["/reports"] });
+    const { unmount } = render(<RouterProvider router={router} />);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/reports/profit-and-loss"));
+    unmount();
   });
 
   it("marks Month end current on /reconciliation, /cleanup-tasks and /month-end/lock", async () => {

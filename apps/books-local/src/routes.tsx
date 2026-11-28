@@ -6,6 +6,7 @@ import {
   CardPaymentsScreen,
   ChartOfAccountsScreen,
   ContractorsScreen,
+  ForYourAccountant,
   GeneralLedgerScreen,
   HelpScreen,
   HomeScreen,
@@ -14,6 +15,7 @@ import {
   JournalEntriesScreen,
   LockMonthScreen,
   MercuryComparisonScreen,
+  MoneyOverview,
   NotFoundScreen,
   OnboardingFlow,
   PriorPeriodCorrectionsScreen,
@@ -62,6 +64,8 @@ function Shell() {
 const shellRoutes: RouteObject[] = [
   { index: true, element: <HomeScreen /> },
   { path: "questions", element: <QuestionsScreen /> },
+  { path: "money", element: <MoneyOverview /> },
+  { path: "for-your-accountant", element: <ForYourAccountant /> },
   { path: "transactions", element: <TransactionsScreen /> },
   { path: "transactions/mercury-comparison", element: <MercuryComparisonScreen /> },
   { path: "accounts", element: <AccountsScreen /> },
@@ -94,7 +98,7 @@ const shellRoutes: RouteObject[] = [
   { path: "onboarding", element: <OnboardingFlow /> },
   { path: "onboarding/:step", element: <OnboardingFlow /> },
   { path: "reports", element: <Redirect to="/reports/profit-and-loss" /> },
-  { path: "taxes", element: <Redirect to="/taxes/year-end" /> },
+  { path: "taxes", element: <Redirect to="/taxes/tax-money" /> },
   { path: "*", element: <NotFoundScreen /> },
 ];
 
