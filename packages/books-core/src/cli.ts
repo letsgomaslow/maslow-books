@@ -158,6 +158,23 @@ async function cmdParity(values: { export?: string }): Promise<{ output: string;
   }
 }
 
+/**
+ * The words a task title had before Wave 2 (CLI output keeps them, spec §5.3): the stored title carries the owner words,
+ * and its interpolated tail (a description, ledger name or date) is the same in both, so only the lead is swapped.
+ */
+const LEGACY_LEADS: Record<string, [owner: string, legacy: string]> = {
+  cardPaymentToCardPayable: ["Card payment added to the card's balance: ", "Card payment posted to card liability: "],
+  clearingBalanceNonZero: ["Transfers that don't match up: ", "Clearing balance not zero: "],
+  mercuryStatementMismatch: ["Doesn't match the bank: ", "Mercury's statement doesn't match the books: "],
+};
+
+export function legacyTitle(kind: string, title: string): string {
+  const [owner, legacy] = LEGACY_LEADS[kind] ?? [];
+  return owner !== undefined && legacy !== undefined && title.startsWith(owner)
+    ? legacy + title.slice(owner.length)
+    : title;
+}
+
 function formatTasks(open: TaskRow[], r: DetectResult, asOf: string): string {
   const byKind = new Map<string, TaskRow[]>();
   for (const t of open) byKind.set(t.kind, [...(byKind.get(t.kind) ?? []), t]);
@@ -166,7 +183,8 @@ function formatTasks(open: TaskRow[], r: DetectResult, asOf: string): string {
   ];
   for (const [kind, rows] of [...byKind].sort(([a], [b]) => a.localeCompare(b))) {
     lines.push("", `${kind} (${rows.length})`);
-    for (const t of rows) lines.push(`  ${t.periodDate ?? "          "}  ${t.title}${amountSuffix(t.detail)}`);
+    for (const t of rows)
+      lines.push(`  ${t.periodDate ?? "          "}  ${legacyTitle(t.kind, t.title)}${amountSuffix(t.detail)}`);
   }
   return lines.join("\n");
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { main } from "../src/cli.ts";
+import { legacyTitle, main } from "../src/cli.ts";
 import { auditLog, companies, journalEntries, mercuryBooksCategorizations } from "../src/db/schema.ts";
 import { closeDatabase, createCompany, listCompanies, openDatabase, renameCompany, schema } from "../src/index.ts";
 import { MINI_EXPORT, recategorizeExportEntry } from "./helpers.ts";
@@ -83,7 +83,35 @@ describe("books CLI", () => {
     const t = await books("tasks", "--data-dir", dir, "--as-of", "2026-03-31");
     expect(t.code).toBe(0);
     for (const kind of KINDS) expect(t.stdout).toContain(kind);
+    // CLI output keeps the pre-Wave-2 words (R31); the stored titles carry the owner words.
+    expect(t.stdout).toContain("Clearing balance not zero: ");
+    expect(t.stdout).toContain("Card payment posted to card liability: ");
+    expect(t.stdout).not.toMatch(/Transfers that don't match up|Card payment added to the card's balance/);
   }, 120_000);
+
+  it("prints each task kind's pre-Wave-2 title (R31)", () => {
+    const cases: [string, string, string][] = [
+      [
+        "cardPaymentToCardPayable",
+        "Card payment added to the card's balance: Pay",
+        "Card payment posted to card liability: Pay",
+      ],
+      ["clearingBalanceNonZero", "Transfers that don't match up: Transfers", "Clearing balance not zero: Transfers"],
+      ["debtWithoutOrigination", "Debt with no origination: Loan", "Debt with no origination: Loan"],
+      ["automatedEquityCategorization", "Equity categorized automatically: E9", "Equity categorized automatically: E9"],
+      [
+        "mercuryChangedAfterPost",
+        "Mercury changed a transaction you already have: amount",
+        "Mercury changed a transaction you already have: amount",
+      ],
+      [
+        "mercuryStatementMismatch",
+        "Doesn't match the bank: Checking on 2026-02-28",
+        "Mercury's statement doesn't match the books: Checking on 2026-02-28",
+      ],
+    ];
+    for (const [kind, stored, old] of cases) expect(legacyTitle(kind, stored)).toBe(old);
+  });
 
   it("changes reports Mercury's 2026 recategorizations; a working re-run refuses with the same report", async () => {
     const root = await tmp();
