@@ -60,10 +60,11 @@ function Line({ text, children }: { text: ReactNode; children?: ReactNode }) {
 }
 
 /**
- * The "Needs you" list (on Questions): everything that needs the owner, in the engine's order, each with what to press; "All caught
- * up" when nothing does. It replaces the old "Needs attention" counter card.
+ * The "Needs you" list: everything that needs the owner, in the engine's order, each with what to press; "All caught
+ * up" when nothing does. `hideReadyToLock` (Questions) leaves out the month to lock: Questions shows it as its Wrap up
+ * card, and says "Nothing else needs you." when that was the only item.
  */
-export function NeedsYouList({ today }: { today: IsoDate }) {
+export function NeedsYouList({ today, hideReadyToLock }: { today: IsoDate; hideReadyToLock?: boolean }) {
   const needs = useNeedsYou();
   const data = needs.data;
   // After an approve or a pick the row that had focus is gone (or moved): focus goes to the list's heading, and the
@@ -75,7 +76,16 @@ export function NeedsYouList({ today }: { today: IsoDate }) {
   if (load.kind === "failed") body = <ErrorAlert message={`Could not load what needs you: ${load.error.message}`} />;
   else if (!data) body = <p className="mb-report__loading">Loading…</p>;
   else if (data.items.length === 0) body = <p className="mb-needs__empty">{caughtUpText(data.syncedAt, new Date())}</p>;
-  else body = <Items items={data.items} today={today} afterWrite={afterWrite} />;
+  else {
+    // Questions shows "ready to lock" as its Wrap up card instead of a line here.
+    const items = hideReadyToLock ? data.items.filter((i) => i.kind !== "readyToLock") : data.items;
+    body =
+      items.length === 0 ? (
+        <p className="mb-needs__empty">Nothing else needs you.</p>
+      ) : (
+        <Items items={items} today={today} afterWrite={afterWrite} />
+      );
+  }
   return (
     <Card title="Needs you" wide className="mb-needs-card" headingRef={heading}>
       {body}

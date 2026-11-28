@@ -28,7 +28,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /** Whether `date` is the last day of its month (a lock is by date; a month is "locked" once its last day is). */
 function isMonthEnd(date: IsoDate): boolean {
   const [y, m, d] = date.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 0, m ?? 1, d ?? 1) + 86_400_000).getUTCDate() === 1;
+  // Day 0 of the next (0-based) month is the last day of this (1-based) one.
+  return d === new Date(Date.UTC(y ?? 0, m ?? 1, 0)).getUTCDate();
 }
 
 /** What the Wrap up panel says when no month is ready: the last locked month, or that none is. */
@@ -80,31 +81,28 @@ function LiveQuestions({ today }: { today: IsoDate }) {
   const nothing = needs?.items.length === 0 && tasks?.length === 0 && receipts?.length === 0;
   return (
     <>
-      <NeedsYouList today={today} />
+      <NeedsYouList today={today} hideReadyToLock />
       {nothing ? (
         <Panel tone="mint">
           <p className="mb-questions__note">
             Nothing is waiting for you. New questions appear here after the next sync.
           </p>
         </Panel>
-      ) : (
-        <>
-          <CountLink
-            heading="To fix"
-            to="/cleanup-tasks"
-            count={tasks?.length}
-            word="open"
-            text="Things the app found in your books that need a look."
-          />
-          <CountLink
-            heading="Receipts to match"
-            to="/receipts"
-            count={receipts?.length}
-            word="to match"
-            text="Receipts waiting to be matched to a transaction."
-          />
-        </>
-      )}
+      ) : null}
+      <CountLink
+        heading="To fix"
+        to="/cleanup-tasks"
+        count={tasks?.length}
+        word="open"
+        text="Things the app found in your books that need a look."
+      />
+      <CountLink
+        heading="Receipts to match"
+        to="/receipts"
+        count={receipts?.length}
+        word="to match"
+        text="Receipts waiting to be matched to a transaction."
+      />
       <WrapUp today={today} readyMonth={ready?.kind === "readyToLock" ? ready.month : null} />
     </>
   );

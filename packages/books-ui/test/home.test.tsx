@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
 import {
@@ -252,6 +253,22 @@ describe("Home → Needs you (until Task 6 moves it off Home)", () => {
     renderHome(`/?${JAN}`, DASHBOARD, TODAY, { [`GET ${co}/tax/money`]: TAX_MONEY });
     const region = await card("Needs you");
     expect(await within(region).findByText(/All caught up\. Synced/)).toBeInTheDocument();
+  });
+
+  test("Lock November closes through 2026-11-30", async () => {
+    const ready: NeedsYouItem = { kind: "readyToLock", month: "2026-11", through: "2026-11-30" };
+    const { calls } = renderHome(`/?${JAN}`, DASHBOARD, TODAY, {
+      [`GET ${co}/needs-you`]: needsYou([ready]),
+      [`GET ${co}/tax/money`]: TAX_MONEY,
+      [`POST ${co}/close`]: { closeDate: "2026-11-30" },
+    });
+    const region = await card("Needs you");
+    await userEvent.click(await within(region).findByRole("button", { name: "Lock November" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method !== "GET")).toEqual([
+        { method: "POST", path: `${co}/close`, body: { date: "2026-11-30" } },
+      ]),
+    );
   });
 
   test("the read-only mirror shows no Needs you list", async () => {

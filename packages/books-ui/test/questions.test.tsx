@@ -179,7 +179,10 @@ describe("Questions → Needs you", () => {
   });
 
   test("the counts are all-time: Needs you never asks for Home's period", async () => {
-    const { urls } = renderNeedsYou(EVERY_KIND);
+    const { urls } = renderQuestions(
+      { [`GET ${co}/needs-you`]: needsYou(EVERY_KIND) },
+      "/questions?from=2026-01-01&to=2026-01-31",
+    );
     await within(await needsYouCard()).findByText("5 waiting for your OK: check and approve");
     const asked = urls.filter((u) => u.pathname === `${co}/needs-you`);
     expect(asked.length).toBeGreaterThan(0);
@@ -199,7 +202,6 @@ describe("Questions → Needs you", () => {
       "Match a payment to an invoice",
       "5 waiting for your OK: check and approve",
       "1 need a category",
-      "November is ready to lock",
       "Ready for your CPA: 3 steps left",
     ];
     await within(region).findByText(lines[0] ?? "");
@@ -217,7 +219,6 @@ describe("Questions → Needs you", () => {
       "/reconciliation?account=sa-chk&year=2025&end=2025-12-31",
     );
     expect(link("Add the loan: Debt with no recorded borrowing")).toHaveAttribute("href", "/accounts?add=loan");
-    expect(within(region).getByRole("button", { name: "Lock November" })).toBeInTheDocument();
     expect(link("Ready for your CPA: 3 steps left")).toHaveAttribute("href", "/taxes/year-end?year=2025");
   });
 
@@ -290,15 +291,6 @@ describe("Questions → Needs you", () => {
     const adobe = itemWith(region, "ADOBE");
     expect(adobe).toHaveTextContent("In a locked month. Unlock to change");
     expect(within(adobe).queryAllByRole("button")).toEqual([]);
-  });
-
-  test("Lock November closes through 2026-11-30", async () => {
-    const { calls } = renderNeedsYou(EVERY_KIND, { [`POST ${co}/close`]: { closeDate: "2026-11-30" } });
-    const region = await needsYouCard();
-    await userEvent.click(await within(region).findByRole("button", { name: "Lock November" }));
-    await waitFor(() =>
-      expect(writes(calls)).toEqual([{ method: "POST", path: `${co}/close`, body: { date: "2026-11-30" } }]),
-    );
   });
 
   test("picking a category for a group saves it in one call; Saved. Undo takes it back", async () => {
@@ -801,11 +793,43 @@ describe("Questions page", () => {
     expect(writes(calls)).toEqual([]);
   });
 
-  test("nothing waiting shows the mint panel", async () => {
+  test("nothing waiting shows the mint panel, and keeps To fix and Receipts to match", async () => {
     renderQuestions();
     const panel = await screen.findByText("Nothing is waiting for you. New questions appear here after the next sync.");
     expect(panel.closest(".mb-panel--mint")).not.toBeNull();
-    expect(within(screen.getByRole("main")).queryByRole("link", { name: /\d+ (open|to match)/ })).toBeNull();
+    const main = screen.getByRole("main");
+    expect(within(main).getByRole("link", { name: /None open/ })).toHaveAttribute("href", "/cleanup-tasks");
+    expect(within(main).getByRole("link", { name: /None to match/ })).toHaveAttribute("href", "/receipts");
+  });
+
+  test("a ready month is the Wrap up card only, never a Needs you line", async () => {
+    renderNeedsYou(EVERY_KIND);
+    const region = await needsYouCard();
+    await within(region).findByText("Ready for your CPA: 3 steps left");
+    expect(within(region).queryByText("November is ready to lock")).toBeNull();
+    expect(within(region).queryByRole("button", { name: "Lock November" })).toBeNull();
+    expect(await screen.findByRole("link", { name: /^Wrap up November/ })).toHaveAttribute("href", "/month-end/lock");
+  });
+
+  test("with a ready month as the only item, Needs you says nothing else needs you", async () => {
+    renderNeedsYou([{ kind: "readyToLock", month: "2026-11", through: "2026-11-30" }]);
+    const region = await needsYouCard();
+    expect(await within(region).findByText("Nothing else needs you.")).toBeInTheDocument();
+    expect(within(region).queryByText(/All caught up/)).toBeNull();
+    expect(screen.queryByText(/Nothing is waiting for you/)).toBeNull();
+    expect(await screen.findByRole("link", { name: /^Wrap up November/ })).toBeInTheDocument();
+  });
+
+  test.each([
+    ["2026-11-30", "November is locked."],
+    ["2026-02-28", "February is locked."],
+    ["2026-01-31", "January is locked."],
+    ["2026-03-30", "Locked through Mar 30, 2026."],
+    ["2026-01-28", "Locked through Jan 28, 2026."],
+  ])("Wrap up with the books locked through %s says %s", async (closeDate, text) => {
+    renderQuestions({ "GET /api/companies": [{ ...WORKING, closeDate }, MIRROR] });
+    const wrap = await screen.findByRole("region", { name: "Wrap up a month" });
+    expect(await within(wrap).findByText(text)).toBeInTheDocument();
   });
 
   test("with no month ready, Wrap up names the last locked month and still links to it", async () => {
