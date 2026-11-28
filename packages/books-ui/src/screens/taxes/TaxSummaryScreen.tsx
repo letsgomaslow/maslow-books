@@ -37,7 +37,14 @@ export function TaxSummaryScreen({ today }: { today?: IsoDate }) {
       <PageHeader
         title="Tax summary"
         subtitle="Your year's totals, grouped the way your tax return asks for them."
-        meta={data ? `${data.formName}, ${data.taxYear}` : undefined}
+        meta={
+          data ? (
+            <>
+              <span>{`${data.formName}, ${data.taxYear}`}</span> <span>Tax category</span>{" "}
+              <HelpTerm id="tax-category" />
+            </>
+          ) : undefined
+        }
         actions={
           href && data ? (
             <>
@@ -272,9 +279,7 @@ function NeedsTaxCategory({ summary }: { summary: TaxSummary }) {
   const to = `/taxes/mapping?year=${summary.taxYear}`;
   return (
     <section className="mb-tax__section" aria-label="Needs a tax category">
-      <h2 className="mb-section-title">
-        Needs a tax category <HelpTerm id="tax-category" />
-      </h2>
+      <h2 className="mb-section-title">Needs a tax category</h2>
       <p className="mb-report__note">
         {"These categories have no tax category yet. "}
         <Link to={to}>Choose their tax categories</Link>
@@ -334,7 +339,7 @@ function Totals({ summary }: { summary: TaxSummary }) {
       </dl>
       {toBigCents(summary.uncategorizedCents) === 0n ? null : (
         <p className="mb-report__note">
-          {`Uncategorized in ${summary.taxYear}, as this summary counts it: ${formatCents(summary.uncategorizedCents)} `}
+          {`Uncategorized in ${summary.taxYear}, money in and out added together: ${formatCents(summary.uncategorizedCents)} `}
           <CategorizeLink from={summary.period.from} to={summary.period.to} />
         </p>
       )}

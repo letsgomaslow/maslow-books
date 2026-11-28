@@ -352,7 +352,7 @@ export async function buildCpaPackage(
   const today = opts.today ?? localToday();
   const business = await loadBusiness(db, companyId);
   const summary = await summaryOrReason(db, companyId, taxYear);
-  const checklist = await yearEndChecklist(db, companyId, { taxYear, today });
+  const checklist = await yearEndChecklist(db, companyId, { taxYear, today, cpaWords: true });
   const receipts = includeReceipts ? await receiptFiles(db, files, companyId, taxYear) : null;
   const contents = [
     ...(await bookFiles(db, companyId, taxYear, summary)),

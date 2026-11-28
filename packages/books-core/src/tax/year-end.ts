@@ -100,7 +100,7 @@ async function reviewedItem(db: BooksDb, companyId: string, y: number): Promise<
  * them with activity, and the sum of |activity|. The link is the year's General ledger, on that ledger when only one
  * has activity.
  */
-async function uncategorizedItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
+async function uncategorizedItem(db: BooksDb, companyId: string, y: number, cpa: boolean): Promise<YearEndItem> {
   const { from, to } = yearBounds(y);
   const [all, activity] = await Promise.all([loadLedgers(db, companyId), yearActivity(db, companyId, y)]);
   const active = all
@@ -120,14 +120,28 @@ async function uncategorizedItem(db: BooksDb, companyId: string, y: number): Pro
     detail:
       count === 0
         ? `Nothing uncategorized in ${y}`
-        : `${dollars(amountCents)} uncategorized in ${y}, money in and out added together`,
+        : cpa
+          ? `${dollars(amountCents)} on ${plural(count, "uncategorized account")} in ${y}`
+          : `${dollars(amountCents)} uncategorized in ${y}, money in and out added together`,
     link: `/reports/general-ledger?from=${from}&to=${to}${only}`,
     look: false,
   };
 }
 
+/** The clearing item's sentence: the owner's words, or the CPA's (the README keeps accounting words). */
+function clearingDetail(cpa: boolean, count: number, amount: Cents, to: string): string {
+  if (cpa) {
+    return count === 0
+      ? `Transfer clearing accounts are at zero on ${formatLongDate(to)}`
+      : `${dollars(amount)} left in ${plural(count, "clearing account")} on ${formatLongDate(to)}`;
+  }
+  return count === 0
+    ? `Transfers that don't match up are at zero on ${formatLongDate(to)}`
+    : `${dollars(amount)} in transfers that don't match up on ${formatLongDate(to)}`;
+}
+
 /** 3. Transfer-clearing ledgers' balance at Dec 31 (the close checklist's ledgers). */
-async function clearingItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
+async function clearingItem(db: BooksDb, companyId: string, y: number, cpa: boolean): Promise<YearEndItem> {
   const { to } = yearBounds(y);
   const { count, amount } = await ledgerBalances(db, companyId, to, CLEARING_LEDGER_SQL);
   return {
@@ -136,10 +150,7 @@ async function clearingItem(db: BooksDb, companyId: string, y: number): Promise<
     ok: count === 0,
     count,
     amountCents: amount,
-    detail:
-      count === 0
-        ? `Transfers that don't match up are at zero on ${formatLongDate(to)}`
-        : `${dollars(amount)} in transfers that don't match up on ${formatLongDate(to)}`,
+    detail: clearingDetail(cpa, count, amount, to),
     link: "/cleanup-tasks",
     look: false,
   };
@@ -245,19 +256,38 @@ function businessItem(profile: BusinessProfile): YearEndItem {
   };
 }
 
+/** The closed item's sentence: the owner's words, or the CPA's. */
+function closedDetail(closeDate: string | null, cpa: boolean): string {
+  if (closeDate === null) return cpa ? "The books aren't closed yet" : "No month is locked yet";
+  return `${cpa ? "Closed" : "Locked"} through ${formatLongDate(closeDate)}`;
+}
+
 /** 7. The books are locked through Dec 31 of the year. */
-function closedItem(closeDate: string | null, y: number): YearEndItem {
+function closedItem(closeDate: string | null, y: number, cpa: boolean): YearEndItem {
   const { to } = yearBounds(y);
   return {
     key: "closed",
-    label: "Books locked through Dec 31",
+    label: cpa ? "Books closed through Dec 31" : "Books locked through Dec 31",
     ok: closeDate !== null && closeDate >= to,
     count: null,
     amountCents: null,
-    detail: closeDate === null ? "No month is locked yet" : `Locked through ${formatLongDate(closeDate)}`,
+    detail: closedDetail(closeDate, cpa),
     link: `/month-end/lock?date=${y}-12-31`,
     look: false,
   };
+}
+
+/** The mapped item's sentence: the owner's words, or the CPA's (the README keeps accounting words). */
+function mappedDetail(cpa: boolean, y: number, n: number, names: string): string {
+  const has = n === 1 ? "has" : "have";
+  if (cpa) {
+    return n === 0
+      ? `Every account with activity in ${y} has a tax line`
+      : `${plural(n, "account")} with activity in ${y} ${has} no tax line: ${names}`;
+  }
+  return n === 0
+    ? `Every category with activity in ${y} has a tax category`
+    : `${plural(n, "category", "categories")} with activity in ${y} ${has} no tax category: ${names}`;
 }
 
 /**
@@ -265,21 +295,20 @@ function closedItem(closeDate: string | null, y: number): YearEndItem {
  * never lists Uncategorized: that is the "No uncategorized balance" item's to fix). With no tax classification, or a
  * year no catalog covers, the item fails with the reason instead of failing the checklist.
  */
-async function mappedItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
-  const base = { key: "mapped", label: "Every category with activity has a tax category", amountCents: null } as const;
+async function mappedItem(db: BooksDb, companyId: string, y: number, cpa: boolean): Promise<YearEndItem> {
+  const label = cpa ? "Every account with activity has a tax line" : "Every category with activity has a tax category";
+  const base = { key: "mapped", label, amountCents: null } as const;
   try {
     const { unmapped } = await taxSummary(db, companyId, { taxYear: y });
     const names = unmapped.map((u) => `${u.code} ${u.name}`).join(", ");
     const n = unmapped.length;
-    const detail =
-      n === 0
-        ? `Every category with activity in ${y} has a tax category`
-        : `${plural(n, "category", "categories")} with activity in ${y} ${n === 1 ? "has" : "have"} no tax category: ${names}`;
+    const detail = mappedDetail(cpa, y, n, names);
     return { ...base, ok: n === 0, count: n, detail, link: `/taxes/mapping?year=${y}`, look: false };
   } catch (e) {
     if (!(e instanceof TaxError) || e.code === "UNKNOWN_TAX_LINE") throw e;
     const noForm = e.code === "NO_TAX_CLASSIFICATION";
-    const detail = noForm ? "Choose the tax classification in Settings → Your business first" : e.message;
+    const where = cpa ? "Business details" : "Your business";
+    const detail = noForm ? `Choose the tax classification in Settings → ${where} first` : e.message;
     return {
       ...base,
       ok: false,
@@ -329,7 +358,7 @@ function tallyOwnerPay(
 }
 
 /** The facts as sentences: the window, the totals, and what may be missing from them. Never advice. */
-function ownerPayLines(f: Omit<OwnerPayFacts, "title" | "lines" | "questions">): string[] {
+function ownerPayLines(f: Omit<OwnerPayFacts, "title" | "lines" | "questions">, cpa: boolean): string[] {
   const y = f.taxYear;
   const wholeYear = f.through === `${y}-12-31`;
   const lines = [
@@ -344,10 +373,11 @@ function ownerPayLines(f: Omit<OwnerPayFacts, "title" | "lines" | "questions">):
   const n = f.uncounted.length;
   if (n > 0) {
     const names = f.uncounted.map((u) => u.name).join(", ");
+    const what = cpa ? ["account", "accounts", "tax line"] : ["category", "categories", "tax category"];
     lines.push(
       n === 1
-        ? `1 category with activity in ${y} has no tax category, so it isn't counted: ${names}.`
-        : `${n} categories with activity in ${y} have no tax category, so they aren't counted: ${names}.`,
+        ? `1 ${what[0]} with activity in ${y} has no ${what[2]}, so it isn't counted: ${names}.`
+        : `${n} ${what[1]} with activity in ${y} have no ${what[2]}, so they aren't counted: ${names}.`,
     );
   }
   return lines;
@@ -361,7 +391,7 @@ function ownerPayLines(f: Omit<OwnerPayFacts, "title" | "lines" | "questions">):
 export async function ownerPayFacts(
   db: BooksDb,
   companyId: string,
-  opts: { taxYear: number; today: string },
+  opts: { taxYear: number; today: string; cpaWords?: boolean },
 ): Promise<OwnerPayFacts | null> {
   const y = opts.taxYear;
   if ((await getBusinessProfile(db, companyId)).taxClassification !== "s_corp_1120s") return null;
@@ -395,7 +425,7 @@ export async function ownerPayFacts(
     `Is there anything you need from me about salary and distributions for ${y}?`,
     `What retirement contributions make sense for ${y}?`,
   ];
-  return { ...facts, title: OWNER_PAY_TITLE, lines: ownerPayLines(facts), questions };
+  return { ...facts, title: OWNER_PAY_TITLE, lines: ownerPayLines(facts, opts.cpaWords === true), questions };
 }
 
 /**
@@ -403,27 +433,28 @@ export async function ownerPayFacts(
  * uncategorized, transfers cleared, bank accounts matching their statements, 1099 contractors complete, business details complete, the books closed through
  * Dec 31, and every P&L account with activity on a tax line. Reads only (works on the mirror); `ready` when all pass.
  * For an S corporation it also carries the owner-pay facts as of `today` (default `localToday()`); they never change
- * `ready`.
+ * `ready`. `cpaWords` keeps the accounting words the package README has always used (the owner's screens retired them).
  */
 export async function yearEndChecklist(
   db: BooksDb,
   companyId: string,
-  opts: { taxYear: number; today?: string },
+  opts: { taxYear: number; today?: string; cpaWords?: boolean },
 ): Promise<YearEndChecklist> {
   const y = opts.taxYear;
   if (!Number.isSafeInteger(y)) throw new TaxError("TAX_YEAR_UNSUPPORTED", `Tax year ${y} is not a year`);
   const company = await loadCompany(db, companyId);
   const profile = await getBusinessProfile(db, companyId);
+  const cpa = opts.cpaWords === true;
   const items = [
     await reviewedItem(db, companyId, y),
-    await uncategorizedItem(db, companyId, y),
-    await clearingItem(db, companyId, y),
+    await uncategorizedItem(db, companyId, y, cpa),
+    await clearingItem(db, companyId, y, cpa),
     await bankMatchItem(db, companyId, y, opts.today ?? localToday()),
     await contractorsItem(db, companyId, y),
     businessItem(profile),
-    closedItem(company.closeDate, y),
-    await mappedItem(db, companyId, y),
+    closedItem(company.closeDate, y, cpa),
+    await mappedItem(db, companyId, y, cpa),
   ];
-  const ownerPay = await ownerPayFacts(db, companyId, { taxYear: y, today: opts.today ?? localToday() });
+  const ownerPay = await ownerPayFacts(db, companyId, { taxYear: y, today: opts.today ?? localToday(), cpaWords: cpa });
   return { taxYear: y, ready: items.every((i) => i.ok), items, ownerPay };
 }

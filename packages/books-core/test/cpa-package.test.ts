@@ -110,6 +110,11 @@ describe("the CPA package", () => {
     expect(readme).toMatch(/Year-end checklist: (ready|not ready)/);
     expect(readme).toMatch(/(✓ Done|✗ To do) {2}All transactions reviewed: /);
     expect(readme).toContain("1099/contractors-2026.csv: ");
+    // The README is the CPA's file: its checklist keeps the accounting words the owner's screens retired.
+    expect(readme).toContain("Books closed through Dec 31: ");
+    expect(readme).toContain("Every account with activity has a tax line: ");
+    expect(readme).toContain("Transfers clear to zero: Transfer clearing accounts are at zero on Dec 31, 2026");
+    expect(readme).not.toMatch(/Books locked|tax category/);
 
     // The tax summary CSV opens with the disclaimer and the fallback caveat (T1-m1).
     const tax = (files.get("tax/tax-summary-s_corp_1120s-2026.csv") ?? "").split("\r\n");

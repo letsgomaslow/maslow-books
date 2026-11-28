@@ -216,6 +216,19 @@ describe("year-end checklist", () => {
     });
   });
 
+  it("the package README asks for the CPA's words: accounts, tax lines and closed books", async () => {
+    await updateBusinessProfile(db, companyId, COMPLETE, "test");
+    await post("2026-06-07", "59900", "10000", 5_000n);
+    await post("2026-04-01", "19000", "10000", 25_000n);
+    const c = await yearEndChecklist(db, companyId, { taxYear: 2026, cpaWords: true });
+    expect(c.items.map((i) => i.label)).toContain("Books closed through Dec 31");
+    expect(c.items.map((i) => i.label)).toContain("Every account with activity has a tax line");
+    expect(item(c, "uncategorized").detail).toBe("$50.00 on 1 uncategorized account in 2026");
+    expect(item(c, "clearing").detail).toBe("$250.00 left in 1 clearing account on Dec 31, 2026");
+    expect(item(c, "closed").detail).toBe("The books aren't closed yet");
+    expect(item(c, "mapped").detail).toBe("Every account with activity in 2026 has a tax line");
+  });
+
   it("a transfer clearing balance at Dec 31 fails item 3", async () => {
     await post("2026-04-01", "19000", "10000", 25_000n);
     expect(item(await check(), "clearing")).toMatchObject({

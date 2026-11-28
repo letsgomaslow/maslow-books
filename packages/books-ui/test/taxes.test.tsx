@@ -401,18 +401,22 @@ describe("Tax summary", () => {
   test("A5: the uncategorized total says what it counts and links to categorize those transactions", async () => {
     renderAt("/taxes/summary", { [`GET ${co}/transactions`]: { rows: [], total: 2 } });
     const totals = await screen.findByRole("region", { name: "Totals" });
-    expect(within(totals).getByText("Uncategorized in 2026, as this summary counts it: 50.00")).toBeInTheDocument();
+    expect(
+      within(totals).getByText("Uncategorized in 2026, money in and out added together: 50.00"),
+    ).toBeInTheDocument();
     expect(await within(totals).findByRole("link", { name: "Categorize 2 transactions" })).toHaveAttribute(
       "href",
       "/transactions?method=uncategorized&from=2026-01-01&to=2026-12-31",
     );
   });
 
-  test("a ? beside Needs a tax category explains the word and opens", async () => {
+  test("a ? beside Tax category in the page header explains the word and opens, with or without a list", async () => {
     const user = userEvent.setup();
-    renderAt("/taxes/summary");
-    const needs = await screen.findByRole("region", { name: "Needs a tax category" });
-    await user.click(within(needs).getByRole("button", { name: "What does Tax category mean?" }));
+    // After A10 the common case is no list at all (only Uncategorized): the ? is still there.
+    renderAt("/taxes/summary", { [`GET ${co}/tax/summary`]: { ...SUMMARY, unmapped: [] } });
+    await screen.findByText("Schedule C (Form 1040), 2026");
+    expect(screen.queryByRole("table", { name: "Needs a tax category" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "What does Tax category mean?" }));
     expect(await screen.findByText("Where a category goes on your tax return")).toBeVisible();
     expect(screen.getByRole("link", { name: "More in Help" })).toHaveAttribute("href", "/help#words-tax-category");
   });
