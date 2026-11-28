@@ -160,7 +160,7 @@ describe("Mercury account mapping routes", () => {
     const r = await call<Account>(h, "POST", w("/mercury/accounts/mx-checking/detect-sign"));
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ cardSign: null, syncState: "paused" });
-    expect(r.body.statusText).toContain("Nothing was posted for Mercury Checking");
+    expect(r.body.statusText).toContain("Nothing was added for Mercury Checking");
     const unknown = await call<ErrorBody>(h, "POST", w("/mercury/accounts/nope/detect-sign"));
     expect(unknown.status).toBe(404);
   });

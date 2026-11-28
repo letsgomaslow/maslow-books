@@ -29,6 +29,7 @@ import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
 import { diagnosticOf, loadMercuryCompany, MercuryError } from "./errors.ts";
 import { type InvoiceSyncResult, runInvoiceSync } from "./invoices-sync.ts";
+import { BANK_CONNECTION_NAME } from "./name.ts";
 import { seededOpenings, seedStartingBalances } from "./seed-opening.ts";
 import { signGate } from "./sign-gate.ts";
 import { loadNewStatements } from "./statement-history.ts";
@@ -92,7 +93,7 @@ export interface SyncDeps {
 }
 
 export const SYNC_RUNNING_MESSAGE = "A sync is already running for this business.";
-const MERCURY_TROUBLE = "Mercury had a problem answering. The next sync will try again.";
+const MERCURY_TROUBLE = `${BANK_CONNECTION_NAME} had a problem answering. The next sync will try again.`;
 const STOPPED = "The sync stopped before it finished. The next sync picks up where it left off.";
 
 /** Where a run is: the bank part (`sync`), or the categorize step after the run is recorded "Synced". */
@@ -137,7 +138,7 @@ export async function syncMercury(
 ): Promise<SyncResult> {
   await loadMercuryCompany(db, companyId);
   const [conn] = await db.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, companyId));
-  if (!conn?.tokenLast4) throw new MercuryError("NOT_CONNECTED", "Add a Mercury token first");
+  if (!conn?.tokenLast4) throw new MercuryError("NOT_CONNECTED", `Add a ${BANK_CONNECTION_NAME} token first`);
   return singleFlight(db, companyId, () => run(db, deps, companyId, opts, actor));
 }
 

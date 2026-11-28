@@ -3,7 +3,13 @@ import { Link } from "react-router";
 import { useMercurySyncStatus } from "../../../api/hooks";
 import type { MercuryReviewBatch, MercurySyncStatus } from "../../../api/types";
 import { useHashTarget } from "../../../components/useHashTarget";
+import { plainStoredError } from "../../../format/plainError";
 import { newTransactions, syncedWhen, syncStatusText } from "./syncText";
+
+/** A stored sync error in plain words: through its code when one was saved, so an old sentence isn't shown (spec §5.3). */
+function stoppedBecause(run: { message: string | null; errorCode?: string | null }): string {
+  return plainStoredError(run.errorCode ?? null, run.message ?? "").message;
+}
 
 function Headline({ status, now }: { status: MercurySyncStatus; now: Date }) {
   const { lastRun, lastOkAt } = status;
@@ -14,7 +20,7 @@ function Headline({ status, now }: { status: MercurySyncStatus; now: Date }) {
     <>
       {last ? <p>{last}</p> : null}
       {lastRun.ok === false ? (
-        <p className="mb-report__error">{`The last sync stopped: ${lastRun.message ?? ""}`}</p>
+        <p className="mb-report__error">{`The last sync stopped: ${stoppedBecause(lastRun)}`}</p>
       ) : null}
     </>
   );

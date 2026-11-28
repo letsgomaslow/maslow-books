@@ -38,7 +38,7 @@ async function batchEntries(tx: Tx, batchId: string) {
 async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, entries: { id: string; date: string }[]) {
   const { closeDate } = await loadWritableCompany(tx, companyId);
   if (batch.status !== "posted") {
-    throw new ImportBatchError("BATCH_NOT_POSTED", `Import batch ${batch.id} is ${batch.status}, not posted`);
+    throw new ImportBatchError("BATCH_NOT_POSTED", `This import hasn't been added, so it can't be undone`);
   }
   if (entries.some((e) => isLocked(e.date, closeDate))) {
     throw new ImportBatchError("UNDO_LOCKED", "The books are closed over this batch, so it can't be undone");

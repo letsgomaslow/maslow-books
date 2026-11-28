@@ -19,7 +19,7 @@ const TOKEN = "secret-token:TEST-abcdef123456";
 const CARD = "mx-credit";
 const CHECKING = "mx-checking";
 const PAUSED =
-  "Card sync paused: we couldn't confirm how Mercury signs this card's amounts. Nothing was posted for Mercury Credit.";
+  "Card sync paused: we couldn't confirm how Mercury signs this card's amounts. Nothing was added for Mercury credit card.";
 
 let db: BooksDb;
 let mock: MercuryMock;

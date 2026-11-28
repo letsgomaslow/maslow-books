@@ -60,7 +60,7 @@ describe("taxes filed through", () => {
     const late = setTaxesFiledThrough(db, cid, "2026-01-01", "me");
     await expect(late).rejects.toMatchObject({ code: "TAXES_FILED_AFTER_CLOSE" });
     await expect(setTaxesFiledThrough(db, cid, "2026-01-01", "me")).rejects.toThrow(
-      "Taxes can only be marked filed through a closed period: Jan 1, 2026 is after the close date Dec 31, 2025",
+      "Your return can only be marked filed through a locked month: Jan 1, 2026 is after the lock date Dec 31, 2025",
     );
     const { companyId: open } = await seedBasicCompany(db);
     const none = setTaxesFiledThrough(db, open, "2024-12-31", "me");
@@ -86,7 +86,7 @@ describe("taxes filed through", () => {
     const before = reopenBooks(db, cid, "2025-12-30", "me");
     await expect(before).rejects.toMatchObject({ code: "TAXES_FILED" });
     await expect(reopenBooks(db, cid, "2025-06-30", "me")).rejects.toThrow(
-      'Taxes are filed through Dec 31, 2025, so those years stay locked. To reopen them, change "Taxes filed through" in Settings first.',
+      'Your return is filed for 2025, so those years stay locked. To unlock them, change "Return filed for" in Settings → Taxes first.',
     );
     expect(await getCloseDate(db, cid)).toBe("2026-03-31");
   });

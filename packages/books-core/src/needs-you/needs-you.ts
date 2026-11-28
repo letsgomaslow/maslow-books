@@ -25,6 +25,7 @@ import {
   pausedText,
   type UnansweredAccount,
 } from "../mercury/accounts.ts";
+import { BANK_CONNECTION_NAME } from "../mercury/name.ts";
 import { lastCategorizeOf, unansweredOf } from "../mercury/sync-status.ts";
 import type { Cents } from "../money.ts";
 import { periodsIn } from "../reconcile/bank-match.ts";
@@ -143,7 +144,12 @@ function accountProblems(row: MercuryAccountRow, unanswered: UnansweredAccount[]
     unanswered.some((u) => u.mercuryAccountId === mercuryAccountId && u.step === step);
   if (isEndedStatus(row.status)) {
     return [
-      { ...problem, code: "ACCOUNT_ENDED", message: `${name} is ${row.status} in Mercury.`, fix: "archiveAccount" },
+      {
+        ...problem,
+        code: "ACCOUNT_ENDED",
+        message: `${name} is ${row.status} in ${BANK_CONNECTION_NAME}.`,
+        fix: "archiveAccount",
+      },
     ];
   }
   const out: NeedsYouItem[] = [];
@@ -152,11 +158,11 @@ function accountProblems(row: MercuryAccountRow, unanswered: UnansweredAccount[]
     const message = `${pausedText(row)} ${pausedNextText(row)}`;
     out.push({ ...problem, code: "SIGN_UNCONFIRMED", message, fix: "seeWhy" });
   } else if (row.cardSignEvidence === null && refused("sign")) {
-    const message = `Mercury wouldn't send ${name}'s transactions, so we couldn't check how it signs amounts. Nothing was posted for ${name}. Each sync asks again.`;
+    const message = `${BANK_CONNECTION_NAME} wouldn't send ${name}'s transactions, so we couldn't check how it signs amounts. Nothing was added for ${name}. Each sync asks again.`;
     out.push({ ...problem, code: "SIGN_UNANSWERED", message, fix: "retryOrSkip" });
   }
   if (refused("statements")) {
-    const message = `Mercury wouldn't send ${name}'s statements, so its months can't be checked against the bank yet. Its transactions still sync, and each sync asks again.`;
+    const message = `${BANK_CONNECTION_NAME} wouldn't send ${name}'s statements, so its months can't be checked against the bank yet. Its transactions still sync, and each sync asks again.`;
     out.push({ ...problem, code: "STATEMENTS_UNANSWERED", message, fix: "tryAgain" });
   }
   return out;
@@ -236,7 +242,7 @@ async function importItems(db: BooksDb, companyId: string): Promise<NeedsYouItem
     .map((r) => ({
       kind: "continueImport",
       batchId: r.batchId,
-      name: r.format === "mercuryApi" ? `Mercury: ${r.accountName}` : (r.fileName ?? r.accountName),
+      name: r.format === "mercuryApi" ? `${BANK_CONNECTION_NAME}: ${r.accountName}` : (r.fileName ?? r.accountName),
       rows: r.rows,
     }));
 }

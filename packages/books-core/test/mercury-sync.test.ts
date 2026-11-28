@@ -1518,7 +1518,7 @@ describe("Mercury refusing one account: named, and asked again (N2, N3)", () => 
     expect(account(r, CARD)).toMatchObject({ status: "paused", posted: 0 });
     const [refused] = (await syncProblems()).filter((p) => p.mercuryAccountId === CARD);
     expect(refused).toMatchObject({ code: "SIGN_UNANSWERED", fix: "retryOrSkip" });
-    expect(refused?.message).toContain("Mercury wouldn't send Mercury Credit's transactions");
+    expect(refused?.message).toContain("Mercury wouldn't send Mercury credit card's transactions");
 
     // Mercury answers, and a closed statement ties out as Mercury states it.
     s.world.refuse = {};

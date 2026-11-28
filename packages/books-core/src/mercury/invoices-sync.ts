@@ -46,7 +46,7 @@ export type InvoiceSyncResult =
   | { status: "unavailable"; reason: "forbidden" | "notFound"; message: string };
 
 export const INVOICES_FORBIDDEN_MESSAGE = `${BANK_CONNECTION_NAME} didn't share invoices with this token. Invoices added Nov 21 still work.`;
-export const INVOICES_NOT_FOUND_MESSAGE = "Mercury Invoicing isn't available for this business.";
+export const INVOICES_NOT_FOUND_MESSAGE = `${BANK_CONNECTION_NAME} Invoicing isn't available for this business.`;
 
 interface ArCustomer {
   id: string;

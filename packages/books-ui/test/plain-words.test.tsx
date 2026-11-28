@@ -84,6 +84,13 @@ const ACCOUNTANT = [
 ];
 
 /**
+ * Stored text the guard never visits (spec §5.3, "Text core has already saved"): the To fix history tabs show task
+ * titles saved before the words changed. Start-up refreshes the titles of open tasks only, so resolved and dismissed
+ * rows keep the words they were saved with. The guard checks the Open tab; these two stay exempt.
+ */
+const EXEMPT_STORED_TEXT = ["/cleanup-tasks?status=resolved", "/cleanup-tasks?status=dismissed"];
+
+/**
  * Retired words each owner page still shows today, keyed by the page's path (a concrete URL, so the import review
  * is `/import/b-1`). Entries only ever shrink (ruling R8): each words task removes the words it fixed and deletes
  * routes left empty, and never adds a word or a route. Task 16 asserts this is empty.
@@ -115,6 +122,11 @@ function visibleWords(root: Element): string[] {
 describe("the plain-words guard", () => {
   it("covers no accountant screen", () => {
     expect(OWNER_PAGES.map((p) => p.path).filter((p) => ACCOUNTANT.includes(p))).toEqual([]);
+  });
+  it("leaves the To fix history tabs (resolved and dismissed rows) exempt, and checks its Open tab", () => {
+    const paths = OWNER_PAGES.map((p) => p.path);
+    expect(paths).toContain("/cleanup-tasks");
+    expect(paths.filter((p) => EXEMPT_STORED_TEXT.includes(p))).toEqual([]);
   });
   it("lists only owner pages in STILL_TO_FIX, with words sorted", () => {
     const paths = OWNER_PAGES.map((p) => p.path);

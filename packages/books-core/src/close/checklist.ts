@@ -46,10 +46,11 @@ export interface CloseChecklist {
 const blocking = (i: ChecklistItem): boolean => !i.ok && i.blocks;
 
 const plural = (n: number, word: string): string => `${n} ${n === 1 ? word : `${word}s`}`;
+const things = (n: number): string => `${plural(n, "thing")} to fix`;
 
 /**
  * What a failing item counts, in plain words: `2 months don't match your bank`. Never the item's label, which names
- * the check and so reads as the opposite after "Cannot close:". A balance item counts ledgers with activity in the
+ * the check and so reads as the opposite after "Can't lock yet:". A balance item counts ledgers with activity in the
  * window, whose balance at the date can still be zero, so it says what to clear rather than "isn't zero".
  */
 function problemText(item: ChecklistItem): string {
@@ -58,11 +59,11 @@ function problemText(item: ChecklistItem): string {
     case "unreviewed":
       return `${plural(n, "transaction")} to review`;
     case "openTasks":
-      return plural(n, "open cleanup task");
+      return things(n);
     case "uncategorized":
       return `${plural(n, "uncategorized account")} to clear`;
     case "clearing":
-      return `${plural(n, "transfer clearing account")} to clear`;
+      return `${plural(n, "set")} of transfers that don't match up`;
     case "bankMatch":
       return `${plural(n, "month")} ${n === 1 ? "doesn't" : "don't"} match your bank`;
     case "noStatement":
@@ -74,7 +75,7 @@ export class CloseBlockedError extends Error {
   readonly code = "CLOSE_BLOCKED";
   readonly items: ChecklistItem[];
   constructor(items: ChecklistItem[]) {
-    super(`Cannot close: ${items.filter(blocking).map(problemText).join(", ")}`);
+    super(`Can't lock yet: ${items.filter(blocking).map(problemText).join(", ")}`);
     this.name = "CloseBlockedError";
     this.items = items;
   }
@@ -211,9 +212,9 @@ async function computeChecklist(
   const match = await bankMatch(db, companyId, { after: current, through: date });
   const items: ChecklistItem[] = [
     countItem("unreviewed", "Transactions to review", unreviewed, true),
-    countItem("openTasks", "Open cleanup tasks", openTasks, true),
+    countItem("openTasks", "Things to fix", openTasks, true),
     balanceItem("uncategorized", "Uncategorized balance", uncat),
-    balanceItem("clearing", "Transfer clearing balance", clearing),
+    balanceItem("clearing", "Transfers that don't match up", clearing),
     countItem("bankMatch", "Bank statements match", match.mismatched, true),
     countItem("noStatement", "Months with no statement", match.noStatement, false),
   ];

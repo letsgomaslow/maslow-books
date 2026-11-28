@@ -1261,7 +1261,7 @@ const CLOSE_CHECKLIST: CloseChecklist = {
   currentCloseDate: "2025-12-31",
   items: [
     { key: "unreviewed", label: "Transactions to review", count: 1, ...counted, ok: false, blocks: true },
-    { key: "openTasks", label: "Open cleanup tasks", count: 0, ...counted, ok: true, blocks: true },
+    { key: "openTasks", label: "Things to fix", count: 0, ...counted, ok: true, blocks: true },
     {
       key: "uncategorized",
       label: "Uncategorized balance",
@@ -1274,7 +1274,7 @@ const CLOSE_CHECKLIST: CloseChecklist = {
     },
     {
       key: "clearing",
-      label: "Transfer clearing balance",
+      label: "Transfers that don't match up",
       count: 0,
       amountCents: "0",
       carryOverCents: "0",

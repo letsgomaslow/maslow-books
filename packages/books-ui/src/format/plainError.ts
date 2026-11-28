@@ -45,6 +45,16 @@ function cleanMessage(message: string): string {
     .replace(ISO_DATE, tidyDate);
 }
 
+/**
+ * A sync error the server saved (`errorCode` and `message` on the run) in plain words. The run keeps the bank
+ * client's own code, `UNAUTHORIZED`, which the API sends as `MERCURY_UNAUTHORIZED`; both mean the saved token no
+ * longer works. With no code (an old run) the saved sentence is shown, tidied.
+ */
+export function plainStoredError(code: string | null, message: string, ctx: PlainErrorContext = {}): PlainError {
+  if (!code) return plainError(new Error(message), ctx);
+  return plainError(new ApiError(0, code === "UNAUTHORIZED" ? "MERCURY_UNAUTHORIZED" : code, message), ctx);
+}
+
 /** The owner's words for a failed call, and the one button that fixes it (null when none applies). */
 export function plainError(error: unknown, ctx: PlainErrorContext = {}): PlainError {
   if (!(error instanceof ApiError)) {

@@ -64,7 +64,7 @@ describe("taxes filed through", () => {
     expect(r.body.error).toEqual({
       code: "TAXES_FILED",
       message:
-        'Taxes are filed through Jun 30, 2025, so those years stay locked. To reopen them, change "Taxes filed through" in Settings first.',
+        'Your return is filed through Jun 30, 2025, so those years stay locked. To unlock them, change "Return filed through" in Settings → Taxes first.',
     });
     const ok = await call<{ closeDate: string }>(h, "POST", w("/close/reopen"), { date: "2025-06-30" });
     expect(ok.status).toBe(200);

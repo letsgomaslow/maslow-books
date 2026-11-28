@@ -9,7 +9,9 @@ import {
   createKeychainSecretStore,
   createMemorySecretStore,
   DatabaseLockedError,
+  detectCleanupTasks,
   listCompanies,
+  localToday,
   mercuryBaseUrlFromEnv,
   openDatabase,
   recoverInterruptedReceipts,
@@ -109,6 +111,23 @@ async function backfillOwnerPicks(db: BooksDb): Promise<void> {
   }
 }
 
+/**
+ * Re-runs the cleanup detectors once per working company at start-up, so open tasks saved with older words get their
+ * current titles before the owner looks (spec §5.3). Resolved and dismissed tasks are left as they were. A failure is
+ * logged, never fatal.
+ */
+export async function refreshOpenTaskTitles(db: BooksDb): Promise<void> {
+  for (const c of await listCompanies(db)) {
+    if (c.kind !== "working" || c.isDemo) continue;
+    try {
+      await detectCleanupTasks(db, c.id, { asOf: localToday() });
+    } catch (e) {
+      const code = e instanceof Error && "code" in e ? String(e.code) : "UNKNOWN";
+      console.error(`task-title refresh failed: ${code}`);
+    }
+  }
+}
+
 /** Open the database (taking its lock), serve the API on 127.0.0.1, close cleanly on SIGINT/SIGTERM. */
 export async function main(): Promise<void> {
   const opts = appOptions();
@@ -126,6 +145,7 @@ export async function main(): Promise<void> {
   try {
     await recoverReceipts(db);
     await backfillOwnerPicks(db);
+    await refreshOpenTaskTitles(db);
     const syncDeps = mercurySyncDeps(db, opts);
     const runner = createMercurySync(syncDeps);
     const served = { ...opts, dataDir, reveal: revealInFinder, mercury: { ...opts.mercury, sync: runner } };

@@ -258,9 +258,9 @@ describe("task lifecycle and month close", () => {
     expect(jan).toMatchObject({ date: "2026-01-31", currentCloseDate: "2025-12-31", canClose: false });
     expect(jan.items.map((i) => i.label)).toEqual([
       "Transactions to review",
-      "Open cleanup tasks",
+      "Things to fix",
       "Uncategorized balance",
-      "Transfer clearing balance",
+      "Transfers that don't match up",
       "Bank statements match",
       "Months with no statement",
     ]);
@@ -268,7 +268,7 @@ describe("task lifecycle and month close", () => {
     await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toBeInstanceOf(CloseBlockedError);
     await expect(closeBooks(db, cid, "2026-01-31", "me")).rejects.toMatchObject({
       code: "CLOSE_BLOCKED",
-      message: "Cannot close: 1 transaction to review",
+      message: "Can't lock yet: 1 transaction to review",
     });
     expect(await getCloseDate(db, cid)).toBe("2025-12-31");
 
@@ -344,8 +344,8 @@ describe("task lifecycle and month close", () => {
     expect(jan.canClose).toBe(false);
     const refusal = await closeBooks(db, cid, "2026-01-31", "me", TODAY).catch((e: unknown) => e);
     expect(refusal).toMatchObject({ code: "CLOSE_BLOCKED" });
-    // The refusal says what is wrong, never the item's label ("Cannot close: Bank statements match" reads backwards).
-    expect((refusal as Error).message).toBe("Cannot close: 1 month doesn't match your bank");
+    // The refusal says what is wrong, never the item's label ("Can't lock yet: Bank statements match" reads backwards).
+    expect((refusal as Error).message).toBe("Can't lock yet: 1 month doesn't match your bank");
     expect(await getCloseDate(db, cid)).toBe("2025-12-31");
   });
 
@@ -534,8 +534,8 @@ describe("CloseBlockedError", () => {
       { ...failing("openTasks", 0), ok: true },
     ];
     expect(new CloseBlockedError(items).message).toBe(
-      "Cannot close: 2 transactions to review, 1 open cleanup task, 1 uncategorized account to clear, " +
-        "2 transfer clearing accounts to clear, 2 months don't match your bank",
+      "Can't lock yet: 2 transactions to review, 1 thing to fix, 1 uncategorized account to clear, " +
+        "2 sets of transfers that don't match up, 2 months don't match your bank",
     );
   });
 });

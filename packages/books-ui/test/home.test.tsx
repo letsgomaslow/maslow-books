@@ -394,7 +394,7 @@ describe("Home → Needs you", () => {
     renderNeedsYou(EVERY_KIND);
     const region = await needsYouCard();
     const lines = [
-      "Mercury didn't accept the saved token.",
+      "Mercury stopped accepting the saved token.",
       "AI couldn't categorize this time (the AI provider is busy or over its limit). These are below as 'Needs a category'.",
       "Continue where you left off: Mercury: Checking, 3 rows",
       "New in Mercury: Mercury Savings",

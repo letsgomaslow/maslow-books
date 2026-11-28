@@ -40,7 +40,15 @@ export interface ReviewBatch {
 
 export interface MercurySyncStatus {
   /** The latest run; `ok` null while it runs (or if it was interrupted), `message` its failure in words. */
-  lastRun: { id: string; startedAt: Date; finishedAt: Date | null; ok: boolean | null; message: string | null } | null;
+  lastRun: {
+    id: string;
+    startedAt: Date;
+    finishedAt: Date | null;
+    ok: boolean | null;
+    message: string | null;
+    /** Why a failed run stopped (`INVALID_TOKEN`, ...): the UI words it plainly by this code; null for an old run. */
+    errorCode: string | null;
+  } | null;
   lastOkAt: Date | null;
   /** When the daily schedule runs again: `SYNC_DUE_MS` (20 h) after the last good sync; null before the first. */
   nextRunAfter: Date | null;
@@ -162,7 +170,14 @@ export async function getSyncStatus(db: DbOrTx, companyId: string): Promise<Merc
   const last = (Array.isArray(stored) ? stored : stored?.accounts) ?? [];
   return {
     lastRun: run
-      ? { id: run.id, startedAt: run.startedAt, finishedAt: run.finishedAt, ok: run.ok, message: run.errorMessage }
+      ? {
+          id: run.id,
+          startedAt: run.startedAt,
+          finishedAt: run.finishedAt,
+          ok: run.ok,
+          message: run.errorMessage,
+          errorCode: run.errorCode,
+        }
       : null,
     lastOkAt,
     nextRunAfter: lastOkAt ? new Date(lastOkAt.getTime() + SYNC_DUE_MS) : null,

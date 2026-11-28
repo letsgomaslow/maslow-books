@@ -7,6 +7,7 @@ import { addDays } from "../reports/periods.ts";
 import { mercuryTokenAccount, type SecretStore } from "../secret-store/store.ts";
 import { createMercuryClient, type MercuryClient } from "./client.ts";
 import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import { BANK_CONNECTION_NAME } from "./name.ts";
 
 export type MercuryConnectionStatus =
   | "notConnected"
@@ -33,10 +34,9 @@ export interface MercuryConnection {
   hasComparison: boolean;
 }
 
-export const UNAUTHORIZED_MESSAGE =
-  "Mercury rejected this token. It may have been deleted after 45 days unused; create a new Read Only token.";
-export const FORBIDDEN_MESSAGE = "This token can't read the accounts. Ask a Mercury admin for access.";
-export const UNREACHABLE_MESSAGE = "Couldn't reach Mercury. Check your internet connection and try again.";
+export const UNAUTHORIZED_MESSAGE = `${BANK_CONNECTION_NAME} rejected this token. It may have been deleted after 45 days unused; create a new Read Only token.`;
+export const FORBIDDEN_MESSAGE = `This token can't read the accounts. Ask a ${BANK_CONNECTION_NAME} admin for access.`;
+export const UNREACHABLE_MESSAGE = `Couldn't reach ${BANK_CONNECTION_NAME}. Check your internet connection and try again.`;
 
 const STATUS_MESSAGES: Partial<Record<MercuryConnectionStatus, string>> = {
   unauthorized: UNAUTHORIZED_MESSAGE,

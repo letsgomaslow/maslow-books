@@ -126,7 +126,7 @@ async function rowChanges(tx: Tx, batch: BatchRecord, row: RowRecord, patch: Row
   if (patch.excluded !== undefined) changes.excluded = patch.excluded;
   if (patch.decision !== undefined) {
     if (row.status === "held" && patch.decision === "post") {
-      throw new ImportBatchError("ROW_HELD", "A held row is in a closed period: dismiss it or post a correction");
+      throw new ImportBatchError("ROW_HELD", "A held row is in a locked month: dismiss it or use Fix in a later month");
     }
     changes.decision = patch.decision;
   }

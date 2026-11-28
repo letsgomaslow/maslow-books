@@ -70,7 +70,7 @@ export async function findClearingLedger(tx: DbOrTx, companyId: string, kind: Tr
   if (!hit) {
     throw new ImportBatchError(
       "MISSING_CLEARING_LEDGER",
-      "Add a Transfers Between Accounts ledger (19000) from the Chart of accounts to match transfers",
+      "Add a Transfers Between Accounts category (19000) in Categories to match transfers",
     );
   }
   return hit.id;
@@ -396,7 +396,7 @@ function degrees(edges: readonly TransferEdge[]): Map<string, number> {
 }
 
 function noteFor(other: TransferNode, clearing: Ledger | null): string | null {
-  if (!clearing) return "Add a Transfers Between Accounts ledger (19000) from the Chart of accounts to match transfers";
+  if (!clearing) return "Add a Transfers Between Accounts category (19000) in Categories to match transfers";
   if (other.historySource === "export") {
     return `Booked from your Mercury history on ${other.date}: confirm it if this is the same transfer`;
   }
@@ -405,9 +405,9 @@ function noteFor(other: TransferNode, clearing: Ledger | null): string | null {
   }
   if (other.type !== "existingCardPayable") return null;
   const what = `${other.date} ${other.description}`;
-  const from = other.ledger?.name ?? "the card liability";
+  const from = other.ledger?.name ?? "the card's balance";
   if (other.locked) {
-    return `${what} is in a closed period: post a correction that moves it from ${from} to ${clearing.name}`;
+    return `${what} is in a locked month: use Fix in a later month to move it from ${from} to ${clearing.name}`;
   }
   return `Also move ${what} from ${from} to ${clearing.name}`;
 }

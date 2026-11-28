@@ -93,7 +93,7 @@ describe("the close date can move after staging", () => {
     const review = await getBatchReview(db, b().companyId, batchId);
     expect(review.counts).toMatchObject({ held: 1, toPost: 1 });
     expect(review.canPost).toBe(true);
-    expect(review.warnings).toEqual(["1 row is now in a closed period and will be held, not posted"]);
+    expect(review.warnings).toEqual(["1 row is now in a locked month and won't be added"]);
     const result = await postBatch(db, b().companyId, batchId, "test");
     expect(result).toMatchObject({ posted: 1, held: 1 });
     expect(result.warnings).toEqual(review.warnings);

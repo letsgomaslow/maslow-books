@@ -26,6 +26,7 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
+import { plainStoredError } from "../../format/plainError";
 import { MatchDialog } from "../invoices/MatchDialog";
 import { taskFix } from "../tasks/taskFix";
 import { type AfterWrite, ApproveGroupRow, CategoryGroupRow } from "./GroupRow";
@@ -195,8 +196,10 @@ function SyncProblem({ item, mercury }: { item: Item<"syncProblem">; mercury: Me
   const sync = useSyncMercury();
   const toast = useToast();
   const label = SYNC_FIX_LABEL[item.fix];
+  // A saved error code is worded plainly (a bank token that stopped working); other messages are shown as they are.
+  const message = plainStoredError(item.code, item.message).message;
   // Account fixes repeat per account: the message names which.
-  const named = (text: string) => (item.mercuryAccountId ? `${text}: ${item.message}` : undefined);
+  const named = (text: string) => (item.mercuryAccountId ? `${text}: ${message}` : undefined);
   // A run already going is followed in the header (#70), never an error.
   const tryAgain = () =>
     sync.mutate(undefined, {
@@ -205,7 +208,7 @@ function SyncProblem({ item, mercury }: { item: Item<"syncProblem">; mercury: Me
       },
     });
   return (
-    <Line text={item.message}>
+    <Line text={message}>
       {item.fix === "tryAgain" || item.fix === "retryOrSkip" ? (
         <Button
           size="sm"

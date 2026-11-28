@@ -123,7 +123,7 @@ describe("refresh", () => {
       ["mx-credit", "credit", null],
       ["mx-savings", "accounts", "0099"],
     ]);
-    expect(view(rows, "mx-credit").name).toBe("Mercury Credit");
+    expect(view(rows, "mx-credit").name).toBe("Mercury credit card");
     expect(view(rows, "mx-checking")).toMatchObject({ mapping: null, sourceAccountId: null, syncState: "unmapped" });
     // A second refresh updates in place.
     mock.on("GET", "/accounts", { accounts: [{ ...CHECKING, name: "Ops Checking" }, SAVINGS] });

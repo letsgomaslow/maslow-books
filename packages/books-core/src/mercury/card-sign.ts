@@ -178,12 +178,12 @@ async function statementFinding(client: MercuryClient, cardId: string): Promise<
   if (asIs === flipped) {
     return {
       verdict: "inconsistent",
-      evidence: { ...base, agreeing: 0, detail: `${label} doesn't tie out either way` },
+      evidence: { ...base, agreeing: 0, detail: `${label} doesn't match either way` },
     };
   }
   const detail = asIs
     ? `${label}: the starting balance plus its transactions equals the ending balance`
-    : `${label} ties out only with its transactions' amounts negated`;
+    : `${label} matches only with its transactions' amounts negated`;
   return { verdict: asIs ? "asIs" : "flipped", evidence: { ...base, agreeing: base.matches, detail } };
 }
 

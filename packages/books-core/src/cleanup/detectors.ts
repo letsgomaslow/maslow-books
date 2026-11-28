@@ -4,6 +4,7 @@ import { tasks } from "../db/schema.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { getCloseDate } from "../ledger/close.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
+import { BANK_CONNECTION_NAME } from "../mercury/name.ts";
 import { inList } from "../queries/shared.ts";
 
 export type TaskRow = typeof tasks.$inferSelect;
@@ -77,7 +78,7 @@ function cardPaymentToCardPayable(ctx: Ctx): Promise<Pass> {
     ctx,
     sql`
     select 'cardPaymentToCardPayable' as kind, e.entry_date as period_date,
-      'Card payment posted to card liability: ' || coalesce(e.description, e.id) as title,
+      'Card payment added to the card''s balance: ' || coalesce(e.description, e.id) as title,
       jsonb_build_object('amountCents', abs(sum(l.amount_cents))::text, 'ledgerName', min(lg.name),
         'priorPeriod', ${prior(ctx, sql`e.entry_date`)}) as detail,
       e.id as journal_entry_id, null::text as ledger_id
@@ -103,7 +104,7 @@ function clearingBalanceNonZero(ctx: Ctx): Promise<Pass> {
     ctx,
     sql`
     select 'clearingBalanceNonZero' as kind, ${ctx.asOf}::date as period_date,
-      'Clearing balance not zero: ' || lg.name as title,
+      'Transfers that don''t match up: ' || lg.name as title,
       jsonb_build_object('amountCents', bal.natural::text, 'ledgerName', lg.name,
         'priorPeriod', ${priorBalance(ctx)}) as detail,
       null::text as journal_entry_id, lg.id as ledger_id
@@ -173,7 +174,7 @@ function mercuryChangedAfterPost(ctx: Ctx): Promise<Pass> {
     ctx,
     sql`
     select distinct on (e.id) 'mercuryChangedAfterPost' as kind, e.entry_date as period_date,
-      'Mercury changed a transaction you already have: ' || coalesce(mt.review->>'summary', 'see the details') as title,
+      ${`${BANK_CONNECTION_NAME} changed a transaction you already have: `}::text || coalesce(mt.review->>'summary', 'see the details') as title,
       jsonb_build_object('mercuryId', mt.mercury_id, 'changes', mt.review->'changes',
         'priorPeriod', ${prior(ctx, sql`e.entry_date`)}) as detail,
       e.id as journal_entry_id, null::text as ledger_id
@@ -196,7 +197,7 @@ function mercuryStatementMismatch(ctx: Ctx): Promise<Pass> {
     ctx,
     sql`
     select distinct on (ms.ledger_id) 'mercuryStatementMismatch' as kind, ms.end_date as period_date,
-      'Mercury''s statement doesn''t match the books: ' || lg.name || ' on ' || ms.end_date::text as title,
+      'Doesn''t match the bank: ' || lg.name || ' on ' || ms.end_date::text as title,
       jsonb_build_object('endDate', ms.end_date::text, 'ledgerName', lg.name,
         'mercuryCents', (ms.expected_cents * bal.sign)::text, 'booksCents', (bal.total * bal.sign)::text,
         'priorPeriod', ${prior(ctx, sql`ms.end_date`)}) as detail,

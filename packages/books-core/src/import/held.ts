@@ -44,7 +44,7 @@ export function rowsAsOfNow(
 
 /** The review's and the post result's note about rows the close date has caught since staging. */
 export const newlyHeldWarnings = (n: number): string[] =>
-  n === 0 ? [] : [`${n} ${n === 1 ? "row is" : "rows are"} now in a closed period and will be held, not posted`];
+  n === 0 ? [] : [`${n} ${n === 1 ? "row is" : "rows are"} now in a locked month and won't be added`];
 
 /**
  * Rows dated on or before the close date are held: they count in the tie-out but never post. A row the user already

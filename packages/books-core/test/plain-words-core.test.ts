@@ -33,15 +33,10 @@ import { newTestDb, withFixtureCopy } from "./helpers.ts";
 type Source = "tasks" | "needsYou" | "yearEnd" | "close" | "importGate";
 
 /**
- * Retired words each source still writes today. Entries only ever shrink (ruling R8): Task 14 removes the words it
- * fixes and deletes sources left empty, and no task adds a word or a source. Task 16 asserts this is empty.
+ * Retired words each source still writes today. Empty since Task 14 (ruling R8: it only ever shrank, and no task added
+ * a word or a source). A new retired word in core text is fixed in the words, never listed here.
  */
-const CORE_STILL_TO_FIX: Partial<Record<Source, string[]>> = {
-  tasks: ["clearing balance", "posted"],
-  needsYou: ["clearing balance", "posted"],
-  close: ["cleanup task", "cleanup tasks", "clearing account", "clearing balance"],
-  importGate: ["closed period", "posted"],
-};
+const CORE_STILL_TO_FIX: Partial<Record<Source, string[]>> = {};
 
 /** Fails on a retired word `texts` show beyond the source's allowlist, and on an allowlisted word they no longer show. */
 function expectPlain(source: Source, texts: string[]): void {
@@ -180,6 +175,10 @@ afterAll(async () => {
 });
 
 describe("words core writes for the owner", () => {
+  it("has nothing left to fix: every source is plain", () => {
+    expect(CORE_STILL_TO_FIX).toEqual({});
+  });
+
   it("cleanup task titles (tasks)", async () => {
     const { open } = await detectCleanupTasks(db, companyId, { asOf: AS_OF });
     // Every detector raised its task, so every title template is checked.

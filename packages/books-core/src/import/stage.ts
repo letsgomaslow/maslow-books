@@ -112,7 +112,7 @@ export async function assertNothingToLose(tx: Tx, batch: BatchRecord, how: strin
   if (touched.length === 0) return;
   throw new ImportBatchError(
     "REMAP_WOULD_DROP_WORK",
-    `${touched.length} row${touched.length === 1 ? " has" : "s have"} your changes or a posted correction; ` +
+    `${touched.length} row${touched.length === 1 ? " has" : "s have"} your changes or a fix for a later month; ` +
       `discard this import and upload the file again ${how}`,
   );
 }

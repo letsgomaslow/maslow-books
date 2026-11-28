@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { BANK_CONNECTION_NAME } from "../src/format/bankName";
-import { plainError } from "../src/format/plainError";
+import { plainError, plainStoredError } from "../src/format/plainError";
 import { ApiError, ErrorAlert } from "../src/index";
 
 const api = (code: string, message = "server words", status = 409) => new ApiError(status, code, message);
@@ -21,6 +21,15 @@ describe("plainError", () => {
     expect(plainError(api("MERCURY_UNAUTHORIZED", "raw", 502)).message).toBe(
       "Mercury stopped accepting the saved token.",
     );
+  });
+
+  it("a saved sync error: UNAUTHORIZED, the code a run stores, reads like MERCURY_UNAUTHORIZED; no code keeps its sentence", () => {
+    expect(plainStoredError("UNAUTHORIZED", "old sentence").message).toBe("Mercury stopped accepting the saved token.");
+    expect(plainStoredError("INVALID_TOKEN", "old sentence").message).toBe(
+      "Mercury stopped accepting the saved token.",
+    );
+    expect(plainStoredError("NETWORK", "Couldn't reach Mercury.").message).toBe("Couldn't reach Mercury.");
+    expect(plainStoredError(null, "Couldn't reach Mercury.").message).toBe("Couldn't reach Mercury.");
   });
 
   it("leaves EIN_TOKEN_EXPIRED alone: it is not the saved token", () => {

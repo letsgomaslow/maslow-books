@@ -30,7 +30,7 @@ export async function loadBatch(db: DbOrTx, companyId: string, batchId: string):
 export async function loadStagedBatch(db: DbOrTx, companyId: string, batchId: string): Promise<BatchRecord> {
   const batch = await loadBatch(db, companyId, batchId);
   if (batch.status !== "staged") {
-    throw new ImportBatchError("BATCH_NOT_STAGED", `Import batch ${batchId} is ${batch.status}, not staged`);
+    throw new ImportBatchError("BATCH_NOT_STAGED", `This import isn't waiting for your OK`);
   }
   return batch;
 }

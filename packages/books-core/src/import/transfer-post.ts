@@ -156,7 +156,10 @@ export async function assertRepointsOpen(tx: Tx, repoints: Repoint[], closeDate:
       ),
     );
   if (rows.some((r) => isLocked(r.date, closeDate))) {
-    throw new ImportBatchError("UNDO_LOCKED", "An entry this import moved to clearing is now in a closed period");
+    throw new ImportBatchError(
+      "UNDO_LOCKED",
+      "An entry this import moved to Transfers Between Accounts is now in a locked month",
+    );
   }
 }
 

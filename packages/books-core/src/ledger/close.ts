@@ -16,10 +16,14 @@ export async function getCloseDate(db: DbOrTx, companyId: string): Promise<strin
  */
 function assertNotBeforeTaxesFiled({ taxesFiledThrough }: CompanyState, date: string | null): void {
   if (taxesFiledThrough === null || (date !== null && date >= taxesFiledThrough)) return;
+  // The Settings row's own words (spec §5.3): "Return filed for 2025" on a Dec 31, else "Return filed through {date}".
+  const filed = taxesFiledThrough.endsWith("-12-31")
+    ? `for ${taxesFiledThrough.slice(0, 4)}`
+    : `through ${formatLongDate(taxesFiledThrough)}`;
   throw new EntryValidationError(
     "TAXES_FILED",
-    `Taxes are filed through ${formatLongDate(taxesFiledThrough)}, so those years stay locked. ` +
-      'To reopen them, change "Taxes filed through" in Settings first.',
+    `Your return is filed ${filed}, so those years stay locked. ` +
+      `To unlock them, change "Return filed ${filed.split(" ")[0]}" in Settings → Taxes first.`,
   );
 }
 
@@ -79,11 +83,11 @@ export async function setTaxesFiledThrough(
     if (date !== null && (closeDate === null || date > closeDate)) {
       const why =
         closeDate === null
-          ? "no period is closed yet"
-          : `${formatLongDate(date)} is after the close date ${formatLongDate(closeDate)}`;
+          ? "no month is locked yet"
+          : `${formatLongDate(date)} is after the lock date ${formatLongDate(closeDate)}`;
       throw new EntryValidationError(
         "TAXES_FILED_AFTER_CLOSE",
-        `Taxes can only be marked filed through a closed period: ${why}`,
+        `Your return can only be marked filed through a locked month: ${why}`,
       );
     }
     await tx.update(companies).set({ taxesFiledThrough: date }).where(eq(companies.id, companyId));

@@ -128,11 +128,11 @@ async function assertCanPost(tx: Tx, companyId: string, batchId: string): Promis
   await loadWritableCompany(tx, companyId);
   const batch = await loadBatch(tx, companyId, batchId);
   if (batch.status !== "staged") {
-    throw new ImportGateError("BATCH_NOT_STAGED", [], `Import batch ${batchId} is ${batch.status}, not staged`);
+    throw new ImportGateError("BATCH_NOT_STAGED", [], `This import isn't waiting for your OK, so it can't be added`);
   }
   const { blockers } = await getBatchReview(tx, companyId, batchId);
   const [first] = blockers;
-  if (first) throw new ImportGateError(first, blockers, `The batch can't post yet: ${blockers.join(", ")}`);
+  if (first) throw new ImportGateError(first, blockers, `This import can't be added yet: ${blockers.join(", ")}`);
   return batch;
 }
 

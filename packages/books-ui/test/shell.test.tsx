@@ -415,7 +415,7 @@ const nineToday = (() => {
   return d.toISOString();
 })();
 const SYNCED: MercurySyncStatus = {
-  lastRun: { id: "run-1", startedAt: nineToday, finishedAt: nineToday, ok: true, message: null },
+  lastRun: { id: "run-1", startedAt: nineToday, finishedAt: nineToday, ok: true, message: null, errorCode: null },
   lastOkAt: nineToday,
   nextRunAfter: null,
   accounts: [],

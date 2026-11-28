@@ -43,6 +43,7 @@ const STATUS: MercurySyncStatus = {
     finishedAt: nineToday.toISOString(),
     ok: true,
     message: null,
+    errorCode: null,
   },
   lastOkAt: nineToday.toISOString(),
   nextRunAfter: new Date(nineToday.getTime() + 24 * HOUR).toISOString(),
@@ -144,6 +145,23 @@ describe("Settings → Mercury connection → Daily sync", () => {
     renderSettings(routes(failed));
     const region = await syncRegion();
     expect(await within(region).findByText("The last sync stopped: Couldn't reach Mercury.")).toBeInTheDocument();
+  });
+
+  test("a saved token error is shown through its code, not its old sentence (spec §5.3)", async () => {
+    const failed: MercurySyncStatus = {
+      ...STATUS,
+      lastRun: {
+        ...STATUS.lastRun,
+        ok: false,
+        errorCode: "UNAUTHORIZED",
+        message: "Mercury rejected this token. It may have been deleted after 45 days unused.",
+      } as MercurySyncStatus["lastRun"],
+    };
+    renderSettings(routes(failed));
+    const region = await syncRegion();
+    expect(
+      await within(region).findByText("The last sync stopped: Mercury stopped accepting the saved token."),
+    ).toBeInTheDocument();
   });
 
   test("Settings no longer offers Sync now: the header Sync is the one Sync", async () => {

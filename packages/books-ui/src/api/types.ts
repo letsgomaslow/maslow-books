@@ -216,6 +216,8 @@ export interface MercurySyncStatus {
     finishedAt: string | null;
     ok: boolean | null;
     message: string | null;
+    /** Why a failed run stopped; a stored message is worded plainly by this code (`plainError`). Null for an old run. */
+    errorCode: string | null;
   } | null;
   lastOkAt: string | null;
   nextRunAfter: string | null;

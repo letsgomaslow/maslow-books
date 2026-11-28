@@ -156,7 +156,7 @@ describe("needsYou", () => {
     await db.insert(tasks).values({
       companyId,
       kind: "clearingBalanceNonZero",
-      title: "Clearing balance not zero: Transfers",
+      title: "Transfers that don't match up: Transfers",
       periodDate: "2026-12-10",
       detail: { userSet: true },
     });
@@ -585,7 +585,7 @@ describe("needsYou", () => {
     ]);
     const text = (code: string) => problems.find((p) => p.code === code)?.message ?? "";
     expect(text("SIGN_UNANSWERED")).toContain("Mercury wouldn't send Mercury Credit's transactions");
-    expect(text("SIGN_UNANSWERED")).toContain("Nothing was posted for Mercury Credit");
+    expect(text("SIGN_UNANSWERED")).toContain("Nothing was added for Mercury Credit");
     expect(text("STATEMENTS_UNANSWERED")).toContain("Mercury wouldn't send Mercury Checking's statements");
     expect(text("STATEMENTS_UNANSWERED")).toContain("Its transactions still sync");
   });

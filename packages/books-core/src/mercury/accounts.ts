@@ -16,6 +16,7 @@ import { addDays } from "../reports/periods.ts";
 import type { CardSign, CardSignEvidence } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient, type MercuryQuery } from "./client.ts";
 import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import { BANK_CONNECTION_NAME } from "./name.ts";
 import type { MercuryDepositoryAccount } from "./org.ts";
 
 /** A banking transaction (`GET /transactions`): the fields Maslow Books reads. `amount` is in dollars. */
@@ -107,8 +108,8 @@ function syncState(row: MercuryAccountRow): MercurySyncState {
 /** The status line the owner reads for a paused account (Review Focus 8: nothing posts until the sign is known). */
 export function pausedText(row: Pick<MercuryAccountRow, "source" | "name">): string {
   return row.source === "credit"
-    ? `Card sync paused: we couldn't confirm how Mercury signs this card's amounts. Nothing was posted for ${row.name}.`
-    : `Sync paused: we couldn't confirm how Mercury signs this account's amounts. Nothing was posted for ${row.name}.`;
+    ? `Card sync paused: we couldn't confirm how ${BANK_CONNECTION_NAME} signs this card's amounts. Nothing was added for ${row.name}.`
+    : `Sync paused: we couldn't confirm how ${BANK_CONNECTION_NAME} signs this account's amounts. Nothing was added for ${row.name}.`;
 }
 
 /**
@@ -138,8 +139,8 @@ const STATE_TEXT: Record<Exclude<MercurySyncState, "paused" | "ready">, string> 
 /** What Mercury last said about the account, when it isn't simply active (N4); null when it is. */
 function listingText(status: string | null): string | null {
   if (status === null || status === "active") return null;
-  if (status === NOT_LISTED) return "Mercury didn't list this account on its last check.";
-  return `Mercury lists this account as ${status}.`;
+  if (status === NOT_LISTED) return `${BANK_CONNECTION_NAME} didn't list this account on its last check.`;
+  return `${BANK_CONNECTION_NAME} lists this account as ${status}.`;
 }
 
 function statusText(row: MercuryAccountRow, state: MercurySyncState, evidence: CardSignEvidence[]): string {
@@ -205,7 +206,7 @@ const last4Of = (n: string | null | undefined): string | null => {
 type Listed = Pick<MercuryAccountRow, "mercuryAccountId" | "source" | "name" | "kind" | "last4" | "status">;
 
 function listed(a: MercuryDepositoryAccount | MercuryCreditAccount, source: MercuryAccountSource): Listed {
-  const fallback = source === "credit" ? "Mercury Credit" : "Mercury account";
+  const fallback = `${BANK_CONNECTION_NAME} ${source === "credit" ? "credit card" : "account"}`;
   return {
     mercuryAccountId: a.id,
     source,

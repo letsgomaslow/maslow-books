@@ -18,7 +18,7 @@ function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseCheck
       ok: unreviewed === 0,
       blocks: true,
     },
-    { key: "openTasks", label: "Open cleanup tasks", count: 0, ...counted, ok: true, blocks: true },
+    { key: "openTasks", label: "Things to fix", count: 0, ...counted, ok: true, blocks: true },
     {
       key: "uncategorized",
       label: "Uncategorized balance",
@@ -31,7 +31,7 @@ function checklist(unreviewed: number, uncategorizedCarryOver = "0"): CloseCheck
     },
     {
       key: "clearing",
-      label: "Transfer clearing balance",
+      label: "Transfers that don't match up",
       count: 0,
       amountCents: "0",
       carryOverCents: "0",
@@ -161,7 +161,7 @@ describe("Lock a month", () => {
     const unreviewed = item(dialog, "Transactions to review");
     expect(unreviewed).toHaveTextContent("✗");
     expect(unreviewed).toHaveTextContent("Transactions to review 1");
-    expect(item(dialog, "Open cleanup tasks")).toHaveTextContent("✓");
+    expect(item(dialog, "Things to fix")).toHaveTextContent("✓");
     await expectHeldDown(within(dialog).getByRole("button", { name: "Lock" }), calls);
     await userEvent.click(within(unreviewed).getByRole("link", { name: "Review transactions" }));
     expect(await screen.findByText("Transactions screen")).toBeInTheDocument();
@@ -331,7 +331,7 @@ describe("Lock a month", () => {
     expect(carry).toHaveTextContent("Carried over from locked months: 1,234.00. Fix it in a later month.");
     expect(within(uncategorized).queryByRole("link", { name: "View in General ledger" })).not.toBeInTheDocument();
     // A zero carry-over shows nothing.
-    expect(item(dialog, "Transfer clearing balance")).not.toHaveTextContent("Carried over");
+    expect(item(dialog, "Transfers that don't match up")).not.toHaveTextContent("Carried over");
     await waitFor(() =>
       expect(within(dialog).getByRole("button", { name: "Lock" })).not.toHaveAttribute("aria-disabled"),
     );
