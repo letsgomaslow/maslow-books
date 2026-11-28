@@ -37,11 +37,11 @@
 - The guards are closed. `STILL_TO_FIX` and `CORE_STILL_TO_FIX` are `{}`, and tests assert that they stay empty.
   `bank-name.test.ts` keeps the UI's `BANK_CONNECTION_NAME` equal to core's, reading core's file as text.
 - Tasks 1–15 each passed a task review (spec and quality), with fix rounds where a review asked for them. Task 16
-  awaits its review.
+  reviewed; final whole-branch review pending.
 
 ## Walkthrough fixes (Task 16b)
 
-Five of the eight walkthrough issues were fixed before merge (R35):
+Six of the eight walkthrough issues (1, 2, 3, 4a, 6, 8) were fixed before merge (R35):
 - Balance sheet **?** popovers show: a name cell holding a **?** no longer clips (`mb-report-cell--help`).
 - A locked entry says "Locked through {date}. Transactions on or before this date can't change."
 - No category codes on owner pages: Tax summary and Send to my CPA's "has a tax category" list show names, plus the
@@ -71,7 +71,7 @@ git-ignored workspace.
     popovers outside reports.
   - Not exercised in this data: the "says …" lines (To fix was empty) and "Return filed for · Not set" (a return date
     is set).
-- **8 issues found**: 5 fixed in Task 16b (above), 3 left in the backlog below.
+- **8 issues found**: 6 fixed in Task 16b (above), 3 left in the backlog below (4b, 5, 7).
 
 ## Backlog (deferred)
 
@@ -87,14 +87,14 @@ git-ignored workspace.
 **Names:** the starter category "Opening Balance Retained Earnings" (80100) keeps its name (R11). The owner sees it on the
 Balance sheet under "Owner money (equity)". Renaming it is a starter change plus a decision about stored names.
 
-**Found in the walkthrough, still open:**
-1. Three owner page titles differ from their nav labels, and the spec doesn't name titles:
+**Found in the walkthrough, still open (4b, 5 and 7):**
+1. (5) Three owner page titles differ from their nav labels, and the spec doesn't name titles:
    - All transactions: "Transactions";
    - Add transactions: "Import";
    - Send to my CPA: "Year end {year}".
-2. The D6 "Lock through Dec 31, {year}" button is offered for the current year before it ends, because the default tax
+2. (4b) The D6 "Lock through Dec 31, {year}" button is offered for the current year before it ends, because the default tax
    year is the current one after Apr 15 (as specified). An observation, not a defect; the offer rule is unchanged.
-3. The period strip's year label is clipped at its left edge (":026"). Not caused by Wave 2: `PeriodPicker.tsx` and the
+3. (7) The period strip's year label is clipped at its left edge (":026"). Not caused by Wave 2: `PeriodPicker.tsx` and the
    `.mb-timeline` and `.mb-header__period` rules are identical at `ce4c503`. The label sits inside a horizontally
    scrolling strip and is cut whenever the strip scrolls a January cell partly out of view. Goes to the backlog.
 
@@ -186,12 +186,19 @@ Balance sheet under "Owner money (equity)". Renaming it is a starter change plus
 - UNDO_LOCKED "books are closed over this batch" says closed, not locked; `plainStoredError(null, "")` gives "The last sync stopped: ".
 - `SyncStatus.errorCode?` is optional where `string | null` is meant; `cli.ts LEGACY_LEADS` is a plain-object lookup (use a Map or `Object.hasOwn`).
 
+*Task 16b fixes and Task 16 review*
+- The Lock dialog's checklist amount still has no "$" ("· 4,286.11").
+- Core duplicates the name · type · code rule (`ownerCategoryNames` in `year-end.ts`; the pickers' `withPlainLabels` in UI), because UI and core share no code.
+- A help-cell with `overflow: visible` could let a long name overlap the next column (current rows are short); the popover inside `.mb-report__scroll` scrolls the table near its bottom.
+- `owner-layout-fixes.test.ts` matches CSS text, not layout; the 112px status column is fragile under large fonts (the label is nowrap).
+- `plainKind` says "Money out" for any unknown kind containing "debit", and also shows on the accountant Journal panel.
+- `bank-name.test.ts` reads core's file relative to the working directory.
+- The Balance sheet "Category" heading also sits over bank and card rows (brief-mandated).
+
 *Empty states*
 - Receipts briefly shows the tab sentence before the other two tab counts load; a failed extra query falls back silently; one `as ReceiptStatus` cast.
 - Read-only businesses get no button on Transactions and Receipts; To fix's sentence covers the Open tab only.
 - A failed count query leaves "Loading transactions…" / "Loading journal entries…" forever; the Journal count keeps its previous answer across a period change (a brief wrong-case flash).
-
-*Tests and e2e*
 
 ## Rulings made on the owner's behalf (exhaustive, in order)
 
@@ -232,5 +239,6 @@ Balance sheet under "Owner money (equity)". Renaming it is a starter change plus
 - R31: CLI `books tasks` prints the pre-Wave-2 titles; stored titles carry the new words — spec §5.3 names CLI output as unchanged.
 - R32: the walkthrough runs on a one-time `rsync` copy of the owner's data with no token, no Mercury, fake AI, port 5191 — the original is never opened or written.
 - R33: three empty cases on Transactions and Journal entries — nothing yet (the §5.7 sentence), filters hide everything ("No … match these filters." + Clear filters), the chosen period is empty ("No transactions in this period.") — §5.7 gives no period sentence.
-- R35: the walkthrough's issues 1, 2, 3, 4 (layout), 6 and 8 are fixed before merge; 5, the D6 offer rule and 7 stay in the backlog.
+- R34: the data copy was taken twice because a machine restart wiped /tmp before anything opened the first copy; the second was the same read-only `rsync` — the original was never opened or written.
+- R35: the walkthrough's issues 1, 2, 3, 4a (layout), 6 and 8 are fixed before merge; 4b (the D6 offer rule), 5 and 7 stay in the backlog.
 - Task 16: the shared e2e `accountantLink` helper reads the group's `aria-expanded` instead of a non-waiting `isVisible()` — the old check could fold an open group.
