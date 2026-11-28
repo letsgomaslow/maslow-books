@@ -83,7 +83,7 @@ export interface TaxSummary {
   period: { from: string; to: string };
   sections: TaxSummarySection[];
   totals: TaxSummaryTotals;
-  /** Ledgers with activity whose line is `review`. */
+  /** Ledgers with activity whose line is `review`, except the uncategorized in/out ledgers (A10). */
   unmapped: TaxSummaryUnmapped[];
   /** Activity on the uncategorized in/out ledgers, each on its normal side. */
   uncategorizedCents: Cents;
@@ -245,7 +245,8 @@ export async function taxSummary(
   const { rows, lines } = await resolveAll(db, companyId, form, opts.taxYear);
   const posted = postedLedgers(rows, lines, await yearActivity(db, companyId, opts.taxYear));
   const unmapped = posted
-    .filter((p) => p.line.key === REVIEW_KEY)
+    // Uncategorized is the owner's to categorize first, never "needs a tax category" (A10).
+    .filter((p) => p.line.key === REVIEW_KEY && !isUncategorized(p.row))
     .map(({ row, amount }) => ({ ledgerId: row.id, code: row.sortCode, name: row.name, amountCents: amount }));
   return {
     form,

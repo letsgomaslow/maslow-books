@@ -4,6 +4,7 @@ import { useChecklist, useCloseBooks } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { ChecklistItem, IsoDate, StartingBalanceFix } from "../../api/types";
 import { Button } from "../../components/Button";
+import { CategorizeLink } from "../../components/CategorizeLink";
 import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
@@ -32,12 +33,13 @@ function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string
     return { to: `/transactions?review=unreviewed&${range}`, label: "Review transactions" };
   if (item.key === "bankMatch") return { to: "/reconciliation", label: "Check against the bank" };
   if (item.key === "noStatement") return { to: "/reconciliation", label: "Add statements" };
-  if (item.key === "uncategorized") {
-    // The General ledger shows journal-only lines too (the Transactions filter shows bank rows only).
-    const only = item.ledgerId ? `&ledger=${item.ledgerId}` : "";
-    return { to: `/reports/general-ledger?${range}${only}`, label: "View in General ledger" };
-  }
   return { to: "/cleanup-tasks", label: "Open To fix" };
+}
+
+/** The uncategorized item's link where the General ledger shows journal-only lines the transactions list doesn't. */
+function generalLedgerLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string; label: string } {
+  const only = item.ledgerId ? `&ledger=${item.ledgerId}` : "";
+  return { to: `/reports/general-ledger?from=${from}&to=${to}${only}`, label: "View in General ledger" };
 }
 
 /**
@@ -152,7 +154,7 @@ function ChecklistRow({
   from: IsoDate;
   to: IsoDate;
 }) {
-  const link = item.ok ? null : itemLink(item, from, to);
+  const link = item.ok || item.key === "uncategorized" ? null : itemLink(item, from, to);
   return (
     <li className="mb-close__item" data-ok={item.ok || undefined}>
       <span className="mb-close__mark">{markOf(item)}</span> <span className="mb-close__label">{item.label}</span>{" "}
@@ -165,6 +167,9 @@ function ChecklistRow({
         <Link className="mb-close__link" to={link.to}>
           {link.label}
         </Link>
+      ) : null}
+      {!item.ok && item.key === "uncategorized" ? (
+        <CategorizeLink className="mb-close__link" from={from} to={to} fallback={generalLedgerLink(item, from, to)} />
       ) : null}
       <CarryOver cents={item.carryOverCents} />
       {item.key === "bankMatch"

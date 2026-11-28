@@ -30,6 +30,8 @@ import { Section } from "./Section";
 const INTRO =
   "Amounts and the set-aside rate come from your tax professional. Home compares the next amount with what's in the " +
   "account you keep tax money in. Maslow Books doesn't calculate tax and never moves money.";
+/** The section's own name: the Tax money page already has its title, so the region is named for what it holds. */
+const SECTION_TITLE = "Set-aside plan";
 const RATE_LABEL = "Set-aside rate from your tax professional (%)";
 const RATE_ERROR = "Enter a rate from 0.01% to 100%";
 const AMOUNT_ERROR = "Enter an amount more than $0.00, or leave it blank";
@@ -68,7 +70,7 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
   const failure = useLoadFailure([settings, dates, accounts]);
   if (partnership) {
     return (
-      <Section title="Tax money" id="tax-money">
+      <Section title={SECTION_TITLE} id="tax-money">
         <p className="mb-settings__text">{NOT_TRACKED_TEXT}</p>
       </Section>
     );
@@ -76,13 +78,19 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
   // A failed load says why, with Try again, rather than "Loading…" for good.
   let body: ReactNode = <p className="mb-report__loading">Loading tax money…</p>;
   if (failure) body = <LoadFailureAlert what="Could not load tax money" failure={failure} />;
-  else if (loaded) body = <TaxMoneyFacts settings={settings.data} dates={dates.data.dates} accounts={accounts.data} />;
+  else if (loaded) {
+    body = (
+      <TaxMoneyFacts settings={settings.data} dates={dates.data.dates} accounts={accounts.data} readOnly={readOnly} />
+    );
+  }
   return (
-    <Section title="Tax money" id="tax-money">
+    <Section title={SECTION_TITLE} id="tax-money">
       <p className="mb-settings__text">{INTRO}</p>
       {shown === undefined ? null : <YearPicker shown={shown} today={today} onChange={setYear} />}
       {body}
-      {readOnly ? <p className="mb-settings__text">The Mercury mirror is read-only.</p> : null}
+      {readOnly ? (
+        <p className="mb-settings__text">This is a read-only copy, so tax money can't be changed here.</p>
+      ) : null}
       <div className="mb-settings__actions">
         <Button disabled={readOnly || !loaded} onClick={() => setEditing(true)}>
           Edit tax money
@@ -114,7 +122,8 @@ interface FactsProps {
   accounts: SourceAccount[];
 }
 
-function TaxMoneyFacts({ settings, dates, accounts }: FactsProps) {
+/** `readOnly`: the read-only copy can't enter amounts, so it isn't told to. */
+function TaxMoneyFacts({ settings, dates, accounts, readOnly }: FactsProps & { readOnly: boolean }) {
   const account = accounts.find((a) => a.id === settings.taxAccountId);
   const accountText = account
     ? `${accountLabel(account.name, account.last4)}${account.archived ? " (archived)" : ""}`
@@ -146,7 +155,7 @@ function TaxMoneyFacts({ settings, dates, accounts }: FactsProps) {
           </div>
         ))}
       </dl>
-      {settings.amounts.length === 0 ? <p className="mb-settings__text">{NO_AMOUNTS_YET}</p> : null}
+      {settings.amounts.length === 0 && !readOnly ? <p className="mb-settings__text">{NO_AMOUNTS_YET}</p> : null}
     </>
   );
 }

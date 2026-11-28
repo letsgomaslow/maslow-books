@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useBusinessProfile, useRules, useSourceAccounts, useTransactions } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import { Button } from "../../components/Button";
+import { missingBusinessDetails } from "../../format/businessDetails";
 
 /** `localStorage` key, per business, holding `"1"` once its checklist is dismissed. */
 export const gettingStartedKey = (companyId: string): string => `maslow-books.gettingStarted.dismissed.${companyId}`;
@@ -48,7 +49,8 @@ function useItems(): Item[] | null {
   return [
     {
       label: "Business details",
-      done: p.legalName !== null && p.taxClassification !== null && p.taxClassification !== "unknown",
+      // The rule Year end uses for "Business details: Done".
+      done: missingBusinessDetails(p).length === 0,
       to: "/settings",
       action: "Add business details",
     },

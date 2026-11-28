@@ -131,7 +131,7 @@ describe("1099 contractors screen", () => {
     renderAt();
     await screen.findByRole("button", { name: "Ada Contracting" });
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
-    expect(headers).toEqual(["Name", "Entity type", "TIN", "W-9", "Reportable", "Excluded", "Status"]);
+    expect(headers).toEqual(["Name", "Entity type", "Tax ID", "W-9", "Reportable", "Excluded", "Status"]);
     expect(cells("Ada Contracting")).toEqual([
       "Ada Contracting",
       "Individual",
@@ -141,7 +141,7 @@ describe("1099 contractors screen", () => {
       "612.50Card payment 612.50",
       "Needs a 1099",
     ]);
-    expect(cells("Bea Design").at(-1)).toBe("Missing: TIN, W-9");
+    expect(cells("Bea Design").at(-1)).toBe("Missing: Tax ID, W-9");
     expect(cells("Bea Design")[2]).toBe("Not on file");
     expect(cells("Cal Writes").at(-1)).toBe("Below threshold");
     expect(cells("Dee Corp").at(-1)).toBe("Exempt: corporation");
@@ -154,7 +154,7 @@ describe("1099 contractors screen", () => {
     const trigger = await screen.findByRole("button", { name: "Ada Contracting" });
     await user.click(trigger);
     const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
-    const tin = within(panel).getByLabelText("TIN");
+    const tin = within(panel).getByLabelText("Tax ID");
     // Masked on screen, but not a password field: browsers must not offer to save a TIN to their password store.
     expect(tin).toHaveAttribute("type", "text");
     expect(tin).toHaveClass("mb-input--secret");
@@ -166,7 +166,7 @@ describe("1099 contractors screen", () => {
     expect(tin).toHaveValue("");
     expect(within(panel).getByText("Leave blank to keep ••-•••1234")).toBeInTheDocument();
     expect(screen.queryByText(TIN)).not.toBeInTheDocument();
-    await user.click(within(panel).getByRole("button", { name: "Show TIN" }));
+    await user.click(within(panel).getByRole("button", { name: "Show tax ID" }));
     expect(await within(panel).findByText(TIN)).toBeInTheDocument();
     expect(calls.filter((c) => c.path === `${co}/payees/p-ada/reveal-tin`)).toHaveLength(1);
     await user.keyboard("{Escape}");
@@ -207,9 +207,9 @@ describe("1099 contractors screen", () => {
     const { calls, queryClient } = renderAt(undefined, { [`PUT ${co}/payees/p-ada`]: new MockReply(400, refusal) });
     await user.click(await screen.findByRole("button", { name: "Ada Contracting" }));
     const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
-    await user.type(within(panel).getByLabelText("TIN"), "12-345");
+    await user.type(within(panel).getByLabelText("Tax ID"), "12-345");
     await user.click(within(panel).getByRole("button", { name: "Save payee" }));
-    const tin = within(panel).getByLabelText("TIN");
+    const tin = within(panel).getByLabelText("Tax ID");
     await waitFor(() => expect(tin).toHaveAttribute("aria-invalid", "true"));
     expect(within(panel).getByText("An EIN must be 9 digits, written NN-NNNNNNN")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ tin: "12-345" });
@@ -222,7 +222,7 @@ describe("1099 contractors screen", () => {
     const { calls, queryClient } = renderAt();
     await user.click(await screen.findByRole("button", { name: "Ada Contracting" }));
     const panel = await screen.findByRole("dialog", { name: "Ada Contracting" });
-    await user.type(within(panel).getByLabelText("TIN"), "12-3456789");
+    await user.type(within(panel).getByLabelText("Tax ID"), "12-3456789");
     await user.click(within(panel).getByRole("button", { name: "Save payee" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ tin: "12-3456789" });

@@ -89,9 +89,6 @@ const ACCOUNTANT = [
  * routes left empty, and never adds a word or a route. Task 16 asserts this is empty.
  */
 const STILL_TO_FIX: Record<string, string[]> = {
-  "/taxes/summary": ["cpa package", "ledgers", "tax line", "unmapped"],
-  "/taxes/contractors": ["tin"],
-  "/taxes/year-end": ["cpa package", "tax line"],
   "/chart-of-accounts": ["chart of accounts", "credit", "debit"],
 };
 

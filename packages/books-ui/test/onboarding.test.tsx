@@ -505,6 +505,11 @@ describe("getting started", () => {
         ...NO_PROFILE,
         legalName: "Fictional Studio",
         taxClassification: "s_corp_1120s",
+        ein: "00-0000123",
+        addressStreet: "1 Test Way",
+        addressCity: "Sampletown",
+        addressState: "OR",
+        addressZip: "97000",
       },
       [`GET ${co}/source-accounts`]: [account()],
       [`GET ${co}/transactions`]: { rows: [], total: 0 },
@@ -525,6 +530,21 @@ describe("getting started", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Dismiss the getting started checklist" }));
     expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
     expect(localStorage.getItem(`maslow-books.gettingStarted.dismissed.${NEW_ID}`)).toBe("1");
+  });
+
+  test("Business details is Done by the Year end rule: a missing EIN or address is Not yet", async () => {
+    const routes = {
+      ...homeRoutes(),
+      [`GET ${co}/business-profile`]: {
+        ...NO_PROFILE,
+        legalName: "Fictional Studio",
+        taxClassification: "s_corp_1120s",
+      },
+    };
+    renderApp("/", routes);
+    const card = await screen.findByRole("region", { name: "Getting started" });
+    await waitFor(() => expect(within(card).getByText("Accounts added").closest("li")).toHaveTextContent("Done"));
+    expect(within(card).getByText("Business details").closest("li")).toHaveTextContent("Not yet");
   });
 
   test("books with posted bank entries and no import batches count as imported and reviewed", async () => {

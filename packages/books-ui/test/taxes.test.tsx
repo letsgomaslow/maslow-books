@@ -118,7 +118,8 @@ const SUMMARY: TaxSummary = {
     deductibleDeductionsCents: "270000",
     otherNetCents: "5000",
   },
-  unmapped: [{ ledgerId: "L-uncat", code: "59900", name: "Uncategorized Cash Outflow", amountCents: "5000" }],
+  // Uncategorized is never listed as needing a tax category (A10): only a real category without one is.
+  unmapped: [{ ledgerId: "L-pay", code: "58800", name: "Owner Pay", amountCents: "7000" }],
   uncategorizedCents: "5000",
 };
 
@@ -352,10 +353,10 @@ describe("Tax summary", () => {
     expect(within(meals).getByRole("link", { name: /IRS source/ })).toHaveAttribute("href", MEALS_SOURCE);
   });
 
-  test('Tax summary links "Get the CPA package" to Year end for its year and has no download button', async () => {
+  test('Tax summary links "Get the package for your CPA" to Year end for its year and has no download button', async () => {
     renderAt("/taxes/summary");
     await screen.findByRole("table", { name: "Deductions" });
-    expect(screen.getByRole("link", { name: "Get the CPA package" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Get the package for your CPA" })).toHaveAttribute(
       "href",
       "/taxes/year-end?year=2026",
     );
@@ -380,15 +381,16 @@ describe("Tax summary", () => {
     await waitFor(() => expect(amount).toHaveFocus());
   });
 
-  test("lists unmapped ledgers with a link to Tax mapping, and offers the CSV", async () => {
+  test("lists the categories that need a tax category with a link to choose them, and offers the CSV", async () => {
     renderAt("/taxes/summary");
-    const unmapped = await screen.findByRole("table", { name: "Unmapped" });
-    expect(unmapped).toHaveTextContent("Uncategorized Cash Outflow");
-    expect(within(unmapped).getByRole("link", { name: /Map 59900/ })).toHaveAttribute(
+    const needs = await screen.findByRole("table", { name: "Needs a tax category" });
+    expect(needs).toHaveTextContent("Owner Pay");
+    expect(needs).not.toHaveTextContent("Uncategorized");
+    expect(within(needs).getByRole("link", { name: "Choose a tax category for Owner Pay" })).toHaveAttribute(
       "href",
       "/taxes/mapping?year=2026",
     );
-    // The review line is listed only under Unmapped.
+    // The review line is listed only under Needs a tax category.
     expect(screen.queryByRole("table", { name: "Not on the form" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Export CSV" })).toHaveAttribute(
       "href",
@@ -396,10 +398,29 @@ describe("Tax summary", () => {
     );
   });
 
+  test("A5: the uncategorized total says what it counts and links to categorize those transactions", async () => {
+    renderAt("/taxes/summary", { [`GET ${co}/transactions`]: { rows: [], total: 2 } });
+    const totals = await screen.findByRole("region", { name: "Totals" });
+    expect(within(totals).getByText("Uncategorized in 2026, as this summary counts it: 50.00")).toBeInTheDocument();
+    expect(await within(totals).findByRole("link", { name: "Categorize 2 transactions" })).toHaveAttribute(
+      "href",
+      "/transactions?method=uncategorized&from=2026-01-01&to=2026-12-31",
+    );
+  });
+
+  test("a ? beside Needs a tax category explains the word and opens", async () => {
+    const user = userEvent.setup();
+    renderAt("/taxes/summary");
+    const needs = await screen.findByRole("region", { name: "Needs a tax category" });
+    await user.click(within(needs).getByRole("button", { name: "What does Tax category mean?" }));
+    expect(await screen.findByText("Where a category goes on your tax return")).toBeVisible();
+    expect(screen.getByRole("link", { name: "More in Help" })).toHaveAttribute("href", "/help#words-tax-category");
+  });
+
   test("without a tax classification, says so and links to Settings", async () => {
     const { fetch } = renderAt("/taxes/summary", { [`GET ${co}/business-profile`]: profile("unknown") });
     expect(await screen.findByText("No tax classification")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Settings → Business details/ })).toHaveAttribute("href", "/settings");
+    expect(screen.getByRole("link", { name: /Settings → Your business/ })).toHaveAttribute("href", "/settings");
     expect(requestedUrls(fetch).some((u) => u.includes("/tax/summary"))).toBe(false);
   });
 });

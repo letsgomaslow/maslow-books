@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ContractorSummary, ContractorsScreen, GLOSSARY, HelpScreen } from "../src/index";
-import { defaultRoutes, renderInShell, WORKING } from "./helpers";
+import { defaultRoutes, renderInShell, requestedUrls, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 
@@ -148,5 +148,23 @@ describe("the ? on 1099 contractors", () => {
     await user.click(await screen.findByRole("button", { name: "What does 1099 mean?" }));
     expect(await screen.findByText("The form you send a contractor you paid $2,000 or more in 2026")).toBeVisible();
     expect(screen.getByRole("link", { name: "More in Help" })).toHaveAttribute("href", "/help#words-1099");
+  });
+  it("speaks of the page's year, not the clock's", async () => {
+    clockAt("2026-11-27");
+    const user = userEvent.setup();
+    const { fetch } = renderInShell(
+      "/taxes/contractors?year=2025",
+      {
+        ...defaultRoutes(),
+        [`GET ${co}/contractors`]: { ...contractors("60000"), taxYear: 2025 },
+        [`GET ${co}/payees`]: [],
+      },
+      [{ path: "taxes/contractors", element: <ContractorsScreen today="2026-11-23" /> }],
+    );
+    await user.click(await screen.findByRole("button", { name: "What does 1099 mean?" }));
+    expect(await screen.findByText("The form you send a contractor you paid $600 or more in 2025")).toBeVisible();
+    const asked = requestedUrls(fetch).filter((u) => u.includes("/contractors"));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((u) => u.includes("year=2025"))).toBe(true);
   });
 });

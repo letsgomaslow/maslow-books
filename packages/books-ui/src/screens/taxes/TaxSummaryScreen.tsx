@@ -3,7 +3,9 @@ import { Link } from "react-router";
 import { useTaxSummary, useTaxSummaryCsvUrl } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { CentsString, IsoDate, TaxSummary, TaxSummaryLedger, TaxSummaryLine } from "../../api/types";
+import { CategorizeLink } from "../../components/CategorizeLink";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { HelpTerm } from "../../components/HelpTerm";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents, toBigCents } from "../../format/money";
 import { DrillDrawer } from "../reports/DrillDrawer";
@@ -16,9 +18,9 @@ import { TaxYearPicker, useTaxYear } from "./TaxYearPicker";
 type OnDrill = (row: ModelRow, column: ModelColumn, value: CentsString, trigger: HTMLElement) => void;
 
 /**
- * The books by tax-form line for a calendar year: each line with its ledgers (a ledger's amount opens its lines),
- * meals at full and deductible amounts with the IRS rule, the unmapped ledgers, the totals and a CSV export. The form
- * is the business profile's tax classification.
+ * The books by tax-form line for a calendar year: each line with its categories (a category's amount opens its lines),
+ * meals at full and deductible amounts with the IRS rule, the categories that need a tax category, the totals and a
+ * CSV export. The form is the business profile's tax classification.
  */
 export function TaxSummaryScreen({ today }: { today?: IsoDate }) {
   const { company } = useCompany();
@@ -42,7 +44,7 @@ export function TaxSummaryScreen({ today }: { today?: IsoDate }) {
               <a className="mb-button mb-button--secondary mb-button--sm" href={href} download>
                 Export CSV
               </a>
-              <Link to={`/taxes/year-end?year=${data.taxYear}`}>Get the CPA package</Link>
+              <Link to={`/taxes/year-end?year=${data.taxYear}`}>Get the package for your CPA</Link>
             </>
           ) : null
         }
@@ -77,7 +79,7 @@ function SummaryBody({ summary, onDrill }: { summary: TaxSummary; onDrill: OnDri
       <Disclaimer text={summary.disclaimer} caveat={summary.caveat} />
       {summary.sections.length === 0 ? <p className="mb-report__note">{`No activity in ${summary.taxYear}.`}</p> : null}
       {summary.sections.map((s) => {
-        // Review lines are listed under Unmapped instead.
+        // Review lines are listed under Needs a tax category instead.
         const lines = s.lines.filter((l) => l.key !== "review");
         if (lines.length === 0) return null;
         return (
@@ -91,7 +93,7 @@ function SummaryBody({ summary, onDrill }: { summary: TaxSummary; onDrill: OnDri
           />
         );
       })}
-      <UnmappedTable summary={summary} />
+      <NeedsTaxCategory summary={summary} />
       <Totals summary={summary} />
     </>
   );
@@ -264,18 +266,20 @@ function LedgerRow({ ledger, depth, column, onDrill }: LedgerRowProps) {
   );
 }
 
-/** Ledgers no line takes yet (`review`), with the way to map them. */
-function UnmappedTable({ summary }: { summary: TaxSummary }) {
+/** Categories no line takes yet (`review`; never Uncategorized), with the way to choose their tax categories. */
+function NeedsTaxCategory({ summary }: { summary: TaxSummary }) {
   if (summary.unmapped.length === 0) return null;
   const to = `/taxes/mapping?year=${summary.taxYear}`;
   return (
-    <section className="mb-tax__section" aria-label="Unmapped">
-      <h2 className="mb-section-title">Unmapped</h2>
+    <section className="mb-tax__section" aria-label="Needs a tax category">
+      <h2 className="mb-section-title">
+        Needs a tax category <HelpTerm id="tax-category" />
+      </h2>
       <p className="mb-report__note">
-        {"These ledgers have no tax line yet. "}
-        <Link to={to}>Choose their lines in Tax mapping</Link>
+        {"These categories have no tax category yet. "}
+        <Link to={to}>Choose their tax categories</Link>
       </p>
-      <table className="mb-report-table mb-tax__table" aria-label="Unmapped">
+      <table className="mb-report-table mb-tax__table" aria-label="Needs a tax category">
         <thead>
           <tr>
             {["Code", "Name", "Amount", ""].map((h) => (
@@ -294,8 +298,8 @@ function UnmappedTable({ summary }: { summary: TaxSummary }) {
               </th>
               <td className="mb-report-cell mb-num">{formatCents(u.amountCents)}</td>
               <td className="mb-report-cell">
-                <Link to={to} aria-label={`Map ${u.code} ${u.name} in Tax mapping`}>
-                  Map
+                <Link to={to} aria-label={`Choose a tax category for ${u.name}`}>
+                  Choose
                 </Link>
               </td>
             </tr>
@@ -329,7 +333,10 @@ function Totals({ summary }: { summary: TaxSummary }) {
         ))}
       </dl>
       {toBigCents(summary.uncategorizedCents) === 0n ? null : (
-        <p className="mb-report__note">{`Uncategorized: ${formatCents(summary.uncategorizedCents)}`}</p>
+        <p className="mb-report__note">
+          {`Uncategorized in ${summary.taxYear}, as this summary counts it: ${formatCents(summary.uncategorizedCents)} `}
+          <CategorizeLink from={summary.period.from} to={summary.period.to} />
+        </p>
       )}
     </section>
   );

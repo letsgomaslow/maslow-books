@@ -76,7 +76,7 @@ const withTaxes = (taxes: string | null, extra: Record<string, unknown> = {}) =>
 const writes = (calls: Call[]) => calls.filter((c) => c.method !== "GET");
 async function openTaxes() {
   await userEvent.click(await screen.findByRole("button", { name: "Change return filed for" }));
-  return screen.findByRole("dialog", { name: "Taxes filed through" });
+  return screen.findByRole("dialog", { name: "Return filed" });
 }
 /** The Taxes section's "Return filed for" row (its `dt` and `dd`). */
 async function taxesRow() {
@@ -85,7 +85,7 @@ async function taxesRow() {
   if (!row) throw new Error("no Return filed for row");
   return row;
 }
-const TAXES_NOTE = "Years up to this date can't be reopened. Update this each year after you file your taxes.";
+const TAXES_NOTE = "Years up to this date can't be unlocked. Update this each year after you file your taxes.";
 describe("Settings", () => {
   test("no longer shows Month close or Tax money", async () => {
     renderSettings();
@@ -233,8 +233,8 @@ describe("Return filed for", () => {
   test("the Change dialog defaults to the last Dec 31 on or before the close date and saves with no typed date", async () => {
     const { calls } = renderSettings();
     const dialog = await openTaxes();
-    expect(within(dialog).getByLabelText("Taxes filed through")).toHaveValue("2025-12-31");
-    expect(within(dialog).getByLabelText("Taxes filed through")).toHaveAttribute("max", "2025-12-31");
+    expect(within(dialog).getByLabelText("Return filed through")).toHaveValue("2025-12-31");
+    expect(within(dialog).getByLabelText("Return filed through")).toHaveAttribute("max", "2025-12-31");
     expect(within(dialog).queryByLabelText(/to confirm$/)).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -242,14 +242,31 @@ describe("Return filed for", () => {
         { method: "PUT", path: `${co}/taxes-filed-through`, body: { date: "2025-12-31" } },
       ]),
     );
-    expect(await screen.findByText("Taxes filed through Dec 31, 2025")).toBeInTheDocument();
+    expect(await screen.findByText("Return filed for 2025")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  test("a mid-year date is accepted and the toast says Return filed through {date}", async () => {
+    const { calls } = renderSettings(
+      settingsRoutes({ "GET /api/companies": [{ ...WORKING, closeDate: "2026-03-31" }, MIRROR] }),
+    );
+    const dialog = await openTaxes();
+    const field = within(dialog).getByLabelText("Return filed through");
+    await userEvent.clear(field);
+    await userEvent.type(field, "2026-03-31");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls)).toEqual([
+        { method: "PUT", path: `${co}/taxes-filed-through`, body: { date: "2026-03-31" } },
+      ]),
+    );
+    expect(await screen.findByText("Return filed through Mar 31, 2026")).toBeInTheDocument();
   });
 
   test("a mid-year close date defaults to the Dec 31 before it", async () => {
     renderSettings(settingsRoutes({ "GET /api/companies": [{ ...WORKING, closeDate: "2026-03-31" }, MIRROR] }));
     const dialog = await openTaxes();
-    expect(within(dialog).getByLabelText("Taxes filed through")).toHaveValue("2025-12-31");
+    expect(within(dialog).getByLabelText("Return filed through")).toHaveValue("2025-12-31");
   });
 
   test("moving the date later needs no typed confirmation", async () => {
@@ -269,7 +286,7 @@ describe("Return filed for", () => {
     const { calls } = renderSettings(withTaxes("2025-12-31"));
     await waitFor(async () => expect(within(await taxesRow()).getByText("2025")).toBeInTheDocument());
     const dialog = await openTaxes();
-    const field = within(dialog).getByLabelText("Taxes filed through");
+    const field = within(dialog).getByLabelText("Return filed through");
     await userEvent.clear(field);
     await userEvent.type(field, "2024-12-31");
     const save = within(dialog).getByRole("button", { name: "Save" });
@@ -293,7 +310,7 @@ describe("Return filed for", () => {
     await waitFor(async () => expect(within(await taxesRow()).getByText("2025")).toBeInTheDocument());
     const dialog = await openTaxes();
     await userEvent.click(within(dialog).getByRole("checkbox", { name: "Clear the date" }));
-    expect(within(dialog).getByLabelText("Taxes filed through")).toBeDisabled();
+    expect(within(dialog).getByLabelText("Return filed through")).toBeDisabled();
     const clear = within(dialog).getByRole("button", { name: "Clear date" });
     expect(clear).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText("Type 2025-12-31 to confirm"), "2025-12-31");
@@ -318,7 +335,7 @@ describe("Return filed for", () => {
     const trigger = await screen.findByRole("button", { name: "Change return filed for" });
     for (const close of ["cancel", "escape"] as const) {
       await userEvent.click(trigger);
-      const dialog = await screen.findByRole("dialog", { name: "Taxes filed through" });
+      const dialog = await screen.findByRole("dialog", { name: "Return filed" });
       if (close === "cancel") await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       else await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

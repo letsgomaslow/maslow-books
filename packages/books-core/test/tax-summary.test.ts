@@ -153,7 +153,8 @@ describe("taxSummary: Form 1120-S 2026 (based on the 2025 form)", () => {
       deductibleDeductionsCents: 800_000n,
       otherNetCents: 5_000n,
     });
-    expect(s.unmapped.map((u) => [u.code, u.amountCents])).toEqual([["59900", 5_000n]]);
+    // A10: Uncategorized is counted in `uncategorizedCents`, never listed as needing a tax category.
+    expect(s.unmapped).toEqual([]);
   });
 });
 
@@ -178,9 +179,7 @@ describe("taxSummary: Schedule C 2026", () => {
     // F6: an income line's form amount is its amount; a line not on the form has none.
     expect(printed(s, "1")[0]?.deductibleCents).toBe(1_000_000n);
     expect(byKey(s, "review").deductibleCents).toBeNull();
-    expect(s.unmapped).toEqual([
-      { ledgerId: ledger("59900"), code: "59900", name: expect.any(String), amountCents: 5_000n },
-    ]);
+    expect(s.unmapped).toEqual([]);
     expect(s.uncategorizedCents).toBe(5_000n);
   });
 

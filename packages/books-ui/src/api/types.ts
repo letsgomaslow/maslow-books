@@ -1936,6 +1936,8 @@ export interface YearEndItem {
   amountCents: CentsString | null;
   detail: string;
   link: string;
+  /** Passing, but worth a look first (1099: payees nobody has checked yet). Never blocks. */
+  look: boolean;
 }
 
 /** `GET /tax/year-end?year`: what's left before the year's books are tax-ready, in order. */

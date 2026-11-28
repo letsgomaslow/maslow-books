@@ -114,7 +114,7 @@ const renderSettings = (r: Record<string, unknown>) =>
   renderInShell("/taxes/tax-money", r, [{ path: "taxes/tax-money", element: <TaxMoneyScreen today="2026-11-23" /> }]);
 
 async function section(): Promise<HTMLElement> {
-  return (await screen.findByRole("region", { name: "Tax money" })) as HTMLElement;
+  return (await screen.findByRole("region", { name: "Set-aside plan" })) as HTMLElement;
 }
 
 async function openForm(): Promise<HTMLElement> {
@@ -241,7 +241,7 @@ describe("Tax money", () => {
     expect(puts(calls)[0]?.body).toEqual({ taxYear: 2027, amounts: [{ installment: 4, amountCents: "10000" }] });
   });
 
-  test("no advice words in Settings → Tax money", async () => {
+  test("no advice words on the Tax money page", async () => {
     renderSettings(routes(co));
     const s = await section();
     await within(s).findByText("25% (you entered it Feb 12, 2026)");
@@ -296,8 +296,26 @@ describe("Tax money", () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderSettings(routes(mi));
     const s = await section();
-    expect(await within(s).findByText("The Mercury mirror is read-only.")).toBeInTheDocument();
+    expect(
+      await within(s).findByText("This is a read-only copy, so tax money can't be changed here."),
+    ).toBeInTheDocument();
     expect(within(s).getByRole("button", { name: "Edit tax money" })).toBeDisabled();
+  });
+
+  test("the page title is the only Tax money heading", async () => {
+    renderSettings(routes(co, { [`GET ${co}/tax/money/settings`]: { ...SETTINGS, amounts: [] } }));
+    const s = await section();
+    await within(s).findByText("Ask your CPA how much to set aside each quarter, then enter it here.");
+    expect(screen.getAllByRole("heading", { name: "Tax money" })).toHaveLength(1);
+  });
+
+  test("the read-only copy doesn't tell you to enter amounts", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderSettings(routes(mi, { [`GET ${mi}/tax/money/settings`]: { ...SETTINGS, amounts: [] } }));
+    const s = await section();
+    await within(s).findByText("This is a read-only copy, so tax money can't be changed here.");
+    await within(s).findByText("25% (you entered it Feb 12, 2026)");
+    expect(within(s).queryByText(/then enter it here/)).not.toBeInTheDocument();
   });
 
   test("partnerships: not tracked, no form", async () => {

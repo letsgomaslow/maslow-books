@@ -177,9 +177,9 @@ function TinFields({
   const hint = masked ? `Leave blank to keep ${masked}` : "From the payee's W-9: 9 digits.";
   const problemId = errors.tin ? `${id}-problem` : "";
   return (
-    <Group legend="Taxpayer ID and W-9">
+    <Group legend="Tax ID and W-9 (the form with a contractor's tax ID)">
       <SelectField
-        label="TIN type"
+        label="Tax ID type"
         value={draft.tinType}
         options={TIN_TYPE_OPTIONS}
         disabled={disabled}
@@ -188,7 +188,7 @@ function TinFields({
       />
       <div className="mb-field">
         <label htmlFor={id} className="mb-field__label">
-          TIN
+          Tax ID
         </label>
         <input
           id={id}

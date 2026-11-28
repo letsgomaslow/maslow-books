@@ -6,6 +6,7 @@ const item = (over: Partial<YearEndItem> & Pick<YearEndItem, "key" | "label" | "
   count: null,
   amountCents: null,
   detail: "Fine",
+  look: false,
   ...over,
 });
 
@@ -28,7 +29,7 @@ export const NOT_READY: YearEndChecklist = {
       ok: false,
       count: 1,
       amountCents: "4000",
-      detail: "$40.00 on 1 uncategorized account in 2026",
+      detail: "$40.00 uncategorized in 2026, money in and out added together",
       link: "/reports/general-ledger?from=2026-01-01&to=2026-12-31&ledger=l-uncat-out",
     }),
     item({ key: "clearing", label: "Transfers clear to zero", count: 0, amountCents: "0", link: "/cleanup-tasks" }),
@@ -43,14 +44,14 @@ export const NOT_READY: YearEndChecklist = {
     item({ key: "business", label: "Business details complete", link: "/settings" }),
     item({
       key: "closed",
-      label: "Books closed through Dec 31",
+      label: "Books locked through Dec 31",
       ok: false,
-      detail: "Closed through Jun 30, 2026",
+      detail: "Locked through Jun 30, 2026",
       link: "/month-end/lock?date=2026-12-31",
     }),
     item({
       key: "mapped",
-      label: "Every account with activity has a tax line",
+      label: "Every category with activity has a tax category",
       count: 0,
       link: "/taxes/mapping?year=2026",
     }),

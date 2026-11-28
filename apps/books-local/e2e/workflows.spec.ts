@@ -202,8 +202,8 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
     .locator("..");
   await expect(taxes.getByRole("definition")).toContainText("Not set");
   await taxes.getByRole("button", { name: "Change return filed for" }).click();
-  const taxesDialog = page.getByRole("dialog", { name: "Taxes filed through" });
-  await expect(taxesDialog.getByLabel("Taxes filed through")).toHaveValue("2025-12-31");
+  const taxesDialog = page.getByRole("dialog", { name: "Return filed" });
+  await expect(taxesDialog.getByLabel("Return filed through")).toHaveValue("2025-12-31");
   await taxesDialog.getByRole("button", { name: "Save" }).click();
   await expect(taxesDialog).toHaveCount(0);
   await expect(taxes.getByRole("definition")).toContainText("2025");

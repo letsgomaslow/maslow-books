@@ -6,16 +6,17 @@ import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { formatDate, isIsoDate, parseIsoDate } from "../../format/date";
+import { returnFiled } from "../../format/returnFiled";
 import { ConfirmField, useCloseDateWrite } from "./closeShared";
 
 /** What the Settings row and the dialog say the date is for. */
 export const TAXES_FILED_NOTE =
-  "Years up to this date can't be reopened. Update this each year after you file your taxes.";
+  "Years up to this date can't be unlocked. Update this each year after you file your taxes.";
 
 export interface TaxesFiledDialogProps {
-  /** The current close date: only a closed period can be marked filed. */
+  /** The current lock date: only a locked month can be marked filed. */
   closeDate: IsoDate;
-  /** The current taxes-filed date, or null when not set. */
+  /** The current return-filed date, or null when not set. */
   current: IsoDate | null;
   onClose: () => void;
 }
@@ -26,8 +27,14 @@ export function lastYearEndOnOrBefore(iso: IsoDate): IsoDate {
   return month === 12 && day === 31 ? iso : `${String(year - 1).padStart(4, "0")}-12-31`;
 }
 
+/** "Return filed for 2025" or "Return filed through Jun 30, 2025": the toast, in the words Settings uses. */
+const returnFiledText = (date: IsoDate): string => {
+  const { label, value } = returnFiled(date);
+  return `${label} ${value}`;
+};
+
 /**
- * The form's rules. Moving the date earlier, or clearing it, lets filed years be reopened: that direction needs
+ * The form's rules. Moving the date earlier, or clearing it, lets filed years be unlocked: that direction needs
  * the current date typed. Moving it later only locks more, so it needs no confirmation.
  */
 function useTaxesForm(closeDate: IsoDate, current: IsoDate | null) {
@@ -41,11 +48,10 @@ function useTaxesForm(closeDate: IsoDate, current: IsoDate | null) {
   return { date, setDate, clearing, setClearing, typed, setTyped, tooLate, dangerous, ready: valid && confirmed };
 }
 
-/** Set, move or clear the date the books can't be reopened before. */
+/** Set, move or clear the date the books can't be unlocked before. */
 export function TaxesFiledDialog({ closeDate, current, onClose }: TaxesFiledDialogProps) {
   const form = useTaxesForm(closeDate, current);
-  const done = (d: IsoDate | null) =>
-    d ? `Taxes filed through ${formatDate(d, "long")}` : "Taxes filed through: cleared";
+  const done = (d: IsoDate | null) => (d ? returnFiledText(d) : "Return filed: cleared");
   const save = useCloseDateWrite(useSetTaxesFiledThrough(), done, onClose);
   const edit = (apply: () => void) => {
     apply();
@@ -65,13 +71,13 @@ export function TaxesFiledDialog({ closeDate, current, onClose }: TaxesFiledDial
     </>
   );
   return (
-    <Dialog open onClose={onClose} size="sm" title="Taxes filed through" description={TAXES_FILED_NOTE} footer={footer}>
+    <Dialog open onClose={onClose} size="sm" title="Return filed" description={TAXES_FILED_NOTE} footer={footer}>
       <DateField
-        label="Taxes filed through"
+        label="Return filed through"
         value={form.date}
         max={closeDate}
         disabled={form.clearing}
-        problem={form.tooLate ? `Choose a date on or before the close date, ${formatDate(closeDate, "long")}.` : null}
+        problem={form.tooLate ? `Choose a date on or before the lock date, ${formatDate(closeDate, "long")}.` : null}
         onChange={(next) => edit(() => form.setDate(next))}
       />
       {current ? <ClearToggle checked={form.clearing} onChange={(on) => edit(() => form.setClearing(on))} /> : null}
@@ -79,8 +85,8 @@ export function TaxesFiledDialog({ closeDate, current, onClose }: TaxesFiledDial
         <>
           <p className="mb-correction__hint">
             {form.clearing
-              ? "Clearing it lets every closed year be reopened."
-              : `Moving it earlier lets the books after ${formatDate(form.date, "long")} be reopened.`}
+              ? "Clearing it lets every locked year be unlocked."
+              : `Moving it earlier lets the books after ${formatDate(form.date, "long")} be unlocked.`}
           </p>
           <ConfirmField date={current} value={form.typed} onChange={form.setTyped} />
         </>

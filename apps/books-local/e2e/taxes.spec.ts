@@ -4,7 +4,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { expect, test } from "./fixtures.ts";
 
 // A tax-ready year on the Demo business (an S corporation filing Form 1120-S, like the owner): Tax summary, Tax mapping,
-// 1099 contractors, Year end with the CPA package, and the estimated tax dates on Home with Settings → Tax money.
+// 1099 contractors, Year end with the CPA package, and the estimated tax dates on Home with the Tax money page.
 // The demo's four months move with the calendar (the four full months before the month it is built in), so they can
 // span two years, and the tax screens' default year may hold only part of them. Each step therefore picks the year
 // its data is in, from the demo's own books start: Tax summary, Tax mapping, Year end and the CPA package use the year
@@ -208,12 +208,12 @@ async function completeAda(page: Page, year: number): Promise<void> {
   await page.keyboard.press("Escape");
   await expect(finder).toHaveCount(0);
   // Status order F20: what's missing, in the engine's order; the one card charge is excluded with its reason.
-  await expect(adaRow(page)).toContainText("Missing: TIN, W-9, address, entity type");
+  await expect(adaRow(page)).toContainText("Missing: Tax ID, W-9, address, entity type");
   await expect(adaRow(page)).toContainText(/Card payment [\d,]+\.\d{2}/);
 
   let panel = await openAda(page);
-  await panel.getByLabel("TIN type").selectOption({ label: "SSN" });
-  await panel.getByLabel("TIN", { exact: true }).fill(TIN);
+  await panel.getByLabel("Tax ID type").selectOption({ label: "SSN" });
+  await panel.getByLabel("Tax ID", { exact: true }).fill(TIN);
   await panel.getByLabel("W-9 received").fill(`${year}-01-15`);
   await savePayee(page, panel);
   await expect(adaRow(page)).toContainText("Missing: address, entity type");
@@ -223,9 +223,9 @@ async function completeAda(page: Page, year: number): Promise<void> {
   panel = await openAda(page);
   await expect(panel.getByText(TIN_MASKED, { exact: true })).toBeVisible();
   await expect(panel.getByText(TIN)).toHaveCount(0);
-  await panel.getByRole("button", { name: "Show TIN" }).click();
+  await panel.getByRole("button", { name: "Show tax ID" }).click();
   await expect(panel.getByText(TIN, { exact: true })).toBeVisible();
-  await panel.getByRole("button", { name: "Hide TIN" }).click();
+  await panel.getByRole("button", { name: "Hide tax ID" }).click();
   await expect(panel.getByText(TIN)).toHaveCount(0);
   await panel.getByLabel("Entity type").selectOption({ label: "Individual" });
   await panel.getByLabel("Street").fill("1 Example Lane");
@@ -242,7 +242,7 @@ const yearEndItem = (page: Page, label: string): Locator =>
 
 /**
  * Year end, in the year of the demo's last month. What that month leaves open is ✗: it is unreviewed, Café Rouge (in
- * every month) is left uncategorized on Uncategorized Cash Outflow, which has no tax line, and the demo never closes
+ * every month) is left uncategorized on Uncategorized Cash Outflow (which is never listed as needing a tax category), and the demo never closes
  * its books. The rest is ✓: card payments are matched, Ada was completed in step 3 (her ACH in every month is over
  * the threshold) and the demo's profile is whole.
  */
@@ -250,21 +250,18 @@ async function checkYearEnd(page: Page, year: number): Promise<void> {
   await nav(page).getByRole("link", { name: "Send to my CPA" }).click();
   await pickYear(page, year);
   await expect(h1(page, `Year end ${year}`)).toBeVisible();
-  const todo = [
-    "All transactions reviewed",
-    "No uncategorized balance",
-    "Books closed through Dec 31",
-    "Every account with activity has a tax line",
-  ];
+  const todo = ["All transactions reviewed", "No uncategorized balance", "Books locked through Dec 31"];
   const done = [
+    "Every category with activity has a tax category",
     "Transfers clear to zero",
     "Bank accounts match statements through Dec 31",
-    "1099 contractors complete",
     "Business details complete",
   ];
   for (const label of todo) await expect(yearEndItem(page, label)).toContainText("✗ To do");
   for (const label of done) await expect(yearEndItem(page, label)).toContainText("✓ Done");
-  await expect(page.getByText(`${todo.length} of ${todo.length + done.length} checks still to do`)).toBeVisible();
+  // A5: the demo's other payees paid over the threshold are unchecked, so 1099 needs a look rather than counting as done.
+  await expect(yearEndItem(page, "1099 contractors complete")).toContainText("Needs a look");
+  await expect(page.getByText(`${todo.length} of ${todo.length + done.length + 1} checks still to do`)).toBeVisible();
   await expect(page.getByRole("link", { name: "No uncategorized balance", exact: true })).toHaveAttribute(
     "href",
     new RegExp(`^/reports/general-ledger\\?from=${year}-01-01&to=${year}-12-31&ledger=[0-9a-f-]{36}$`),
@@ -274,7 +271,7 @@ async function checkYearEnd(page: Page, year: number): Promise<void> {
 /** Download anyway (not ready) → choose receipts (asked, never assumed) → Download; resolves with the zip's files by path. */
 async function downloadPackage(page: Page, year: number): Promise<Record<string, Uint8Array>> {
   await page.getByRole("button", { name: "Download anyway (not ready)" }).click();
-  const dialog = page.getByRole("dialog", { name: `CPA package for ${year}` });
+  const dialog = page.getByRole("dialog", { name: `Package for your CPA, ${year}` });
   const download = dialog.getByRole("button", { name: "Download", exact: true });
   await expect(download).toHaveAttribute("aria-disabled", "true");
   await dialog.getByRole("radio", { name: "Include receipts" }).check();
@@ -282,7 +279,7 @@ async function downloadPackage(page: Page, year: number): Promise<Record<string,
   await download.click();
   const saved = await downloading;
   expect(saved.suggestedFilename()).toMatch(new RegExp(`-${year}-cpa-package\\.zip$`));
-  await expect(page.getByRole("status", { name: "CPA package download" })).toContainText("Downloaded");
+  await expect(page.getByRole("status", { name: "Package for your CPA download" })).toContainText("Downloaded");
   const path = await saved.path();
   return unzipSync(new Uint8Array(await readFile(path)));
 }
@@ -333,7 +330,7 @@ async function checkTaxMoney(page: Page): Promise<void> {
   await card.getByRole("link", { name: "No amount entered" }).first().click();
   await expect(page).toHaveURL(/\/taxes\/tax-money$/);
   await expect(page.getByRole("heading", { level: 1, name: "Tax money" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Tax money" })).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 2, name: "Set-aside plan" })).toBeInViewport();
 
   await page.getByRole("button", { name: "Edit tax money" }).click();
   const panel = page.getByRole("dialog", { name: "Tax money" });

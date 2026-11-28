@@ -154,7 +154,7 @@ describe("Estimated tax card", () => {
       within(c).getByText(
         (_, el) =>
           el?.tagName === "P" &&
-          el.textContent === "Your tax account, Mercury Savings, is archived. Choose another in Settings → Tax money.",
+          el.textContent === "Your tax account, Mercury Savings, is archived. Choose another in Tax money.",
       ),
     ).toBeInTheDocument();
     expect(within(c).queryByText(/put aside in/)).not.toBeInTheDocument();

@@ -49,10 +49,21 @@ function RadioChoice({
   );
 }
 
-/** Asks for the year's CPA package and whether to include receipts (never assumed), then saves it. */
+/** What the package holds, above the Download button (spec §5.10). */
+const whatsInside = (year: number): string[] => [
+  `Profit & loss and balance sheet for ${year}`,
+  "Your year's totals by tax category",
+  "Every transaction for the year, for your CPA's detail",
+  "Contractors you paid, for 1099 forms (tax IDs masked)",
+  "Receipts, if you include them",
+  "A note to your CPA saying what's done and what isn't",
+];
+
+/** Asks for the year's package for your CPA and whether to include receipts (never assumed), then saves it. */
 export function PackageDialog({ taxYear, ready, toDo, onClose, onDownloaded, onStatus }: PackageDialogProps) {
   const fetchPackage = useCpaPackage();
   const name = useId();
+  const insideId = useId();
   const [includeReceipts, setIncludeReceipts] = useState<boolean | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +71,7 @@ export function PackageDialog({ taxYear, ready, toDo, onClose, onDownloaded, onS
     if (includeReceipts === null || pending) return;
     setPending(true);
     setError(null);
-    onStatus(`Preparing the CPA package for ${taxYear}…`);
+    onStatus(`Preparing the package for your CPA, ${taxYear}…`);
     try {
       const { fileName, blob } = await fetchPackage({ year: taxYear, includeReceipts });
       const name = fileName ?? `cpa-package-${taxYear}.zip`;
@@ -69,25 +80,36 @@ export function PackageDialog({ taxYear, ready, toDo, onClose, onDownloaded, onS
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setError(`Could not download the package: ${message}`);
-      onStatus("The CPA package could not be downloaded.");
+      onStatus("The package for your CPA could not be downloaded.");
       setPending(false);
     }
   };
   const footer = (
-    <>
-      <Button onClick={onClose}>Cancel</Button>
-      <Button variant="primary" aria-disabled={includeReceipts === null || pending || undefined} onClick={download}>
-        {pending ? "Preparing…" : "Download"}
-      </Button>
-    </>
+    <div className="mb-package__footer">
+      <div className="mb-package__buttons">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" aria-disabled={includeReceipts === null || pending || undefined} onClick={download}>
+          {pending ? "Preparing…" : "Download"}
+        </Button>
+      </div>
+      <p>Email this file to your tax professional.</p>
+    </div>
   );
   return (
-    <Dialog open onClose={onClose} size="sm" title={`CPA package for ${taxYear}`} footer={footer}>
+    <Dialog open onClose={onClose} size="sm" title={`Package for your CPA, ${taxYear}`} footer={footer}>
       <p>
         {ready
           ? "Ready for your CPA"
           : `Not ready: ${plural(toDo, "check")} still to do. The README inside says so too.`}
       </p>
+      <h3 id={insideId} className="mb-package__inside-title">
+        What's inside
+      </h3>
+      <ul className="mb-package__inside" aria-labelledby={insideId}>
+        {whatsInside(taxYear).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
       <fieldset className="mb-settings__check" disabled={pending}>
         <legend>Include receipts?</legend>
         <RadioChoice
@@ -118,13 +140,13 @@ export function PackageDialog({ taxYear, ready, toDo, onClose, onDownloaded, onS
 export function PackageButton({ taxYear, ready, toDo }: { taxYear: number; ready: boolean; toDo: number }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("");
-  const label = ready ? "Download CPA package" : "Download anyway (not ready)";
+  const label = ready ? "Download package for your CPA" : "Download anyway (not ready)";
   return (
     <>
       <Button size="sm" variant={ready ? "primary" : "secondary"} onClick={() => setOpen(true)}>
         {label}
       </Button>
-      <span className="mb-tax__status" role="status" aria-live="polite" aria-label="CPA package download">
+      <span className="mb-tax__status" role="status" aria-live="polite" aria-label="Package for your CPA download">
         {status}
       </span>
       {open ? (

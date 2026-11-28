@@ -39,7 +39,6 @@ type Source = "tasks" | "needsYou" | "yearEnd" | "close" | "importGate";
 const CORE_STILL_TO_FIX: Partial<Record<Source, string[]>> = {
   tasks: ["clearing balance", "posted"],
   needsYou: ["clearing balance", "posted"],
-  yearEnd: ["clearing account", "tax line"],
   close: ["cleanup task", "cleanup tasks", "clearing account", "clearing balance"],
   importGate: ["closed period", "posted"],
 };

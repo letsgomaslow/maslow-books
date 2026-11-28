@@ -195,6 +195,21 @@ describe("Lock a month", () => {
     expect(location()).toBe("/reports/general-ledger?from=2026-01-01&to=2026-10-31&ledger=L-uncat");
   });
 
+  test('A10: uncategorized transactions get a "Categorize {n} transactions" link to the filtered list', async () => {
+    renderLock(
+      lockRoutes({
+        [`GET ${co}/close/checklist`]: uncategorizedFailing(null, 2),
+        [`GET ${co}/transactions`]: { rows: [], total: 4 },
+      }),
+    );
+    const dialog = await openClose();
+    const link = await within(item(dialog, "Uncategorized balance")).findByRole("link", {
+      name: "Categorize 4 transactions",
+    });
+    expect(link).toHaveAttribute("href", "/transactions?method=uncategorized&from=2026-01-01&to=2026-10-31");
+    expect(within(dialog).queryByRole("link", { name: "View in General ledger" })).not.toBeInTheDocument();
+  });
+
   /** The checklist with "Bank statements match" failing on `count` months, and `fixes` offered beside it. */
   const mismatching = (count: number, fixes: CloseChecklist["startingBalanceFixes"] = []): CloseChecklist => {
     const base = checklist(0);

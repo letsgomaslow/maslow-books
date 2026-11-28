@@ -6,9 +6,10 @@ import { MeaningText } from "../help/MeaningText";
 /**
  * A "?" button beside a glossary word. It opens a popover with the word's meaning and a link to its Help entry
  * (`/help#words-{id}`). Enter or Space opens it; Esc closes it and returns focus to the button, and so does a click
- * or Tab outside. Esc is heard here first and stopped, so a dialog or the menu panel around it stays open.
+ * or Tab outside. A word whose meaning names a tax year (1099) says the `year` given, else the tax year pages open on.
+ * Esc is heard here first and stopped, so a dialog or the menu panel around it stays open.
  */
-export function HelpTerm({ id }: { id: string }) {
+export function HelpTerm({ id, year }: { id: string; year?: number }) {
   const entry = glossaryEntry(id);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -57,7 +58,7 @@ export function HelpTerm({ id }: { id: string }) {
         {open ? (
           <>
             <span className="mb-help-term__meaning">
-              <MeaningText entry={entry} />
+              <MeaningText entry={entry} year={year} />
             </span>
             <Link to={`/help#words-${entry.id}`} onClick={() => setOpen(false)}>
               More in Help

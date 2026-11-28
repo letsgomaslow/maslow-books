@@ -15,7 +15,7 @@ export const ENTITY_TYPE_LABELS: Record<EntityType, string> = {
 const ENTITY_TYPES = Object.keys(ENTITY_TYPE_LABELS) as EntityType[];
 
 const MISSING_LABELS: Record<MissingItem, string> = {
-  tin: "TIN",
+  tin: "Tax ID",
   w9: "W-9",
   address: "address",
   entityType: "entity type",

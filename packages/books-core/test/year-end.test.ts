@@ -122,12 +122,13 @@ describe("year-end checklist", () => {
       ["bankMatch", "Bank accounts match statements through Dec 31", "/reconciliation?year=2026"],
       ["contractors", "1099 contractors complete", "/taxes/contractors?year=2026"],
       ["business", "Business details complete", "/settings#your-business"],
-      ["closed", "Books closed through Dec 31", "/month-end/lock?date=2026-12-31"],
+      ["closed", "Books locked through Dec 31", "/month-end/lock?date=2026-12-31"],
       // No tax classification yet: the item fails with the reason and points at Settings (no 409 for the list).
-      ["mapped", "Every account with activity has a tax line", "/settings#your-business"],
+      ["mapped", "Every category with activity has a tax category", "/settings#your-business"],
     ]);
     expect(item(c, "mapped")).toMatchObject({ ok: false, count: null });
-    expect(item(c, "mapped").detail).toBe("Choose the tax classification in Settings → Business details first");
+    expect(item(c, "contractors").look).toBe(false);
+    expect(item(c, "mapped").detail).toBe("Choose the tax classification in Settings → Your business first");
     expect(c.ready).toBe(false);
   });
 
@@ -150,11 +151,11 @@ describe("year-end checklist", () => {
   });
 
   it("closing through Dec 31 passes item 6; an earlier close does not", async () => {
-    expect(item(await check(), "closed")).toMatchObject({ ok: false, detail: "The books aren't closed yet" });
+    expect(item(await check(), "closed")).toMatchObject({ ok: false, detail: "No month is locked yet" });
     await setCloseDate(db, companyId, "2026-06-30", "test");
-    expect(item(await check(), "closed")).toMatchObject({ ok: false, detail: "Closed through Jun 30, 2026" });
+    expect(item(await check(), "closed")).toMatchObject({ ok: false, detail: "Locked through Jun 30, 2026" });
     await setCloseDate(db, companyId, "2026-12-31", "test");
-    expect(item(await check(), "closed")).toMatchObject({ ok: true, detail: "Closed through Dec 31, 2026" });
+    expect(item(await check(), "closed")).toMatchObject({ ok: true, detail: "Locked through Dec 31, 2026" });
   });
 
   it("a schedule_c profile without an EIN passes item 5; an s_corp_1120s one fails it, naming only the field", async () => {
@@ -178,7 +179,7 @@ describe("year-end checklist", () => {
       ok: false,
       count: 1,
       amountCents: 4_000n,
-      detail: "$40.00 on 1 uncategorized account in 2026",
+      detail: "$40.00 uncategorized in 2026, money in and out added together",
       // Journal-only activity (no bank row): the link opens that one ledger's lines for the year.
       link: `/reports/general-ledger?from=2026-01-01&to=2026-12-31&ledger=${ledger("59900")}`,
     });
@@ -188,10 +189,29 @@ describe("year-end checklist", () => {
       count: 2,
       link: "/reports/general-ledger?from=2026-01-01&to=2026-12-31",
     });
+    // A10: uncategorized activity is the uncategorized item's to fix, never a category that needs a tax category.
     expect(item(c, "mapped")).toMatchObject({
+      ok: true,
+      count: 0,
+      detail: "Every category with activity in 2026 has a tax category",
+    });
+  });
+
+  it("A10: a category with no tax category is listed, and Uncategorized is left out of it", async () => {
+    await updateBusinessProfile(db, companyId, COMPLETE, "test");
+    const created = await createLedger(
+      db,
+      companyId,
+      { sortCode: "58800", name: "Owner Pay", type: "expense", normalSide: "debit" },
+      "test",
+    );
+    byCode.set("58800", created.id);
+    await post("2026-06-07", "58800", "10000", 5_000n);
+    await post("2026-06-08", "59900", "10000", 7_000n);
+    expect(item(await check(), "mapped")).toMatchObject({
       ok: false,
       count: 1,
-      detail: "1 account with activity in 2026 has no tax line: 59900 Uncategorized Cash Outflow",
+      detail: "1 category with activity in 2026 has no tax category: 58800 Owner Pay",
       link: "/taxes/mapping?year=2026",
     });
   });
@@ -202,7 +222,7 @@ describe("year-end checklist", () => {
       ok: false,
       count: 1,
       amountCents: 25_000n,
-      detail: "$250.00 left in 1 clearing account on Dec 31, 2026",
+      detail: "$250.00 in transfers that don't match up on Dec 31, 2026",
     });
     await post("2026-04-02", "10000", "19000", 25_000n);
     expect(item(await check(), "clearing")).toMatchObject({ ok: true, count: 0, amountCents: 0n });
@@ -212,13 +232,14 @@ describe("year-end checklist", () => {
     await bank("2026-02-09", "Ada Contracting ACH", -300_000n, "53180");
     await bank("2026-03-09", "Bob Builder ACH", -250_000n, "53180");
     let contractors = item(await check(), "contractors");
-    expect(contractors).toMatchObject({ ok: true, count: 0 });
+    // A5: nothing blocks, but unchecked payees mean it needs a look rather than counting as complete.
+    expect(contractors).toMatchObject({ ok: true, count: 0, look: true });
     expect(contractors.detail).toBe(
       "Every contractor who needs a 1099 has its details. 2 payees paid $2,000.00 or more not checked yet",
     );
     await savePayee(db, companyId, { name: "Ada Contracting", is1099: true, aliasKeys: ["ADA CONTRACTING"] }, "test");
     contractors = item(await check(), "contractors");
-    expect(contractors).toMatchObject({ ok: false, count: 1 });
+    expect(contractors).toMatchObject({ ok: false, count: 1, look: false });
     expect(contractors.detail).toBe(
       "1 contractor who needs a 1099 is missing details: Ada Contracting. 1 payee paid $2,000.00 or more not checked yet",
     );
@@ -415,11 +436,11 @@ describe("year-end owner-pay facts (Coach item 6)", () => {
     const f = await facts();
     expect(f.officerSalaryCents).toBe(5_400_000n);
     expect(f.uncounted).toEqual([{ ledgerId: id, name: "Owner Pay" }]);
-    expect(f.lines[2]).toBe("1 account with activity in 2026 has no tax line, so it isn't counted: Owner Pay.");
+    expect(f.lines[2]).toBe("1 category with activity in 2026 has no tax category, so it isn't counted: Owner Pay.");
     await addLedger("58900", "Owner Perks", "expense", "debit");
     await post("2026-08-02", "58900", "10000", 100n);
     expect((await facts()).lines[2]).toBe(
-      "2 accounts with activity in 2026 have no tax line, so they aren't counted: Owner Pay, Owner Perks.",
+      "2 categories with activity in 2026 have no tax category, so they aren't counted: Owner Pay, Owner Perks.",
     );
   });
 

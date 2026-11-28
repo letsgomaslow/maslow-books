@@ -50,7 +50,7 @@ export function ContractorsScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-tax">
       <PageHeader
         title="1099 contractors"
-        meta={<HelpTerm id="1099" />}
+        meta={<HelpTerm id="1099" year={year} />}
         subtitle="People you paid for work who may need a 1099 form from you."
         actions={
           <Button size="sm" onClick={() => setFinding(true)}>
@@ -94,7 +94,7 @@ function SummaryBody({ summary, onEdit }: { summary: ContractorSummary; onEdit: 
   );
 }
 
-const HEADERS = ["Name", "Entity type", "TIN", "W-9", "Reportable", "Excluded", "Status"] as const;
+const HEADERS = ["Name", "Entity type", "Tax ID", "W-9", "Reportable", "Excluded", "Status"] as const;
 
 function ContractorTable({ rows, onEdit }: { rows: ContractorRow[]; onEdit: (payeeId: string) => void }) {
   return (

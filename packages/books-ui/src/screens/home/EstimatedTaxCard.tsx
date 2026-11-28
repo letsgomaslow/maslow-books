@@ -106,7 +106,7 @@ function NextProgress({ money, next }: { money: TaxMoney; next: TaxMoneyDate }) 
     return (
       <p className="mb-home__note">
         {`Your tax account, ${account.name}, is archived. Choose another in `}
-        <Link to={TAX_MONEY_SETTINGS}>Settings → Tax money</Link>.
+        <Link to={TAX_MONEY_SETTINGS}>Tax money</Link>.
       </p>
     );
   }

@@ -2,30 +2,54 @@ import { useId } from "react";
 import { Link } from "react-router";
 import { useYearEnd } from "../../api/hooks";
 import type { IsoDate, OwnerPayFacts, YearEndChecklist, YearEndItem } from "../../api/types";
+import { CategorizeLink } from "../../components/CategorizeLink";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents } from "../../format/money";
 import { PackageButton } from "./PackageDialog";
 import { TaxYearPicker, useTaxYear } from "./TaxYearPicker";
 
-/** "Done" / "To do", with the glyph for sighted readers only: the status is the word. */
-function Status({ ok }: { ok: boolean }) {
+/**
+ * "Done" / "To do" / "Needs a look" (passing, but payees nobody has checked yet), with the glyph for sighted readers
+ * only: the status is the word.
+ */
+function Status({ item }: { item: YearEndItem }) {
+  const look = item.ok && item.look;
+  const tone = look ? "look" : item.ok ? "ok" : "todo";
+  const glyph = look ? "!" : item.ok ? "✓" : "✗";
+  const word = look ? "Needs a look" : item.ok ? "Done" : "To do";
   return (
-    <span className={`mb-year-end__status mb-year-end__status--${ok ? "ok" : "todo"}`}>
-      <span aria-hidden="true">{ok ? "✓" : "✗"}</span> {ok ? "Done" : "To do"}
+    <span className={`mb-year-end__status mb-year-end__status--${tone}`}>
+      <span aria-hidden="true">{glyph}</span> {word}
     </span>
   );
 }
 
+/** What a failing row offers beyond its label link: lock the year (D6), or categorize what is uncategorized (A10). */
+function RowAction({ item, taxYear }: { item: YearEndItem; taxYear: number }) {
+  if (item.ok) return null;
+  const to = `${taxYear}-12-31`;
+  if (item.key === "closed") {
+    return (
+      <Link className="mb-button mb-button--secondary mb-button--sm" to={`/month-end/lock?date=${to}`}>
+        {`Lock through Dec 31, ${taxYear}`}
+      </Link>
+    );
+  }
+  if (item.key === "uncategorized") return <CategorizeLink from={`${taxYear}-01-01`} to={to} />;
+  return null;
+}
+
 /** One check: its status, its label (a link to where it is fixed), what it found, and an amount when there is one. */
-function ItemRow({ item }: { item: YearEndItem }) {
+function ItemRow({ item, taxYear }: { item: YearEndItem; taxYear: number }) {
   const amount = item.amountCents !== null && item.amountCents !== "0" ? `$${formatCents(item.amountCents)}` : null;
   return (
     <li className="mb-year-end__item">
-      <Status ok={item.ok} />
+      <Status item={item} />
       <div className="mb-year-end__text">
         <Link to={item.link}>{item.label}</Link>
         <span className="mb-tax__line-note">{item.detail}</span>
+        <RowAction item={item} taxYear={taxYear} />
       </div>
       {amount ? <span className="mb-year-end__amount">{amount}</span> : null}
     </li>
@@ -46,7 +70,7 @@ function YearEndChecklistView({ checklist }: { checklist: YearEndChecklist }) {
       <p className="mb-year-end__summary">{readyText(checklist)}</p>
       <ul className="mb-year-end__list">
         {checklist.items.map((i) => (
-          <ItemRow key={i.key} item={i} />
+          <ItemRow key={i.key} item={i} taxYear={checklist.taxYear} />
         ))}
       </ul>
     </section>
@@ -68,11 +92,11 @@ function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
         </p>
       ))}
       {facts.ledgers.length > 0 ? (
-        <table className="mb-report-table mb-tax__table" aria-label="Salary and distributions by account">
+        <table className="mb-report-table mb-tax__table" aria-label="Salary and distributions by category">
           <thead>
             <tr>
               <th scope="col" className="mb-report-cell mb-report-cell--head">
-                Ledger
+                Category
               </th>
               <th scope="col" className="mb-report-cell mb-report-cell--head">
                 Amount

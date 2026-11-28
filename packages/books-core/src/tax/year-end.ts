@@ -33,6 +33,8 @@ export interface YearEndItem {
   amountCents: Cents | null;
   detail: string;
   link: string;
+  /** Passing, but something is worth a look first (1099: payees nobody has checked yet). It never blocks. */
+  look: boolean;
 }
 
 export interface YearEndChecklist {
@@ -58,7 +60,7 @@ export interface OwnerPayFacts {
   ledgers: { ledgerId: string; name: string; kind: "salary" | "distribution"; amountCents: Cents }[];
   /** Money out on the uncategorized outflow ledger in the window: some of it may be owner pay. */
   uncategorizedOutCents: Cents;
-  /** Expense or equity accounts with activity whose tax line nothing suggests: not counted, named. */
+  /** Expense or equity categories with activity whose tax category nothing suggests: not counted, named. */
   uncounted: { ledgerId: string; name: string }[];
   title: string;
   lines: string[];
@@ -89,6 +91,7 @@ async function reviewedItem(db: BooksDb, companyId: string, y: number): Promise<
         ? `Every bank transaction dated in ${y} is reviewed`
         : `${plural(count, "transaction")} dated in ${y} still to review`,
     link: `/transactions?review=unreviewed&from=${from}&to=${to}`,
+    look: false,
   };
 }
 
@@ -117,8 +120,9 @@ async function uncategorizedItem(db: BooksDb, companyId: string, y: number): Pro
     detail:
       count === 0
         ? `Nothing uncategorized in ${y}`
-        : `${dollars(amountCents)} on ${plural(count, "uncategorized account")} in ${y}`,
+        : `${dollars(amountCents)} uncategorized in ${y}, money in and out added together`,
     link: `/reports/general-ledger?from=${from}&to=${to}${only}`,
+    look: false,
   };
 }
 
@@ -134,9 +138,10 @@ async function clearingItem(db: BooksDb, companyId: string, y: number): Promise<
     amountCents: amount,
     detail:
       count === 0
-        ? `Transfer clearing accounts are at zero on ${formatLongDate(to)}`
-        : `${dollars(amount)} left in ${plural(count, "clearing account")} on ${formatLongDate(to)}`,
+        ? `Transfers that don't match up are at zero on ${formatLongDate(to)}`
+        : `${dollars(amount)} in transfers that don't match up on ${formatLongDate(to)}`,
     link: "/cleanup-tasks",
+    look: false,
   };
 }
 
@@ -164,6 +169,7 @@ async function bankMatchItem(db: BooksDb, companyId: string, y: number, today: s
       count: match.mismatched,
       detail: `Doesn't match your bank: ${parts.join("; ")}`,
       link: `/reconciliation?account=${failing[0]?.sourceAccountId}&year=${y}`,
+      look: false,
     };
   }
   // The note counts through the earlier of Dec 31 and last month's end, in `bankMatch`'s distinct calendar months (18
@@ -178,6 +184,7 @@ async function bankMatchItem(db: BooksDb, companyId: string, y: number, today: s
     count: 0,
     detail: `Every ${y} statement matches your bank${note}`,
     link: `/reconciliation?year=${y}`,
+    look: false,
   };
 }
 
@@ -206,6 +213,7 @@ async function contractorsItem(db: BooksDb, companyId: string, y: number): Promi
     amountCents: null,
     detail: parts.join(". "),
     link: `/taxes/contractors?year=${y}`,
+    look: blocking.length === 0 && unlooked > 0,
   };
 }
 
@@ -233,48 +241,52 @@ function businessItem(profile: BusinessProfile): YearEndItem {
         ? "Legal name, tax classification, EIN and address are on file"
         : `Missing: ${missing.join(", ")}`,
     link: "/settings#your-business",
+    look: false,
   };
 }
 
-/** 7. The books are closed through Dec 31 of the year. */
+/** 7. The books are locked through Dec 31 of the year. */
 function closedItem(closeDate: string | null, y: number): YearEndItem {
   const { to } = yearBounds(y);
   return {
     key: "closed",
-    label: "Books closed through Dec 31",
+    label: "Books locked through Dec 31",
     ok: closeDate !== null && closeDate >= to,
     count: null,
     amountCents: null,
-    detail: closeDate === null ? "The books aren't closed yet" : `Closed through ${formatLongDate(closeDate)}`,
+    detail: closeDate === null ? "No month is locked yet" : `Locked through ${formatLongDate(closeDate)}`,
     link: `/month-end/lock?date=${y}-12-31`,
+    look: false,
   };
 }
 
 /**
- * 8. Every P&L ledger with activity in the year has a tax line (ruling F1: the summary's `unmapped`). With no tax
- * classification, or a year no catalog covers, the item fails with the reason instead of failing the checklist.
+ * 8. Every P&L category with activity in the year has a tax category (ruling F1: the summary's `unmapped`, which
+ * never lists Uncategorized: that is the "No uncategorized balance" item's to fix). With no tax classification, or a
+ * year no catalog covers, the item fails with the reason instead of failing the checklist.
  */
 async function mappedItem(db: BooksDb, companyId: string, y: number): Promise<YearEndItem> {
-  const base = { key: "mapped", label: "Every account with activity has a tax line", amountCents: null } as const;
+  const base = { key: "mapped", label: "Every category with activity has a tax category", amountCents: null } as const;
   try {
     const { unmapped } = await taxSummary(db, companyId, { taxYear: y });
     const names = unmapped.map((u) => `${u.code} ${u.name}`).join(", ");
     const n = unmapped.length;
     const detail =
       n === 0
-        ? `Every account with activity in ${y} has a tax line`
-        : `${plural(n, "account")} with activity in ${y} ${n === 1 ? "has" : "have"} no tax line: ${names}`;
-    return { ...base, ok: n === 0, count: n, detail, link: `/taxes/mapping?year=${y}` };
+        ? `Every category with activity in ${y} has a tax category`
+        : `${plural(n, "category", "categories")} with activity in ${y} ${n === 1 ? "has" : "have"} no tax category: ${names}`;
+    return { ...base, ok: n === 0, count: n, detail, link: `/taxes/mapping?year=${y}`, look: false };
   } catch (e) {
     if (!(e instanceof TaxError) || e.code === "UNKNOWN_TAX_LINE") throw e;
     const noForm = e.code === "NO_TAX_CLASSIFICATION";
-    const detail = noForm ? "Choose the tax classification in Settings → Business details first" : e.message;
+    const detail = noForm ? "Choose the tax classification in Settings → Your business first" : e.message;
     return {
       ...base,
       ok: false,
       count: null,
       detail,
       link: noForm ? "/settings#your-business" : `/taxes/mapping?year=${y}`,
+      look: false,
     };
   }
 }
@@ -334,8 +346,8 @@ function ownerPayLines(f: Omit<OwnerPayFacts, "title" | "lines" | "questions">):
     const names = f.uncounted.map((u) => u.name).join(", ");
     lines.push(
       n === 1
-        ? `1 account with activity in ${y} has no tax line, so it isn't counted: ${names}.`
-        : `${n} accounts with activity in ${y} have no tax line, so they aren't counted: ${names}.`,
+        ? `1 category with activity in ${y} has no tax category, so it isn't counted: ${names}.`
+        : `${n} categories with activity in ${y} have no tax category, so they aren't counted: ${names}.`,
     );
   }
   return lines;

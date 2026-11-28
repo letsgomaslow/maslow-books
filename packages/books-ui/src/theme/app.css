@@ -3837,6 +3837,39 @@ a.mb-button {
   font-weight: 600;
 }
 
+/* The package dialog's "What's inside" list. */
+.mb-package__inside-title {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mb-package__inside {
+  margin: 0 0 12px;
+  padding-inline-start: 20px;
+  font-size: 13px;
+}
+
+/* The dialog footer when a line sits under the buttons ("Email this file to your tax professional."). */
+.mb-package__footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+
+.mb-package__buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.mb-package__footer p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 .mb-tax__section {
   display: flex;
   flex-direction: column;
@@ -4007,6 +4040,10 @@ a.mb-button {
 
 .mb-year-end__status--todo {
   color: var(--tone-negative);
+}
+
+.mb-year-end__status--look {
+  color: var(--tone-warning);
 }
 
 .mb-year-end__amount {

@@ -5,7 +5,8 @@ import type { Company, IsoDate } from "../../api/types";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { useHashTarget } from "../../components/useHashTarget";
-import { formatDate, todayIso } from "../../format/date";
+import { todayIso } from "../../format/date";
+import { returnFiled } from "../../format/returnFiled";
 import { AiProvidersSection } from "./ai/AiProvidersSection";
 import { BusinessSection } from "./BusinessSection";
 import { MercurySection } from "./mercury/MercurySection";
@@ -98,13 +99,6 @@ function Contents({ sections }: { sections: SectionInfo[] }) {
       </ul>
     </nav>
   );
-}
-
-/** "Return filed for 2025" when the date is a year end; any other date reads "Return filed through {date}". */
-function returnFiled(date: IsoDate | null): { label: string; value: string } {
-  if (!date) return { label: "Return filed for", value: "Not set" };
-  if (date.endsWith("-12-31")) return { label: "Return filed for", value: date.slice(0, 4) };
-  return { label: "Return filed through", value: formatDate(date, "long") };
 }
 
 interface TaxesSectionProps {

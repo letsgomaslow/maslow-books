@@ -1078,7 +1078,8 @@ const TAX_SUMMARY: TaxSummary = {
     deductibleDeductionsCents: "20000",
     otherNetCents: "5000",
   },
-  unmapped: [{ ledgerId: "L-uncat", code: "59900", name: "Uncategorized Cash Outflow", amountCents: "5000" }],
+  // Uncategorized is never listed as needing a tax category (A10): only a real category without one is.
+  unmapped: [{ ledgerId: "L-pay", code: "58800", name: "Owner Pay", amountCents: "7000" }],
   uncategorizedCents: "5000",
 };
 
@@ -1089,6 +1090,7 @@ const taxSummary: OwnerPage = {
     ...shellRoutes(),
     [`GET ${co}/business-profile`]: { taxClassification: "schedule_c" },
     [`GET ${co}/tax/summary`]: TAX_SUMMARY,
+    [`GET ${co}/transactions`]: { rows: [], total: 2 },
     [`GET ${co}/ledgers`]: [],
   }),
   ready: "Gross receipts or sales",
@@ -1155,7 +1157,11 @@ const contractors: OwnerPage = {
 const yearEnd: OwnerPage = {
   path: "/taxes/year-end",
   screens: at("/taxes/year-end", createElement(YearEndScreen, { today: "2026-11-23" })),
-  routes: () => ({ ...shellRoutes(), [`GET ${co}/tax/year-end`]: NOT_READY }),
+  routes: () => ({
+    ...shellRoutes(),
+    [`GET ${co}/tax/year-end`]: NOT_READY,
+    [`GET ${co}/transactions`]: { rows: [], total: 3 },
+  }),
   ready: "All transactions reviewed",
 };
 

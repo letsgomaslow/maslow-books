@@ -6,6 +6,7 @@ import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { formatDate, isIsoDate } from "../../format/date";
+import { returnFiled } from "../../format/returnFiled";
 import { previousMonthEnd } from "./CloseDialog";
 import { ConfirmField, useCloseDateWrite } from "./closeShared";
 
@@ -23,12 +24,6 @@ function problemWith(date: string, closeDate: IsoDate, floor: IsoDate | null): s
   if (date >= closeDate) return `Choose a date before ${formatDate(closeDate, "long")}.`;
   if (floor !== null && date < floor) return `Choose a date on or after ${formatDate(floor, "long")}.`;
   return null;
-}
-
-/** Settings' words for the filed date: "Return filed for 2025" at a year end, else "Return filed through {date}". */
-function returnFiled(floor: IsoDate): { label: string; value: string } {
-  if (floor.endsWith("-12-31")) return { label: "Return filed for", value: floor.slice(0, 4) };
-  return { label: "Return filed through", value: formatDate(floor, "long") };
 }
 
 /** The floor message: earlier years stay locked, or, when the floor reaches the lock date, nothing can unlock. */
