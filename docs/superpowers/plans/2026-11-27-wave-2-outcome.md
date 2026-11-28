@@ -25,11 +25,11 @@
 | 15 | One sentence and one next step on every empty page; "Clear filters" when filters hide everything | 49ec025..b78e2f9 |
 | 16 | Closing guards (`STILL_TO_FIX` and `CORE_STILL_TO_FIX` empty, bank name equal in UI and core); e2e on the new words; this doc | b78e2f9..f6d6a08, plus this doc |
 
-## Verification (at f6d6a08)
+## Verification (at Task 16b, after c2b6ee7)
 
-- core 1371 passed / 1 skipped; books-ui 745; books-local 429; typecheck and lint clean, in one run with no flakes.
+- core 1372 passed / 1 skipped; books-ui 751; books-local 429; typecheck and lint clean, in one run with no flakes.
   The wave started at 1343 (+1 skipped) / 554 / 420.
-- e2e 40/40, run from a copy outside the worktree (R5). The wave started at 27/27.
+- e2e 40/40 (after one run where the Tax summary e2e still looked for code-prefixed names), run from a copy outside the worktree (R5). The wave started at 27/27.
   - Before Task 16's word fixes, the full run was 12 failed / 28 passed, every failure on an old word or nav label.
   - After the fixes, one real failure remained. needs-you test 14 looked for "Money out", and Rules now reads "When a
     money out description contains…".
@@ -38,6 +38,17 @@
   `bank-name.test.ts` keeps the UI's `BANK_CONNECTION_NAME` equal to core's, reading core's file as text.
 - Tasks 1–15 each passed a task review (spec and quality), with fix rounds where a review asked for them. Task 16
   awaits its review.
+
+## Walkthrough fixes (Task 16b)
+
+Five of the eight walkthrough issues were fixed before merge (R35):
+- Balance sheet **?** popovers show: a name cell holding a **?** no longer clips (`mb-report-cell--help`).
+- A locked entry says "Locked through {date}. Transactions on or before this date can't change."
+- No category codes on owner pages: Tax summary and Send to my CPA's "has a tax category" list show names, plus the
+  type when two share one and the code only when they still clash. The CPA package README keeps codes.
+- Send to my CPA: the status column fits "! Needs a look", and the Lock through button keeps its own width.
+- Owner money reads "$54.00" in the Lock dialog's carry-over note and the "says … · your books say …" lines.
+- Report tables head the column "Category"; the entry panel's Type row says "Debit card" and the like.
 
 ## Walkthrough on a copy of the owner's books
 
@@ -60,7 +71,7 @@ git-ignored workspace.
     popovers outside reports.
   - Not exercised in this data: the "says …" lines (To fix was empty) and "Return filed for · Not set" (a return date
     is set).
-- **8 issues found**, listed in the backlog below.
+- **8 issues found**: 5 fixed in Task 16b (above), 3 left in the backlog below.
 
 ## Backlog (deferred)
 
@@ -76,24 +87,16 @@ git-ignored workspace.
 **Names:** the starter category "Opening Balance Retained Earnings" (80100) keeps its name (R11). The owner sees it on the
 Balance sheet under "Owner money (equity)". Renaming it is a starter change plus a decision about stored names.
 
-**Found in the walkthrough (8):**
-1. The Balance sheet **?** popovers ("Money you owe", "Owner money") are clipped by their table cell and show nothing.
-2. An entry in a locked month says "This period is closed (books closed through {date})"
-   (`components/ClosedPeriodNote.tsx`), while everywhere else says "Locked through {date}".
-   - The guard can't see inside the entry panel.
-   - The e2e `expectReadOnlyEntry` asserts the current text.
-3. Category codes show on owner pages: Tax summary's category rows, and Send to my CPA's "has a tax category" detail.
-4. Send to my CPA: "! Needs a look" runs into its check's link, and the D6 "Lock through Dec 31, {year}" button
-   stretches the whole row. An observation, not a defect: the button is offered for the current year before it ends,
-   because the default tax year is the current one after Apr 15 (as specified).
-5. Three owner page titles differ from their nav labels, and the spec doesn't name titles:
+**Found in the walkthrough, still open:**
+1. Three owner page titles differ from their nav labels, and the spec doesn't name titles:
    - All transactions: "Transactions";
    - Add transactions: "Import";
    - Send to my CPA: "Year end {year}".
-6. The Lock dialog's carry-over note shows an amount without "$" (the same problem as the "says 54.00" item).
-7. The period strip's year label is clipped at its left edge (":026").
-8. Report tables head the category column "Account"; the entry panel's "Type" row shows the bank's method kind
-   ("Outgoing debit").
+2. The D6 "Lock through Dec 31, {year}" button is offered for the current year before it ends, because the default tax
+   year is the current one after Apr 15 (as specified). An observation, not a defect; the offer rule is unchanged.
+3. The period strip's year label is clipped at its left edge (":026"). Not caused by Wave 2: `PeriodPicker.tsx` and the
+   `.mb-timeline` and `.mb-header__period` rules are identical at `ce4c503`. The label sits inside a horizontally
+   scrolling strip and is cut whenever the strip scrolls a January cell partly out of view. Goes to the backlog.
 
 **Deferred minors from the task reviews (one line each, by area):**
 
@@ -152,8 +155,7 @@ Balance sheet under "Owner money (equity)". Renaming it is a starter change plus
 *Month end and To fix*
 - `useTitleFocusWhenNoTarget` and row focus don't check `document.activeElement` (could take focus from someone who tabbed while loading).
 - `CardPaymentsScreen.tsx:197` has a literal "Mercury" column header; use `BANK_CONNECTION_NAME`.
-- The "says" lines show amounts without "$" ("says 54.00 · your books say 45.00"); owner money should read "$54.00".
-- `taskCopy` `parseDollars` silently falls back to the Amount line on an unexpected string; `dollars()` re-implements core `money()`.
+- `taskCopy` `parseDollars` silently falls back to the Amount line on an unexpected string; `dollars()` is now one shared UI helper (core `money()` remains separate).
 
 *Fix in a later month*
 - A category pick inside Accounting view counts as an edit (hides the plain pickers; Reset wipes plain picks).
@@ -190,7 +192,6 @@ Balance sheet under "Owner money (equity)". Renaming it is a starter change plus
 - A failed count query leaves "Loading transactions…" / "Loading journal entries…" forever; the Journal count keeps its previous answer across a period change (a brief wrong-case flash).
 
 *Tests and e2e*
-- e2e `expectReadOnlyEntry` still asserts the old locked-entry note, because that is what the screen shows (walkthrough issue 2).
 
 ## Rulings made on the owner's behalf (exhaustive, in order)
 
@@ -231,4 +232,5 @@ Balance sheet under "Owner money (equity)". Renaming it is a starter change plus
 - R31: CLI `books tasks` prints the pre-Wave-2 titles; stored titles carry the new words — spec §5.3 names CLI output as unchanged.
 - R32: the walkthrough runs on a one-time `rsync` copy of the owner's data with no token, no Mercury, fake AI, port 5191 — the original is never opened or written.
 - R33: three empty cases on Transactions and Journal entries — nothing yet (the §5.7 sentence), filters hide everything ("No … match these filters." + Clear filters), the chosen period is empty ("No transactions in this period.") — §5.7 gives no period sentence.
+- R35: the walkthrough's issues 1, 2, 3, 4 (layout), 6 and 8 are fixed before merge; 5, the D6 offer rule and 7 stay in the backlog.
 - Task 16: the shared e2e `accountantLink` helper reads the group's `aria-expanded` instead of a non-waiting `isVisible()` — the old check could fold an open group.

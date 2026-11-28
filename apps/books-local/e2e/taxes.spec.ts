@@ -121,19 +121,19 @@ async function checkTaxSummary(page: Page, year: number): Promise<Before> {
   expect(fullCents).toBeGreaterThan(0n);
   expect(deductibleCents * 2n - fullCents).toBeGreaterThanOrEqual(-1n);
   expect(deductibleCents * 2n - fullCents).toBeLessThanOrEqual(1n);
-  const k16c = rowNamed(page, "55500 Meals — non-deductible part", page.getByRole("region", { name: "Schedule K" }));
+  const k16c = rowNamed(page, "Meals — non-deductible part", page.getByRole("region", { name: "Schedule K" }));
   await expect(k16c.getByRole("cell").nth(1)).toHaveText(moneyText(fullCents - deductibleCents));
 
   // A line 20 ledger's amount opens the year's lines in the drill drawer.
-  const drill = page.getByRole("button", { name: `55500 Meals, ${year}: ${moneyText(fullCents)}` });
+  const drill = page.getByRole("button", { name: `Meals, ${year}: ${moneyText(fullCents)}` });
   await drill.click();
-  const drawer = page.getByRole("dialog", { name: "55500 Meals" });
+  const drawer = page.getByRole("dialog", { name: "Meals" });
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("grid").getByRole("row").nth(1)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
 
-  const software = page.getByRole("button", { name: new RegExp(`^54020 Software and Subscriptions, ${year}: `) });
+  const software = page.getByRole("button", { name: new RegExp(`^Software and Subscriptions, ${year}: `) });
   const before = {
     softwareCents: await amountIn(software),
     line9Cents: await lineAmount(page, "s.repairs"),
