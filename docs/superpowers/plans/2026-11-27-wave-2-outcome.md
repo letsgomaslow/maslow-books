@@ -59,7 +59,7 @@ The walkthrough found 8 issues (issue 4 has two parts, 4a and 4b). Issues 1, 2, 
 All three important issues were fixed, by ruling R36 (the reviewer left I3 to the owner; it was ruled fix because it
 is UI-only, reachable at tax time, and row 2 otherwise overstated what shipped):
 - **I1, a lost server swapped the data on screen for a second alert.** One helper, `loadState` (with `screenError` for
-  an alert beside data), decides the load of every screen that branched on its own query error (and `screenError` the alerts beside data): its own data stays with no alert of its own; no data and
+  an alert beside data), decides the load of every screen that branched on its own query error: its own data stays with no alert of its own; no data and
   `UNREACHABLE` shows the loading line, never the empty state; any other error keeps the screen's alert. The banner and
   the helper share one `UNREACHABLE` predicate.
 - **I2, two core task titles used accounting words.** "Debt with no recorded borrowing: …" and "Owner money
@@ -130,6 +130,15 @@ the connection is meant; build them from `BANK_CONNECTION_NAME` in one sweep (no
   failed refetch, but a *first* load that fails as UNREACHABLE shows their own alert beside the banner. Fix: skip a
   query whose last error was UNREACHABLE in `failed()`; then check each caller doesn't fall through to an empty line
   when `failure` is null and there is no data (TaxMoneySection first).
+- Fix-wave residuals (R37):
+  - `loadState` shows a screen's own data with no alert after any failed refetch, so a non-network error (a 500)
+    on a refetch leaves stale data with no notice; only `UNREACHABLE` has the banner. Show a quiet "couldn't
+    refresh" note for other errors.
+  - The failed-count alert on Transactions and Journal entries quotes `inPeriod.error ?? anywhere.error`, which can
+    be a stale message after filters change; `screenError(inPeriod) ?? screenError(anywhere)` is exact.
+  - No test pins "Use suggested category" for a transaction dated exactly on the lock date (the code's `<=` is right).
+  - The bulk tag dialog and other mutation `ErrorAlert`s outside R36 still show the server's words; route them
+    through `plainError`.
 - M9: the Needs you title for a statement mismatch prints an ISO date ("… on 2026-10-31", `detectors.ts:200`).
   Changing the stored title changes CLI output, so it needs a legacy path in `legacyTitle` first.
 
@@ -295,3 +304,4 @@ Balance sheet under "Owner money (equity)". Renaming it is a starter change plus
 - (16b) "$54.00" and "$45.00 → $54.00" in this doc are the spec's own A11 example values (§5.11), not owner figures — kept.
 - Task 16: the shared e2e `accountantLink` helper reads the group's `aria-expanded` instead of a non-waiting `isVisible()` — the old check could fold an open group.
 - R36: the final-review fix wave fixes I1, I2, I3 (the UI side: plain write errors and no "Use suggested category" on a locked transaction; core messages unchanged), M1, M2, M3, M4 (only the literal this wave wrote), M7, M10 and M11; the older bank-name literals, M5, M6, M8 and M9 go to the backlog — I1 is a named hard case, I2 and I3 miss Goals 1 and 3 on owner screens, the rest are one-liners in lines this wave wrote.
+- R37: the fix wave's re-review residuals are parked in the backlog (no second fix wave): stale data with no notice after a non-network refetch error, a possibly stale count-error message, no equal-to-lock-date test, and mutation alerts outside R36 — none loses data or blocks a task, and the banner covers the lost-server case the wave promised.
