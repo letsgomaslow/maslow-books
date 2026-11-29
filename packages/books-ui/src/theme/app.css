@@ -5060,6 +5060,7 @@ a.mb-button {
     min-width: 0;
     padding: 0;
     border: 0;
+    background: transparent;
     font-size: 13px;
     font-weight: 600;
     color: var(--coach-muted);
