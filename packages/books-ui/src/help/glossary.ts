@@ -97,6 +97,12 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     retired: ["cleanup task", "cleanup tasks"],
   },
   {
+    id: "wrap-up",
+    term: "Wrap up",
+    meaning: "The monthly job: check against the bank, answer what's left, then lock the month",
+    seeAlso: ["lock"],
+  },
+  {
     id: "lock",
     term: "Lock",
     meaning: "Stops accidental changes to a finished month",
@@ -213,8 +219,9 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     id: "send-to-my-cpa",
-    term: "Send to my CPA",
+    term: "Send to your accountant",
     meaning: "Shows what's done and what's left for the year, and makes the package for your CPA",
+    retired: ["send to my cpa"],
     seeAlso: ["package-for-your-cpa"],
   },
 ];

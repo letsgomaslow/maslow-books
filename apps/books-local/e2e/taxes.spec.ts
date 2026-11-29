@@ -244,7 +244,7 @@ const yearEndItem = (page: Page, label: string): Locator =>
 async function checkYearEnd(page: Page, year: number): Promise<void> {
   await openPage(page, "Taxes", "Send to your accountant");
   await pickYear(page, year);
-  await expect(h1(page, `Year end ${year}`)).toBeVisible();
+  await expect(h1(page, "Send to your accountant")).toBeVisible();
   const todo = ["All transactions reviewed", "No uncategorized balance", "Books locked through Dec 31"];
   const done = [
     "Every category with activity has a tax category",

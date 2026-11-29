@@ -21,7 +21,7 @@ describe("report name cells with a ? (walkthrough 1)", () => {
   });
 });
 
-describe("Send to my CPA rows (walkthrough 4)", () => {
+describe("Send to your accountant rows (walkthrough 4)", () => {
   test("the status column fits the longest status, and the row's button keeps its own width", () => {
     const columns = /grid-template-columns:\s*(\d+)px/.exec(rule(".mb-year-end__item"));
     expect(Number(columns?.[1])).toBeGreaterThanOrEqual(112);

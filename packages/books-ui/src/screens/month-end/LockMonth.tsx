@@ -14,11 +14,13 @@ const lockedText = (company: Company): string =>
 interface MonthCloseProps {
   company: Company;
   readOnly: boolean;
+  /** The month the page offers to lock (`October`), or null when there is no single month. */
+  month: string | null;
   onOpen: (dialog: LockDialog) => void;
 }
 
 /** The lock status and its buttons: the checklist and the lock dialog, and Unlock once a month is locked. */
-export function MonthCloseSection({ company, readOnly, onOpen }: MonthCloseProps) {
+export function MonthCloseSection({ company, readOnly, month, onOpen }: MonthCloseProps) {
   const headingId = useId();
   return (
     <section className="mb-settings__section" aria-labelledby={headingId}>
@@ -32,7 +34,7 @@ export function MonthCloseSection({ company, readOnly, onOpen }: MonthCloseProps
         ) : (
           <>
             <Button variant="primary" onClick={() => onOpen("close")}>
-              Lock through…
+              {month ? `Lock ${month}` : "Lock through…"}
             </Button>
             {company.closeDate ? <Button onClick={() => onOpen("reopen")}>Unlock</Button> : null}
           </>

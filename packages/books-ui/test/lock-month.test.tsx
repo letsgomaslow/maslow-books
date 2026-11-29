@@ -97,8 +97,8 @@ function held(): { promise: Promise<unknown>; settle: (answer: unknown) => void 
 }
 const location = () => screen.getByTestId("location").textContent ?? "";
 
-async function openClose() {
-  await userEvent.click(await screen.findByRole("button", { name: "Lock through…" }));
+async function openClose(button = "Lock October") {
+  await userEvent.click(await screen.findByRole("button", { name: button }));
   return screen.findByRole("dialog", { name: "Lock a month" });
 }
 const item = (dialog: HTMLElement, label: string) => {
@@ -107,10 +107,69 @@ const item = (dialog: HTMLElement, label: string) => {
   return li;
 };
 
+describe("Wrap up", () => {
+  test("the lock page is titled Wrap up October and its button says Lock October", async () => {
+    renderLock();
+    expect(await screen.findByRole("heading", { level: 1, name: "Wrap up October" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Lock October" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lock through…" })).not.toBeInTheDocument();
+  });
+
+  test("a ?date in another month names that month; a month already locked has no single month to wrap up", async () => {
+    renderLock(lockRoutes(), "/month-end/lock?date=2026-09-30");
+    expect(await screen.findByRole("heading", { level: 1, name: "Wrap up September" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Lock September" })).toBeInTheDocument();
+  });
+
+  test("with everything locked the title is plain and the button keeps its old words", async () => {
+    renderLock(lockRoutes({ "GET /api/companies": [{ ...WORKING, closeDate: "2026-10-31" }, MIRROR] }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Wrap up a month" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Lock through…" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Before you lock October" })).not.toBeInTheDocument();
+  });
+
+  test("the checklist maps the close checks: done, needs you (with the fix link) and not yet", async () => {
+    renderLock(lockRoutes({ [`GET ${co}/close/checklist`]: checklist(1) }));
+    const region = await screen.findByRole("region", { name: "Before you lock October" });
+    const row = (label: string) => {
+      const li = within(region).getByText(label).closest("li");
+      if (!li) throw new Error(`no row ${label}`);
+      return li;
+    };
+    await within(region).findByText("Transactions to review");
+    expect(row("Transactions to review")).toHaveTextContent("Needs you");
+    expect(within(row("Transactions to review")).getByRole("link", { name: "Review transactions" })).toHaveAttribute(
+      "href",
+      "/transactions?review=unreviewed&from=2026-01-01&to=2026-10-31",
+    );
+    expect(row("Things to fix")).toHaveTextContent("Done");
+    expect(row("Months with no statement")).toHaveTextContent("Not yet");
+    expect(within(row("Months with no statement")).getByRole("link", { name: "Add statements" })).toHaveAttribute(
+      "href",
+      "/reconciliation",
+    );
+    expect(within(row("Check against the bank")).getByRole("link", { name: "Check against the bank" })).toHaveAttribute(
+      "href",
+      "/reconciliation",
+    );
+    expect(row("Check against the bank")).toHaveTextContent("Done");
+  });
+
+  test("a failing bank match makes Check against the bank need you", async () => {
+    const base = checklist(0);
+    const items = base.items.map((i) => (i.key === "bankMatch" ? { ...i, count: 2, ok: false } : i));
+    renderLock(lockRoutes({ [`GET ${co}/close/checklist`]: { ...base, items, canClose: false } }));
+    const region = await screen.findByRole("region", { name: "Before you lock October" });
+    const li = (await within(region).findByText("Check against the bank")).closest("li");
+    expect(li).toHaveTextContent("Needs you");
+    expect(li).toHaveTextContent("2 months don't match your bank");
+  });
+});
+
 describe("Lock a month", () => {
   test("says no month is locked yet", async () => {
     renderLock(lockRoutes({ "GET /api/companies": [{ ...WORKING, closeDate: null }, MIRROR] }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Lock a month" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Wrap up October" })).toBeInTheDocument();
     expect(
       await screen.findByText(
         "No month is locked yet. Lock a month once it matches the bank and nothing is left to fix.",
@@ -139,7 +198,7 @@ describe("Lock a month", () => {
 
   test("presets the date from ?date", async () => {
     renderLock(lockRoutes(), "/month-end/lock?date=2026-09-30");
-    const dialog = await openClose();
+    const dialog = await openClose("Lock September");
     expect(within(dialog).getByLabelText("Lock through")).toHaveValue("2026-09-30");
   });
 
@@ -379,7 +438,7 @@ describe("Lock a month", () => {
 
   test("closing the close and unlock dialogs (Cancel or Esc) returns focus to their trigger", async () => {
     renderLock();
-    const lockTrigger = await screen.findByRole("button", { name: "Lock through…" });
+    const lockTrigger = await screen.findByRole("button", { name: "Lock October" });
     for (const close of ["cancel", "escape"] as const) {
       await userEvent.click(lockTrigger);
       const dialog = await screen.findByRole("dialog", { name: "Lock a month" });
@@ -407,7 +466,7 @@ describe("Lock a month", () => {
     expect(await within(dialog).findByText("Transactions to review")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Lock" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Unlock" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Lock through…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lock October" })).not.toBeInTheDocument();
     expect(writes(calls)).toEqual([]);
   });
 

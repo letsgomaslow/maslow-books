@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ContractorSummary, ContractorsScreen, GLOSSARY, HelpScreen } from "../src/index";
+import { type ContractorSummary, ContractorsScreen, GLOSSARY, glossaryEntry, HelpScreen } from "../src/index";
 import { defaultRoutes, renderInShell, requestedUrls, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -75,6 +75,18 @@ describe("Help", () => {
       const marked = [...li.querySelectorAll("[data-cpa-word]")].map((n) => n.textContent);
       expect(marked).toEqual([entry.cpaWord]);
     }
+  });
+
+  it("Help lists Wrap up and links it to Lock", async () => {
+    renderHelp();
+    await screen.findByRole("heading", { level: 1, name: "Help" });
+    const wrap = within(document.getElementById("words-wrap-up") as HTMLElement);
+    expect(wrap.getByRole("heading", { name: "Wrap up" })).toBeInTheDocument();
+    expect(
+      wrap.getByText("The monthly job: check against the bank, answer what's left, then lock the month."),
+    ).toBeInTheDocument();
+    expect(glossaryEntry("wrap-up").seeAlso).toEqual(["lock"]);
+    expect(glossaryEntry("wrap-up").retired).toBeUndefined();
   });
 
   it("reads the 1099 threshold from the API", async () => {

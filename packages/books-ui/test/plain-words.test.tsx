@@ -32,6 +32,12 @@ describe("findRetiredWords", () => {
     expect(findRetiredWords("Opening\n  balance")).toEqual(["opening balance"]);
     expect(findRetiredWords("Chart of accounts")).toEqual(["chart of accounts"]);
   });
+  it("no owner screen says Send to my CPA", () => {
+    expect(findRetiredWords("Send to my CPA")).toEqual(["send to my cpa"]);
+    expect(findRetiredWords("Send to your accountant")).toEqual([]);
+    // Every owner page is scanned for retired words below, so this phrase is checked on each of them.
+    expect(OWNER_PAGES.length).toBeGreaterThan(0);
+  });
   it("matches TIN only in capitals", () => {
     expect(findRetiredWords("Enter the TIN")).toEqual(["tin"]);
     expect(findRetiredWords("a tin of paint")).toEqual([]);

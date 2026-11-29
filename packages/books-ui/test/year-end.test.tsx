@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { type YearEndChecklist, YearEndScreen } from "../src/index";
 import { defaultRoutes, renderInShell, WORKING } from "./helpers";
@@ -33,7 +33,7 @@ const rowOf = (label: string): HTMLElement => {
 describe("Year end screen", () => {
   test("one h1 with the year; each check shows its status as text, its detail and a link to where it's fixed", async () => {
     const { calls } = renderYearEnd(NOT_READY);
-    expect(await screen.findByRole("heading", { level: 1, name: "Year end 2026" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Send to your accountant" })).toBeInTheDocument();
     await screen.findByText("3 of 8 checks still to do for 2026.");
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     const reviewed = rowOf("All transactions reviewed");
@@ -66,8 +66,9 @@ describe("Year end screen", () => {
 
   test("the year picker sets the year asked for", async () => {
     renderYearEnd({ ...NOT_READY, taxYear: 2025 }, "/taxes/year-end?year=2025");
-    expect(await screen.findByRole("heading", { level: 1, name: "Year end 2025" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Tax year" })).toHaveValue("2025");
+    expect(await screen.findByRole("heading", { level: 1, name: "Send to your accountant" })).toBeInTheDocument();
+    // The year is in the picker now, not the title; the picker offers 2025 once the books' first year is known.
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Tax year" })).toHaveValue("2025"));
   });
 });
 

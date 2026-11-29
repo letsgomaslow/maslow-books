@@ -28,7 +28,7 @@ export interface CloseDialogProps {
 export const previousMonthEnd = (today: IsoDate): IsoDate => lastDay(addMonths(monthOf(today), -1));
 
 /** Where to fix a failing item: the screen filtered to the window being locked. */
-function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string; label: string } {
+export function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string; label: string } {
   const range = `from=${from}&to=${to}`;
   if (item.key === "unreviewed")
     return { to: `/transactions?review=unreviewed&${range}`, label: "Review transactions" };
@@ -38,7 +38,7 @@ function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string
 }
 
 /** The uncategorized item's link where the General ledger shows journal-only lines the transactions list doesn't. */
-function generalLedgerLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string; label: string } {
+export function generalLedgerLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string; label: string } {
   const only = item.ledgerId ? `&ledger=${item.ledgerId}` : "";
   return { to: `/reports/general-ledger?from=${from}&to=${to}${only}`, label: "View in General ledger" };
 }
@@ -131,7 +131,7 @@ function ChecklistBody({ query, items, fixes, valid, from, to }: ChecklistBodyPr
 const months = (n: number): string => `${n} ${n === 1 ? "month" : "months"}`;
 
 /** The count as words where a bare number would read as the opposite (G21): `2 months don't match your bank`. */
-function countText(item: ChecklistItem): string {
+export function countText(item: ChecklistItem): string {
   if (item.key === "noStatement") return months(item.count);
   if (item.key !== "bankMatch" || item.count === 0) return String(item.count);
   return `${months(item.count)} ${item.count === 1 ? "doesn't" : "don't"} match your bank`;

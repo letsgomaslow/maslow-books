@@ -54,7 +54,7 @@ function TaxTime() {
   return (
     <Section id="tax-time">
       <ol className="mb-help__steps">
-        <li>Open Send to my CPA. It lists what's done and what's left for the year.</li>
+        <li>Open Send to your accountant. It lists what's done and what's left for the year.</li>
         <li>{`Check 1099 contractors: anyone you paid ${threshold} or more for work may need a 1099.`}</li>
         <li>Download the package and email it to your tax professional.</li>
         <li>

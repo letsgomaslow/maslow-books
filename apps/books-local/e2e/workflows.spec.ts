@@ -160,10 +160,10 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
   await expect(correction).toContainText("Transfers Between Accounts");
 });
 
-/** Questions › Wrap up → "Lock through…" for `date`; returns the dialog once its checklist has loaded. */
+/** Questions › Wrap up → "Lock [Month]" (named for the month it offers) for `date`; returns the dialog once its checklist has loaded. */
 async function openCloseDialog(page: Page, date: string): Promise<Locator> {
   await openQuestion(page, "Wrap up a month");
-  await page.getByRole("button", { name: "Lock through…" }).click();
+  await page.getByRole("button", { name: /^Lock [A-Z][a-z]+( \d{4})?$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Lock a month" });
   await dialog.getByLabel("Lock through").fill(date);
   // Five blocking checks and "Months with no statement", which is shown but never blocks.
