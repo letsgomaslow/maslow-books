@@ -55,6 +55,12 @@ export interface DataGridProps<T> {
   getRowId: (row: T) => string;
   /** Height of the scroll container; default fills its parent. */
   height?: number | string;
+  /**
+   * `owner` (default): 44px rows for the owner's tables. `dense`: 36px rows and 13px text for the accountant's
+   * ledgers (spec §8.10).
+   */
+  density?: "owner" | "dense";
+  /** Overrides the density's row height (px). */
   rowHeight?: number;
   /** Total rows when `rows` is one server page; drives `aria-rowcount`. */
   rowCount?: number;
@@ -105,16 +111,20 @@ function toColumnDefs<T>(columns: GridColumn<T>[], manualSorting: boolean): Colu
   }));
 }
 
+/** Row heights by density: `--coach-row` and `--coach-row-dense` (spec §7.3). */
+const ROW_HEIGHT = { owner: 44, dense: 36 } as const;
+
 const track = (w: number | string | undefined): string =>
   w === undefined ? "minmax(120px, 1fr)" : typeof w === "number" ? `${w}px` : w;
 
 /**
- * Dense, virtualized data grid (TanStack Table + Virtual): sticky header, sortable columns, checkbox
+ * Virtualized data grid (TanStack Table + Virtual): sticky header, sortable columns, checkbox
  * selection, Up/Down/Home/End/PageUp/PageDown row focus, Enter to activate, Space to select. Only the rows
  * in view (plus overscan) are in the DOM.
  */
 export function DataGrid<T>(props: DataGridProps<T>) {
-  const { ariaLabel, rows, columns, getRowId, height = "100%", rowHeight = 36, selectable = false } = props;
+  const { ariaLabel, rows, columns, getRowId, height = "100%", density = "owner", selectable = false } = props;
+  const rowHeight = props.rowHeight ?? ROW_HEIGHT[density];
   const scrollRef = useRef<HTMLDivElement>(null);
   const manualSorting = props.onSortChange !== undefined;
   const [sorting, setSorting] = useSorting(props.sort, props.onSortChange);
@@ -190,7 +200,7 @@ export function DataGrid<T>(props: DataGridProps<T>) {
   };
 
   return (
-    <div ref={scrollRef} className="mb-grid" style={{ height }}>
+    <div ref={scrollRef} className={`mb-grid mb-grid--${density}`} style={{ height }}>
       <table
         // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: WAI-ARIA grid on a table (focusable rows, Enter activates); td cells map to gridcell
         role="grid"

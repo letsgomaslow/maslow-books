@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
@@ -21,10 +23,10 @@ const COLUMNS: GridColumn<Row>[] = [
   { id: "amount", header: "Amount", align: "end", cell: (r) => formatCents(r.amountCents) },
 ];
 
-// jsdom has no layout: a 720px-tall scroll container holding 1,001 rows (header included).
+// jsdom has no layout: a 720px-tall scroll container holding 1,001 owner rows of 44px (header included).
 let restoreLayout: () => void = () => {};
 beforeAll(() => {
-  restoreLayout = stubLayout({ clientHeight: 720, clientWidth: 1000, scrollHeight: 36 * 1001 });
+  restoreLayout = stubLayout({ clientHeight: 720, clientWidth: 1000, scrollHeight: 44 * 1001 });
 });
 afterAll(() => restoreLayout());
 
@@ -73,7 +75,7 @@ describe("DataGrid", () => {
     const grid = screen.getByRole("grid", { name: "Scrolled" });
     const scroller = grid.parentElement as HTMLElement;
     act(() => {
-      scroller.scrollTop = 36 * 500;
+      scroller.scrollTop = 44 * 500;
       scroller.dispatchEvent(new Event("scroll"));
     });
     await waitFor(() => expect(bodyRows(grid)[0]).not.toHaveAttribute("aria-rowindex", "2"));
@@ -128,5 +130,34 @@ describe("DataGrid", () => {
       />,
     );
     expect(screen.getByText("No transactions")).toBeInTheDocument();
+  });
+
+  test("DataGrid owner rows are 44px and dense rows 36px", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/theme/app.css"), "utf8");
+    const rule = (selector: string) => new RegExp(`\\n\\${selector}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    expect(rule(".mb-grid--owner")).toMatch(/--mb-grid-row:\s*var\(--coach-row\)/);
+    expect(rule(".mb-grid--dense")).toMatch(/--mb-grid-row:\s*var\(--coach-row-dense\)/);
+    expect(rule(".mb-grid__header")).toMatch(/height:\s*var\(--mb-grid-row\)/);
+
+    const rowHeights = (density?: "owner" | "dense") => {
+      const { unmount } = render(
+        <DataGrid
+          ariaLabel={`Density ${density ?? "default"}`}
+          rows={ROWS.slice(0, 3)}
+          columns={COLUMNS}
+          getRowId={(r) => r.id}
+          height={720}
+          density={density}
+        />,
+      );
+      const grid = screen.getByRole("grid");
+      const scroller = grid.parentElement as HTMLElement;
+      const heights = bodyRows(grid).map((r) => r.style.height);
+      const classes = scroller.className;
+      unmount();
+      return { heights, classes };
+    };
+    expect(rowHeights()).toEqual({ heights: ["44px", "44px", "44px"], classes: "mb-grid mb-grid--owner" });
+    expect(rowHeights("dense")).toEqual({ heights: ["36px", "36px", "36px"], classes: "mb-grid mb-grid--dense" });
   });
 });

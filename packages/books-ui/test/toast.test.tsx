@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { useSavedUndoToast } from "../src/components/Toast";
 import { ToastProvider, useToast } from "../src/index";
 
 function Shower(props: { action?: boolean; tone?: "info" | "error" }) {
@@ -7,6 +8,15 @@ function Shower(props: { action?: boolean; tone?: "info" | "error" }) {
   const action = props.action ? { label: "Create a rule", onClick: () => {} } : undefined;
   return (
     <button type="button" onClick={() => toast.show("Saved the category", { action, tone: props.tone })}>
+      Show
+    </button>
+  );
+}
+
+function UndoShower() {
+  const saved = useSavedUndoToast();
+  return (
+    <button type="button" onClick={() => saved(() => Promise.resolve())}>
       Show
     </button>
   );
@@ -64,5 +74,15 @@ describe("toasts (final review C I5)", () => {
       </ToastProvider>,
     );
     expect(toastText()).not.toBeInTheDocument();
+  });
+
+  test("only Undo is drawn as the teal undo action (spec §8.14); other actions stay plain", () => {
+    const view = renderWith("co-a", <UndoShower />);
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveClass("mb-toast__action--undo");
+    view.unmount();
+    renderWith("co-a");
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getByRole("button", { name: "Create a rule" })).not.toHaveClass("mb-toast__action--undo");
   });
 });

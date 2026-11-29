@@ -8,6 +8,8 @@ export type ToastTone = "info" | "success" | "error";
 export interface ToastAction {
   label: string;
   onClick: () => void;
+  /** Undo of a save: the one action drawn in the Maslow teal (spec §8.14). */
+  undo?: boolean;
 }
 
 interface ToastItem {
@@ -68,6 +70,7 @@ export function useSavedUndoToast(): (undo: () => Promise<unknown>, message?: st
         tone: "success",
         action: {
           label: "Undo",
+          undo: true,
           onClick: () =>
             void undo().then(
               () => show("Undone.", { tone: "success" }),
@@ -121,7 +124,7 @@ function ToastView({ t, dismiss }: { t: ToastItem; dismiss: (id: number) => void
       {t.action ? (
         <button
           type="button"
-          className="mb-toast__action"
+          className={t.action.undo ? "mb-toast__action mb-toast__action--undo" : "mb-toast__action"}
           onClick={() => {
             dismiss(t.id);
             t.action?.onClick();

@@ -82,6 +82,13 @@
   --text-body: var(--coach-ink);
   --text-secondary: var(--coach-muted);
   --border-hairline: var(--coach-line);
+  /* Hover and selection on soft and mint (purple is for the guess chip only); meta text at the muted 6.5:1. */
+  --app-hover: var(--coach-soft);
+  --app-selected: var(--coach-mint);
+  --app-range: var(--coach-soft);
+  --text-meta: var(--coach-muted);
+  --tone-info: var(--coach-teal);
+  --tone-neutral: var(--coach-muted);
 }
 
 body {

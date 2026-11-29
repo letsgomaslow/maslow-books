@@ -6,6 +6,8 @@
  */
 :root {
   --mb-header-height: 56px;
+  /* The phone tab bar: 6px + a 44px tab + 6px, plus its 1px top line (the safe area is added where it is used). */
+  --mb-bottom-tabs-height: 57px;
   --app-row-height: 36px;
   --app-control-height: 32px;
   --app-control-radius: 2px;
@@ -219,6 +221,13 @@ fieldset {
   box-shadow: inset 0 -3px 0 var(--coach-teal);
 }
 
+/* The focus ring's navy inner line joins the underline instead of replacing it (P1). */
+.mb-tabs__link[aria-current="page"]:focus-visible {
+  box-shadow:
+    inset 0 -3px 0 var(--coach-teal),
+    0 0 0 1px var(--coach-navy);
+}
+
 .mb-header__tools {
   display: flex;
   flex-wrap: wrap;
@@ -257,7 +266,7 @@ fieldset {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 20px max(24px, calc((100% - var(--coach-measure-header)) / 2)) 24px;
+  padding: 32px max(24px, calc((100% - var(--coach-measure-header)) / 2)) 48px;
 }
 
 .mb-content:focus {
@@ -273,16 +282,15 @@ fieldset {
 }
 
 .mb-page-header__title {
-  font-size: 20px;
-  line-height: 28px;
-  font-weight: 700;
-  letter-spacing: -0.3px;
+  font: var(--coach-type-page);
+  letter-spacing: var(--coach-track-page);
+  color: var(--coach-navy);
   overflow-wrap: break-word;
 }
 
 .mb-page-header__meta {
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--coach-muted);
+  font: var(--coach-type-small);
 }
 
 .mb-page-header__actions {
@@ -294,10 +302,10 @@ fieldset {
 /* Last in the row, so the buttons keep the title's line and this one sits under both. */
 .mb-page-header__subtitle {
   flex: 1 1 100%;
+  max-width: var(--coach-prose-max);
   margin: 0;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--text-secondary);
+  font: 500 16px / 24px var(--font-primary);
+  color: var(--coach-muted);
 }
 
 /* The area's pills under the title (spec §6.4, §8.9), then the period picker on the pages that cover a range. */
@@ -360,19 +368,19 @@ fieldset {
   height: 20px;
   padding: 0;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1;
-  color: var(--text-secondary);
-  background: var(--surface-page);
-  border: 1px solid var(--app-control-border);
+  color: var(--coach-muted);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line-strong);
   border-radius: 50%;
   cursor: pointer;
 }
 
 .mb-help-term__button:hover,
 .mb-help-term__button[aria-expanded="true"] {
-  color: var(--text-heading);
-  background: var(--app-hover);
+  color: var(--coach-navy);
+  background: var(--coach-soft);
 }
 
 .mb-help-term__popover {
@@ -382,17 +390,24 @@ fieldset {
   z-index: 30;
   display: grid;
   gap: 8px;
-  width: 260px;
+  width: 280px;
   max-width: calc(100vw - 32px);
   padding: 12px 14px;
-  font-size: 13px;
-  line-height: 20px;
+  font: 500 14px / 21px var(--font-primary);
   text-align: left;
   white-space: normal;
-  color: var(--text-body);
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
+  color: var(--coach-card);
+  background: var(--coach-navy);
+  border-radius: var(--coach-radius-button-small);
   box-shadow: var(--app-shadow-popup);
+}
+
+/* Teal fails on navy and the Maslow teal is for focus and Undo only: the link is white and underlined. */
+.mb-help-term__popover a,
+.mb-help-term__popover a:hover {
+  color: var(--coach-card);
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 .mb-help-term__popover[hidden] {
@@ -490,25 +505,25 @@ fieldset {
 }
 
 .mb-chip {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-body);
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--app-control-radius);
+  min-height: 34px;
+  padding: 0 14px;
+  font: 700 14px / 20px var(--font-primary);
+  color: var(--coach-muted);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line-strong);
+  border-radius: var(--coach-radius-pill);
   cursor: pointer;
 }
 
 .mb-chip:hover {
-  border-color: var(--app-control-border);
+  color: var(--coach-navy);
+  border-color: var(--coach-navy);
 }
 
 .mb-chip[aria-pressed="true"] {
-  color: var(--action-button-ink);
-  background: var(--action-button);
-  border-color: var(--action-button);
+  color: var(--coach-card);
+  background: var(--coach-navy);
+  border-color: var(--coach-navy);
 }
 
 .mb-timeline {
@@ -558,7 +573,7 @@ fieldset {
 .mb-timeline__month[data-in-range] {
   color: var(--text-heading);
   background: var(--app-range);
-  border-bottom-color: var(--maslow-dark-navy);
+  border-bottom-color: var(--coach-navy);
 }
 
 .mb-timeline__month[aria-pressed="true"] {
@@ -577,8 +592,9 @@ fieldset {
   gap: 12px;
   width: 340px;
   padding: 16px;
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
   box-shadow: var(--app-shadow-popup);
 }
 
@@ -598,22 +614,24 @@ fieldset {
   gap: 6px;
   height: var(--app-control-height);
   padding: 0 14px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
   white-space: nowrap;
   border: 1px solid transparent;
-  border-radius: var(--app-control-radius);
+  border-radius: var(--coach-radius-button);
   cursor: pointer;
 }
 
 .mb-button--sm {
-  height: 28px;
-  padding: 0 10px;
+  height: var(--coach-h-button-small);
+  padding: 0 12px;
+  border-radius: var(--coach-radius-button-small);
 }
 
 .mb-button--primary {
-  color: var(--action-button-ink);
-  background: var(--action-button);
+  color: var(--coach-card);
+  background: var(--coach-navy);
+  border-color: var(--coach-navy);
 }
 
 .mb-button--primary:hover:not(:disabled):not([aria-disabled="true"]) {
@@ -621,28 +639,36 @@ fieldset {
 }
 
 .mb-button--secondary {
-  color: var(--text-heading);
-  background: var(--surface-page);
-  border-color: var(--app-control-border);
+  color: var(--coach-navy);
+  background: var(--coach-card);
+  border-color: var(--coach-line-strong);
 }
 
 .mb-button--secondary:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--app-hover);
+  background: var(--coach-soft);
 }
 
 .mb-button--ghost {
-  color: var(--text-heading);
+  color: var(--coach-navy);
   background: transparent;
 }
 
 .mb-button--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--maslow-light-grey);
+  background: var(--coach-soft);
 }
 
 .mb-button:disabled,
 .mb-button[aria-disabled="true"] {
   cursor: not-allowed;
-  opacity: 0.45;
+  color: var(--coach-muted);
+  background: var(--coach-soft);
+  border-color: var(--coach-line);
+}
+
+.mb-button--ghost:disabled,
+.mb-button--ghost[aria-disabled="true"] {
+  background: transparent;
+  border-color: transparent;
 }
 
 /* A failed load's message with its Try again button (components/LoadFailure). */
@@ -672,7 +698,7 @@ fieldset {
 
 .mb-icon-button:hover {
   color: var(--text-heading);
-  background: var(--maslow-light-grey);
+  background: var(--coach-soft);
 }
 
 .mb-field {
@@ -683,18 +709,16 @@ fieldset {
 }
 
 .mb-field__label {
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font: var(--coach-type-small);
+  color: var(--coach-ink);
 }
 
 .mb-input,
 .mb-select {
   height: var(--app-control-height);
   min-width: 0;
-  padding: 0 10px;
-  background: var(--surface-page);
+  padding: 0 12px;
+  background: var(--coach-card);
   border: 1px solid var(--app-control-border);
   border-radius: var(--app-control-radius);
 }
@@ -705,7 +729,7 @@ fieldset {
 
 .mb-input:disabled,
 .mb-select:disabled {
-  background: var(--surface-alt);
+  background: var(--coach-soft);
   color: var(--text-secondary);
 }
 
@@ -726,15 +750,15 @@ fieldset {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 20px;
-  padding: 0 8px;
+  height: 22px;
+  padding: 0 9px;
   font-size: 12px;
-  font-weight: 600;
-  line-height: 20px;
+  font-weight: 700;
+  line-height: 22px;
   white-space: nowrap;
-  color: var(--text-body);
-  background: var(--maslow-light-grey);
-  border-radius: var(--radius-capsule);
+  color: var(--coach-navy);
+  background: var(--coach-soft);
+  border-radius: var(--coach-radius-pill);
   cursor: default;
 }
 
@@ -770,14 +794,14 @@ fieldset {
   gap: 6px;
   padding: 48px 24px;
   text-align: center;
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  background: var(--coach-card);
 }
 
 .mb-empty__title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-heading);
+  font: 800 17px / 24px var(--font-primary);
+  color: var(--coach-navy);
 }
 
 .mb-empty__description {
@@ -795,8 +819,19 @@ fieldset {
   position: relative;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  background: var(--coach-card);
+}
+
+/* The row height DataGrid sets on each body row; the header row matches it. */
+.mb-grid--owner {
+  --mb-grid-row: var(--coach-row);
+}
+
+.mb-grid--dense {
+  --mb-grid-row: var(--coach-row-dense);
+  font-size: 13px;
 }
 
 .mb-grid__table {
@@ -810,7 +845,7 @@ fieldset {
   top: 0;
   z-index: 2;
   display: grid;
-  background: var(--surface-alt);
+  background: var(--coach-card);
 }
 
 .mb-grid__body {
@@ -828,7 +863,7 @@ fieldset {
   position: absolute;
   top: 0;
   left: 0;
-  border-bottom: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--coach-line);
   cursor: default;
 }
 
@@ -848,7 +883,13 @@ fieldset {
 
 .mb-grid__row--body[data-open] {
   background: var(--app-selected);
-  box-shadow: inset 3px 0 0 var(--maslow-dark-navy);
+  box-shadow: inset 3px 0 0 var(--coach-navy);
+}
+
+.mb-grid__row--body[data-open]:focus-visible {
+  box-shadow:
+    inset 3px 0 0 var(--coach-navy),
+    0 0 0 1px var(--coach-navy);
 }
 
 .mb-grid__header,
@@ -856,19 +897,24 @@ fieldset {
   display: flex;
   align-items: center;
   min-width: 0;
-  padding: 0 12px;
+  padding: 0 14px;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .mb-grid__header {
-  height: var(--app-row-height);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  height: var(--mb-grid-row);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--coach-muted);
   text-align: left;
-  border-bottom: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--coach-line);
+}
+
+.mb-grid--dense .mb-grid__header,
+.mb-grid--dense .mb-grid__cell {
+  padding: 0 10px;
 }
 
 .mb-grid__header.mb-num {
@@ -884,7 +930,7 @@ fieldset {
   width: 14px;
   height: 14px;
   margin: 0;
-  accent-color: var(--maslow-dark-navy);
+  accent-color: var(--coach-navy);
 }
 
 .mb-grid__sort {
@@ -945,8 +991,9 @@ fieldset {
   margin: 0;
   padding: 4px 0;
   list-style: none;
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-control);
   box-shadow: var(--app-shadow-popup);
 }
 
@@ -974,8 +1021,8 @@ fieldset {
 }
 
 .mb-combobox__option[data-active] {
-  background: var(--maslow-light-grey);
-  box-shadow: inset 3px 0 0 var(--maslow-dark-navy);
+  background: var(--coach-soft);
+  box-shadow: inset 3px 0 0 var(--coach-navy);
 }
 
 .mb-combobox__option[aria-selected="true"] {
@@ -1014,13 +1061,13 @@ fieldset {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  height: 40px;
   padding: 0;
   font-weight: 600;
   color: var(--text-secondary);
   background: transparent;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: 3px solid transparent;
   margin-bottom: -1px;
   cursor: pointer;
 }
@@ -1030,8 +1077,9 @@ fieldset {
 }
 
 .mb-tabs__tab[aria-selected="true"] {
-  color: var(--text-heading);
-  border-bottom-color: var(--maslow-dark-navy);
+  color: var(--coach-navy);
+  font-weight: 800;
+  border-bottom-color: var(--coach-teal);
 }
 
 .mb-tabs__count {
@@ -1075,9 +1123,23 @@ fieldset {
   flex-direction: column;
   max-height: calc(100vh - 64px);
   width: calc(100vw - 32px);
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
   box-shadow: var(--app-shadow-popup);
+}
+
+/* Focused by script on open: the focus ring's navy inner line joins the shadow instead of replacing it (P1). */
+.mb-dialog:focus-visible {
+  box-shadow:
+    var(--app-shadow-popup),
+    0 0 0 1px var(--coach-navy);
+}
+
+.mb-panel:focus-visible {
+  box-shadow:
+    var(--app-shadow-popup),
+    0 0 0 1px var(--coach-navy);
 }
 
 .mb-dialog--sm {
@@ -1098,24 +1160,23 @@ fieldset {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--coach-line);
 }
 
 .mb-dialog__title,
 .mb-panel__title {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 700;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
 }
 
 .mb-dialog__description {
-  padding: 12px 20px 0;
-  color: var(--text-secondary);
+  padding: 12px 24px 0;
+  color: var(--coach-muted);
 }
 
 .mb-dialog__body {
-  padding: 16px 20px;
+  padding: 16px 24px;
   overflow: auto;
 }
 
@@ -1124,8 +1185,8 @@ fieldset {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--border-hairline);
+  padding: 14px 24px;
+  border-top: 1px solid var(--coach-line);
 }
 
 .mb-panel {
@@ -1133,9 +1194,10 @@ fieldset {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--surface-page);
-  border-left: 1px solid var(--border-hairline);
-  box-shadow: var(--shadow-matte);
+  background: var(--coach-card);
+  border-left: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel) 0 0 var(--coach-radius-panel);
+  box-shadow: var(--app-shadow-popup);
 }
 
 .mb-panel__heading {
@@ -1144,8 +1206,9 @@ fieldset {
 
 .mb-panel__subtitle {
   margin-top: 2px;
-  font-size: 13px;
-  color: var(--text-secondary);
+  font: var(--coach-type-small);
+  font-weight: 500;
+  color: var(--coach-muted);
 }
 
 .mb-panel__actions {
@@ -1157,35 +1220,48 @@ fieldset {
 .mb-panel__body {
   flex: 1;
   overflow: auto;
-  padding: 16px 20px;
+  padding: 16px 24px;
 }
 
 /* ---------- Toasts ---------- */
 
 .mb-toasts {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
   z-index: 60;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
-  max-width: 420px;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+}
+
+@media (max-width: 799px) {
+  .mb-toasts {
+    bottom: calc(var(--mb-bottom-tabs-height) + 12px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .mb-toast {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 8px 10px 14px;
-  color: var(--maslow-white);
-  background: var(--maslow-dark-navy);
+  gap: 12px;
+  min-height: 48px;
+  max-width: 100%;
+  padding: 8px 10px 8px 22px;
+  font-weight: 600;
+  color: var(--coach-card);
+  background: var(--coach-navy);
+  border-radius: var(--coach-radius-pill);
   box-shadow: var(--app-shadow-popup);
 }
 
 .mb-toast--error {
   box-shadow:
-    inset 3px 0 0 var(--maslow-closed-red),
+    inset 0 0 0 2px var(--tone-negative),
     var(--app-shadow-popup);
 }
 
@@ -1201,15 +1277,37 @@ fieldset {
 }
 
 .mb-toast__close {
-  width: 24px;
-  height: 24px;
+  flex: none;
+  width: 32px;
+  height: 32px;
   padding: 0;
   font-size: 18px;
   line-height: 1;
-  color: var(--maslow-white);
+  color: var(--coach-card);
   background: transparent;
   border: 0;
+  border-radius: 50%;
   cursor: pointer;
+}
+
+.mb-toast__action {
+  flex: none;
+  min-height: 32px;
+  padding: 0 8px;
+  font: inherit;
+  font-weight: 800;
+  color: var(--coach-card);
+  text-decoration: underline;
+  background: transparent;
+  border: 0;
+  border-radius: var(--coach-radius-button-small);
+  cursor: pointer;
+}
+
+/* #73C1AE reads 7.5:1 on navy, so Undo may use it as text (spec §7.1, §8.14); no other text does. */
+.mb-toast__action--undo {
+  color: var(--maslow-accent-teal);
+  text-decoration: none;
 }
 
 .mb-icon-button:disabled {
@@ -2395,9 +2493,9 @@ kbd {
 .mb-card-paid__preview {
   margin-top: 16px;
   padding: 12px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border-hairline);
-  border-radius: 6px;
+  background: var(--coach-page);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-button);
 }
 
 .mb-card-paid__lines {
@@ -2999,10 +3097,10 @@ kbd {
   margin: 0;
   padding: 4px;
   list-style: none;
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-button);
+  box-shadow: var(--app-shadow-popup);
 }
 
 .mb-menu__item {
@@ -3010,7 +3108,7 @@ kbd {
   width: 100%;
   padding: 8px 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--coach-radius-control);
   background: none;
   color: var(--text-body);
   font: inherit;
@@ -3020,7 +3118,7 @@ kbd {
 
 .mb-menu__item:hover,
 .mb-menu__item:focus-visible {
-  background: var(--surface-alt);
+  background: var(--coach-soft);
 }
 
 .mb-banner__action {
@@ -3065,7 +3163,26 @@ kbd {
 }
 
 .mb-app--narrow .mb-content {
-  padding: 16px 16px 24px;
+  padding: 24px 16px 32px;
+}
+
+.mb-app--narrow .mb-page-header__title {
+  font: var(--coach-type-page-phone);
+}
+
+/* Touch targets are 44px or more on a phone, in the page and in dialogs and panels (spec §11). */
+@media (max-width: 799px) {
+  .mb-button,
+  .mb-input,
+  .mb-select,
+  .mb-chip {
+    min-height: 44px;
+  }
+
+  .mb-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 /* The open page's name beside the mark; the page's own h1 keeps every word, so this one may shorten. */
@@ -3331,8 +3448,9 @@ kbd {
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 6px;
+  min-height: 44px;
+  border: 1px solid var(--coach-line-strong);
+  border-radius: var(--coach-radius-control);
   cursor: pointer;
 }
 
@@ -3397,8 +3515,14 @@ kbd {
 }
 
 .mb-import__choice[aria-pressed="true"] {
-  border-color: var(--surface-dark);
-  box-shadow: inset 0 0 0 1px var(--surface-dark);
+  border-color: var(--coach-navy);
+  box-shadow: inset 0 0 0 1px var(--coach-navy);
+}
+
+.mb-import__choice[aria-pressed="true"]:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--coach-navy),
+    0 0 0 1px var(--coach-navy);
 }
 
 .mb-import__drop {
@@ -3675,17 +3799,6 @@ object.mb-receipt__preview {
   .mb-receipt__fields {
     grid-template-columns: 1fr 1fr;
   }
-}
-
-.mb-toast__action {
-  padding: 2px 8px;
-  font: inherit;
-  font-weight: 600;
-  color: var(--maslow-white);
-  background: transparent;
-  border: 1px solid var(--maslow-white);
-  border-radius: var(--app-control-radius);
-  cursor: pointer;
 }
 
 /* ---------- Rules ---------- */
@@ -4286,9 +4399,17 @@ a.mb-button {
   margin: 2px 0 0;
   padding: 12px;
   overflow-y: auto;
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
   box-shadow: var(--app-shadow-popup);
+}
+
+/* Focused by script when it opens: keep its shadow under the focus ring's navy line (P1). */
+.mb-tx-tag-filter__panel:focus-visible {
+  box-shadow:
+    var(--app-shadow-popup),
+    0 0 0 1px var(--coach-navy);
 }
 
 .mb-tx-tag-filter__group {
