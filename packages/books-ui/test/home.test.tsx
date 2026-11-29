@@ -359,10 +359,26 @@ describe("Home's letter", () => {
   test("no data at all: can't tell yet, naming what's missing, with a way to upload (Review Focus 1)", async () => {
     renderHome({ [`GET ${co}/source-accounts`]: [sourceAccount()] });
     await headline("Can't tell yet.");
-    expect(screen.getByText(/Connect your bank or upload a statement/)).toBeInTheDocument();
+    // The no-data text already asks for a statement, so the lead says it once (no "Upload your latest statement").
+    expect(
+      screen.getByText(
+        "Nothing has been synced or imported yet. Connect your bank or upload a statement so the app has something to check.",
+        { exact: true },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Upload your latest statement/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Upload a statement" })).toHaveAttribute("href", "/import");
     expect(screen.getByText("No bank data yet: nothing has been synced or imported.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
+  });
+
+  test("a statement older than 7 days, no Mercury: can't tell yet, and the lead asks for the latest statement", async () => {
+    renderHome({ [`GET ${co}/source-accounts`]: [AMEX] });
+    await headline("Can't tell yet.");
+    expect(
+      screen.getByText("Your bank data was last updated Nov 3. Upload your latest statement to catch up."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Upload a statement" })).toHaveAttribute("href", "/import");
   });
 
   test("Mercury synced more than 7 days ago: can't tell yet, and Sync catches up", async () => {

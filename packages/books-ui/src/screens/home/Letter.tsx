@@ -22,6 +22,7 @@ import {
   homeChecks,
   type LetterState,
   letterState,
+  NO_DATA_TEXT,
   newestDataAt,
 } from "./letterState";
 import { booksNotBankTo, mappingRow, matchPaymentTo } from "./NeedsYouList";
@@ -135,7 +136,10 @@ function letterCopy(state: LetterState, ctx: CopyContext): Copy {
         return { headline: "Can't tell yet.", lead, primary: { to: "/questions", label: "See how to fix it" } };
       }
       const step = catchUp(ctx.connected);
-      return { headline: "Can't tell yet.", lead: `${state.missing} ${step.sentence}`, primary: step.go };
+      // With no data at all, the no-data text already asks for a statement: the button follows it, unrepeated.
+      const repeats = state.missing === NO_DATA_TEXT && !ctx.connected;
+      const lead = repeats ? state.missing : `${state.missing} ${step.sentence}`;
+      return { headline: "Can't tell yet.", lead, primary: step.go };
     }
     case "oneThing": {
       const { text, go } = itemCopy(state.item, ctx.today);
