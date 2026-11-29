@@ -7,6 +7,7 @@ import { CategorizeLink } from "../../components/CategorizeLink";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
 import { plainLedgerLabels } from "../../components/LedgerPicker";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { dollars, formatCents, toBigCents } from "../../format/money";
 import { DrillDrawer } from "../reports/DrillDrawer";
@@ -147,17 +148,17 @@ function SectionTable({ title, deductions, lines, column, onDrill }: SectionProp
   return (
     <section className="mb-tax__section" aria-label={title}>
       <h2 className="mb-section-title">{title}</h2>
-      <table className="mb-report-table mb-tax__table mb-stack" aria-label={title}>
-        <thead>
-          <tr>
+      <StackTable className="mb-report-table mb-tax__table mb-stack" aria-label={title}>
+        <StackHead>
+          <StackRow>
             {HEADERS.map((h) => (
-              <th key={h} scope="col" className="mb-report-cell mb-report-cell--head">
+              <StackTh key={h} scope="col" className="mb-report-cell mb-report-cell--head">
                 {h}
-              </th>
+              </StackTh>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </StackRow>
+        </StackHead>
+        <StackBody>
           {byPrintedLine(lines).map((group) =>
             group.length === 1 && group[0] ? (
               block(group[0], 0)
@@ -168,8 +169,8 @@ function SectionTable({ title, deductions, lines, column, onDrill }: SectionProp
               </Fragment>
             ),
           )}
-        </tbody>
-      </table>
+        </StackBody>
+      </StackTable>
     </section>
   );
 }
@@ -184,19 +185,21 @@ const sumOf = (values: (CentsString | null)[]): CentsString =>
 function GroupRow({ lines, deductions }: { lines: TaxSummaryLine[]; deductions: boolean }) {
   const printed = lines[0]?.line ?? "";
   return (
-    <tr className="mb-report-table__row mb-report-table__row--computed">
-      <td className="mb-report-cell mb-report-cell--code" data-label="Line">
+    <StackRow className="mb-report-table__row mb-report-table__row--computed">
+      <StackCell className="mb-report-cell mb-report-cell--code" data-label="Line">
         {printed}
-      </td>
-      <th scope="row" className="mb-report-cell mb-tax__label mb-stack__lead" style={indent(0)}>
+      </StackCell>
+      <StackTh scope="row" className="mb-report-cell mb-tax__label mb-stack__lead" style={indent(0)}>
         {`Line ${printed} total`}
-      </th>
-      <td className="mb-report-cell mb-num mb-stack__end">{formatCents(sumOf(lines.map((l) => l.amountCents)))}</td>
-      <td className="mb-report-cell mb-num" data-label={deductions ? "Deductible" : undefined}>
+      </StackTh>
+      <StackCell className="mb-report-cell mb-num mb-stack__end">
+        {formatCents(sumOf(lines.map((l) => l.amountCents)))}
+      </StackCell>
+      <StackCell className="mb-report-cell mb-num" data-label={deductions ? "Deductible" : undefined}>
         {deductions ? formatCents(sumOf(lines.map((l) => l.deductibleCents))) : ""}
-      </td>
-      <td className="mb-report-cell" />
-    </tr>
+      </StackCell>
+      <StackCell className="mb-report-cell" />
+    </StackRow>
   );
 }
 
@@ -209,22 +212,22 @@ function deductibleText(l: TaxSummaryLine): string {
 
 function LineRow({ line, depth, deductions }: { line: TaxSummaryLine; depth: number; deductions: boolean }) {
   return (
-    <tr className="mb-report-table__row mb-report-table__row--summary" data-line={line.key}>
-      <td className="mb-report-cell mb-report-cell--code" data-label={depth === 0 ? "Line" : undefined}>
+    <StackRow className="mb-report-table__row mb-report-table__row--summary" data-line={line.key}>
+      <StackCell className="mb-report-cell mb-report-cell--code" data-label={depth === 0 ? "Line" : undefined}>
         {depth === 0 ? (line.line ?? "—") : ""}
-      </td>
-      <th scope="row" className="mb-report-cell mb-tax__label mb-stack__lead" style={indent(depth)}>
+      </StackCell>
+      <StackTh scope="row" className="mb-report-cell mb-tax__label mb-stack__lead" style={indent(depth)}>
         {line.label}
         {line.note ? <span className="mb-tax__line-note">{line.note}</span> : null}
-      </th>
-      <td className="mb-report-cell mb-num mb-stack__end">{formatCents(line.amountCents)}</td>
-      <td
+      </StackTh>
+      <StackCell className="mb-report-cell mb-num mb-stack__end">{formatCents(line.amountCents)}</StackCell>
+      <StackCell
         className="mb-report-cell mb-num"
         data-label={deductions && line.deductibleCents !== null ? "Deductible" : undefined}
       >
         {deductions ? deductibleText(line) : ""}
-      </td>
-      <td className="mb-report-cell mb-tax__rule">
+      </StackCell>
+      <StackCell className="mb-report-cell mb-tax__rule">
         {line.rule ? (
           <>
             {line.rule.text}{" "}
@@ -233,8 +236,8 @@ function LineRow({ line, depth, deductions }: { line: TaxSummaryLine; depth: num
             </a>
           </>
         ) : null}
-      </td>
-    </tr>
+      </StackCell>
+    </StackRow>
   );
 }
 
@@ -265,12 +268,12 @@ function LedgerRow({ ledger, depth, column, onDrill }: LedgerRowProps) {
     children: [],
   };
   return (
-    <tr className="mb-report-table__row">
-      <td className="mb-report-cell mb-report-cell--code" />
-      <th scope="row" className="mb-report-cell mb-tax__label mb-stack__lead" style={indent(depth)}>
+    <StackRow className="mb-report-table__row">
+      <StackCell className="mb-report-cell mb-report-cell--code" />
+      <StackTh scope="row" className="mb-report-cell mb-tax__label mb-stack__lead" style={indent(depth)}>
         {ledger.remainderOf === null ? name : `${name} — non-deductible part`}
-      </th>
-      <td className="mb-report-cell mb-num mb-stack__end">
+      </StackTh>
+      <StackCell className="mb-report-cell mb-num mb-stack__end">
         {ledger.remainderOf === null ? (
           <button
             type="button"
@@ -283,10 +286,10 @@ function LedgerRow({ ledger, depth, column, onDrill }: LedgerRowProps) {
         ) : (
           formatCents(ledger.amountCents)
         )}
-      </td>
-      <td className="mb-report-cell" />
-      <td className="mb-report-cell" />
-    </tr>
+      </StackCell>
+      <StackCell className="mb-report-cell" />
+      <StackCell className="mb-report-cell" />
+    </StackRow>
   );
 }
 
@@ -302,32 +305,32 @@ function NeedsTaxCategory({ summary }: { summary: TaxSummary }) {
         {"These categories have no tax category yet. "}
         <Link to={to}>Choose their tax categories</Link>
       </p>
-      <table className="mb-report-table mb-tax__table mb-stack" aria-label="Needs a tax category">
-        <thead>
-          <tr>
+      <StackTable className="mb-report-table mb-tax__table mb-stack" aria-label="Needs a tax category">
+        <StackHead>
+          <StackRow>
             {["Name", "Amount", ""].map((h) => (
-              <th key={h} scope="col" className="mb-report-cell mb-report-cell--head">
+              <StackTh key={h} scope="col" className="mb-report-cell mb-report-cell--head">
                 {h}
-              </th>
+              </StackTh>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </StackRow>
+        </StackHead>
+        <StackBody>
           {summary.unmapped.map((u) => (
-            <tr key={u.ledgerId} className="mb-report-table__row">
-              <th scope="row" className="mb-report-cell mb-tax__label mb-stack__lead">
+            <StackRow key={u.ledgerId} className="mb-report-table__row">
+              <StackTh scope="row" className="mb-report-cell mb-tax__label mb-stack__lead">
                 {nameOf(u.ledgerId, u.name)}
-              </th>
-              <td className="mb-report-cell mb-num mb-stack__end">{formatCents(u.amountCents)}</td>
-              <td className="mb-report-cell">
+              </StackTh>
+              <StackCell className="mb-report-cell mb-num mb-stack__end">{formatCents(u.amountCents)}</StackCell>
+              <StackCell className="mb-report-cell">
                 <Link to={to} aria-label={`Choose a tax category for ${nameOf(u.ledgerId, u.name)}`}>
                   Choose
                 </Link>
-              </td>
-            </tr>
+              </StackCell>
+            </StackRow>
           ))}
-        </tbody>
-      </table>
+        </StackBody>
+      </StackTable>
     </section>
   );
 }

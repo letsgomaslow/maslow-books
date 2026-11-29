@@ -10,6 +10,7 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { loadState } from "../../components/loadState";
 import { useSidePanelParam } from "../../components/SidePanel";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { useToast } from "../../components/Toast";
@@ -146,30 +147,30 @@ function TaskGroup(props: TaskGroupProps) {
           {`Card payment worksheet (${props.worksheetOpen} open)`}
         </Link>
       )}
-      <table className="mb-tasks-table mb-stack">
-        <thead>
-          <tr>
-            <th scope="col" className="mb-tasks-table__date">
+      <StackTable className="mb-tasks-table mb-stack">
+        <StackHead>
+          <StackRow>
+            <StackTh scope="col" className="mb-tasks-table__date">
               Date
-            </th>
-            <th scope="col">Description</th>
-            <th scope="col" className="mb-tasks-table__amount mb-num">
+            </StackTh>
+            <StackTh scope="col">Description</StackTh>
+            <StackTh scope="col" className="mb-tasks-table__amount mb-num">
               Amount
-            </th>
-            <th scope="col" className="mb-tasks-table__period">
+            </StackTh>
+            <StackTh scope="col" className="mb-tasks-table__period">
               Period
-            </th>
-            <th scope="col" className="mb-tasks-table__actions">
+            </StackTh>
+            <StackTh scope="col" className="mb-tasks-table__actions">
               <span className="mb-sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            </StackTh>
+          </StackRow>
+        </StackHead>
+        <StackBody>
           {props.tasks.map((t) => (
             <TaskRow key={t.id} task={t} onCorrect={props.onCorrect} />
           ))}
-        </tbody>
-      </table>
+        </StackBody>
+      </StackTable>
     </section>
   );
 }
@@ -179,22 +180,26 @@ function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string)
   // Home's "See Mercury's change" links here (`/cleanup-tasks#task-<id>`); the row takes focus on arrival (N6).
   useHashTarget(taskAnchor(task.id), true);
   return (
-    <tr id={taskAnchor(task.id)} tabIndex={-1}>
-      <td className="mb-tasks-table__date">{task.periodDate ? formatDate(task.periodDate, "grid") : ""}</td>
-      <td className="mb-tasks-table__label mb-stack__lead">
+    <StackRow id={taskAnchor(task.id)} tabIndex={-1}>
+      <StackCell className="mb-tasks-table__date">
+        {task.periodDate ? formatDate(task.periodDate, "grid") : ""}
+      </StackCell>
+      <StackCell className="mb-tasks-table__label mb-stack__lead">
         {taskLabel(task)}
         {taskNotes(task).map((note) => (
           <span key={note} className="mb-tasks-table__note mb-muted">
             {note}
           </span>
         ))}
-      </td>
-      <td className="mb-num mb-stack__end">{facts.amountCents === null ? "" : formatCents(facts.amountCents)}</td>
-      <td>{task.priorPeriod ? <Badge tone="warning">Prior period</Badge> : null}</td>
-      <td className="mb-tasks-table__actions">
+      </StackCell>
+      <StackCell className="mb-num mb-stack__end">
+        {facts.amountCents === null ? "" : formatCents(facts.amountCents)}
+      </StackCell>
+      <StackCell>{task.priorPeriod ? <Badge tone="warning">Prior period</Badge> : null}</StackCell>
+      <StackCell className="mb-tasks-table__actions">
         <TaskActions task={task} locked={task.priorPeriod} onCorrect={onCorrect} />
-      </td>
-    </tr>
+      </StackCell>
+    </StackRow>
   );
 }
 

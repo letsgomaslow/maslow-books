@@ -5,6 +5,7 @@ import type { IsoDate, OwnerPayFacts, YearEndChecklist, YearEndItem } from "../.
 import { CategorizeLink } from "../../components/CategorizeLink";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { screenError } from "../../components/loadState";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents } from "../../format/money";
 import { PackageButton } from "./PackageDialog";
@@ -93,26 +94,29 @@ function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
         </p>
       ))}
       {facts.ledgers.length > 0 ? (
-        <table className="mb-report-table mb-tax__table mb-stack" aria-label="Salary and distributions by category">
-          <thead>
-            <tr>
-              <th scope="col" className="mb-report-cell mb-report-cell--head">
+        <StackTable
+          className="mb-report-table mb-tax__table mb-stack"
+          aria-label="Salary and distributions by category"
+        >
+          <StackHead>
+            <StackRow>
+              <StackTh scope="col" className="mb-report-cell mb-report-cell--head">
                 Category
-              </th>
-              <th scope="col" className="mb-report-cell mb-report-cell--head">
+              </StackTh>
+              <StackTh scope="col" className="mb-report-cell mb-report-cell--head">
                 Amount
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </StackTh>
+            </StackRow>
+          </StackHead>
+          <StackBody>
             {facts.ledgers.map((l) => (
-              <tr key={l.ledgerId} className="mb-report-table__row">
-                <td className="mb-report-cell mb-stack__lead">{`${l.name} (${kind[l.kind]})`}</td>
-                <td className="mb-report-cell mb-stack__end">{`$${formatCents(l.amountCents)}`}</td>
-              </tr>
+              <StackRow key={l.ledgerId} className="mb-report-table__row">
+                <StackCell className="mb-report-cell mb-stack__lead">{`${l.name} (${kind[l.kind]})`}</StackCell>
+                <StackCell className="mb-report-cell mb-stack__end">{`$${formatCents(l.amountCents)}`}</StackCell>
+              </StackRow>
             ))}
-          </tbody>
-        </table>
+          </StackBody>
+        </StackTable>
       ) : null}
       <ul aria-label="Questions for your tax professional" className="mb-year-end__questions">
         {facts.questions.map((q) => (

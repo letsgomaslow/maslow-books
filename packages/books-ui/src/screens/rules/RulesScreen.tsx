@@ -5,6 +5,7 @@ import type { Rule } from "../../api/types";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
@@ -93,29 +94,29 @@ function EnabledSwitch({ rule, readOnly, onToggle }: Pick<RowProps, "rule" | "re
 function RuleRow({ rule, index, count, accountName, readOnly, onMove, onToggle, onEdit }: RowProps) {
   const last = rule.lastAppliedAt ? formatDate(rule.lastAppliedAt.slice(0, 10), "long") : "Never";
   return (
-    <tr>
-      <td>
+    <StackRow>
+      <StackCell>
         <OrderButtons name={rule.name} index={index} count={count} readOnly={readOnly} onMove={onMove} />
-      </td>
-      <td className="mb-stack__lead">{rule.name}</td>
-      <td>{ruleSentence(rule)}</td>
-      <td>{accountName}</td>
-      <td>{amountRange(rule)}</td>
-      <td className="mb-num" data-label="Hits">
+      </StackCell>
+      <StackCell className="mb-stack__lead">{rule.name}</StackCell>
+      <StackCell>{ruleSentence(rule)}</StackCell>
+      <StackCell>{accountName}</StackCell>
+      <StackCell>{amountRange(rule)}</StackCell>
+      <StackCell className="mb-num" data-label="Hits">
         {rule.hitCount}
-      </td>
-      <td data-label="Last applied">{last}</td>
-      <td>
+      </StackCell>
+      <StackCell data-label="Last applied">{last}</StackCell>
+      <StackCell>
         <EnabledSwitch rule={rule} readOnly={readOnly} onToggle={onToggle} />
-      </td>
-      <td>
+      </StackCell>
+      <StackCell>
         {readOnly ? null : (
           <Button size="sm" aria-label={`Edit ${rule.name}`} onClick={() => onEdit(rule)}>
             Edit
           </Button>
         )}
-      </td>
-    </tr>
+      </StackCell>
+    </StackRow>
   );
 }
 
@@ -164,18 +165,18 @@ interface TableProps {
 function RulesTable({ rules, accountName, readOnly, onEdit }: TableProps) {
   const actions = useRuleActions(rules);
   return (
-    <table className="mb-mini-table mb-rules__table mb-stack">
+    <StackTable className="mb-mini-table mb-rules__table mb-stack">
       <caption className="mb-sr-only">Rules</caption>
-      <thead>
-        <tr>
+      <StackHead>
+        <StackRow>
           {HEADINGS.map((h) => (
-            <th key={h} scope="col">
+            <StackTh key={h} scope="col">
               {h}
-            </th>
+            </StackTh>
           ))}
-        </tr>
-      </thead>
-      <tbody>
+        </StackRow>
+      </StackHead>
+      <StackBody>
         {rules.map((r, i) => (
           <RuleRow
             key={r.id}
@@ -189,8 +190,8 @@ function RulesTable({ rules, accountName, readOnly, onEdit }: TableProps) {
             onEdit={onEdit}
           />
         ))}
-      </tbody>
-    </table>
+      </StackBody>
+    </StackTable>
   );
 }
 

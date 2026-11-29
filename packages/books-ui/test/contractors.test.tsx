@@ -277,6 +277,19 @@ describe("1099 contractors screen", () => {
     expect(screen.getByRole("button", { name: "Find contractors" })).toHaveFocus();
   });
 
+  test("the Payees table in the side panel (a portal) states its table roles, which a phone's stacking needs (R22)", async () => {
+    renderAt(undefined, { [`GET ${co}/payees/candidates`]: CANDIDATES });
+    await userEvent.click(await screen.findByRole("button", { name: "Find contractors" }));
+    const panel = await screen.findByRole("dialog", { name: "Find contractors" });
+    const table = await within(panel).findByRole("table", { name: "Payees" });
+    expect(table.closest("main")).toBeNull();
+    expect(table).toHaveAttribute("role", "table");
+    for (const group of table.querySelectorAll("thead, tbody")) expect(group).toHaveAttribute("role", "rowgroup");
+    for (const row of table.querySelectorAll("tr")) expect(row).toHaveAttribute("role", "row");
+    for (const head of table.querySelectorAll("th")) expect(head).toHaveAttribute("role", "columnheader");
+    for (const cell of table.querySelectorAll("td")) expect(cell).toHaveAttribute("role", "cell");
+  });
+
   test("a payee unchecked as a contractor is listed under Not 1099 contractors, and re-checking brings it back", async () => {
     const user = userEvent.setup();
     const bob: Payee = { ...ADA, id: "p-bob", name: "Bob Hauling", is1099: false, aliasKeys: ["BOB HAULING"] };

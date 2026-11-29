@@ -6,6 +6,7 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { HelpTerm } from "../../components/HelpTerm";
 import { screenError } from "../../components/loadState";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
@@ -101,47 +102,49 @@ const HEADERS = ["Name", "Entity type", "Tax ID", "W-9", "Reportable", "Excluded
 
 function ContractorTable({ rows, onEdit }: { rows: ContractorRow[]; onEdit: (payeeId: string) => void }) {
   return (
-    <table className="mb-report-table mb-tax__table mb-stack" aria-label="1099 contractors">
-      <thead>
-        <tr>
+    <StackTable className="mb-report-table mb-tax__table mb-stack" aria-label="1099 contractors">
+      <StackHead>
+        <StackRow>
           {HEADERS.map((h) => (
-            <th key={h} scope="col" className="mb-report-cell mb-report-cell--head">
+            <StackTh key={h} scope="col" className="mb-report-cell mb-report-cell--head">
               {h}
-            </th>
+            </StackTh>
           ))}
-        </tr>
-      </thead>
-      <tbody>
+        </StackRow>
+      </StackHead>
+      <StackBody>
         {rows.map((r) => (
-          <tr key={r.payeeId} className="mb-report-table__row">
-            <td className="mb-report-cell mb-stack__lead">
+          <StackRow key={r.payeeId} className="mb-report-table__row">
+            <StackCell className="mb-report-cell mb-stack__lead">
               <button type="button" className="mb-tax__name" onClick={() => onEdit(r.payeeId)}>
                 {r.name}
               </button>
-            </td>
-            <td className="mb-report-cell">{r.entityType ? ENTITY_TYPE_LABELS[r.entityType] : "Not set"}</td>
-            <td className="mb-report-cell" data-label="Tax ID">
+            </StackCell>
+            <StackCell className="mb-report-cell">
+              {r.entityType ? ENTITY_TYPE_LABELS[r.entityType] : "Not set"}
+            </StackCell>
+            <StackCell className="mb-report-cell" data-label="Tax ID">
               {r.tinMasked ?? "Not on file"}
-            </td>
-            <td className="mb-report-cell" data-label="W-9">
+            </StackCell>
+            <StackCell className="mb-report-cell" data-label="W-9">
               {r.w9ReceivedOn ? formatDate(r.w9ReceivedOn, "long") : "Not received"}
-            </td>
-            <td className="mb-report-cell mb-num mb-stack__end" data-label="Reportable">
+            </StackCell>
+            <StackCell className="mb-report-cell mb-num mb-stack__end" data-label="Reportable">
               {formatCents(r.reportableCents)}
-            </td>
-            <td className="mb-report-cell mb-num" data-label="Excluded">
+            </StackCell>
+            <StackCell className="mb-report-cell mb-num" data-label="Excluded">
               <span>{formatCents(r.excludedCents)}</span>
               {r.exclusions.length > 0 ? (
                 <span className="mb-tax__line-note">
                   {r.exclusions.map((e) => `${REASON_LABELS[e.reason]} ${formatCents(e.amountCents)}`).join("; ")}
                 </span>
               ) : null}
-            </td>
-            <td className="mb-report-cell">{contractorStatus(r, true)}</td>
-          </tr>
+            </StackCell>
+            <StackCell className="mb-report-cell">{contractorStatus(r, true)}</StackCell>
+          </StackRow>
         ))}
-      </tbody>
-    </table>
+      </StackBody>
+    </StackTable>
   );
 }
 

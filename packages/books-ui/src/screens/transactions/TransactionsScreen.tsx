@@ -613,7 +613,10 @@ function categoryWords(row: TransactionRow, edit: PendingEdit | undefined): stri
   const status = edit ? (edit.error ? "Not saved" : "Pending") : BADGE_LABEL[row.badge];
   const how = row.paidInvoice && !edit ? `Pays ${row.paidInvoice.number ?? "the invoice"}` : status;
   const review = row.reviewStatus === "unreviewed" ? "To review" : "Reviewed";
-  return [edit?.ledgerName ?? categoryName(row), how, review, row.locked ? "Locked" : null].filter(Boolean).join(" · ");
+  const name = edit?.ledgerName ?? categoryName(row);
+  // "Uncategorized Cash Outflow · Uncategorized" says it twice and pushes the date off the line: once is enough.
+  const repeats = name.toLowerCase().includes(how.toLowerCase());
+  return [name, repeats ? null : how, review, row.locked ? "Locked" : null].filter(Boolean).join(" · ");
 }
 
 /** The name of a row's category, for a picker whose ledger may be archived (and so not offered). */

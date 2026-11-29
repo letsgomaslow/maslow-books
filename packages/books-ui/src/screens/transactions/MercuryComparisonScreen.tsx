@@ -6,6 +6,7 @@ import type { ShadowFilter, ShadowReport, ShadowRow, ShadowSource } from "../../
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { screenError } from "../../components/loadState";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
@@ -151,38 +152,38 @@ function Actions({ row, a }: { row: ShadowRow; a: RowActions }) {
 
 function Rows({ rows, a }: { rows: ShadowRow[]; a: RowActions }) {
   return (
-    <table className="mb-mini-table mb-comparison__rows mb-stack" aria-label="Transactions compared">
-      <thead>
-        <tr>
-          <th scope="col">Date</th>
-          <th scope="col">Description</th>
-          <th scope="col">Amount</th>
-          <th scope="col">Ours</th>
-          <th scope="col">Mercury's</th>
-          <th scope="col">Agree</th>
-          <th scope="col">
+    <StackTable className="mb-mini-table mb-comparison__rows mb-stack" aria-label="Transactions compared">
+      <StackHead>
+        <StackRow>
+          <StackTh scope="col">Date</StackTh>
+          <StackTh scope="col">Description</StackTh>
+          <StackTh scope="col">Amount</StackTh>
+          <StackTh scope="col">Ours</StackTh>
+          <StackTh scope="col">Mercury's</StackTh>
+          <StackTh scope="col">Agree</StackTh>
+          <StackTh scope="col">
             <span className="mb-sr-only">Actions</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
+          </StackTh>
+        </StackRow>
+      </StackHead>
+      <StackBody>
         {rows.map((r) => (
-          <tr key={r.entryId ?? `${r.description}-${r.amountCents}`}>
-            <td>{r.date ? formatDate(r.date, "grid") : ""}</td>
-            <th scope="row" className="mb-stack__lead">
+          <StackRow key={r.entryId ?? `${r.description}-${r.amountCents}`}>
+            <StackCell>{r.date ? formatDate(r.date, "grid") : ""}</StackCell>
+            <StackTh scope="row" className="mb-stack__lead">
               {r.description}
-            </th>
-            <td className="mb-num mb-stack__end">{formatCents(r.amountCents)}</td>
-            <td data-label="Ours">{oursText(r)}</td>
-            <td data-label="Mercury's">{mercuryText(r)}</td>
-            <td>{`${r.agree ? "Agrees" : "Disagrees"}${r.decision ? DECISION_TEXT[r.decision] : ""}`}</td>
-            <td>
+            </StackTh>
+            <StackCell className="mb-num mb-stack__end">{formatCents(r.amountCents)}</StackCell>
+            <StackCell data-label="Ours">{oursText(r)}</StackCell>
+            <StackCell data-label="Mercury's">{mercuryText(r)}</StackCell>
+            <StackCell>{`${r.agree ? "Agrees" : "Disagrees"}${r.decision ? DECISION_TEXT[r.decision] : ""}`}</StackCell>
+            <StackCell>
               <Actions row={r} a={a} />
-            </td>
-          </tr>
+            </StackCell>
+          </StackRow>
         ))}
-      </tbody>
-    </table>
+      </StackBody>
+    </StackTable>
   );
 }
 

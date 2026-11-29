@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { mainNav, openQuestion, stagedBatch } from "./setup.ts";
+import { mainNav, openQuestion, setTaxForm, stagedBatch } from "./setup.ts";
 
 // The Coach shell at narrow widths (spec §6.2, §6.3): below 800px the five tabs move to a bottom bar after the page;
 // from 800px they sit in the header and there is no bottom bar. There is no Menu button at any width.
@@ -235,6 +235,16 @@ async function expectTwoLineGrid(page: Page, name: string): Promise<Locator> {
   return row;
 }
 
+/** A value on a row's second line sits wholly inside that line's box: nothing of it is cut off. */
+async function expectWithinLine(row: Locator, column: string): Promise<void> {
+  const line = row.locator(".mb-grid__line--second");
+  const [outer, inner] = [await line.boundingBox(), await line.locator(`[data-column="${column}"]`).boundingBox()];
+  if (!outer || !inner) throw new Error(`no ${column} on line 2`);
+  expect(inner.x).toBeGreaterThanOrEqual(outer.x - 1);
+  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
+  expect(inner.y + inner.height, `${column} runs past line 2`).toBeLessThanOrEqual(outer.y + outer.height + 1);
+}
+
 test("at 390px /transactions: each row is two lines and the list doesn't scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/transactions?from=2025-01-01&to=2026-12-31");
@@ -243,14 +253,15 @@ test("at 390px /transactions: each row is two lines and the list doesn't scroll 
   // Line 2 leads with the category and its review word, and every row shows them whole: the words sit inside the
   // line's box, which wraps once (a long category may push the date after them out of sight; never the reverse).
   for (const row of await grid.locator("tbody tr").all()) {
-    const line = row.locator(".mb-grid__line--second");
-    const words = line.locator('[data-column="category"]');
+    const words = row.locator('.mb-grid__line--second [data-column="category"]');
     await expect(words).toHaveText(/ · (To review|Reviewed)/);
-    const [outer, inner] = [await line.boundingBox(), await words.boundingBox()];
-    if (!outer || !inner) throw new Error("line 2 has no box");
-    expect(inner.x).toBeGreaterThanOrEqual(outer.x - 1);
-    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
-    expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height + 1);
+    await expectWithinLine(row, "category");
+  }
+  // The date fits after them too, on an ordinary row and on an uncategorized one (whose method word isn't repeated).
+  for (const name of ["E9 Owner deposit", "E8 Unknown Merchant"]) {
+    const row = grid.locator("tbody tr").filter({ hasText: name });
+    await expect(row.locator('[data-column="category"]')).not.toHaveText(/Uncategorized · Uncategorized/);
+    await expectWithinLine(row, "date");
   }
   // Date moved into the row, and still sorts from the Description header.
   await expect(grid.getByRole("button", { name: /^Date, / })).toBeVisible();
@@ -310,5 +321,31 @@ test("at 390px the import review: each row is two lines with its actions, and do
   for (const button of await row.getByRole("button").all()) {
     expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
+  await expectNoSideScroll(page);
+});
+
+test("at 390px Tax categories stack: name and activity, then code and source, then the line picker", async ({
+  page,
+}) => {
+  await setTaxForm(page.request, "/api", "schedule_c");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/taxes/mapping?year=2026");
+  const table = page.getByRole("table", { name: "Tax mapping" });
+  const row = table.locator("tbody tr").first();
+  await expect(row).toBeVisible();
+  const top = async (cell: Locator) => (await cell.boundingBox())?.y ?? 0;
+  const [name, activity, picker] = [
+    row.locator(".mb-stack__lead"),
+    row.locator(".mb-stack__end"),
+    row.locator("select"),
+  ];
+  expect(Math.abs((await top(name)) - (await top(activity)))).toBeLessThan(8);
+  const code = row.locator('[data-label="Code"]');
+  expect(await top(code)).toBeGreaterThan((await top(name)) + 8);
+  expect(await top(picker)).toBeGreaterThan(await top(code));
+  expect((await picker.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const scroller = page.getByRole("region", { name: "Tax mapping, scrollable" });
+  const box = await scroller.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(box.scroll).toBeLessThanOrEqual(box.client);
   await expectNoSideScroll(page);
 });

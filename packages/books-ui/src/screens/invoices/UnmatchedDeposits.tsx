@@ -3,6 +3,7 @@ import { useUnmatchedDeposits } from "../../api/hooks";
 import type { UnmatchedDeposit } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { reasonsText } from "./invoiceText";
@@ -63,32 +64,32 @@ function DepositList(props: {
 
 function DepositTable(props: { deposits: UnmatchedDeposit[]; onMatch: (d: UnmatchedDeposit) => void }) {
   return (
-    <table className="mb-journal mb-stack" aria-label="Unmatched deposits">
-      <thead>
-        <tr>
-          <th scope="col" className="mb-journal__date">
+    <StackTable className="mb-journal mb-stack" aria-label="Unmatched deposits">
+      <StackHead>
+        <StackRow>
+          <StackTh scope="col" className="mb-journal__date">
             Date
-          </th>
-          <th scope="col">Account</th>
-          <th scope="col">From</th>
-          <th scope="col" className="mb-num">
+          </StackTh>
+          <StackTh scope="col">Account</StackTh>
+          <StackTh scope="col">From</StackTh>
+          <StackTh scope="col" className="mb-num">
             Amount
-          </th>
-          <th scope="col">Best invoice</th>
-          <th scope="col">Why</th>
-          <th scope="col">Match</th>
-        </tr>
-      </thead>
-      <tbody>
+          </StackTh>
+          <StackTh scope="col">Best invoice</StackTh>
+          <StackTh scope="col">Why</StackTh>
+          <StackTh scope="col">Match</StackTh>
+        </StackRow>
+      </StackHead>
+      <StackBody>
         {props.deposits.map((d) => (
-          <tr key={d.bankTransactionId}>
-            <td className="mb-journal__date">{formatDate(d.date, "grid")}</td>
-            <td>{d.accountName}</td>
-            <td className="mb-stack__lead">{who(d)}</td>
-            <td className="mb-num mb-stack__end">{formatCents(d.amountCents)}</td>
-            <td data-label="Best invoice">{d.bestInvoice?.number ?? "No number"}</td>
-            <td>{reasonsText(d.reasons)}</td>
-            <td>
+          <StackRow key={d.bankTransactionId}>
+            <StackCell className="mb-journal__date">{formatDate(d.date, "grid")}</StackCell>
+            <StackCell>{d.accountName}</StackCell>
+            <StackCell className="mb-stack__lead">{who(d)}</StackCell>
+            <StackCell className="mb-num mb-stack__end">{formatCents(d.amountCents)}</StackCell>
+            <StackCell data-label="Best invoice">{d.bestInvoice?.number ?? "No number"}</StackCell>
+            <StackCell>{reasonsText(d.reasons)}</StackCell>
+            <StackCell>
               <Button
                 size="sm"
                 aria-label={`Match ${formatCents(d.amountCents)} from ${who(d)} on ${formatDate(d.date, "long")}`}
@@ -96,10 +97,10 @@ function DepositTable(props: { deposits: UnmatchedDeposit[]; onMatch: (d: Unmatc
               >
                 Match
               </Button>
-            </td>
-          </tr>
+            </StackCell>
+          </StackRow>
         ))}
-      </tbody>
-    </table>
+      </StackBody>
+    </StackTable>
   );
 }

@@ -177,3 +177,17 @@ export async function stagedBatch(base: string): Promise<string> {
   if (!res.ok) throw new Error(`staging a statement: ${res.status} ${await res.text()}`);
   return ((await res.json()) as { batchId: string }).batchId;
 }
+
+/**
+ * Sets the working books' tax form (the business profile's tax classification), so the Taxes pages have lines. `api`
+ * is the API's base: `/api` from a page's request (its baseURL), or the server's URL plus `/api` from a worker.
+ */
+export async function setTaxForm(request: APIRequestContext, api: string, form: string): Promise<void> {
+  const companies = (await (await request.get(`${api}/companies`)).json()) as Company[];
+  const working = companies.find((c) => c.kind === "working" && !c.isDemo);
+  if (!working) throw new Error("the seed has no working business");
+  const res = await request.put(`${api}/companies/${working.id}/business-profile`, {
+    data: { taxClassification: form },
+  });
+  if (!res.ok()) throw new Error(`setting the tax form: ${res.status()} ${await res.text()}`);
+}

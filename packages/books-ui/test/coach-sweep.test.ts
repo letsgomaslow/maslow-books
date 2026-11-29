@@ -128,6 +128,11 @@ describe("phone layouts (spec §6.3)", () => {
     expect(inPhone("table.mb-stack.mb-stack .mb-stack__end")).toMatch(/order:\s*0/);
     expect(inPhone("table.mb-stack.mb-stack :is(th, td)")).toMatch(/order:\s*2/);
     // The column heads stay for screen readers: clipped, never display: none.
+    // Controls (`__below`) take a line of their own under the rest.
+    expect(inPhone("table.mb-stack.mb-stack .mb-stack__below")).toMatch(/flex-basis:\s*100%/);
+    expect(inPhone("table.mb-stack.mb-stack .mb-stack__below")).toMatch(/order:\s*3/);
+    // On the wide table an unknown account value is drawn as a dash; the cell itself stays empty for the phone.
+    expect(rule(".mb-accounts__cell:empty::before")).toMatch(/content:\s*"—"/);
     const head = inPhone("table.mb-stack.mb-stack thead");
     expect(head).toMatch(/clip-path:\s*inset\(50%\)/);
     expect(head).not.toMatch(/display:\s*none/);
@@ -140,6 +145,8 @@ describe("phone layouts (spec §6.3)", () => {
     // The scroller would clip a ring drawn outside the tab: it is drawn inside instead, clear of the tab's words.
     expect(inPhone(".mb-tabs__list .mb-tabs__tab:focus-visible")).toMatch(/outline-offset:\s*-3px/);
     expect(inPhone(".mb-tabs__list .mb-tabs__tab")).toMatch(/padding:\s*0 6px/);
+    // A tab's label stays on one line; the row scrolls instead.
+    expect(inPhone(".mb-tabs__list .mb-tabs__tab")).toMatch(/white-space:\s*nowrap/);
   });
 
   test("Getting started puts its link under the item and its state, so they never draw over each other", () => {

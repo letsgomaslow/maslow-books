@@ -4,6 +4,7 @@ import { useDashboard, useSourceAccounts } from "../../api/hooks";
 import type { SourceAccount } from "../../api/types";
 import { Panel } from "../../components/coach/Panel";
 import { Term } from "../../components/coach/Term";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { usePeriodSearch, useUrlPeriod } from "../../components/shell/period";
 import { formatDate, todayIso } from "../../format/date";
@@ -85,29 +86,29 @@ function CashTable({ accounts }: { accounts: SourceAccount[] }) {
         <p className="mb-money__owed">{cardsLine(centsOf(cards))}</p>
       ) : null}
       <div className="mb-money__table-wrap">
-        <table className="mb-money__table mb-stack">
-          <thead>
-            <tr>
-              <th scope="col">Account</th>
-              <th scope="col">Kind</th>
-              <th scope="col" className="mb-money__amount">
+        <StackTable className="mb-money__table mb-stack">
+          <StackHead>
+            <StackRow>
+              <StackTh scope="col">Account</StackTh>
+              <StackTh scope="col">Kind</StackTh>
+              <StackTh scope="col" className="mb-money__amount">
                 Balance
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </StackTh>
+            </StackRow>
+          </StackHead>
+          <StackBody>
             {accounts.map((a) => (
-              <tr key={a.id}>
-                <th scope="row" className="mb-stack__lead">
+              <StackRow key={a.id}>
+                <StackTh scope="row" className="mb-stack__lead">
                   {a.name}
                   <span className="mb-money__sub">{statementNote(a)}</span>
-                </th>
-                <td>{accountType(a)}</td>
-                <td className="mb-money__amount mb-num mb-stack__end">{dollars(a.balanceCents)}</td>
-              </tr>
+                </StackTh>
+                <StackCell>{accountType(a)}</StackCell>
+                <StackCell className="mb-money__amount mb-num mb-stack__end">{dollars(a.balanceCents)}</StackCell>
+              </StackRow>
             ))}
-          </tbody>
-        </table>
+          </StackBody>
+        </StackTable>
       </div>
     </>
   );

@@ -5,6 +5,7 @@ import type { IsoDate, TaxForm, TaxLine, TaxMapping, TaxMappingRow, TaxMappingSo
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { LoadFailureAlert, useLoadFailure } from "../../components/LoadFailure";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatCents } from "../../format/money";
 import { lineText, NoTaxClassification, SECTION_TITLES, useTaxForm } from "./common";
@@ -68,17 +69,17 @@ function MappingBody({ mapping, lines, form }: BodyProps) {
       <Disclaimer text={mapping.disclaimer} caveat={mapping.caveat} />
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-scrollable (WCAG 2.1.1) */}
       <section className="mb-report__scroll" aria-label="Tax mapping, scrollable" tabIndex={0}>
-        <table className="mb-report-table mb-tax__table" aria-label="Tax mapping">
-          <thead>
-            <tr>
+        <StackTable className="mb-report-table mb-tax__table mb-stack" aria-label="Tax mapping">
+          <StackHead>
+            <StackRow>
               {HEADERS.map((h) => (
-                <th key={h} scope="col" className="mb-report-cell mb-report-cell--head">
+                <StackTh key={h} scope="col" className="mb-report-cell mb-report-cell--head">
                   {h}
-                </th>
+                </StackTh>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </StackRow>
+          </StackHead>
+          <StackBody>
             {mapping.ledgers.map((row) => (
               <MappingRow
                 key={`${mapping.taxYear}-${row.ledgerId}`}
@@ -88,8 +89,8 @@ function MappingBody({ mapping, lines, form }: BodyProps) {
                 year={mapping.taxYear}
               />
             ))}
-          </tbody>
-        </table>
+          </StackBody>
+        </StackTable>
       </section>
     </>
   );
@@ -134,14 +135,16 @@ function MappingRow({ row, lines, form, year }: RowProps) {
     select.current?.focus();
   };
   return (
-    <tr className="mb-report-table__row">
-      <td className="mb-report-cell mb-report-cell--code">{row.code}</td>
-      <th scope="row" className="mb-report-cell mb-tax__label">
+    <StackRow className="mb-report-table__row">
+      <StackCell className="mb-report-cell mb-report-cell--code" data-label="Code">
+        {row.code}
+      </StackCell>
+      <StackTh scope="row" className="mb-report-cell mb-tax__label mb-stack__lead">
         {row.name}
         {row.note ? <span className="mb-tax__line-note">{row.note}</span> : null}
-      </th>
-      <td className="mb-report-cell mb-num">{formatCents(row.activityCents)}</td>
-      <td className="mb-report-cell">
+      </StackTh>
+      <StackCell className="mb-report-cell mb-num mb-stack__end">{formatCents(row.activityCents)}</StackCell>
+      <StackCell className="mb-report-cell mb-stack__below">
         <select
           ref={select}
           className="mb-select"
@@ -152,9 +155,11 @@ function MappingRow({ row, lines, form, year }: RowProps) {
         >
           <LineOptions lines={lines} current={row.line} />
         </select>
-      </td>
-      <td className="mb-report-cell">{SOURCE_TEXT[row.source]}</td>
-      <td className="mb-report-cell">
+      </StackCell>
+      <StackCell className="mb-report-cell" data-label="Source">
+        {SOURCE_TEXT[row.source]}
+      </StackCell>
+      <StackCell className="mb-report-cell mb-stack__below">
         {chosen ? (
           <SaveChoice
             name={name}
@@ -163,8 +168,8 @@ function MappingRow({ row, lines, form, year }: RowProps) {
             onDone={done}
           />
         ) : null}
-      </td>
-    </tr>
+      </StackCell>
+    </StackRow>
   );
 }
 

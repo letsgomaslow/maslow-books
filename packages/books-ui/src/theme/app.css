@@ -3802,6 +3802,11 @@ kbd {
 
 /* ---------- Accounts ---------- */
 
+/* An unknown institution or last four: a dash in the wide table (the cell itself is empty, so a phone hides it). */
+.mb-accounts__cell:empty::before {
+  content: "—";
+}
+
 .mb-accounts__form {
   display: flex;
   flex-direction: column;
@@ -4962,6 +4967,7 @@ a.mb-button {
   /* The scroller clips whatever lies outside it, so a tab's focus ring is drawn inside the tab, clear of its words. */
   .mb-tabs__list .mb-tabs__tab {
     padding: 0 6px;
+    white-space: nowrap;
   }
 
   .mb-tabs__list .mb-tabs__tab:focus-visible {
@@ -5092,6 +5098,16 @@ a.mb-button {
     font-weight: 700;
     color: var(--coach-ink);
     text-align: right;
+  }
+
+  /* A row's controls (`__below`, e.g. Tax categories' line picker and Save) take a line of their own under the rest. */
+  table.mb-stack.mb-stack .mb-stack__below {
+    order: 3;
+    flex-basis: 100%;
+  }
+
+  table.mb-stack.mb-stack .mb-stack__below .mb-select {
+    width: 100%;
   }
 
   /* A row's actions take the second line's full width and start at its left. */

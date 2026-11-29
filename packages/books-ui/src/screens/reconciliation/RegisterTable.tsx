@@ -2,6 +2,7 @@ import { useReconciliationRegister } from "../../api/hooks";
 import type { ReconcileRegister, ReconciliationPeriod } from "../../api/types";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { loadState } from "../../components/loadState";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
 import { useOpenEntry } from "../reports/useOpenEntry";
@@ -17,39 +18,41 @@ const cell = "mb-report-cell";
 function RegisterRows({ register }: { register: ReconcileRegister }) {
   const openEntry = useOpenEntry();
   return (
-    <tbody>
-      <tr className="mb-report-table__row">
-        <td className={cell}>{formatDate(register.startDate, "short")}</td>
-        <td className={`${cell} mb-stack__lead`}>Balance at the start</td>
-        <td className={cell} />
-        <td className={`${cell} mb-num`} data-label="Balance">
+    <StackBody>
+      <StackRow className="mb-report-table__row">
+        <StackCell className={cell}>{formatDate(register.startDate, "short")}</StackCell>
+        <StackCell className={`${cell} mb-stack__lead`}>Balance at the start</StackCell>
+        <StackCell className={cell} />
+        <StackCell className={`${cell} mb-num`} data-label="Balance">
           {formatCents(register.openingCents)}
-        </td>
-      </tr>
+        </StackCell>
+      </StackRow>
       {register.lines.map((line) => (
         // An entry can hold two lines on one ledger; each line moves the running balance by its own amount.
-        <tr key={`${line.entryId}:${line.amountCents}:${line.runningCents}`} className="mb-report-table__row">
-          <td className={cell}>{formatDate(line.date, "short")}</td>
-          <td className={`${cell} mb-stack__lead`}>
+        <StackRow key={`${line.entryId}:${line.amountCents}:${line.runningCents}`} className="mb-report-table__row">
+          <StackCell className={cell}>{formatDate(line.date, "short")}</StackCell>
+          <StackCell className={`${cell} mb-stack__lead`}>
             <button type="button" className="mb-recon__link" onClick={() => void openEntry(line.entryId)}>
               {line.description || "(no description)"}
             </button>
-          </td>
-          <td className={`${cell} mb-num mb-stack__end`}>{formatCents(line.amountCents, { sign: "always" })}</td>
-          <td className={`${cell} mb-num`} data-label="Balance">
+          </StackCell>
+          <StackCell className={`${cell} mb-num mb-stack__end`}>
+            {formatCents(line.amountCents, { sign: "always" })}
+          </StackCell>
+          <StackCell className={`${cell} mb-num`} data-label="Balance">
             {formatCents(line.runningCents)}
-          </td>
-        </tr>
+          </StackCell>
+        </StackRow>
       ))}
-      <tr className="mb-report-table__row">
-        <td className={cell}>{formatDate(register.endDate, "short")}</td>
-        <td className={`${cell} mb-stack__lead`}>Books balance at the end</td>
-        <td className={cell} />
-        <td className={`${cell} mb-num`} data-label="Balance">
+      <StackRow className="mb-report-table__row">
+        <StackCell className={cell}>{formatDate(register.endDate, "short")}</StackCell>
+        <StackCell className={`${cell} mb-stack__lead`}>Books balance at the end</StackCell>
+        <StackCell className={cell} />
+        <StackCell className={`${cell} mb-num`} data-label="Balance">
           {formatCents(register.closingCents)}
-        </td>
-      </tr>
-    </tbody>
+        </StackCell>
+      </StackRow>
+    </StackBody>
   );
 }
 
@@ -66,21 +69,21 @@ export function RegisterTable({ sourceAccountId, period }: RegisterTableProps) {
   if (!register) return <p className="mb-report__loading">Loading the register…</p>;
   return (
     <section className="mb-recon__register" aria-label="Register">
-      <table
+      <StackTable
         className="mb-report-table mb-tax__table mb-stack"
         aria-label={`Register, ${formatDate(period.endDate, "long")}`}
       >
-        <thead>
-          <tr>
+        <StackHead>
+          <StackRow>
             {["Date", "Description", "Amount", "Balance"].map((h) => (
-              <th key={h} scope="col" className={`${cell} mb-report-cell--head`}>
+              <StackTh key={h} scope="col" className={`${cell} mb-report-cell--head`}>
                 {h}
-              </th>
+              </StackTh>
             ))}
-          </tr>
-        </thead>
+          </StackRow>
+        </StackHead>
         <RegisterRows register={register} />
-      </table>
+      </StackTable>
       {register.truncated ? (
         <p className="mb-report__note">
           This period has more lines than shown here. The closing balance includes them all.

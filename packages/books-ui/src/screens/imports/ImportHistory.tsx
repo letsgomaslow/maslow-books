@@ -8,6 +8,7 @@ import { Dialog } from "../../components/Dialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { loadState } from "../../components/loadState";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { useToast } from "../../components/Toast";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate } from "../../format/date";
@@ -113,38 +114,38 @@ export function ImportHistory({ account }: { account: SourceAccount }) {
   }
   return (
     <>
-      <table className="mb-journal mb-stack" aria-label="Imports">
-        <thead>
-          <tr>
-            <th scope="col">File</th>
-            <th scope="col">Period</th>
-            <th scope="col">Status</th>
-            <th scope="col" className="mb-num">
+      <StackTable className="mb-journal mb-stack" aria-label="Imports">
+        <StackHead>
+          <StackRow>
+            <StackTh scope="col">File</StackTh>
+            <StackTh scope="col">Period</StackTh>
+            <StackTh scope="col">Status</StackTh>
+            <StackTh scope="col" className="mb-num">
               Added
-            </th>
-            <th scope="col">
+            </StackTh>
+            <StackTh scope="col">
               <span className="mb-sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            </StackTh>
+          </StackRow>
+        </StackHead>
+        <StackBody>
           {history.data.map((b) => (
-            <tr key={b.id}>
-              <th scope="row" className="mb-stack__lead">
+            <StackRow key={b.id}>
+              <StackTh scope="row" className="mb-stack__lead">
                 {nameOf(b)}
-              </th>
-              <td>{period(b)}</td>
-              <td>{STATUS_TEXT[b.status]}</td>
-              <td className="mb-num mb-stack__end" data-label="Added">
+              </StackTh>
+              <StackCell>{period(b)}</StackCell>
+              <StackCell>{STATUS_TEXT[b.status]}</StackCell>
+              <StackCell className="mb-num mb-stack__end" data-label="Added">
                 {b.posted}
-              </td>
-              <td>
+              </StackCell>
+              <StackCell>
                 <Actions batch={b} onUndo={() => setUndoing(b)} onDiscard={() => setDiscarding(b)} />
-              </td>
-            </tr>
+              </StackCell>
+            </StackRow>
           ))}
-        </tbody>
-      </table>
+        </StackBody>
+      </StackTable>
       {undoing ? <UndoDialog batch={undoing} onClose={() => setUndoing(null)} /> : null}
       {discarding ? (
         <DiscardFileDialog

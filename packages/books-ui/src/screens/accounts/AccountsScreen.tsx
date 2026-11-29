@@ -8,6 +8,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { loadState } from "../../components/loadState";
 import { SidePanel } from "../../components/SidePanel";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { formatDate } from "../../format/date";
 import { formatCents } from "../../format/money";
@@ -118,30 +119,30 @@ interface AccountsTableProps {
 
 function AccountsTable({ rows, readOnly, onEdit, onHistory }: AccountsTableProps) {
   return (
-    <table className="mb-journal mb-accounts mb-stack" aria-label="Bank & card accounts">
-      <thead>
-        <tr>
+    <StackTable className="mb-journal mb-accounts mb-stack" aria-label="Bank & card accounts">
+      <StackHead>
+        <StackRow>
           {HEADERS.map(([label, className], i) => (
-            <th key={label || i} scope="col" className={className}>
+            <StackTh key={label || i} scope="col" className={className}>
               {label || <span className="mb-sr-only">Actions</span>}
-            </th>
+            </StackTh>
           ))}
-        </tr>
-      </thead>
-      <tbody>
+        </StackRow>
+      </StackHead>
+      <StackBody>
         {rows.map((a) => (
-          <tr key={a.id}>
-            <th scope="row" className="mb-stack__lead">
+          <StackRow key={a.id}>
+            <StackTh scope="row" className="mb-stack__lead">
               {a.name}
               {a.archived ? <span className="mb-muted"> (archived)</span> : null}
-            </th>
-            <td>{accountType(a)}</td>
-            {/* Empty when unknown, so a phone's stacked row leaves it out rather than showing a dash. */}
-            <td>{a.institution ?? ""}</td>
-            <td className="mb-num">{a.last4 ? `••${a.last4}` : ""}</td>
-            <td className="mb-num mb-stack__end">{formatCents(a.balanceCents)}</td>
-            <td>{lastImport(a)}</td>
-            <td>
+            </StackTh>
+            <StackCell>{accountType(a)}</StackCell>
+            {/* Unknown: empty, so a phone's stacked row leaves it out; the wide table draws "—" there (app.css). */}
+            <StackCell className="mb-accounts__cell">{a.institution ?? ""}</StackCell>
+            <StackCell className="mb-num mb-accounts__cell">{a.last4 ? `••${a.last4}` : ""}</StackCell>
+            <StackCell className="mb-num mb-stack__end">{formatCents(a.balanceCents)}</StackCell>
+            <StackCell>{lastImport(a)}</StackCell>
+            <StackCell>
               {readOnly ? null : (
                 <Button size="sm" variant="ghost" aria-label={`Edit ${a.name}`} onClick={() => onEdit(a)}>
                   Edit
@@ -155,10 +156,10 @@ function AccountsTable({ rows, readOnly, onEdit, onHistory }: AccountsTableProps
               >
                 Import history
               </Button>
-            </td>
-          </tr>
+            </StackCell>
+          </StackRow>
         ))}
-      </tbody>
-    </table>
+      </StackBody>
+    </StackTable>
   );
 }

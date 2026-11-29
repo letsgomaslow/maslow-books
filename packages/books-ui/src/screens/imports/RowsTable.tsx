@@ -171,7 +171,8 @@ function RowActions(props: { row: ImportReviewRow; batchId: string; onEdit: () =
 
 /** A phone's row: two lines (DataGrid's default, the second may wrap), and with the row's actions, a 44px line more. */
 const PHONE_ROW = 84;
-const PHONE_ROW_WITH_ACTIONS = 136;
+// 10px top, a 23px first line, two 18px second lines, then 4px and the 44px actions: 119px, plus 9px under them.
+const PHONE_ROW_WITH_ACTIONS = 128;
 /** On a phone the rows' own scroller stays under half the screen, so the page around it is always in reach. */
 const PHONE_GRID_MAX = 360;
 

@@ -9,6 +9,7 @@ import { ErrorAlert } from "../../components/ErrorAlert";
 import { useFocusHeadingOnClose } from "../../components/focus";
 import { loadState } from "../../components/loadState";
 import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { formatCents } from "../../format/money";
@@ -157,22 +158,22 @@ interface TableProps {
 
 function ChartTable({ roots, details, onOpen }: TableProps) {
   return (
-    <table className="mb-coa mb-stack" aria-label="Categories">
-      <thead>
-        <tr>
+    <StackTable className="mb-coa mb-stack" aria-label="Categories">
+      <StackHead>
+        <StackRow>
           {HEADERS.filter(([, , accounting]) => details || !accounting).map(([label, className, accounting]) => (
-            <th key={label} scope="col" className={className} data-cpa-word={accounting || undefined}>
+            <StackTh key={label} scope="col" className={className} data-cpa-word={accounting || undefined}>
               {label}
-            </th>
+            </StackTh>
           ))}
-        </tr>
-      </thead>
-      <tbody>
+        </StackRow>
+      </StackHead>
+      <StackBody>
         {treeRows(roots).map(({ node, depth }) => (
           <ChartRow key={node.id} node={node} depth={depth} details={details} onOpen={onOpen} />
         ))}
-      </tbody>
-    </table>
+      </StackBody>
+    </StackTable>
   );
 }
 
@@ -194,22 +195,27 @@ function ChartRow({
     onOpen(node.id);
   };
   return (
-    <tr className="mb-coa__row" data-depth={depth} data-archived={node.archived || undefined} onClick={onRowClick}>
+    <StackRow
+      className="mb-coa__row"
+      data-depth={depth}
+      data-archived={node.archived || undefined}
+      onClick={onRowClick}
+    >
       {details ? (
-        <td className="mb-coa__code" data-cpa-word>
+        <StackCell className="mb-coa__code" data-cpa-word>
           {node.sortCode}
-        </td>
+        </StackCell>
       ) : null}
-      <th scope="row" className="mb-coa__name mb-stack__lead" style={{ paddingInlineStart: 12 + depth * 20 }}>
+      <StackTh scope="row" className="mb-coa__name mb-stack__lead" style={{ paddingInlineStart: 12 + depth * 20 }}>
         <button type="button" className="mb-coa__open" onClick={() => onOpen(node.id)}>
           {node.name}
         </button>
         {node.archived ? <Badge>Archived</Badge> : null}
-      </th>
-      <td>{typeLabel(node.type)}</td>
-      <td>{subTypeLabel(node.subType)}</td>
-      {details ? <td data-cpa-word>{sideLabel(node.normalSide)}</td> : null}
-      <td className="mb-num mb-stack__end">{formatCents(node.balanceCents)}</td>
-    </tr>
+      </StackTh>
+      <StackCell>{typeLabel(node.type)}</StackCell>
+      <StackCell>{subTypeLabel(node.subType)}</StackCell>
+      {details ? <StackCell data-cpa-word>{sideLabel(node.normalSide)}</StackCell> : null}
+      <StackCell className="mb-num mb-stack__end">{formatCents(node.balanceCents)}</StackCell>
+    </StackRow>
   );
 }

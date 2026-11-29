@@ -8,7 +8,6 @@ import { BottomTabs } from "./BottomTabs";
 import { CoachHeader } from "./CoachHeader";
 import { DemoBanner } from "./DemoBanner";
 import { PageNameContext } from "./PageHeader";
-import { useStackedTableRoles } from "./stackedTableRoles";
 import { UnreachableBanner } from "./UnreachableBanner";
 import { useNarrow } from "./useNarrow";
 
@@ -36,9 +35,6 @@ export function AppShell({ children }: AppShellProps) {
   const noBusiness = !isLoading && !error && company === null;
   const bare = isOnboarding(pathname);
   const narrow = useNarrow();
-  // State, not a ref: <main> mounts after the first render when that render redirects.
-  const [main, setMain] = useState<HTMLElement | null>(null);
-  useStackedTableRoles(main);
   if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return <Navigate to="/welcome" replace />;
   }
@@ -57,7 +53,7 @@ export function AppShell({ children }: AppShellProps) {
         ) : null}
         {company?.isDemo ? <DemoBanner /> : null}
         <CoachHeader narrow={narrow} tabs={!bare} pageName={pageName} />
-        <main id="main" ref={setMain} className="mb-content" tabIndex={-1}>
+        <main id="main" className="mb-content" tabIndex={-1}>
           <PageNameContext.Provider value={setPageName}>{children}</PageNameContext.Provider>
         </main>
         {narrow && !bare ? <BottomTabs /> : null}

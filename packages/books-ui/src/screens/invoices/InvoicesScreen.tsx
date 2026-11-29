@@ -7,6 +7,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { loadState } from "../../components/loadState";
 import { useSidePanelParam } from "../../components/SidePanel";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { Tabs } from "../../components/Tabs";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
@@ -141,50 +142,50 @@ function mercuryBeside(inv: InvoiceRow, label: string): string | null {
 
 function InvoiceTable({ rows, onOpen }: { rows: Row[]; onOpen: (invoiceId: string) => void }) {
   return (
-    <table className="mb-journal mb-stack" aria-label="Invoices">
-      <thead>
-        <tr>
+    <StackTable className="mb-journal mb-stack" aria-label="Invoices">
+      <StackHead>
+        <StackRow>
           {HEADERS.map(([label, className]) => (
-            <th key={label} scope="col" className={className}>
+            <StackTh key={label} scope="col" className={className}>
               {label}
-            </th>
+            </StackTh>
           ))}
-        </tr>
-      </thead>
-      <tbody>
+        </StackRow>
+      </StackHead>
+      <StackBody>
         {rows.map(({ inv, status }) => (
-          <tr key={inv.id}>
-            <th scope="row" className="mb-stack__lead">
+          <StackRow key={inv.id}>
+            <StackTh scope="row" className="mb-stack__lead">
               <button type="button" className="mb-invoices__open" onClick={() => onOpen(inv.id)}>
                 {inv.number ?? "No number"}
               </button>
-            </th>
-            <td>{inv.customerName ?? "—"}</td>
-            <td className="mb-journal__date" data-label="Issue date">
+            </StackTh>
+            <StackCell>{inv.customerName ?? "—"}</StackCell>
+            <StackCell className="mb-journal__date" data-label="Issue date">
               {dateCell(inv.issueDate)}
-            </td>
-            <td className="mb-journal__date" data-label="Due date">
+            </StackCell>
+            <StackCell className="mb-journal__date" data-label="Due date">
               {dateCell(inv.dueDate)}
-            </td>
-            <td className="mb-num" data-label="Amount">
+            </StackCell>
+            <StackCell className="mb-num" data-label="Amount">
               {formatCents(inv.amountCents)}
-            </td>
-            <td className="mb-num" data-label="Paid">
+            </StackCell>
+            <StackCell className="mb-num" data-label="Paid">
               {formatCents(inv.paidCents)}
-            </td>
-            <td className="mb-num mb-stack__end" data-label="Balance">
+            </StackCell>
+            <StackCell className="mb-num mb-stack__end" data-label="Balance">
               {formatCents(inv.balanceCents)}
-            </td>
-            <td>
+            </StackCell>
+            <StackCell>
               <Badge tone={status.tone}>{status.label}</Badge>
               {mercuryBeside(inv, status.label) ? (
                 <span className="mb-invoices__mercury">{mercuryBeside(inv, status.label)}</span>
               ) : null}
-            </td>
-          </tr>
+            </StackCell>
+          </StackRow>
         ))}
-      </tbody>
-    </table>
+      </StackBody>
+    </StackTable>
   );
 }
 
@@ -219,34 +220,34 @@ function CustomerSummary({ rows }: { rows: Row[] }) {
       <h2 id={headingId} className="mb-section-title">
         Customers
       </h2>
-      <table className="mb-journal mb-stack" aria-label="Customers">
-        <thead>
-          <tr>
-            <th scope="col">Customer</th>
-            <th scope="col" className="mb-num">
+      <StackTable className="mb-journal mb-stack" aria-label="Customers">
+        <StackHead>
+          <StackRow>
+            <StackTh scope="col">Customer</StackTh>
+            <StackTh scope="col" className="mb-num">
               Invoices
-            </th>
-            <th scope="col" className="mb-num">
+            </StackTh>
+            <StackTh scope="col" className="mb-num">
               Open balance
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+            </StackTh>
+          </StackRow>
+        </StackHead>
+        <StackBody>
           {customerTotals(rows).map((c) => (
-            <tr key={c.key}>
-              <th scope="row" className="mb-stack__lead">
+            <StackRow key={c.key}>
+              <StackTh scope="row" className="mb-stack__lead">
                 {c.name}
-              </th>
-              <td className="mb-num" data-label="Invoices">
+              </StackTh>
+              <StackCell className="mb-num" data-label="Invoices">
                 {c.count}
-              </td>
-              <td className="mb-num mb-stack__end" data-label="Open balance">
+              </StackCell>
+              <StackCell className="mb-num mb-stack__end" data-label="Open balance">
                 {formatCents(c.openCents)}
-              </td>
-            </tr>
+              </StackCell>
+            </StackRow>
           ))}
-        </tbody>
-      </table>
+        </StackBody>
+      </StackTable>
     </section>
   );
 }

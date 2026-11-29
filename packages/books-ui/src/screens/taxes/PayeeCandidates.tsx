@@ -5,6 +5,7 @@ import type { PayeeCandidate } from "../../api/types";
 import { Button } from "../../components/Button";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { SidePanel } from "../../components/SidePanel";
+import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { useToast } from "../../components/Toast";
 import { formatCents } from "../../format/money";
 import { titleCase } from "./payeeDraft";
@@ -48,28 +49,28 @@ export function PayeeCandidates({ year, onClose }: { year: number; onClose: () =
           <p className="mb-report__note">{`No unmarked payees in ${year}.`}</p>
         ) : null}
         {rows.length > 0 ? (
-          <table className="mb-report-table mb-tax__table mb-stack" aria-label="Payees">
-            <thead>
-              <tr>
+          <StackTable className="mb-report-table mb-tax__table mb-stack" aria-label="Payees">
+            <StackHead>
+              <StackRow>
                 {["Payee", "Payments", "Total", ""].map((h) => (
-                  <th key={h || "action"} scope="col" className="mb-report-cell mb-report-cell--head">
+                  <StackTh key={h || "action"} scope="col" className="mb-report-cell mb-report-cell--head">
                     {h}
-                  </th>
+                  </StackTh>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
+              </StackRow>
+            </StackHead>
+            <StackBody>
               {rows.map((c) => (
-                <tr key={c.aliasKey} className="mb-report-table__row">
-                  <td className="mb-report-cell mb-tax__label mb-stack__lead">
+                <StackRow key={c.aliasKey} className="mb-report-table__row">
+                  <StackCell className="mb-report-cell mb-tax__label mb-stack__lead">
                     {titleCase(c.aliasKey)}
                     <span className="mb-tax__line-note">{c.sampleDescription}</span>
-                  </td>
-                  <td className="mb-report-cell mb-num" data-label="Payments">
+                  </StackCell>
+                  <StackCell className="mb-report-cell mb-num" data-label="Payments">
                     {c.payments}
-                  </td>
-                  <td className="mb-report-cell mb-num mb-stack__end">{formatCents(c.totalCents)}</td>
-                  <td className="mb-report-cell">
+                  </StackCell>
+                  <StackCell className="mb-report-cell mb-num mb-stack__end">{formatCents(c.totalCents)}</StackCell>
+                  <StackCell className="mb-report-cell">
                     <Button
                       size="sm"
                       disabled={readOnly || save.isPending}
@@ -78,11 +79,11 @@ export function PayeeCandidates({ year, onClose }: { year: number; onClose: () =
                     >
                       Mark as contractor
                     </Button>
-                  </td>
-                </tr>
+                  </StackCell>
+                </StackRow>
               ))}
-            </tbody>
-          </table>
+            </StackBody>
+          </StackTable>
         ) : null}
       </section>
     </SidePanel>

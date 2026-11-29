@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, tourTest } from "./fixtures.ts";
-import { stagedBatch } from "./setup.ts";
+import { setTaxForm, stagedBatch } from "./setup.ts";
 
 // The Coach tour (spec §6.3): every route at a phone (390px) and a desktop (1440px) width. On each, the page body
 // never scrolls sideways and nothing logs a console error; at 390 the five tabs are the bottom bar, each 44px or taller.
@@ -43,8 +43,23 @@ const ALL_PATHS = [
   "/help",
 ];
 
+/**
+ * The worker's books made ready for the tour: a tax form, so the Taxes pages show their tables (Tax categories
+ * stacks on a phone), and a staged import, whose id this is.
+ */
 const test = tourTest.extend<object, { batchId: string }>({
-  batchId: [async ({ sharedApp }, use) => use(await stagedBatch(sharedApp.url)), { scope: "worker" }],
+  batchId: [
+    async ({ sharedApp, playwright }, use) => {
+      const request = await playwright.request.newContext();
+      try {
+        await setTaxForm(request, `${sharedApp.url}/api`, "schedule_c");
+      } finally {
+        await request.dispose();
+      }
+      await use(await stagedBatch(sharedApp.url));
+    },
+    { scope: "worker" },
+  ],
 });
 
 /** Collects console errors and uncaught page errors from here on. */
