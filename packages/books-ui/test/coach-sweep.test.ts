@@ -31,6 +31,13 @@ describe("the Coach sweep of app.css", () => {
     }
   });
 
+  test("the page title's purpose line always takes its own row under the title", () => {
+    const subtitle = rule(".mb-page-header__subtitle");
+    expect(subtitle).toMatch(/flex:\s*1 1 100%/);
+    // A max-width would shrink the 100% basis and let the line sit beside a short title.
+    expect(subtitle).not.toMatch(/max-width/);
+  });
+
   test("dialogs and the side panel are white with the panel radius, the popup shadow and the navy scrim", () => {
     for (const selector of [".mb-dialog", ".mb-panel"]) {
       const r = rule(selector);

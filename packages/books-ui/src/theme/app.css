@@ -302,7 +302,6 @@ fieldset {
 /* Last in the row, so the buttons keep the title's line and this one sits under both. */
 .mb-page-header__subtitle {
   flex: 1 1 100%;
-  max-width: var(--coach-prose-max);
   margin: 0;
   font: 500 16px / 24px var(--font-primary);
   color: var(--coach-muted);
