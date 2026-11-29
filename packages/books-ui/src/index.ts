@@ -73,7 +73,7 @@ export {
   usePeriodSearch,
   useUrlPeriod,
 } from "./components/shell/period";
-export { useQuestionsCount } from "./components/shell/useQuestionsCount";
+export { type QuestionsSummary, useQuestionsCount, useQuestionsSummary } from "./components/shell/useQuestionsCount";
 export { type TabItem, Tabs, type TabsProps } from "./components/Tabs";
 export { type ToastAction, ToastProvider, type ToastTone, useToast } from "./components/Toast";
 export { BANK_CONNECTION_NAME } from "./format/bankName";

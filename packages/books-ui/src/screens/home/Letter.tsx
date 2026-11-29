@@ -6,7 +6,6 @@ import {
   useMercuryConnection,
   useMercurySyncStatus,
   useNeedsYou,
-  useReceipts,
   useSourceAccounts,
 } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -14,6 +13,7 @@ import type { IsoDate, NeedsYouItem } from "../../api/types";
 import { Checklist } from "../../components/coach/Checklist";
 import { Icon } from "../../components/icons";
 import { RetryButton, useLoadFailure } from "../../components/LoadFailure";
+import { useQuestionsSummary } from "../../components/shell/useQuestionsCount";
 import { plural } from "../reconciliation/reconcileText";
 import { taskFix } from "../tasks/taskFix";
 import {
@@ -97,18 +97,25 @@ interface Copy {
 
 interface CopyContext {
   items: NeedsYouItem[];
+  /** What waits on Questions, counted as the badge counts it (the letter's own item among it). */
+  count: number;
   /** Receipts waiting for a match; null when that list couldn't be read. */
   receipts: number | null;
   today: IsoDate;
   connected: boolean;
 }
 
-/** What else waits on Questions besides the letter's item, counted as the Questions card counts it. */
+const ONLY_THING = "This is the only thing waiting for you.";
+
+/**
+ * What else waits on Questions besides the letter's item, counted as the badge counts it and named in its unit: the
+ * headline may count transactions ("10 waiting for your OK"), this counts questions (ruling R24).
+ */
 function oneThingLead(ctx: CopyContext): string {
   if (ctx.receipts === null) return "This needs you first. More may wait on Questions.";
-  const others = ctx.items.length + ctx.receipts - 1;
-  if (others <= 0) return "This is the only thing waiting for you.";
-  return `This needs you first. ${others} more ${others === 1 ? "waits" : "wait"} on Questions.`;
+  const others = ctx.count - 1;
+  if (others <= 0) return ONLY_THING;
+  return `This needs you first. ${others} other ${others === 1 ? "question is" : "questions are"} waiting.`;
 }
 
 /** Whether anything besides Needs you waits: receipts to match (unknown counts as maybe). */
@@ -144,7 +151,7 @@ function letterCopy(state: LetterState, ctx: CopyContext): Copy {
     case "oneThing": {
       const { text, go } = itemCopy(state.item, ctx.today);
       const lead = oneThingLead(ctx);
-      const more = lead !== "This is the only thing waiting for you.";
+      const more = lead !== ONLY_THING;
       const secondary = more && go.to !== "/questions" ? { to: "/questions", label: "See all" } : undefined;
       return { headline: text, lead, primary: go, secondary };
     }
@@ -196,11 +203,11 @@ function useLetter(today: IsoDate, readOnly: boolean, now: Date) {
   const { company } = useCompany();
   const { connected, queries, sources } = useSources(now);
   const needs = useNeedsYou(!readOnly);
-  const receipts = useReceipts("needsReview", !readOnly);
+  const summary = useQuestionsSummary();
   const dashboard = useDashboard(monthToDate(today));
   const failure = useLoadFailure([...queries, ...(readOnly ? [] : [needs])]);
   const freshness = sources ? freshnessText(sources) : null;
-  const waiting = (!readOnly && (needs.isPending || receipts.isPending)) || dashboard.isPending;
+  const waiting = (!readOnly && summary.count === null) || dashboard.isPending;
   if (failure || waiting || !sources) return { failure, freshness, ready: null };
   const items = needs.data?.items ?? [];
   const checks = homeChecks({
@@ -212,7 +219,7 @@ function useLetter(today: IsoDate, readOnly: boolean, now: Date) {
   });
   const state = letterState({ items, newestDataAt: newestDataAt(sources.lastOkAt, sources.accounts), today, checks });
   // A failed receipts read is "unknown", never "none".
-  const ctx = { items, receipts: receipts.data ? receipts.data.length : null, today, connected };
+  const ctx = { items, count: summary.count ?? 0, receipts: summary.receipts, today, connected };
   return { failure, freshness, ready: { state, ctx } };
 }
 

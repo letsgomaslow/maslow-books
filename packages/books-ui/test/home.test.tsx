@@ -278,8 +278,8 @@ describe("Home's letter", () => {
   test("one thing: the first item that asks the owner to act, in the list's words, with a button to it", async () => {
     renderHome({ [`GET ${co}/needs-you`]: needsYou([AI_NOTE, READY, NEEDS_CATEGORY]) });
     await headline("4 need a category");
-    // What else waits is counted as the Questions card counts it.
-    expect(screen.getByText("This needs you first. 2 more wait on Questions.")).toBeInTheDocument();
+    // What else waits is counted as the Questions card counts it, in questions.
+    expect(screen.getByText("This needs you first. 2 other questions are waiting.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: /^3 questions waiting/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Questions" })).toHaveAttribute("href", "/questions");
     expect(screen.getByText("Based on Checking, statement added Nov 27.")).toBeInTheDocument();
@@ -291,9 +291,28 @@ describe("Home's letter", () => {
       [`GET ${co}/receipts`]: [{ id: "r-1" }, { id: "r-2" }],
     });
     await headline("4 need a category");
-    expect(screen.getByText("This needs you first. 2 more wait on Questions.")).toBeInTheDocument();
+    expect(screen.getByText("This needs you first. 2 other questions are waiting.")).toBeInTheDocument();
     expect(screen.queryByText("This is the only thing waiting for you.")).not.toBeInTheDocument();
     expect(await screen.findByRole("link", { name: /^3 questions waiting/ })).toBeInTheDocument();
+  });
+
+  test("the headline counts transactions, the lead counts questions: one count, named units (R24)", async () => {
+    const approve: NeedsYouItem = { kind: "checkAndApprove", total: 10, groups: [] };
+    renderHome({
+      [`GET ${co}/needs-you`]: needsYou([approve, NEEDS_CATEGORY, AI_NOTE, READY]),
+      [`GET ${co}/receipts`]: [{ id: "r-1" }],
+    });
+    await headline("10 waiting for your OK: check and approve");
+    expect(screen.getByText("This needs you first. 4 other questions are waiting.")).toBeInTheDocument();
+    // The Questions card and the badge count the same five.
+    expect(await screen.findByRole("link", { name: /^5 questions waiting/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Questions, 5 waiting" })).toBeInTheDocument();
+  });
+
+  test("one other question is named in the singular", async () => {
+    renderHome({ [`GET ${co}/needs-you`]: needsYou([NEEDS_CATEGORY, AI_NOTE]) });
+    await headline("4 need a category");
+    expect(screen.getByText("This needs you first. 1 other question is waiting.")).toBeInTheDocument();
   });
 
   test("ready to wrap up names the month, and its button opens Wrap up", async () => {

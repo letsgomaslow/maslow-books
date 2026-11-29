@@ -22,6 +22,7 @@ import type {
   SyncFix,
 } from "../../api/types";
 import { Button } from "../../components/Button";
+import { Panel } from "../../components/coach/Panel";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { HelpTerm } from "../../components/HelpTerm";
 import { loadState } from "../../components/loadState";
@@ -63,10 +64,12 @@ function Line({ text, children }: { text: ReactNode; children?: ReactNode }) {
 
 /**
  * The "Needs you" list: everything that needs the owner, in the engine's order, each with what to press; "All caught
- * up" when nothing does. `hideReadyToLock` (Questions) leaves out the month to lock: Questions shows it as its Wrap up
- * card, and says "Nothing else needs you." when that was the only item.
+ * up" when nothing does. When nothing else waits on Questions either (`nothingWaits`, the badge's count, R24) that line
+ * is the page's one empty state, in a mint panel. `hideReadyToLock` (Questions) leaves out the month to lock: Questions
+ * shows it as its Wrap up card, and says "Nothing else needs you." when that was the only item.
  */
-export function NeedsYouList({ today, hideReadyToLock }: { today: IsoDate; hideReadyToLock?: boolean }) {
+export function NeedsYouList(props: { today: IsoDate; hideReadyToLock?: boolean; nothingWaits: boolean }) {
+  const { today, hideReadyToLock, nothingWaits } = props;
   const needs = useNeedsYou();
   const data = needs.data;
   // After an approve or a pick the row that had focus is gone (or moved): focus goes to the list's heading, and the
@@ -77,7 +80,7 @@ export function NeedsYouList({ today, hideReadyToLock }: { today: IsoDate; hideR
   const load = loadState(needs);
   if (load.kind === "failed") body = <ErrorAlert message={`Could not load what needs you: ${load.error.message}`} />;
   else if (!data) body = <p className="mb-report__loading">Loading…</p>;
-  else if (data.items.length === 0) body = <p className="mb-needs__empty">{caughtUpText(data.syncedAt, new Date())}</p>;
+  else if (data.items.length === 0) body = <CaughtUp syncedAt={data.syncedAt} nothingWaits={nothingWaits} />;
   else {
     // Questions shows "ready to lock" as its Wrap up card instead of a line here.
     const items = hideReadyToLock ? data.items.filter((i) => i.kind !== "readyToLock") : data.items;
@@ -92,6 +95,17 @@ export function NeedsYouList({ today, hideReadyToLock }: { today: IsoDate; hideR
     <Card title="Needs you" wide className="mb-needs-card" headingRef={heading}>
       {body}
     </Card>
+  );
+}
+
+/** The empty list: all caught up; with nothing else waiting either, as the mint panel that says when more will come. */
+function CaughtUp({ syncedAt, nothingWaits }: { syncedAt: string | null; nothingWaits: boolean }) {
+  const text = caughtUpText(syncedAt, new Date());
+  if (!nothingWaits) return <p className="mb-needs__empty">{text}</p>;
+  return (
+    <Panel tone="mint">
+      <p className="mb-needs__empty">{`${text} New questions appear here after the next sync.`}</p>
+    </Panel>
   );
 }
 

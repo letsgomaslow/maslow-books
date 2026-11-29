@@ -794,11 +794,40 @@ describe("Questions page", () => {
 
   test("nothing waiting shows the mint panel, and keeps To fix and Receipts to match", async () => {
     renderQuestions();
-    const panel = await screen.findByText("Nothing is waiting for you. New questions appear here after the next sync.");
+    const panel = await screen.findByText(
+      /^All caught up\. Synced .*\. New questions appear here after the next sync\.$/,
+    );
     expect(panel.closest(".mb-panel--mint")).not.toBeNull();
     const main = screen.getByRole("main");
     expect(within(main).getByRole("link", { name: /None open/ })).toHaveAttribute("href", "/cleanup-tasks");
     expect(within(main).getByRole("link", { name: /None to match/ })).toHaveAttribute("href", "/receipts");
+  });
+
+  test("nothing waiting says so once: one empty message on the page (R24)", async () => {
+    renderQuestions();
+    await screen.findByText(/New questions appear here after the next sync/);
+    const main = screen.getByRole("main");
+    expect(within(main).getAllByText(/All caught up|Nothing is waiting for you/)).toHaveLength(1);
+    expect(within(main).getAllByText(/New questions appear/)).toHaveLength(1);
+  });
+
+  test("an open task with no Needs you item doesn't count: nothing waits, as the badge says", async () => {
+    renderQuestions({ [`GET ${co}/tasks`]: rows(2, "t") });
+    const panel = await screen.findByText(/New questions appear here after the next sync/);
+    expect(panel.closest(".mb-panel--mint")).not.toBeNull();
+    expect(within(screen.getByRole("main")).getByRole("link", { name: /2 open/ })).toHaveAttribute(
+      "href",
+      "/cleanup-tasks",
+    );
+  });
+
+  test("with receipts waiting the empty list is plain, never the all-clear panel", async () => {
+    renderQuestions({ [`GET ${co}/receipts`]: rows(2, "r") });
+    const region = await needsYouCard();
+    expect(await within(region).findByText(/^All caught up\. Synced/)).toBeInTheDocument();
+    await within(screen.getByRole("main")).findByRole("link", { name: /2 to match/ });
+    expect(screen.queryByText(/New questions appear here after the next sync/)).toBeNull();
+    expect(region.querySelector(".mb-panel--mint")).toBeNull();
   });
 
   test("a ready month is the Wrap up card only, never a Needs you line", async () => {

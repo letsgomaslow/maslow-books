@@ -1,13 +1,13 @@
 import { useId } from "react";
 import { Link } from "react-router";
-import { useDashboard, useNeedsYou, useReceipts } from "../../api/hooks";
+import { useDashboard } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { IsoDate } from "../../api/types";
 import { CtaCard } from "../../components/coach/CtaCard";
 import { FigureTile } from "../../components/coach/FigureTile";
 import { Panel } from "../../components/coach/Panel";
 import { usePageTitle } from "../../components/shell/PageHeader";
-import { useQuestionsCount } from "../../components/shell/useQuestionsCount";
+import { useQuestionsSummary } from "../../components/shell/useQuestionsCount";
 import { todayIso } from "../../format/date";
 import { dollars, toBigCents } from "../../format/money";
 import { GettingStartedCard } from "../onboarding/GettingStartedCard";
@@ -51,14 +51,12 @@ function MonthSoFar({ today }: { today: IsoDate }) {
 }
 
 /**
- * The Questions card: how many wait and a link to them, or a mint panel when nothing does (never "0"). Nothing shows
- * until the lists have loaded, so the panel never flashes, and a list that failed to load never reads as nothing
- * waiting. The read-only mirror has no questions.
+ * The Questions card: how many wait and a link to them, or a mint panel when nothing does (never "0"). It counts as the
+ * badge counts (ruling R24). Nothing shows until the lists have loaded, so the panel never flashes, and a list that
+ * failed to load never reads as nothing waiting. The read-only mirror has no questions.
  */
 function QuestionsCard({ readOnly }: { readOnly: boolean }) {
-  const count = useQuestionsCount();
-  const needs = useNeedsYou(!readOnly);
-  const receipts = useReceipts("needsReview", !readOnly);
+  const { count, isError } = useQuestionsSummary();
   if (readOnly) {
     return (
       <Panel tone="mint">
@@ -66,16 +64,15 @@ function QuestionsCard({ readOnly }: { readOnly: boolean }) {
       </Panel>
     );
   }
-  if (needs.isPending || receipts.isPending) return null;
-  // The count reads a failed list as empty (right for the badge); here it would be a false "nothing waits".
-  if (needs.isError || receipts.isError) {
+  if (count === null) return null;
+  if (isError) {
     return (
       <p className="mb-home__note">
         Couldn't load what's waiting for you. <Link to="/questions">Open Questions</Link>
       </p>
     );
   }
-  if (count === null) {
+  if (count === 0) {
     return (
       <Panel tone="mint">
         <p className="mb-home__note">Nothing is waiting for you. New questions appear here after the next sync.</p>

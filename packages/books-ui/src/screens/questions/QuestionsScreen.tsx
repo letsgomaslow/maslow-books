@@ -6,6 +6,7 @@ import type { IsoDate } from "../../api/types";
 import { CtaCard } from "../../components/coach/CtaCard";
 import { Panel } from "../../components/coach/Panel";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { useQuestionsSummary } from "../../components/shell/useQuestionsCount";
 import { formatDate, todayIso } from "../../format/date";
 import { NeedsYouList } from "../home/NeedsYouList";
 import { monthName } from "../home/needsYouText";
@@ -77,18 +78,13 @@ function LiveQuestions({ today }: { today: IsoDate }) {
   const needs = useNeedsYou().data;
   const tasks = useTasks({ status: "open" }).data;
   const receipts = useReceipts("needsReview").data;
+  const summary = useQuestionsSummary();
   const ready = needs?.items.find((i) => i.kind === "readyToLock");
-  const nothing = needs?.items.length === 0 && tasks?.length === 0 && receipts?.length === 0;
+  // Counted as the badge counts it (R24): Needs you and the receipts inbox, both read.
+  const nothing = summary.count === 0 && !summary.isError;
   return (
     <>
-      <NeedsYouList today={today} hideReadyToLock />
-      {nothing ? (
-        <Panel tone="mint">
-          <p className="mb-questions__note">
-            Nothing is waiting for you. New questions appear here after the next sync.
-          </p>
-        </Panel>
-      ) : null}
+      <NeedsYouList today={today} hideReadyToLock nothingWaits={nothing} />
       <CountLink
         heading="To fix"
         to="/cleanup-tasks"
