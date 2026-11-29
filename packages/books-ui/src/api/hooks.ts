@@ -4,6 +4,7 @@ import {
   useInfiniteQuery,
   useIsMutating,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -1250,12 +1251,27 @@ export function useRevealTin(): (payeeId: string) => Promise<{ tin: string }> {
  * The bank and card accounts to reconcile (archived last), each with its open periods (after the close date, through
  * last month) that don't match the bank (`mismatchedOpen`) and that have no statement yet (`noStatementOpen`).
  */
-export function useReconciliationAccounts() {
+export function useReconciliationAccounts(enabled = true) {
   const client = useBooksApi();
   const c = useCompanyId();
   return useQuery({
     queryKey: queryKeys.reconciliation(c ?? "", { part: "accounts" }),
-    queryFn: c ? ({ signal }) => client.reconciliationAccounts(c, signal) : skipToken,
+    queryFn: c && enabled ? ({ signal }) => client.reconciliationAccounts(c, signal) : skipToken,
+  });
+}
+
+/** Several accounts' periods for one `year`, each cached as `useReconciliationPeriods` caches it; idle while `year` is null. */
+export function useReconciliationPeriodsOf(sourceAccountIds: string[], year: number | null) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQueries({
+    queries: sourceAccountIds.map((sourceAccountId) => ({
+      queryKey: queryKeys.reconciliation(c ?? "", { part: "periods", sourceAccountId, year }),
+      queryFn:
+        c && year !== null
+          ? ({ signal }: { signal: AbortSignal }) => client.reconciliationPeriods(c, sourceAccountId, year, signal)
+          : skipToken,
+    })),
   });
 }
 

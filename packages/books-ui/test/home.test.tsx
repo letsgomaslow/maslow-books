@@ -12,6 +12,8 @@ import {
   type MercurySyncStatus,
   type NeedsYou,
   type NeedsYouItem,
+  type ReconciliationAccount,
+  type ReconciliationPeriod,
   type SourceAccount,
 } from "../src/index";
 import {
@@ -192,6 +194,44 @@ const AMEX: SourceAccount = sourceAccount({
   lastImport: { batchId: "b-2", date: "2026-11-03", periodEnd: "2026-10-31" },
 });
 
+/** A Checking account's reconciliation period ending `endDate` with `status`. */
+function period(endDate: string, status: ReconciliationPeriod["status"]): ReconciliationPeriod {
+  const statement = status === "ready" || status === "reconciled";
+  return {
+    month: endDate.slice(0, 7),
+    startDate: `${endDate.slice(0, 7)}-01`,
+    endDate,
+    statement: statement ? { endDate, endingCents: "84250", source: "file" } : null,
+    ledgerCents: statement ? "84250" : "0",
+    differenceCents: statement ? "0" : null,
+    status,
+    reconciledAt: status === "reconciled" ? "2026-11-02T10:00:00Z" : null,
+    reconciledBy: status === "reconciled" ? "sync" : null,
+    locked: false,
+  };
+}
+
+const recAccount = (sourceAccountId: string, over: Partial<ReconciliationAccount> = {}): ReconciliationAccount => ({
+  sourceAccountId,
+  name: "Checking",
+  kind: "bank",
+  ledgerId: `l-${sourceAccountId}`,
+  archived: false,
+  hasMercuryStatements: false,
+  mismatchedOpen: 0,
+  noStatementOpen: 0,
+  ...over,
+});
+
+/** A window with nothing off and nothing missing (0 / 0), and Checking's periods for the year as `periods`. */
+function bankRoutes(periods: ReconciliationPeriod[], more: ReconciliationAccount[] = []): Record<string, unknown> {
+  return {
+    [`GET ${co}/dashboard`]: { ...DASHBOARD, attention: { ...DASHBOARD.attention, bankMismatch: 0, noStatement: 0 } },
+    [`GET ${co}/reconciliation/accounts`]: [recAccount("sa-chk"), ...more],
+    [`GET ${co}/reconciliation/sa-chk`]: periods,
+  };
+}
+
 /** The checks the all-clear letter lists, as text. */
 async function allClearChecks(): Promise<(string | null)[]> {
   await headline("All clear.");
@@ -368,11 +408,44 @@ describe("Home's letter", () => {
     ).toBeInTheDocument();
   });
 
-  test("all clear claims the bank match once every statement since the lock matches", async () => {
-    const matched = { ...DASHBOARD, attention: { ...DASHBOARD.attention, bankMismatch: 0 } };
-    renderHome({ [`GET ${co}/dashboard`]: matched });
+  test("all clear claims the bank match once a statement in the window was compared and matched", async () => {
+    const { urls } = renderHome(bankRoutes([period("2026-09-30", "ready"), period("2026-10-31", "ready")]));
     await headline("All clear.");
     expect(screen.getByText("Your books match the bank statements through Oct 31")).toBeInTheDocument();
+    // The periods of the year the window ends in, for the live account only.
+    const asked = urls.filter((u) => u.pathname.startsWith(`${co}/reconciliation/`)).map((u) => u.pathname + u.search);
+    expect(asked).toEqual([`${co}/reconciliation/accounts`, `${co}/reconciliation/sa-chk?year=2026`]);
+  });
+
+  test("a window where nothing was compared (0 of 0) claims no bank match, even with a statement after it", async () => {
+    // Checking's latest statement ends Nov 26, after the window: it says nothing about October (R26).
+    renderHome(bankRoutes([period("2026-09-30", "nothingToReconcile"), period("2026-10-31", "nothingToReconcile")]));
+    expect(await allClearChecks()).toEqual(["✓DoneStatements added for Checking, the newest on Nov 27"]);
+    expect(screen.queryByText(/match the bank statements/)).not.toBeInTheDocument();
+  });
+
+  test("a match before the lock, or on an archived account, is not a match in the window", async () => {
+    renderHome({
+      ...bankRoutes(
+        [period("2026-09-30", "ready"), period("2026-10-31", "nothingToReconcile")],
+        [recAccount("sa-old", { archived: true })],
+      ),
+      "GET /api/companies": [{ ...WORKING, closeDate: "2026-09-30" }, MIRROR],
+      [`GET ${co}/reconciliation/sa-old`]: [period("2026-10-31", "reconciled")],
+    });
+    await headline("All clear.");
+    expect(screen.queryByText(/match the bank statements/)).not.toBeInTheDocument();
+  });
+
+  test("a failed read of the periods claims no bank match, and still writes the letter", async () => {
+    renderHome({ ...bankRoutes([]), [`GET ${co}/reconciliation/sa-chk`]: apiError(500, "INTERNAL", "Boom") });
+    expect(await allClearChecks()).toEqual(["✓DoneStatements added for Checking, the newest on Nov 27"]);
+  });
+
+  test("with a statement that doesn't match, the periods are never read", async () => {
+    const { urls } = renderHome();
+    await headline("All clear.");
+    expect(urls.some((u) => u.pathname.startsWith(`${co}/reconciliation`))).toBe(false);
   });
 
   test("no data at all: can't tell yet, naming what's missing, with a way to upload (Review Focus 1)", async () => {

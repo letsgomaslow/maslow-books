@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { NeedsYouItem } from "../src/api/types";
-import { letterState } from "../src/screens/home/letterState";
+import { bankWindow, comparedInWindow, homeChecks, letterState } from "../src/screens/home/letterState";
 
 const TODAY = "2026-11-28";
 const FRESH = "2026-11-27";
@@ -77,5 +77,63 @@ describe("letterState", () => {
       kind: "allClear",
       checks: ["Checking synced today at 7:42 AM", "October is locked"],
     });
+  });
+});
+
+describe("the bank-match claim (ruling R26)", () => {
+  const facts = (over: Partial<Parameters<typeof homeChecks>[0]> = {}) => ({
+    lastOkAt: null,
+    mercuryNames: [],
+    mercurySourceIds: new Set<string>(),
+    accounts: [],
+    now: new Date("2026-11-28T12:00:00"),
+    today: TODAY,
+    closeDate: null,
+    booksStartDate: "2026-01-01",
+    match: { bankMismatch: 0, noStatement: 0 },
+    compared: true,
+    ...over,
+  });
+  const claim = (over: Partial<Parameters<typeof homeChecks>[0]> = {}) =>
+    homeChecks(facts(over)).find((c) => c.label.startsWith("Your books match"))?.ran;
+
+  test("the window runs after the lock (or from the books' start) through last month's end, and is null when empty", () => {
+    expect(bankWindow({ today: TODAY, closeDate: null, booksStartDate: "2026-01-01" })).toEqual({
+      after: null,
+      through: "2026-10-31",
+    });
+    expect(bankWindow({ today: TODAY, closeDate: "2026-08-31", booksStartDate: "2026-01-01" })).toEqual({
+      after: "2026-08-31",
+      through: "2026-10-31",
+    });
+    expect(bankWindow({ today: TODAY, closeDate: "2026-10-31", booksStartDate: "2026-01-01" })).toBeNull();
+    expect(bankWindow({ today: TODAY, closeDate: null, booksStartDate: "2026-11-01" })).toBeNull();
+  });
+
+  test("only a ready or matched period inside the window is a comparison: 0 of 0 compares nothing", () => {
+    const window = { after: "2026-08-31", through: "2026-10-31" };
+    const p = (endDate: string, status: "ready" | "reconciled" | "nothingToReconcile" | "stale") => ({
+      endDate,
+      status,
+    });
+    expect(
+      comparedInWindow([p("2026-09-30", "nothingToReconcile"), p("2026-10-31", "nothingToReconcile")], window),
+    ).toBe(false);
+    expect(comparedInWindow([], window)).toBe(false);
+    expect(comparedInWindow([p("2026-10-31", "ready")], window)).toBe(true);
+    expect(comparedInWindow([p("2026-10-15", "reconciled")], window)).toBe(true);
+    expect(comparedInWindow([p("2026-10-31", "stale")], window)).toBe(false);
+    // Before the lock, or after last month: outside the window.
+    expect(comparedInWindow([p("2026-08-31", "ready"), p("2026-11-26", "ready")], window)).toBe(false);
+  });
+
+  test("the claim needs a window, nothing off or missing, and a real comparison", () => {
+    expect(claim()).toBe(true);
+    expect(claim({ compared: false })).toBe(false);
+    expect(claim({ match: { bankMismatch: 1, noStatement: 0 } })).toBe(false);
+    expect(claim({ match: { bankMismatch: 0, noStatement: 2 } })).toBe(false);
+    expect(claim({ match: null })).toBe(false);
+    expect(claim({ closeDate: "2026-10-31" })).toBe(false);
+    expect(claim({ booksStartDate: "2026-11-01" })).toBe(false);
   });
 });

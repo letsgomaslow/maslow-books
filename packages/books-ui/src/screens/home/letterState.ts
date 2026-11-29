@@ -1,4 +1,4 @@
-import type { IsoDate, NeedsYouItem, SourceAccount } from "../../api/types";
+import type { IsoDate, NeedsYouItem, ReconcilePeriodStatus, SourceAccount } from "../../api/types";
 import { addDays, addMonths, formatDate, lastDay, monthOf, todayIso } from "../../format/date";
 import { plainStoredError } from "../../format/plainError";
 import { syncedWhen } from "../settings/mercury/syncText";
@@ -137,11 +137,50 @@ export interface BankMatch {
   noStatement: number;
 }
 
+/** The months the bank match covers: after `after` (the lock; null for the books' start) through `through`. */
+export interface BankWindow {
+  after: IsoDate | null;
+  through: IsoDate;
+}
+
+/** The end of the month before `today`'s. */
+const lastMonthEndOf = (today: IsoDate): IsoDate => lastDay(addMonths(monthOf(today), -1));
+
+/**
+ * The bank match's window (the dashboard's): after the lock, from the books' start, through the end of last month.
+ * Null when it holds no month: last month is locked, or the books start after it.
+ */
+export function bankWindow(facts: { today: IsoDate; closeDate: IsoDate | null; booksStartDate: IsoDate }) {
+  const through = lastMonthEndOf(facts.today);
+  if (facts.closeDate !== null && facts.closeDate >= through) return null;
+  if (facts.booksStartDate > through) return null;
+  return { after: facts.closeDate, through } satisfies BankWindow;
+}
+
+/**
+ * Whether some period ending in `window` was compared with its statement and matched: books and statement level
+ * (`ready`) or marked as matching (`reconciled`). A period with no statement and nothing in it (`nothingToReconcile`)
+ * compared nothing, so a window of only those is no match at all (ruling R26).
+ */
+export function comparedInWindow(
+  periods: readonly { endDate: IsoDate; status: ReconcilePeriodStatus }[],
+  window: BankWindow,
+): boolean {
+  return periods.some(
+    (p) =>
+      (p.status === "ready" || p.status === "reconciled") &&
+      p.endDate <= window.through &&
+      (window.after === null || p.endDate > window.after),
+  );
+}
+
 export interface CheckFacts extends DataSources {
   today: IsoDate;
   closeDate: IsoDate | null;
   booksStartDate: IsoDate;
   match: BankMatch | null;
+  /** Whether a statement in the window was really compared (`comparedInWindow` over the accounts' periods). */
+  compared: boolean;
 }
 
 /** The fresh sync and the fresh uploads: whichever brought the newest data is listed. */
@@ -163,21 +202,19 @@ function freshnessChecks(facts: CheckFacts): { label: string; ran: boolean }[] {
 /**
  * The checks the all-clear letter may list, each marked `ran` only when the app really checked it with fresh data:
  * a recent sync or upload, last month locked, and every statement since the lock matching the books. The match is
- * claimed only over a window that holds a month to compare: after the lock, from the books' start, through last
- * month, with an account holding data. Otherwise the dashboard's 0 / 0 compared nothing.
+ * claimed only when its window holds a month, the dashboard finds nothing off and nothing missing, and at least one
+ * statement in the window was compared (`compared`): otherwise the dashboard's 0 / 0 compared nothing.
  */
 export function homeChecks(facts: CheckFacts): { label: string; ran: boolean }[] {
-  const { accounts, today, closeDate, booksStartDate, match } = facts;
+  const { today, match, compared } = facts;
   const checks = freshnessChecks(facts);
-  const lastMonthEnd = lastDay(addMonths(monthOf(today), -1));
-  const locked = closeDate !== null && closeDate >= lastMonthEnd;
+  const lastMonthEnd = lastMonthEndOf(today);
+  const locked = facts.closeDate !== null && facts.closeDate >= lastMonthEnd;
   checks.push({ label: `${monthName(lastMonthEnd, today)} is locked`, ran: locked });
-  const window = !locked && booksStartDate <= lastMonthEnd;
-  const compared = live(accounts).some((a) => a.lastImport !== null);
   const matched = match !== null && match.bankMismatch === 0 && match.noStatement === 0;
   checks.push({
     label: `Your books match the bank statements through ${dayText(lastMonthEnd, today)}`,
-    ran: window && compared && matched,
+    ran: bankWindow(facts) !== null && matched && compared,
   });
   return checks;
 }

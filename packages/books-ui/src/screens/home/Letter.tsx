@@ -6,6 +6,8 @@ import {
   useMercuryConnection,
   useMercurySyncStatus,
   useNeedsYou,
+  useReconciliationAccounts,
+  useReconciliationPeriodsOf,
   useSourceAccounts,
 } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -17,6 +19,9 @@ import { useQuestionsSummary } from "../../components/shell/useQuestionsCount";
 import { plural } from "../reconciliation/reconcileText";
 import { taskFix } from "../tasks/taskFix";
 import {
+  type BankWindow,
+  bankWindow,
+  comparedInWindow,
   type DataSources,
   freshnessText,
   homeChecks,
@@ -198,6 +203,20 @@ function useSources(now: Date) {
   return { connected, queries, sources };
 }
 
+/**
+ * Whether a statement in the bank match's window was really compared (ruling R26): each live account's periods for
+ * the year the window ends in, read only for a window the dashboard finds nothing off in (`bank`). Null while they
+ * load; a failed read counts as not compared. A window over a year end can only miss a claim, never make a false one.
+ */
+function useBankCompared(bank: BankWindow | null): boolean | null {
+  const accounts = useReconciliationAccounts(bank !== null);
+  const ids = (accounts.data ?? []).filter((a) => !a.archived).map((a) => a.sourceAccountId);
+  const periods = useReconciliationPeriodsOf(bank ? ids : [], bank ? Number(bank.through.slice(0, 4)) : null);
+  if (!bank) return false;
+  if (accounts.isPending || periods.some((q) => q.isPending)) return null;
+  return periods.some((q) => q.data !== undefined && comparedInWindow(q.data, bank));
+}
+
 /** Everything the letter reads, and its state once all of it has loaded (`ready` is null until then). */
 function useLetter(today: IsoDate, readOnly: boolean, now: Date) {
   const { company } = useCompany();
@@ -205,18 +224,17 @@ function useLetter(today: IsoDate, readOnly: boolean, now: Date) {
   const needs = useNeedsYou(!readOnly);
   const summary = useQuestionsSummary();
   const dashboard = useDashboard(monthToDate(today));
+  const match = dashboard.data?.attention ?? null;
+  const dates = { today, closeDate: company?.closeDate ?? null, booksStartDate: company?.booksStartDate ?? today };
+  // Only a window with nothing off and nothing missing can be claimed: only then is it worth reading the periods.
+  const clean = match !== null && match.bankMismatch === 0 && match.noStatement === 0;
+  const compared = useBankCompared(!readOnly && clean ? bankWindow(dates) : null);
   const failure = useLoadFailure([...queries, ...(readOnly ? [] : [needs])]);
   const freshness = sources ? freshnessText(sources) : null;
-  const waiting = (!readOnly && summary.count === null) || dashboard.isPending;
+  const waiting = (!readOnly && summary.count === null) || dashboard.isPending || compared === null;
   if (failure || waiting || !sources) return { failure, freshness, ready: null };
   const items = needs.data?.items ?? [];
-  const checks = homeChecks({
-    ...sources,
-    today,
-    closeDate: company?.closeDate ?? null,
-    booksStartDate: company?.booksStartDate ?? today,
-    match: dashboard.data?.attention ?? null,
-  });
+  const checks = homeChecks({ ...sources, ...dates, match, compared });
   const state = letterState({ items, newestDataAt: newestDataAt(sources.lastOkAt, sources.accounts), today, checks });
   // A failed receipts read is "unknown", never "none".
   const ctx = { items, count: summary.count ?? 0, receipts: summary.receipts, today, connected };
