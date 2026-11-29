@@ -15,6 +15,7 @@ import {
   paid,
   serveWorld,
 } from "./mock-mercury.ts";
+import { openPage } from "./setup.ts";
 
 // The mini fixture's working books (its latest export entry is Mar 1, 2026, so the daily sync starts Mar 2) and a
 // local mock Mercury. Never the real API: the server's BOOKS_MERCURY_BASE_URL is the mock, the token a fake.
@@ -49,10 +50,10 @@ async function expectCheckingMapped(section: Locator): Promise<Locator> {
   return table;
 }
 
-/** Transactions from Feb 1, 2026 on: the header's count. */
+/** Transactions from Feb 1, 2026 on: the count beside the page title. */
 async function countSinceFebruary(page: Page): Promise<string> {
   await page.goto("/transactions?from=2026-02-01&to=2099-12-31");
-  const count = page.getByRole("banner").getByText(/^\d+ transactions?$/);
+  const count = page.getByRole("main").getByText(/^\d+ transactions?$/);
   await expect(count).toBeVisible();
   return (await count.textContent()) ?? "";
 }
@@ -135,7 +136,7 @@ test("8. Mercury comparison: the agreement headline, and Use Mercury's recategor
   serveWorld(mock(mercuryMock), world);
   await expectCheckingMapped(await connect(page, world));
 
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Mercury comparison" }).click();
+  await openPage(page, "Money", "Mercury comparison");
   if (localToday() > MERCURY_BOOKS_END) await pullAfterBooksEnded(page);
   await expect(page.getByText("We agree with Mercury Books on 0% of 3 transactions")).toBeVisible();
   const rows = page.getByRole("table", { name: "Transactions compared" }).getByRole("row");

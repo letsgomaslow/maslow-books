@@ -809,6 +809,15 @@ describe("Transactions screen", () => {
     expect(screen.queryByRole("button", { name: /^Change category/ })).not.toBeInTheDocument();
     // Exporting is a read: the mirror may export.
     expect(screen.getByRole("button", { name: "Export XLSX" })).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Add transactions" })).not.toBeInTheDocument();
+  });
+
+  test("Add transactions sits in the page header and opens the import (spec §5.1)", async () => {
+    renderAt(`/transactions?${PERIOD}`);
+    await findRow("E9 Owner deposit");
+    const header = screen.getByRole("heading", { level: 1, name: "Transactions" }).closest(".mb-page-header");
+    const add = within(header as HTMLElement).getByRole("link", { name: "Add transactions" });
+    expect(add).toHaveAttribute("href", "/import");
   });
 });
 

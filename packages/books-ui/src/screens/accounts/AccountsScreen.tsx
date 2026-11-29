@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useSourceAccounts } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { SourceAccount, SourceAccountKind } from "../../api/types";
@@ -41,10 +41,18 @@ export function AccountsScreen() {
     setLinkedEdit(null);
   };
   const [history, setHistory] = useState<SourceAccount | null>(null);
-  const add = readOnly ? null : (
-    <Button variant="primary" onClick={() => setAdding(true)}>
-      Add account
-    </Button>
+  // Checking against the bank starts here as well as from Wrap up (spec §5.1); it is a read, so the mirror has it too.
+  const actions = (
+    <>
+      <Link className="mb-button mb-button--secondary" to="/reconciliation">
+        Check against the bank
+      </Link>
+      {readOnly ? null : (
+        <Button variant="primary" onClick={() => setAdding(true)}>
+          Add account
+        </Button>
+      )}
+    </>
   );
   let body: ReactNode;
   const load = loadState(accounts);
@@ -61,7 +69,11 @@ export function AccountsScreen() {
   else body = <AccountsTable rows={accounts.data} readOnly={readOnly} onEdit={setEditing} onHistory={setHistory} />;
   return (
     <div className="mb-report">
-      <PageHeader title="Bank & card accounts" subtitle="The real accounts your money moves through." actions={add} />
+      <PageHeader
+        title="Bank & card accounts"
+        subtitle="The real accounts your money moves through."
+        actions={actions}
+      />
       {body}
       <SidePanel open={adding} onClose={() => setAdding(false)} title="Add account" width={520}>
         <AccountForm initialKind={addKind} onDone={() => setAdding(false)} />

@@ -1,9 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, test } from "vitest";
-import { PeriodPicker } from "../src/index";
-import { LocationProbe } from "./helpers";
+import { PageHeader, PeriodPicker } from "../src/index";
+import { defaultRoutes, LocationProbe, renderInShell } from "./helpers";
 
 const renderAt = (path: string) =>
   render(
@@ -49,5 +49,18 @@ describe("PeriodPicker", () => {
     await userEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/?from=2025-04-10&to=2025-06-20");
     expect(screen.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("in the app it sits in the page under the title, after the pills, not in the header", async () => {
+    renderInShell("/reports/cash-flow?from=2026-03-01&to=2026-03-31", defaultRoutes(), [
+      { path: "reports/cash-flow", element: <PageHeader title="Cash flow" /> },
+    ]);
+    const title = await screen.findByRole("heading", { level: 1, name: "Cash flow" });
+    const period = await screen.findByRole("group", { name: "Period" });
+    const pills = screen.getByRole("navigation", { name: "In this section" });
+    expect(within(screen.getByRole("banner")).queryByRole("group", { name: "Period" })).toBeNull();
+    expect(title.compareDocumentPosition(pills) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pills.compareDocumentPosition(period) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mar 2026" })).toHaveAttribute("aria-pressed", "true");
   });
 });

@@ -133,6 +133,16 @@ describe("Accounts screen", () => {
     await screen.findByRole("table", { name: "Bank & card accounts" });
     expect(screen.queryByRole("button", { name: "Add account" })).not.toBeInTheDocument();
   });
+
+  test("Check against the bank opens the bank check (spec §5.1: reached from Money › Accounts)", async () => {
+    renderAccounts({ [`GET /api/companies/${WORKING.id}/source-accounts`]: [account({})] });
+    await screen.findByRole("table", { name: "Bank & card accounts" });
+    const header = screen.getByRole("heading", { level: 1 }).closest(".mb-page-header");
+    expect(within(header as HTMLElement).getByRole("link", { name: "Check against the bank" })).toHaveAttribute(
+      "href",
+      "/reconciliation",
+    );
+  });
 });
 
 describe("Edit account", () => {

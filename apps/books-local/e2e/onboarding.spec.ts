@@ -1,12 +1,19 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { chooseStatement, createBooks, postImport, reviewRows, uploadStatement } from "./setup.ts";
+import {
+  chooseStatement,
+  createBooks,
+  openArea,
+  openImport,
+  postImport,
+  reviewRows,
+  uploadStatement,
+} from "./setup.ts";
 import { BOOKS_START, CARD_NAME, CHECKING_NAME, money, type StatementFiles, statementFiles } from "./synth-files.ts";
 
 // Every spec here starts with no business at all: the first run of the app.
 test.use({ seedWith: "empty" });
 
-const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
 const grid = (page: Page): Locator => page.getByRole("grid", { name: "Transactions" });
 
 /** Step 1 and 2: the business, then its details with the EIN typed. */
@@ -35,7 +42,7 @@ async function addAccount(page: Page, kind: "Checking" | "Credit card", name: st
 
 /** Home → "Finish setting up …": setup resumes at step 4, Bring in your transactions. */
 async function backToSetup(page: Page): Promise<void> {
-  await nav(page).getByRole("link", { name: "Home" }).click();
+  await openArea(page, "Home");
   await page.getByRole("link", { name: "Finish setting up Acme Design LLC" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Bring in your transactions" })).toBeVisible();
 }
@@ -103,7 +110,7 @@ test("1. onboarding to reports: set up, import a CSV and a PDF, and the card pay
   );
 
   // The EIN typed in step 2 shows masked; the full number isn't in the page.
-  await nav(page).getByRole("link", { name: "Settings" }).click();
+  await openArea(page, "Settings");
   await expect(page.getByRole("main")).toContainText("••-•••6789");
   await expect(page.getByRole("main")).not.toContainText("12-3456789");
 });
@@ -134,7 +141,7 @@ test("2. dedupe: the same CSV again says it is already added, and nothing new is
   // A third upload says the same, and the chooser offers nothing to continue.
   await chooseStatement(page, "bank", CHECKING_NAME, files.checkingCsv);
   await expect(page.getByText(/^Already added on /)).toBeVisible();
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Add transactions" }).click();
+  await openImport(page);
   await expect(page.getByText(/Continue where you left off/)).toHaveCount(0);
 });
 

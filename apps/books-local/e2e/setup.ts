@@ -69,6 +69,12 @@ export async function openPage(page: Page, area: AreaName, pill: string): Promis
     .click();
 }
 
+/** One of Money's three reports by its accounting name: Money › Overview, then that report's link. */
+export async function openReport(page: Page, name: "Profit & loss" | "Balance sheet" | "Cash flow"): Promise<void> {
+  await openPage(page, "Money", "Overview");
+  await page.getByRole("main").getByRole("link").filter({ hasText: name }).click();
+}
+
 /**
  * One of the accountant's pages: Money › For your accountant, then that page's fold and its "Open …" link. Tax
  * categories moved to Taxes, so it opens from its pill there.
@@ -80,10 +86,15 @@ export async function accountantLink(page: Page, name: string): Promise<void> {
   await page.getByRole("link", { name: `Open ${name}`, exact: true }).click();
 }
 
-/** Import → the statement kind → the account → the file. Resolves once the file is chosen. */
-export async function chooseStatement(page: Page, kind: "bank" | "card", account: string, file: UploadFile) {
+/** Money › Transactions → "Add transactions" in its page header (the empty list offers the same link). */
+export async function openImport(page: Page): Promise<void> {
   await openPage(page, "Money", "Transactions");
   await page.getByRole("main").getByRole("link", { name: "Add transactions" }).first().click();
+}
+
+/** Import → the statement kind → the account → the file. Resolves once the file is chosen. */
+export async function chooseStatement(page: Page, kind: "bank" | "card", account: string, file: UploadFile) {
+  await openImport(page);
   const choice = kind === "bank" ? "Bank account statement" : "Credit card statement";
   await page.getByRole("button", { name: new RegExp(`^${choice}`) }).click();
   await page.getByRole("radio", { name: account }).check();

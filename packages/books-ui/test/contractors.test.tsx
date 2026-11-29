@@ -321,9 +321,11 @@ describe("1099 contractors screen", () => {
     expect(cells("Ada Contracting")[5]).toBe("2,400.00Reversed 2,400.00");
   });
 
-  test("1099 contractors is in the Taxes area", async () => {
+  test("the Taxes pills link to 1099 contractors, the current one", async () => {
     renderAt();
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Taxes" })).toHaveAttribute("aria-current", "page");
+    const nav = await screen.findByRole("navigation", { name: "In this section" });
+    const pill = within(nav).getByRole("link", { name: "1099 contractors" });
+    expect(pill).toHaveAttribute("href", "/taxes/contractors");
+    expect(pill).toHaveAttribute("aria-current", "page");
   });
 });

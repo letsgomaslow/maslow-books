@@ -106,17 +106,22 @@ describe("AppShell and company selection", () => {
     render(
       <TestProviders fetch={fetch} initialPath="/transactions?from=2026-03-01&to=2026-03-31&entry=e1">
         <AppShell>
-          <Probe />
+          <PageHeader title="Transactions" />
         </AppShell>
       </TestProviders>,
     );
-    await screen.findByText("company:Working books readOnly:false");
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Taxes" })).toHaveAttribute(
+    const pills = await screen.findByRole("navigation", { name: "In this section" });
+    expect(within(pills).getByRole("link", { name: "Reports" })).toHaveAttribute(
+      "href",
+      "/reports/profit-and-loss?from=2026-03-01&to=2026-03-31",
+    );
+    expect(within(pills).getByRole("link", { name: "Transactions" })).toHaveAttribute("aria-current", "page");
+    const tabs = screen.getByRole("navigation", { name: "Main" });
+    expect(within(tabs).getByRole("link", { name: "Taxes" })).toHaveAttribute(
       "href",
       "/taxes/tax-money?from=2026-03-01&to=2026-03-31",
     );
-    expect(within(nav).getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
   });
 
   test("an unknown stored company falls back to Working books", async () => {

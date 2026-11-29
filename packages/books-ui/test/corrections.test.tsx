@@ -114,10 +114,12 @@ describe("Prior-period corrections screen", () => {
     expect(await screen.findByText("No prior-period corrections")).toBeInTheDocument();
   });
 
-  test("it is in the Money area", async () => {
+  test("it lights the For your accountant pill in Money", async () => {
     renderAt();
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
+    const nav = await screen.findByRole("navigation", { name: "In this section" });
+    const pill = within(nav).getByRole("link", { name: "For your accountant" });
+    expect(pill).toHaveAttribute("href", "/for-your-accountant");
+    expect(pill).toHaveAttribute("aria-current", "page");
   });
 });
 

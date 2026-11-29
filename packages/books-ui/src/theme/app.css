@@ -300,6 +300,48 @@ fieldset {
   color: var(--text-secondary);
 }
 
+/* The area's pills under the title (spec §6.4, §8.9), then the period picker on the pages that cover a range. */
+.mb-pills {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
+.mb-pills__link {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border: 1px solid var(--coach-line-strong);
+  border-radius: var(--coach-radius-pill);
+  background: var(--coach-card);
+  color: var(--coach-muted);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.mb-pills__link:hover {
+  color: var(--coach-navy);
+  border-color: var(--coach-navy);
+}
+
+.mb-pills__link[aria-current="page"] {
+  color: var(--coach-card);
+  border-color: var(--coach-navy);
+  background: var(--coach-navy);
+}
+
+.mb-page-header__period {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin-top: 8px;
+}
+
 /* ---------- Help: the "?" beside a word, and the Help page ---------- */
 
 .mb-help-term {
@@ -3144,6 +3186,18 @@ kbd {
   font-weight: 800;
   font-size: 17px;
   color: var(--coach-navy);
+}
+
+/* On a phone the pills are one row that scrolls sideways; the padding keeps the focus ring inside the scroller. */
+.mb-app--narrow .mb-pills {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 4px;
+  margin: 4px -4px 0;
+}
+
+.mb-app--narrow .mb-pills__link {
+  min-height: 44px;
 }
 
 /* Touch targets in the phone header are 44px or more. */

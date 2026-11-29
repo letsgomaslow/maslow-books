@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { Download, Locator, Page } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { expect, test } from "./fixtures.ts";
-import { accountantLink } from "./setup.ts";
+import { accountantLink, openArea, openPage } from "./setup.ts";
 
 // A tax-ready year on the Demo business (an S corporation filing Form 1120-S, like the owner): Tax summary, Tax mapping,
 // 1099 contractors, Year end with the CPA package, and the estimated tax dates on Home with the Tax money page.
@@ -21,7 +21,6 @@ const EIN = "00-0001234";
 const EIN_MASKED = "••-•••1234";
 const TAX_AMOUNT = "1,234.00";
 
-const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
 const h1 = (page: Page, name: string): Locator => page.getByRole("heading", { level: 1, name });
 
 /** `12,921.21` / `-40.00` / `2,173.99 (50%)` → cents, by string math. */
@@ -103,7 +102,7 @@ async function lineAmount(page: Page, key: string): Promise<bigint> {
 
 /** Tax summary: form, caveat, disclaimer, meals at full and deductible amounts, K16c's half, and a line 20 drill. */
 async function checkTaxSummary(page: Page, year: number): Promise<Before> {
-  await nav(page).getByRole("link", { name: "Tax summary" }).click();
+  await openPage(page, "Taxes", "Tax summary");
   await expect(h1(page, "Tax summary")).toBeVisible();
   await pickYear(page, year);
   await expect(page.getByText(`Form 1120-S, ${year}`)).toBeVisible();
@@ -155,7 +154,7 @@ async function moveSoftwareToLine9(page: Page, year: number, before: Before): Pr
   const row = page.getByRole("row").filter({ hasText: "54020" });
   await expect(row).toContainText("You chose");
 
-  await nav(page).getByRole("link", { name: "Tax summary" }).click();
+  await openPage(page, "Taxes", "Tax summary");
   await expect(h1(page, "Tax summary")).toBeVisible();
   await pickYear(page, year);
   await expect(page.getByText(`Form 1120-S, ${year}`)).toBeVisible();
@@ -193,7 +192,7 @@ async function savePayee(page: Page, panel: Locator): Promise<void> {
  * threshold by ACH): mark Ada, then TIN and W-9, then address and entity type → "Needs a 1099"; the TIN stays masked.
  */
 async function completeAda(page: Page, year: number): Promise<void> {
-  await nav(page).getByRole("link", { name: "1099 contractors" }).click();
+  await openPage(page, "Taxes", "1099 contractors");
   await expect(h1(page, "1099 contractors")).toBeVisible();
   await pickYear(page, year);
   await page.getByRole("button", { name: "Find contractors" }).click();
@@ -242,7 +241,7 @@ const yearEndItem = (page: Page, label: string): Locator =>
  * the threshold) and the demo's profile is whole.
  */
 async function checkYearEnd(page: Page, year: number): Promise<void> {
-  await nav(page).getByRole("link", { name: "Send to my CPA" }).click();
+  await openPage(page, "Taxes", "Send to your accountant");
   await pickYear(page, year);
   await expect(h1(page, `Year end ${year}`)).toBeVisible();
   const todo = ["All transactions reviewed", "No uncategorized balance", "Books locked through Dec 31"];
@@ -317,7 +316,7 @@ async function checkCorrections(page: Page): Promise<void> {
 
 /** Home's card, its link to the Tax money page, and an amount entered there showing on Home. */
 async function checkTaxMoney(page: Page): Promise<void> {
-  await nav(page).getByRole("link", { name: "Home" }).click();
+  await openArea(page, "Home");
   const card = page.getByRole("region", { name: "Estimated tax dates" });
   await expect(card).toContainText("Maslow Books doesn't calculate tax");
   const next = ((await card.getByText(/^Next: /).textContent()) ?? "").replace(/^Next: /, "");
@@ -335,7 +334,7 @@ async function checkTaxMoney(page: Page): Promise<void> {
   await expect(page.getByText("Tax money saved")).toBeVisible();
   await expect(panel).toHaveCount(0);
 
-  await nav(page).getByRole("link", { name: "Home" }).click();
+  await openArea(page, "Home");
   const nextRow = card.getByRole("listitem").filter({ hasText: `Next: ${next}` });
   await expect(nextRow).toContainText(`$${TAX_AMOUNT} from your tax professional`);
   await expect(card).toContainText(`put aside in Everyday Checking ••1111, toward $${TAX_AMOUNT}.`);

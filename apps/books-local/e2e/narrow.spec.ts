@@ -46,3 +46,38 @@ test("at 800px the header tabs show and there is no bottom bar", async ({ page }
   await expect(tabs.getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
   await expectNoSideScroll(page);
 });
+
+/** Fails when any of the period's visible text is cut off by its box. */
+async function expectPeriodNotTruncated(page: Page): Promise<void> {
+  await expect(page.locator(".mb-period__range")).toBeVisible();
+  for (const el of await page.locator(".mb-period__range, .mb-period .mb-chip").all()) {
+    const fits = await el.evaluate((node) => node.scrollWidth <= node.clientWidth);
+    expect(fits).toBe(true);
+  }
+}
+
+// The period picker now sits in the pages that cover a range, under the pills (spec §5.2); it still never cuts off.
+for (const width of [800, 960]) {
+  for (const path of ["/reports/profit-and-loss", "/reports/balance-sheet", "/reports/cash-flow", "/transactions"]) {
+    test(`at ${width}px ${path}: the period sits in the page and fits`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await expect(page.getByRole("banner").locator(".mb-period")).toHaveCount(0);
+      await expect(page.getByRole("main").locator(".mb-period")).toHaveCount(1);
+      await expectPeriodNotTruncated(page);
+    });
+  }
+}
+
+test("at 390px the Money pills scroll in their own row and the page does not", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/transactions");
+  const pills = page.getByRole("navigation", { name: "In this section" });
+  await expect(pills.getByRole("link", { name: "Transactions" })).toHaveAttribute("aria-current", "page");
+  const row = await pills.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(row.scroll).toBeGreaterThan(row.client);
+  for (const pill of await pills.getByRole("link").all()) {
+    expect((await pill.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+  await expectNoSideScroll(page);
+});

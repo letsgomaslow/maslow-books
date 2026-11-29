@@ -98,7 +98,11 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
 
   return (
     <div className="mb-tx">
-      <ScreenHeader total={data.isPending ? null : data.total} onHelp={() => setDialog("shortcuts")} />
+      <ScreenHeader
+        total={data.isPending ? null : data.total}
+        readOnly={readOnly}
+        onHelp={() => setDialog("shortcuts")}
+      />
       <TransactionsFilters
         {...filters}
         accounts={accounts}
@@ -155,16 +159,25 @@ export function TransactionsScreen({ onPostCorrection }: TransactionsScreenProps
   );
 }
 
-function ScreenHeader({ total, onHelp }: { total: number | null; onHelp: () => void }) {
+/** The title and count, Keyboard shortcuts, and "Add transactions" (spec §5.1: the import lives here; not on the mirror). */
+function ScreenHeader(props: { total: number | null; readOnly: boolean; onHelp: () => void }) {
+  const { total, readOnly, onHelp } = props;
   return (
     <PageHeader
       title="Transactions"
       subtitle="Every dollar in and out, sorted into categories."
       meta={total === null ? undefined : `${total} ${total === 1 ? "transaction" : "transactions"}`}
       actions={
-        <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={onHelp}>
-          Keyboard shortcuts
-        </Button>
+        <>
+          <Button variant="ghost" size="sm" aria-keyshortcuts="?" onClick={onHelp}>
+            Keyboard shortcuts
+          </Button>
+          {readOnly ? null : (
+            <Link className="mb-button mb-button--primary mb-button--sm" to="/import">
+              Add transactions
+            </Link>
+          )}
+        </>
       }
     />
   );

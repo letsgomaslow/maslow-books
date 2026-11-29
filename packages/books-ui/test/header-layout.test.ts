@@ -61,6 +61,20 @@ describe("the Coach header and bottom tab bar (spec §6.2, §6.3)", () => {
     expect(current).toMatch(/background:\s*var\(--coach-mint\)/);
   });
 
+  test("pills: white with a strong line, the current one navy; on a phone one row that scrolls sideways", () => {
+    const pill = rule(".mb-pills__link");
+    expect(pill).toMatch(/border-radius:\s*var\(--coach-radius-pill\)/);
+    expect(pill).toMatch(/border:\s*1px solid var\(--coach-line-strong\)/);
+    expect(pill).toMatch(/background:\s*var\(--coach-card\)/);
+    const current = rule('.mb-pills__link[aria-current="page"]');
+    expect(current).toMatch(/background:\s*var\(--coach-navy\)/);
+    expect(current).toMatch(/color:\s*var\(--coach-card\)/);
+    const narrow = rule(".mb-app--narrow .mb-pills");
+    expect(narrow).toMatch(/flex-wrap:\s*nowrap/);
+    expect(narrow).toMatch(/overflow-x:\s*auto/);
+    expect(rule(".mb-app--narrow .mb-pills__link")).toMatch(/min-height:\s*44px/);
+  });
+
   test("the sidebar, its brand column and the Menu panel are gone", () => {
     for (const gone of [".mb-sidebar", ".mb-nav__link", ".mb-navmenu", ".mb-menu-button", "--mb-brand-height"]) {
       expect(css).not.toContain(gone);

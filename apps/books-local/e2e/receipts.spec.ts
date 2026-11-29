@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { openAiSettings, useTestProvider } from "./setup.ts";
+import { openAiSettings, openQuestion, useTestProvider } from "./setup.ts";
 import { receiptFile, receiptFor, writeFakeAnswers } from "./synth-files.ts";
 
 // The mini fixture's working books (default seed): E6 "Placeholder Software" −20.00 on Jan 15, 2026 (card) and
@@ -36,10 +36,7 @@ test("5. receipts: a photo matches on its own, a PDF is attached from its candid
   await page.goto("/");
   await useTestProvider(await openAiSettings(page));
 
-  await page
-    .getByRole("navigation", { name: "Books" })
-    .getByRole("link", { name: /^Receipts/ })
-    .click();
+  await openQuestion(page, "Receipts to match");
   await page.getByRole("button", { name: "Upload receipts" }).click();
   await page.getByLabel("Choose receipts (PNG, JPEG, WebP, GIF or PDF)").setInputFiles([photo, pdf]);
   const uploads = page.getByRole("list", { name: "Uploads" });

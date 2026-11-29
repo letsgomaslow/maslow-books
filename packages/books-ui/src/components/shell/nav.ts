@@ -5,7 +5,7 @@ export interface NavItem {
   /** Route path. */
   to: string;
   icon?: IconName;
-  /** Show the period picker on this page (see `showsPeriod`). */
+  /** Some page under this pill shows the period picker; which ones is `PERIOD_PAGES` (see `showsPeriod`). */
   usesPeriod?: boolean;
   /**
    * Shown only when the condition holds. `mercuryComparison`: connected to Mercury, or a comparison exists.
@@ -61,14 +61,21 @@ export const COACH_AREAS: CoachArea[] = [
     icon: "bank",
     pages: [
       { label: "Overview", to: "/money" },
-      { label: "Transactions", to: "/transactions", usesPeriod: true },
-      { label: "Reports", to: "/reports/profit-and-loss", usesPeriod: true },
+      // The import flow lights Transactions ("Add transactions" lives there), with no period picker (R12).
+      { label: "Transactions", to: "/transactions", usesPeriod: true, matches: ["/import"] },
+      {
+        label: "Reports",
+        to: "/reports/profit-and-loss",
+        usesPeriod: true,
+        matches: ["/reports/balance-sheet", "/reports/cash-flow"],
+      },
       { label: "Accounts", to: "/accounts" },
       { label: "Invoices", to: "/invoices", when: "invoices" },
       { label: "Mercury comparison", to: "/transactions/mercury-comparison", when: "mercuryComparison" },
       {
         label: "For your accountant",
         to: "/for-your-accountant",
+        usesPeriod: true,
         matches: [
           "/journal-entries",
           "/reports/general-ledger",
@@ -132,4 +139,28 @@ export function activeArea(pathname: string): AreaId {
 export function areaPages(area: AreaId, ctx: { mercuryComparison: boolean; invoices: boolean }): NavItem[] {
   const found = COACH_AREAS.find((a) => a.id === area);
   return (found?.pages ?? []).filter((p) => p.when === undefined || ctx[p.when]);
+}
+
+const ALL_PAGES = { mercuryComparison: true, invoices: true };
+
+/**
+ * The pages whose figures cover a date range, by exact path (ruling R12). A pill lights for more pages than these:
+ * the import flow lights Transactions and Trial balance lights For your accountant, yet neither has a range.
+ */
+const PERIOD_PAGES = [
+  "/transactions",
+  "/reports/profit-and-loss",
+  "/reports/balance-sheet",
+  "/reports/cash-flow",
+  "/journal-entries",
+  "/reports/general-ledger",
+];
+
+/**
+ * Whether the page at `pathname` shows the period picker (spec §5.2: inside the pages that use it, never in the
+ * header): its current pill `usesPeriod`, and the page itself is one of `PERIOD_PAGES`.
+ */
+export function showsPeriod(pathname: string): boolean {
+  const item = activeNavItem(areaPages(activeArea(pathname), ALL_PAGES), pathname);
+  return item?.usesPeriod === true && PERIOD_PAGES.includes(pathname);
 }

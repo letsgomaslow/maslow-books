@@ -1,7 +1,16 @@
 import type { Locator, Page } from "@playwright/test";
 import { renderCsv } from "../../../packages/books-core/src/synth/csv.ts";
 import { expect, test } from "./fixtures.ts";
-import { accountantLink, postImport, uploadStatement } from "./setup.ts";
+import {
+  accountantLink,
+  mainNav,
+  openArea,
+  openPage,
+  openQuestion,
+  openReport,
+  postImport,
+  uploadStatement,
+} from "./setup.ts";
 import type { UploadFile } from "./synth-files.ts";
 
 /** The fixture's whole range (the app's default period, last month, holds no fixture data). */
@@ -124,10 +133,7 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
   // No Mercury here, so no Sync: the lock checklist checks for things to fix (as Sync and every write do).
   const close = await openCloseDialog(page, "2026-01-31");
   await close.getByRole("button", { name: "Cancel" }).click();
-  await page
-    .getByRole("navigation", { name: "Books" })
-    .getByRole("link", { name: /^To fix/ })
-    .click();
+  await openQuestion(page, "To fix");
   const fix = page.getByRole("button", { name: "Fix in a later month E4 Mercury Credit payment" });
   await fix.click();
 
@@ -154,9 +160,9 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
   await expect(correction).toContainText("Transfers Between Accounts");
 });
 
-/** Lock a month → "Lock through…" for `date`; returns the dialog once its checklist has loaded. */
+/** Questions › Wrap up → "Lock through…" for `date`; returns the dialog once its checklist has loaded. */
 async function openCloseDialog(page: Page, date: string): Promise<Locator> {
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Lock a month" }).click();
+  await openQuestion(page, "Wrap up a month");
   await page.getByRole("button", { name: "Lock through…" }).click();
   const dialog = page.getByRole("dialog", { name: "Lock a month" });
   await dialog.getByLabel("Lock through").fill(date);
@@ -191,7 +197,7 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
   await expect(checklistItem(dialog, "Transactions to review")).toHaveText(/^✓ Transactions to review 0/);
   await dialog.getByRole("button", { name: "Lock", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Settings" }).click();
+  await openArea(page, "Settings");
   const business = page.getByRole("region", { name: "Your business" });
   const closedThrough = business.getByRole("term").filter({ hasText: "Books locked through" }).locator("..");
   await expect(closedThrough.getByRole("definition")).toHaveText("Jan 31, 2026");
@@ -209,35 +215,36 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
   await taxesDialog.getByRole("button", { name: "Save" }).click();
   await expect(taxesDialog).toHaveCount(0);
   await expect(taxes.getByRole("definition")).toContainText("2025");
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Lock a month" }).click();
+  await openQuestion(page, "Wrap up a month");
   await page.getByRole("button", { name: "Unlock", exact: true }).click();
   const reopen = page.getByRole("dialog", { name: "Unlock a month" });
   await expect(reopen.getByText("Return filed for 2025; earlier years stay locked.")).toBeVisible();
   await expect(reopen.getByLabel("Keep locked through")).toHaveAttribute("min", "2025-12-31");
   await reopen.getByRole("button", { name: "Cancel" }).click();
 
-  // In-app navigation (no reload), so this also checks the client dropped its cached, editable E6.
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "All transactions" }).click();
+  // In-app navigation (no reload), so this also checks the client dropped its cached, editable E6. Money's Overview
+  // opens on last month, which the pills keep: January, E6's month, is picked on the page's own period picker.
+  await openPage(page, "Money", "Transactions");
+  await page.getByRole("main").getByRole("button", { name: "Jan 2026" }).click();
   await expectReadOnlyEntry(await openEntry(page, "E6 Placeholder Software"), "Jan 31, 2026");
 });
 
-/** The Reports nav entries, then the accountant group's two reports; each page's heading is its nav label. */
-const REPORTS = ["Profit & loss", "Balance sheet", "Cash flow"];
+/** Money's three reports (Overview's report links), then the accountant's two; each page's heading is its name. */
+const REPORTS = ["Profit & loss", "Balance sheet", "Cash flow"] as const;
 const ACCOUNTANT_REPORTS = ["General ledger", "Trial balance"];
 
 test("6. every report opens, and a balance sheet drill ties out to the clicked cell", async ({ page }) => {
   await page.goto("/reports/balance-sheet?from=2026-01-01&to=2026-03-31");
-  const nav = page.getByRole("navigation", { name: "Books" });
   for (const report of REPORTS) {
-    await nav.getByRole("link", { name: report, exact: true }).click();
+    await openReport(page, report);
     await expect(page.getByRole("heading", { level: 1, name: report })).toBeVisible();
   }
   for (const report of ACCOUNTANT_REPORTS) {
     await accountantLink(page, report);
     await expect(page.getByRole("heading", { level: 1, name: report })).toBeVisible();
   }
-  for (const statement of ["Profit & loss", "Cash flow", "Balance sheet"]) {
-    await nav.getByRole("link", { name: statement, exact: true }).click();
+  for (const statement of ["Profit & loss", "Cash flow", "Balance sheet"] as const) {
+    await openReport(page, statement);
     await expect(page.getByRole("table", { name: statement })).toBeVisible();
   }
 
@@ -340,7 +347,9 @@ test("10. open the demo business: built offline, in demo mode, with real books b
   // The last statement month waits for review; the receipts inbox holds the two unmatched receipts.
   await page.goto("/transactions?review=unreviewed&from=2000-01-01&to=2099-12-31");
   await expect(bodyRows(page).first()).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Books" }).getByText("2 to match")).toBeVisible();
+  await expect(mainNav(page).getByRole("link", { name: /^Questions, \d+ waiting$/ })).toBeVisible();
+  await openArea(page, "Questions");
+  await expect(page.getByRole("region", { name: "Receipts to match" })).toContainText("2 to match");
 
   await page.getByRole("button", { name: "Exit demo mode" }).click();
   await expect(page.getByText("Demo business — sample data, not real books")).toHaveCount(0);
@@ -385,7 +394,9 @@ test("11. reconcile a month: a wrong statement balance shows on Questions as boo
   // February 2026 (ruling G1): E8 Unknown Merchant 7.50 is dated 2026-02-10. The books end February at 942.50:
   // E1 1,000.00 + E2 500.00 − E4 300.00 − E5 100.00 − E7 150.00 − E8 7.50 (E9 is March's).
   const before = await mismatchCount(page);
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Check against the bank" }).click();
+  await openPage(page, "Money", "Accounts");
+  await page.getByRole("main").getByRole("link", { name: "Check against the bank" }).click();
+  await expect(page).toHaveURL(/\/reconciliation/);
   await page.getByLabel("Account").selectOption({ label: CHECKING });
   await page.getByRole("group", { name: "Year" }).getByRole("button", { name: "2026" }).click();
   await page
@@ -447,7 +458,7 @@ const aprilCsv = (): UploadFile => ({
 
 /** Invoices → INV-0002's panel. */
 async function openInv0002(page: Page): Promise<Locator> {
-  await page.getByRole("navigation", { name: "Books" }).getByRole("link", { name: "Invoices" }).click();
+  await openPage(page, "Money", "Invoices");
   await page.getByRole("table", { name: "Invoices" }).getByRole("button", { name: "INV-0002" }).click();
   const invoice = page.getByRole("dialog", { name: "Invoice INV-0002" });
   await expect(invoice).toBeVisible();

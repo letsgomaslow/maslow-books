@@ -1,7 +1,14 @@
 import { createContext, type ReactNode, useContext, useEffect } from "react";
+import { useLocation } from "react-router";
 import { useOptionalCompany } from "../../api/provider";
+import { AreaNav } from "./AreaNav";
+import { showsPeriod } from "./nav";
+import { PeriodPicker } from "./PeriodPicker";
 
-/** Set by the AppShell: tells the narrow header which page is open (its title). */
+/**
+ * Set by the AppShell, null outside it: tells the narrow header which page is open (its title). Inside the shell the
+ * page header also carries the area's pills and, on the pages that use it, the period picker.
+ */
 export const PageNameContext = createContext<((name: string) => void) | null>(null);
 
 export interface PageHeaderProps {
@@ -15,7 +22,26 @@ export interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/** The screen's title, meta and actions at the top of the page; the title also names the page in the narrow header. */
+/** The area's pills, then the period picker where the page covers a range (spec §5.2, §6.4; ruling R12). */
+function AreaParts() {
+  const { pathname } = useLocation();
+  const company = useOptionalCompany()?.company;
+  return (
+    <>
+      <AreaNav />
+      {company && showsPeriod(pathname) ? (
+        <div className="mb-page-header__period">
+          <PeriodPicker booksStartDate={company.booksStartDate} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The top of the page: title, meta and actions, the purpose line, then (in the app) the pills and the period. The
+ * title also names the page in the narrow header.
+ */
 export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) {
   const business = useOptionalCompany()?.company?.name;
   const setPageName = useContext(PageNameContext);
@@ -32,6 +58,7 @@ export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) 
       {meta ? <span className="mb-page-header__meta">{meta}</span> : null}
       {actions ? <div className="mb-page-header__actions">{actions}</div> : null}
       {subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null}
+      {setPageName ? <AreaParts /> : null}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { localToday } from "../../../packages/books-core/src/dates.ts";
 import { expect, test } from "./fixtures.ts";
 import { connect, mock } from "./mercury-steps.ts";
 import { CHECKING, type MercuryWorld, ORGANIZATION, paid, serveWorld } from "./mock-mercury.ts";
-import { openAiSettings, useTestProvider } from "./setup.ts";
+import { openAiSettings, openPage, useTestProvider } from "./setup.ts";
 import { writeSchemaAnswer } from "./synth-files.ts";
 
 // A business that starts this month, so no month has ended: nothing is ready to lock and no year waits for the CPA,
@@ -52,7 +52,6 @@ async function createBusiness(request: APIRequestContext): Promise<void> {
 
 const needsYou = (page: Page): Locator => page.getByRole("region", { name: "Needs you" });
 const banner = (page: Page): Locator => page.getByRole("banner");
-const nav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
 
 /** The header's Sync; resolves once the run (its categorize step too) is over and the header says "Synced". */
 async function syncFromHeader(page: Page): Promise<void> {
@@ -135,7 +134,7 @@ test("14. Change a group with Always do this, then Undo", async ({ page, mercury
   await expect(list.getByText("1 waiting for your OK: check and approve")).toBeVisible();
 
   // "Always do this" saved a rule from the payee; the toast's Undo (still up: Rules is a link away) takes both back.
-  await nav(page).getByRole("link", { name: "Rules" }).click();
+  await openPage(page, "Settings", "Rules");
   const rule = page.getByRole("table", { name: "Rules" }).getByRole("row").filter({ hasText: "Northwind Cloud" });
   await expect(rule).toContainText(NORTHWIND);
   await expect(rule).toContainText("When a money out description contains");
