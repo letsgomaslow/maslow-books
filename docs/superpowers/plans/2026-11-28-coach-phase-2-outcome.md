@@ -122,7 +122,8 @@ rows the plan says).
 - **R14.** The §8 card and batch-review look for Questions is done in CSS on the existing markup, with no change to
   behaviour or accessible names. Cost: markup may need a light class addition.
 - **R15.** The "To fix" and "Receipts to match" link sections stay when nothing waits (spec §6.5). The mint panel is
-  added, not a replacement. Cost: none.
+  added, not a replacement. Cost: none. (Since R24 that mint panel is the Needs you list's own empty line, the page's
+  one empty message, shown when the shared count is 0.)
 - **R16.** The three report pages get a way to switch report kind (profit and loss, balance sheet, cash flow, in plain
   names) that keeps the period, and Money's report links keep the period. The old sidebar gave this. Cost: small.
 - **R17.** The phone header is one row (compact switcher, long business name cut short with the full name still
