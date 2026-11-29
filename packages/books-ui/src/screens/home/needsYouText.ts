@@ -1,5 +1,5 @@
 import type { AiErrorCode, ApproveSource, IsoDate, NeedsYouItem } from "../../api/types";
-import { dollars } from "../../format/money";
+import { type CentsInput, dollars } from "../../format/money";
 import { plural } from "../reconciliation/reconcileText";
 import { aiErrorReason } from "../settings/ai/lastRun";
 import { syncedWhen } from "../settings/mercury/syncText";
@@ -45,6 +45,11 @@ export const continueText = (name: string, rows: number): string =>
 
 export const aiNoteText = (code: AiErrorCode): string =>
   `AI couldn't categorize this time (${aiErrorReason(code)}). These are below as 'Needs a category'.`;
+
+export const newMercuryText = (name: string): string => `New in Mercury: ${name}`;
+
+export const matchPaymentText = (amountCents: CentsInput, invoiceNumber: string | null): string =>
+  `Match a payment to an invoice (${dollars(amountCents)} for ${invoiceNumber ?? "an invoice"})`;
 
 type BooksNotBank = Extract<NeedsYouItem, { kind: "booksNotBank" }>;
 

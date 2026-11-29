@@ -91,7 +91,8 @@ test("1. onboarding to reports: set up, import a CSV and a PDF, and the card pay
   await importCard(page, files);
   await backToSetup(page);
   await page.getByRole("button", { name: "Finish setup" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  // Home's h1 is its letter: the page is known by its title.
+  await expect(page).toHaveTitle(/^Home · /);
 
   await page.goto("/transactions?from=2026-01-01&to=2026-01-31");
   await page.getByRole("searchbox", { name: "Search description" }).fill("payment");

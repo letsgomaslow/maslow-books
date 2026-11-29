@@ -40,8 +40,10 @@ import {
   continueText,
   cpaText,
   dollars,
+  matchPaymentText,
   monthName,
   needsCategoryHeading,
+  newMercuryText,
   rowsText,
 } from "./needsYouText";
 
@@ -186,7 +188,7 @@ const SYNC_FIX_LABEL: Record<SyncFix, string> = {
 };
 
 /** The account's row on Settings → Mercury connection: its evidence, and what it maps to (with "Don't sync"). */
-const mappingRow = (mercuryAccountId: string): string =>
+export const mappingRow = (mercuryAccountId: string): string =>
   `/settings#mercury-account-${encodeURIComponent(mercuryAccountId)}`;
 
 /** Where a sync fix that is a place to go leads (`tryAgain` runs the sync instead). */
@@ -296,7 +298,7 @@ function NewMercuryAccount({ item, mercury }: { item: Item<"newMercuryAccount">;
     );
   const waiting = busy || "wait" in plan;
   return (
-    <Line text={`New in Mercury: ${item.name}`}>
+    <Line text={newMercuryText(item.name)}>
       {"setUp" in plan ? (
         <Link className={LINK_BUTTON} to={mappingRow(item.mercuryAccountId)}>{`Set up ${item.name}`}</Link>
       ) : (
@@ -319,17 +321,22 @@ function NewMercuryAccount({ item, mercury }: { item: Item<"newMercuryAccount">;
   );
 }
 
-function BooksNotBank({ item, today }: { item: Item<"booksNotBank">; today: IsoDate }) {
+/** Check against the bank for the account and month whose books and bank differ. */
+export function booksNotBankTo(item: Item<"booksNotBank">): string {
   const params = new URLSearchParams({
     account: item.sourceAccountId,
     year: item.endDate.slice(0, 4),
     end: item.endDate,
   });
+  return `/reconciliation?${params.toString()}`;
+}
+
+function BooksNotBank({ item, today }: { item: Item<"booksNotBank">; today: IsoDate }) {
   return (
     <Line text={booksNotBankText(item, today)}>
       <Link
         className={LINK_BUTTON}
-        to={`/reconciliation?${params.toString()}`}
+        to={booksNotBankTo(item)}
         aria-label={`Fix ${item.accountName}, ${monthName(item.endDate, today)}`}
       >
         Fix
@@ -349,12 +356,16 @@ function ToFix({ item }: { item: Item<"toFix"> }) {
   );
 }
 
+/** The invoice a payment is matched to, on Invoices (where the dialog falls back to when the deposit is gone). */
+export const matchPaymentTo = (item: Item<"matchPayment">): string =>
+  `/invoices?invoice=${encodeURIComponent(item.invoiceId)}`;
+
 /** "Match a payment to an invoice": opens the invoice matching for that deposit and invoice. */
 function MatchPayment({ item }: { item: Item<"matchPayment"> }) {
   const [open, setOpen] = useState(false);
   const invoice = item.invoiceNumber ?? "an invoice";
   return (
-    <Line text={`Match a payment to an invoice (${dollars(item.amountCents)} for ${invoice})`}>
+    <Line text={matchPaymentText(item.amountCents, item.invoiceNumber)}>
       <Button size="sm" aria-label={`Match ${dollars(item.amountCents)} for ${invoice}`} onClick={() => setOpen(true)}>
         Match
       </Button>
@@ -369,7 +380,7 @@ function MatchPaymentDialog({ item, onClose }: { item: Item<"matchPayment">; onC
   const deposit = deposits.data?.find((d) => d.bankTransactionId === item.bankTransactionId);
   if (deposits.error || (deposits.data && !deposit)) {
     return (
-      <Link className={LINK_BUTTON} to={`/invoices?invoice=${encodeURIComponent(item.invoiceId)}`}>
+      <Link className={LINK_BUTTON} to={matchPaymentTo(item)}>
         Open the invoice
       </Link>
     );

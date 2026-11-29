@@ -39,16 +39,29 @@ function AreaParts() {
 }
 
 /**
- * The top of the page: title, meta and actions, the purpose line, then (in the app) the pills and the period. The
- * title also names the page in the narrow header.
+ * Names the page: the document title (with the business name) and, in the app, the narrow header. A page that leaves
+ * clears the narrow header's name, so a page without a name never shows the one before it. Returns whether the page
+ * is inside the shell.
  */
-export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) {
+export function usePageTitle(title: string): boolean {
   const business = useOptionalCompany()?.company?.name;
   const setPageName = useContext(PageNameContext);
   useEffect(() => {
     document.title = business ? `${title} · ${business} · Maslow Books` : `${title} · Maslow Books`;
   }, [title, business]);
-  useEffect(() => setPageName?.(title), [title, setPageName]);
+  useEffect(() => {
+    setPageName?.(title);
+    return () => setPageName?.("");
+  }, [title, setPageName]);
+  return setPageName !== null;
+}
+
+/**
+ * The top of the page: title, meta and actions, the purpose line, then (in the app) the pills and the period. The
+ * title also names the page in the narrow header.
+ */
+export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) {
+  const inShell = usePageTitle(title);
   return (
     <div className="mb-page-header">
       {/* Focusable by script, e.g. when a dialog closes and its opener is gone. */}
@@ -58,7 +71,7 @@ export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) 
       {meta ? <span className="mb-page-header__meta">{meta}</span> : null}
       {actions ? <div className="mb-page-header__actions">{actions}</div> : null}
       {subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null}
-      {setPageName ? <AreaParts /> : null}
+      {inShell ? <AreaParts /> : null}
     </div>
   );
 }

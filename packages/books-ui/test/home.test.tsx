@@ -1,25 +1,37 @@
 import { QueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import {
   AppShell,
   BooksApiProvider,
   COMPANY_STORAGE_KEY,
   type Dashboard,
   HomeScreen,
+  type MercurySyncStatus,
   type NeedsYou,
   type NeedsYouItem,
+  type SourceAccount,
 } from "../src/index";
-import { defaultRoutes, ESTIMATED_2026, LocationProbe, MIRROR, mockFetch, WORKING } from "./helpers";
+import {
+  apiError,
+  defaultRoutes,
+  ESTIMATED_2026,
+  LocationProbe,
+  MIRROR,
+  mockFetch,
+  NOT_CONNECTED,
+  sourceAccount,
+  WORKING,
+} from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
+const TODAY = "2026-11-28";
 
-/** January 2026 of the mini export: a 150.00 transfer and a 7.50 uncategorized outflow leave Checking. */
+/** November 2026 to date: revenue 1,234.50 and expenses 20.00; one statement since the lock doesn't match. */
 const DASHBOARD: Dashboard = {
-  period: { from: "2026-01-01", to: "2026-01-31" },
-  prior: { from: "2025-12-01", to: "2025-12-31" },
+  period: { from: "2026-11-01", to: TODAY },
+  prior: { from: "2026-10-01", to: "2026-10-28" },
   cash: {
     netCents: "-15750",
     inCents: "12000",
@@ -28,58 +40,55 @@ const DASHBOARD: Dashboard = {
     endingCents: "94250",
     coverageMonths: 6,
     monthlyBuildCents: "-15750",
-    weekly: [
-      { weekStart: "2025-12-29", netCents: "0", inCents: "0", outCents: "0" },
-      { weekStart: "2026-01-05", netCents: "-15000", inCents: "0", outCents: "15000" },
-      { weekStart: "2026-01-12", netCents: "12000", inCents: "12000", outCents: "0" },
-      { weekStart: "2026-01-19", netCents: "-750", inCents: "0", outCents: "750" },
-      { weekStart: "2026-01-26", netCents: "-12000", inCents: "0", outCents: "12000" },
-    ],
-    byAccount: [
-      { ledgerId: "checking", name: "Checking", balanceCents: "84250" },
-      { ledgerId: "savings", name: "Savings", balanceCents: "10000" },
-    ],
+    weekly: [{ weekStart: "2026-10-26", netCents: "-15750", inCents: "12000", outCents: "27750" }],
+    byAccount: [{ ledgerId: "checking", name: "Checking", balanceCents: "84250" }],
   },
-  expenses: {
-    totalCents: "2000",
-    changePct: 12,
-    netMarginPct: 98.4,
-    expenseRatioPct: 1.6,
-    byLedger: [
-      { ledgerId: "software", name: "Software and Subscriptions", cents: "1500", sharePct: 75 },
-      { ledgerId: "meals", name: "Meals", cents: "500", sharePct: 25 },
-    ],
-  },
+  expenses: { totalCents: "2000", changePct: 12, netMarginPct: 98.4, expenseRatioPct: 1.6, byLedger: [] },
   revenue: {
     totalCents: "123450",
     changePct: null,
-    weekly: [
-      { weekStart: "2025-12-29", cents: "0" },
-      { weekStart: "2026-01-05", cents: "123450" },
-      { weekStart: "2026-01-12", cents: "0" },
-      { weekStart: "2026-01-19", cents: "0" },
-      { weekStart: "2026-01-26", cents: "0" },
-    ],
-    byLedger: [{ ledgerId: "sales", name: "Sales Revenue", cents: "123450", sharePct: 100 }],
+    weekly: [{ weekStart: "2026-10-26", cents: "123450" }],
+    byLedger: [],
   },
-  attention: { unreviewed: 3, openTasks: 2, uncategorizedCents: "750", bankMismatch: 1, noStatement: 3 },
+  attention: { unreviewed: 0, openTasks: 0, uncategorizedCents: "0", bankMismatch: 1, noStatement: 0 },
 };
 
-/** Nothing needs the owner; the last good sync finished Nov 26 at 9:02 local time. */
-const CAUGHT_UP: NeedsYou = { items: [], count: 0, syncedAt: "2026-11-26T09:02:00" };
+/** Checking, with a statement imported yesterday. */
+const CHECKING: SourceAccount = sourceAccount({
+  lastImport: { batchId: "b-1", date: "2026-11-27", periodEnd: "2026-11-26" },
+});
 
-function renderHome(
-  path: string,
-  dashboard: Dashboard = DASHBOARD,
-  today = "2026-11-22",
-  extra: Record<string, unknown> = {},
-) {
+/** The tax card's answer: the 2026 dates, nothing entered; the next one is Jan 15, 2027. */
+const TAX_MONEY = (() => {
+  const dates = ESTIMATED_2026.dates.map((d, i) => ({
+    ...d,
+    installment: (i + 1) as 1 | 2 | 3 | 4,
+    amountCents: null,
+    enteredOn: null,
+    next: i === 3,
+    progress: null,
+  }));
+  const { taxYear, who, source, note } = ESTIMATED_2026;
+  return { taxYear, who, source, note, tracked: true, personalNote: null, account: null, dates, rate: null };
+})();
+
+const needsYou = (items: NeedsYouItem[]): NeedsYou => ({ items, count: items.length, syncedAt: null });
+const NOTHING = needsYou([]);
+const AI_NOTE: NeedsYouItem = { kind: "aiNote", code: "RATE_LIMITED" };
+const READY: NeedsYouItem = { kind: "readyToLock", month: "2026-10", through: "2026-10-31" };
+const CPA_READY: NeedsYouItem = { kind: "cpaReady", taxYear: 2025, stepsLeft: 3 };
+const NEEDS_CATEGORY: NeedsYouItem = { kind: "needsCategory", total: 4, groups: [] };
+
+function renderHome(extra: Record<string, unknown> = {}, path = "/") {
   const mocked = mockFetch({
     ...defaultRoutes(),
-    [`GET ${co}/dashboard`]: dashboard,
-    // The tax card stays loading (so it shows nothing) unless a test answers it.
-    [`GET ${co}/tax/money`]: () => new Promise(() => {}),
-    [`GET ${co}/needs-you`]: CAUGHT_UP,
+    [`GET ${co}/mercury/connection`]: NOT_CONNECTED,
+    [`GET ${co}/source-accounts`]: [CHECKING],
+    [`GET ${co}/dashboard`]: DASHBOARD,
+    [`GET ${co}/tax/money`]: TAX_MONEY,
+    [`GET ${co}/needs-you`]: NOTHING,
+    // The getting-started checklist stays loading (so it shows nothing).
+    [`GET ${co}/business-profile`]: () => new Promise(() => {}),
     ...extra,
   });
   const urls: URL[] = [];
@@ -100,7 +109,7 @@ function renderHome(
             <LocationProbe />
           </BooksApiProvider>
         ),
-        children: [{ index: true, element: <HomeScreen today={today} /> }],
+        children: [{ index: true, element: <HomeScreen today={TODAY} /> }],
       },
     ],
     { initialEntries: [path] },
@@ -109,177 +118,198 @@ function renderHome(
   return { urls, calls: mocked.calls };
 }
 
-const JAN = "from=2026-01-01&to=2026-01-31";
-/** The tax card's answer: the 2026 dates, nothing entered. */
-const TAX_MONEY = (() => {
-  const dates = ESTIMATED_2026.dates.map((d, i) => ({
-    ...d,
-    installment: (i + 1) as 1 | 2 | 3 | 4,
-    amountCents: null,
-    enteredOn: null,
-    next: i === 3,
-    progress: null,
-  }));
-  const { taxYear, who, source, note } = ESTIMATED_2026;
-  return { taxYear, who, source, note, tracked: true, personalNote: null, account: null, dates, rate: null };
-})();
-const card = (name: string) => screen.findByRole("region", { name });
-/** The value of the `<dt>label</dt><dd>value</dd>` fact in `region`. */
-function fact(region: HTMLElement, label: string): string {
-  const term = within(region).getByText(label, { selector: "dt" });
-  return term.nextElementSibling?.textContent ?? "";
+/** The letter's headline: the page's one h1, once the letter has loaded (it reads "Home" while loading). */
+async function headline(name: string | RegExp): Promise<HTMLElement> {
+  return screen.findByRole("heading", { level: 1, name });
 }
+const main = () => screen.getByRole("main");
+/** A figure tile's text, found by its label. */
+const tile = (label: string) => within(main()).getByText(label, { selector: ".mb-figure__label" }).parentElement;
 
-describe("Home dashboard", () => {
-  test("renders Needs you first, then the Cash, Expenses and Revenue cards", async () => {
-    renderHome(`/?${JAN}`);
-    expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
-    const cash = await card("Cash");
-    const regions = within(screen.getByRole("main")).getAllByRole("region");
-    expect(regions.map((r) => within(r).getByRole("heading", { level: 2 }).textContent)).toEqual([
-      "Needs you",
-      "Cash",
-      "Expenses",
-      "Revenue",
-    ]);
+afterEach(() => localStorage.clear());
 
-    expect(fact(cash, "Net cash flow")).toBe("-157.50");
-    expect(within(cash).getByText("-12.5% vs December")).toBeInTheDocument();
-    expect(fact(cash, "Money in")).toBe("120.00");
-    expect(fact(cash, "Money out")).toBe("277.50");
-    expect(fact(cash, "Months of cash left")).toBe("6 months");
-    expect(fact(cash, "Cash added per month")).toBe("-157.50");
-    expect(fact(cash, "Checking")).toBe("842.50");
-    expect(fact(cash, "Total cash")).toBe("942.50");
-    expect(
-      within(cash).getByRole("img", {
-        name: "Weekly net cash flow, 5 weeks, from -150.00 to 120.00; latest -120.00",
-      }),
-    ).toBeInTheDocument();
-
-    const expenses = await card("Expenses");
-    expect(fact(expenses, "Total expenses")).toBe("20.00");
-    expect(within(expenses).getByText("+12% vs December")).toBeInTheDocument();
-    expect(fact(expenses, "Net margin")).toBe("98.4%");
-    expect(fact(expenses, "Expense ratio")).toBe("1.6%");
-
-    const revenue = await card("Revenue");
-    expect(fact(revenue, "Total revenue")).toBe("1,234.50");
-    expect(within(revenue).getByText("Nothing in December to compare")).toBeInTheDocument();
-    expect(
-      within(revenue).getByRole("img", { name: "Weekly revenue, 5 weeks, from 0.00 to 1,234.50; latest 0.00" }),
-    ).toBeInTheDocument();
-    expect(within(revenue).getByRole("link", { name: /^Sales Revenue/ })).toBeInTheDocument();
+describe("Coach Home", () => {
+  test("Home has no Needs you list, no charts and no period picker", async () => {
+    renderHome({ [`GET ${co}/needs-you`]: needsYou([NEEDS_CATEGORY]) });
+    await headline("4 need a category");
+    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
+    expect(within(main()).queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cash" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /period/i })).not.toBeInTheDocument();
+    expect(within(main()).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(document.title).toBe("Home · Working books · Maslow Books");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
-  test("the Estimated tax dates card comes after Revenue, with the footer that Maslow Books doesn't calculate tax", async () => {
-    renderHome(`/?${JAN}`, DASHBOARD, "2026-11-22", { [`GET ${co}/tax/money`]: TAX_MONEY });
-    const tax = await card("Estimated tax dates");
-    const regions = within(screen.getByRole("main")).getAllByRole("region");
-    expect(regions.at(-1)).toBe(tax);
-    expect(within(tax).getByText("Next: Jan 15, 2027")).toBeInTheDocument();
-    expect(tax.textContent).toContain("Maslow Books doesn't calculate tax");
-  });
-
-  test("months of cash left reads Cash is growing when coverageMonths is null", async () => {
-    const growing = { ...DASHBOARD, cash: { ...DASHBOARD.cash, netCents: "5000", coverageMonths: null } };
-    renderHome(`/?${JAN}`, growing);
-    const cash = await card("Cash");
-    expect(fact(cash, "Months of cash left")).toBe("Cash is growing");
-  });
-
-  test("each top expense category links to its general-ledger drill-down for the same period", async () => {
-    renderHome(`/?${JAN}`);
-    const expenses = await card("Expenses");
-    const software = within(expenses).getByRole("link", { name: /^Software and Subscriptions/ });
-    expect(software).toHaveAttribute("href", `/reports/general-ledger?ledger=software&${JAN}`);
-    expect(software).toHaveTextContent("75%");
-  });
-
-  test("compares the same days for the month in progress", async () => {
-    const NOV = "from=2026-11-01&to=2026-11-30";
-    const inProgress: Dashboard = {
-      ...DASHBOARD,
-      period: { from: "2026-11-01", to: "2026-11-27" },
-      prior: { from: "2026-10-01", to: "2026-10-27" },
-    };
-    const { urls } = renderHome(`/?${NOV}`, inProgress, "2026-11-27");
-    expect(await screen.findByText("Nov 1–27 vs Oct 1–27")).toBeInTheDocument();
-    const cash = await card("Cash");
-    expect(within(cash).getByText("-12.5% vs Oct 1–27")).toBeInTheDocument();
-    expect(screen.queryByText(/compared with/)).not.toBeInTheDocument();
+  test("the date line, then three figure tiles for this month so far, with their accounting names", async () => {
+    const { urls } = renderHome();
+    expect(await screen.findByText("Saturday, November 28")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "November so far" })).toBeInTheDocument();
+    expect(screen.getByText("Nov 1–28")).toBeInTheDocument();
+    await waitFor(() => expect(tile("Money in")).toHaveTextContent("Money in$1,234.50Revenue"));
+    expect(tile("Money out")).toHaveTextContent("Money out$20.00Expenses");
+    expect(tile("Kept")).toHaveTextContent("Kept$1,214.50Net income");
+    expect(tile("Kept")).toHaveClass("mb-figure--kept");
     const asked = urls.filter((u) => u.pathname === `${co}/dashboard`);
-    expect(asked.at(-1)?.searchParams.get("compare")).toBe("sameDays");
+    expect(asked.map((u) => u.search)).toEqual(["?from=2026-11-01&to=2026-11-28"]);
   });
 
-  test("a finished month names the month it is compared with, and shows no range line", async () => {
-    renderHome(`/?${JAN}`);
-    await card("Cash");
-    expect(screen.queryByText(/compared with/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/ vs December$/)).toHaveLength(2);
+  test("an old Home link's period is ignored and left alone", async () => {
+    const { urls } = renderHome({}, "/?from=2026-01-01&to=2026-01-31");
+    await waitFor(() => expect(tile("Kept")).toHaveTextContent("$1,214.50"));
+    const asked = urls.filter((u) => u.pathname === `${co}/dashboard`);
+    expect(asked.map((u) => u.search)).toEqual(["?from=2026-11-01&to=2026-11-28"]);
+    expect(screen.getByTestId("location")).toHaveTextContent("/?from=2026-01-01&to=2026-01-31");
   });
 
-  test("never shows −100%", async () => {
-    const nothing: Dashboard = {
-      ...DASHBOARD,
-      cash: { ...DASHBOARD.cash, netChangePct: -100 },
-      expenses: { ...DASHBOARD.expenses, changePct: -100 },
-      revenue: { ...DASHBOARD.revenue, changePct: -100 },
-    };
-    renderHome(`/?${JAN}`, nothing);
-    await card("Cash");
-    expect(screen.getByRole("main").textContent).not.toMatch(/[-−]100%/);
-    expect(screen.getAllByText("None this period, vs December")).toHaveLength(3);
+  test("the Questions card links to Questions with the open count", async () => {
+    renderHome({ [`GET ${co}/needs-you`]: needsYou([NEEDS_CATEGORY, READY]) });
+    const card = await screen.findByRole("link", { name: /^2 questions waiting/ });
+    expect(card).toHaveAttribute("href", "/questions");
   });
 
-  test("with no period in the URL, opens on last month and writes it into the URL", async () => {
-    const { urls } = renderHome("/", DASHBOARD, "2026-02-15");
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(`/?${JAN}`));
-    await waitFor(() => {
-      const requests = urls.filter((u) => u.pathname === `${co}/dashboard`);
-      expect(requests.at(-1)?.search).toBe(`?${JAN}&compare=sameDays`);
-    });
-  });
-});
-// ---------- Needs you (the list's behaviour is tested in questions.test.tsx) ----------
-
-const TODAY = "2026-12-05";
-const AI_NOTE: NeedsYouItem = { kind: "aiNote", code: "RATE_LIMITED" };
-const needsYou = (items: NeedsYouItem[]): NeedsYou => ({ items, count: items.length, syncedAt: CAUGHT_UP.syncedAt });
-
-describe("Home → Needs you (until Task 6 moves it off Home)", () => {
-  test("Home still shows the list, and an empty one says All caught up", async () => {
-    renderHome(`/?${JAN}`, DASHBOARD, TODAY, { [`GET ${co}/tax/money`]: TAX_MONEY });
-    const region = await card("Needs you");
-    expect(await within(region).findByText(/All caught up\. Synced/)).toBeInTheDocument();
+  test("when nothing waits, a mint panel says so, never 0", async () => {
+    renderHome();
+    expect(await screen.findByText(/^Nothing is waiting for you\. New questions appear/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /questions waiting/ })).not.toBeInTheDocument();
+    expect(main().textContent).not.toMatch(/\b0 questions/);
   });
 
-  test("Lock November closes through 2026-11-30", async () => {
-    const ready: NeedsYouItem = { kind: "readyToLock", month: "2026-11", through: "2026-11-30" };
-    const { calls } = renderHome(`/?${JAN}`, DASHBOARD, TODAY, {
-      [`GET ${co}/needs-you`]: needsYou([ready]),
-      [`GET ${co}/tax/money`]: TAX_MONEY,
-      [`POST ${co}/close`]: { closeDate: "2026-11-30" },
-    });
-    const region = await card("Needs you");
-    await userEvent.click(await within(region).findByRole("button", { name: "Lock November" }));
-    await waitFor(() =>
-      expect(calls.filter((c) => c.method !== "GET")).toEqual([
-        { method: "POST", path: `${co}/close`, body: { date: "2026-11-30" } },
-      ]),
+  test("Coming up shows the next tax date, linking to Tax money", async () => {
+    renderHome();
+    const coming = await screen.findByRole("region", { name: "Coming up" });
+    const line = (await within(coming).findByText("Jan 15, 2027")).closest("li");
+    expect(line).toHaveTextContent("Jan 15, 2027Estimated tax No amount entered yet.");
+    expect(within(line as HTMLElement).getByRole("link", { name: "Estimated tax" })).toHaveAttribute(
+      "href",
+      "/taxes/tax-money",
+    );
+    expect(coming.textContent).not.toMatch(/\$0/);
+  });
+
+  test("Coming up lists the month to wrap up and the steps left before sending to your accountant", async () => {
+    renderHome({ [`GET ${co}/needs-you`]: needsYou([AI_NOTE, READY, CPA_READY]) });
+    const coming = await screen.findByRole("region", { name: "Coming up" });
+    expect(await within(coming).findByRole("link", { name: "Wrap up October" })).toHaveAttribute(
+      "href",
+      "/month-end/lock",
+    );
+    expect(within(coming).getByRole("link", { name: "Send to your accountant: 3 steps left" })).toHaveAttribute(
+      "href",
+      "/taxes/year-end?year=2025",
     );
   });
+});
 
-  test("the read-only mirror shows no Needs you list", async () => {
+describe("Home's letter", () => {
+  test("one thing: the first item that asks the owner to act, in the list's words, with a button to it", async () => {
+    renderHome({ [`GET ${co}/needs-you`]: needsYou([AI_NOTE, READY, NEEDS_CATEGORY]) });
+    await headline("4 need a category");
+    expect(screen.getByText("This needs you first. 1 more waits on Questions.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Questions" })).toHaveAttribute("href", "/questions");
+    expect(screen.getByText("Based on Checking, last statement imported Nov 27.")).toBeInTheDocument();
+  });
+
+  test("ready to wrap up names the month, and its button opens Wrap up", async () => {
+    renderHome({ [`GET ${co}/needs-you`]: needsYou([AI_NOTE, READY, CPA_READY]) });
+    await headline("October is ready to wrap up.");
+    const letterRegion = screen.getByRole("region", { name: "October is ready to wrap up." });
+    expect(within(letterRegion).getByRole("link", { name: "Wrap up October" })).toHaveAttribute(
+      "href",
+      "/month-end/lock",
+    );
+    // No write: nothing on Home locks, approves or syncs.
+    expect(within(main()).queryByRole("button", { name: /Lock|Approve|Sync/ })).not.toBeInTheDocument();
+  });
+
+  test("all clear lists only the checks that ran: no bank-match claim while a statement doesn't match", async () => {
+    renderHome();
+    await headline("All clear.");
+    const region = screen.getByRole("region", { name: "All clear." });
+    const items = within(region)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(items).toEqual(["✓DoneStatements imported for Checking, the newest on Nov 27"]);
+  });
+
+  test("all clear claims the bank match once every statement since the lock matches", async () => {
+    const matched = { ...DASHBOARD, attention: { ...DASHBOARD.attention, bankMismatch: 0 } };
+    renderHome({ [`GET ${co}/dashboard`]: matched });
+    await headline("All clear.");
+    expect(screen.getByText("Your books match the bank statements through Oct 31")).toBeInTheDocument();
+  });
+
+  test("no data at all: can't tell yet, naming what's missing, with a way to upload (Review Focus 1)", async () => {
+    renderHome({ [`GET ${co}/source-accounts`]: [sourceAccount()] });
+    await headline("Can't tell yet.");
+    expect(screen.getByText(/Connect your bank or upload a statement/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Upload a statement" })).toHaveAttribute("href", "/import");
+    expect(screen.getByText("No bank data yet: nothing has been synced or imported.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
+  });
+
+  test("Mercury synced more than 7 days ago: can't tell yet, and Sync catches up", async () => {
+    const syncedAt = "2026-11-20T09:02:00";
+    const status: MercurySyncStatus = {
+      lastRun: { id: "r-1", startedAt: syncedAt, finishedAt: syncedAt, ok: true, message: null, errorCode: null },
+      lastOkAt: syncedAt,
+      nextRunAfter: null,
+      accounts: [],
+      pendingReviewBatches: 0,
+      reviewBatches: [],
+      lastInvoiceSync: null,
+      running: null,
+      lastCategorize: null,
+    };
+    renderHome({
+      [`GET ${co}/mercury/connection`]: { ...NOT_CONNECTED, connected: true, status: "connected", tokenLast4: "1234" },
+      [`GET ${co}/mercury/sync/status`]: status,
+      [`GET ${co}/source-accounts`]: [sourceAccount()],
+    });
+    await headline("Can't tell yet.");
+    expect(
+      screen.getByText("The newest bank data is from Nov 20. Press Sync at the top to catch up."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Based on Mercury, synced Nov 20 at 9:02 AM.")).toBeInTheDocument();
+  });
+
+  test("a sync problem says can't tell yet and leads to Questions", async () => {
+    const problem: NeedsYouItem = {
+      kind: "syncProblem",
+      code: null as unknown as string,
+      message: "Couldn't reach Mercury.",
+      fix: "tryAgain",
+      mercuryAccountId: null,
+    };
+    renderHome({ [`GET ${co}/needs-you`]: needsYou([problem, NEEDS_CATEGORY]) });
+    await headline("Can't tell yet.");
+    expect(screen.getByRole("link", { name: "See how to fix it" })).toHaveAttribute("href", "/questions");
+  });
+
+  test("a failed Needs you load never reads as all clear", async () => {
+    renderHome({ [`GET ${co}/needs-you`]: apiError(500, "INTERNAL", "Boom") });
+    await headline("Can't tell yet.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText("All clear.")).not.toBeInTheDocument();
+  });
+});
+
+describe("Home on the read-only mirror", () => {
+  test("reads no Needs you, offers nothing to do, and says nothing needs you", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     const mirror = `/api/companies/${MIRROR.id}`;
-    const { calls } = renderHome(`/?${JAN}`, DASHBOARD, TODAY, {
+    const { calls } = renderHome({
+      [`GET ${mirror}/source-accounts`]: [CHECKING],
       [`GET ${mirror}/dashboard`]: DASHBOARD,
-      [`GET ${mirror}/tax/money`]: () => new Promise(() => {}),
-      [`GET ${mirror}/needs-you`]: needsYou([AI_NOTE]),
+      [`GET ${mirror}/tax/money`]: TAX_MONEY,
+      [`GET ${mirror}/needs-you`]: needsYou([NEEDS_CATEGORY]),
+      [`GET ${mirror}/business-profile`]: () => new Promise(() => {}),
     });
-    expect(await card("Cash")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
+    await headline("A read-only copy of the books.");
+    expect(screen.getByText("This is a read-only copy of the books. Nothing here needs you.")).toBeInTheDocument();
+    const letterRegion = screen.getByRole("region", { name: "A read-only copy of the books." });
+    expect(within(letterRegion).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(main()).queryByRole("button")).not.toBeInTheDocument();
     expect(calls.some((c) => c.path.endsWith("/needs-you"))).toBe(false);
   });
 });

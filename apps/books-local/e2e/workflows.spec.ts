@@ -342,7 +342,8 @@ test("10. open the demo business: built offline, in demo mode, with real books b
   await page.getByRole("menuitem", { name: "Open the demo business" }).click();
   await expect(page.getByText("Demo business — sample data, not real books")).toBeVisible({ timeout: 60_000 });
   await expect(banner.getByText("Riverbend Studio (Demo)", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  // Home's h1 is its letter: the page is known by its title.
+  await expect(page).toHaveTitle(/^Home · /);
 
   // The last statement month waits for review; the receipts inbox holds the two unmatched receipts.
   await page.goto("/transactions?review=unreviewed&from=2000-01-01&to=2099-12-31");

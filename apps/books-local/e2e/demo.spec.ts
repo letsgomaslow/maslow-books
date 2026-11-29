@@ -24,12 +24,14 @@ test.describe("from the welcome screen (no business yet)", () => {
     await page.getByRole("button", { name: "Explore the demo business" }).click();
     // Built offline on first use (statements, receipts and rules through the real pipeline): allow it the time.
     await expect(page.getByText(BANNER)).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    // Home's h1 is its letter: the page is known by its title.
+    await expect(page).toHaveTitle(/^Home · /);
     await expectOnlyTheDemoListed(page);
 
-    const cash = page.getByLabel("Cash by account");
-    await expect(cash).toContainText("Everyday Checking");
-    await expect(cash.getByRole("definition").first()).not.toHaveText("0.00");
+    // The letter says what it is based on: the demo's statements, brought in through the real import pipeline.
+    await expect(page.getByText(/^Based on .*Everyday Checking/)).toBeVisible();
+    await page.goto("/money");
+    await expect(page.getByRole("region", { name: "Cash today" })).toContainText("Everyday Checking");
     await page.goto("/transactions?from=2000-01-01&to=2099-12-31");
     await expect(
       page.getByRole("grid", { name: "Transactions" }).locator("tbody").getByRole("row").first(),

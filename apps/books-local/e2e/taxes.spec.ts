@@ -5,7 +5,7 @@ import { expect, test } from "./fixtures.ts";
 import { accountantLink, openArea, openPage } from "./setup.ts";
 
 // A tax-ready year on the Demo business (an S corporation filing Form 1120-S, like the owner): Tax summary, Tax mapping,
-// 1099 contractors, Year end with the CPA package, and the estimated tax dates on Home with the Tax money page.
+// 1099 contractors, Year end with the CPA package, and the next estimated tax date on Home with the Tax money page.
 // The demo's four months move with the calendar (the four full months before the month it is built in), so they can
 // span two years, and the tax screens' default year may hold only part of them. Each step therefore picks the year
 // its data is in, from the demo's own books start: Tax summary, Tax mapping, Year end and the CPA package use the year
@@ -81,7 +81,8 @@ async function openDemo(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Explore the demo business" }).click();
   // Built offline on first use through the real import pipeline: allow it the time.
   await expect(page.getByText(BANNER)).toBeVisible({ timeout: 90_000 });
-  await expect(h1(page, "Home")).toBeVisible();
+  // Home's h1 is its letter: the page is known by its title.
+  await expect(page).toHaveTitle(/^Home · /);
 }
 
 /** What step 2 compares against: the software ledger's amount, line 9 and the line 20 total before the move. */
@@ -314,14 +315,16 @@ async function checkCorrections(page: Page): Promise<void> {
   await expect(page.getByText("No prior-period corrections")).toBeVisible();
 }
 
-/** Home's card, its link to the Tax money page, and an amount entered there showing on Home. */
+/** Home's Coming up line for the next estimated tax date, its link to Tax money, and the amount entered there. */
 async function checkTaxMoney(page: Page): Promise<void> {
   await openArea(page, "Home");
-  const card = page.getByRole("region", { name: "Estimated tax dates" });
-  await expect(card).toContainText("Maslow Books doesn't calculate tax");
-  const next = ((await card.getByText(/^Next: /).textContent()) ?? "").replace(/^Next: /, "");
-  expect(next).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
-  await card.getByRole("link", { name: "No amount entered" }).first().click();
+  const coming = page.getByRole("region", { name: "Coming up" });
+  const line = coming.getByRole("listitem").filter({ has: page.getByRole("link", { name: /^Estimated tax/ }) });
+  await expect(line).toContainText("Estimated tax No amount entered yet.");
+  // `Jan 15` in this year, else `Jan 15, 2027`; the Tax money panel labels each amount with the long date.
+  const next = (await line.locator(".mb-coming__when").textContent()) ?? "";
+  expect(next).toMatch(/^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/);
+  await line.getByRole("link", { name: "Estimated tax" }).click();
   await expect(page).toHaveURL(/\/taxes\/tax-money$/);
   await expect(page.getByRole("heading", { level: 1, name: "Tax money" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Set-aside plan" })).toBeInViewport();
@@ -329,15 +332,15 @@ async function checkTaxMoney(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Edit tax money" }).click();
   const panel = page.getByRole("dialog", { name: "Tax money" });
   await panel.getByLabel("Tax account").selectOption({ label: "Everyday Checking ••1111" });
-  await panel.getByLabel(new RegExp(`^${escapeRe(next)} \\(`)).fill(TAX_AMOUNT);
+  await panel.getByLabel(new RegExp(`^${escapeRe(next)}(, \\d{4})? \\(`)).fill(TAX_AMOUNT);
   await panel.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Tax money saved")).toBeVisible();
   await expect(panel).toHaveCount(0);
 
   await openArea(page, "Home");
-  const nextRow = card.getByRole("listitem").filter({ hasText: `Next: ${next}` });
-  await expect(nextRow).toContainText(`$${TAX_AMOUNT} from your tax professional`);
-  await expect(card).toContainText(`put aside in Everyday Checking ••1111, toward $${TAX_AMOUNT}.`);
+  const entered = coming.getByRole("listitem").filter({ hasText: next });
+  await expect(entered.getByRole("link", { name: `Estimated tax, $${TAX_AMOUNT}` })).toBeVisible();
+  await expect(entered).toContainText("set aside so far.");
 }
 
 test.describe("a tax-ready year on the demo business", () => {

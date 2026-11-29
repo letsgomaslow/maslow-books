@@ -1,0 +1,171 @@
+/* Home (spec §6.1): the letter, this month's figures, the Questions card and Coming up, in one 720px column. Scoped
+ * to .mb-home. Tokens only. */
+.mb-home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--coach-page-gap);
+  max-width: var(--coach-measure-narrow);
+  min-width: 0;
+}
+
+.mb-letter {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mb-letter__date {
+  margin: 0;
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
+}
+
+.mb-letter__headline {
+  margin: 0;
+  font: var(--coach-type-letter);
+  letter-spacing: var(--coach-track-letter);
+  color: var(--coach-navy);
+  overflow-wrap: anywhere;
+}
+
+.mb-letter__lead {
+  margin: 0;
+  max-width: var(--coach-prose-max);
+  font: var(--coach-type-lead);
+  color: var(--coach-ink);
+  overflow-wrap: anywhere;
+}
+
+.mb-letter__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.mb-letter__freshness {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font: var(--coach-type-small);
+  font-weight: 500;
+  color: var(--coach-muted);
+  overflow-wrap: anywhere;
+}
+
+.mb-letter__freshness .mb-icon {
+  flex: none;
+}
+
+.mb-home__section,
+.mb-coming {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mb-home__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.mb-home__heading {
+  margin: 0;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+}
+
+.mb-home__meta {
+  font: var(--coach-type-small);
+  font-weight: 500;
+  color: var(--coach-muted);
+}
+
+.mb-home .mb-home__note {
+  margin: 0;
+  font: var(--coach-type-body);
+  color: var(--coach-ink);
+}
+
+.mb-home__figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mb-coming__lines {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-coming__line {
+  display: flex;
+  gap: 20px;
+  align-items: baseline;
+  padding: 14px 0;
+  font: var(--coach-type-body);
+  color: var(--coach-ink);
+  border-top: 1px solid var(--coach-line);
+}
+
+.mb-coming__line:last-child {
+  border-bottom: 1px solid var(--coach-line);
+}
+
+.mb-coming__when {
+  flex: 0 0 88px;
+  font-weight: 800;
+  color: var(--coach-navy);
+}
+
+.mb-coming__what {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mb-coming__failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+@media (max-width: 799px) {
+  .mb-home {
+    gap: var(--coach-page-gap-phone);
+  }
+
+  .mb-letter__headline {
+    font: var(--coach-type-letter-phone);
+  }
+
+  .mb-letter__lead {
+    font: var(--coach-type-lead-phone);
+  }
+
+  .mb-home__figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mb-coming__line {
+    gap: 12px;
+  }
+
+  .mb-coming__when {
+    flex-basis: 72px;
+  }
+
+  .mb-home__section-head > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

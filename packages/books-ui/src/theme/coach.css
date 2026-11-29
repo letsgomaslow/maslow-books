@@ -6,6 +6,7 @@
 @import "../components/coach/coach-parts.css";
 @import "./questions.css";
 @import "./money.css";
+@import "./home.css";
 
 :root {
   /* 7.1 Colour */

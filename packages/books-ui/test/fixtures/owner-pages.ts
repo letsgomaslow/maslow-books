@@ -272,7 +272,8 @@ const home: OwnerPage = {
     [`GET ${co}/needs-you`]: { items: EVERY_KIND, count: EVERY_KIND.length, syncedAt: "2026-11-26T09:02:00" },
     [`GET ${co}/tax/money`]: TAX_MONEY,
   }),
-  ready: "BLUE BOTTLE",
+  // The letter (its sync problem comes first), shown once everything it reads has loaded.
+  ready: "Can't tell yet.",
 };
 
 // ---- Transactions (transactions.test.tsx) ----

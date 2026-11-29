@@ -1976,20 +1976,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Home ---------- */
-
-.mb-home {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.mb-home__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 16px;
-  align-items: start;
-}
+/* ---------- Home cards (the Needs you list and the estimated tax card) ---------- */
 
 .mb-home-card {
   display: flex;
@@ -2011,38 +1998,6 @@ kbd {
   font-weight: 700;
 }
 
-.mb-home-card__subtitle {
-  padding-top: 8px;
-  border-top: 1px solid var(--border-hairline);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.mb-home-headline,
-.mb-home-facts {
-  margin: 0;
-}
-
-.mb-home-headline dt,
-.mb-home-facts dt {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.mb-home-headline dd,
-.mb-home-facts dd {
-  margin: 0;
-}
-
-.mb-home__figure {
-  font-size: 24px;
-  line-height: 32px;
-  font-weight: 700;
-  color: var(--text-heading);
-  text-align: left;
-}
-
-.mb-home__change,
 .mb-home__note {
   color: var(--text-secondary);
   font-size: 13px;
@@ -2089,33 +2044,6 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.mb-home-facts__row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.mb-home-facts__row dd {
-  color: var(--text-heading);
-  font-weight: 600;
-}
-
-.mb-home-share {
-  display: grid;
-  align-items: center;
-  gap: 4px 12px;
-  color: var(--text-heading);
-  text-decoration: none;
-  border-radius: var(--app-control-radius);
-}
-
-.mb-home-share:hover {
-  background: var(--app-hover);
-  color: var(--action-link);
 }
 
 /* Needs you: one line per item, its buttons at the end; approve and category groups nested under their line. */
@@ -2213,42 +2141,6 @@ kbd {
   .mb-needs-group {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-}
-
-.mb-home-shares {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mb-home-share {
-  grid-template-columns: minmax(0, 1fr) auto 48px;
-  padding: 4px;
-}
-
-.mb-home-share__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mb-home-share__pct {
-  color: var(--text-secondary);
-}
-
-.mb-home-share__bar {
-  grid-column: 1 / -1;
-  height: 4px;
-  background: var(--maslow-nav-border);
-}
-
-.mb-home-share__bar > span {
-  display: block;
-  height: 100%;
-  background: var(--text-heading);
 }
 
 .mb-chart {

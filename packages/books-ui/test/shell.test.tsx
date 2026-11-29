@@ -552,6 +552,19 @@ function stubViewport(narrow: boolean): void {
   );
 }
 
+/** A page with a page header that, on "Leave", is replaced by one without. */
+function Leaving() {
+  const [on, setOn] = useState(true);
+  return (
+    <>
+      {on ? <PageHeader title="Transactions" /> : <p>No page header</p>}
+      <button type="button" onClick={() => setOn(false)}>
+        Leave
+      </button>
+    </>
+  );
+}
+
 describe("the tabs at narrow widths", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -580,6 +593,22 @@ describe("the tabs at narrow widths", () => {
     // The narrow header names the page beside the mark, with Sync, the switcher and ? (spec §6.3).
     expect(within(header()).getByText("Transactions")).toBeInTheDocument();
     expect(within(header()).getByRole("link", { name: "Help" })).toBeInTheDocument();
+  });
+
+  test("a page without a page header doesn't keep the narrow header's name from the page before it", async () => {
+    stubViewport(true);
+    render(
+      <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath="/transactions">
+        <AppShell>
+          <Leaving />
+        </AppShell>
+      </TestProviders>,
+    );
+    await screen.findByRole("heading", { level: 1, name: "Transactions" });
+    expect(within(header()).getByText("Transactions")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Leave" }));
+    await screen.findByText("No page header");
+    expect(within(header()).queryByText("Transactions")).not.toBeInTheDocument();
   });
 
   test("at 800px and wider the tabs sit in the header and there is no bottom bar", async () => {
