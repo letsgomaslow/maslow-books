@@ -47,7 +47,11 @@ export function StepFooter({ back, children }: { back?: StepId; children?: React
   const go = useGoToStep();
   return (
     <div className="mb-form-actions mb-onboarding__foot">
-      {back ? <Button onClick={() => go(back)}>Back</Button> : null}
+      {back ? (
+        <Button size="lg" onClick={() => go(back)}>
+          Back
+        </Button>
+      ) : null}
       {children}
     </div>
   );
@@ -56,5 +60,9 @@ export function StepFooter({ back, children }: { back?: StepId; children?: React
 /** The Back button alone, for a footer another component draws (the business details form). */
 export function BackButton({ to }: { to: StepId }) {
   const go = useGoToStep();
-  return <Button onClick={() => go(to)}>Back</Button>;
+  return (
+    <Button size="lg" onClick={() => go(to)}>
+      Back
+    </Button>
+  );
 }

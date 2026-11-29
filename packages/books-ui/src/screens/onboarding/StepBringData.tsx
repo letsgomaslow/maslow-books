@@ -127,7 +127,7 @@ export function StepBringData() {
         <MercuryCard />
       </div>
       <StepFooter back="accounts">
-        <Button variant="primary" onClick={() => go("done")}>
+        <Button variant="primary" size="lg" onClick={() => go("done")}>
           Finish setup
         </Button>
       </StepFooter>

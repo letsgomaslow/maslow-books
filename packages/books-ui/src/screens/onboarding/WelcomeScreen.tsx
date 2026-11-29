@@ -18,7 +18,7 @@ export function WelcomeScreen() {
         totals before anything is added.
       </p>
       <div className="mb-welcome__actions">
-        <Button variant="primary" onClick={() => navigate("/onboarding/business")}>
+        <Button variant="primary" size="lg" onClick={() => navigate("/onboarding/business")}>
           Set up your business
         </Button>
         <OpenDemoAction />

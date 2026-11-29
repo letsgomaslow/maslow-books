@@ -51,7 +51,7 @@ export function OpenDemoAction() {
   const opener = useDemoOpener();
   return (
     <>
-      <Button disabled={opener.pending} onClick={() => void opener.run()}>
+      <Button size="lg" disabled={opener.pending} onClick={() => void opener.run()}>
         {opener.pending ? "Building the demo business…" : "Explore the demo business"}
       </Button>
       <ErrorAlert message={opener.error ? `Could not open the demo business: ${opener.error.message}` : null} />

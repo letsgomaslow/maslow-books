@@ -39,7 +39,9 @@ export function StepDetails() {
     before: (
       <>
         <BackButton to="business" />
-        <Button onClick={next}>Skip for now</Button>
+        <Button size="lg" onClick={next}>
+          Skip for now
+        </Button>
       </>
     ),
   };
@@ -63,7 +65,9 @@ export function StepDetails() {
         />
       ) : profile.error ? (
         <StepFooter back="business">
-          <Button onClick={next}>Skip for now</Button>
+          <Button size="lg" onClick={next}>
+            Skip for now
+          </Button>
         </StepFooter>
       ) : (
         <p className="mb-report__loading">Loading business details…</p>

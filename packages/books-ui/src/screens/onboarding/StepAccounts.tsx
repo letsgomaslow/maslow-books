@@ -86,8 +86,12 @@ export function StepAccounts() {
       <ErrorAlert message={accounts.error ? `Could not load accounts: ${accounts.error.message}` : null} />
       <AddedAccounts accounts={list} />
       <StepFooter back="details">
-        {list.length === 0 ? <Button onClick={() => go("data")}>Skip — I'll add them later</Button> : null}
-        <Button variant="primary" disabled={list.length === 0} onClick={() => go("data")}>
+        {list.length === 0 ? (
+          <Button size="lg" onClick={() => go("data")}>
+            Skip — I'll add them later
+          </Button>
+        ) : null}
+        <Button variant="primary" size="lg" disabled={list.length === 0} onClick={() => go("data")}>
           Continue
         </Button>
       </StepFooter>

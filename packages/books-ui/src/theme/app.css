@@ -416,20 +416,19 @@ fieldset {
 
 .mb-help {
   display: grid;
-  gap: 24px;
+  gap: var(--coach-page-gap);
   max-width: 720px;
 }
 
 .mb-help__section {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   scroll-margin-top: 16px;
 }
 
 .mb-help__heading {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 700;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
 }
 
 .mb-help__steps,
@@ -3292,16 +3291,15 @@ kbd {
 }
 
 .mb-welcome__title {
-  font-size: 28px;
-  line-height: 36px;
-  font-weight: 700;
-  letter-spacing: -0.4px;
+  font: var(--coach-type-letter);
+  letter-spacing: var(--coach-track-letter);
+  color: var(--coach-navy);
 }
 
 .mb-welcome__lead {
-  color: var(--text-body);
-  font-size: 16px;
-  line-height: 24px;
+  max-width: var(--coach-prose-max);
+  font: var(--coach-type-lead);
+  color: var(--coach-ink);
 }
 
 .mb-welcome__actions {
@@ -3309,6 +3307,34 @@ kbd {
   flex-wrap: wrap;
   gap: 12px;
   padding-top: 8px;
+}
+
+@media (max-width: 799px) {
+  .mb-welcome {
+    padding: 40px 16px;
+  }
+
+  .mb-welcome__title {
+    font: var(--coach-type-letter-phone);
+  }
+
+  .mb-welcome__lead {
+    font: var(--coach-type-lead-phone);
+  }
+}
+
+/* Not found: the page title, one line, and the way back. */
+.mb-not-found {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: var(--coach-measure-narrow);
+}
+
+.mb-not-found__lead {
+  font: var(--coach-type-lead);
+  color: var(--coach-ink);
 }
 
 /* ---------- Narrow windows (below 800px): the phone header and the bottom tab bar (spec §6.3) ---------- */
@@ -3476,19 +3502,21 @@ kbd {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 10px;
-  border-left: 3px solid var(--border-hairline);
+  padding: 10px 12px;
+  border-left: 3px solid var(--coach-line);
+  border-radius: 0 var(--coach-radius-control) var(--coach-radius-control) 0;
 }
 
 .mb-onboarding__steps li.is-current {
-  border-left-color: var(--surface-dark);
-  background: var(--app-hover);
-  font-weight: 600;
+  color: var(--coach-navy);
+  border-left-color: var(--coach-teal);
+  background: var(--coach-soft);
+  font-weight: 800;
 }
 
 .mb-onboarding__step-state {
-  color: var(--text-body);
-  font-size: 12px;
+  color: var(--coach-muted);
+  font-size: 13px;
 }
 
 .mb-onboarding__main,
@@ -3506,7 +3534,7 @@ kbd {
 }
 
 .mb-onboarding__foot {
-  border-top: 1px solid var(--border-hairline);
+  border-top: 1px solid var(--coach-line);
   padding-top: 16px;
 }
 
@@ -3534,8 +3562,10 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px;
-  border: 1px solid var(--border-hairline);
+  padding: var(--coach-card-pad);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
 }
 
 .mb-onboarding__card:has(.mb-mercury__accounts) {

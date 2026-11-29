@@ -202,7 +202,7 @@ function BusinessForm(props: {
       <TaxChoice value={tax} problem={problems.tax} onChange={(t) => setDraft((d) => ({ ...d, tax: t }))} />
       <ErrorAlert message={saver.error ? `Could not save the business: ${saver.error}` : null} />
       <StepFooter>
-        <Button type="submit" variant="primary" disabled={saver.pending}>
+        <Button type="submit" variant="primary" size="lg" disabled={saver.pending}>
           {saver.pending ? "Saving…" : "Continue"}
         </Button>
       </StepFooter>

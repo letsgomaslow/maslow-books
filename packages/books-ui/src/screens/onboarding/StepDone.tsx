@@ -25,7 +25,7 @@ export function StepDone() {
       <ErrorAlert message={complete.error ? `Could not finish setup: ${complete.error.message}` : null} />
       {complete.error ? (
         <div className="mb-form-actions mb-onboarding__foot">
-          <Button variant="primary" disabled={complete.isPending} onClick={finish}>
+          <Button variant="primary" size="lg" disabled={complete.isPending} onClick={finish}>
             Try again
           </Button>
         </div>
