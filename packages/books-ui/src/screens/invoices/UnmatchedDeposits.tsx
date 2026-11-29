@@ -63,7 +63,7 @@ function DepositList(props: {
 
 function DepositTable(props: { deposits: UnmatchedDeposit[]; onMatch: (d: UnmatchedDeposit) => void }) {
   return (
-    <table className="mb-journal" aria-label="Unmatched deposits">
+    <table className="mb-journal mb-stack" aria-label="Unmatched deposits">
       <thead>
         <tr>
           <th scope="col" className="mb-journal__date">
@@ -84,9 +84,9 @@ function DepositTable(props: { deposits: UnmatchedDeposit[]; onMatch: (d: Unmatc
           <tr key={d.bankTransactionId}>
             <td className="mb-journal__date">{formatDate(d.date, "grid")}</td>
             <td>{d.accountName}</td>
-            <td>{who(d)}</td>
-            <td className="mb-num">{formatCents(d.amountCents)}</td>
-            <td>{d.bestInvoice?.number ?? "No number"}</td>
+            <td className="mb-stack__lead">{who(d)}</td>
+            <td className="mb-num mb-stack__end">{formatCents(d.amountCents)}</td>
+            <td data-label="Best invoice">{d.bestInvoice?.number ?? "No number"}</td>
             <td>{reasonsText(d.reasons)}</td>
             <td>
               <Button

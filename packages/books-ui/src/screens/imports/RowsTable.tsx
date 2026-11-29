@@ -169,9 +169,11 @@ function RowActions(props: { row: ImportReviewRow; batchId: string; onEdit: () =
   );
 }
 
-/** A phone's row: two lines (DataGrid's default), and with the row's actions under them, a 44px line more. */
-const PHONE_ROW = 64;
-const PHONE_ROW_WITH_ACTIONS = 116;
+/** A phone's row: two lines (DataGrid's default, the second may wrap), and with the row's actions, a 44px line more. */
+const PHONE_ROW = 84;
+const PHONE_ROW_WITH_ACTIONS = 136;
+/** On a phone the rows' own scroller stays under half the screen, so the page around it is always in reach. */
+const PHONE_GRID_MAX = 360;
 
 /** The statement's rows: date, description, amount, status in words, category, and row actions. */
 export function RowsTable({
@@ -226,7 +228,7 @@ export function RowsTable({
         rows={review.rows}
         columns={columns}
         getRowId={(r) => r.id}
-        height={Math.min(narrow ? 600 : 480, 44 + review.rows.length * rowHeight)}
+        height={Math.min(narrow ? PHONE_GRID_MAX : 480, 44 + review.rows.length * rowHeight)}
         narrowRowHeight={editable ? PHONE_ROW_WITH_ACTIONS : PHONE_ROW}
         onActivate={editable ? (r) => r.status !== "held" && setEditing(r) : undefined}
         empty={<p className="mb-muted">No rows were read from this file.</p>}

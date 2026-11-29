@@ -93,7 +93,7 @@ function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
         </p>
       ))}
       {facts.ledgers.length > 0 ? (
-        <table className="mb-report-table mb-tax__table" aria-label="Salary and distributions by category">
+        <table className="mb-report-table mb-tax__table mb-stack" aria-label="Salary and distributions by category">
           <thead>
             <tr>
               <th scope="col" className="mb-report-cell mb-report-cell--head">
@@ -107,8 +107,8 @@ function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
           <tbody>
             {facts.ledgers.map((l) => (
               <tr key={l.ledgerId} className="mb-report-table__row">
-                <td className="mb-report-cell">{`${l.name} (${kind[l.kind]})`}</td>
-                <td className="mb-report-cell">{`$${formatCents(l.amountCents)}`}</td>
+                <td className="mb-report-cell mb-stack__lead">{`${l.name} (${kind[l.kind]})`}</td>
+                <td className="mb-report-cell mb-stack__end">{`$${formatCents(l.amountCents)}`}</td>
               </tr>
             ))}
           </tbody>

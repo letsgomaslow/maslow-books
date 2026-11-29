@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { type MercuryConnection, type MercurySyncStatus, SettingsScreen } from "../src/index";
-import { MIRROR, renderInShell, WORKING } from "./helpers";
+import { MIRROR, renderInShell, stubPhone, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const CONNECTED: MercuryConnection = {
@@ -240,12 +240,7 @@ describe("Header → Sync on a phone", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   test("below 800px Sync is an icon whose name is still Sync, without the Synced line", async () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === "(max-width: 799px)",
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
+    stubPhone();
     renderSettings(routes(STATUS));
     const header = screen.getByRole("banner");
     const sync = await within(header).findByRole("button", { name: "Sync" });

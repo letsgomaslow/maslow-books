@@ -97,12 +97,14 @@ function RuleRow({ rule, index, count, accountName, readOnly, onMove, onToggle, 
       <td>
         <OrderButtons name={rule.name} index={index} count={count} readOnly={readOnly} onMove={onMove} />
       </td>
-      <td>{rule.name}</td>
+      <td className="mb-stack__lead">{rule.name}</td>
       <td>{ruleSentence(rule)}</td>
       <td>{accountName}</td>
       <td>{amountRange(rule)}</td>
-      <td className="mb-num">{rule.hitCount}</td>
-      <td>{last}</td>
+      <td className="mb-num" data-label="Hits">
+        {rule.hitCount}
+      </td>
+      <td data-label="Last applied">{last}</td>
       <td>
         <EnabledSwitch rule={rule} readOnly={readOnly} onToggle={onToggle} />
       </td>
@@ -162,7 +164,7 @@ interface TableProps {
 function RulesTable({ rules, accountName, readOnly, onEdit }: TableProps) {
   const actions = useRuleActions(rules);
   return (
-    <table className="mb-mini-table mb-rules__table">
+    <table className="mb-mini-table mb-rules__table mb-stack">
       <caption className="mb-sr-only">Rules</caption>
       <thead>
         <tr>

@@ -48,7 +48,7 @@ export function PayeeCandidates({ year, onClose }: { year: number; onClose: () =
           <p className="mb-report__note">{`No unmarked payees in ${year}.`}</p>
         ) : null}
         {rows.length > 0 ? (
-          <table className="mb-report-table mb-tax__table" aria-label="Payees">
+          <table className="mb-report-table mb-tax__table mb-stack" aria-label="Payees">
             <thead>
               <tr>
                 {["Payee", "Payments", "Total", ""].map((h) => (
@@ -61,12 +61,14 @@ export function PayeeCandidates({ year, onClose }: { year: number; onClose: () =
             <tbody>
               {rows.map((c) => (
                 <tr key={c.aliasKey} className="mb-report-table__row">
-                  <td className="mb-report-cell mb-tax__label">
+                  <td className="mb-report-cell mb-tax__label mb-stack__lead">
                     {titleCase(c.aliasKey)}
                     <span className="mb-tax__line-note">{c.sampleDescription}</span>
                   </td>
-                  <td className="mb-report-cell mb-num">{c.payments}</td>
-                  <td className="mb-report-cell mb-num">{formatCents(c.totalCents)}</td>
+                  <td className="mb-report-cell mb-num" data-label="Payments">
+                    {c.payments}
+                  </td>
+                  <td className="mb-report-cell mb-num mb-stack__end">{formatCents(c.totalCents)}</td>
                   <td className="mb-report-cell">
                     <Button
                       size="sm"

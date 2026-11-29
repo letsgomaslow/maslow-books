@@ -306,3 +306,20 @@ export function ledgerNode(
     ...over,
   };
 }
+
+/**
+ * Stubs `matchMedia` so the narrow query `(max-width: 799px)` matches (a phone) or, with `false`, doesn't. Undo with
+ * `vi.unstubAllGlobals()`.
+ */
+export function stubPhone(narrow = true): void {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string): MediaQueryList =>
+      ({
+        matches: narrow && query === "(max-width: 799px)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}

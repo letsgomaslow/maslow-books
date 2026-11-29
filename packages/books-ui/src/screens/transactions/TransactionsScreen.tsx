@@ -489,11 +489,12 @@ function useRowKeys({ readOnly, picker, selection, onHelp }: RowKeyOptions) {
   };
   return (e: KeyboardEvent<HTMLTableRowElement>, row: TransactionRow) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const anchor = e.currentTarget.querySelector<HTMLElement>("[data-category-cell]");
+    // On a phone the category is words in the row's second line, not a cell: the picker opens at the row.
+    const anchor = e.currentTarget.querySelector<HTMLElement>("[data-category-cell]") ?? e.currentTarget;
     const actions: Record<string, (() => void) | undefined> = {
       "?": onHelp,
       r: readOnly ? undefined : () => toggleReview(row),
-      c: anchor && canRecategorize(row, readOnly) ? () => picker.open(row, anchor) : undefined,
+      c: canRecategorize(row, readOnly) ? () => picker.open(row, anchor) : undefined,
       x: readOnly ? undefined : () => selection.toggle(rowId(row)),
     };
     const action = actions[e.key];
@@ -543,7 +544,8 @@ function useColumns(
 ): GridColumn<TransactionRow>[] {
   return useMemo(
     () => [
-      // On a phone (spec §6.3) each row is two lines: the description and amount, then date · account · category.
+      // On a phone (spec §6.3) each row is two lines: the description and amount, then the category with its method and
+      // review words, then the date (the line is cut at the row's width). The account is in the filters and the panel.
       {
         id: "date",
         header: "Date",
@@ -556,7 +558,7 @@ function useColumns(
         id: "account",
         header: "Account",
         width: "minmax(140px, 0.8fr)",
-        narrow: "secondary",
+        narrow: "hidden",
         cell: (r) => r.sourceAccountName,
       },
       {
@@ -564,6 +566,7 @@ function useColumns(
         header: "Category",
         width: "minmax(320px, 1.6fr)",
         narrow: "secondary",
+        narrowOrder: 0,
         narrowCell: (r) => categoryWords(r, edits.get(r.entryId)),
         cell: (r) => (
           <CategoryCell row={r} edit={edits.get(r.entryId)} editable={canRecategorize(r, readOnly)} onPick={onPick} />

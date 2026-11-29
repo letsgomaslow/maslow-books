@@ -6,6 +6,7 @@ import { HelpTerm } from "../../components/HelpTerm";
 import { Icon } from "../../components/icons";
 import { LedgerPicker } from "../../components/LedgerPicker";
 import { usePeriod } from "../../components/shell/period";
+import { useNarrow } from "../../components/shell/useNarrow";
 import { Tabs } from "../../components/Tabs";
 import { parseDecimalCents } from "../../format/money";
 import { TransactionsExportButton } from "./TransactionsExport";
@@ -192,8 +193,47 @@ export function TransactionsFilters(props: TransactionsFiltersProps) {
           <TransactionsExportButton filter={props.filter} />
         </div>
       </div>
-      <FilterBar {...props} />
+      <FiltersFold {...props} />
     </div>
+  );
+}
+
+/** How many of the filter bar's filters are on (the tabs and search sit above it, always in view). */
+export function filtersOn(v: FilterValues): number {
+  const on = [
+    v.review !== null,
+    v.methods.length > 0,
+    v.account !== null,
+    v.category !== null,
+    v.tags.length > 0,
+    v.min !== "" || v.max !== "",
+    v.batch !== null,
+  ];
+  return on.filter(Boolean).length;
+}
+
+/**
+ * Ruling R21: on a phone the filter bar folds away under "Filters" ("Filters (2 on)"), open whenever a filter is on,
+ * so an active filter is never hidden. Wide windows show the bar as before. The filters themselves are unchanged.
+ */
+function FiltersFold(props: TransactionsFiltersProps) {
+  const narrow = useNarrow();
+  const on = filtersOn(props.values);
+  const [open, setOpen] = useState(on > 0);
+  useEffect(() => {
+    if (on > 0) setOpen(true);
+  }, [on]);
+  if (!narrow) return <FilterBar {...props} />;
+  return (
+    <details className="mb-fold mb-tx-filters-fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="mb-fold__summary">
+        <span className="mb-fold__title">{on > 0 ? `Filters (${on} on)` : "Filters"}</span>
+        <span className="mb-fold__toggle" aria-hidden="true" />
+      </summary>
+      <div className="mb-tx-filters-fold__body">
+        <FilterBar {...props} />
+      </div>
+    </details>
   );
 }
 

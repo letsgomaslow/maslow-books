@@ -52,6 +52,11 @@ export interface GridColumn<T> {
   narrow?: "primary" | "secondary" | "below" | "hidden";
   /** What a `secondary` column shows on that line (default `cell`): words, not controls. */
   narrowCell?: (row: T) => ReactNode;
+  /**
+   * Where a `secondary` value sits on that line, lowest first (unset: after those that set it, in column order). The
+   * line is cut at the row's width, so what the row is for goes first.
+   */
+  narrowOrder?: number;
   /** The column's track below 800px (default `width`); a `primary` column takes the rest of the row. */
   narrowWidth?: number | string;
 }
@@ -75,7 +80,7 @@ export interface DataGridProps<T> {
   density?: "owner" | "dense";
   /** Overrides the density's row height (px). */
   rowHeight?: number;
-  /** The row height below 800px when a column is `primary` (default 64: two lines; more when a column is `below`). */
+  /** The row height below 800px when a column is `primary` (default 84: two lines; more when a column is `below`). */
   narrowRowHeight?: number;
   /** Total rows when `rows` is one server page; drives `aria-rowcount`. */
   rowCount?: number;
@@ -128,8 +133,11 @@ function toColumnDefs<T>(columns: GridColumn<T>[], manualSorting: boolean): Colu
 
 /** Row heights by density: `--coach-row` and `--coach-row-dense` (spec §7.3). */
 const ROW_HEIGHT = { owner: 44, dense: 36 } as const;
-/** Below 800px, a row in two lines (spec §6.3). Still one fixed height, so the virtualizer's sums are unchanged. */
-const NARROW_ROW_HEIGHT = 64;
+/**
+ * Below 800px, a row in two lines (spec §6.3), the second of which may wrap once. Still one fixed height, so the
+ * virtualizer's sums are unchanged.
+ */
+const NARROW_ROW_HEIGHT = 84;
 
 /** The two-line phone layout of a grid with a `primary` column: what stays a column and what moves into it. */
 interface NarrowLayout<T> {
@@ -149,7 +157,9 @@ function useNarrowLayout<T>(columns: GridColumn<T>[]): NarrowLayout<T> | null {
     const moved = columns.filter((c) => c.narrow !== undefined && c.narrow !== "primary");
     return {
       shown: columns.filter((c) => c.narrow === undefined || c.narrow === "primary"),
-      secondary: columns.filter((c) => c.narrow === "secondary"),
+      secondary: columns
+        .filter((c) => c.narrow === "secondary")
+        .sort((a, b) => (a.narrowOrder ?? Number.MAX_SAFE_INTEGER) - (b.narrowOrder ?? Number.MAX_SAFE_INTEGER)),
       below: columns.filter((c) => c.narrow === "below"),
       visibility: Object.fromEntries(moved.map((c) => [c.id, false])),
     };
@@ -354,7 +364,7 @@ function StackedCell<T>({ main, row, layout }: { main: ReactNode; row: T; layout
             <Fragment key={v.id}>
               {i > 0 ? <span aria-hidden="true"> · </span> : null}
               {i > 0 ? <span className="mb-sr-only">, </span> : null}
-              <span>{v.node}</span>
+              <span data-column={v.id}>{v.node}</span>
             </Fragment>
           ))}
         </div>

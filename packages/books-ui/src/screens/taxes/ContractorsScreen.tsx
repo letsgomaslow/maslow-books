@@ -101,7 +101,7 @@ const HEADERS = ["Name", "Entity type", "Tax ID", "W-9", "Reportable", "Excluded
 
 function ContractorTable({ rows, onEdit }: { rows: ContractorRow[]; onEdit: (payeeId: string) => void }) {
   return (
-    <table className="mb-report-table mb-tax__table" aria-label="1099 contractors">
+    <table className="mb-report-table mb-tax__table mb-stack" aria-label="1099 contractors">
       <thead>
         <tr>
           {HEADERS.map((h) => (
@@ -114,16 +114,22 @@ function ContractorTable({ rows, onEdit }: { rows: ContractorRow[]; onEdit: (pay
       <tbody>
         {rows.map((r) => (
           <tr key={r.payeeId} className="mb-report-table__row">
-            <td className="mb-report-cell">
+            <td className="mb-report-cell mb-stack__lead">
               <button type="button" className="mb-tax__name" onClick={() => onEdit(r.payeeId)}>
                 {r.name}
               </button>
             </td>
             <td className="mb-report-cell">{r.entityType ? ENTITY_TYPE_LABELS[r.entityType] : "Not set"}</td>
-            <td className="mb-report-cell">{r.tinMasked ?? "Not on file"}</td>
-            <td className="mb-report-cell">{r.w9ReceivedOn ? formatDate(r.w9ReceivedOn, "long") : "Not received"}</td>
-            <td className="mb-report-cell mb-num">{formatCents(r.reportableCents)}</td>
-            <td className="mb-report-cell mb-num">
+            <td className="mb-report-cell" data-label="Tax ID">
+              {r.tinMasked ?? "Not on file"}
+            </td>
+            <td className="mb-report-cell" data-label="W-9">
+              {r.w9ReceivedOn ? formatDate(r.w9ReceivedOn, "long") : "Not received"}
+            </td>
+            <td className="mb-report-cell mb-num mb-stack__end" data-label="Reportable">
+              {formatCents(r.reportableCents)}
+            </td>
+            <td className="mb-report-cell mb-num" data-label="Excluded">
               <span>{formatCents(r.excludedCents)}</span>
               {r.exclusions.length > 0 ? (
                 <span className="mb-tax__line-note">

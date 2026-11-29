@@ -136,8 +136,9 @@ function AccountsTable({ rows, readOnly, onEdit, onHistory }: AccountsTableProps
               {a.archived ? <span className="mb-muted"> (archived)</span> : null}
             </th>
             <td>{accountType(a)}</td>
-            <td>{a.institution ?? "—"}</td>
-            <td className="mb-num">{a.last4 ? `••${a.last4}` : "—"}</td>
+            {/* Empty when unknown, so a phone's stacked row leaves it out rather than showing a dash. */}
+            <td>{a.institution ?? ""}</td>
+            <td className="mb-num">{a.last4 ? `••${a.last4}` : ""}</td>
             <td className="mb-num mb-stack__end">{formatCents(a.balanceCents)}</td>
             <td>{lastImport(a)}</td>
             <td>

@@ -1059,10 +1059,17 @@ fieldset {
   text-overflow: ellipsis;
 }
 
+/* The second line may wrap once, so the words it leads with (a category, a status) are never cut off. */
 .mb-grid__line--second {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-size: 13px;
   font-weight: 600;
+  line-height: 18px;
   color: var(--coach-muted);
+  white-space: normal;
 }
 
 .mb-grid__below {
@@ -1519,9 +1526,23 @@ fieldset {
   border-color: var(--tone-negative);
 }
 
+/* The category field with its `?` beside it (not under it); the field keeps its 240px. */
 .mb-tx-category-filter {
   position: relative;
-  width: 240px;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  width: 266px;
+}
+
+.mb-tx-category-filter > .mb-combobox {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Centred on the 42px field. */
+.mb-tx-category-filter > .mb-help-term {
+  margin: 0 0 11px;
 }
 
 .mb-tx-category-filter .mb-input {
@@ -1529,10 +1550,16 @@ fieldset {
   padding-right: 32px;
 }
 
+/* Inside the field's right edge, clear of the `?` (20px and the 6px gap). */
 .mb-tx-category-filter__clear {
   position: absolute;
-  right: 2px;
+  right: 28px;
   bottom: 2px;
+}
+
+/* Ruling R21: the phone's folded filter bar. */
+.mb-tx-filters-fold__body {
+  padding: 0 16px 16px;
 }
 
 .mb-tx-filters__clear {
@@ -3511,6 +3538,19 @@ kbd {
  */
 .mb-header--narrow .mb-company {
   min-width: 0;
+}
+
+/* The compact switcher's "Opening the demo business…" and its error: a line under the header, where they can wrap. */
+.mb-header--narrow .mb-company > [role="status"],
+.mb-header--narrow .mb-company > [role="alert"] {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--coach-line);
+  background: var(--coach-card);
+  white-space: normal;
 }
 
 .mb-company__compact {

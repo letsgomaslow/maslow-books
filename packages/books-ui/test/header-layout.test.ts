@@ -85,6 +85,17 @@ describe("the Coach header and bottom tab bar (spec §6.2, §6.3)", () => {
     expect(rule(".mb-company__compact")).toMatch(/width:\s*44px/);
   });
 
+  test("on a phone the switcher's status and error take a line under the header, where they can wrap", () => {
+    const hit =
+      /\.mb-header--narrow \.mb-company > \[role="status"\],\s*\.mb-header--narrow \.mb-company > \[role="alert"\]\s*\{([^}]*)\}/.exec(
+        css,
+      );
+    const line = hit?.[1] ?? "";
+    expect(line).toMatch(/position:\s*absolute/);
+    expect(line).toMatch(/top:\s*100%/);
+    expect(line).toMatch(/white-space:\s*normal/);
+  });
+
   test("a strip covers the status bar above the sticky header (viewport-fit=cover)", () => {
     const strip = rule("body::before");
     expect(strip).toMatch(/position:\s*fixed/);

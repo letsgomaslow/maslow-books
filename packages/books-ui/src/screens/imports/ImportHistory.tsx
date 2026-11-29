@@ -113,7 +113,7 @@ export function ImportHistory({ account }: { account: SourceAccount }) {
   }
   return (
     <>
-      <table className="mb-journal" aria-label="Imports">
+      <table className="mb-journal mb-stack" aria-label="Imports">
         <thead>
           <tr>
             <th scope="col">File</th>
@@ -130,10 +130,14 @@ export function ImportHistory({ account }: { account: SourceAccount }) {
         <tbody>
           {history.data.map((b) => (
             <tr key={b.id}>
-              <th scope="row">{nameOf(b)}</th>
+              <th scope="row" className="mb-stack__lead">
+                {nameOf(b)}
+              </th>
               <td>{period(b)}</td>
               <td>{STATUS_TEXT[b.status]}</td>
-              <td className="mb-num">{b.posted}</td>
+              <td className="mb-num mb-stack__end" data-label="Added">
+                {b.posted}
+              </td>
               <td>
                 <Actions batch={b} onUndo={() => setUndoing(b)} onDiscard={() => setDiscarding(b)} />
               </td>

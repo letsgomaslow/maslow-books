@@ -56,6 +56,21 @@ describe("Accounts screen", () => {
     expect(within(mercury).getByText("1,234.56")).toBeInTheDocument();
   });
 
+  test("the stacked table states its roles (a phone's display change drops them in WebKit), and blanks stay empty", async () => {
+    renderAccounts({ [`GET ${co}/source-accounts`]: [account({})] });
+    const table = await screen.findByRole("table", { name: "Bank & card accounts" });
+    await waitFor(() => expect(table).toHaveAttribute("role", "table"));
+    for (const group of table.querySelectorAll("thead, tbody")) expect(group).toHaveAttribute("role", "rowgroup");
+    for (const row of table.querySelectorAll("tr")) expect(row).toHaveAttribute("role", "row");
+    for (const head of table.querySelectorAll('th[scope="col"]')) expect(head).toHaveAttribute("role", "columnheader");
+    expect(table.querySelector('th[scope="row"]')).toHaveAttribute("role", "rowheader");
+    const cells = Array.from(table.querySelectorAll("tbody td"));
+    for (const cell of cells) expect(cell).toHaveAttribute("role", "cell");
+    // No institution or last four: those cells are empty (no dash), so a phone's stacked row leaves them out.
+    expect(cells.filter((c) => c.textContent === "")).toHaveLength(2);
+    expect(within(table).queryByText("—")).toBeNull();
+  });
+
   test("Add account submits the kind, name and last 4; the table shows the new card", async () => {
     let created: SourceAccount | null = null;
     const { calls } = renderAccounts({

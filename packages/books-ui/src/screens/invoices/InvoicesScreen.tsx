@@ -219,7 +219,7 @@ function CustomerSummary({ rows }: { rows: Row[] }) {
       <h2 id={headingId} className="mb-section-title">
         Customers
       </h2>
-      <table className="mb-journal" aria-label="Customers">
+      <table className="mb-journal mb-stack" aria-label="Customers">
         <thead>
           <tr>
             <th scope="col">Customer</th>
@@ -234,9 +234,15 @@ function CustomerSummary({ rows }: { rows: Row[] }) {
         <tbody>
           {customerTotals(rows).map((c) => (
             <tr key={c.key}>
-              <th scope="row">{c.name}</th>
-              <td className="mb-num">{c.count}</td>
-              <td className="mb-num">{formatCents(c.openCents)}</td>
+              <th scope="row" className="mb-stack__lead">
+                {c.name}
+              </th>
+              <td className="mb-num" data-label="Invoices">
+                {c.count}
+              </td>
+              <td className="mb-num mb-stack__end" data-label="Open balance">
+                {formatCents(c.openCents)}
+              </td>
             </tr>
           ))}
         </tbody>

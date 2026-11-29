@@ -24,6 +24,7 @@ import {
   mockFetch,
   NOT_CONNECTED,
   stubLayout,
+  stubPhone,
   WORKING,
 } from "./helpers";
 
@@ -1176,24 +1177,10 @@ describe("Transactions: empty states", () => {
   });
 });
 
-/** Stubs `matchMedia` so the narrow query `(max-width: 799px)` matches: a phone. */
-function stubPhone(): void {
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string): MediaQueryList =>
-      ({
-        matches: query === "(max-width: 799px)",
-        media: query,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }) as unknown as MediaQueryList,
-  );
-}
-
-describe("Transactions on a phone (spec §6.3, ruling R20)", () => {
+describe("Transactions on a phone (spec §6.3, rulings R20 and R21)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  test("each row is two lines: description and amount, then date, account and category in words", async () => {
+  test("each row is two lines: description and amount, then the category in words and the date", async () => {
     stubPhone();
     renderAt(`/transactions?${PERIOD}`);
     const grid = await screen.findByRole("grid", { name: "Transactions" });
@@ -1210,11 +1197,57 @@ describe("Transactions on a phone (spec §6.3, ruling R20)", () => {
     const [, primary, amount] = cells;
     const [first, second] = Array.from(primary?.querySelectorAll(".mb-grid__line") ?? []);
     expect(first).toHaveTextContent("E9 Owner deposit");
-    // Line 2 keeps the values as words (the row's accessible content), with no category picker in it.
-    expect(within(second as HTMLElement).getByText("03/01/2026")).toBeInTheDocument();
-    expect(within(second as HTMLElement).getByText("Mercury Checking")).toBeInTheDocument();
-    expect(within(second as HTMLElement).getByText("Owner Contributions · Auto · To review")).toBeInTheDocument();
+    // Line 2 leads with what the list is for: the category, how it was set, and whether it's reviewed (words, in the
+    // row's accessible content), then the date. The account is left to the filters and the panel; no picker here.
+    const values = Array.from(second?.querySelectorAll("[data-column]") ?? []).map((v) => v.textContent);
+    expect(values).toEqual(["Owner Contributions · Auto · To review", "03/01/2026"]);
+    expect(within(deposit).queryByText("Mercury Checking")).toBeNull();
     expect(within(deposit).queryByRole("button", { name: /^Change category/ })).toBeNull();
     expect(amount).toHaveTextContent("250.00");
+  });
+
+  test("c on a focused row opens the category picker at the row", async () => {
+    stubPhone();
+    renderAt(`/transactions?${PERIOD}`);
+    const row = await findRow("E9 Owner deposit");
+    act(() => row.focus());
+    await userEvent.keyboard("c");
+    expect(await screen.findByRole("combobox", { name: "Category for E9 Owner deposit" })).toBeInTheDocument();
+  });
+
+  test("the filters fold under Filters: closed with none on", async () => {
+    stubPhone();
+    renderAt(`/transactions?${PERIOD}`);
+    const summary = await screen.findByText("Filters", { selector: "summary *" });
+    const fold = summary.closest("details");
+    expect(fold).not.toHaveAttribute("open");
+    expect(within(fold as HTMLElement).getByLabelText("Review")).toBeInTheDocument();
+  });
+
+  test("the filters fold opens when a filter is on and counts them", async () => {
+    stubPhone();
+    renderAt(`/transactions?${PERIOD}&review=unreviewed&method=auto`);
+    const summary = await screen.findByText("Filters (2 on)", { selector: "summary *" });
+    expect(summary.closest("details")).toHaveAttribute("open");
+  });
+
+  test("on a wide window the filter bar doesn't fold", async () => {
+    stubPhone(false);
+    renderAt(`/transactions?${PERIOD}`);
+    await screen.findByRole("grid", { name: "Transactions" });
+    expect(document.querySelector(".mb-tx-filters-fold")).toBeNull();
+    expect(screen.getByLabelText("Review")).toBeVisible();
+  });
+});
+
+describe("the grid's selection cell", () => {
+  test("a click in the box's cell selects the row and doesn't open it", async () => {
+    renderAt(`/transactions?${PERIOD}`);
+    const row = await findRow("E9 Owner deposit");
+    const label = row.querySelector("label.mb-grid__check");
+    if (!label) throw new Error("no selection cell");
+    await userEvent.click(label);
+    expect(within(row).getByRole("checkbox", { name: /^Select / })).toBeChecked();
+    expect(screen.queryByRole("dialog", { name: "E9 Owner deposit" })).toBeNull();
   });
 });

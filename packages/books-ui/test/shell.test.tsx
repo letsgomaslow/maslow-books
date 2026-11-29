@@ -25,6 +25,7 @@ import {
   mockFetch,
   NOT_CONNECTED,
   renderInShell,
+  stubPhone,
   TestProviders,
   WORKING,
 } from "./helpers";
@@ -538,20 +539,6 @@ describe("pickCompany", () => {
   });
 });
 
-/** Stubs `matchMedia` so `(max-width: 799px)` matches (a narrow window) or not. */
-function stubViewport(narrow: boolean): void {
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string): MediaQueryList =>
-      ({
-        matches: narrow && query === "(max-width: 799px)",
-        media: query,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }) as unknown as MediaQueryList,
-  );
-}
-
 /** A page with a page header that, on "Leave", is replaced by one without. */
 function Leaving() {
   const [on, setOn] = useState(true);
@@ -572,7 +559,7 @@ describe("the tabs at narrow widths", () => {
   });
 
   test("below 800px the tabs move to a bottom bar and there is no Menu button", async () => {
-    stubViewport(true);
+    stubPhone(true);
     render(
       <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath="/transactions">
         <AppShell>
@@ -596,7 +583,7 @@ describe("the tabs at narrow widths", () => {
   });
 
   test("a page without a page header doesn't keep the narrow header's name from the page before it", async () => {
-    stubViewport(true);
+    stubPhone(true);
     render(
       <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath="/transactions">
         <AppShell>
@@ -612,7 +599,7 @@ describe("the tabs at narrow widths", () => {
   });
 
   test("at 800px and wider the tabs sit in the header and there is no bottom bar", async () => {
-    stubViewport(false);
+    stubPhone(false);
     render(
       <TestProviders fetch={mockFetch(defaultRoutes()).fetch}>
         <AppShell />

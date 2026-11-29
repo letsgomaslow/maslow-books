@@ -238,10 +238,64 @@ async function expectTwoLineGrid(page: Page, name: string): Promise<Locator> {
 test("at 390px /transactions: each row is two lines and the list doesn't scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/transactions?from=2025-01-01&to=2026-12-31");
-  const row = await expectTwoLineGrid(page, "Transactions");
-  await expect(row.locator(".mb-grid__line--second")).toContainText("Mercury");
+  const grid = page.getByRole("grid", { name: "Transactions" });
+  await expectTwoLineGrid(page, "Transactions");
+  // Line 2 leads with the category and its review word, and every row shows them whole: the words sit inside the
+  // line's box, which wraps once (a long category may push the date after them out of sight; never the reverse).
+  for (const row of await grid.locator("tbody tr").all()) {
+    const line = row.locator(".mb-grid__line--second");
+    const words = line.locator('[data-column="category"]');
+    await expect(words).toHaveText(/ · (To review|Reviewed)/);
+    const [outer, inner] = [await line.boundingBox(), await words.boundingBox()];
+    if (!outer || !inner) throw new Error("line 2 has no box");
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x - 1);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
+    expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height + 1);
+  }
   // Date moved into the row, and still sorts from the Description header.
-  await expect(page.getByRole("grid", { name: "Transactions" }).getByRole("button", { name: /^Date, / })).toBeVisible();
+  await expect(grid.getByRole("button", { name: /^Date, / })).toBeVisible();
+  // Ruling R21: with no filter on, the filters fold away under "Filters".
+  const fold = page.locator("details.mb-tx-filters-fold");
+  await expect(fold.locator("summary")).toHaveText(/^Filters/);
+  await expect(fold).not.toHaveAttribute("open", "");
+  await expectNoSideScroll(page);
+});
+
+test("at 390px the filters fold opens with a filter on and says how many", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/transactions?from=2025-01-01&to=2026-12-31&review=unreviewed");
+  const fold = page.locator("details.mb-tx-filters-fold");
+  await expect(fold.locator("summary")).toHaveText(/Filters \(1 on\)/);
+  await expect(fold).toHaveAttribute("open", "");
+  await expect(fold.getByLabel("Review")).toBeVisible();
+});
+
+const LONG_CUSTOMER = "Northwind Landscape Architecture & Garden Design Studio, LLC";
+
+test("at 390px a 60-character customer name and rule don't widen the page (Review Focus 3)", async ({ page }) => {
+  // Customers: the fixture's customer, renamed in the invoices the page reads.
+  await page.route("**/api/companies/*/invoices**", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll("Example Customer LLC", LONG_CUSTOMER);
+    await route.fulfill({ response, body });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/invoices");
+  await expect(page.getByRole("table", { name: "Customers" }).getByText(LONG_CUSTOMER)).toBeVisible();
+  await expectNoSideScroll(page);
+
+  // Rules: a rule with a 60-character name and words to look for, made through the API.
+  const companies = (await (await page.request.get("/api/companies")).json()) as { id: string; name: string }[];
+  const working = companies.find((c) => c.name === "Working books");
+  if (!working) throw new Error("the seed has no Working books");
+  const api = `/api/companies/${working.id}`;
+  const ledgers = (await (await page.request.get(`${api}/ledgers`)).json()) as { id: string }[];
+  const ledgerId = ledgers[0]?.id;
+  if (!ledgerId) throw new Error("the seed has no ledgers");
+  const rule = { name: LONG_CUSTOMER, match: { descriptionContains: [LONG_CUSTOMER] }, ledgerId };
+  expect((await page.request.post(`${api}/rules`, { data: rule })).ok()).toBe(true);
+  await page.goto("/rules");
+  await expect(page.locator("table.mb-rules__table").getByText(LONG_CUSTOMER).first()).toBeVisible();
   await expectNoSideScroll(page);
 });
 

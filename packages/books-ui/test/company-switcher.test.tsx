@@ -25,6 +25,7 @@ import {
   NO_AI_ROUTES,
   NOT_CONNECTED,
   renderInShell,
+  stubPhone,
   TestProviders,
   WORKING,
 } from "./helpers";
@@ -438,22 +439,8 @@ describe("rename business", () => {
   });
 });
 
-/** Stubs `matchMedia` so the narrow query `(max-width: 799px)` matches: a phone. */
-function stubPhone(): void {
-  vi.stubGlobal(
-    "matchMedia",
-    (query: string): MediaQueryList =>
-      ({
-        matches: query === "(max-width: 799px)",
-        media: query,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }) as unknown as MediaQueryList,
-  );
-}
-
 describe("the compact switcher on a phone (spec §6.3)", () => {
-  beforeEach(stubPhone);
+  beforeEach(() => stubPhone());
   afterEach(() => vi.unstubAllGlobals());
 
   const LONG = "Northwind Landscape Architecture & Garden Design Studio, LLC";
