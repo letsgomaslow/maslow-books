@@ -60,7 +60,8 @@ export const COACH_AREAS: CoachArea[] = [
     to: "/money",
     icon: "bank",
     pages: [
-      { label: "Overview", to: "/money" },
+      // Overview's figures and charts cover a period (R23).
+      { label: "Overview", to: "/money", usesPeriod: true },
       // The import flow lights Transactions ("Add transactions" lives there), with no period picker (R12).
       { label: "Transactions", to: "/transactions", usesPeriod: true, matches: ["/import"] },
       {
@@ -148,6 +149,7 @@ const ALL_PAGES = { mercuryComparison: true, invoices: true };
  * the import flow lights Transactions and Trial balance lights For your accountant, yet neither has a range.
  */
 const PERIOD_PAGES = [
+  "/money",
   "/transactions",
   "/reports/profit-and-loss",
   "/reports/balance-sheet",

@@ -1,7 +1,7 @@
 import { type ReactNode, useId } from "react";
 import { Link } from "react-router";
 import { useDashboard, useSourceAccounts } from "../../api/hooks";
-import type { SourceAccount } from "../../api/types";
+import type { Dashboard, SourceAccount } from "../../api/types";
 import { Panel } from "../../components/coach/Panel";
 import { Term } from "../../components/coach/Term";
 import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
@@ -13,6 +13,7 @@ import { accountType } from "../accounts/AccountsScreen";
 import { LineChart } from "../home/charts";
 import { isWholeMonth } from "../home/periodText";
 import { REPORTS } from "../reports/names";
+import { PeriodFigures } from "./PeriodFigures";
 
 const LATER_TITLE = "Coming later: next 6 weeks, and Check a purchase";
 
@@ -133,12 +134,9 @@ function Reports() {
   );
 }
 
-/** The weekly charts Home shows, for the same period Home opens on (the URL's, else last month). */
-function Charts({ today }: { today?: string }) {
-  const period = useUrlPeriod("lastMonth", today);
-  const dashboard = useDashboard(isWholeMonth(period) ? { ...period, compare: "sameDays" } : period);
-  const data = dashboard.data;
-  if (!data) return dashboard.isError ? <p className="mb-money__note">Could not load the charts.</p> : null;
+/** The weekly charts Home used to show, for the page's period. */
+function Charts({ data, failed }: { data: Dashboard | undefined; failed: boolean }) {
+  if (!data) return failed ? <p className="mb-money__note">Could not load the charts.</p> : null;
   return (
     <Section title="How money moved">
       <LineChart
@@ -153,14 +151,21 @@ function Charts({ today }: { today?: string }) {
   );
 }
 
-/** Money › Overview (spec §6.4): cash today, the three reports, the weekly charts, and what's coming later. Read-only. */
+/**
+ * Money › Overview (spec §6.4; ruling R23): cash today, then for the period the picker shows (default last month) how
+ * the business did and how money moved, then the three reports and what's coming later. Whole months compare the same
+ * days of the month before, so the month in progress is fair. Read-only.
+ */
 export function MoneyOverview({ today }: { today?: string }) {
+  const period = useUrlPeriod("lastMonth", today ?? todayIso());
+  const dashboard = useDashboard(isWholeMonth(period) ? { ...period, compare: "sameDays" } : period);
   return (
     <div className="mb-money">
       <PageHeader title="Money" subtitle="Where your cash stands, and how it moved." />
       <CashToday />
+      <PeriodFigures data={dashboard.data} failed={dashboard.isError} period={period} />
+      <Charts data={dashboard.data} failed={dashboard.isError} />
       <Reports />
-      <Charts today={today ?? todayIso()} />
       <Panel tone="later" label={LATER_TITLE}>
         <h2 className="mb-money__heading">{LATER_TITLE}</h2>
         <p className="mb-money__note">

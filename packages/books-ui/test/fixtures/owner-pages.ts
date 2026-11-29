@@ -25,6 +25,7 @@ import {
   type LedgerNode,
   LockMonthScreen,
   MercuryComparisonScreen,
+  MoneyOverview,
   type NeedsYouItem,
   OnboardingFlow,
   type ProfitAndLoss,
@@ -274,6 +275,19 @@ const home: OwnerPage = {
   }),
   // The letter (its sync problem comes first), shown once everything it reads has loaded.
   ready: "Can't tell yet.",
+};
+
+// ---- Money › Overview (money-overview.test.tsx): cash today and the period's figures (ruling R23) ----
+
+const money: OwnerPage = {
+  path: "/money",
+  screens: at("/money", createElement(MoneyOverview, { today: TODAY })),
+  routes: () => ({
+    ...shellRoutes(),
+    [`GET ${co}/source-accounts`]: [sourceAccount({ balanceCents: "84250" })],
+    [`GET ${co}/dashboard`]: DASHBOARD,
+  }),
+  ready: "Where money went",
 };
 
 // ---- Transactions (transactions.test.tsx) ----
@@ -1363,6 +1377,7 @@ const onboarding: OwnerPage = {
  */
 export const OWNER_PAGES: OwnerPage[] = [
   home,
+  money,
   transactions,
   mercuryComparison,
   accounts,

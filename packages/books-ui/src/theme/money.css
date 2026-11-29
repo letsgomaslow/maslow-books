@@ -20,6 +20,100 @@
   color: var(--coach-navy);
 }
 
+.mb-money__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.mb-money__meta {
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
+}
+
+.mb-money__subheading {
+  margin: 8px 0 0;
+  font: var(--coach-type-small);
+  color: var(--coach-navy);
+}
+
+/* Figure tiles: as many to a row as fit; one column on a phone (spec §6.3). */
+.mb-money__figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+/* Where money came from and went: side by side when there is room. */
+.mb-money__tops {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px 24px;
+}
+
+.mb-money__group {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+
+.mb-money__shares {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One category: name, amount and share on a line, the share bar under them; the whole row is the link. */
+.mb-money__share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 6px 12px;
+  min-height: 44px;
+  padding: 10px 14px;
+  font: var(--coach-type-body);
+  color: var(--coach-ink);
+  text-decoration: none;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
+}
+
+.mb-money__share:hover {
+  background: var(--coach-soft);
+  border-color: var(--coach-line-strong);
+}
+
+.mb-money__share-name {
+  min-width: 0;
+  font-weight: 700;
+  color: var(--coach-teal);
+  overflow-wrap: anywhere;
+}
+
+.mb-money__share-pct {
+  color: var(--coach-muted);
+}
+
+.mb-money__share-bar {
+  grid-column: 1 / -1;
+  display: block;
+  height: 6px;
+  background: var(--coach-soft);
+  border-radius: var(--coach-radius-pill);
+  overflow: hidden;
+}
+
+.mb-money__share-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--coach-teal);
+}
+
 .mb-money__note,
 .mb-accountant__text {
   margin: 0;
@@ -128,4 +222,11 @@
 .mb-accountant__folds .mb-fold__body {
   display: grid;
   gap: 8px;
+}
+
+@media (max-width: 799px) {
+  .mb-money__figures,
+  .mb-money__tops {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

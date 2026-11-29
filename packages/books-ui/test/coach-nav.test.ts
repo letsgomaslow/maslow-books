@@ -139,8 +139,8 @@ describe("the in-area pills", () => {
     expect(within(screen.getByRole("banner")).queryByRole("navigation", { name: "In this section" })).toBeNull();
   });
 
-  test("the period picker shows on Transactions and Reports and not on Home", async () => {
-    for (const path of ["/transactions", "/reports/profit-and-loss"]) {
+  test("the period picker shows on Money's Overview, Transactions and Reports and not on Home", async () => {
+    for (const path of ["/money", "/transactions", "/reports/profit-and-loss"]) {
       renderPage(path);
       await loaded();
       expect(picker()).toBeInTheDocument();
@@ -183,6 +183,18 @@ describe("the in-area pills", () => {
       expect(picker()).toBeNull();
       cleanup();
     }
+  });
+
+  test("the Overview pill keeps the period picked on Transactions, and Overview shows it in its own picker", async () => {
+    renderPage("/transactions?from=2026-01-01&to=2026-03-31");
+    await loaded();
+    const overview = within(pills() as HTMLElement).getByRole("link", { name: "Overview" });
+    expect(overview).toHaveAttribute("href", "/money?from=2026-01-01&to=2026-03-31");
+    cleanup();
+    renderPage("/money?from=2026-01-01&to=2026-03-31");
+    await loaded();
+    expect(currentPills()).toEqual(["Overview"]);
+    expect(picker()).toBeInTheDocument();
   });
 
   test("Home and Questions show no pills", async () => {
@@ -258,7 +270,7 @@ describe("where the period picker shows (ruling R12)", () => {
     ["/reports/trial-balance", false],
     ["/reports/prior-period-corrections", false],
     ["/for-your-accountant", false],
-    ["/money", false],
+    ["/money", true],
     ["/", false],
     ["/taxes/summary", false],
   ])("%s: %s", (path, shown) => {

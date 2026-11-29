@@ -60,7 +60,13 @@ async function expectPeriodNotTruncated(page: Page): Promise<void> {
 
 // The period picker now sits in the pages that cover a range, under the pills (spec §5.2); it still never cuts off.
 for (const width of [800, 960]) {
-  for (const path of ["/reports/profit-and-loss", "/reports/balance-sheet", "/reports/cash-flow", "/transactions"]) {
+  for (const path of [
+    "/money",
+    "/reports/profit-and-loss",
+    "/reports/balance-sheet",
+    "/reports/cash-flow",
+    "/transactions",
+  ]) {
     test(`at ${width}px ${path}: the period sits in the page and fits`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);

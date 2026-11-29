@@ -2,7 +2,16 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, test } from "vitest";
 import { COMPANY_STORAGE_KEY, type Dashboard, ForYourAccountant, MoneyOverview } from "../src/index";
-import { defaultRoutes, MIRROR, mockFetch, sourceAccount, TestProviders, WORKING } from "./helpers";
+import {
+  apiError,
+  defaultRoutes,
+  MIRROR,
+  mockFetch,
+  requestedUrls,
+  sourceAccount,
+  TestProviders,
+  WORKING,
+} from "./helpers";
 
 const DASHBOARD: Dashboard = {
   period: { from: "2026-10-01", to: "2026-10-31" },
@@ -40,22 +49,81 @@ const ACCOUNTS = [
   sourceAccount({ id: "a3", name: "Visa", kind: "creditCard", accountClass: "card", balanceCents: "30000" }),
 ];
 
-function renderMoney(accounts: unknown, companyId: string = WORKING.id) {
+/** January 2026 of the mini export (the old Home test's figures), compared with December. */
+const JANUARY: Dashboard = {
+  period: { from: "2026-01-01", to: "2026-01-31" },
+  prior: { from: "2025-12-01", to: "2025-12-31" },
+  cash: {
+    netCents: "-15750",
+    inCents: "12000",
+    outCents: "27750",
+    netChangePct: -12.5,
+    endingCents: "94250",
+    coverageMonths: 6,
+    monthlyBuildCents: "-15750",
+    weekly: [{ weekStart: "2026-01-05", netCents: "-15750", inCents: "12000", outCents: "27750" }],
+    byAccount: [
+      { ledgerId: "checking", name: "Checking", balanceCents: "84250" },
+      { ledgerId: "savings", name: "Savings", balanceCents: "10000" },
+    ],
+  },
+  expenses: {
+    totalCents: "2000",
+    changePct: 12,
+    netMarginPct: 98.4,
+    expenseRatioPct: 1.6,
+    byLedger: [
+      { ledgerId: "software", name: "Software and Subscriptions", cents: "1500", sharePct: 75 },
+      { ledgerId: "meals", name: "Meals", cents: "500", sharePct: 25 },
+    ],
+  },
+  revenue: {
+    totalCents: "123450",
+    changePct: null,
+    weekly: [{ weekStart: "2026-01-05", cents: "123450" }],
+    byLedger: [{ ledgerId: "sales", name: "Sales Revenue", cents: "123450", sharePct: 100 }],
+  },
+  attention: { unreviewed: 0, openTasks: 0, uncategorizedCents: "0", bankMismatch: 0, noStatement: 0 },
+};
+const JAN = "from=2026-01-01&to=2026-01-31";
+
+function renderMoney(
+  accounts: unknown,
+  companyId: string = WORKING.id,
+  opts: { path?: string; dashboard?: Dashboard; today?: string } = {},
+) {
   const base = `/api/companies/${companyId}`;
   const { fetch } = mockFetch({
     ...defaultRoutes(),
     [`GET ${base}/source-accounts`]: accounts,
-    [`GET ${base}/dashboard`]: DASHBOARD,
+    [`GET ${base}/dashboard`]: opts.dashboard ?? DASHBOARD,
   });
-  return render(
-    <TestProviders fetch={fetch} initialPath="/money">
+  const view = render(
+    <TestProviders fetch={fetch} initialPath={opts.path ?? "/money"}>
       <Routes>
-        <Route path="/money" element={<MoneyOverview today="2026-11-22" />} />
+        <Route path="/money" element={<MoneyOverview today={opts.today ?? "2026-11-22"} />} />
         <Route path="/for-your-accountant" element={<ForYourAccountant />} />
       </Routes>
     </TestProviders>,
   );
+  /** The dashboard reads made so far, as `?from=…` query strings. */
+  const asked = () =>
+    requestedUrls(fetch)
+      .map((u) => new URL(u, "http://localhost"))
+      .filter((u) => u.pathname === `${base}/dashboard`)
+      .map((u) => u.search);
+  return { ...view, asked };
 }
+
+/** The period's figures, once they have loaded (or failed). */
+async function howItWent(): Promise<HTMLElement> {
+  const region = await screen.findByRole("region", { name: "How the business did" });
+  await waitFor(() => expect(within(region).queryByText("Loading…")).toBeNull());
+  return region;
+}
+/** A figure tile's text, found by its label. */
+const tile = (region: HTMLElement, label: string) =>
+  within(region).getByText(label, { selector: ".mb-figure__label" }).parentElement;
 
 describe("Money overview", () => {
   afterEach(() => localStorage.clear());
@@ -150,6 +218,135 @@ describe("Money overview", () => {
     renderMoney(ACCOUNTS, MIRROR.id);
     await screen.findByText("$1,500.00");
     expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+});
+
+describe("Money overview: how the business did (ruling R23)", () => {
+  test("the old Home figures, plain words first with the accounting name under, each change against December", async () => {
+    renderMoney(ACCOUNTS, WORKING.id, { path: `/money?${JAN}`, dashboard: JANUARY });
+    const region = await howItWent();
+    expect(within(region).getByText("Jan 1–31")).toBeTruthy();
+    expect(tile(region, "Money in")).toHaveTextContent("Money in$1,234.50RevenueNothing in December to compare");
+    expect(tile(region, "Money out")).toHaveTextContent("Money out$20.00Expenses+12% vs December");
+    expect(tile(region, "Kept, of money in")).toHaveTextContent("98.4%Net margin");
+    expect(tile(region, "Spent, of money in")).toHaveTextContent("1.6%Expense ratio");
+    expect(tile(region, "Cash added")).toHaveTextContent("Cash added-$157.50Net cash flow-12.5% vs December");
+    expect(tile(region, "Cash in")).toHaveTextContent("$120.00");
+    expect(tile(region, "Cash out")).toHaveTextContent("$277.50");
+    expect(tile(region, "Months of cash left")).toHaveTextContent("6 months");
+    expect(tile(region, "Cash added per month")).toHaveTextContent("-$157.50");
+    // Revenue's top category, and its drill-down for the same period.
+    expect(within(region).getByRole("link", { name: /^Sales Revenue/ })).toHaveAttribute(
+      "href",
+      `/reports/general-ledger?ledger=sales&${JAN}`,
+    );
+  });
+
+  test("cash per account is Cash today's alone: one table, one cash total", async () => {
+    renderMoney(ACCOUNTS, WORKING.id, { path: `/money?${JAN}`, dashboard: JANUARY });
+    await howItWent();
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+    // The period's own per-account list (Checking 842.50, Savings 100.00, total 942.50) is not repeated.
+    expect(screen.queryByText(/942\.50/)).toBeNull();
+    expect(screen.queryByText(/Total cash/)).toBeNull();
+    expect(document.querySelectorAll(".mb-money__total")).toHaveLength(1);
+  });
+
+  test("months of cash left reads Cash is growing when coverageMonths is null", async () => {
+    const growing = { ...JANUARY, cash: { ...JANUARY.cash, netCents: "5000", coverageMonths: null } };
+    renderMoney(ACCOUNTS, WORKING.id, { path: `/money?${JAN}`, dashboard: growing });
+    const region = await howItWent();
+    expect(tile(region, "Months of cash left")).toHaveTextContent("Months of cash leftCash is growing");
+    expect(tile(region, "Cash added")).toHaveTextContent("+$50.00");
+  });
+
+  test("each top expense category links to its general-ledger drill-down for the same period", async () => {
+    renderMoney(ACCOUNTS, WORKING.id, { path: `/money?${JAN}`, dashboard: JANUARY });
+    const region = await howItWent();
+    const went = within(region).getByRole("heading", { level: 3, name: "Where money went" }).parentElement;
+    const software = within(went as HTMLElement).getByRole("link", { name: /^Software and Subscriptions/ });
+    expect(software).toHaveAttribute("href", `/reports/general-ledger?ledger=software&${JAN}`);
+    expect(software).toHaveTextContent("$15.00");
+    expect(software).toHaveTextContent("75%");
+  });
+
+  test("with nothing in or out, each side says so instead of an empty list", async () => {
+    const quiet = {
+      ...JANUARY,
+      expenses: { ...JANUARY.expenses, byLedger: [] },
+      revenue: { ...JANUARY.revenue, byLedger: [] },
+    };
+    renderMoney(ACCOUNTS, WORKING.id, { path: `/money?${JAN}`, dashboard: quiet });
+    const region = await howItWent();
+    expect(within(region).getByText("No money in this period.")).toBeTruthy();
+    expect(within(region).getByText("No money out this period.")).toBeTruthy();
+  });
+
+  test("compares the same days for the month in progress", async () => {
+    const inProgress: Dashboard = {
+      ...JANUARY,
+      period: { from: "2026-11-01", to: "2026-11-27" },
+      prior: { from: "2026-10-01", to: "2026-10-27" },
+    };
+    const { asked } = renderMoney(ACCOUNTS, WORKING.id, {
+      path: "/money?from=2026-11-01&to=2026-11-30",
+      dashboard: inProgress,
+      today: "2026-11-27",
+    });
+    const region = await howItWent();
+    expect(within(region).getByText("Nov 1–27 vs Oct 1–27")).toBeTruthy();
+    expect(tile(region, "Cash added")).toHaveTextContent("-12.5% vs Oct 1–27");
+    expect(screen.queryByText(/compared with/)).toBeNull();
+    expect(asked().at(-1)).toBe("?from=2026-11-01&to=2026-11-30&compare=sameDays");
+  });
+
+  test("a finished month names the month it is compared with, and shows no range line", async () => {
+    renderMoney(ACCOUNTS, WORKING.id, { path: `/money?${JAN}`, dashboard: JANUARY });
+    const region = await howItWent();
+    expect(within(region).queryByText(/ vs Dec 1/)).toBeNull();
+    expect(screen.queryByText(/compared with/)).toBeNull();
+    expect(within(region).getAllByText(/ vs December$/)).toHaveLength(2);
+  });
+
+  test("never shows −100%", async () => {
+    const nothing: Dashboard = {
+      ...JANUARY,
+      cash: { ...JANUARY.cash, netChangePct: -100 },
+      expenses: { ...JANUARY.expenses, changePct: -100 },
+      revenue: { ...JANUARY.revenue, changePct: -100 },
+    };
+    renderMoney(ACCOUNTS, WORKING.id, { path: `/money?${JAN}`, dashboard: nothing });
+    const region = await howItWent();
+    expect(region.textContent).not.toMatch(/[-−]100%/);
+    expect(within(region).getAllByText("None this period, vs December")).toHaveLength(3);
+  });
+
+  test("with no period in the URL, opens on last month and writes it into the URL", async () => {
+    const { asked } = renderMoney(ACCOUNTS, WORKING.id, { dashboard: JANUARY, today: "2026-02-15" });
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(`/money?${JAN}`));
+    await waitFor(() => expect(asked().at(-1)).toBe(`?${JAN}&compare=sameDays`));
+    // One read serves the figures and the charts.
+    await howItWent();
+    expect(new Set(asked())).toEqual(new Set([`?${JAN}&compare=sameDays`]));
+  });
+
+  test("a failed read says so, never $0", async () => {
+    const base = `/api/companies/${WORKING.id}`;
+    const { fetch } = mockFetch({
+      ...defaultRoutes(),
+      [`GET ${base}/source-accounts`]: ACCOUNTS,
+      [`GET ${base}/dashboard`]: apiError(500, "INTERNAL", "Boom"),
+    });
+    render(
+      <TestProviders fetch={fetch} initialPath={`/money?${JAN}`}>
+        <Routes>
+          <Route path="/money" element={<MoneyOverview today="2026-11-22" />} />
+        </Routes>
+      </TestProviders>,
+    );
+    const region = await howItWent();
+    expect(await within(region).findByText("Could not load these figures.")).toBeTruthy();
+    expect(region.textContent).not.toMatch(/\$0/);
   });
 });
 
