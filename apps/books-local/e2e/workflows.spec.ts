@@ -154,6 +154,8 @@ test("4. a closed 2025 entry is corrected from its cleanup task and shows as a C
   ).toBeVisible();
 
   await accountantLink(page, "Journal entries");
+  // The fold link keeps the period Transactions opened on (last month); the fix is posted today, in this year.
+  await page.getByRole("main").getByRole("button", { name: "This year", exact: true }).click();
   const journal = page.getByRole("table", { name: "Journal entries" });
   const correction = journal.getByRole("row").filter({ hasText: "Correction" });
   await expect(correction).toHaveCount(1);
