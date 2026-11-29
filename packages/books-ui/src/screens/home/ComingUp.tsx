@@ -6,7 +6,7 @@ import { RetryButton, useLoadFailure } from "../../components/LoadFailure";
 import { formatDate } from "../../format/date";
 import { dollars, toBigCents } from "../../format/money";
 import { plural } from "../reconciliation/reconcileText";
-import { TAX_MONEY_SETTINGS } from "./EstimatedTaxCard";
+import { TAX_MONEY_SETTINGS } from "./estimatedTax";
 import { monthName } from "./needsYouText";
 
 interface Line {

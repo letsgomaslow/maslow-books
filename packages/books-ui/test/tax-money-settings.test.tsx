@@ -10,7 +10,8 @@ import {
   TaxMoneyScreen,
   type TaxMoneySettings,
 } from "../src/index";
-import { EstimatedTaxCard } from "../src/screens/home/EstimatedTaxCard";
+import { ComingUp } from "../src/screens/home/ComingUp";
+import { accountLabel, percentOf } from "../src/screens/home/estimatedTax";
 import {
   apiError,
   type Call,
@@ -251,12 +252,14 @@ describe("Tax money", () => {
     }
   });
 
-  test("Home's No amount entered link opens the Tax money page", async () => {
+  test("Home's Coming up tax line, with no amount entered, opens the Tax money page", async () => {
     renderInShell("/", { ...routes(co), [`GET ${co}/tax/money`]: HOME_MONEY }, [
-      { index: true, element: <EstimatedTaxCard /> },
+      { index: true, element: <ComingUp today="2026-11-23" readOnly={false} /> },
       { path: "taxes/tax-money", element: <TaxMoneyScreen today="2026-11-23" /> },
     ]);
-    await userEvent.click((await screen.findAllByRole("link", { name: "No amount entered" }))[0] as HTMLElement);
+    const line = (await screen.findByRole("link", { name: "Estimated tax" })).closest("li");
+    expect(line).toHaveTextContent("No amount entered yet.");
+    await userEvent.click(screen.getByRole("link", { name: "Estimated tax" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Tax money" })).toBeInTheDocument();
     expect(await section()).toBeInTheDocument();
   });
@@ -329,5 +332,19 @@ describe("Tax money", () => {
       ),
     ).toBeInTheDocument();
     expect(within(s).queryByRole("button", { name: "Edit tax money" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the tax money words", () => {
+  test("a rate shows without trailing zeros", () => {
+    expect(percentOf(2500)).toBe("25");
+    expect(percentOf(2750)).toBe("27.5");
+    expect(percentOf(3333)).toBe("33.33");
+    expect(percentOf(805)).toBe("8.05");
+  });
+
+  test("an account carries its last 4 when it has them", () => {
+    expect(accountLabel("Mercury Savings", "4410")).toBe("Mercury Savings ••4410");
+    expect(accountLabel("Tax savings", null)).toBe("Tax savings");
   });
 });

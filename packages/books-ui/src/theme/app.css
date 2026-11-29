@@ -2263,7 +2263,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Home cards (the Needs you list and the estimated tax card) ---------- */
+/* ---------- Home cards (the Needs you list) ---------- */
 
 .mb-home-card {
   display: flex;
@@ -2288,49 +2288,6 @@ kbd {
 .mb-home__note {
   color: var(--coach-muted);
   font-size: 14px;
-}
-
-/* Estimated tax dates: one row per due date; the next one is marked in text ("Next: …") and in weight. */
-.mb-home-dates {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mb-home-dates__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.mb-home-dates__due {
-  color: var(--text-heading);
-  font-weight: 600;
-}
-
-.mb-home-dates__row--next .mb-home-dates__due {
-  font-weight: 700;
-}
-
-.mb-home-dates__period {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.mb-home-dates__amount {
-  flex-basis: 100%;
-  font-size: 13px;
-}
-
-.mb-home-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 /* Needs you: one line per item, its buttons at the end; approve and category groups nested under their line. */

@@ -23,7 +23,7 @@ import { useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, parseDecimalCents } from "../../format/money";
 import { SelectField, TextField } from "../chart/fields";
-import { accountLabel, NOT_TRACKED_TEXT, percentOf } from "../home/EstimatedTaxCard";
+import { accountLabel, NOT_TRACKED_TEXT, percentOf } from "../home/estimatedTax";
 import { TaxYearPicker } from "../taxes/TaxYearPicker";
 import { Section } from "./Section";
 
