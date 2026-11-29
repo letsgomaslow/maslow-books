@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { afterEach, describe, expect, test } from "vitest";
 import { COMPANY_STORAGE_KEY, type Dashboard, ForYourAccountant, MoneyOverview } from "../src/index";
@@ -70,15 +70,18 @@ describe("Money overview", () => {
     expect(within(table).getByText("Main checking")).toBeTruthy();
     expect(within(table).getByText("Credit card")).toBeTruthy();
     expect(within(table).getByText("$300.00")).toBeTruthy();
-    // The three reports, plain name first, and the charts.
-    expect(screen.getByRole("link", { name: /What you earned and spent/ }).getAttribute("href")).toBe(
-      "/reports/profit-and-loss",
+    // The three reports, plain name first, each keeping the page's period (R16: last month here), and the charts.
+    const period = "?from=2026-10-01&to=2026-10-31";
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: /What you earned and spent/ }).getAttribute("href")).toBe(
+        `/reports/profit-and-loss${period}`,
+      ),
     );
     expect(screen.getByRole("link", { name: /What you own and owe/ }).getAttribute("href")).toBe(
-      "/reports/balance-sheet",
+      `/reports/balance-sheet${period}`,
     );
     expect(screen.getByRole("link", { name: /Where cash came from and went/ }).getAttribute("href")).toBe(
-      "/reports/cash-flow",
+      `/reports/cash-flow${period}`,
     );
     expect(await screen.findByRole("img", { name: /Weekly net cash flow/ })).toBeTruthy();
   });

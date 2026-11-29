@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { useLedgers, useReport } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { CentsString, LedgerNode, ReportParams, ReportPeriod } from "../../api/types";
@@ -6,6 +7,7 @@ import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { usePeriodSearch } from "../../components/shell/period";
 import { ExportXlsxButton } from "../../export/ExportXlsxButton";
 import { exportFileName, reportSheet } from "../../export/sheet";
 import { formatDate } from "../../format/date";
@@ -19,6 +21,7 @@ import {
   profitAndLossModel,
   type ReportModel,
 } from "./model";
+import { REPORTS } from "./names";
 import { parentKeys, ReportTable } from "./ReportTable";
 import { useFrequency, useReportRange } from "./range";
 import { useDrill } from "./useDrill";
@@ -31,6 +34,7 @@ export interface ReportScreenProps {
   today?: string;
 }
 
+/** The accounting name: the table's name, exports and error text keep it; the page leads with the plain name. */
 const TITLES: Record<StatementKind, string> = {
   "balance-sheet": "Balance sheet",
   "profit-and-loss": "Profit & loss",
@@ -81,10 +85,12 @@ function Statement({ kind, today }: ReportScreenProps) {
   return (
     <div className="mb-report">
       <PageHeader
-        title={title}
+        title={plainName(kind)}
+        term={title}
         subtitle={SUBTITLES[kind]}
         meta={`${formatDate(range.from, "long")} – ${formatDate(range.asOf ?? range.to, "long")}`}
       />
+      <ReportSwitch current={kind} />
       <div className="mb-report__controls">
         <FrequencyPicker value={frequency} onChange={setFrequency} />
         <ExpandButtons
@@ -96,6 +102,27 @@ function Statement({ kind, today }: ReportScreenProps) {
       <ReportBody title={title} report={report} collapsed={collapsed} onToggle={onToggle} onDrill={drill.open} />
       <DrillDrawer target={drill.target} booksStartDate={company?.booksStartDate ?? range.from} onClose={drill.close} />
     </div>
+  );
+}
+
+const plainName = (kind: StatementKind): string => REPORTS.find((r) => r.kind === kind)?.name ?? TITLES[kind];
+
+/** The three reports by their plain names; each keeps the period, so a switch compares the same dates (R16). */
+function ReportSwitch({ current }: { current: StatementKind }) {
+  const search = usePeriodSearch();
+  return (
+    <nav aria-label="Reports" className="mb-report-switch">
+      {REPORTS.map((r) => (
+        <Link
+          key={r.kind}
+          to={{ pathname: r.to, search }}
+          className="mb-report-switch__link"
+          aria-current={r.kind === current ? "page" : undefined}
+        >
+          {r.name}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

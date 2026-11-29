@@ -36,6 +36,10 @@ export interface ModelRow {
   heading?: string;
   /** Glossary id of a word in `heading`: the screen puts a ? beside it. */
   help?: string;
+  /** The accounting name the screen sets small under `heading` (spec §9). */
+  term?: string;
+  /** The P&L's last line, what the business kept: drawn in mint. */
+  kept?: boolean;
   kind: "summary" | "ledger" | "computed";
   ledgerId?: string;
   /** Names its cells for assistive tech when `name` alone is ambiguous; defaults to `name`. */
@@ -166,6 +170,9 @@ function checkRow(bs: BalanceSheet): ModelRow {
 
 // ---------- Profit & loss ----------
 
+/** The P&L's bottom line on screen: "Kept" first, with the report's own name for it under it (Home's Kept tile). */
+const keptRow = (row: ModelRow): ModelRow => ({ ...row, heading: "Kept", term: row.name, kept: true });
+
 /** P&L rows as given (Mercury's section order) with their totals; `withTotal` adds a summed Total column. */
 export function profitAndLossModel(pl: ProfitAndLoss, opts: { withTotal: boolean }): ReportModel {
   const toRow = (r: ReportRow, parent: string): ModelRow => {
@@ -181,9 +188,10 @@ export function profitAndLossModel(pl: ProfitAndLoss, opts: { withTotal: boolean
     };
   };
   const columns = pl.columns.map(toColumn);
+  const rows = pl.rows.map((r) => toRow(r, ""));
   return {
     columns: opts.withTotal ? [...columns, ...totalColumn(pl.columns)] : columns,
-    rows: pl.rows.map((r) => toRow(r, "")),
+    rows: rows.map((r, i) => (i === rows.length - 1 && r.kind === "computed" ? keptRow(r) : r)),
   };
 }
 

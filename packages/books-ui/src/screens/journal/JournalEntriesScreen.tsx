@@ -58,7 +58,7 @@ export function JournalEntriesScreen({ today }: { today?: IsoDate }) {
         meta={total === undefined ? undefined : `${total} ${total === 1 ? "entry" : "entries"}`}
         actions={
           readOnly ? null : (
-            <Button variant="primary" onClick={() => setCreating(true)}>
+            <Button variant="primary" size="lg" onClick={() => setCreating(true)}>
               New journal entry
             </Button>
           )
@@ -167,32 +167,36 @@ const HEADERS = [
 
 function JournalTable({ rows, onOpen }: { rows: JournalRow[]; onOpen: (id: string) => void }) {
   return (
-    <table className="mb-journal" aria-label="Journal entries">
-      <thead>
-        <tr>
-          {HEADERS.map(([label, className]) => (
-            <th key={label} scope="col" className={className}>
-              {label}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.entryId}>
-            <td className="mb-journal__date">{formatDate(r.date, "grid")}</td>
-            <th scope="row" className="mb-journal__description">
-              <button type="button" className="mb-coa__open" onClick={() => onOpen(r.entryId)}>
-                {r.description || "(no description)"}
-              </button>
-              {isCorrection(r) ? <Badge tone="warning">Correction</Badge> : null}
-            </th>
-            <td>{r.debitLedgerNames.join(", ")}</td>
-            <td>{r.creditLedgerNames.join(", ")}</td>
-            <td className="mb-num">{formatCents(r.amountCents)}</td>
+    // Dense and wide: on a phone it scrolls sideways in its own container, never the page (spec §8.10).
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-scrollable (WCAG 2.1.1)
+    <section className="mb-journal__scroll" aria-label="Journal entries, scrollable" tabIndex={0}>
+      <table className="mb-journal" aria-label="Journal entries">
+        <thead>
+          <tr>
+            {HEADERS.map(([label, className]) => (
+              <th key={label} scope="col" className={className}>
+                {label}
+              </th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.entryId}>
+              <td className="mb-journal__date">{formatDate(r.date, "grid")}</td>
+              <th scope="row" className="mb-journal__description">
+                <button type="button" className="mb-coa__open" onClick={() => onOpen(r.entryId)}>
+                  {r.description || "(no description)"}
+                </button>
+                {isCorrection(r) ? <Badge tone="warning">Correction</Badge> : null}
+              </th>
+              <td>{r.debitLedgerNames.join(", ")}</td>
+              <td>{r.creditLedgerNames.join(", ")}</td>
+              <td className="mb-num">{formatCents(r.amountCents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }

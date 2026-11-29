@@ -111,6 +111,7 @@ export function GeneralLedgerScreen({ today }: { today?: string }) {
       <div className="mb-report__grid">
         <DataGrid
           ariaLabel="General ledger lines"
+          density="dense"
           rows={data?.rows ?? []}
           columns={columns}
           getRowId={(r) => r.lineId}

@@ -111,7 +111,7 @@ function TrialBalanceTable({ tb }: { tb: TrialBalance }) {
       {off === 0n ? null : <p role="alert" className="mb-report__warning">{`Out of balance by ${formatCents(off)}`}</p>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-scrollable (WCAG 2.1.1) */}
       <section className="mb-report__scroll" aria-label="Trial balance, scrollable" tabIndex={0}>
-        <table className="mb-report-table mb-report-table--tb" aria-label="Trial balance">
+        <table className="mb-report-table mb-report-table--tb mb-report-table--dense" aria-label="Trial balance">
           <thead>
             <tr>
               {TB_HEADERS.map(([label, modifier]) => (

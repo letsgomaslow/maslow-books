@@ -1321,7 +1321,7 @@ fieldset {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-height: 0;
 }
 
@@ -1336,10 +1336,11 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
-  color: var(--text-heading);
-  border: 1px solid var(--border-hairline);
-  border-top: 0;
+  padding: 10px 14px;
+  color: var(--coach-navy);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-button);
   box-shadow: inset 3px 0 0 var(--tone-negative);
 }
 
@@ -1462,7 +1463,7 @@ fieldset {
   text-align: left;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--app-control-radius);
+  border-radius: var(--coach-radius-control);
 }
 
 .mb-tx-cat__target--edit {
@@ -1470,7 +1471,7 @@ fieldset {
 }
 
 .mb-tx-cat__target--edit:hover {
-  background: var(--surface-page);
+  background: var(--coach-card);
   border-color: var(--app-control-border);
 }
 
@@ -1529,9 +1530,10 @@ fieldset {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 24px;
-  padding: 8px 12px;
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
+  padding: 10px 14px;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
   box-shadow: var(--app-shadow-popup);
 }
 
@@ -1556,9 +1558,10 @@ fieldset {
 .mb-tx-popover {
   position: fixed;
   z-index: 45;
-  padding: 6px;
-  background: var(--surface-page);
-  border: 1px solid var(--border-hairline);
+  padding: 8px;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
   box-shadow: var(--app-shadow-popup);
 }
 
@@ -1582,11 +1585,9 @@ fieldset {
 }
 
 .mb-entry__figure {
-  font-size: 28px;
-  line-height: 36px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
-  color: var(--text-heading);
+  font: var(--coach-type-figure);
+  letter-spacing: var(--coach-track-figure);
+  color: var(--coach-navy);
 }
 
 .mb-entry__locked {
@@ -1594,9 +1595,11 @@ fieldset {
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  padding: 12px 14px;
-  background: var(--surface-alt);
-  border: 1px solid var(--border-hairline);
+  padding: 14px 16px;
+  color: var(--coach-amber-ink);
+  background: var(--coach-amber-bg);
+  border: 1px solid var(--coach-amber-line);
+  border-radius: var(--coach-radius-button);
 }
 
 .mb-entry__note {
@@ -1604,7 +1607,7 @@ fieldset {
   align-items: center;
   gap: 8px;
   font-weight: 600;
-  color: var(--text-heading);
+  color: inherit;
 }
 
 .mb-facts {
@@ -1640,9 +1643,8 @@ fieldset {
 .mb-mini-table__caption {
   margin-bottom: 4px;
   padding: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-heading);
+  font: 800 15px / 22px var(--font-primary);
+  color: var(--coach-navy);
   text-align: left;
 }
 
@@ -1698,13 +1700,13 @@ fieldset {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--maslow-dark-navy);
+  accent-color: var(--coach-navy);
 }
 
 .mb-mini-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .mb-mini-table th,
@@ -1725,9 +1727,9 @@ fieldset {
 }
 
 .mb-mini-table thead th {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--coach-muted);
 }
 
 .mb-mini-table .mb-num {
@@ -1781,7 +1783,7 @@ kbd {
   font: 500 12px / 18px var(--font-mono);
   background: var(--surface-alt);
   border: 1px solid var(--border-hairline);
-  border-radius: var(--app-control-radius);
+  border-radius: var(--coach-radius-control);
 }
 
 /* ---------- Reports ---------- */
@@ -1790,7 +1792,7 @@ kbd {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-height: 0;
 }
 
@@ -1799,6 +1801,40 @@ kbd {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px 24px;
+}
+
+/* The three reports by their plain names (R16): a segmented control under the page header. */
+.mb-report-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line-strong);
+  border-radius: var(--coach-radius-button);
+}
+
+.mb-report-switch__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 14px;
+  font: 700 14px / 20px var(--font-primary);
+  color: var(--coach-muted);
+  text-decoration: none;
+  border-radius: var(--coach-radius-button-small);
+}
+
+.mb-report-switch__link:hover {
+  color: var(--coach-navy);
+  background: var(--coach-soft);
+}
+
+.mb-report-switch__link[aria-current="page"] {
+  color: var(--coach-card);
+  background: var(--coach-navy);
 }
 
 .mb-report__frequency {
@@ -1827,16 +1863,18 @@ kbd {
 
 .mb-report__note,
 .mb-report__loading {
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--coach-muted);
+  font-size: 14px;
 }
 
 .mb-report__error,
 .mb-report__warning {
-  padding: 8px 12px;
-  font-weight: 600;
-  color: var(--text-heading);
-  border: 1px solid var(--border-hairline);
+  padding: 10px 14px;
+  font-weight: 700;
+  color: var(--coach-navy);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-button);
   box-shadow: inset 3px 0 0 var(--tone-negative);
 }
 
@@ -1854,8 +1892,9 @@ kbd {
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  background: var(--coach-card);
 }
 
 .mb-report__scroll:focus-visible {
@@ -1877,13 +1916,13 @@ kbd {
 }
 
 .mb-report-cell {
-  height: var(--app-row-height);
-  padding: 0 12px;
+  height: var(--coach-row);
+  padding: 0 16px;
   white-space: nowrap;
   text-align: left;
-  font-weight: 400;
-  border-bottom: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  font-weight: 500;
+  border-bottom: 1px solid var(--coach-line);
+  background: var(--coach-card);
 }
 
 .mb-report-cell--head {
@@ -1891,14 +1930,14 @@ kbd {
   top: 0;
   z-index: 2;
   height: auto;
-  min-height: var(--app-row-height);
-  padding-block: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--text-secondary);
+  min-height: var(--coach-row);
+  padding-block: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--coach-muted);
   vertical-align: bottom;
-  background: var(--surface-alt);
+  background: var(--coach-card);
 }
 
 /* Opaque, above the scrolled cells, with a hairline edge so it reads as fixed. */
@@ -1910,7 +1949,7 @@ kbd {
   max-width: 420px;
   overflow: hidden;
   text-overflow: ellipsis;
-  border-right: 1px solid var(--border-hairline);
+  border-right: 1px solid var(--coach-line);
 }
 
 /* A name cell with a "?" must not clip its popover; it rises above the sticky cells below while the popover is open. */
@@ -1943,6 +1982,21 @@ kbd {
   min-width: 320px;
 }
 
+/* The accountant's tables (spec §8.10): Coach colours and radius, not Coach density. */
+.mb-report-table--dense {
+  font-size: 13px;
+}
+
+.mb-report-table--dense .mb-report-cell {
+  height: var(--coach-row-dense);
+  padding: 0 10px;
+}
+
+.mb-report-table--dense .mb-report-cell--head {
+  min-height: var(--coach-row-dense);
+  padding-block: 8px;
+}
+
 .mb-report-table__sublabel {
   display: block;
   font-weight: 400;
@@ -1951,16 +2005,30 @@ kbd {
 
 .mb-report-table__row--summary > .mb-report-cell,
 .mb-report-table__row--computed > .mb-report-cell {
-  font-weight: 700;
-  color: var(--text-heading);
+  font-weight: 800;
+  color: var(--coach-navy);
 }
 
 .mb-report-table__row--computed > .mb-report-cell {
-  background: var(--surface-alt);
+  background: var(--coach-page);
 }
 
 .mb-report-table__row:hover > .mb-report-cell {
   background: var(--app-hover);
+}
+
+/* Kept: what the business kept, in mint with its accounting name under it (spec §8.3). */
+.mb-report-table__row.mb-report-table__row--kept > .mb-report-cell {
+  height: auto;
+  padding-block: 8px;
+  color: var(--coach-teal-deep);
+  background: var(--coach-mint);
+  border-bottom-color: var(--coach-mint-line);
+}
+
+.mb-report-table__row--kept .mb-term {
+  padding-left: 18px;
+  color: var(--coach-teal-deep);
 }
 
 .mb-report-table__toggle {
@@ -1973,7 +2041,7 @@ kbd {
   color: inherit;
   background: transparent;
   border: 0;
-  border-radius: var(--app-control-radius);
+  border-radius: var(--coach-radius-control);
   cursor: pointer;
 }
 
@@ -2001,7 +2069,7 @@ kbd {
   text-align: right;
   background: transparent;
   border: 0;
-  border-radius: var(--app-control-radius);
+  border-radius: var(--coach-radius-control);
   cursor: pointer;
 }
 
@@ -2024,16 +2092,14 @@ kbd {
 }
 
 .mb-drill__summary dt {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
 }
 
 .mb-drill__summary dd {
   margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-heading);
+  font: 800 17px / 24px var(--font-primary);
+  color: var(--coach-navy);
   text-align: left;
 }
 
@@ -2069,8 +2135,8 @@ kbd {
 }
 
 .mb-gl__range {
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--coach-muted);
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2591,14 +2657,14 @@ kbd {
 .mb-coa thead th,
 .mb-journal thead th,
 .mb-entry-lines thead th {
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--coach-muted);
   text-align: left;
   white-space: nowrap;
-  background: var(--surface-alt);
-  border-bottom: 1px solid var(--border-hairline);
+  background: var(--coach-card);
+  border-bottom: 1px solid var(--coach-line);
 }
 
 .mb-coa thead th.mb-num,
@@ -2652,6 +2718,29 @@ kbd {
 .mb-coa__name .mb-badge,
 .mb-journal__description .mb-badge {
   margin-left: 8px;
+}
+
+/* Journal entries is one of the accountant's dense tables: 36px rows, 13px text, and on a phone it scrolls sideways
+   in its own white panel, never the page (spec §8.10). */
+.mb-journal__scroll {
+  min-width: 0;
+  overflow-x: auto;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+}
+
+.mb-journal__scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.mb-journal {
+  font-size: 13px;
+}
+
+.mb-journal tbody td,
+.mb-journal tbody th {
+  height: var(--coach-row-dense);
 }
 
 /* A row's name: looks like text, opens the row's panel. */
@@ -3455,7 +3544,8 @@ kbd {
 }
 
 .mb-accounts__kind:has(input:checked) {
-  border-color: var(--surface-dark);
+  border-color: var(--coach-navy);
+  box-shadow: inset 0 0 0 1px var(--coach-navy);
 }
 
 /* ---------- Statement import ---------- */
@@ -3463,7 +3553,7 @@ kbd {
 .mb-import {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
 .mb-import__step,
@@ -3479,7 +3569,7 @@ kbd {
 
 .mb-import__panel {
   padding-top: 16px;
-  border-top: 1px solid var(--border-hairline);
+  border-top: 1px solid var(--coach-line);
 }
 
 .mb-import__choices {
@@ -3495,11 +3585,12 @@ kbd {
   display: block;
   width: 100%;
   height: 100%;
+  min-height: 56px;
   padding: 16px;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--app-control-radius);
-  background: var(--surface-page);
-  color: var(--text-body);
+  border: 1px solid var(--coach-line-strong);
+  border-radius: var(--coach-radius-button);
+  background: var(--coach-card);
+  color: var(--coach-ink);
   font: inherit;
   text-align: left;
   text-decoration: none;
@@ -3507,11 +3598,12 @@ kbd {
 }
 
 .mb-import__choice strong {
-  color: var(--text-heading);
+  color: var(--coach-navy);
 }
 
 .mb-import__choice:hover {
-  background: var(--app-hover);
+  border-color: var(--coach-teal);
+  background: var(--coach-mint);
 }
 
 .mb-import__choice[aria-pressed="true"] {
@@ -3529,15 +3621,16 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 20px;
-  border: 1px dashed var(--app-control-border);
-  border-radius: var(--app-control-radius);
+  padding: 20px 22px;
+  background: var(--coach-card);
+  border: 2px dashed var(--coach-line-strong);
+  border-radius: var(--coach-radius-card);
 }
 
 .mb-import__drop--over {
   border-style: solid;
-  border-color: var(--surface-dark);
-  background: var(--surface-alt);
+  border-color: var(--coach-teal);
+  background: var(--coach-mint);
 }
 
 .mb-import__uploads,
@@ -3557,9 +3650,10 @@ kbd {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--app-control-radius);
+  padding: 14px 16px;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
 }
 
 .mb-import__decision {
@@ -3579,7 +3673,7 @@ kbd {
 }
 
 .mb-import__group-name {
-  font-weight: 600;
+  font-weight: 800;
   color: var(--text-heading);
 }
 
@@ -3632,8 +3726,8 @@ kbd {
   flex-direction: column;
   gap: 8px;
   padding: 12px 0;
-  border-top: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  border-top: 1px solid var(--coach-line);
+  background: var(--coach-page);
 }
 
 @media (max-width: 720px) {

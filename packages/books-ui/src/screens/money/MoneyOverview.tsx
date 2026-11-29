@@ -5,20 +5,15 @@ import type { SourceAccount } from "../../api/types";
 import { Panel } from "../../components/coach/Panel";
 import { Term } from "../../components/coach/Term";
 import { PageHeader } from "../../components/shell/PageHeader";
-import { useUrlPeriod } from "../../components/shell/period";
+import { usePeriodSearch, useUrlPeriod } from "../../components/shell/period";
 import { formatDate, todayIso } from "../../format/date";
 import { dollars, sumCents, toBigCents } from "../../format/money";
 import { accountType } from "../accounts/AccountsScreen";
 import { LineChart } from "../home/charts";
 import { isWholeMonth } from "../home/periodText";
+import { REPORTS } from "../reports/names";
 
 const LATER_TITLE = "Coming later: next 6 weeks, and Check a purchase";
-
-const REPORTS = [
-  { to: "/reports/profit-and-loss", name: "What you earned and spent", term: "Profit & loss" },
-  { to: "/reports/balance-sheet", name: "What you own and owe", term: "Balance sheet" },
-  { to: "/reports/cash-flow", name: "Where cash came from and went", term: "Cash flow" },
-] as const;
 
 /** A titled block of the page: an h2 naming a region. */
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -118,13 +113,15 @@ function CashTable({ accounts }: { accounts: SourceAccount[] }) {
   );
 }
 
+/** The three reports, each keeping the page's period (R16). */
 function Reports() {
+  const search = usePeriodSearch();
   return (
     <Section title="Reports">
       <ul className="mb-money__reports">
         {REPORTS.map((r) => (
           <li key={r.to}>
-            <Link to={r.to} className="mb-money__report">
+            <Link to={{ pathname: r.to, search }} className="mb-money__report">
               <span className="mb-money__report-name">{r.name}</span>
               <Term>{r.term}</Term>
             </Link>

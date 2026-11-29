@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext, useEffect } from "react";
 import { useLocation } from "react-router";
 import { useOptionalCompany } from "../../api/provider";
+import { Term } from "../coach/Term";
 import { AreaNav } from "./AreaNav";
 import { showsPeriod } from "./nav";
 import { PeriodPicker } from "./PeriodPicker";
@@ -14,6 +15,8 @@ export const PageNameContext = createContext<((name: string) => void) | null>(nu
 export interface PageHeaderProps {
   /** The screen's single `h1`; also the document title (with the business name). */
   title: string;
+  /** The accounting name, set small under a plain title (spec §9), e.g. "Profit & loss". */
+  term?: string;
   /** One line under the title saying what the page is for. */
   subtitle?: string;
   /** Small text beside the title, e.g. a period or a count. */
@@ -60,14 +63,24 @@ export function usePageTitle(title: string): boolean {
  * The top of the page: title, meta and actions, the purpose line, then (in the app) the pills and the period. The
  * title also names the page in the narrow header.
  */
-export function PageHeader({ title, subtitle, meta, actions }: PageHeaderProps) {
+export function PageHeader({ title, term, subtitle, meta, actions }: PageHeaderProps) {
   const inShell = usePageTitle(title);
+  // Focusable by script, e.g. when a dialog closes and its opener is gone.
+  const heading = (
+    <h1 className="mb-page-header__title" tabIndex={-1}>
+      {title}
+    </h1>
+  );
   return (
     <div className="mb-page-header">
-      {/* Focusable by script, e.g. when a dialog closes and its opener is gone. */}
-      <h1 className="mb-page-header__title" tabIndex={-1}>
-        {title}
-      </h1>
+      {term ? (
+        <div className="mb-page-header__name">
+          {heading}
+          <Term>{term}</Term>
+        </div>
+      ) : (
+        heading
+      )}
       {meta ? <span className="mb-page-header__meta">{meta}</span> : null}
       {actions ? <div className="mb-page-header__actions">{actions}</div> : null}
       {subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null}

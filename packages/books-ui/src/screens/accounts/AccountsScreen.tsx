@@ -44,11 +44,11 @@ export function AccountsScreen() {
   // Checking against the bank starts here as well as from Wrap up (spec §5.1); it is a read, so the mirror has it too.
   const actions = (
     <>
-      <Link className="mb-button mb-button--secondary" to="/reconciliation">
+      <Link className="mb-button mb-button--secondary mb-button--lg" to="/reconciliation">
         Check against the bank
       </Link>
       {readOnly ? null : (
-        <Button variant="primary" onClick={() => setAdding(true)}>
+        <Button variant="primary" size="lg" onClick={() => setAdding(true)}>
           Add account
         </Button>
       )}

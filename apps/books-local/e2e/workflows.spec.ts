@@ -229,24 +229,36 @@ test("5. a close blocked by a transaction to review succeeds once reviewed; file
   await expectReadOnlyEntry(await openEntry(page, "E6 Placeholder Software"), "Jan 31, 2026");
 });
 
-/** Money's three reports (Overview's report links), then the accountant's two; each page's heading is its name. */
-const REPORTS = ["Profit & loss", "Balance sheet", "Cash flow"] as const;
+/**
+ * Money's three reports: the page leads with the plain name, the accounting name under it (spec §9), and the table
+ * keeps the accounting name. Then the accountant's two; each page's heading is its name.
+ */
+const REPORTS = [
+  { term: "Profit & loss", name: "What you earned and spent" },
+  { term: "Balance sheet", name: "What you own and owe" },
+  { term: "Cash flow", name: "Where cash came from and went" },
+] as const;
 const ACCOUNTANT_REPORTS = ["General ledger", "Trial balance"];
+const PERIOD = "from=2026-01-01&to=2026-03-31";
 
 test("6. every report opens, and a balance sheet drill ties out to the clicked cell", async ({ page }) => {
-  await page.goto("/reports/balance-sheet?from=2026-01-01&to=2026-03-31");
+  await page.goto(`/reports/balance-sheet?${PERIOD}`);
+  // Overview's report links keep the period (R16), and so does the report switch on each report.
+  await openReport(page, "Profit & loss");
   for (const report of REPORTS) {
-    await openReport(page, report);
-    await expect(page.getByRole("heading", { level: 1, name: report })).toBeVisible();
-  }
-  for (const report of ACCOUNTANT_REPORTS) {
-    await accountantLink(page, report);
-    await expect(page.getByRole("heading", { level: 1, name: report })).toBeVisible();
+    await page.getByRole("navigation", { name: "Reports" }).getByRole("link", { name: report.name }).click();
+    const heading = page.getByRole("heading", { level: 1, name: report.name });
+    await expect(heading).toBeVisible();
+    await expect(page.getByRole("main").locator(".mb-page-header .mb-term")).toHaveText(report.term);
+    await expect(page.getByRole("table", { name: report.term })).toBeVisible();
+    expect(new URL(page.url()).search).toBe(`?${PERIOD}`);
   }
   for (const statement of ["Profit & loss", "Cash flow", "Balance sheet"] as const) {
     await openReport(page, statement);
     await expect(page.getByRole("table", { name: statement })).toBeVisible();
   }
+  // The period reached the balance sheet through the tab and Overview's link, so the drill covers it.
+  expect(new URL(page.url()).search).toBe(`?${PERIOD}`);
 
   const cell = page
     .getByRole("table", { name: "Balance sheet" })
@@ -262,6 +274,12 @@ test("6. every report opens, and a balance sheet drill ties out to the clicked c
   const running = lines.last().getByRole("gridcell").last();
   await expect.poll(async () => parseCents((await running.textContent()) ?? "")).toBe(clicked);
   await expect(drawer.getByText(/^The lines end at/)).toHaveCount(0);
+  await drawer.getByRole("button", { name: "Close panel" }).click();
+
+  for (const report of ACCOUNTANT_REPORTS) {
+    await accountantLink(page, report);
+    await expect(page.getByRole("heading", { level: 1, name: report })).toBeVisible();
+  }
 });
 
 test("7. the Mercury mirror isn't offered in the business picker, and its writes are refused", async ({ page }) => {

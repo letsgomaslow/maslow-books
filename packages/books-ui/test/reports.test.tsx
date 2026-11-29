@@ -389,7 +389,8 @@ afterAll(() => restoreLayout());
 describe("Balance sheet", () => {
   test("rows follow Mercury's order; collapse hides children; the check footer reads 0.00", async () => {
     renderAt(`/reports/balance-sheet?${RANGE}`);
-    expect(await screen.findByRole("heading", { level: 1, name: "Balance sheet" })).toBeInTheDocument();
+    // The page leads with the plain name (spec §9); the table keeps the accounting name.
+    expect(await screen.findByRole("heading", { level: 1, name: "What you own and owe" })).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Balance sheet" });
     expect(rowNames(table)).toEqual([
       "What you own (assets)",
@@ -518,6 +519,52 @@ describe("Balance sheet", () => {
     const drawer = await screen.findByRole("dialog", { name: "Checking" });
     await userEvent.click(await within(drawer).findByText("Adjustment"));
     await waitFor(() => expect(location()).toMatch(/^\/journal-entries\?.*entry=e7/));
+  });
+});
+
+describe("Plain report names (spec §9) and the report switch (R16)", () => {
+  test("the P&L shows What you earned and spent with Profit & loss under it", async () => {
+    renderAt(`/reports/profit-and-loss?${RANGE}`);
+    const title = await screen.findByRole("heading", { level: 1, name: "What you earned and spent" });
+    const term = title.nextElementSibling as HTMLElement;
+    expect(term).toHaveClass("mb-term");
+    expect(term).toHaveTextContent(/^Profit & loss$/);
+    // Exports and the table keep the accounting name.
+    const table = await screen.findByRole("table", { name: "Profit & loss" });
+    // The last line is Kept, in mint, with its accounting name under it.
+    const kept = within(table).getByRole("rowheader", { name: /^Kept/ });
+    expect(kept.closest("tr")).toHaveClass("mb-report-table__row--kept");
+    expect(within(kept).getByText("Net Profit")).toHaveClass("mb-term");
+
+    const reports = screen.getByRole("navigation", { name: "Reports" });
+    const links = within(reports).getAllByRole("link");
+    expect(links.map((a) => a.textContent)).toEqual([
+      "What you earned and spent",
+      "What you own and owe",
+      "Where cash came from and went",
+    ]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      `/reports/profit-and-loss?${RANGE}`,
+      `/reports/balance-sheet?${RANGE}`,
+      `/reports/cash-flow?${RANGE}`,
+    ]);
+    expect(links.map((a) => a.getAttribute("aria-current"))).toEqual(["page", null, null]);
+
+    await userEvent.click(links[1] as HTMLElement);
+    expect(await screen.findByRole("heading", { level: 1, name: "What you own and owe" })).toBeInTheDocument();
+    expect(location()).toBe(`/reports/balance-sheet?${RANGE}`);
+  });
+
+  test("accountant screens use the dense grid", async () => {
+    renderAt(`/reports/general-ledger?${RANGE}&ledger=software`);
+    const grid = await screen.findByRole("grid", { name: "General ledger lines" });
+    expect(grid.parentElement).toHaveClass("mb-grid--dense");
+    cleanup();
+    renderAt(
+      "/reports/trial-balance?asOf=2026-02-28",
+      routesWith({ [`GET ${co}/reports/trial-balance`]: trialBalance("110000") }),
+    );
+    expect(await screen.findByRole("table", { name: "Trial balance" })).toHaveClass("mb-report-table--dense");
   });
 });
 

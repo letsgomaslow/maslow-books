@@ -173,7 +173,7 @@ function ScreenHeader(props: { total: number | null; readOnly: boolean; onHelp: 
             Keyboard shortcuts
           </Button>
           {readOnly ? null : (
-            <Link className="mb-button mb-button--primary mb-button--sm" to="/import">
+            <Link className="mb-button mb-button--primary mb-button--lg" to="/import">
               Add transactions
             </Link>
           )}

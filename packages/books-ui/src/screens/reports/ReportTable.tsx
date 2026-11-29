@@ -1,4 +1,5 @@
 import type { CentsString } from "../../api/types";
+import { Term } from "../../components/coach/Term";
 import { HelpTerm } from "../../components/HelpTerm";
 import { Icon } from "../../components/icons";
 import { formatCents, toBigCents } from "../../format/money";
@@ -106,7 +107,9 @@ interface RowProps {
 function Row({ row, depth, columns, expanded, onToggle, onDrill }: RowProps) {
   const indent = { paddingInlineStart: 8 + depth * 16 };
   return (
-    <tr className={`mb-report-table__row mb-report-table__row--${row.kind}`}>
+    <tr
+      className={`mb-report-table__row mb-report-table__row--${row.kind}${row.kept ? " mb-report-table__row--kept" : ""}`}
+    >
       <th
         scope="row"
         className={`mb-report-cell mb-report-cell--name${row.help ? " mb-report-cell--help" : ""}`}
@@ -128,6 +131,7 @@ function Row({ row, depth, columns, expanded, onToggle, onDrill }: RowProps) {
         ) : (
           <span className="mb-report-table__leaf">{row.heading ?? row.name}</span>
         )}
+        {row.term ? <Term>{row.term}</Term> : null}
         {row.help ? <HelpTerm id={row.help} /> : null}
       </th>
       {row.values.map((value, i) => {

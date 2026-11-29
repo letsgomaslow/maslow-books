@@ -32,7 +32,7 @@ function Original({ c, open }: { c: PriorPeriodCorrection; open: (id: string) =>
 function CorrectionsTable({ list }: { list: PriorPeriodCorrection[] }) {
   const open = useOpenEntry();
   return (
-    <table className="mb-report-table mb-tax__table" aria-label="Prior-period corrections">
+    <table className="mb-report-table mb-report-table--dense mb-tax__table" aria-label="Prior-period corrections">
       <thead>
         <tr>
           {HEADERS.map((h) => (
