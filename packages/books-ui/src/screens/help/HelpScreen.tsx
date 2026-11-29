@@ -16,15 +16,15 @@ const CONTENTS = [
 
 const EACH_MONTH = [
   "Open Maslow Books. It syncs with your bank on its own and sorts new transactions into categories.",
-  "On Home, approve what's waiting for your OK, and change any category that looks wrong. The app remembers.",
+  "On Questions, approve what's waiting for your OK, and change any category that looks wrong. The app remembers.",
   "Fix anything listed under Needs you.",
-  "When the month matches the bank and nothing is left to fix, lock it (Month end → Lock a month).",
+  "When the month matches the bank and nothing is left to fix, lock it (Questions → Wrap up a month).",
 ];
 
 const WRONG: { lead: string; text: string }[] = [
   {
     lead: "Your books don't match the bank.",
-    text: "Open Month end → Check against the bank. It shows the month and the difference. A difference that's the same every month usually means a starting balance is missing; the page offers the fix.",
+    text: "Open Check against the bank: it's the first step of Wrap up (on Questions), and it's on Money → Accounts too. It shows the month and the difference. A difference that's the same every month usually means a starting balance is missing; the page offers the fix.",
   },
   {
     lead: "A transaction is in the wrong category.",

@@ -89,6 +89,26 @@ describe("Help", () => {
     expect(glossaryEntry("wrap-up").retired).toBeUndefined();
   });
 
+  it("points at Questions, Wrap up and Money, never the retired nav (R25)", async () => {
+    renderHelp();
+    await screen.findByRole("heading", { level: 1, name: "Help" });
+    const month = within(document.getElementById("each-month") as HTMLElement);
+    expect(month.getByText(/^On Questions, approve what's waiting for your OK/)).toBeInTheDocument();
+    expect(month.getByText(/lock it \(Questions → Wrap up a month\)\.$/)).toBeInTheDocument();
+    const wrong = within(document.getElementById("something-wrong") as HTMLElement);
+    expect(
+      wrong.getByText(
+        /^Open Check against the bank: it's the first step of Wrap up \(on Questions\), and it's on Money → Accounts too\./,
+      ),
+    ).toBeInTheDocument();
+    const main = screen.getByRole("main").textContent ?? "";
+    expect(main).not.toMatch(/On Home|Month end →|Lock a month\)/);
+    // The words keep their meaning and their anchors; only the pointer moved.
+    const needs = document.getElementById("words-needs-you") as HTMLElement;
+    expect(needs).toHaveTextContent("The list on Questions of things waiting for a decision from you");
+    expect(glossaryEntry("needs-you").seeAlso).toEqual(["waiting-for-your-ok", "to-fix"]);
+  });
+
   it("reads the 1099 threshold from the API", async () => {
     renderHelp("/help", "200000");
     expect(await screen.findByText(/anyone you paid \$2,000 or more for work may need a 1099/)).toBeInTheDocument();

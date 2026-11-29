@@ -197,7 +197,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     id: "needs-you",
     term: "Needs you",
-    meaning: "The list on Home of things waiting for a decision from you",
+    meaning: "The list on Questions of things waiting for a decision from you",
     seeAlso: ["waiting-for-your-ok", "to-fix"],
   },
   {
