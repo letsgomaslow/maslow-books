@@ -146,7 +146,7 @@ function TaskGroup(props: TaskGroupProps) {
           {`Card payment worksheet (${props.worksheetOpen} open)`}
         </Link>
       )}
-      <table className="mb-tasks-table">
+      <table className="mb-tasks-table mb-stack">
         <thead>
           <tr>
             <th scope="col" className="mb-tasks-table__date">
@@ -181,7 +181,7 @@ function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string)
   return (
     <tr id={taskAnchor(task.id)} tabIndex={-1}>
       <td className="mb-tasks-table__date">{task.periodDate ? formatDate(task.periodDate, "grid") : ""}</td>
-      <td className="mb-tasks-table__label">
+      <td className="mb-tasks-table__label mb-stack__lead">
         {taskLabel(task)}
         {taskNotes(task).map((note) => (
           <span key={note} className="mb-tasks-table__note mb-muted">
@@ -189,7 +189,7 @@ function TaskRow({ task, onCorrect }: { task: Task; onCorrect: (entryId: string)
           </span>
         ))}
       </td>
-      <td className="mb-num">{facts.amountCents === null ? "" : formatCents(facts.amountCents)}</td>
+      <td className="mb-num mb-stack__end">{facts.amountCents === null ? "" : formatCents(facts.amountCents)}</td>
       <td>{task.priorPeriod ? <Badge tone="warning">Prior period</Badge> : null}</td>
       <td className="mb-tasks-table__actions">
         <TaskActions task={task} locked={task.priorPeriod} onCorrect={onCorrect} />

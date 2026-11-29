@@ -85,7 +85,7 @@ function CashTable({ accounts }: { accounts: SourceAccount[] }) {
         <p className="mb-money__owed">{cardsLine(centsOf(cards))}</p>
       ) : null}
       <div className="mb-money__table-wrap">
-        <table className="mb-money__table">
+        <table className="mb-money__table mb-stack">
           <thead>
             <tr>
               <th scope="col">Account</th>
@@ -98,12 +98,12 @@ function CashTable({ accounts }: { accounts: SourceAccount[] }) {
           <tbody>
             {accounts.map((a) => (
               <tr key={a.id}>
-                <th scope="row">
+                <th scope="row" className="mb-stack__lead">
                   {a.name}
                   <span className="mb-money__sub">{statementNote(a)}</span>
                 </th>
                 <td>{accountType(a)}</td>
-                <td className="mb-money__amount mb-num">{dollars(a.balanceCents)}</td>
+                <td className="mb-money__amount mb-num mb-stack__end">{dollars(a.balanceCents)}</td>
               </tr>
             ))}
           </tbody>

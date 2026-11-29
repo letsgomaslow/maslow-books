@@ -141,7 +141,7 @@ function mercuryBeside(inv: InvoiceRow, label: string): string | null {
 
 function InvoiceTable({ rows, onOpen }: { rows: Row[]; onOpen: (invoiceId: string) => void }) {
   return (
-    <table className="mb-journal" aria-label="Invoices">
+    <table className="mb-journal mb-stack" aria-label="Invoices">
       <thead>
         <tr>
           {HEADERS.map(([label, className]) => (
@@ -154,17 +154,27 @@ function InvoiceTable({ rows, onOpen }: { rows: Row[]; onOpen: (invoiceId: strin
       <tbody>
         {rows.map(({ inv, status }) => (
           <tr key={inv.id}>
-            <th scope="row">
+            <th scope="row" className="mb-stack__lead">
               <button type="button" className="mb-invoices__open" onClick={() => onOpen(inv.id)}>
                 {inv.number ?? "No number"}
               </button>
             </th>
             <td>{inv.customerName ?? "—"}</td>
-            <td className="mb-journal__date">{dateCell(inv.issueDate)}</td>
-            <td className="mb-journal__date">{dateCell(inv.dueDate)}</td>
-            <td className="mb-num">{formatCents(inv.amountCents)}</td>
-            <td className="mb-num">{formatCents(inv.paidCents)}</td>
-            <td className="mb-num">{formatCents(inv.balanceCents)}</td>
+            <td className="mb-journal__date" data-label="Issue date">
+              {dateCell(inv.issueDate)}
+            </td>
+            <td className="mb-journal__date" data-label="Due date">
+              {dateCell(inv.dueDate)}
+            </td>
+            <td className="mb-num" data-label="Amount">
+              {formatCents(inv.amountCents)}
+            </td>
+            <td className="mb-num" data-label="Paid">
+              {formatCents(inv.paidCents)}
+            </td>
+            <td className="mb-num mb-stack__end" data-label="Balance">
+              {formatCents(inv.balanceCents)}
+            </td>
             <td>
               <Badge tone={status.tone}>{status.label}</Badge>
               {mercuryBeside(inv, status.label) ? (

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   AppShell,
   ChartOfAccountsScreen,
@@ -435,5 +435,74 @@ describe("rename business", () => {
     expect(await screen.findByText(MIRROR_BANNER)).toBeInTheDocument();
     await screen.findByText("Legal business name");
     expect(screen.queryByRole("button", { name: "Rename business" })).not.toBeInTheDocument();
+  });
+});
+
+/** Stubs `matchMedia` so the narrow query `(max-width: 799px)` matches: a phone. */
+function stubPhone(): void {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string): MediaQueryList =>
+      ({
+        matches: query === "(max-width: 799px)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}
+
+describe("the compact switcher on a phone (spec §6.3)", () => {
+  beforeEach(stubPhone);
+  afterEach(() => vi.unstubAllGlobals());
+
+  const LONG = "Northwind Landscape Architecture & Garden Design Studio, LLC";
+
+  test("one button shows the initial and names the business in full; no select, name or lock date beside it", async () => {
+    renderShell([business("co-long", LONG, { closeDate: "2026-03-31" }), ACME]);
+    const button = await within(header()).findByRole("button", { name: `Businesses, ${LONG}` });
+    expect(button).toHaveTextContent(/^N$/);
+    expect(within(header()).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(header()).queryByText(LONG)).not.toBeInTheDocument();
+    expect(within(header()).queryByText(/Locked through/)).not.toBeInTheDocument();
+  });
+
+  test("its menu lists the businesses (the open one checked, with its lock date), then the actions", async () => {
+    localStorage.setItem("maslow-books.companyId", ACME.id);
+    renderShell([WORKING, business("co-acme", "Acme", { closeDate: "2026-03-31" }), DEMO, MIRROR]);
+    await userEvent.click(await within(header()).findByRole("button", { name: "Businesses, Acme" }));
+    const menu = screen.getByRole("menu", { name: "Businesses" });
+    const choices = within(within(menu).getByRole("group", { name: "Business" })).getAllByRole("menuitemradio");
+    expect(choices.map((c) => c.textContent)).toEqual([
+      "AcmeLocked through Mar 31, 2026",
+      "Working books",
+      "Pawsome Demo Co (Demo)",
+    ]);
+    expect(choices.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(choices[0]).toHaveFocus();
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((m) => m.textContent),
+    ).toEqual(["Create a business…", "Open the demo business"]);
+  });
+
+  test("picking another business switches to it and closes the menu", async () => {
+    localStorage.setItem("maslow-books.companyId", ACME.id);
+    renderShell([WORKING, ACME]);
+    expect(await screen.findByText("company:Acme")).toBeInTheDocument();
+    await userEvent.click(within(header()).getByRole("button", { name: "Businesses, Acme" }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Working books" }));
+    expect(await screen.findByText("company:Working books")).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(header()).getByRole("button", { name: "Businesses, Working books" })).toHaveFocus();
+  });
+
+  test("with the mirror alone, the menu still names it, checked", async () => {
+    renderShell([MIRROR]);
+    await userEvent.click(await within(header()).findByRole("button", { name: /^Businesses, / }));
+    const [only] = screen.getAllByRole("menuitemradio");
+    expect(only).toHaveAttribute("aria-checked", "true");
+    expect(only).toHaveTextContent(/read-only/);
   });
 });

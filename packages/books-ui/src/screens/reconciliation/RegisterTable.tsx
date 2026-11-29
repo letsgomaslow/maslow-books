@@ -20,28 +20,34 @@ function RegisterRows({ register }: { register: ReconcileRegister }) {
     <tbody>
       <tr className="mb-report-table__row">
         <td className={cell}>{formatDate(register.startDate, "short")}</td>
-        <td className={cell}>Balance at the start</td>
+        <td className={`${cell} mb-stack__lead`}>Balance at the start</td>
         <td className={cell} />
-        <td className={`${cell} mb-num`}>{formatCents(register.openingCents)}</td>
+        <td className={`${cell} mb-num`} data-label="Balance">
+          {formatCents(register.openingCents)}
+        </td>
       </tr>
       {register.lines.map((line) => (
         // An entry can hold two lines on one ledger; each line moves the running balance by its own amount.
         <tr key={`${line.entryId}:${line.amountCents}:${line.runningCents}`} className="mb-report-table__row">
           <td className={cell}>{formatDate(line.date, "short")}</td>
-          <td className={cell}>
+          <td className={`${cell} mb-stack__lead`}>
             <button type="button" className="mb-recon__link" onClick={() => void openEntry(line.entryId)}>
               {line.description || "(no description)"}
             </button>
           </td>
-          <td className={`${cell} mb-num`}>{formatCents(line.amountCents, { sign: "always" })}</td>
-          <td className={`${cell} mb-num`}>{formatCents(line.runningCents)}</td>
+          <td className={`${cell} mb-num mb-stack__end`}>{formatCents(line.amountCents, { sign: "always" })}</td>
+          <td className={`${cell} mb-num`} data-label="Balance">
+            {formatCents(line.runningCents)}
+          </td>
         </tr>
       ))}
       <tr className="mb-report-table__row">
         <td className={cell}>{formatDate(register.endDate, "short")}</td>
-        <td className={cell}>Books balance at the end</td>
+        <td className={`${cell} mb-stack__lead`}>Books balance at the end</td>
         <td className={cell} />
-        <td className={`${cell} mb-num`}>{formatCents(register.closingCents)}</td>
+        <td className={`${cell} mb-num`} data-label="Balance">
+          {formatCents(register.closingCents)}
+        </td>
       </tr>
     </tbody>
   );
@@ -60,7 +66,10 @@ export function RegisterTable({ sourceAccountId, period }: RegisterTableProps) {
   if (!register) return <p className="mb-report__loading">Loading the register…</p>;
   return (
     <section className="mb-recon__register" aria-label="Register">
-      <table className="mb-report-table mb-tax__table" aria-label={`Register, ${formatDate(period.endDate, "long")}`}>
+      <table
+        className="mb-report-table mb-tax__table mb-stack"
+        aria-label={`Register, ${formatDate(period.endDate, "long")}`}
+      >
         <thead>
           <tr>
             {["Date", "Description", "Amount", "Balance"].map((h) => (

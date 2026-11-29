@@ -92,6 +92,8 @@ describe("touch targets on a phone (spec §11)", () => {
       ".mb-chip",
       ".mb-report-switch__link",
       ".mb-tabs__tab",
+      ".mb-timeline__month",
+      ".mb-menu__item",
       ".mb-toast__action",
     ]) {
       expect(
@@ -104,10 +106,57 @@ describe("touch targets on a phone (spec §11)", () => {
   });
 });
 
+describe("phone layouts (spec §6.3)", () => {
+  /** The declarations of `selector` inside the page-body phone block (the 799px block just before the floor). */
+  const phone = (() => {
+    const floor = app.lastIndexOf("@media (max-width: 799px) {");
+    const start = app.lastIndexOf("@media (max-width: 799px) {", floor - 1);
+    return app.slice(start, floor);
+  })();
+  const inPhone = (selector: string): string => {
+    const escaped = selector.replace(/[.\\[\]="():-]/g, "\\$&");
+    const hit = new RegExp(`\\n\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(phone);
+    if (!hit?.[1]) throw new Error(`no phone rule for ${selector}`);
+    return hit[1];
+  };
+
+  test("owner tables stack each row into two lines: name and amount, then the rest", () => {
+    expect(inPhone("table.mb-stack.mb-stack tr")).toMatch(/display:\s*flex/);
+    expect(inPhone("table.mb-stack.mb-stack tr")).toMatch(/flex-wrap:\s*wrap/);
+    expect(inPhone("table.mb-stack.mb-stack tr::before")).toMatch(/flex-basis:\s*100%/);
+    expect(inPhone("table.mb-stack.mb-stack .mb-stack__lead")).toMatch(/order:\s*0/);
+    expect(inPhone("table.mb-stack.mb-stack .mb-stack__end")).toMatch(/order:\s*0/);
+    expect(inPhone("table.mb-stack.mb-stack :is(th, td)")).toMatch(/order:\s*2/);
+    // The column heads stay for screen readers: clipped, never display: none.
+    const head = inPhone("table.mb-stack.mb-stack thead");
+    expect(head).toMatch(/clip-path:\s*inset\(50%\)/);
+    expect(head).not.toMatch(/display:\s*none/);
+  });
+
+  test("the period's presets wrap and its months and in-page tabs scroll in their own row", () => {
+    expect(inPhone(".mb-period__presets")).toMatch(/flex-wrap:\s*wrap/);
+    expect(inPhone(".mb-timeline")).toMatch(/flex:\s*1 1 100%/);
+    expect(inPhone(".mb-tabs__list")).toMatch(/overflow-x:\s*auto/);
+    // The scroller would clip a ring drawn outside the tab: it is drawn inside instead, clear of the tab's words.
+    expect(inPhone(".mb-tabs__list .mb-tabs__tab:focus-visible")).toMatch(/outline-offset:\s*-3px/);
+    expect(inPhone(".mb-tabs__list .mb-tabs__tab")).toMatch(/padding:\s*0 6px/);
+  });
+
+  test("Getting started puts its link under the item and its state, so they never draw over each other", () => {
+    expect(inPhone(".mb-getting-started__list li")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto/);
+    expect(inPhone(".mb-getting-started__list li > a")).toMatch(/grid-column:\s*1 \/ -1/);
+  });
+
+  test("the page's scroller holds absolutely placed content, so nothing makes the document scroll", () => {
+    expect(rule(".mb-content")).toMatch(/position:\s*relative/);
+  });
+});
+
 describe("focus keeps each element's own shadow (P1)", () => {
   // The global :focus-visible sets box-shadow: one rule per element that has its own shadow lists both.
   const own: Record<string, string> = {
     '.mb-tabs__link[aria-current="page"]': "inset 0 -3px 0 var(--coach-teal)",
+    '.mb-bottom-tabs__link[aria-current="page"]': "inset 0 3px 0 var(--coach-teal)",
     ".mb-grid__row--body[data-open]": "inset 3px 0 0 var(--coach-navy)",
     '.mb-import__choice[aria-pressed="true"]': "inset 0 0 0 1px var(--coach-navy)",
     ".mb-dialog": "var(--app-shadow-popup)",

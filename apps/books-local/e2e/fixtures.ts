@@ -117,6 +117,27 @@ interface AppOptions {
 const CLOSED_PORT_URL = "http://127.0.0.1:9/api/v1";
 
 /**
+ * A temp data dir (seeded with the mini fixture, or empty) and the production server over it on `port`, for `use`.
+ * Torn down (server stopped, dir removed) whether `use` passes or fails.
+ */
+async function serve(
+  opts: { seeded: boolean; port: number; mercuryBaseUrl: string },
+  use: (server: AppServer) => Promise<void>,
+): Promise<void> {
+  const dir = await makeTempDir();
+  let server: ChildProcess | undefined;
+  try {
+    const dirs = dirsIn(dir);
+    if (opts.seeded) await seed(dirs.dataDir);
+    server = await startServer(dirs, opts.port, opts.mercuryBaseUrl);
+    await use({ url: `http://127.0.0.1:${opts.port}`, ...dirs });
+  } finally {
+    if (server) await stopServer(server);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
  * `app`: per test, a temp data dir (seeded, or empty) and the production server over it on its own port. Torn down
  * (server stopped, dir removed) whether the test passes or fails. `baseURL` points the page at it. `mercuryMock`: the
  * local Mercury stand-in when `mercury` is on (null otherwise); specs give it routes before the app calls it.
@@ -133,20 +154,32 @@ export const test = base.extend<{ app: AppServer; mercuryMock: MercuryMock | nul
     }
   },
   app: async ({ seedWith, mercuryMock }, use, testInfo) => {
-    const dir = await makeTempDir();
-    let server: ChildProcess | undefined;
-    try {
-      const dirs = dirsIn(dir);
-      if (seedWith === "mini") await seed(dirs.dataDir);
-      const port = BASE_PORT + testInfo.parallelIndex;
-      server = await startServer(dirs, port, mercuryMock?.baseUrl ?? CLOSED_PORT_URL);
-      await use({ url: `http://127.0.0.1:${port}`, ...dirs });
-    } finally {
-      if (server) await stopServer(server);
-      await rm(dir, { recursive: true, force: true });
-    }
+    const port = BASE_PORT + testInfo.parallelIndex;
+    await serve({ seeded: seedWith === "mini", port, mercuryBaseUrl: mercuryMock?.baseUrl ?? CLOSED_PORT_URL }, use);
   },
   baseURL: async ({ app }, use) => use(app.url),
+});
+
+/**
+ * Shared servers live on their own ports (5299, 5300, …), clear of `test`'s, because a worker keeps its shared server
+ * while it runs other files' tests.
+ */
+const SHARED_BASE_PORT = BASE_PORT + 100;
+
+/**
+ * `tourTest`: one seeded (`mini`) server per worker, shared by every test of the worker, for specs that only visit
+ * pages (the Coach tour). Its tests must not write: they share the books. `baseURL` points the page at it.
+ */
+export const tourTest = base.extend<object, { sharedApp: AppServer }>({
+  sharedApp: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads a fixture's dependencies from this destructuring.
+    async ({}, use, workerInfo) => {
+      const port = SHARED_BASE_PORT + workerInfo.parallelIndex;
+      await serve({ seeded: true, port, mercuryBaseUrl: CLOSED_PORT_URL }, use);
+    },
+    { scope: "worker" },
+  ],
+  baseURL: async ({ sharedApp }, use) => use(sharedApp.url),
 });
 
 export { expect } from "@playwright/test";

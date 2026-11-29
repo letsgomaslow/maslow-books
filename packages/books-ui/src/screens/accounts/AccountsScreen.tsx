@@ -118,7 +118,7 @@ interface AccountsTableProps {
 
 function AccountsTable({ rows, readOnly, onEdit, onHistory }: AccountsTableProps) {
   return (
-    <table className="mb-journal mb-accounts" aria-label="Bank & card accounts">
+    <table className="mb-journal mb-accounts mb-stack" aria-label="Bank & card accounts">
       <thead>
         <tr>
           {HEADERS.map(([label, className], i) => (
@@ -131,14 +131,14 @@ function AccountsTable({ rows, readOnly, onEdit, onHistory }: AccountsTableProps
       <tbody>
         {rows.map((a) => (
           <tr key={a.id}>
-            <th scope="row">
+            <th scope="row" className="mb-stack__lead">
               {a.name}
               {a.archived ? <span className="mb-muted"> (archived)</span> : null}
             </th>
             <td>{accountType(a)}</td>
             <td>{a.institution ?? "—"}</td>
             <td className="mb-num">{a.last4 ? `••${a.last4}` : "—"}</td>
-            <td className="mb-num">{formatCents(a.balanceCents)}</td>
+            <td className="mb-num mb-stack__end">{formatCents(a.balanceCents)}</td>
             <td>{lastImport(a)}</td>
             <td>
               {readOnly ? null : (

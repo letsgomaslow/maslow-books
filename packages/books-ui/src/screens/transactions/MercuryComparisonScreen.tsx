@@ -151,7 +151,7 @@ function Actions({ row, a }: { row: ShadowRow; a: RowActions }) {
 
 function Rows({ rows, a }: { rows: ShadowRow[]; a: RowActions }) {
   return (
-    <table className="mb-mini-table mb-comparison__rows" aria-label="Transactions compared">
+    <table className="mb-mini-table mb-comparison__rows mb-stack" aria-label="Transactions compared">
       <thead>
         <tr>
           <th scope="col">Date</th>
@@ -169,10 +169,12 @@ function Rows({ rows, a }: { rows: ShadowRow[]; a: RowActions }) {
         {rows.map((r) => (
           <tr key={r.entryId ?? `${r.description}-${r.amountCents}`}>
             <td>{r.date ? formatDate(r.date, "grid") : ""}</td>
-            <th scope="row">{r.description}</th>
-            <td className="mb-num">{formatCents(r.amountCents)}</td>
-            <td>{oursText(r)}</td>
-            <td>{mercuryText(r)}</td>
+            <th scope="row" className="mb-stack__lead">
+              {r.description}
+            </th>
+            <td className="mb-num mb-stack__end">{formatCents(r.amountCents)}</td>
+            <td data-label="Ours">{oursText(r)}</td>
+            <td data-label="Mercury's">{mercuryText(r)}</td>
             <td>{`${r.agree ? "Agrees" : "Disagrees"}${r.decision ? DECISION_TEXT[r.decision] : ""}`}</td>
             <td>
               <Actions row={r} a={a} />

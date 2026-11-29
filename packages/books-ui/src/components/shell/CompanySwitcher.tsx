@@ -30,8 +30,10 @@ function listed(companies: Company[], demoMode: boolean): Company[] {
 /**
  * Header business switcher: a select when there is a choice (one business alone shows as text), the lock date as
  * context once there is one, and the "Businesses" menu (create a business; open, reset or exit the demo).
+ * `compact` (a phone, spec §6.3): only the menu's button, showing the business's initial and naming it in full; the
+ * menu then lists the businesses to switch to, with the lock date, above its actions.
  */
-export function CompanySwitcher() {
+export function CompanySwitcher({ compact = false }: { compact?: boolean }) {
   const id = useId();
   const { company, companies } = useCompany();
   const demo = useDemoMode();
@@ -46,9 +48,10 @@ export function CompanySwitcher() {
     onOpenDemo: () => void opener.run(),
     onResetDemo: () => setResetting(true),
   };
+  const switcher = compact ? { company, options, onSwitch: switchCompany } : undefined;
   return (
     <div className="mb-company">
-      {options.length > 1 ? (
+      {compact ? null : options.length > 1 ? (
         <>
           <label htmlFor={id} className="mb-sr-only">
             Business
@@ -64,10 +67,8 @@ export function CompanySwitcher() {
       ) : (
         <span className="mb-company__name">{company.name}</span>
       )}
-      {company.closeDate ? (
-        <span className="mb-company__meta">{`Locked through ${formatDate(company.closeDate, "long")}`}</span>
-      ) : null}
-      <BusinessesMenu {...menu} />
+      {company.closeDate && !compact ? <span className="mb-company__meta">{lockedText(company.closeDate)}</span> : null}
+      <BusinessesMenu {...menu} switcher={switcher} />
       {opener.pending ? (
         <span className="mb-company__meta" role="status">
           Opening the demo business…
@@ -90,11 +91,54 @@ interface MenuAction {
   run: () => void;
 }
 
+const lockedText = (closeDate: string): string => `Locked through ${formatDate(closeDate, "long")}`;
+
+/** The compact switcher's part of the menu: the open business, and the ones it can switch to. */
+interface MenuSwitcher {
+  company: Company;
+  options: Company[];
+  onSwitch: (id: string) => void;
+}
+
 interface MenuProps {
   onCreate: () => void;
   /** Opens the Demo business, building it the first time. */
   onOpenDemo: () => void;
   onResetDemo: () => void;
+  /** Compact form: the button shows the business's initial and names it; the menu lists the businesses first. */
+  switcher?: MenuSwitcher;
+}
+
+/** The menu's items: plain actions, and (compact) the businesses as radio items. */
+const ITEMS = "[role=menuitem], [role=menuitemradio]";
+
+/** The businesses as radio items (the open one checked, with its lock date), then a line under them. */
+function BusinessItems({ switcher, onPick }: { switcher: MenuSwitcher; onPick: (id: string) => void }) {
+  const { company, options } = switcher;
+  const choices = options.some((c) => c.id === company.id) ? options : [company, ...options];
+  return (
+    <>
+      {/* biome-ignore lint/a11y/useSemanticElements: a menu's items are grouped by role=group (a fieldset is a form's group) */}
+      <div role="group" aria-label="Business">
+        {choices.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="menuitemradio"
+            aria-checked={c.id === company.id}
+            className="mb-menu__item"
+            onClick={() => onPick(c.id)}
+          >
+            {companyLabel(c)}
+            {c.id === company.id && c.closeDate ? (
+              <span className="mb-menu__meta">{lockedText(c.closeDate)}</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+      <hr className="mb-menu__separator" />
+    </>
+  );
 }
 
 function useMenuActions({ onCreate, onOpenDemo, onResetDemo }: MenuProps): MenuAction[] {
@@ -111,22 +155,26 @@ function useMenuActions({ onCreate, onOpenDemo, onResetDemo }: MenuProps): MenuA
   ];
 }
 
+/** The first letter of a business's name, for the compact switcher's face. */
+const initial = (name: string): string => Array.from(name.trim())[0]?.toUpperCase() ?? "?";
+
 /** A menu button: arrow keys move between items, Esc or Tab closes it, and focus returns to the button. */
 function BusinessesMenu(props: MenuProps) {
+  const { switcher } = props;
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const actions = useMenuActions(props);
   useEffect(() => {
-    if (open) menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    if (open) menu.current?.querySelector<HTMLElement>(ITEMS)?.focus();
   }, [open]);
   const close = (refocus: boolean) => {
     setOpen(false);
     if (refocus) button.current?.focus();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []);
+    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>(ITEMS) ?? []);
     const at = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape") {
       e.preventDefault();
@@ -145,12 +193,14 @@ function BusinessesMenu(props: MenuProps) {
       <Button
         ref={button}
         size="sm"
+        className={switcher ? "mb-company__compact" : undefined}
+        aria-label={switcher ? `Businesses, ${companyLabel(switcher.company)}` : undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen(!open)}
       >
-        Businesses
+        {switcher ? <span aria-hidden="true">{initial(switcher.company.name)}</span> : "Businesses"}
       </Button>
       {open ? (
         <>
@@ -163,6 +213,15 @@ function BusinessesMenu(props: MenuProps) {
             className="mb-menu__list"
             onKeyDown={onKeyDown}
           >
+            {switcher ? (
+              <BusinessItems
+                switcher={switcher}
+                onPick={(id) => {
+                  close(true);
+                  if (id !== switcher.company.id) switcher.onSwitch(id);
+                }}
+              />
+            ) : null}
             {actions.map((a) => (
               <button
                 key={a.label}

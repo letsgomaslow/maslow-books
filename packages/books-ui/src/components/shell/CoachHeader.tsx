@@ -59,7 +59,7 @@ export function CoachHeader({ narrow, tabs, pageName }: CoachHeaderProps) {
       {narrow ? <span className="mb-header__page">{pageName}</span> : null}
       {tabs && !narrow ? <MainTabs placement="header" /> : null}
       <div className="mb-header__tools">
-        <CompanySwitcher />
+        <CompanySwitcher compact={narrow} />
         <SyncButton compact={narrow} />
         <Link className="mb-header__help" to="/help" aria-label="Help">
           <span aria-hidden="true">?</span>

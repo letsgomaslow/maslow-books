@@ -39,7 +39,10 @@ describe("the Coach header and bottom tab bar (spec §6.2, §6.3)", () => {
   test("the header is sticky under the safe area, its content capped at the header measure", () => {
     const header = rule(".mb-header");
     expect(header).toMatch(/position:\s*sticky/);
-    expect(header).toMatch(/top:\s*env\(safe-area-inset-top,\s*0px\)/);
+    // The app starts below the status bar (its padding), so the header sits in its own slot: an inset `top` would
+    // draw it over the page's first lines under viewport-fit=cover.
+    expect(header).toMatch(/top:\s*0;/);
+    expect(rule(".mb-app")).toMatch(/padding-top:\s*env\(safe-area-inset-top,\s*0px\)/);
     expect(header).toMatch(/var\(--coach-measure-header\)/);
     expect(header).toMatch(/border-bottom:\s*1px solid var\(--coach-line\)/);
   });
@@ -61,6 +64,33 @@ describe("the Coach header and bottom tab bar (spec §6.2, §6.3)", () => {
     expect(current).toMatch(/background:\s*var\(--coach-mint\)/);
   });
 
+  test("the current bottom tab is marked by more than colour: a heavier label and a 3px teal bar on top", () => {
+    expect(rule(".mb-bottom-tabs__link")).toMatch(/font-weight:\s*700/);
+    const current = rule('.mb-bottom-tabs__link[aria-current="page"]');
+    expect(current).toMatch(/font-weight:\s*800/);
+    expect(current).toMatch(/box-shadow:\s*inset 0 3px 0 var\(--coach-teal\)/);
+  });
+
+  test("the bottom bar's count badge is 12px 800 (spec §8.11)", () => {
+    const badge = rule(".mb-bottom-tabs__link .mb-badge");
+    expect(badge).toMatch(/font-size:\s*12px/);
+    expect(badge).toMatch(/font-weight:\s*800/);
+  });
+
+  test("the phone header is one row: its tools keep their size and the page name gives way", () => {
+    expect(rule(".mb-header--narrow .mb-header__tools")).toMatch(/flex:\s*none/);
+    const name = rule(".mb-header__page");
+    expect(name).toMatch(/min-width:\s*0/);
+    expect(name).toMatch(/text-overflow:\s*ellipsis/);
+    expect(rule(".mb-company__compact")).toMatch(/width:\s*44px/);
+  });
+
+  test("a strip covers the status bar above the sticky header (viewport-fit=cover)", () => {
+    const strip = rule("body::before");
+    expect(strip).toMatch(/position:\s*fixed/);
+    expect(strip).toMatch(/height:\s*env\(safe-area-inset-top,\s*0px\)/);
+  });
+
   test("pills: white with a strong line, the current one navy; on a phone one row that scrolls sideways", () => {
     const pill = rule(".mb-pills__link");
     expect(pill).toMatch(/border-radius:\s*var\(--coach-radius-pill\)/);
@@ -73,6 +103,11 @@ describe("the Coach header and bottom tab bar (spec §6.2, §6.3)", () => {
     expect(narrow).toMatch(/flex-wrap:\s*nowrap/);
     expect(narrow).toMatch(/overflow-x:\s*auto/);
     expect(rule(".mb-app--narrow .mb-pills__link")).toMatch(/min-height:\s*44px/);
+  });
+
+  test("the header's tab row rule is scoped to the header, so the in-page Tabs (also .mb-tabs) stay a column", () => {
+    expect(rule(".mb-header .mb-tabs")).toMatch(/flex-wrap:\s*wrap/);
+    expect(css).not.toMatch(/(^|\n)\.mb-tabs\s*\{/);
   });
 
   test("the sidebar, its brand column and the Menu panel are gone", () => {

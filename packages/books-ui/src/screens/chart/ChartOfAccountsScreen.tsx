@@ -157,7 +157,7 @@ interface TableProps {
 
 function ChartTable({ roots, details, onOpen }: TableProps) {
   return (
-    <table className="mb-coa" aria-label="Categories">
+    <table className="mb-coa mb-stack" aria-label="Categories">
       <thead>
         <tr>
           {HEADERS.filter(([, , accounting]) => details || !accounting).map(([label, className, accounting]) => (
@@ -200,7 +200,7 @@ function ChartRow({
           {node.sortCode}
         </td>
       ) : null}
-      <th scope="row" className="mb-coa__name" style={{ paddingInlineStart: 12 + depth * 20 }}>
+      <th scope="row" className="mb-coa__name mb-stack__lead" style={{ paddingInlineStart: 12 + depth * 20 }}>
         <button type="button" className="mb-coa__open" onClick={() => onOpen(node.id)}>
           {node.name}
         </button>
@@ -209,7 +209,7 @@ function ChartRow({
       <td>{typeLabel(node.type)}</td>
       <td>{subTypeLabel(node.subType)}</td>
       {details ? <td data-cpa-word>{sideLabel(node.normalSide)}</td> : null}
-      <td className="mb-num">{formatCents(node.balanceCents)}</td>
+      <td className="mb-num mb-stack__end">{formatCents(node.balanceCents)}</td>
     </tr>
   );
 }
