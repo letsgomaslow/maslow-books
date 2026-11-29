@@ -1,13 +1,13 @@
 import { useId } from "react";
 import { Link } from "react-router";
 import { useChecklist } from "../../api/hooks";
+import { useCompany } from "../../api/provider";
 import type { ChecklistItem, IsoDate } from "../../api/types";
 import { Checklist, type CoachChecklistItem } from "../../components/coach/Checklist";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { loadState } from "../../components/loadState";
-import { nextDay } from "../../format/date";
 import { dollars } from "../../format/money";
-import { countText, generalLedgerLink, itemLink } from "../settings/CloseDialog";
+import { countText, generalLedgerLink, itemLink, windowStart } from "../settings/CloseDialog";
 
 interface Window {
   from: IsoDate;
@@ -50,12 +50,13 @@ function bankRow(item: ChecklistItem | undefined): CoachChecklistItem {
  * opens). Mapped to the Coach checklist: passed is done, failing is needs you with its fix link, and the one check
  * that never blocks is not yet. The bank check leads.
  */
-export function WrapUpChecklist({ to, month, closeDate }: { to: IsoDate; month: string; closeDate: IsoDate | null }) {
+export function WrapUpChecklist({ to, month }: { to: IsoDate; month: string }) {
   const headingId = useId();
+  const { company } = useCompany();
   const query = useChecklist(to);
   const data = query.data?.date === to ? query.data : undefined;
   const load = loadState({ data, error: query.error });
-  const from = nextDay(data?.currentCloseDate ?? closeDate ?? to);
+  const from = windowStart(data?.currentCloseDate ?? company?.closeDate ?? null, company?.booksStartDate, to);
   const window = { from, to };
   const items = data
     ? [

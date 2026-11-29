@@ -34,7 +34,7 @@ export function LockMonthScreen({ today }: { today?: IsoDate }) {
         subtitle="Lock a finished month so nothing in it changes by accident. You can unlock it if you need to."
       />
       {company ? <MonthCloseSection company={company} readOnly={readOnly} month={month} onOpen={setDialog} /> : null}
-      {offered && month ? <WrapUpChecklist to={offered} month={month} closeDate={company?.closeDate ?? null} /> : null}
+      {offered && month ? <WrapUpChecklist to={offered} month={month} /> : null}
       {dialog === "close" ? (
         <CloseDialog
           today={now}

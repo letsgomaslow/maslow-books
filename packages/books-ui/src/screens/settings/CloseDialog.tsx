@@ -27,6 +27,11 @@ export interface CloseDialogProps {
 /** The last day of the month before `today`, by string date math. */
 export const previousMonthEnd = (today: IsoDate): IsoDate => lastDay(addMonths(monthOf(today), -1));
 
+/** The first day a lock covers: the day after the current lock, else the books' start (never after `date`). */
+export function windowStart(current: IsoDate | null, booksStartDate: IsoDate | undefined, date: IsoDate): IsoDate {
+  return current ? nextDay(current) : (booksStartDate ?? date);
+}
+
 /** Where to fix a failing item: the screen filtered to the window being locked. */
 export function itemLink(item: ChecklistItem, from: IsoDate, to: IsoDate): { to: string; label: string } {
   const range = `from=${from}&to=${to}`;
@@ -58,7 +63,7 @@ export function CloseDialog({ today, initialDate, readOnly, onClose }: CloseDial
   const close = useCloseDateWrite(useCloseBooks(), (d) => `Locked through ${formatDate(d, "long")}`, onClose);
   const data = checklist.data?.date === date ? checklist.data : undefined;
   const current = data?.currentCloseDate ?? company?.closeDate ?? null;
-  const from = current ? nextDay(current) : (company?.booksStartDate ?? date);
+  const from = windowStart(current, company?.booksStartDate, date);
   // Held down (`aria-disabled`, still focusable) until the server says `canClose`, and while locking.
   const held = !data?.canClose || close.pending;
   const footer = (

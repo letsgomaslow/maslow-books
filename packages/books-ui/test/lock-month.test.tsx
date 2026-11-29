@@ -155,6 +155,18 @@ describe("Wrap up", () => {
     expect(row("Check against the bank")).toHaveTextContent("Done");
   });
 
+  test("with nothing locked yet the fix links start at the books' start, not after the month", async () => {
+    renderLock(
+      lockRoutes({
+        "GET /api/companies": [{ ...WORKING, closeDate: null }, MIRROR],
+        [`GET ${co}/close/checklist`]: { ...checklist(1), currentCloseDate: null },
+      }),
+    );
+    const region = await screen.findByRole("region", { name: "Before you lock October" });
+    const link = await within(region).findByRole("link", { name: "Review transactions" });
+    expect(link).toHaveAttribute("href", "/transactions?review=unreviewed&from=2025-01-01&to=2026-10-31");
+  });
+
   test("a failing bank match makes Check against the bank need you", async () => {
     const base = checklist(0);
     const items = base.items.map((i) => (i.key === "bankMatch" ? { ...i, count: 2, ok: false } : i));
