@@ -1,6 +1,6 @@
 # Maslow Books: Coach polish (Phase 2b): logo, charts on Home, depth and motion
 
-Date: 2026-11-29 · Status: DRAFT for the owner's approval.
+Date: 2026-11-29 · Status: APPROVED by the owner on 2026-11-29 ("Approve the design"), including the calls in §10a.
 
 Builds on: the Coach Phase 1 spec (`2026-11-28-coach-phase-1-design.md`, binding where this doc doesn't say
 otherwise) and the built Phase 2 on branch `feature/coach-phase-2` (outcome doc
