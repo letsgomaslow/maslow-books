@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, test, vi } from "vitest";
 import { ClosedPeriodNote } from "../src/components/ClosedPeriodNote";
@@ -117,6 +117,22 @@ describe("HelpTerm", () => {
     expect(button()).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("HelpTerm's popover names the word, its meaning, and the accountant's word when there is one (spec §8.15)", async () => {
+    const user = userEvent.setup();
+    const view = renderTerm();
+    await user.click(button());
+    const note = screen.getByRole("note", { name: "Category" });
+    expect(within(note).getByText("Category", { selector: "strong" })).toHaveClass("mb-help-term__term");
+    expect(within(note).getByText("Your accountant may say: ledger account")).toHaveClass("mb-help-term__cpa");
+    view.unmount();
+
+    renderTerm("categories");
+    await user.click(screen.getByRole("button", { name: "What does Categories mean?" }));
+    const plain = screen.getByRole("note", { name: "Categories" });
+    expect(plain).toHaveTextContent("Your full list of categories");
+    expect(within(plain).queryByText(/Your accountant may say/)).toBeNull();
   });
 
   it("HelpTerm closes on a click outside", async () => {

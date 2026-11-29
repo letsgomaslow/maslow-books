@@ -23,7 +23,11 @@ describe("the Coach sweep of app.css", () => {
 
   test("every border-radius comes from a Coach radius token, the control radius, 50% or the capsule", () => {
     const allowed = /^(var\(--coach-radius-[a-z-]+\)|var\(--app-control-radius\)|50%|var\(--radius-capsule\)|0)$/;
-    const radii = [...app.matchAll(/(?:^|[\s;{])border-radius:\s*([^;]+);/g)].map((m) => (m[1] ?? "").trim());
+    // The shorthand and the corner longhands (border-top-left-radius, …).
+    const radii = [...app.matchAll(/(?:^|[\s;{])border(?:-(?:top|bottom)-(?:left|right))?-radius:\s*([^;]+);/g)].map(
+      (m) => (m[1] ?? "").trim(),
+    );
+    expect(radii.some((r) => r === "var(--coach-radius-panel)")).toBe(true);
     expect(radii.length).toBeGreaterThan(0);
     for (const value of radii) {
       const parts = value.split(/\s+(?![^(]*\))/);
@@ -70,6 +74,33 @@ describe("the Coach sweep of app.css", () => {
     const narrow = /@media \(max-width: 799px\)\s*\{\s*\.mb-toasts\s*\{([^}]*)\}/.exec(app)?.[1] ?? "";
     expect(narrow).toMatch(/bottom:\s*calc\([^;]*var\(--mb-bottom-tabs-height\)[^;]*env\(safe-area-inset-bottom/);
     expect(rule(":root")).toMatch(/--mb-bottom-tabs-height:\s*57px/);
+  });
+});
+
+describe("touch targets on a phone (spec §11)", () => {
+  test("the 44px floor covers every small control and comes last, so no screen's own height wins over it", () => {
+    const start = app.lastIndexOf("@media (max-width: 799px) {");
+    const floor = app.slice(start);
+    // Nothing follows the floor's media block.
+    expect(floor.trim().endsWith("}\n}") || floor.trim().endsWith("}\r\n}")).toBe(true);
+    expect(floor.match(/@media/g)).toHaveLength(1);
+    const heights = /([^{}]+)\{\s*min-height:\s*44px;\s*\}/.exec(floor)?.[1] ?? "";
+    for (const selector of [
+      ".mb-button",
+      ".mb-input",
+      ".mb-select",
+      ".mb-chip",
+      ".mb-report-switch__link",
+      ".mb-tabs__tab",
+      ".mb-toast__action",
+    ]) {
+      expect(
+        heights.split(",").map((s) => s.trim()),
+        selector,
+      ).toContain(selector);
+    }
+    const square = /([^{}]+)\{\s*min-width:\s*44px;\s*min-height:\s*44px;\s*\}/.exec(floor)?.[1] ?? "";
+    expect(square.split(",").map((s) => s.trim())).toEqual([".mb-icon-button", ".mb-toast__close"]);
   });
 });
 

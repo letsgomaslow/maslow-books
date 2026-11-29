@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { Fold } from "../../components/coach/Fold";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { usePeriodSearch } from "../../components/shell/period";
 import { glossaryEntry } from "../../help/glossary";
 
 const plainMeaning = (id: string): string => {
@@ -36,8 +37,12 @@ const FOLDS = [
   },
 ] as const;
 
-/** For your accountant: the accounting pages, each behind a fold with a plain line and a link. Read-only. */
+/**
+ * For your accountant: the accounting pages, each behind a fold with a plain line and a link that keeps the period.
+ * Read-only.
+ */
 export function ForYourAccountant() {
+  const search = usePeriodSearch();
   return (
     <div className="mb-accountant">
       <PageHeader title="For your accountant" subtitle="The detailed records your accountant may ask for." />
@@ -45,7 +50,7 @@ export function ForYourAccountant() {
         {FOLDS.map((f) => (
           <Fold key={f.to} title={f.name} term={f.term}>
             <p className="mb-accountant__text">{f.text}</p>
-            <Link to={f.to}>{`Open ${f.name}`}</Link>
+            <Link to={{ pathname: f.to, search }}>{`Open ${f.name}`}</Link>
           </Fold>
         ))}
       </div>

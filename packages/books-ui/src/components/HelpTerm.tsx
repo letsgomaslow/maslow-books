@@ -4,8 +4,8 @@ import { glossaryEntry } from "../help/glossary";
 import { MeaningText } from "../help/MeaningText";
 
 /**
- * A "?" button beside a glossary word. It opens a popover with the word's meaning and a link to its Help entry
- * (`/help#words-{id}`). Enter or Space opens it; Esc closes it and returns focus to the button, and so does a click
+ * A "?" button beside a glossary word. It opens a navy popover (spec §8.15): the word, its meaning, what the owner's
+ * accountant may call it (when the glossary says), and a link to its Help entry (`/help#words-{id}`). Enter or Space opens it; Esc closes it and returns focus to the button, and so does a click
  * or Tab outside. A word whose meaning names a tax year (1099) says the `year` given, else the tax year pages open on.
  * Esc is heard here first and stopped, so a dialog or the menu panel around it stays open.
  */
@@ -57,9 +57,13 @@ export function HelpTerm({ id, year }: { id: string; year?: number }) {
       <span id={popoverId} className="mb-help-term__popover" role="note" aria-label={entry.term} hidden={!open}>
         {open ? (
           <>
+            <strong className="mb-help-term__term">{entry.term}</strong>
             <span className="mb-help-term__meaning">
               <MeaningText entry={entry} year={year} />
             </span>
+            {entry.cpaWord ? (
+              <span className="mb-help-term__cpa">{`Your accountant may say: ${entry.cpaWord}`}</span>
+            ) : null}
             <Link to={`/help#words-${entry.id}`} onClick={() => setOpen(false)}>
               More in Help
             </Link>

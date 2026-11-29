@@ -75,14 +75,14 @@ function CashTable({ accounts }: { accounts: SourceAccount[] }) {
     <>
       {cash.some(hasBalance) ? (
         <>
-          <p className="mb-money__total mb-num">{dollars(centsOf(cash))}</p>
+          <p className="mb-money__total">{dollars(centsOf(cash))}</p>
           <p className="mb-money__note">In checking and savings</p>
         </>
       ) : (
         <p className="mb-money__note">No balances yet. Add a statement or connect your bank to see cash here.</p>
       )}
       {cards.length > 0 && cards.some(hasBalance) ? (
-        <p className="mb-money__owed mb-num">{cardsLine(centsOf(cards))}</p>
+        <p className="mb-money__owed">{cardsLine(centsOf(cards))}</p>
       ) : null}
       <div className="mb-money__table-wrap">
         <table className="mb-money__table">

@@ -172,4 +172,23 @@ describe("For your accountant", () => {
       expect(link.getAttribute("href")).toBe(href);
     }
   });
+
+  test("the fold links keep the selected period", async () => {
+    const { fetch } = mockFetch(defaultRoutes());
+    const period = "?from=2026-01-01&to=2026-03-31";
+    render(
+      <TestProviders fetch={fetch} initialPath={`/for-your-accountant${period}`}>
+        <ForYourAccountant />
+      </TestProviders>,
+    );
+    for (const [name, path] of [
+      ["Open Journal entries", "/journal-entries"],
+      ["Open General ledger", "/reports/general-ledger"],
+      ["Open Trial balance", "/reports/trial-balance"],
+      ["Open Fixes in a later month", "/reports/prior-period-corrections"],
+    ]) {
+      const link = await screen.findByText(name as string, { selector: "a" });
+      expect(link.getAttribute("href")).toBe(`${path}${period}`);
+    }
+  });
 });

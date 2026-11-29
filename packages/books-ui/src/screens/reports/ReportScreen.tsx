@@ -21,25 +21,18 @@ import {
   profitAndLossModel,
   type ReportModel,
 } from "./model";
-import { REPORTS } from "./names";
+import { REPORT_NAMES, REPORTS, type StatementKind } from "./names";
 import { parentKeys, ReportTable } from "./ReportTable";
 import { useFrequency, useReportRange } from "./range";
 import { useDrill } from "./useDrill";
 
-export type StatementKind = "balance-sheet" | "profit-and-loss" | "cash-flow";
+export type { StatementKind } from "./names";
 
 export interface ReportScreenProps {
   kind: StatementKind;
   /** Test seam: "today" (defaults to the machine's local date). */
   today?: string;
 }
-
-/** The accounting name: the table's name, exports and error text keep it; the page leads with the plain name. */
-const TITLES: Record<StatementKind, string> = {
-  "balance-sheet": "Balance sheet",
-  "profit-and-loss": "Profit & loss",
-  "cash-flow": "Cash flow",
-};
 
 const SUBTITLES: Record<StatementKind, string> = {
   "balance-sheet": "What the business owns, what it owes, and what's yours, on one day.",
@@ -70,7 +63,8 @@ function Statement({ kind, today }: ReportScreenProps) {
   const report = useReportModel(kind, { start: range.from, end: range.to, period: frequency, asOf: range.asOf });
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const drill = useDrill();
-  const title = TITLES[kind];
+  // The accounting name: the table's name, exports and error text keep it; the page leads with the plain name.
+  const { name, term: title } = REPORT_NAMES[kind];
   const model = report.model;
 
   const onToggle = useCallback(
@@ -85,7 +79,7 @@ function Statement({ kind, today }: ReportScreenProps) {
   return (
     <div className="mb-report">
       <PageHeader
-        title={plainName(kind)}
+        title={name}
         term={title}
         subtitle={SUBTITLES[kind]}
         meta={`${formatDate(range.from, "long")} – ${formatDate(range.asOf ?? range.to, "long")}`}
@@ -104,8 +98,6 @@ function Statement({ kind, today }: ReportScreenProps) {
     </div>
   );
 }
-
-const plainName = (kind: StatementKind): string => REPORTS.find((r) => r.kind === kind)?.name ?? TITLES[kind];
 
 /** The three reports by their plain names; each keeps the period, so a switch compares the same dates (R16). */
 function ReportSwitch({ current }: { current: StatementKind }) {

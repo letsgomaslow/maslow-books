@@ -32,39 +32,43 @@ function Original({ c, open }: { c: PriorPeriodCorrection; open: (id: string) =>
 function CorrectionsTable({ list }: { list: PriorPeriodCorrection[] }) {
   const open = useOpenEntry();
   return (
-    <table className="mb-report-table mb-report-table--dense mb-tax__table" aria-label="Prior-period corrections">
-      <thead>
-        <tr>
-          {HEADERS.map((h) => (
-            <th key={h} scope="col" className="mb-report-cell mb-report-cell--head">
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {list.map((c) => (
-          <tr key={c.entryId} className="mb-report-table__row">
-            <td className="mb-report-cell">{formatDate(c.date, "long")}</td>
-            <td className="mb-report-cell">
-              <button
-                type="button"
-                className="mb-tax__name"
-                onClick={() => open(c.entryId)}
-                aria-label={`Open correction of ${formatDate(c.date, "long")}`}
-              >
-                Open correction
-              </button>
-            </td>
-            <td className="mb-report-cell mb-tax__label">
-              <Original c={c} open={open} />
-            </td>
-            <td className="mb-report-cell mb-tax__label">{c.note}</td>
-            <td className="mb-report-cell mb-tax__rule">{linesText(c)}</td>
+    // Dense and wide: on a phone it scrolls sideways in its own container, never the page (spec §8.10).
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-scrollable (WCAG 2.1.1)
+    <section className="mb-report__scroll" aria-label="Prior-period corrections, scrollable" tabIndex={0}>
+      <table className="mb-report-table mb-report-table--dense mb-tax__table" aria-label="Prior-period corrections">
+        <thead>
+          <tr>
+            {HEADERS.map((h) => (
+              <th key={h} scope="col" className="mb-report-cell mb-report-cell--head">
+                {h}
+              </th>
+            ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {list.map((c) => (
+            <tr key={c.entryId} className="mb-report-table__row">
+              <td className="mb-report-cell">{formatDate(c.date, "long")}</td>
+              <td className="mb-report-cell">
+                <button
+                  type="button"
+                  className="mb-tax__name"
+                  onClick={() => open(c.entryId)}
+                  aria-label={`Open correction of ${formatDate(c.date, "long")}`}
+                >
+                  Open correction
+                </button>
+              </td>
+              <td className="mb-report-cell mb-tax__label">
+                <Original c={c} open={open} />
+              </td>
+              <td className="mb-report-cell mb-tax__label">{c.note}</td>
+              <td className="mb-report-cell mb-tax__rule">{linesText(c)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 

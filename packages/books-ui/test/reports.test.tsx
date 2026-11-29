@@ -11,9 +11,12 @@ import {
   type CashFlow,
   type EntryDetail,
   GeneralLedgerScreen,
+  JournalEntriesScreen,
   type LedgerNode,
   type LineResult,
   type LineRow,
+  type PriorPeriodCorrection,
+  PriorPeriodCorrectionsScreen,
   type ProfitAndLoss,
   type ReportColumn,
   type ReportRow,
@@ -23,7 +26,16 @@ import {
 } from "../src/index";
 import { reportCsv } from "../src/screens/reports/csv";
 import { balanceSheetModel, cashFlowModel, profitAndLossModel } from "../src/screens/reports/model";
-import { captureDownloads, defaultRoutes, LocationProbe, mockFetch, stubLayout, WORKING } from "./helpers";
+import {
+  captureDownloads,
+  defaultRoutes,
+  LocationProbe,
+  mockFetch,
+  renderInShell,
+  stubLayout,
+  WORKING,
+} from "./helpers";
+import { journalRoutes } from "./journal-fixtures";
 
 // ---- Fixture-shaped API responses (cents are integer strings, on each row's natural side) ----
 
@@ -565,6 +577,41 @@ describe("Plain report names (spec §9) and the report switch (R16)", () => {
       routesWith({ [`GET ${co}/reports/trial-balance`]: trialBalance("110000") }),
     );
     expect(await screen.findByRole("table", { name: "Trial balance" })).toHaveClass("mb-report-table--dense");
+    cleanup();
+
+    // Journal entries and Prior-period corrections: dense, each in its own keyboard-scrollable region.
+    renderInShell("/journal-entries?from=2026-01-01&to=2026-12-31", journalRoutes(), [
+      { path: "journal-entries", element: <JournalEntriesScreen /> },
+    ]);
+    const journal = await screen.findByRole("table", { name: "Journal entries" });
+    expect(journal).toHaveClass("mb-journal");
+    expect(journal.parentElement).toHaveAttribute("aria-label", "Journal entries, scrollable");
+    expect(journal.parentElement).toHaveAttribute("tabindex", "0");
+    cleanup();
+
+    const correction: PriorPeriodCorrection = {
+      entryId: "c1",
+      date: "2026-02-01",
+      originalEntryId: null,
+      originalDate: "2026-01-12",
+      originalDescription: "Dinner",
+      note: "It was travel",
+      lines: [
+        { ledgerName: "Travel", amountCents: "4000" },
+        { ledgerName: "Meals", amountCents: "-4000" },
+      ],
+      heldImportRow: false,
+    };
+    renderInShell(
+      "/reports/prior-period-corrections",
+      { ...defaultRoutes(), [`GET ${co}/reports/prior-period-corrections`]: [correction] },
+      [{ path: "reports/prior-period-corrections", element: <PriorPeriodCorrectionsScreen /> }],
+    );
+    const corrections = await screen.findByRole("table", { name: "Prior-period corrections" });
+    expect(corrections).toHaveClass("mb-report-table--dense");
+    expect(corrections.parentElement).toHaveClass("mb-report__scroll");
+    expect(corrections.parentElement).toHaveAttribute("aria-label", "Prior-period corrections, scrollable");
+    expect(corrections.parentElement).toHaveAttribute("tabindex", "0");
   });
 });
 

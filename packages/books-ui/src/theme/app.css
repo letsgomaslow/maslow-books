@@ -409,6 +409,17 @@ fieldset {
   text-decoration: underline;
 }
 
+.mb-help-term__term {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+/* #B8C4D9 on navy (spec §8.15). */
+.mb-help-term__cpa {
+  font-size: 13px;
+  color: var(--maslow-dark-text-secondary);
+}
+
 .mb-help-term__popover[hidden] {
   display: none;
 }
@@ -2762,6 +2773,23 @@ kbd {
   border-bottom: 0;
 }
 
+/* The header cells are opaque, so the corner ones take the panel's curve (as the tax tables do). */
+.mb-coa thead th:first-child {
+  border-top-left-radius: var(--coach-radius-panel);
+}
+
+.mb-coa thead th:last-child {
+  border-top-right-radius: var(--coach-radius-panel);
+}
+
+.mb-coa tbody tr:last-child > :is(td, th):first-child {
+  border-bottom-left-radius: var(--coach-radius-panel);
+}
+
+.mb-coa tbody tr:last-child > :is(td, th):last-child {
+  border-bottom-right-radius: var(--coach-radius-panel);
+}
+
 /* Journal entries is one of the accountant's dense tables: 36px rows, 13px text, and on a phone it scrolls sideways
    in its own white panel, never the page (spec §8.10). */
 .mb-journal__scroll {
@@ -3349,21 +3377,6 @@ kbd {
 
 .mb-app--narrow .mb-page-header__title {
   font: var(--coach-type-page-phone);
-}
-
-/* Touch targets are 44px or more on a phone, in the page and in dialogs and panels (spec §11). */
-@media (max-width: 799px) {
-  .mb-button,
-  .mb-input,
-  .mb-select,
-  .mb-chip {
-    min-height: 44px;
-  }
-
-  .mb-icon-button {
-    min-width: 44px;
-    min-height: 44px;
-  }
 }
 
 /* The open page's name beside the mark; the page's own h1 keeps every word, so this one may shorten. */
@@ -4128,6 +4141,10 @@ a.mb-button {
   border-bottom: 0;
 }
 
+.mb-report__scroll > .mb-tax__table {
+  border: 0;
+}
+
 .mb-tax__label {
   min-width: 240px;
   white-space: normal;
@@ -4742,4 +4759,26 @@ a.mb-button {
 .mb-entry-tags > legend {
   padding: 0;
   margin-bottom: 8px;
+}
+
+/*
+ * Touch targets are 44px or more on a phone, in the page and in dialogs, panels and toasts (spec §11). Last in the
+ * file on purpose: at equal specificity it wins over any screen's own control height above (e.g. .mb-recon__month).
+ */
+@media (max-width: 799px) {
+  .mb-button,
+  .mb-input,
+  .mb-select,
+  .mb-chip,
+  .mb-report-switch__link,
+  .mb-tabs__tab,
+  .mb-toast__action {
+    min-height: 44px;
+  }
+
+  .mb-icon-button,
+  .mb-toast__close {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
