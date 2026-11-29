@@ -18,36 +18,71 @@ a copy and your OK to merge. **Spec:** `docs/superpowers/specs/2026-11-28-coach-
 | Home (§6.1) | A letter, figures, a Questions card and "Coming up". It says "Can't tell yet" when data is missing and claims only what it checked. | Task 6: `186d91d`, `a07a6c6` |
 | The §9 words (not the accountant's name) | "Wrap up [Month]", "Lock [Month]", "Locked", "Send to your accountant". "Send to my CPA" is retired. A new "Wrap up" glossary entry. | Task 9: `93b59dd`, `e454b11` |
 | Every §5.1 route in the Coach look | Dialogs, side panel, toasts, the glossary **?**, Money, Questions, Taxes, Settings, Help, onboarding, Welcome and the 404. Report-kind switch on report pages. | Task 10: `bfacb8e`, `775f4d6`, `9bad578`, `3f64784`, `a428fbd`, `855080b`, `6b1bcad`, `8880545`, `c1abf01` |
-| Phone layouts at 390px | One-row phone header, 44px touch targets, owner tables that stack, two-line rows in the transactions list and import review, a Filters fold on phone, `viewport-fit=cover`. A 64-run tour at 390 and 1440 checks fit, errors and tabs. | Task 11: `2659e61`, `58a21d6`, `0dce73a`, `ebcea33`, `8b4f5ab`, `3ba34ab`, `b02a40d`, `b17b5d6` |
-| Verification and this doc | Task 12: this doc and the screenshots. | this commit |
+| Phone layouts at 390px | One-row phone header, 44px touch targets, owner tables that stack, two-line rows in the transactions list and import review, a Filters fold on phone, `viewport-fit=cover`. A 64-run tour at 390 and 1440 checks fit, errors and tabs (70 runs since the fix wave). | Task 11: `2659e61`, `58a21d6`, `0dce73a`, `ebcea33`, `8b4f5ab`, `3ba34ab`, `b02a40d`, `b17b5d6` |
+| Verification and this doc | Task 12: this doc and the screenshots. | Task 12: `682b901` |
+| Final review fixes | Old Home's figures on Money › Overview with the period picker (R23); one Questions count (R24); Help points at Questions (R25); the bank-match all-clear needs a real comparison (R26); the dead Estimated tax card removed; the tour covers Welcome, setup and the 404. | `19a7c87`, `20bfe9a`, `e3c4f42`, `f324cf7`, `82b7c05`, `676456a`, and the commit that updates this doc |
 
 Stays the same, as the spec says: data, the API, existing web addresses (only the `/taxes` target changed), engines,
 and the glossary content apart from "Wrap up". `git diff --stat e865c97..HEAD -- packages/books-core` is empty: no core
 code changed.
 
-## Verification (at `b17b5d6`, plus this docs commit)
+## Verification (after the final review's fix wave, at `676456a`, plus this docs commit)
 
-Logs are in the git-ignored SDD folder: `task-12-unit.log` and `task-12-e2e.log`.
+Logs are in the git-ignored SDD folder: `final-fix-unit.log` and `final-fix-e2e.log` (each fix commit's gate is in
+`final-fix-*-gate.log`). The Task 12 run (at `b17b5d6`) is in `task-12-unit.log` and `task-12-e2e.log`.
 
-- **lint:** `Checked 715 files. No fixes applied.` Exit 0.
+- **lint:** `Checked 715 files in 490ms. No fixes applied.` Exit 0.
 - **typecheck:** clean in core, ui and local. Exit 0.
 - **npm test (full, including books-core):**
   - core: 98 files passed, 1 skipped; 1373 tests passed, 1 skipped.
-  - ui: 61 files passed; 934 tests passed.
+  - ui: 60 files passed; 950 tests passed.
   - local: 32 files passed; 429 tests passed.
-  - Exit 0. **No failures at all, so no load re-runs were needed (R11).** The machine load was low (about 3).
+  - Exit 0. **No failures, so no load re-runs were needed (R11)**, though the load average was about 35.
+  - Against Task 12 (ui 61 files, 934 tests): the fix wave added 27 ui tests and removed the 11 tests of the deleted
+    Estimated tax card (and its file). Core and local are unchanged.
   - The `e865c97` baseline, taken under load 80, had core 1367/1374 with 6 timing failures, ui 766/767 with 1 timeout,
-    and local 429/429. Core is now 1373 tests (the 6 that timed out at baseline now pass, 1 skipped as before). The ui
-    suite grew from 767 to 934 tests. Local is unchanged.
-- **e2e (full, from a copy outside the dot-folder, via `e2e.sh`):** 115 passed, 0 failed (2.1 minutes). The baseline was
-  40. The 115 are the old specs (updated only where nav labels or structure changed, R6) plus `coach-tour.spec.ts`,
-  which visits every route at 1440 and 390 (64 runs).
+    and local 429/429.
+- **e2e (full, from a copy outside the dot-folder, via `e2e.sh`):** 123 passed, 0 failed (2.5 minutes). The baseline was
+  40. The 123 are the old specs (updated only where nav labels or structure changed, R6) plus `coach-tour.spec.ts`,
+  which now visits every route, the 404 page, Welcome and setup at 1440 and 390 (70 runs), and `/money` in the
+  period-picker fit checks at 800 and 960.
 - **axe:** axe not available. `@axe-core/playwright` is not a dependency, and it was not added without your OK. The
   tour checks fit, console errors and the right tabs. It does not check colour contrast or ARIA rules the way axe does.
   So the spec's "axe finds no new violations" is **not verified**.
 - **Screenshots:** `docs/superpowers/plans/coach-phase-2-shots/`. Home, Questions, Money, Taxes and Settings, each at
-  1440 and 390 (`home-1440.png`, `home-390.png`, and so on). Taken from the demo business built in a temporary copy
-  (the e2e fixture, then **Open the demo business**). Viewport shots, not full page.
+  1440 and 390 (`home-1440.png`, `home-390.png`, and so on), plus `money-figures-1440.png` and `money-figures-390.png`
+  scrolled to "How the business did". Home and Money were re-taken after the fix wave (the demo's Home now reads "10
+  waiting for your OK" with "4 other questions are waiting", and the badge and the Questions card both say 5);
+  Questions, Taxes and Settings are from Task 12. Taken from the demo business on a temporary copy (port 5191, its own
+  empty data folder, then **Explore the demo business**). Viewport shots, not full page.
+
+## Final review and its fix wave
+
+A whole-branch review (`e865c97..682b901`) returned "ready to merge, with fixes". What it found and what changed:
+
+- **Old Home's figures had no home (critical).** Months of cash left, cash added per month, the change against the
+  period before, net margin, expense ratio, the top categories with their general-ledger drill-downs, and the choice
+  of period were all dropped with old Home. They now sit on Money › Overview under "How the business did", plain words
+  first with the accounting name under each (ruling R23), read from the same dashboard call as the charts. `/money`
+  shows the period picker (default last month). The month in progress is compared with the same days of the month
+  before, and the section says which days ("Nov 1–27 vs Oct 1–27"). **Cash per account is Cash today's alone:** the
+  old card listed each account's cash at the period's end, but `/money` already lists each account's balance today,
+  and two cash totals on one page (from different account sets, and on "This month" both dated today) could disagree.
+  The period-end cash still drives "Months of cash left", which says it assumes cash keeps going out as it did in the
+  period; the period-end balances per account are on "What you own and owe" for the same period.
+- **One count, named units.** The badge, Home's Questions card, the letter's lead and Questions' empty state now share
+  one count: Needs you's count plus the receipts waiting (ruling R24). Questions no longer adds open tasks (the
+  `toFix` items already count them). **The two numbers on the demo are two units:** the headline "10 waiting for your
+  OK" counts the transactions inside one item, while the badge's 5 counts questions. The lead now names its unit:
+  "This needs you first. 4 other questions are waiting." Questions shows one empty message, not two.
+- **Help pointed at the old nav.** Help now says Questions, Wrap up a month and Money › Accounts, and the glossary calls
+  Needs you "the list on Questions" (ruling R25). Anchors and meanings are unchanged.
+- **The bank-match all-clear could be empty.** With nothing off and nothing missing, the dashboard's 0 / 0 can still
+  mean nothing was compared. The claim now also needs a period in the window that was compared with its statement and
+  matched, read from the existing reconciliation periods (ruling R26). No API change. A statement-date check was
+  considered and dropped: it cannot tell a real October match from an idle October.
+- **Smaller fixes.** The unused Estimated tax card, its tests and its CSS are gone (its helpers moved to
+  `screens/home/estimatedTax.ts`). The tour now visits Welcome, setup and the 404 page too.
 
 ## Deviations and controller rulings
 
@@ -106,6 +141,20 @@ rows the plan says).
   lint ignore and a reason), not in a script that patches the page after it renders. This covers panels that render
   outside the page. Cost: none.
 
+**Final review rulings** (word for word from the controller's ledger)
+- **R23.** Ruling: port the old Home dashboard figures into Money › Overview (UI-only, data already in useDashboard)
+  and give /money the period picker (Overview pill usesPeriod + PERIOD_PAGES) — spec §2 Goal 1 "one home or explicitly
+  parked"; Money answers "where does my money stand". — Cost if wrong: Money Overview gets busier; owner may prefer to
+  park some figures.
+- **R24.** Ruling: one shared Questions-count helper for badge, Home card, letter lead and Questions' empty state; the
+  lead names its unit ("N other questions are waiting"); the §6.1 headline wording stays. — Cost: none.
+- **R25.** Ruling: Help's directions and the glossary line "the list on Home" are corrected to Questions / Wrap up — a
+  factual pointer, not a change of meaning; §10.1's "glossary unchanged" protects meanings. — Cost: owner may want the
+  glossary line left; easy revert.
+- **R26.** Ruling: the Task 6 park on the bank-match all-clear is overturned (spec §2 anti-goal names this case):
+  tighten with a UI-only condition proven by a test (e.g. some live account's lastImport.periodEnd >= lastMonthEnd),
+  or drop the check. — Cost: the all-clear lists one fewer check.
+
 **Decisions to know about**
 - **Focus ring (spec §7.1 note 2).** The double ring was kept, as built in Task 1: a 3px `#73C1AE` outline with a 1px
   navy inner ring. It passes the 3:1 rule that `#73C1AE` alone (about 2:1 on white) does not. The spec let the builder
@@ -122,9 +171,6 @@ rows the plan says).
 **Parked with a ruling (real, not fixed in Phase 2)**
 - **No `?` on Kept (§8.3).** There is no glossary entry for it, and the plan adds none beyond "Wrap up". Add the entry
   and the `?` together later.
-- **Home's "bank matches" all-clear can be vacuous.** It can claim a match when every period in the window had nothing
-  to reconcile (0 of 0). Closing it needs a compared-period count from core `dashboard/metrics.ts`, an API change
-  Phase 2 forbids. For Phase 3 or later.
 
 **Not built, needs more than CSS or a small change**
 - Per-entry batch rows on Questions (§8.7). Groups stay per payee.
@@ -136,7 +182,7 @@ rows the plan says).
 **Gaps and rough edges, by area**
 - *Home:* the "Coming up" list silently drops the Wrap up and Send lines if Needs you fails to load. The read-only
   copy says "read-only copy" twice. The Getting-started card sits between the letter and the figures (outside the
-  §6.1 order). `oneThing` assumes the Needs-you count equals its item count. The 1099 "Coming up" line was skipped.
+  §6.1 order). The 1099 "Coming up" line was skipped.
   The freshness line counts uploaded accounts under "synced" wording only where Mercury is connected (fixed for the
   split; check on a mixed business).
 - *Questions:* the counts (To fix, receipts) stay silent if their load fails. Duplicate `.mb-needs-groups` rules in
@@ -175,8 +221,6 @@ Phase 2 hands these to Phase 3:
 - **Send to your accountant and the Taxes screens** use "your accountant" today, as plain words, until the name
   helper exists.
 - **Tax money** still opens as today's settings-style form. Task 16 replaces it.
-- **The vacuous bank-match all-clear** (above) needs a small core addition. Decide whether Task 14's API change can
-  carry it.
 - **The 1099 "Coming up" line** was skipped in Task 6.
 
 ## Walk through it on a copy
@@ -226,8 +270,11 @@ from a copy of this worktree, not from inside `.claude/`. These commands use por
    - Settings, Help, and a **?** beside a glossary word (term, meaning, "Your accountant may say").
    - Tab with the keyboard: the focus ring should show on every control.
    - Try **Reset demo** and the read-only copy if you have one: no control that writes should be live there.
-   - Home's headline counts and the Questions badge may differ (for example "10 waiting" with a badge of 5 on the
-     demo). Check they make sense to you; this doc did not verify why.
+   - Home's headline and the Questions badge count different things: on the demo, "10 waiting for your OK" is ten
+     transactions in one question, and the badge's 5 is five questions. The lead under the headline says "4 other
+     questions are waiting", so the two add up.
+   - Money › Overview: pick a month in the period picker and read "How the business did" (months of cash left, the
+     changes against the month before, the top categories, each opening its general ledger for that month).
 
 5. **Stop and clean up** when done: press Ctrl+C, then `rm -rf "$HOME/coach-phase-2-copy" "$HOME/coach-phase-2-data"`.
 
