@@ -41,6 +41,10 @@ export const NO_DATA_TEXT =
 /** Whether `date` is within `FRESH_DAYS` of `today`. */
 const isFresh = (date: IsoDate, today: IsoDate): boolean => date >= addDays(today, -FRESH_DAYS);
 
+/** `Nov 3` in today's year, else `Nov 3, 2025`. */
+const dayText = (date: IsoDate, today: IsoDate): string =>
+  formatDate(date, date.slice(0, 4) === today.slice(0, 4) ? "short" : "long");
+
 /** Which letter Home shows (spec §6.1). `aiNote` and `cpaReady` never change it. */
 export function letterState({ items, newestDataAt, today, checks }: LetterInput): LetterState {
   const problem = items.find((i) => i.kind === "syncProblem");
@@ -49,7 +53,7 @@ export function letterState({ items, newestDataAt, today, checks }: LetterInput)
   }
   if (newestDataAt === null) return { kind: "cantTell", missing: NO_DATA_TEXT };
   if (!isFresh(newestDataAt, today)) {
-    return { kind: "cantTell", missing: `The newest bank data is from ${formatDate(newestDataAt, "short")}.` };
+    return { kind: "cantTell", missing: `Your bank data was last updated ${dayText(newestDataAt, today)}.` };
   }
   const action = items.find((i) => ACTION_KINDS.has(i.kind));
   if (action) return { kind: "oneThing", item: action };
@@ -74,15 +78,13 @@ export function namesText(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** `Nov 3` in today's year, else `Nov 3, 2025`. */
-const dayText = (date: IsoDate, today: IsoDate): string =>
-  formatDate(date, date.slice(0, 4) === today.slice(0, 4) ? "short" : "long");
-
 /** Where the letter's data comes from: the last Mercury sync, and the accounts with imported data. */
 export interface DataSources {
   lastOkAt: string | null;
-  /** The Mercury accounts the sync keeps. */
+  /** The Mercury accounts the last sync kept (Mercury's names), for when no mapped account is in the books yet. */
   mercuryNames: string[];
+  /** The books' accounts the Mercury sync fills (each mapped Mercury account's source account). */
+  mercurySourceIds: ReadonlySet<string>;
   accounts: SourceAccount[];
   now: Date;
 }
@@ -92,17 +94,41 @@ function newestImport(accounts: SourceAccount[]): IsoDate | null {
   return newestDataAt(null, accounts);
 }
 
-/** "Based on Checking and Amex, synced today at 7:42 AM." Always a sentence, even with no data (spec §6.1). */
-export function freshnessText({ lastOkAt, mercuryNames, accounts, now }: DataSources): string {
-  const withData = live(accounts).filter((a) => a.lastImport !== null);
-  const names = withData.map((a) => a.name);
+/**
+ * Live accounts split into those the Mercury sync fills and those with uploaded statements. Before a good sync,
+ * every account with data counts by its statements.
+ */
+function splitAccounts({ accounts, mercurySourceIds, lastOkAt }: DataSources) {
+  const bySync = (a: SourceAccount): boolean => lastOkAt !== null && mercurySourceIds.has(a.id);
+  return {
+    synced: live(accounts).filter(bySync),
+    uploaded: live(accounts).filter((a) => a.lastImport !== null && !bySync(a)),
+  };
+}
+
+/** `A, B, and C` for clauses that hold their own commas. */
+const clausesText = (parts: string[]): string =>
+  parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}`;
+
+/**
+ * "Based on Checking, synced today at 7:42 AM, and Amex, statement added Nov 3." Synced accounts carry the sync time,
+ * uploaded ones each their own latest statement, so a stale upload never hides behind a fresh sync. Always a
+ * sentence, even with no data (spec §6.1).
+ */
+export function freshnessText(sources: DataSources): string {
+  const { lastOkAt, mercuryNames, now } = sources;
+  const today = todayIso(now);
+  const { synced, uploaded } = splitAccounts(sources);
+  const parts: string[] = [];
   if (lastOkAt) {
-    const from = names.length > 0 ? names : mercuryNames.length > 0 ? mercuryNames : ["Mercury"];
-    return `Based on ${namesText(from)}, synced ${syncedWhen(lastOkAt, now)}.`;
+    const names = synced.length > 0 ? synced.map((a) => a.name) : mercuryNames.length > 0 ? mercuryNames : ["Mercury"];
+    parts.push(`${namesText(names)}, synced ${syncedWhen(lastOkAt, now)}`);
   }
-  const newest = newestImport(withData);
-  if (newest === null) return "No bank data yet: nothing has been synced or imported.";
-  return `Based on ${namesText(names)}, last statement imported ${dayText(newest, todayIso(now))}.`;
+  for (const a of uploaded) {
+    if (a.lastImport) parts.push(`${a.name}, statement added ${dayText(a.lastImport.date, today)}`);
+  }
+  if (parts.length === 0) return "No bank data yet: nothing has been synced or imported.";
+  return `Based on ${clausesText(parts)}.`;
 }
 
 /** What the dashboard says about matching the bank, after the last lock through the end of last month. */
@@ -111,36 +137,47 @@ export interface BankMatch {
   noStatement: number;
 }
 
+export interface CheckFacts extends DataSources {
+  today: IsoDate;
+  closeDate: IsoDate | null;
+  booksStartDate: IsoDate;
+  match: BankMatch | null;
+}
+
+/** The fresh sync and the fresh uploads: whichever brought the newest data is listed. */
+function freshnessChecks(facts: CheckFacts): { label: string; ran: boolean }[] {
+  const { lastOkAt, mercuryNames, now, today } = facts;
+  const checks: { label: string; ran: boolean }[] = [];
+  if (lastOkAt) {
+    const names = mercuryNames.length > 0 ? namesText(mercuryNames) : "Mercury";
+    const fresh = isFresh(todayIso(new Date(lastOkAt)), today);
+    checks.push({ label: `${names} synced ${syncedWhen(lastOkAt, now)}`, ran: fresh });
+  }
+  const recent = splitAccounts(facts).uploaded.filter((a) => a.lastImport && isFresh(a.lastImport.date, today));
+  const newest = newestImport(recent);
+  const label = `Statements added for ${namesText(recent.map((a) => a.name))}, the newest on ${newest ? dayText(newest, today) : ""}`;
+  checks.push({ label, ran: newest !== null });
+  return checks;
+}
+
 /**
  * The checks the all-clear letter may list, each marked `ran` only when the app really checked it with fresh data:
- * a recent sync or import, last month locked, and every statement since the lock matching the books. A match check
- * over an empty window (last month already locked) checked nothing, so it is never claimed.
+ * a recent sync or upload, last month locked, and every statement since the lock matching the books. The match is
+ * claimed only over a window that holds a month to compare: after the lock, from the books' start, through last
+ * month, with an account holding data. Otherwise the dashboard's 0 / 0 compared nothing.
  */
-export function homeChecks(
-  sources: DataSources & { today: IsoDate; closeDate: IsoDate | null; match: BankMatch | null },
-): { label: string; ran: boolean }[] {
-  const { lastOkAt, mercuryNames, accounts, now, today, closeDate, match } = sources;
-  const checks: { label: string; ran: boolean }[] = [];
-  // The newest data is a fresh sync or a fresh import: whichever it is, it is listed.
-  if (lastOkAt && isFresh(todayIso(new Date(lastOkAt)), today)) {
-    const names = mercuryNames.length > 0 ? namesText(mercuryNames) : "Mercury";
-    checks.push({ label: `${names} synced ${syncedWhen(lastOkAt, now)}`, ran: true });
-  } else {
-    const recent = live(accounts).filter((a) => a.lastImport && isFresh(a.lastImport.date, today));
-    const newest = newestImport(recent);
-    const names = namesText(recent.map((a) => a.name));
-    const label = newest ? `Statements imported for ${names}, the newest on ${dayText(newest, today)}` : "";
-    checks.push({ label, ran: newest !== null });
-  }
+export function homeChecks(facts: CheckFacts): { label: string; ran: boolean }[] {
+  const { accounts, today, closeDate, booksStartDate, match } = facts;
+  const checks = freshnessChecks(facts);
   const lastMonthEnd = lastDay(addMonths(monthOf(today), -1));
   const locked = closeDate !== null && closeDate >= lastMonthEnd;
   checks.push({ label: `${monthName(lastMonthEnd, today)} is locked`, ran: locked });
-  // With no account holding data there is nothing to compare, so a clean count proves nothing.
+  const window = !locked && booksStartDate <= lastMonthEnd;
   const compared = live(accounts).some((a) => a.lastImport !== null);
   const matched = match !== null && match.bankMismatch === 0 && match.noStatement === 0;
   checks.push({
     label: `Your books match the bank statements through ${dayText(lastMonthEnd, today)}`,
-    ran: !locked && compared && matched,
+    ran: window && compared && matched,
   });
   return checks;
 }

@@ -2,9 +2,11 @@ import { useId } from "react";
 import { Link } from "react-router";
 import {
   useDashboard,
+  useMercuryAccounts,
   useMercuryConnection,
   useMercurySyncStatus,
   useNeedsYou,
+  useReceipts,
   useSourceAccounts,
 } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
@@ -12,8 +14,16 @@ import type { IsoDate, NeedsYouItem } from "../../api/types";
 import { Checklist } from "../../components/coach/Checklist";
 import { Icon } from "../../components/icons";
 import { RetryButton, useLoadFailure } from "../../components/LoadFailure";
+import { plural } from "../reconciliation/reconcileText";
 import { taskFix } from "../tasks/taskFix";
-import { freshnessText, homeChecks, type LetterState, letterState, newestDataAt } from "./letterState";
+import {
+  type DataSources,
+  freshnessText,
+  homeChecks,
+  type LetterState,
+  letterState,
+  newestDataAt,
+} from "./letterState";
 import { booksNotBankTo, mappingRow, matchPaymentTo } from "./NeedsYouList";
 import {
   approveHeading,
@@ -84,9 +94,28 @@ interface Copy {
   checks?: string[];
 }
 
-/** What waits behind the first thing, on Questions (`aiNote` and `cpaReady` aren't questions). */
-const waitingCount = (items: NeedsYouItem[]): number =>
-  items.filter((i) => i.kind !== "aiNote" && i.kind !== "cpaReady").length;
+interface CopyContext {
+  items: NeedsYouItem[];
+  /** Receipts waiting for a match; null when that list couldn't be read. */
+  receipts: number | null;
+  today: IsoDate;
+  connected: boolean;
+}
+
+/** What else waits on Questions besides the letter's item, counted as the Questions card counts it. */
+function oneThingLead(ctx: CopyContext): string {
+  if (ctx.receipts === null) return "This needs you first. More may wait on Questions.";
+  const others = ctx.items.length + ctx.receipts - 1;
+  if (others <= 0) return "This is the only thing waiting for you.";
+  return `This needs you first. ${others} more ${others === 1 ? "waits" : "wait"} on Questions.`;
+}
+
+/** Whether anything besides Needs you waits: receipts to match (unknown counts as maybe). */
+function receiptsLine(receipts: number | null): string | null {
+  if (receipts === 0) return null;
+  if (receipts === null) return "Receipts to match may also wait on Questions.";
+  return `${plural(receipts, "receipt")} ${receipts === 1 ? "waits" : "wait"} to be matched on Questions.`;
+}
 
 /** The catch-up step for stale or missing data: Sync when Mercury is connected, else a statement. */
 function catchUp(connected: boolean): { sentence: string; go?: Go } {
@@ -98,7 +127,7 @@ function catchUp(connected: boolean): { sentence: string; go?: Go } {
 }
 
 /** The letter's words and buttons for its state. */
-function letterCopy(state: LetterState, ctx: { items: NeedsYouItem[]; today: IsoDate; connected: boolean }): Copy {
+function letterCopy(state: LetterState, ctx: CopyContext): Copy {
   switch (state.kind) {
     case "cantTell": {
       if (ctx.items.some((i) => i.kind === "syncProblem")) {
@@ -110,69 +139,77 @@ function letterCopy(state: LetterState, ctx: { items: NeedsYouItem[]; today: Iso
     }
     case "oneThing": {
       const { text, go } = itemCopy(state.item, ctx.today);
-      const others = waitingCount(ctx.items) - 1;
-      const lead =
-        others > 0
-          ? `This needs you first. ${others} more ${others === 1 ? "waits" : "wait"} on Questions.`
-          : "This is the only thing waiting for you.";
-      const secondary = others > 0 && go.to !== "/questions" ? { to: "/questions", label: "See all" } : undefined;
+      const lead = oneThingLead(ctx);
+      const more = lead !== "This is the only thing waiting for you.";
+      const secondary = more && go.to !== "/questions" ? { to: "/questions", label: "See all" } : undefined;
       return { headline: text, lead, primary: go, secondary };
     }
     case "readyToWrapUp": {
       const month = monthName(state.month, ctx.today);
       return {
         headline: `${month} is ready to wrap up.`,
-        lead: "Nothing else needs you. Locking the month stops accidental changes to it.",
+        lead: `${receiptsLine(ctx.receipts) ?? "Nothing else needs you."} Locking the month stops accidental changes to it.`,
         primary: { to: "/month-end/lock", label: `Wrap up ${month}` },
       };
     }
-    case "allClear":
-      return {
-        headline: "All clear.",
-        lead:
-          state.checks.length > 0
-            ? "Nothing is waiting for you. Here is what the app checked, so you know what all clear covers."
-            : "Nothing is waiting for you.",
-        checks: state.checks,
-      };
+    case "allClear": {
+      const waiting = receiptsLine(ctx.receipts) ?? "Nothing is waiting for you.";
+      const covers = state.checks.length > 0 ? " Here is what the app checked, so you know what all clear covers." : "";
+      return { headline: "All clear.", lead: `${waiting}${covers}`, checks: state.checks };
+    }
   }
 }
 
-/** Everything the letter reads, and its state once all of it has loaded (null while any of it loads). */
-function useLetter(today: IsoDate, readOnly: boolean, now: Date) {
+/**
+ * Where the books' data comes from: the accounts, and (for a connected working business) the last good sync and
+ * which accounts it fills. Null while any of it loads; a failed connection or Mercury account read counts as none.
+ */
+function useSources(now: Date) {
   const { company } = useCompany();
   const working = company?.kind === "working" && !company.isDemo;
   const connection = useMercuryConnection(working);
   const connected = working && connection.data?.connected === true;
   const sync = useMercurySyncStatus(connected);
+  const mapped = useMercuryAccounts(connected);
   const accounts = useSourceAccounts();
-  const needs = useNeedsYou(!readOnly);
-  const dashboard = useDashboard(monthToDate(today));
-  // A failed connection read counts as not connected (as the header's Sync does); the rest must load.
-  const failure = useLoadFailure([accounts, ...(readOnly ? [] : [needs]), ...(connected ? [sync] : [])]);
-  const waiting =
-    (working && connection.isPending) ||
-    (connected && sync.isPending) ||
-    accounts.isPending ||
-    (!readOnly && needs.isPending) ||
-    dashboard.isPending;
-  if (failure || waiting || !accounts.data) return { failure, ready: null };
-  const lastOkAt = sync.data?.lastOkAt ?? null;
-  const sources = {
-    lastOkAt,
+  const loading =
+    (working && connection.isPending) || (connected && (sync.isPending || mapped.isPending)) || !accounts.data;
+  const queries = [accounts, ...(connected ? [sync] : [])];
+  if (loading || !accounts.data) return { connected, queries, sources: null };
+  const fills = (mapped.data ?? []).filter((m) => m.mapping !== null && !m.ignored && m.sourceAccountId);
+  const sources: DataSources = {
+    lastOkAt: sync.data?.lastOkAt ?? null,
     mercuryNames: (sync.data?.accounts ?? []).filter((a) => a.status === "synced").map((a) => a.name),
+    mercurySourceIds: new Set(fills.map((m) => m.sourceAccountId ?? "")),
     accounts: accounts.data,
     now,
   };
+  return { connected, queries, sources };
+}
+
+/** Everything the letter reads, and its state once all of it has loaded (`ready` is null until then). */
+function useLetter(today: IsoDate, readOnly: boolean, now: Date) {
+  const { company } = useCompany();
+  const { connected, queries, sources } = useSources(now);
+  const needs = useNeedsYou(!readOnly);
+  const receipts = useReceipts("needsReview", !readOnly);
+  const dashboard = useDashboard(monthToDate(today));
+  const failure = useLoadFailure([...queries, ...(readOnly ? [] : [needs])]);
+  const freshness = sources ? freshnessText(sources) : null;
+  const waiting = (!readOnly && (needs.isPending || receipts.isPending)) || dashboard.isPending;
+  if (failure || waiting || !sources) return { failure, freshness, ready: null };
   const items = needs.data?.items ?? [];
   const checks = homeChecks({
     ...sources,
     today,
     closeDate: company?.closeDate ?? null,
+    booksStartDate: company?.booksStartDate ?? today,
     match: dashboard.data?.attention ?? null,
   });
-  const state = letterState({ items, newestDataAt: newestDataAt(lastOkAt, accounts.data), today, checks });
-  return { failure, ready: { state, items, connected, freshness: freshnessText(sources) } };
+  const state = letterState({ items, newestDataAt: newestDataAt(sources.lastOkAt, sources.accounts), today, checks });
+  // A failed receipts read is "unknown", never "none".
+  const ctx = { items, receipts: receipts.data ? receipts.data.length : null, today, connected };
+  return { failure, freshness, ready: { state, ctx } };
 }
 
 function Buttons({ copy }: { copy: Copy }) {
@@ -214,9 +251,9 @@ const READ_ONLY: Copy = {
  */
 export function Letter({ today, readOnly, now = new Date() }: { today: IsoDate; readOnly: boolean; now?: Date }) {
   const id = useId();
-  const { failure, ready } = useLetter(today, readOnly, now);
+  const { failure, freshness, ready } = useLetter(today, readOnly, now);
   let copy: Copy | null = null;
-  if (ready) copy = readOnly ? READ_ONLY : letterCopy(ready.state, { ...ready, today });
+  if (ready) copy = readOnly ? READ_ONLY : letterCopy(ready.state, ready.ctx);
   else if (failure) {
     copy = { headline: "Can't tell yet.", lead: "The app couldn't read what it needs to check your books." };
   }
@@ -226,7 +263,7 @@ export function Letter({ today, readOnly, now = new Date() }: { today: IsoDate; 
       <h1 id={id} className="mb-letter__headline" tabIndex={-1}>
         {copy ? copy.headline : "Home"}
       </h1>
-      {copy ? <p className="mb-letter__lead">{copy.lead}</p> : <p className="mb-letter__lead">Loading…</p>}
+      <p className="mb-letter__lead">{copy ? copy.lead : "Loading…"}</p>
       {failure && !ready ? (
         <div className="mb-letter__actions">
           <RetryButton failure={failure} />
@@ -236,8 +273,8 @@ export function Letter({ today, readOnly, now = new Date() }: { today: IsoDate; 
       {copy?.checks && copy.checks.length > 0 ? (
         <Checklist items={copy.checks.map((title) => ({ state: "done" as const, title }))} />
       ) : null}
-      {ready ? <Freshness text={ready.freshness} /> : null}
-      {failure && !ready ? <Freshness text="The app couldn't read when your data last arrived." /> : null}
+      {freshness ? <Freshness text={freshness} /> : null}
+      {failure && !freshness ? <Freshness text="The app couldn't read when your data last arrived." /> : null}
     </section>
   );
 }

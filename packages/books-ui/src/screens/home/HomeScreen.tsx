@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { Link } from "react-router";
 import { useDashboard, useNeedsYou, useReceipts } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { IsoDate } from "../../api/types";
@@ -51,7 +52,8 @@ function MonthSoFar({ today }: { today: IsoDate }) {
 
 /**
  * The Questions card: how many wait and a link to them, or a mint panel when nothing does (never "0"). Nothing shows
- * until the lists have loaded, so the panel never flashes. The read-only mirror has no questions.
+ * until the lists have loaded, so the panel never flashes, and a list that failed to load never reads as nothing
+ * waiting. The read-only mirror has no questions.
  */
 function QuestionsCard({ readOnly }: { readOnly: boolean }) {
   const count = useQuestionsCount();
@@ -65,6 +67,14 @@ function QuestionsCard({ readOnly }: { readOnly: boolean }) {
     );
   }
   if (needs.isPending || receipts.isPending) return null;
+  // The count reads a failed list as empty (right for the badge); here it would be a false "nothing waits".
+  if (needs.isError || receipts.isError) {
+    return (
+      <p className="mb-home__note">
+        Couldn't load what's waiting for you. <Link to="/questions">Open Questions</Link>
+      </p>
+    );
+  }
   if (count === null) {
     return (
       <Panel tone="mint">

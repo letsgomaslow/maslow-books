@@ -1,13 +1,14 @@
 import { QueryClient } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   AppShell,
   BooksApiProvider,
   COMPANY_STORAGE_KEY,
   type Dashboard,
   HomeScreen,
+  type MercuryAccount,
   type MercurySyncStatus,
   type NeedsYou,
   type NeedsYouItem,
@@ -126,7 +127,79 @@ const main = () => screen.getByRole("main");
 /** A figure tile's text, found by its label. */
 const tile = (label: string) => within(main()).getByText(label, { selector: ".mb-figure__label" }).parentElement;
 
-afterEach(() => localStorage.clear());
+// The clock reads Saturday, November 28 at noon (only `Date` is faked: "synced today at …" is worded from it).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-28T12:00:00"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.clear();
+});
+
+const CONNECTED = { ...NOT_CONNECTED, connected: true, status: "connected", tokenLast4: "1234" };
+
+/** The sync status after a good run at `at`, keeping `names` (Mercury's names, all synced). */
+function syncStatus(at: string, names: string[] = []): MercurySyncStatus {
+  const accounts = names.map((name, i) => ({
+    mercuryAccountId: `mx-${i}`,
+    name,
+    status: "synced" as const,
+    fetched: 0,
+    posted: 0,
+    pending: 0,
+    duplicates: 0,
+    held: 0,
+    needsReview: 0,
+  }));
+  return {
+    lastRun: { id: "r-1", startedAt: at, finishedAt: at, ok: true, message: null, errorCode: null },
+    lastOkAt: at,
+    nextRunAfter: null,
+    accounts,
+    pendingReviewBatches: 0,
+    reviewBatches: [],
+    lastInvoiceSync: null,
+    running: null,
+    lastCategorize: null,
+  };
+}
+
+/** Mercury's checking account, mapped to the books' Checking (`sa-chk`). */
+const MERCURY_CHECKING: MercuryAccount = {
+  mercuryAccountId: "mx-0",
+  source: "accounts",
+  name: "Mercury Checking",
+  kind: "checking",
+  last4: "1111",
+  status: "active",
+  sourceAccountId: "sa-chk",
+  mapping: "user",
+  ignored: false,
+  proposal: null,
+  cardSign: null,
+  cardSignEvidence: null,
+  syncState: "ready",
+  statusText: "",
+};
+
+/** An Amex card whose last uploaded statement was added Nov 3. */
+const AMEX: SourceAccount = sourceAccount({
+  id: "sa-amex",
+  name: "Amex",
+  kind: "creditCard",
+  accountClass: "card",
+  lastImport: { batchId: "b-2", date: "2026-11-03", periodEnd: "2026-10-31" },
+});
+
+/** The checks the all-clear letter lists, as text. */
+async function allClearChecks(): Promise<(string | null)[]> {
+  await headline("All clear.");
+  const region = screen.getByRole("region", { name: "All clear." });
+  return within(region)
+    .getAllByRole("listitem")
+    .map((li) => li.textContent);
+}
 
 describe("Coach Home", () => {
   test("Home has no Needs you list, no charts and no period picker", async () => {
@@ -205,9 +278,22 @@ describe("Home's letter", () => {
   test("one thing: the first item that asks the owner to act, in the list's words, with a button to it", async () => {
     renderHome({ [`GET ${co}/needs-you`]: needsYou([AI_NOTE, READY, NEEDS_CATEGORY]) });
     await headline("4 need a category");
-    expect(screen.getByText("This needs you first. 1 more waits on Questions.")).toBeInTheDocument();
+    // What else waits is counted as the Questions card counts it.
+    expect(screen.getByText("This needs you first. 2 more wait on Questions.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /^3 questions waiting/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Questions" })).toHaveAttribute("href", "/questions");
-    expect(screen.getByText("Based on Checking, last statement imported Nov 27.")).toBeInTheDocument();
+    expect(screen.getByText("Based on Checking, statement added Nov 27.")).toBeInTheDocument();
+  });
+
+  test("one thing counts the receipts waiting on Questions too", async () => {
+    renderHome({
+      [`GET ${co}/needs-you`]: needsYou([NEEDS_CATEGORY]),
+      [`GET ${co}/receipts`]: [{ id: "r-1" }, { id: "r-2" }],
+    });
+    await headline("4 need a category");
+    expect(screen.getByText("This needs you first. 2 more wait on Questions.")).toBeInTheDocument();
+    expect(screen.queryByText("This is the only thing waiting for you.")).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /^3 questions waiting/ })).toBeInTheDocument();
   });
 
   test("ready to wrap up names the month, and its button opens Wrap up", async () => {
@@ -224,12 +310,43 @@ describe("Home's letter", () => {
 
   test("all clear lists only the checks that ran: no bank-match claim while a statement doesn't match", async () => {
     renderHome();
-    await headline("All clear.");
-    const region = screen.getByRole("region", { name: "All clear." });
-    const items = within(region)
-      .getAllByRole("listitem")
-      .map((li) => li.textContent);
-    expect(items).toEqual(["✓DoneStatements imported for Checking, the newest on Nov 27"]);
+    expect(await allClearChecks()).toEqual(["✓DoneStatements added for Checking, the newest on Nov 27"]);
+  });
+
+  test("all clear lists last month as locked, and claims no bank match over an empty window", async () => {
+    const matched = { ...DASHBOARD, attention: { ...DASHBOARD.attention, bankMismatch: 0 } };
+    renderHome({
+      "GET /api/companies": [{ ...WORKING, closeDate: "2026-10-31" }, MIRROR],
+      [`GET ${co}/dashboard`]: matched,
+    });
+    expect(await allClearChecks()).toEqual([
+      "✓DoneStatements added for Checking, the newest on Nov 27",
+      "✓DoneOctober is locked",
+    ]);
+  });
+
+  test("a business whose books start this month claims no bank match: nothing was compared", async () => {
+    const zero = { ...DASHBOARD, attention: { ...DASHBOARD.attention, bankMismatch: 0, noStatement: 0 } };
+    renderHome({
+      "GET /api/companies": [{ ...WORKING, closeDate: null, booksStartDate: "2026-11-01" }, MIRROR],
+      [`GET ${co}/dashboard`]: zero,
+    });
+    expect(await allClearChecks()).toEqual(["✓DoneStatements added for Checking, the newest on Nov 27"]);
+    expect(screen.queryByText(/match the bank statements/)).not.toBeInTheDocument();
+  });
+
+  test("Mercury and an uploaded card: the sync time for synced accounts, the upload date for the card", async () => {
+    renderHome({
+      [`GET ${co}/mercury/connection`]: CONNECTED,
+      [`GET ${co}/mercury/sync/status`]: syncStatus("2026-11-28T07:42:00", ["Mercury Checking"]),
+      [`GET ${co}/mercury/accounts`]: [MERCURY_CHECKING],
+      [`GET ${co}/source-accounts`]: [CHECKING, AMEX],
+    });
+    // The card's statement is 25 days old: only the sync is listed as checked.
+    expect(await allClearChecks()).toEqual(["✓DoneMercury Checking synced today at 7:42 AM"]);
+    expect(
+      screen.getByText("Based on Checking, synced today at 7:42 AM, and Amex, statement added Nov 3."),
+    ).toBeInTheDocument();
   });
 
   test("all clear claims the bank match once every statement since the lock matches", async () => {
@@ -249,26 +366,16 @@ describe("Home's letter", () => {
   });
 
   test("Mercury synced more than 7 days ago: can't tell yet, and Sync catches up", async () => {
-    const syncedAt = "2026-11-20T09:02:00";
-    const status: MercurySyncStatus = {
-      lastRun: { id: "r-1", startedAt: syncedAt, finishedAt: syncedAt, ok: true, message: null, errorCode: null },
-      lastOkAt: syncedAt,
-      nextRunAfter: null,
-      accounts: [],
-      pendingReviewBatches: 0,
-      reviewBatches: [],
-      lastInvoiceSync: null,
-      running: null,
-      lastCategorize: null,
-    };
+    const status = syncStatus("2026-11-20T09:02:00");
     renderHome({
-      [`GET ${co}/mercury/connection`]: { ...NOT_CONNECTED, connected: true, status: "connected", tokenLast4: "1234" },
+      [`GET ${co}/mercury/connection`]: CONNECTED,
       [`GET ${co}/mercury/sync/status`]: status,
+      [`GET ${co}/mercury/accounts`]: [],
       [`GET ${co}/source-accounts`]: [sourceAccount()],
     });
     await headline("Can't tell yet.");
     expect(
-      screen.getByText("The newest bank data is from Nov 20. Press Sync at the top to catch up."),
+      screen.getByText("Your bank data was last updated Nov 20. Press Sync at the top to catch up."),
     ).toBeInTheDocument();
     expect(screen.getByText("Based on Mercury, synced Nov 20 at 9:02 AM.")).toBeInTheDocument();
   });
@@ -276,7 +383,7 @@ describe("Home's letter", () => {
   test("a sync problem says can't tell yet and leads to Questions", async () => {
     const problem: NeedsYouItem = {
       kind: "syncProblem",
-      code: null as unknown as string,
+      code: "NETWORK_ERROR",
       message: "Couldn't reach Mercury.",
       fix: "tryAgain",
       mercuryAccountId: null,
@@ -291,6 +398,17 @@ describe("Home's letter", () => {
     await headline("Can't tell yet.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.queryByText("All clear.")).not.toBeInTheDocument();
+    // Nor does the Questions card reassure: it says it couldn't load, and links to Questions.
+    expect(await screen.findByText(/^Couldn't load what's waiting for you\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is waiting for you/)).not.toBeInTheDocument();
+  });
+
+  test("a failed receipts load never reads as nothing waiting", async () => {
+    renderHome({ [`GET ${co}/receipts`]: apiError(500, "INTERNAL", "Boom") });
+    await headline("All clear.");
+    expect(await screen.findByText(/^Couldn't load what's waiting for you\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing is waiting for you/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^Receipts to match may also wait on Questions\./)).toBeInTheDocument();
   });
 });
 
