@@ -84,6 +84,27 @@ A whole-branch review (`e865c97..682b901`) returned "ready to merge, with fixes"
 - **Smaller fixes.** The unused Estimated tax card, its tests and its CSS are gone (its helpers moved to
   `screens/home/estimatedTax.ts`). The tour now visits Welcome, setup and the 404 page too.
 
+## Behaviour and wording changes to check on the walkthrough
+
+Phase 2 was meant to change the look, not what things do. These are the places where it changed more than the look:
+
+- **Locking a month.** The button on the Wrap up page now says "Lock [Month]" (it said "Lock through…"; that wording
+  stays only when no single month is offered). Home's old one-click "Lock November" line is gone: locking happens on
+  the Wrap up page only (R13).
+- **Row checkboxes.** In the transactions list and import review, a click anywhere in the checkbox cell now selects
+  the row. Before, a click beside the small box opened the row. This applies on desktop too (Task 11).
+- **Filters on a phone.** On a phone the transaction filters are folded under "Filters", and open by themselves when
+  a filter is on (R21). Desktop is unchanged.
+- **The Questions count.** "Nothing waiting" on Questions now uses the badge's count (Needs you plus receipts). It no
+  longer adds open "To fix" tasks separately, because Needs you already lists them (R24).
+- **Period-end cash by account.** Old Home's "Cash by account / Total cash" for the chosen period is not on Money ›
+  Overview, so the page shows one cash total ("Cash today"). The same balances are on "What you own and owe" for that
+  period (R23).
+- **Two pairs of similar labels on Money › Overview.** "Money in / Money out" are revenue and expenses; "Cash in / Cash
+  out" are bank flows. Say if these read as the same thing to you.
+- **Help and one glossary line.** Help's steps and the Needs you glossary line now point at Questions and Wrap up,
+  not the old sidebar (R25). Meanings are unchanged.
+
 ## Deviations and controller rulings
 
 Each ruling has its reason and what it costs if it turns out wrong. R2 was withdrawn (a miscount; the table has the 32
