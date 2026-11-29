@@ -41,6 +41,14 @@ const ALL_PATHS = [
   "/chart-of-accounts",
   "/rules",
   "/help",
+  // The 404 page is inside the shell, so it has the tabs too.
+  "/no-such-page",
+];
+
+/** Pages outside the tabs: the welcome screen (outside the shell) and the setup wizard (the shell hides the tabs). */
+const NO_TABS: { path: string; url: RegExp; title: RegExp }[] = [
+  { path: "/welcome", url: /\/welcome$/, title: /^Welcome to Maslow Books$/ },
+  { path: "/onboarding", url: /\/onboarding(\/|$)/, title: /./ },
 ];
 
 /**
@@ -79,6 +87,16 @@ async function settle(page: Page): Promise<void> {
   await expect(page.getByText("Loading…", { exact: true })).toHaveCount(0);
 }
 
+/** The page body never scrolls sideways: not the document, and not <main>, which is the page's scroller. */
+async function expectNoSideScroll(page: Page): Promise<void> {
+  const [scroll, inner] = await page.evaluate<[number, number]>(
+    "[document.documentElement.scrollWidth, window.innerWidth]",
+  );
+  expect(scroll, `scrollWidth ${scroll} > innerWidth ${inner}`).toBeLessThanOrEqual(inner);
+  const main = await page.getByRole("main").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(main.scroll, `<main> scrollWidth ${main.scroll} > ${main.client}`).toBeLessThanOrEqual(main.client);
+}
+
 for (const width of [390, 1440]) {
   for (const path of ALL_PATHS) {
     test(`at ${width}px ${path} fits, logs no error, and has the right tabs`, async ({ page, batchId }) => {
@@ -87,13 +105,8 @@ for (const width of [390, 1440]) {
       await page.goto(path === BATCH ? `/import/${batchId}` : path);
       await settle(page);
 
-      // 1. The page body never scrolls sideways: not the document, and not <main>, which is the page's scroller.
-      const [scroll, inner] = await page.evaluate<[number, number]>(
-        "[document.documentElement.scrollWidth, window.innerWidth]",
-      );
-      expect(scroll, `scrollWidth ${scroll} > innerWidth ${inner}`).toBeLessThanOrEqual(inner);
-      const main = await page.getByRole("main").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-      expect(main.scroll, `<main> scrollWidth ${main.scroll} > ${main.client}`).toBeLessThanOrEqual(main.client);
+      // 1. The page body never scrolls sideways.
+      await expectNoSideScroll(page);
 
       // 2. No console errors.
       expect(errors).toEqual([]);
@@ -115,6 +128,21 @@ for (const width of [390, 1440]) {
           expect(box.scroll, "the grid scrolls sideways").toBeLessThanOrEqual(box.client);
         }
       }
+    });
+  }
+
+  for (const { path, url, title } of NO_TABS) {
+    test(`at ${width}px ${path} fits, logs no error, and shows no tabs`, async ({ page }) => {
+      const errors = collectErrors(page);
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.goto(path);
+      await settle(page);
+      // The page measured is the one asked for (setup resumes at its step; nothing sends it elsewhere).
+      await expect(page).toHaveURL(url);
+      await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(title);
+      await expectNoSideScroll(page);
+      expect(errors).toEqual([]);
+      await expect(page.locator("nav[aria-label=Main]")).toHaveCount(0);
     });
   }
 }
