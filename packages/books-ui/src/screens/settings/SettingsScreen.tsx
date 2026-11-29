@@ -60,7 +60,7 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
   const now = today ?? todayIso();
   const visible = SECTIONS.filter((s) => s.shown(company));
   return (
-    <div className="mb-settings">
+    <div className="mb-settings mb-settings--page">
       <PageHeader title="Settings" subtitle="Your business details, connections and data." />
       <Contents sections={visible} />
       {visible.map((s) => (

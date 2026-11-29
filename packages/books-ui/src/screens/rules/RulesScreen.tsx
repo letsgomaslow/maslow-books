@@ -208,7 +208,7 @@ export function RulesScreen() {
         subtitle="Tell the app how to sort a payee, so you don't have to each time."
         actions={
           readOnly ? null : (
-            <Button variant="primary" onClick={() => setEditing("new")}>
+            <Button variant="primary" size="lg" onClick={() => setEditing("new")}>
               New rule
             </Button>
           )

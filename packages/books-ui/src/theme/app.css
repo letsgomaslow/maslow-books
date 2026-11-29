@@ -2747,6 +2747,23 @@ kbd {
   margin-left: 8px;
 }
 
+.mb-coa {
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--coach-radius-panel);
+}
+
+.mb-coa tbody td,
+.mb-coa tbody th {
+  height: var(--coach-row);
+}
+
+.mb-coa tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
 /* Journal entries is one of the accountant's dense tables: 36px rows, 13px text, and on a phone it scrolls sideways
    in its own white panel, never the page (spec §8.10). */
 .mb-journal__scroll {
@@ -2821,11 +2838,12 @@ kbd {
 }
 
 .mb-ledger-form__locked {
-  padding: 8px 12px;
-  font-weight: 600;
-  color: var(--text-heading);
-  border: 1px solid var(--border-hairline);
-  box-shadow: inset 3px 0 0 var(--tone-warning);
+  padding: 12px 14px;
+  font-weight: 700;
+  color: var(--coach-amber-ink);
+  background: var(--coach-amber-bg);
+  border: 1px solid var(--coach-amber-line);
+  border-radius: var(--coach-radius-button);
 }
 
 .mb-form-actions {
@@ -2916,6 +2934,28 @@ kbd {
   border-bottom: 1px solid var(--border-structural);
 }
 
+.mb-settings--page > .mb-settings__section {
+  gap: 14px;
+  padding: var(--coach-card-pad);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  scroll-margin-top: 16px;
+}
+
+.mb-settings--page .mb-settings__title {
+  padding-bottom: 0;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+  border-bottom: 0;
+}
+
+.mb-settings--page .mb-settings__section .mb-settings__section .mb-settings__title {
+  padding-top: 14px;
+  font: 800 16px / 24px var(--font-primary);
+  border-top: 1px solid var(--coach-line);
+}
+
 /* The contents list: one wrapping line of links, not a bulleted list. */
 .mb-settings__contents ul {
   display: flex;
@@ -2940,7 +2980,7 @@ kbd {
 }
 
 .mb-settings__text {
-  color: var(--text-secondary);
+  color: var(--coach-muted);
 }
 
 .mb-settings__value {
@@ -3085,8 +3125,8 @@ kbd {
 
 .mb-ai__provider {
   padding: 12px 16px;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--app-control-radius);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
 }
 
 .mb-ai__provider-name {
@@ -3958,9 +3998,9 @@ object.mb-receipt__preview {
 }
 
 .mb-rule-form__preview {
-  padding: 8px 12px;
-  border-left: 3px solid var(--tone-info);
-  background: var(--app-hover);
+  padding: 12px 14px;
+  background: var(--coach-soft);
+  border-radius: var(--coach-radius-button);
 }
 
 /* ---------- Taxes (tax summary, tax mapping) ---------- */
@@ -3979,11 +4019,11 @@ a.mb-button {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 12px;
-  font-size: 13px;
-  color: var(--text-heading);
-  border: 1px solid var(--border-hairline);
-  box-shadow: inset 3px 0 0 var(--tone-info);
+  padding: 12px 14px;
+  font-size: 14px;
+  color: var(--coach-ink);
+  background: var(--coach-soft);
+  border-radius: var(--coach-radius-button);
 }
 
 .mb-tax-note p {
@@ -4034,7 +4074,29 @@ a.mb-button {
 }
 
 .mb-tax__table {
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+}
+
+/* The corner cells are opaque (sticky headers), so they take the panel's curve too. */
+.mb-tax__table thead th:first-child {
+  border-top-left-radius: var(--coach-radius-panel);
+}
+
+.mb-tax__table thead th:last-child {
+  border-top-right-radius: var(--coach-radius-panel);
+}
+
+.mb-tax__table tbody tr:last-child > :first-child {
+  border-bottom-left-radius: var(--coach-radius-panel);
+}
+
+.mb-tax__table tbody tr:last-child > :last-child {
+  border-bottom-right-radius: var(--coach-radius-panel);
+}
+
+.mb-tax__table tbody tr:last-child > * {
+  border-bottom: 0;
 }
 
 .mb-tax__label {
@@ -4164,7 +4226,9 @@ a.mb-button {
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--border-hairline);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
 }
 
 .mb-year-end__item {

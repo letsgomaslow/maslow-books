@@ -78,7 +78,7 @@ export function ChartOfAccountsScreen() {
               Show accounting details
             </label>
             {readOnly ? null : (
-              <Button variant="primary" onClick={() => panel.open(NEW)}>
+              <Button variant="primary" size="lg" onClick={() => panel.open(NEW)}>
                 Add category
               </Button>
             )}

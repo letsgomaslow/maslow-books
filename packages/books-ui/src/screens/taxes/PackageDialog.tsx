@@ -143,7 +143,7 @@ export function PackageButton({ taxYear, ready, toDo }: { taxYear: number; ready
   const label = ready ? "Download package for your CPA" : "Download anyway (not ready)";
   return (
     <>
-      <Button size="sm" variant={ready ? "primary" : "secondary"} onClick={() => setOpen(true)}>
+      <Button size="lg" variant={ready ? "primary" : "secondary"} onClick={() => setOpen(true)}>
         {label}
       </Button>
       <span className="mb-tax__status" role="status" aria-live="polite" aria-label="Package for your CPA download">
