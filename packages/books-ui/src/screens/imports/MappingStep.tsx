@@ -222,8 +222,12 @@ export function MappingStep(props: {
       {isRemapRefusal(apply.error) ? <DiscardAndRestart batchId={batchId} /> : null}
       {props.discard ? <DiscardFile batchId={batchId} fileName={props.discard.fileName} /> : null}
       <div className="mb-settings__actions">
-        {props.onCancel ? <Button onClick={props.onCancel}>Cancel</Button> : null}
-        <Button type="submit" variant="primary" disabled={typeof result === "string" || apply.isPending}>
+        {props.onCancel ? (
+          <Button size="lg" onClick={props.onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+        <Button type="submit" variant="primary" size="lg" disabled={typeof result === "string" || apply.isPending}>
           Read the file with these columns
         </Button>
       </div>

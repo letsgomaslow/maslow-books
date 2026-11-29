@@ -155,9 +155,12 @@ function Footer({ review, onPosted }: { review: BatchReview; onPosted: (r: Impor
       {review.canPost ? null : <p id={reasonId} className="mb-report__warning">{`Can't add yet: ${why}`}</p>}
       <ErrorAlert message={post.error ? `Could not add: ${post.error.message}` : null} />
       <div className="mb-settings__actions">
-        <Button onClick={() => setDiscarding(true)}>Discard</Button>
+        <Button size="lg" onClick={() => setDiscarding(true)}>
+          Discard
+        </Button>
         <Button
           variant="primary"
+          size="lg"
           disabled={!review.canPost || post.isPending}
           aria-describedby={review.canPost ? undefined : reasonId}
           onClick={run}

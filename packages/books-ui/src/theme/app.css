@@ -2147,9 +2147,10 @@ kbd {
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  padding: var(--coach-card-pad);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  background: var(--coach-card);
 }
 
 .mb-home-card--wide {
@@ -2157,14 +2158,13 @@ kbd {
 }
 
 .mb-home-card__title {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 700;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
 }
 
 .mb-home__note {
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--coach-muted);
+  font-size: 14px;
 }
 
 /* Estimated tax dates: one row per due date; the next one is marked in text ("Next: …") and in weight. */
@@ -2257,13 +2257,15 @@ kbd {
   grid-template-columns: 2fr 1fr auto 2fr 1fr auto;
   align-items: center;
   gap: 4px 12px;
-  padding: 6px 8px;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--app-control-radius);
+  padding: 10px 14px;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-card);
 }
 
 .mb-needs-group__payee {
-  font-weight: 600;
+  font-weight: 700;
+  color: var(--coach-navy);
   overflow-wrap: anywhere;
 }
 
@@ -2361,13 +2363,12 @@ kbd {
 }
 
 .mb-tasks-group__title {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 700;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
 }
 
 .mb-tasks-group__explanation {
-  color: var(--text-secondary);
+  color: var(--coach-muted);
 }
 
 .mb-tasks-table,
@@ -2397,6 +2398,31 @@ kbd {
 .mb-tasks-table th.mb-num,
 .mb-correction th.mb-num {
   text-align: right;
+}
+
+/* An owner table on the page: a white panel with 44px rows and a 13px muted header (spec §8.10). */
+.mb-tasks-table {
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--coach-radius-panel);
+}
+
+/* Lines between rows only, so the last row meets the panel's own border. */
+.mb-tasks-table thead th {
+  padding: 12px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--coach-muted);
+  border-bottom: 0;
+}
+
+.mb-tasks-table tbody td {
+  height: var(--coach-row);
+  padding: 6px 14px;
+  border-top: 1px solid var(--coach-line);
+  border-bottom: 0;
 }
 
 /* Fixed columns, so every kind's table lines up with the others. */
@@ -2461,7 +2487,7 @@ kbd {
   flex-direction: column;
   gap: 4px;
   max-width: 72ch;
-  color: var(--text-secondary);
+  color: var(--coach-muted);
 }
 
 .mb-card-payments__links {
@@ -2500,6 +2526,7 @@ kbd {
   /* Positioned, so the visually hidden column label is clipped here too and never widens the page. */
   position: relative;
   overflow-x: auto;
+  border-radius: var(--coach-radius-panel);
   scrollbar-width: thin;
 }
 
@@ -3741,9 +3768,10 @@ kbd {
 
 .mb-import__note,
 .mb-receipt__note {
-  padding: 8px 12px;
-  border-left: 3px solid var(--tone-info);
-  background: var(--app-hover);
+  padding: 12px 14px;
+  color: var(--coach-ink);
+  background: var(--coach-soft);
+  border-radius: var(--coach-radius-button);
 }
 
 .mb-receipts {
@@ -3762,18 +3790,20 @@ kbd {
   display: grid;
   grid-template-columns: minmax(160px, 240px) minmax(0, 1fr);
   gap: 16px;
-  padding: 16px;
-  border: 1px solid var(--border-hairline);
-  background: var(--surface-page);
+  padding: var(--coach-card-pad);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  background: var(--coach-card);
 }
 
 .mb-receipt__preview {
   width: 100%;
   max-height: 320px;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-control);
   object-fit: contain;
   object-position: top;
-  background: var(--app-hover);
+  background: var(--coach-page);
 }
 
 object.mb-receipt__preview {
@@ -3880,7 +3910,8 @@ object.mb-receipt__preview {
 .mb-entry-receipts__thumb {
   width: 48px;
   height: 48px;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-control);
   object-fit: cover;
   object-position: top;
 }
@@ -4222,8 +4253,8 @@ a.mb-button {
   align-items: center;
   gap: 6px;
   height: auto;
-  min-height: 28px;
-  padding: 4px 10px;
+  min-height: 38px;
+  padding: 4px 14px;
 }
 
 .mb-recon__month-label {
@@ -4272,7 +4303,7 @@ a.mb-button {
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-weight: 600;
+  font-weight: 800;
   color: var(--text-heading);
 }
 
@@ -4290,8 +4321,8 @@ a.mb-button {
 }
 
 .mb-recon__figures dt {
-  font-size: 12px;
-  color: var(--text-secondary);
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
 }
 
 .mb-recon__figures dd {

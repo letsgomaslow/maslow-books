@@ -71,7 +71,7 @@ export function ReceiptsScreen() {
         subtitle="Attach receipts to transactions so your CPA has the proof."
         actions={
           readOnly ? null : (
-            <Button variant="primary" onClick={() => navigate("/receipts/upload")}>
+            <Button variant="primary" size="lg" onClick={() => navigate("/receipts/upload")}>
               Upload receipts
             </Button>
           )
