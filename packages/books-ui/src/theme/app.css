@@ -5063,6 +5063,7 @@ a.mb-button {
     background: transparent;
     /* Each value keeps its label beside it, moving whole to the next line rather than breaking inside. */
     flex: 0 0 auto;
+    width: auto;
     max-width: 100%;
     font-size: 13px;
     font-weight: 600;
