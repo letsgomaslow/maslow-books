@@ -1,4 +1,5 @@
 import {
+  type Column,
   type ColumnDef,
   flexRender,
   getCoreRowModel,
@@ -12,6 +13,7 @@ import {
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  Fragment,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -25,6 +27,7 @@ import {
   useState,
 } from "react";
 import { Icon } from "./icons";
+import { useNarrow } from "./shell/useNarrow";
 
 type SortValue = string | number | bigint | null | undefined;
 
@@ -41,6 +44,16 @@ export interface GridColumn<T> {
   align?: "start" | "end";
   /** CSS grid track: a number is px; default `minmax(120px, 1fr)`. */
   width?: number | string;
+  /**
+   * Below 800px, once a column is `primary` (spec §6.3, owner tables in two lines): `primary` holds the row's first
+   * line and, under it, the `secondary` columns' values in one muted line; `below` puts the column's cell (its
+   * controls) under those; `hidden` leaves it out. Unset stays a column of its own (e.g. the amount).
+   */
+  narrow?: "primary" | "secondary" | "below" | "hidden";
+  /** What a `secondary` column shows on that line (default `cell`): words, not controls. */
+  narrowCell?: (row: T) => ReactNode;
+  /** The column's track below 800px (default `width`); a `primary` column takes the rest of the row. */
+  narrowWidth?: number | string;
 }
 
 export interface GridSort {
@@ -62,6 +75,8 @@ export interface DataGridProps<T> {
   density?: "owner" | "dense";
   /** Overrides the density's row height (px). */
   rowHeight?: number;
+  /** The row height below 800px when a column is `primary` (default 64: two lines; more when a column is `below`). */
+  narrowRowHeight?: number;
   /** Total rows when `rows` is one server page; drives `aria-rowcount`. */
   rowCount?: number;
   /** Enter on a focused row, or a click on it. */
@@ -113,6 +128,42 @@ function toColumnDefs<T>(columns: GridColumn<T>[], manualSorting: boolean): Colu
 
 /** Row heights by density: `--coach-row` and `--coach-row-dense` (spec §7.3). */
 const ROW_HEIGHT = { owner: 44, dense: 36 } as const;
+/** Below 800px, a row in two lines (spec §6.3). Still one fixed height, so the virtualizer's sums are unchanged. */
+const NARROW_ROW_HEIGHT = 64;
+
+/** The two-line phone layout of a grid with a `primary` column: what stays a column and what moves into it. */
+interface NarrowLayout<T> {
+  shown: GridColumn<T>[];
+  secondary: GridColumn<T>[];
+  below: GridColumn<T>[];
+  /** The columns that move or go: hidden from the table (TanStack column visibility), so their headers go too. */
+  visibility: Record<string, boolean>;
+}
+
+/** Below 800px, when some column is `primary`, the layout of its two lines; otherwise null (one line, every column). */
+function useNarrowLayout<T>(columns: GridColumn<T>[]): NarrowLayout<T> | null {
+  const narrow = useNarrow();
+  const stacked = narrow && columns.some((c) => c.narrow === "primary");
+  return useMemo(() => {
+    if (!stacked) return null;
+    const moved = columns.filter((c) => c.narrow !== undefined && c.narrow !== "primary");
+    return {
+      shown: columns.filter((c) => c.narrow === undefined || c.narrow === "primary"),
+      secondary: columns.filter((c) => c.narrow === "secondary"),
+      below: columns.filter((c) => c.narrow === "below"),
+      visibility: Object.fromEntries(moved.map((c) => [c.id, false])),
+    };
+  }, [stacked, columns]);
+}
+
+/** The grid's tracks: the selection box, then each shown column (a phone's `primary` takes the rest of the row). */
+function gridTemplate<T>(columns: GridColumn<T>[], layout: NarrowLayout<T> | null, selectable: boolean): string {
+  const tracks = (layout?.shown ?? columns).map((c) => {
+    if (!layout) return track(c.width);
+    return c.narrow === "primary" ? "minmax(0, 1fr)" : track(c.narrowWidth ?? c.width);
+  });
+  return [selectable ? (layout ? "44px" : "40px") : null, ...tracks].filter(Boolean).join(" ");
+}
 
 const track = (w: number | string | undefined): string =>
   w === undefined ? "minmax(120px, 1fr)" : typeof w === "number" ? `${w}px` : w;
@@ -124,7 +175,8 @@ const track = (w: number | string | undefined): string =>
  */
 export function DataGrid<T>(props: DataGridProps<T>) {
   const { ariaLabel, rows, columns, getRowId, height = "100%", density = "owner", selectable = false } = props;
-  const rowHeight = props.rowHeight ?? ROW_HEIGHT[density];
+  const layout = useNarrowLayout(columns);
+  const rowHeight = layout ? (props.narrowRowHeight ?? NARROW_ROW_HEIGHT) : (props.rowHeight ?? ROW_HEIGHT[density]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const manualSorting = props.onSortChange !== undefined;
   const [sorting, setSorting] = useSorting(props.sort, props.onSortChange);
@@ -135,7 +187,7 @@ export function DataGrid<T>(props: DataGridProps<T>) {
     data: rows,
     columns: defs,
     getRowId,
-    state: { sorting, rowSelection: selection },
+    state: { sorting, rowSelection: selection, columnVisibility: layout?.visibility ?? {} },
     onSortingChange: setSorting,
     onRowSelectionChange: setSelection,
     enableRowSelection: selectable,
@@ -144,7 +196,7 @@ export function DataGrid<T>(props: DataGridProps<T>) {
     getSortedRowModel: getSortedRowModel(),
   });
   const tableRows = table.getRowModel().rows;
-  const template = [selectable ? "40px" : null, ...columns.map((c) => track(c.width))].filter(Boolean).join(" ");
+  const template = gridTemplate(columns, layout, selectable);
 
   const virtualizer = useVirtualizer({
     count: tableRows.length,
@@ -155,6 +207,9 @@ export function DataGrid<T>(props: DataGridProps<T>) {
   });
   const focus = useRowFocus(scrollRef, tableRows.length, (i) => virtualizer.scrollToIndex(i));
   const virtualItems = virtualizer.getVirtualItems();
+  // A narrow window changes the fixed row height: the virtualizer's cached sizes go with it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rowHeight is the trigger (the virtualizer reads it via estimateSize)
+  useEffect(() => virtualizer.measure(), [rowHeight, virtualizer]);
   useImperativeHandle(
     props.apiRef,
     () => ({
@@ -200,13 +255,17 @@ export function DataGrid<T>(props: DataGridProps<T>) {
   };
 
   return (
-    <div ref={scrollRef} className={`mb-grid mb-grid--${density}`} style={{ height }}>
+    <div
+      ref={scrollRef}
+      className={`mb-grid mb-grid--${density}${layout ? " mb-grid--stacked" : ""}`}
+      style={{ height }}
+    >
       <table
         // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: WAI-ARIA grid on a table (focusable rows, Enter activates); td cells map to gridcell
         role="grid"
         aria-label={ariaLabel}
         aria-rowcount={(props.rowCount ?? rows.length) + 1}
-        aria-colcount={columns.length + (selectable ? 1 : 0)}
+        aria-colcount={(layout?.shown ?? columns).length + (selectable ? 1 : 0)}
         aria-multiselectable={selectable || undefined}
         className="mb-grid__table"
       >
@@ -214,9 +273,11 @@ export function DataGrid<T>(props: DataGridProps<T>) {
           {table.getHeaderGroups().map((group) => (
             <tr key={group.id} aria-rowindex={1} className="mb-grid__row" style={{ gridTemplateColumns: template }}>
               {selectable ? <SelectAllHeader table={table} /> : null}
-              {group.headers.map((h) => (
-                <HeaderCell key={h.id} header={h} align={columns.find((c) => c.id === h.column.id)?.align} />
-              ))}
+              {group.headers.map((h) => {
+                const col = columns.find((c) => c.id === h.column.id);
+                const also = col?.narrow === "primary" && layout ? movedSorts(table, layout) : undefined;
+                return <HeaderCell key={h.id} header={h} align={col?.align} also={also} />;
+              })}
             </tr>
           ))}
         </thead>
@@ -241,20 +302,28 @@ export function DataGrid<T>(props: DataGridProps<T>) {
               >
                 {selectable ? (
                   <td className="mb-grid__cell mb-grid__cell--check">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${label}`}
-                      checked={row.getIsSelected()}
-                      onChange={row.getToggleSelectedHandler()}
-                      tabIndex={-1}
-                    />
+                    {/* The label makes the whole cell the box's target (44px on a phone); a click on it never opens the row. */}
+                    <label className="mb-grid__check">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${label}`}
+                        checked={row.getIsSelected()}
+                        onChange={row.getToggleSelectedHandler()}
+                        tabIndex={-1}
+                      />
+                    </label>
                   </td>
                 ) : null}
                 {row.getVisibleCells().map((cell) => {
-                  const align = columns.find((c) => c.id === cell.column.id)?.align;
+                  const col = columns.find((c) => c.id === cell.column.id);
+                  const content = flexRender(cell.column.columnDef.cell, cell.getContext());
                   return (
-                    <td key={cell.id} className={`mb-grid__cell${align === "end" ? " mb-num" : ""}`}>
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    <td key={cell.id} className={`mb-grid__cell${col?.align === "end" ? " mb-num" : ""}`}>
+                      {layout && col?.narrow === "primary" ? (
+                        <StackedCell main={content} row={row.original} layout={layout} />
+                      ) : (
+                        content
+                      )}
                     </td>
                   );
                 })}
@@ -268,27 +337,85 @@ export function DataGrid<T>(props: DataGridProps<T>) {
   );
 }
 
-function HeaderCell<T>({ header, align }: { header: Header<T, unknown>; align?: "start" | "end" }) {
+/**
+ * The primary cell on a phone: its own content, then the secondary columns' values on one muted line (the words move
+ * with the row, so they stay in its accessible content), then any `below` column's controls.
+ */
+function StackedCell<T>({ main, row, layout }: { main: ReactNode; row: T; layout: NarrowLayout<T> }) {
+  const values = layout.secondary
+    .map((c) => ({ id: c.id, node: (c.narrowCell ?? c.cell)(row) }))
+    .filter((v) => v.node !== null && v.node !== undefined && v.node !== false && v.node !== "");
+  return (
+    <div className="mb-grid__lines">
+      <div className="mb-grid__line">{main}</div>
+      {values.length > 0 ? (
+        <div className="mb-grid__line mb-grid__line--second">
+          {values.map((v, i) => (
+            <Fragment key={v.id}>
+              {i > 0 ? <span aria-hidden="true"> · </span> : null}
+              {i > 0 ? <span className="mb-sr-only">, </span> : null}
+              <span>{v.node}</span>
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
+      {layout.below.map((c) => (
+        <div key={c.id} className="mb-grid__below">
+          {c.cell(row)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The sortable columns that moved into the primary cell: their sort buttons go in its header instead. */
+function movedSorts<T>(table: Table<T>, layout: NarrowLayout<T>): Column<T, unknown>[] {
+  return [...layout.secondary, ...layout.below]
+    .map((c) => table.getColumn(c.id))
+    .filter((c): c is Column<T, unknown> => c?.getCanSort() === true);
+}
+
+const SORT_WORDS = { asc: "sorted ascending", desc: "sorted descending" } as const;
+
+/** A column's sort button. `spoken`: says its state in words, for a button outside its own column's `aria-sort`. */
+function SortButton<T>({ column, spoken = false }: { column: Column<T, unknown>; spoken?: boolean }) {
+  const sorted = column.getIsSorted();
+  const icon = sorted === "asc" ? "sortAsc" : sorted === "desc" ? "sortDesc" : "sortNone";
+  const label = String(column.columnDef.header ?? "");
+  const words = `${label}, ${sorted ? SORT_WORDS[sorted] : "not sorted"}`;
+  return (
+    <button
+      type="button"
+      className="mb-grid__sort"
+      aria-label={spoken ? words : undefined}
+      onClick={column.getToggleSortingHandler()}
+    >
+      {label}
+      <span className="mb-grid__sort-icon" data-sorted={sorted || undefined}>
+        <Icon name={icon} size={12} />
+      </span>
+    </button>
+  );
+}
+
+interface HeaderCellProps<T> {
+  header: Header<T, unknown>;
+  align?: "start" | "end";
+  /** On a phone, the primary column's header also sorts the columns that moved into its cell (e.g. Date). */
+  also?: Column<T, unknown>[];
+}
+
+function HeaderCell<T>({ header, align, also }: HeaderCellProps<T>) {
   const sorted = header.column.getIsSorted();
   const ariaSort = sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none";
-  const label = String(header.column.columnDef.header ?? "");
   const className = `mb-grid__header${align === "end" ? " mb-num" : ""}`;
-  if (!header.column.getCanSort()) {
-    return (
-      <th scope="col" className={className}>
-        {label}
-      </th>
-    );
-  }
-  const icon = sorted === "asc" ? "sortAsc" : sorted === "desc" ? "sortDesc" : "sortNone";
+  const canSort = header.column.getCanSort();
   return (
-    <th scope="col" className={className} aria-sort={ariaSort}>
-      <button type="button" className="mb-grid__sort" onClick={header.column.getToggleSortingHandler()}>
-        {label}
-        <span className="mb-grid__sort-icon" data-sorted={sorted || undefined}>
-          <Icon name={icon} size={12} />
-        </span>
-      </button>
+    <th scope="col" className={className} aria-sort={canSort ? ariaSort : undefined}>
+      {canSort ? <SortButton column={header.column} /> : String(header.column.columnDef.header ?? "")}
+      {also?.map((column) => (
+        <SortButton key={column.id} column={column} spoken />
+      ))}
     </th>
   );
 }
@@ -298,15 +425,17 @@ function SelectAllHeader<T>({ table }: { table: Table<T> }) {
   const some = table.getIsSomeRowsSelected();
   return (
     <th scope="col" className="mb-grid__header mb-grid__cell--check">
-      <input
-        type="checkbox"
-        aria-label="Select all rows"
-        checked={all}
-        ref={(el) => {
-          if (el) el.indeterminate = some && !all;
-        }}
-        onChange={table.getToggleAllRowsSelectedHandler()}
-      />
+      <label className="mb-grid__check">
+        <input
+          type="checkbox"
+          aria-label="Select all rows"
+          checked={all}
+          ref={(el) => {
+            if (el) el.indeterminate = some && !all;
+          }}
+          onChange={table.getToggleAllRowsSelectedHandler()}
+        />
+      </label>
     </th>
   );
 }

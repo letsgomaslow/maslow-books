@@ -543,12 +543,28 @@ function useColumns(
 ): GridColumn<TransactionRow>[] {
   return useMemo(
     () => [
-      { id: "date", header: "Date", width: 112, sortable: true, cell: (r) => formatDate(r.date, "grid") },
-      { id: "account", header: "Account", width: "minmax(140px, 0.8fr)", cell: (r) => r.sourceAccountName },
+      // On a phone (spec §6.3) each row is two lines: the description and amount, then date · account · category.
+      {
+        id: "date",
+        header: "Date",
+        width: 112,
+        sortable: true,
+        narrow: "secondary",
+        cell: (r) => formatDate(r.date, "grid"),
+      },
+      {
+        id: "account",
+        header: "Account",
+        width: "minmax(140px, 0.8fr)",
+        narrow: "secondary",
+        cell: (r) => r.sourceAccountName,
+      },
       {
         id: "category",
         header: "Category",
         width: "minmax(320px, 1.6fr)",
+        narrow: "secondary",
+        narrowCell: (r) => categoryWords(r, edits.get(r.entryId)),
         cell: (r) => (
           <CategoryCell row={r} edit={edits.get(r.entryId)} editable={canRecategorize(r, readOnly)} onPick={onPick} />
         ),
@@ -557,6 +573,7 @@ function useColumns(
         id: "description",
         header: "Description",
         width: "minmax(200px, 1.4fr)",
+        narrow: "primary",
         cell: (r) => <DescriptionCell row={r} />,
       },
       {
@@ -564,6 +581,7 @@ function useColumns(
         header: "Amount",
         align: "end",
         width: 132,
+        narrowWidth: 104,
         sortable: true,
         cell: (r) => formatCents(r.amountCents),
       },
@@ -573,6 +591,8 @@ function useColumns(
               id: "tags",
               header: "Tags",
               width: "minmax(120px, 0.7fr)",
+              narrow: "secondary" as const,
+              narrowCell: (r: TransactionRow) => r.tags.map((t) => t.name).join(", "),
               cell: (r: TransactionRow) => <TagsCell tags={r.tags} />,
             },
           ]
@@ -580,6 +600,17 @@ function useColumns(
     ],
     [edits, readOnly, onPick, withTags],
   );
+}
+
+/**
+ * The category in words for a phone's second line: its name, how it was categorized (or that it pays an invoice), the
+ * review state, and Locked. On a phone a category changes from the row's panel, so this is text, not the picker.
+ */
+function categoryWords(row: TransactionRow, edit: PendingEdit | undefined): string {
+  const status = edit ? (edit.error ? "Not saved" : "Pending") : BADGE_LABEL[row.badge];
+  const how = row.paidInvoice && !edit ? `Pays ${row.paidInvoice.number ?? "the invoice"}` : status;
+  const review = row.reviewStatus === "unreviewed" ? "To review" : "Reviewed";
+  return [edit?.ledgerName ?? categoryName(row), how, review, row.locked ? "Locked" : null].filter(Boolean).join(" · ");
 }
 
 /** The name of a row's category, for a picker whose ledger may be archived (and so not offered). */

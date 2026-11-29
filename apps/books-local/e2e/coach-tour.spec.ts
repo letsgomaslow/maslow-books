@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, tourTest } from "./fixtures.ts";
-import { statementFiles } from "./synth-files.ts";
+import { stagedBatch } from "./setup.ts";
 
 // The Coach tour (spec §6.3): every route at a phone (390px) and a desktop (1440px) width. On each, the page body
 // never scrolls sideways and nothing logs a console error; at 390 the five tabs are the bottom bar, each 44px or taller.
@@ -42,43 +42,6 @@ const ALL_PATHS = [
   "/rules",
   "/help",
 ];
-
-interface Company {
-  id: string;
-  name: string;
-  kind: string;
-  isDemo: boolean;
-}
-
-async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`GET ${url}: ${res.status} ${await res.text()}`);
-  return (await res.json()) as T;
-}
-
-/**
- * A real import batch in the working books: the first one there, else January's checking CSV staged on the
- * fixture's first bank account (staged only, never posted: the review page is all the tour needs).
- */
-async function stagedBatch(base: string): Promise<string> {
-  const companies = await getJson<Company[]>(`${base}/api/companies`);
-  const working = companies.find((c) => c.kind === "working" && !c.isDemo);
-  if (!working) throw new Error("the seed has no working business");
-  const api = `${base}/api/companies/${working.id}`;
-  const batches = await getJson<{ id: string }[]>(`${api}/imports`);
-  if (batches[0]) return batches[0].id;
-  const accounts = await getJson<{ id: string; accountClass: string }[]>(`${api}/source-accounts`);
-  const checking = accounts.find((a) => a.accountClass === "bank");
-  if (!checking) throw new Error("the seed has no bank account");
-  const { checkingCsv } = await statementFiles();
-  const res = await fetch(`${api}/imports?sourceAccountId=${checking.id}&kind=bank`, {
-    method: "POST",
-    headers: { "content-type": checkingCsv.mimeType, "x-file-name": encodeURIComponent(checkingCsv.name) },
-    body: checkingCsv.buffer,
-  });
-  if (!res.ok) throw new Error(`staging a statement: ${res.status} ${await res.text()}`);
-  return ((await res.json()) as { batchId: string }).batchId;
-}
 
 const test = tourTest.extend<object, { batchId: string }>({
   batchId: [async ({ sharedApp }, use) => use(await stagedBatch(sharedApp.url)), { scope: "worker" }],
@@ -130,6 +93,11 @@ for (const width of [390, 1440]) {
         await expect(links).toHaveCount(5);
         for (const link of await links.all()) {
           expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+        }
+        // An owner grid in its two-line phone layout fits its panel: no sideways scroll there either.
+        for (const grid of await page.locator(".mb-grid--stacked").all()) {
+          const box = await grid.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+          expect(box.scroll, "the grid scrolls sideways").toBeLessThanOrEqual(box.client);
         }
       }
     });

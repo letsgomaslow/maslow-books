@@ -1175,3 +1175,46 @@ describe("Transactions: empty states", () => {
     expect(screen.queryByText("No transactions in this period.")).not.toBeInTheDocument();
   });
 });
+
+/** Stubs `matchMedia` so the narrow query `(max-width: 799px)` matches: a phone. */
+function stubPhone(): void {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string): MediaQueryList =>
+      ({
+        matches: query === "(max-width: 799px)",
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}
+
+describe("Transactions on a phone (spec §6.3, ruling R20)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("each row is two lines: description and amount, then date, account and category in words", async () => {
+    stubPhone();
+    renderAt(`/transactions?${PERIOD}`);
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    expect(grid.closest(".mb-grid")).toHaveClass("mb-grid--stacked");
+    // The moved columns' headers go; Description and Amount stay, and Date still sorts from Description's header.
+    const headers = within(grid).getAllByRole("columnheader");
+    expect(headers.map((h) => h.textContent)).toEqual(["DescriptionDate", "Amount"]);
+    expect(within(grid).getByRole("button", { name: "Date, sorted descending" })).toBeInTheDocument();
+    for (const gone of ["Account", "Category"]) expect(within(grid).queryByText(gone, { exact: true })).toBeNull();
+
+    const deposit = await findRow("E9 Owner deposit");
+    const cells = Array.from(deposit.querySelectorAll("td"));
+    expect(cells).toHaveLength(3);
+    const [, primary, amount] = cells;
+    const [first, second] = Array.from(primary?.querySelectorAll(".mb-grid__line") ?? []);
+    expect(first).toHaveTextContent("E9 Owner deposit");
+    // Line 2 keeps the values as words (the row's accessible content), with no category picker in it.
+    expect(within(second as HTMLElement).getByText("03/01/2026")).toBeInTheDocument();
+    expect(within(second as HTMLElement).getByText("Mercury Checking")).toBeInTheDocument();
+    expect(within(second as HTMLElement).getByText("Owner Contributions · Auto · To review")).toBeInTheDocument();
+    expect(within(deposit).queryByRole("button", { name: /^Change category/ })).toBeNull();
+    expect(amount).toHaveTextContent("250.00");
+  });
+});

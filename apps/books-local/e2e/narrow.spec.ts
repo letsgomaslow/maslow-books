@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { mainNav, openQuestion } from "./setup.ts";
+import { mainNav, openQuestion, stagedBatch } from "./setup.ts";
 
 // The Coach shell at narrow widths (spec §6.2, §6.3): below 800px the five tabs move to a bottom bar after the page;
 // from 800px they sit in the header and there is no bottom bar. There is no Menu button at any width.
@@ -218,5 +218,43 @@ test("at 390px an owner table stacks each row into two lines: name and balance, 
   await expect(name).toBeVisible();
   expect(Math.abs((await top(name)) - (await top(balance)))).toBeLessThan(8);
   expect(await top(kind)).toBeGreaterThan((await top(name)) + 8);
+  await expectNoSideScroll(page);
+});
+
+/** The grid's scroller fits its panel (no sideways scroll), and each rendered row's primary cell has two lines. */
+async function expectTwoLineGrid(page: Page, name: string): Promise<Locator> {
+  const grid = page.getByRole("grid", { name });
+  const row = grid.locator("tbody tr").first();
+  await expect(row).toBeVisible();
+  const scroller = page.locator(".mb-grid--stacked").filter({ has: grid });
+  const box = await scroller.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(box.scroll).toBeLessThanOrEqual(box.client);
+  await expect(row.locator(".mb-grid__line")).toHaveCount(2);
+  const [first, second] = await row.locator(".mb-grid__line").all();
+  expect(((await second?.boundingBox())?.y ?? 0) > ((await first?.boundingBox())?.y ?? 0)).toBe(true);
+  return row;
+}
+
+test("at 390px /transactions: each row is two lines and the list doesn't scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/transactions?from=2025-01-01&to=2026-12-31");
+  const row = await expectTwoLineGrid(page, "Transactions");
+  await expect(row.locator(".mb-grid__line--second")).toContainText("Mercury");
+  // Date moved into the row, and still sorts from the Description header.
+  await expect(page.getByRole("grid", { name: "Transactions" }).getByRole("button", { name: /^Date, / })).toBeVisible();
+  await expectNoSideScroll(page);
+});
+
+test("at 390px the import review: each row is two lines with its actions, and doesn't scroll sideways", async ({
+  page,
+  app,
+}) => {
+  const batch = await stagedBatch(app.url);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/import/${batch}`);
+  const row = await expectTwoLineGrid(page, "Statement rows");
+  for (const button of await row.getByRole("button").all()) {
+    expect((await button.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
   await expectNoSideScroll(page);
 });

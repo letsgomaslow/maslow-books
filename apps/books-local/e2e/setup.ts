@@ -2,7 +2,7 @@
 // spec 1's subject), and the UI steps an owner takes to import a statement or turn on an AI provider.
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect } from "./fixtures.ts";
-import { BOOKS_START, CARD_NAME, CHECKING_NAME, type UploadFile } from "./synth-files.ts";
+import { BOOKS_START, CARD_NAME, CHECKING_NAME, statementFiles, type UploadFile } from "./synth-files.ts";
 
 export interface Books {
   companyId: string;
@@ -139,4 +139,41 @@ export async function useTestProvider(section: Locator): Promise<void> {
   await expect(toggle).toBeChecked();
   await section.getByLabel("Default provider").selectOption({ label: "Test provider" });
   await expect(section.getByLabel("Default provider")).toHaveValue("fake");
+}
+
+interface Company {
+  id: string;
+  name: string;
+  kind: string;
+  isDemo: boolean;
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`GET ${url}: ${res.status} ${await res.text()}`);
+  return (await res.json()) as T;
+}
+
+/**
+ * A real import batch in the working books: the first one there, else January's checking CSV staged on the
+ * fixture's first bank account (staged only, never posted: the review page is all the tour needs).
+ */
+export async function stagedBatch(base: string): Promise<string> {
+  const companies = await getJson<Company[]>(`${base}/api/companies`);
+  const working = companies.find((c) => c.kind === "working" && !c.isDemo);
+  if (!working) throw new Error("the seed has no working business");
+  const api = `${base}/api/companies/${working.id}`;
+  const batches = await getJson<{ id: string }[]>(`${api}/imports`);
+  if (batches[0]) return batches[0].id;
+  const accounts = await getJson<{ id: string; accountClass: string }[]>(`${api}/source-accounts`);
+  const checking = accounts.find((a) => a.accountClass === "bank");
+  if (!checking) throw new Error("the seed has no bank account");
+  const { checkingCsv } = await statementFiles();
+  const res = await fetch(`${api}/imports?sourceAccountId=${checking.id}&kind=bank`, {
+    method: "POST",
+    headers: { "content-type": checkingCsv.mimeType, "x-file-name": encodeURIComponent(checkingCsv.name) },
+    body: checkingCsv.buffer,
+  });
+  if (!res.ok) throw new Error(`staging a statement: ${res.status} ${await res.text()}`);
+  return ((await res.json()) as { batchId: string }).batchId;
 }

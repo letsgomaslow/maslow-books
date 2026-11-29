@@ -8,6 +8,7 @@ import { DateField } from "../../components/DateField";
 import { Dialog } from "../../components/Dialog";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { LedgerPicker } from "../../components/LedgerPicker";
+import { useNarrow } from "../../components/shell/useNarrow";
 import { formatDate, isIsoDate } from "../../format/date";
 import { formatCents, parseDecimalCents } from "../../format/money";
 import { TextField } from "../chart/fields";
@@ -168,6 +169,10 @@ function RowActions(props: { row: ImportReviewRow; batchId: string; onEdit: () =
   );
 }
 
+/** A phone's row: two lines (DataGrid's default), and with the row's actions under them, a 44px line more. */
+const PHONE_ROW = 64;
+const PHONE_ROW_WITH_ACTIONS = 116;
+
 /** The statement's rows: date, description, amount, status in words, category, and row actions. */
 export function RowsTable({
   review,
@@ -181,17 +186,39 @@ export function RowsTable({
   const closeDate = useCompany().company?.closeDate;
   const [editing, setEditing] = useState<ImportReviewRow | "new" | null>(null);
   const batchId = review.batch.id;
+  const narrow = useNarrow();
+  // On a phone (spec §6.3) each row is the description and amount, then date · status · category, then its actions.
   const columns: GridColumn<ImportReviewRow>[] = [
-    { id: "date", header: "Date", cell: (r) => formatDate(r.date, "grid"), width: 110 },
-    { id: "description", header: "Description", cell: (r) => r.description, width: "minmax(200px, 2fr)" },
-    { id: "amount", header: "Amount", cell: (r) => formatCents(r.amountCents), align: "end", width: 120 },
-    { id: "status", header: "Status", cell: (r) => rowStatus(r, closeDate), width: "minmax(160px, 1fr)" },
-    { id: "category", header: "Category", cell: categoryText, width: "minmax(160px, 1fr)" },
+    { id: "date", header: "Date", cell: (r) => formatDate(r.date, "grid"), width: 110, narrow: "secondary" },
+    {
+      id: "description",
+      header: "Description",
+      cell: (r) => r.description,
+      width: "minmax(200px, 2fr)",
+      narrow: "primary",
+    },
+    {
+      id: "amount",
+      header: "Amount",
+      cell: (r) => formatCents(r.amountCents),
+      align: "end",
+      width: 120,
+      narrowWidth: 104,
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (r) => rowStatus(r, closeDate),
+      width: "minmax(160px, 1fr)",
+      narrow: "secondary",
+    },
+    { id: "category", header: "Category", cell: categoryText, width: "minmax(160px, 1fr)", narrow: "secondary" },
   ];
   if (editable) {
     const actions = (r: ImportReviewRow) => <RowActions row={r} batchId={batchId} onEdit={() => setEditing(r)} />;
-    columns.push({ id: "actions", header: "Actions", cell: actions, width: 220 });
+    columns.push({ id: "actions", header: "Actions", cell: actions, width: 220, narrow: "below" });
   }
+  const rowHeight = narrow ? (editable ? PHONE_ROW_WITH_ACTIONS : PHONE_ROW) : 40;
   return (
     <section className="mb-import__panel" aria-label="Rows">
       <DataGrid
@@ -199,7 +226,8 @@ export function RowsTable({
         rows={review.rows}
         columns={columns}
         getRowId={(r) => r.id}
-        height={Math.min(480, 44 + review.rows.length * 40)}
+        height={Math.min(narrow ? 600 : 480, 44 + review.rows.length * rowHeight)}
+        narrowRowHeight={editable ? PHONE_ROW_WITH_ACTIONS : PHONE_ROW}
         onActivate={editable ? (r) => r.status !== "held" && setEditing(r) : undefined}
         empty={<p className="mb-muted">No rows were read from this file.</p>}
       />
