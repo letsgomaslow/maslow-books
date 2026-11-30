@@ -1,19 +1,48 @@
+import { useState } from "react";
+import { useAccountantWords, useTaxMoney } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { IsoDate } from "../../api/types";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { todayIso } from "../../format/date";
-import { TaxMoneySection } from "../settings/TaxMoneySection";
+import { TaxMoneyPanel, TaxMoneySection, TaxMoneyYearPicker, useTaxMoneyForm } from "../settings/TaxMoneySection";
+import { TaxMoneyCoach } from "./TaxMoneyCoach";
 
-/** Tax money (`/taxes/tax-money`): the tax account, set-aside rate and the amounts from the tax professional. */
+const subtitle = (who: string): string =>
+  `Money for taxes, kept apart so the due dates aren't a surprise. The amounts come from ${who}.`;
+
+/**
+ * Tax money (`/taxes/tax-money`, spec §10.2): the next payment and the year's dates with Mark paid, then what was
+ * entered (the set-aside plan). "Change amounts" edits the account, the rate and the amounts in a side panel.
+ */
 export function TaxMoneyScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();
+  const { who } = useAccountantWords();
+  const now = today ?? todayIso();
+  const [year, setYear] = useState<number | undefined>(undefined);
+  const [editing, setEditing] = useState(false);
+  const form = useTaxMoneyForm(year);
+  // Partnerships aren't tracked (ruling T21): no year to choose, as before.
+  const tracked = useTaxMoney(year).data?.tracked !== false;
   return (
-    <div className="mb-settings">
-      <PageHeader
-        title="Tax money"
-        subtitle="Set aside money for taxes using the amounts your CPA gives you. Maslow Books doesn't calculate tax."
-      />
-      {company ? <TaxMoneySection readOnly={readOnly} today={today ?? todayIso()} /> : null}
+    <div className="mb-taxmoney">
+      <PageHeader title="Tax money" subtitle={subtitle(who)} />
+      {company ? (
+        <>
+          {form.shown === undefined || !tracked ? null : (
+            <div className="mb-taxmoney__controls">
+              <TaxMoneyYearPicker shown={form.shown} today={now} onChange={setYear} />
+            </div>
+          )}
+          <TaxMoneyCoach
+            year={year}
+            today={now}
+            readOnly={readOnly}
+            onChangeAmounts={form.data ? () => setEditing(true) : null}
+          />
+          <TaxMoneySection readOnly={readOnly} year={year} />
+          <TaxMoneyPanel open={editing && !readOnly} onClose={() => setEditing(false)} year={year} />
+        </>
+      ) : null}
     </div>
   );
 }

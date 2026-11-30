@@ -11,6 +11,8 @@ export interface CoachChecklistItem {
   title: ReactNode;
   detail?: ReactNode;
   term?: string;
+  /** Controls for the item (e.g. Tax money's "Mark paid"), after its text; they wrap under it on a narrow screen. */
+  actions?: ReactNode;
 }
 
 const TICKS: Record<CoachChecklistState, { mark: string; word: string }> = {
@@ -48,6 +50,7 @@ export function Checklist({ items }: { items: CoachChecklistItem[] }) {
               {item.detail ? <span className="mb-checklist__detail">{item.detail}</span> : null}
               {item.term ? <Term>{item.term}</Term> : null}
             </span>
+            {item.actions ? <div className="mb-checklist__actions">{item.actions}</div> : null}
           </li>
         );
       })}

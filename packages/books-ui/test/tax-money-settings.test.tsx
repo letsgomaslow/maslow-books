@@ -109,6 +109,9 @@ function routes(base: string, extra: Record<string, unknown> = {}): Record<strin
     [`GET ${base}/tax/estimated`]: DATES_2026,
     [`GET ${base}/source-accounts`]: ACCOUNTS,
     [`PUT ${base}/tax/money/settings`]: (c: Call) => ({ ...SETTINGS, ...(c.body as object) }),
+    // The page's next payment and dated list (Task 16) read Tax money too.
+    [`GET ${base}/tax/money`]: HOME_MONEY,
+    [`PUT ${base}/tax/money/paid`]: () => undefined,
     ...NO_AI_ROUTES,
     ...extra,
   };
@@ -121,10 +124,16 @@ async function section(): Promise<HTMLElement> {
   return (await screen.findByRole("region", { name: "Set-aside plan" })) as HTMLElement;
 }
 
+/** The page's one button that opens the form: "Change amounts", or "Add …'s amount" while the next date has none. */
+const CHANGE = /^(Change amounts|Add your accountant's amount)$/;
+const changeButton = (): Promise<HTMLElement> => screen.findByRole("button", { name: CHANGE });
+
 async function openForm(): Promise<HTMLElement> {
-  const s = await section();
-  await userEvent.click(await within(s).findByRole("button", { name: "Edit tax money" }));
-  return screen.findByRole("dialog", { name: "Tax money" });
+  await section();
+  const button = await changeButton();
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+  return screen.findByRole("dialog", { name: "Change amounts" });
 }
 
 const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT" && c.path === `${co}/tax/money/settings`);
@@ -138,7 +147,7 @@ describe("Tax money", () => {
     expect(within(s).getByText("$3,000.00 (you entered it Feb 12, 2026)")).toBeInTheDocument();
     expect(within(s).getAllByText("No amount entered")).toHaveLength(3);
     expect(within(s).getByText("None")).toBeInTheDocument();
-    expect(within(s).getByRole("combobox", { name: "Tax year" })).toHaveValue("2026");
+    expect(screen.getByRole("combobox", { name: "Tax year" })).toHaveValue("2026");
     expect(s.closest("section")).toHaveAttribute("id", "tax-money");
   });
 
@@ -165,7 +174,7 @@ describe("Tax money", () => {
       rateBasisPoints: 2750,
       amounts: [{ installment: 4, amountCents: "420000" }],
     });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tax money" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Change amounts" })).not.toBeInTheDocument());
   });
 
   test("a blank rate or amount clears it (null); unchanged fields are not sent", async () => {
@@ -221,6 +230,11 @@ describe("Tax money", () => {
     const { calls } = renderSettings(
       routes(co, {
         [`GET ${co}/tax/estimated?year=2027`]: DATES_2027,
+        [`GET ${co}/tax/money?year=2027`]: {
+          ...HOME_MONEY,
+          taxYear: 2027,
+          dates: HOME_MONEY.dates.map((d, i) => ({ ...d, ...DATES_2027.dates[i], next: i === 0 })),
+        },
         // The 2027 settings answer late: the 2026 ones stay as the query's placeholder meanwhile.
         [`GET ${co}/tax/money/settings?year=2027`]: () =>
           new Promise((resolve) => {
@@ -230,12 +244,12 @@ describe("Tax money", () => {
     );
     const s = await section();
     await within(s).findByText("25% (you entered it Feb 12, 2026)");
-    await userEvent.selectOptions(within(s).getByRole("combobox", { name: "Tax year" }), "2027");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Tax year" }), "2027");
     // Both 2027 reads are out (after the first, year-less ones); the dates answer at once, the settings later.
     const count = (path: string) => calls.filter((c) => c.path === `${co}${path}`).length;
     await waitFor(() => expect(count("/tax/money/settings")).toBeGreaterThanOrEqual(2));
     await waitFor(() => expect(count("/tax/estimated")).toBeGreaterThanOrEqual(3));
-    expect(within(s).getByRole("button", { name: "Edit tax money" })).toBeDisabled();
+    expect(await changeButton()).toBeDisabled();
     expect(within(s).queryByText("$3,000.00 (you entered it Feb 12, 2026)")).not.toBeInTheDocument();
     answer2027({ taxYear: 2027, taxAccountId: null, rate: null, amounts: [] });
     const form = await openForm();
@@ -290,7 +304,7 @@ describe("Tax money", () => {
     const s = await section();
     expect(await within(s).findByRole("alert")).toHaveTextContent("Could not load tax money: Database unavailable");
     expect(within(s).queryByText("Loading tax money…")).not.toBeInTheDocument();
-    expect(within(s).getByRole("button", { name: "Edit tax money" })).toBeDisabled();
+    expect(await changeButton()).toBeDisabled();
     fail = false;
     await user.click(within(s).getByRole("button", { name: "Try again" }));
     expect(await within(s).findByText("25% (you entered it Feb 12, 2026)")).toBeInTheDocument();
@@ -301,11 +315,11 @@ describe("Tax money", () => {
   test("the mirror is read-only", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderSettings(routes(mi));
-    const s = await section();
+    await section();
     expect(
-      await within(s).findByText("This is a read-only copy, so tax money can't be changed here."),
+      await screen.findByText("This is a read-only copy, so tax money can't be changed here."),
     ).toBeInTheDocument();
-    expect(within(s).getByRole("button", { name: "Edit tax money" })).toBeDisabled();
+    expect(await changeButton()).toBeDisabled();
   });
 
   test("the page title is the only Tax money heading", async () => {
@@ -319,14 +333,17 @@ describe("Tax money", () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderSettings(routes(mi, { [`GET ${mi}/tax/money/settings`]: { ...SETTINGS, amounts: [] } }));
     const s = await section();
-    await within(s).findByText("This is a read-only copy, so tax money can't be changed here.");
+    await screen.findByText("This is a read-only copy, so tax money can't be changed here.");
     await within(s).findByText("25% (you entered it Feb 12, 2026)");
     expect(within(s).queryByText(/then enter it here/)).not.toBeInTheDocument();
   });
 
   test("partnerships: not tracked, no form", async () => {
     renderSettings(
-      routes(co, { [`GET ${co}/business-profile`]: { ...PROFILE, taxClassification: "partnership_1065" } }),
+      routes(co, {
+        [`GET ${co}/business-profile`]: { ...PROFILE, taxClassification: "partnership_1065" },
+        [`GET ${co}/tax/money`]: { ...HOME_MONEY, tracked: false },
+      }),
     );
     const s = await section();
     expect(
@@ -334,7 +351,7 @@ describe("Tax money", () => {
         "With more than one owner, each owner keeps their own tax money, so Maslow Books doesn't track it here.",
       ),
     ).toBeInTheDocument();
-    expect(within(s).queryByRole("button", { name: "Edit tax money" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: CHANGE })).not.toBeInTheDocument();
   });
 });
 

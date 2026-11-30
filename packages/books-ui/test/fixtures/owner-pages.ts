@@ -250,11 +250,13 @@ const TAX_MONEY = (() => {
     installment: (i + 1) as 1 | 2 | 3 | 4,
     amountCents: null,
     enteredOn: null,
+    paidOn: null,
     next: i === 3,
     progress: null,
   }));
   const { taxYear, who, source, note } = ESTIMATED_2026;
-  return { taxYear, who, source, note, tracked: true, personalNote: null, account: null, dates, rate: null };
+  const base = { taxYear, who, source, note, tracked: true, accountantName: null, personalNote: null };
+  return { ...base, account: null, dates, rate: null };
 })();
 
 const home: OwnerPage = {

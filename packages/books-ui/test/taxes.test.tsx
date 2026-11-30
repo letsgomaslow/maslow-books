@@ -1,17 +1,37 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  type BusinessProfile,
+  COMPANY_STORAGE_KEY,
   defaultTaxYear,
   type LedgerNode,
   type TaxCatalogChoice,
   type TaxLine,
   type TaxMapping,
   TaxMappingScreen,
+  type TaxMoney,
+  type TaxMoneyDate,
+  TaxMoneyScreen,
   type TaxSummary,
   TaxSummaryScreen,
 } from "../src/index";
-import { apiError, type Call, defaultRoutes, renderInShell, requestedUrls, stubLayout, WORKING } from "./helpers";
+import {
+  apiError,
+  type Call,
+  defaultRoutes,
+  ESTIMATED_2026,
+  MIRROR,
+  NO_AI_ROUTES,
+  NOT_CONNECTED,
+  noTaxMoneyRoutes,
+  renderInShell,
+  requestedUrls,
+  stubLayout,
+  WORKING,
+} from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
 const DISCLAIMER = "Suggested mapping, not tax advice. Review it with your tax professional.";
@@ -598,5 +618,301 @@ describe("Taxes nav", () => {
       "/taxes/year-end",
     );
     expect(within(nav).getByRole("link", { name: "Tax categories" })).toHaveAttribute("href", "/taxes/mapping");
+  });
+});
+
+// ---- Tax money in the Coach look (spec §10.2; rulings T9, T12–T14, T16, T19, T21) ----
+
+const TM_PROFILE: BusinessProfile = {
+  legalName: null,
+  tradeName: null,
+  legalStructure: null,
+  taxClassification: "s_corp_1120s",
+  ein: null,
+  duns: null,
+  formationState: null,
+  dateFormed: null,
+  registeredStates: [],
+  naicsCode: null,
+  addressStreet: null,
+  addressCity: null,
+  addressState: null,
+  addressZip: null,
+};
+const TM_TODAY = "2026-11-27";
+const CORE_NOTE = "The core's generic note.";
+const SAVINGS = {
+  sourceAccountId: "sa-savings",
+  name: "Mercury Savings",
+  last4: "4410",
+  balanceCents: "295000",
+  dataThrough: "2026-11-26",
+  archived: false,
+};
+
+/** The owners' 2026 dates, the next one at `next` (null: all past), each date changed by `over`. */
+function tmDates(next: number | null, over: Partial<TaxMoneyDate>[] = []): TaxMoneyDate[] {
+  return ESTIMATED_2026.dates.map((d, i) => ({
+    ...d,
+    installment: (i + 1) as 1 | 2 | 3 | 4,
+    amountCents: null,
+    enteredOn: null,
+    paidOn: null,
+    next: i === next,
+    progress: null,
+    ...over[i],
+  }));
+}
+
+/** The S-corp case: $4,200 due Jan 15, entered Oct 2; $2,950 in Mercury Savings; the first two dates marked paid. */
+const S_CORP: TaxMoney = {
+  taxYear: 2026,
+  who: "owners",
+  source: ESTIMATED_2026.source,
+  note: "",
+  tracked: true,
+  accountantName: null,
+  personalNote: CORE_NOTE,
+  account: SAVINGS,
+  dates: tmDates(3, [
+    { amountCents: "400000", enteredOn: "2026-02-12", paidOn: "2026-04-14" },
+    { amountCents: "400000", enteredOn: "2026-02-12", paidOn: "2026-06-15" },
+    { amountCents: "420000", enteredOn: "2026-02-12" },
+    {
+      amountCents: "420000",
+      enteredOn: "2026-10-02",
+      progress: { setAsideCents: "295000", toGoCents: "125000", overCents: "0" },
+    },
+  ]),
+  rate: null,
+};
+
+function tmRoutes(base: string, money: TaxMoney | (() => TaxMoney), extra: Record<string, unknown> = {}) {
+  const id = base.split("/").pop() ?? "";
+  return {
+    ...defaultRoutes(),
+    [`GET ${base}/business-profile`]: TM_PROFILE,
+    [`GET ${base}/mercury/connection`]: NOT_CONNECTED,
+    ...NO_AI_ROUTES,
+    ...noTaxMoneyRoutes(id),
+    [`GET ${base}/tax/money`]: money,
+    [`PUT ${base}/tax/money/paid`]: () => undefined,
+    ...extra,
+  };
+}
+
+const renderTaxMoney = (r: Record<string, unknown>) =>
+  renderInShell("/taxes/tax-money", r, [{ path: "taxes/tax-money", element: <TaxMoneyScreen today={TM_TODAY} /> }]);
+
+const hero = async (): Promise<HTMLElement> =>
+  (await screen.findByRole("region", { name: /^Next payment/ })) as HTMLElement;
+
+/** The dated list's row for `day` (`Sep 15, 2026`). */
+async function dateRow(day: string): Promise<HTMLElement> {
+  const list = await screen.findByRole("region", { name: "2026 estimated tax dates" });
+  const row = within(list)
+    .getAllByRole("listitem")
+    .find((li) => li.textContent?.includes(day));
+  if (!row) throw new Error(`no row for ${day}`);
+  return row;
+}
+
+const paidPuts = (calls: Call[]) => calls.filter((c) => c.method === "PUT" && c.path.endsWith("/tax/money/paid"));
+
+describe("Tax money (Coach)", () => {
+  test("the S-corp case: the next payment, progress against the tax account and the weekly line", async () => {
+    renderTaxMoney(tmRoutes(co, S_CORP));
+    const h = await hero();
+    expect(within(h).getByText("Next payment · Friday, Jan 15, 2027")).toBeInTheDocument();
+    expect(within(h).getByRole("heading", { level: 2, name: "Estimated tax: $4,200.00" })).toBeInTheDocument();
+    expect(within(h).getByText("Your accountant's estimate, entered Oct 2")).toBeInTheDocument();
+    expect(within(h).getByRole("img", { name: "$2,950.00 of $4,200.00 set aside" })).toBeInTheDocument();
+    expect(within(h).getByText("$2,950.00 set aside · $1,250.00 to go")).toBeInTheDocument();
+    expect(within(h).getByText("$1,250.00 over the 7 weeks left is about $179 a week.")).toBeInTheDocument();
+    expect(within(h).getByRole("button", { name: "Change amounts" })).toBeEnabled();
+    expect(
+      screen.getByText(/Maslow does the arithmetic\. It doesn't work out your tax, and it never moves money\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/CPA/)).not.toBeInTheDocument();
+  });
+
+  test("with no tax account the hero shows the amount but no bar and no weekly line", async () => {
+    const dates = S_CORP.dates.map((d) => ({ ...d, progress: null }));
+    renderTaxMoney(tmRoutes(co, { ...S_CORP, account: null, dates }));
+    const h = await hero();
+    expect(within(h).getByRole("heading", { level: 2, name: "Estimated tax: $4,200.00" })).toBeInTheDocument();
+    expect(within(h).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(h).queryByText(/set aside/)).not.toBeInTheDocument();
+    expect(within(h).queryByText(/a week/)).not.toBeInTheDocument();
+    expect(h.textContent).not.toMatch(/\$0\b|NaN|Infinity/);
+  });
+
+  test("with no amount the hero says No amount entered", async () => {
+    renderTaxMoney(tmRoutes(co, { ...S_CORP, account: null, dates: tmDates(3) }));
+    const h = await hero();
+    expect(within(h).getByRole("heading", { level: 2, name: "No amount entered" })).toBeInTheDocument();
+    expect(within(h).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(h).queryByText(/a week/)).not.toBeInTheDocument();
+    expect(within(h).queryByText(/estimate, entered/)).not.toBeInTheDocument();
+    const add = within(h).getByRole("button", { name: "Add your accountant's amount" });
+    await waitFor(() => expect(add).toBeEnabled());
+    await userEvent.click(add);
+    expect(await screen.findByRole("dialog", { name: "Change amounts" })).toBeInTheDocument();
+  });
+
+  test("covered: that covers it, or how much more than this payment; never $0 to go", async () => {
+    const covered = (setAside: string, over: string): TaxMoney => ({
+      ...S_CORP,
+      dates: S_CORP.dates.map((d) =>
+        d.next ? { ...d, progress: { setAsideCents: setAside, toGoCents: "0", overCents: over } } : d,
+      ),
+    });
+    renderTaxMoney(tmRoutes(co, covered("500000", "80000")));
+    const h = await hero();
+    expect(within(h).getByText("$5,000.00 set aside · $800.00 more than this payment")).toBeInTheDocument();
+    expect(within(h).queryByText(/to go|a week/)).not.toBeInTheDocument();
+  });
+
+  test("with every date past, the hero says No more payments for the year and the dates still show", async () => {
+    renderTaxMoney(
+      tmRoutes(co, {
+        ...S_CORP,
+        dates: tmDates(
+          null,
+          S_CORP.dates.map(() => ({})),
+        ),
+      }),
+    );
+    expect(await screen.findByText("No more payments for 2026")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Estimated tax:/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /set aside/ })).not.toBeInTheDocument();
+    expect(within(await dateRow("Jan 15, 2027")).getByRole("button", { name: "Mark paid" })).toBeInTheDocument();
+  });
+
+  test("Mark paid defaults to the due date, saves an edited date, and Undo clears it", async () => {
+    const user = userEvent.setup();
+    let paidOn: string | null = null;
+    const money = () => ({
+      ...S_CORP,
+      dates: S_CORP.dates.map((d) => (d.installment === 3 ? { ...d, paidOn } : d)),
+    });
+    const { calls } = renderTaxMoney(
+      tmRoutes(co, money, {
+        [`PUT ${co}/tax/money/paid`]: (c: Call) => {
+          paidOn = (c.body as { paidOn: string | null }).paidOn;
+        },
+      }),
+    );
+    const row = await dateRow("Sep 15, 2026");
+    expect(row).toHaveTextContent("$4,200.00, your accountant's estimate");
+    await user.click(within(row).getByRole("button", { name: "Mark paid" }));
+    const date = within(row).getByLabelText("Paid on");
+    expect(date).toHaveValue("2026-09-15");
+    expect(date).toHaveFocus();
+    await user.clear(date);
+    await user.type(date, "2026-09-12");
+    await user.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(paidPuts(calls)).toHaveLength(1));
+    expect(paidPuts(calls)[0]?.body).toEqual({ taxYear: 2026, installment: 3, paidOn: "2026-09-12" });
+    expect(await screen.findByText("Marked paid")).toBeInTheDocument();
+    expect(await within(await dateRow("Sep 15, 2026")).findByText(/Paid Sep 12/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(paidPuts(calls)).toHaveLength(2));
+    expect(paidPuts(calls)[1]?.body).toEqual({ taxYear: 2026, installment: 3, paidOn: null });
+    await waitFor(async () => expect(await dateRow("Sep 15, 2026")).not.toHaveTextContent(/Paid Sep/));
+  });
+
+  test("a paid date shows Paid with a tick, and Change offers Not paid", async () => {
+    const user = userEvent.setup();
+    const { calls } = renderTaxMoney(tmRoutes(co, S_CORP));
+    const row = await dateRow("Apr 15, 2026");
+    expect(row).toHaveTextContent("Paid Apr 14");
+    expect(row).toHaveTextContent("✓");
+    expect(within(row).queryByRole("button", { name: "Mark paid" })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Change" }));
+    expect(within(row).getByLabelText("Paid on")).toHaveValue("2026-04-14");
+    await user.click(within(row).getByRole("button", { name: "Not paid" }));
+    await waitFor(() => expect(paidPuts(calls)).toHaveLength(1));
+    expect(paidPuts(calls)[0]?.body).toEqual({ taxYear: 2026, installment: 1, paidOn: null });
+  });
+
+  test("the next date can be marked paid early", async () => {
+    const user = userEvent.setup();
+    const early: TaxMoney = { ...S_CORP, account: null, dates: tmDates(1, [{ paidOn: "2026-04-15" }]) };
+    const { calls } = renderTaxMoney(tmRoutes(co, early));
+    const next = await dateRow("Jun 15, 2026");
+    for (const later of ["Sep 15, 2026", "Jan 15, 2027"]) {
+      expect(within(await dateRow(later)).queryByRole("button")).not.toBeInTheDocument();
+    }
+    await user.click(within(next).getByRole("button", { name: "Mark paid" }));
+    await user.click(within(next).getByRole("button", { name: "Cancel" }));
+    expect(paidPuts(calls)).toHaveLength(0);
+    expect(within(next).getByRole("button", { name: "Mark paid" })).toHaveFocus();
+    await user.click(within(next).getByRole("button", { name: "Mark paid" }));
+    await user.click(within(next).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(paidPuts(calls)).toHaveLength(1));
+    expect(paidPuts(calls)[0]?.body).toEqual({ taxYear: 2026, installment: 2, paidOn: "2026-06-15" });
+  });
+
+  test("on the mirror Mark paid and Change amounts are disabled with the read-only note", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    const mi = `/api/companies/${MIRROR.id}`;
+    renderTaxMoney(tmRoutes(mi, S_CORP));
+    const h = await hero();
+    const note = await screen.findByText("This is a read-only copy, so tax money can't be changed here.");
+    expect(within(h).getByRole("button", { name: "Change amounts" })).toBeDisabled();
+    const mark = within(await dateRow("Sep 15, 2026")).getByRole("button", { name: "Mark paid" });
+    expect(mark).toBeDisabled();
+    expect(mark).toHaveAccessibleDescription(note.textContent ?? "");
+    expect(within(await dateRow("Apr 15, 2026")).getByRole("button", { name: "Change" })).toBeDisabled();
+  });
+
+  test("the source line uses the accountant's name when set", async () => {
+    renderTaxMoney(tmRoutes(co, { ...S_CORP, accountantName: "Priya" }));
+    const h = await hero();
+    expect(await within(h).findByText("Priya's estimate, entered Oct 2")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "These Form 1040-ES dates are for your own estimated tax, not the business's. Whether to pay them from the business is a question for Priya.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(await dateRow("Jan 15, 2027")).getByText(/Priya's estimate/)).toBeInTheDocument();
+  });
+
+  test("a 60-character accountant name wraps in the Tax money hero", async () => {
+    const name = `${"W".repeat(30)} ${"Associates Tax and Advisory".padEnd(29, "x")}`;
+    expect(name).toHaveLength(60);
+    renderTaxMoney(tmRoutes(co, { ...S_CORP, accountantName: name }));
+    const who = await within(await hero()).findByText(`${name}'s estimate, entered Oct 2`);
+    expect(who).toHaveClass("mb-taxmoney__who");
+    const css = readFileSync(resolve(__dirname, "../src/theme/tax-money.css"), "utf8");
+    const rule = /\.mb-taxmoney__who\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("overflow-wrap: anywhere");
+    expect(css).not.toContain("nowrap");
+  });
+
+  test("a corporation's own dates carry no personal-tax note", async () => {
+    renderTaxMoney(tmRoutes(co, { ...S_CORP, who: "corporation", personalNote: null }));
+    await hero();
+    expect(screen.queryByText(/Form 1040-ES/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Maslow does the arithmetic/)).toBeInTheDocument();
+  });
+
+  test("partnerships keep the one not-tracked line: no hero, no dates, no Mark paid", async () => {
+    renderTaxMoney(
+      tmRoutes(
+        co,
+        { ...S_CORP, tracked: false, account: null, dates: tmDates(3) },
+        { [`GET ${co}/business-profile`]: { ...TM_PROFILE, taxClassification: "partnership_1065" } },
+      ),
+    );
+    expect(
+      await screen.findAllByText(
+        "With more than one owner, each owner keeps their own tax money, so Maslow Books doesn't track it here.",
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: /^Next payment/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "2026 estimated tax dates" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Mark paid|Change amounts/ })).not.toBeInTheDocument();
   });
 });

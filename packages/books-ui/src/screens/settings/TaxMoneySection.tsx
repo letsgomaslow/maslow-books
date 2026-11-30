@@ -28,9 +28,8 @@ import { accountLabel, NOT_TRACKED_TEXT, percentOf } from "../home/estimatedTax"
 import { TaxYearPicker } from "../taxes/TaxYearPicker";
 import { Section } from "./Section";
 
-const intro = (who: string): string =>
-  `Amounts and the set-aside rate come from ${who}. Home compares the next amount with what's in the ` +
-  "account you keep tax money in. Maslow Books doesn't calculate tax and never moves money.";
+/** The section's own line: the page header says where the amounts come from. */
+const INTRO = "What you entered, and the day you entered it.";
 /** The section's own name: the Tax money page already has its title, so the region is named for what it holds. */
 const SECTION_TITLE = "Set-aside plan";
 const rateLabel = (who: string): string => `Set-aside rate from ${who} (%)`;
@@ -52,25 +51,32 @@ const yearsAround = (today: IsoDate): number[] => {
 };
 
 /**
- * Tax money: the account the owner keeps tax money in, the accountant's set-aside rate and amount for
- * each estimated-tax date, read-only until "Edit tax money". Partnerships aren't tracked; the mirror only views.
+ * What the Tax money form reads for `year` (undefined: the year Home shows): the settings, the year's dates and the
+ * accounts. `loaded` only once all three are in for the shown year: while another year loads, the settings query keeps
+ * the previous year's as a placeholder, and those must never be shown or edited under the new year's dates (a save
+ * would write to the old year).
  */
-export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today: IsoDate }) {
-  const profile = useBusinessProfile();
-  const { who } = useAccountantWords();
-  const [year, setYear] = useState<number | undefined>(undefined);
+export function useTaxMoneyForm(year: number | undefined) {
   const settings = useTaxMoneySettings(year);
   const shown = year ?? settings.data?.taxYear;
   const dates = useEstimatedTax(shown);
   const accounts = useSourceAccounts();
-  const [editing, setEditing] = useState(false);
-  const partnership = profile.data?.taxClassification === "partnership_1065";
-  // While another year loads, the query keeps the previous year's settings as a placeholder: never show or edit
-  // them under the new year's dates (a save would write to the old year).
-  const loaded =
-    settings.data?.taxYear === shown && dates.data?.taxYear === shown && settings.data && dates.data && accounts.data;
   const failure = useLoadFailure([settings, dates, accounts]);
-  if (partnership) {
+  const data =
+    settings.data?.taxYear === shown && dates.data?.taxYear === shown && settings.data && dates.data && accounts.data
+      ? { settings: settings.data, dates: dates.data.dates, accounts: accounts.data }
+      : null;
+  return { shown, data, failure };
+}
+
+/**
+ * Tax money's set-aside plan: the account the owner keeps tax money in, the accountant's set-aside rate and amount for
+ * each estimated-tax date, read-only (the page's "Change amounts" edits them). Partnerships aren't tracked.
+ */
+export function TaxMoneySection({ readOnly, year }: { readOnly: boolean; year: number | undefined }) {
+  const profile = useBusinessProfile();
+  const { data, failure } = useTaxMoneyForm(year);
+  if (profile.data?.taxClassification === "partnership_1065") {
     return (
       <Section title={SECTION_TITLE} id="tax-money">
         <p className="mb-settings__text">{NOT_TRACKED_TEXT}</p>
@@ -80,42 +86,38 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
   // A failed load says why, with Try again, rather than "Loading…" for good.
   let body: ReactNode = <p className="mb-report__loading">Loading tax money…</p>;
   if (failure) body = <LoadFailureAlert what="Could not load tax money" failure={failure} />;
-  else if (loaded) {
-    body = (
-      <TaxMoneyFacts settings={settings.data} dates={dates.data.dates} accounts={accounts.data} readOnly={readOnly} />
-    );
-  }
+  else if (data) body = <TaxMoneyFacts {...data} readOnly={readOnly} />;
   return (
     <Section title={SECTION_TITLE} id="tax-money">
-      <p className="mb-settings__text">{intro(who)}</p>
-      {shown === undefined ? null : <YearPicker shown={shown} today={today} onChange={setYear} />}
+      <p className="mb-settings__text">{INTRO}</p>
       {body}
-      {readOnly ? (
-        <p className="mb-settings__text">This is a read-only copy, so tax money can't be changed here.</p>
-      ) : null}
-      <div className="mb-settings__actions">
-        <Button disabled={readOnly || !loaded} onClick={() => setEditing(true)}>
-          Edit tax money
-        </Button>
-      </div>
-      <SidePanel open={editing && !readOnly} onClose={() => setEditing(false)} title="Tax money" width={520}>
-        {loaded ? (
-          <TaxMoneyForm
-            settings={settings.data}
-            dates={dates.data.dates}
-            accounts={accounts.data}
-            onDone={() => setEditing(false)}
-          />
-        ) : null}
-      </SidePanel>
     </Section>
   );
 }
 
 /** The year picker: last year through next year, plus the shown year when it's outside them. */
-function YearPicker({ shown, today, onChange }: { shown: number; today: IsoDate; onChange: (y: number) => void }) {
+export function TaxMoneyYearPicker(props: { shown: number; today: IsoDate; onChange: (y: number) => void }) {
+  const { shown, today, onChange } = props;
   const years = yearsAround(today);
   return <TaxYearPicker years={years.includes(shown) ? years : [shown, ...years]} value={shown} onChange={onChange} />;
+}
+
+/** "Change amounts": the form in a side panel, for the shown year once everything it edits has loaded. */
+export function TaxMoneyPanel({
+  open,
+  onClose,
+  year,
+}: {
+  open: boolean;
+  onClose: () => void;
+  year: number | undefined;
+}) {
+  const { data } = useTaxMoneyForm(year);
+  return (
+    <SidePanel open={open} onClose={onClose} title="Change amounts" width={520}>
+      {data ? <TaxMoneyForm {...data} onDone={onClose} /> : <p className="mb-report__loading">Loading tax money…</p>}
+    </SidePanel>
+  );
 }
 
 interface FactsProps {

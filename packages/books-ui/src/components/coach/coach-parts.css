@@ -315,6 +315,24 @@
   overflow-wrap: anywhere;
 }
 
+/* An item with controls: the text takes the room, the controls sit at the end and wrap under it when narrow. */
+.mb-checklist__item:has(> .mb-checklist__actions) {
+  flex-wrap: wrap;
+}
+
+.mb-checklist__item:has(> .mb-checklist__actions) > .mb-checklist__text {
+  flex: 1 1 14rem;
+}
+
+.mb-checklist__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* Panel */
 .mb-panel {
   padding: var(--coach-card-pad);

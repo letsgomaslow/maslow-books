@@ -327,10 +327,11 @@ async function checkTaxMoney(page: Page): Promise<void> {
   await line.getByRole("link", { name: "Estimated tax" }).click();
   await expect(page).toHaveURL(/\/taxes\/tax-money$/);
   await expect(page.getByRole("heading", { level: 1, name: "Tax money" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Set-aside plan" })).toBeInViewport();
+  // The next payment leads the page; with no amount yet its button adds one.
+  await expect(page.getByRole("heading", { level: 2, name: "No amount entered" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Edit tax money" }).click();
-  const panel = page.getByRole("dialog", { name: "Tax money" });
+  await page.getByRole("button", { name: "Add your accountant's amount" }).click();
+  const panel = page.getByRole("dialog", { name: "Change amounts" });
   await panel.getByLabel("Tax account").selectOption({ label: "Everyday Checking ••1111" });
   await panel.getByLabel(new RegExp(`^${escapeRe(next)}(, \\d{4})? \\(`)).fill(TAX_AMOUNT);
   await panel.getByRole("button", { name: "Save" }).click();
@@ -341,6 +342,11 @@ async function checkTaxMoney(page: Page): Promise<void> {
   const entered = coming.getByRole("listitem").filter({ hasText: next });
   await expect(entered.getByRole("link", { name: `Estimated tax, $${TAX_AMOUNT}` })).toBeVisible();
   await expect(entered).toContainText("set aside so far.");
+
+  // Back on Tax money the hero shows the amount and the bar against the tax account.
+  await entered.getByRole("link", { name: `Estimated tax, $${TAX_AMOUNT}` }).click();
+  await expect(page.getByRole("heading", { level: 2, name: `Estimated tax: $${TAX_AMOUNT}` })).toBeVisible();
+  await expect(page.getByRole("img", { name: /set aside/ })).toBeVisible();
 }
 
 test.describe("a tax-ready year on the demo business", () => {

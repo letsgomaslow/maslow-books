@@ -1,0 +1,188 @@
+/* Tax money in the Coach look (spec §10.2; canvas V2-TaxMoney): scoped to .mb-taxmoney. Tokens only. The accountant's
+   name may be 60 characters with long words (Review Focus 3): every line that can hold it wraps anywhere. */
+.mb-taxmoney {
+  display: flex;
+  flex-direction: column;
+  gap: var(--coach-page-gap);
+  max-width: var(--coach-measure-narrow);
+  min-width: 0;
+}
+
+.mb-taxmoney__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 24px;
+}
+
+/* The hero and the set-aside plan are owner cards (Phase 2b §7). */
+.mb-taxmoney__hero,
+.mb-taxmoney > .mb-settings__section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: var(--coach-card-pad);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  box-shadow: var(--coach-shadow-1);
+  overflow-wrap: anywhere;
+}
+
+.mb-taxmoney > .mb-settings__section .mb-settings__title {
+  padding-bottom: 0;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+  border-bottom: 0;
+}
+
+/* The rate row's term names the accountant. */
+.mb-taxmoney .mb-facts__row dt {
+  overflow-wrap: anywhere;
+}
+
+.mb-taxmoney__eyebrow {
+  margin: 0;
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
+}
+
+h2.mb-taxmoney__eyebrow {
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+}
+
+.mb-taxmoney__figure {
+  margin: 0;
+  font: var(--coach-type-figure-hero);
+  letter-spacing: var(--coach-track-figure);
+  color: var(--coach-navy);
+  overflow-wrap: anywhere;
+}
+
+.mb-taxmoney__who {
+  margin: 0;
+  color: var(--coach-ink);
+  overflow-wrap: anywhere;
+}
+
+.mb-taxmoney__progress {
+  display: grid;
+  gap: 8px;
+}
+
+.mb-taxmoney__bar {
+  height: 12px;
+  overflow: hidden;
+  background: var(--coach-line);
+  border-radius: var(--coach-radius-pill);
+}
+
+.mb-taxmoney__fill {
+  display: block;
+  height: 100%;
+  background: var(--coach-teal);
+  border-radius: inherit;
+}
+
+.mb-taxmoney__progress-text {
+  margin: 0;
+  font-weight: 700;
+  color: var(--coach-navy);
+}
+
+.mb-taxmoney__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mb-taxmoney__note {
+  max-width: var(--coach-prose-max);
+  margin: 0;
+  font: var(--coach-type-small);
+  font-weight: 500;
+  color: var(--coach-muted);
+  overflow-wrap: anywhere;
+}
+
+.mb-taxmoney__dates {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mb-taxmoney__heading {
+  margin: 0;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+}
+
+.mb-taxmoney__dates .mb-checklist {
+  gap: 0;
+  padding: 4px 24px;
+  background: var(--coach-card);
+  border: 1px solid var(--coach-line);
+  border-radius: var(--coach-radius-panel);
+  box-shadow: var(--coach-shadow-1);
+}
+
+.mb-taxmoney__dates .mb-checklist__item {
+  align-items: center;
+  padding: 14px 0;
+}
+
+.mb-taxmoney__dates .mb-checklist__item + .mb-checklist__item {
+  border-top: 1px solid var(--coach-line);
+}
+
+/* The open Mark paid form takes the row's full width, under the date. */
+.mb-checklist__actions:has(> .mb-taxmoney__mark-form) {
+  flex-basis: 100%;
+}
+
+.mb-taxmoney__mark-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mb-taxmoney__mark-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mb-taxmoney__notes {
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 799px) {
+  .mb-taxmoney {
+    gap: var(--coach-page-gap-phone);
+  }
+
+  .mb-taxmoney__hero,
+  .mb-taxmoney > .mb-settings__section {
+    padding: var(--coach-card-pad-phone);
+  }
+
+  .mb-taxmoney__dates .mb-checklist {
+    padding: 4px var(--coach-card-pad-phone);
+  }
+
+  /* Wrapped under the date, the controls line up with its text (past the 28px tick and its 12px gap). */
+  .mb-taxmoney__dates .mb-checklist__actions {
+    padding-left: 40px;
+  }
+
+  .mb-taxmoney .mb-settings__facts .mb-facts__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

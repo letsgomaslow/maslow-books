@@ -20,6 +20,7 @@ export function accountantWords(name: string | null): AccountantWords {
   return { who: trimmed, whose: `${trimmed}'s`, Who: trimmed, Whose: `${trimmed}'s` };
 }
 
-/** The core's personal-tax note with the accountant named (the core's own text stays generic). */
+/** Tax money's 1040-ES note (spec §10.2, ruling T19) with the accountant named; the core's own text stays generic. */
 export const personalTaxNote = (w: AccountantWords): string =>
-  `These Form 1040-ES dates are for your own estimated tax, not the business's. Paying it from the business is a question for ${w.who}.`;
+  "These Form 1040-ES dates are for your own estimated tax, not the business's. " +
+  `Whether to pay them from the business is a question for ${w.who}.`;
