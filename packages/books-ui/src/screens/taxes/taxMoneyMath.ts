@@ -17,12 +17,14 @@ export function weeksLeft(today: string, due: string): number {
 
 /**
  * About how much to set aside a week to reach the amount by `due`, in cents rounded to whole dollars; null when
- * nothing is left to set aside or the due date is under a week away (no line, never `$0`, `NaN` or `Infinity`).
+ * nothing is left to set aside, the due date is under a week away, or the figure rounds to $0 (ruling T22): no line,
+ * never `$0`, `NaN` or `Infinity`.
  */
 export function aboutPerWeek(toGoCents: number, today: string, due: string): number | null {
   const weeks = weeksLeft(today, due);
   if (toGoCents <= 0 || weeks < 1) return null;
-  return Math.round(toGoCents / weeks / 100) * 100;
+  const perWeek = Math.round(toGoCents / weeks / 100) * 100;
+  return perWeek > 0 ? perWeek : null;
 }
 
 /** `Friday, Jan 15, 2027`: the next payment's day, with its weekday. */

@@ -327,8 +327,9 @@ async function checkTaxMoney(page: Page): Promise<void> {
   await line.getByRole("link", { name: "Estimated tax" }).click();
   await expect(page).toHaveURL(/\/taxes\/tax-money$/);
   await expect(page.getByRole("heading", { level: 1, name: "Tax money" })).toBeVisible();
-  // The next payment leads the page; with no amount yet its button adds one.
-  await expect(page.getByRole("heading", { level: 2, name: "No amount entered" })).toBeVisible();
+  // The next payment leads the page, which opens at its top (not at Home's scroll offset); with no amount yet its
+  // button adds one.
+  await expect(page.getByRole("heading", { level: 2, name: "No amount entered" })).toBeInViewport();
 
   await page.getByRole("button", { name: "Add your accountant's amount" }).click();
   const panel = page.getByRole("dialog", { name: "Change amounts" });

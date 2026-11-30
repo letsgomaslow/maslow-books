@@ -24,6 +24,7 @@ import {
   defaultRoutes,
   ESTIMATED_2026,
   MIRROR,
+  MockReply,
   NO_AI_ROUTES,
   NOT_CONNECTED,
   noTaxMoneyRoutes,
@@ -701,8 +702,14 @@ function tmRoutes(base: string, money: TaxMoney | (() => TaxMoney), extra: Recor
   };
 }
 
-const renderTaxMoney = (r: Record<string, unknown>) =>
-  renderInShell("/taxes/tax-money", r, [{ path: "taxes/tax-money", element: <TaxMoneyScreen today={TM_TODAY} /> }]);
+const renderTaxMoney = (r: Record<string, unknown>, today: string = TM_TODAY) =>
+  renderInShell("/taxes/tax-money", r, [{ path: "taxes/tax-money", element: <TaxMoneyScreen today={today} /> }]);
+
+/** The S-corp case with the next date's progress replaced. */
+const withProgress = (progress: NonNullable<TaxMoneyDate["progress"]>): TaxMoney => ({
+  ...S_CORP,
+  dates: S_CORP.dates.map((d) => (d.next ? { ...d, progress } : d)),
+});
 
 const hero = async (): Promise<HTMLElement> =>
   (await screen.findByRole("region", { name: /^Next payment/ })) as HTMLElement;
@@ -896,6 +903,84 @@ describe("Tax money (Coach)", () => {
     await hero();
     expect(screen.queryByText(/Form 1040-ES/)).not.toBeInTheDocument();
     expect(screen.getByText(/Maslow does the arithmetic/)).toBeInTheDocument();
+  });
+
+  test("a due date under a week away keeps the bar but has no weekly line", async () => {
+    renderTaxMoney(tmRoutes(co, S_CORP), "2027-01-12");
+    const h = await hero();
+    expect(within(h).getByRole("img", { name: "$2,950.00 of $4,200.00 set aside" })).toBeInTheDocument();
+    expect(within(h).getByText("$2,950.00 set aside · $1,250.00 to go")).toBeInTheDocument();
+    expect(within(h).queryByText(/a week/)).not.toBeInTheDocument();
+  });
+
+  test("a few dollars to go never says about $0 a week (ruling T22)", async () => {
+    renderTaxMoney(tmRoutes(co, withProgress({ setAsideCents: "419700", toGoCents: "300", overCents: "0" })));
+    const h = await hero();
+    expect(within(h).getByText("$4,197.00 set aside · $3.00 to go")).toBeInTheDocument();
+    expect(within(h).queryByText(/a week/)).not.toBeInTheDocument();
+    expect(h.textContent).not.toMatch(/\$0\b/);
+  });
+
+  test("an empty tax account says Nothing set aside yet, never $0.00 set aside", async () => {
+    renderTaxMoney(tmRoutes(co, withProgress({ setAsideCents: "0", toGoCents: "420000", overCents: "0" })));
+    const h = await hero();
+    expect(within(h).getByText("Nothing set aside yet · $4,200.00 to go")).toBeInTheDocument();
+    expect(within(h).getByRole("img", { name: "None of $4,200.00 set aside yet" })).toBeInTheDocument();
+    expect(h.textContent).not.toMatch(/\$0\.00/);
+  });
+
+  test("a refused Mark paid shows the date's problem beside it, and any other failure above the buttons", async () => {
+    const user = userEvent.setup();
+    let reply: unknown = new MockReply(400, {
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Invalid",
+        details: { issues: [{ path: "paidOn", message: "Enter a real date" }] },
+      },
+    });
+    renderTaxMoney(tmRoutes(co, S_CORP, { [`PUT ${co}/tax/money/paid`]: () => reply }));
+    const row = await dateRow("Sep 15, 2026");
+    await user.click(within(row).getByRole("button", { name: "Mark paid" }));
+    await user.click(within(row).getByRole("button", { name: "Save" }));
+    expect(await within(row).findByText("Enter a real date")).toBeInTheDocument();
+    expect(within(row).getByLabelText("Paid on")).toHaveAccessibleDescription("Enter a real date");
+    reply = apiError(500, "INTERNAL_ERROR", "Database unavailable");
+    await user.click(within(row).getByRole("button", { name: "Save" }));
+    expect(await within(row).findByRole("alert")).toHaveTextContent("Database unavailable");
+    // The form stays open, with nothing marked.
+    expect(within(row).getByLabelText("Paid on")).toBeInTheDocument();
+    expect(screen.queryByText("Marked paid")).not.toBeInTheDocument();
+  });
+
+  test("the set-aside plan sits above the notes; the standing line closes the page", async () => {
+    renderTaxMoney(tmRoutes(co, S_CORP));
+    const plan = await screen.findByRole("region", { name: "Set-aside plan" });
+    const closing = await screen.findByText(
+      "Maslow does the arithmetic. It doesn't work out your tax, and it never moves money.",
+    );
+    expect(plan.compareDocumentPosition(closing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // With no amounts, the plan points at the hero's button rather than at itself.
+    expect(
+      within(plan).getByText("Ask your accountant how much to set aside each quarter, then add it above."),
+    ).toBeInTheDocument();
+  });
+
+  test("a partnership's year picker never shows, not even while Tax money loads", async () => {
+    let answer: (v: unknown) => void = () => {};
+    renderTaxMoney(
+      tmRoutes(co, () => ({}) as TaxMoney, {
+        [`GET ${co}/business-profile`]: { ...TM_PROFILE, taxClassification: "partnership_1065" },
+        [`GET ${co}/tax/money`]: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      }),
+    );
+    await screen.findByRole("region", { name: "Set-aside plan" });
+    await waitFor(() => expect(screen.queryByText("Loading tax money…")).not.toBeInTheDocument());
+    expect(screen.queryByRole("combobox", { name: "Tax year" })).not.toBeInTheDocument();
+    answer({ ...S_CORP, tracked: false, account: null, dates: tmDates(3) });
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Tax year" })).not.toBeInTheDocument());
   });
 
   test("partnerships keep the one not-tracked line: no hero, no dates, no Mark paid", async () => {

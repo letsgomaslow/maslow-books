@@ -285,7 +285,7 @@ describe("Tax money", () => {
     renderSettings(routes(co, { [`GET ${co}/tax/money/settings`]: { ...SETTINGS, amounts: [] } }));
     const s = await section();
     expect(
-      await within(s).findByText("Ask your accountant how much to set aside each quarter, then enter it here."),
+      await within(s).findByText("Ask your accountant how much to set aside each quarter, then add it above."),
     ).toBeInTheDocument();
     expect(within(s).queryByText("No amount entered")).not.toBeInTheDocument();
     expect(within(s).queryByText("Jan 15, 2027 (Sep 1–Dec 31)")).not.toBeInTheDocument();
@@ -325,7 +325,7 @@ describe("Tax money", () => {
   test("the page title is the only Tax money heading", async () => {
     renderSettings(routes(co, { [`GET ${co}/tax/money/settings`]: { ...SETTINGS, amounts: [] } }));
     const s = await section();
-    await within(s).findByText("Ask your accountant how much to set aside each quarter, then enter it here.");
+    await within(s).findByText("Ask your accountant how much to set aside each quarter, then add it above.");
     expect(screen.getAllByRole("heading", { name: "Tax money" })).toHaveLength(1);
   });
 
@@ -335,7 +335,7 @@ describe("Tax money", () => {
     const s = await section();
     await screen.findByText("This is a read-only copy, so tax money can't be changed here.");
     await within(s).findByText("25% (you entered it Feb 12, 2026)");
-    expect(within(s).queryByText(/then enter it here/)).not.toBeInTheDocument();
+    expect(within(s).queryByText(/then add it above/)).not.toBeInTheDocument();
   });
 
   test("partnerships: not tracked, no form", async () => {

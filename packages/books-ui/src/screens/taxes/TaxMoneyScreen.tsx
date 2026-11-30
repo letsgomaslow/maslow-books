@@ -21,8 +21,9 @@ export function TaxMoneyScreen({ today }: { today?: IsoDate }) {
   const [year, setYear] = useState<number | undefined>(undefined);
   const [editing, setEditing] = useState(false);
   const form = useTaxMoneyForm(year);
-  // Partnerships aren't tracked (ruling T21): no year to choose, as before.
-  const tracked = useTaxMoney(year).data?.tracked !== false;
+  // Partnerships aren't tracked (ruling T21): no year to choose. Shown only once that is known (not while loading),
+  // from the default year's read, which stays put while another year loads (the classification is the same).
+  const tracked = useTaxMoney().data?.tracked === true;
   return (
     <div className="mb-taxmoney">
       <PageHeader title="Tax money" subtitle={subtitle(who)} />
@@ -38,8 +39,8 @@ export function TaxMoneyScreen({ today }: { today?: IsoDate }) {
             today={now}
             readOnly={readOnly}
             onChangeAmounts={form.data ? () => setEditing(true) : null}
+            plan={<TaxMoneySection readOnly={readOnly} year={year} />}
           />
-          <TaxMoneySection readOnly={readOnly} year={year} />
           <TaxMoneyPanel open={editing && !readOnly} onClose={() => setEditing(false)} year={year} />
         </>
       ) : null}

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { matchRoutes, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, test, vi } from "vitest";
 import { routes as appRoutes } from "../../../apps/books-local/src/routes";
+import { useHashTarget } from "../src/components/useHashTarget";
 import {
   AppShell,
   COMPANY_STORAGE_KEY,
@@ -701,3 +702,56 @@ describe("page settle", () => {
     expect(one.className).not.toContain("mb-settle");
   });
 });
+
+/** A page tall enough to scroll, with an element `#far` near its end. */
+function TallPage({ name }: { name: string }) {
+  return (
+    <section aria-label={name}>
+      <h1>{name}</h1>
+      <p id="far">far down</p>
+    </section>
+  );
+}
+
+describe("scroll on a new page", () => {
+  test("a new page opens at the top; a query-only change keeps the place; a hash target still scrolls", async () => {
+    const scrolled: string[] = [];
+    // jsdom has no layout: scrolling a target into view moves <main> by hand.
+    const spy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this.id);
+      const main = document.getElementById("main");
+      if (main) main.scrollTop = 900;
+    });
+    const { router } = renderInShell("/a", defaultRoutes(), [
+      { path: "a", element: <TallPage name="a" /> },
+      { path: "b", element: <TallPage name="b" /> },
+      { path: "c", element: <HashPage /> },
+    ]);
+    await screen.findByRole("region", { name: "a" });
+    const main = screen.getByRole("main");
+    main.scrollTop = 500;
+    await act(async () => {
+      await router.navigate("/a?from=2026-01-01");
+    });
+    expect(main.scrollTop).toBe(500);
+    await act(async () => {
+      await router.navigate("/b");
+    });
+    await screen.findByRole("region", { name: "b" });
+    expect(main.scrollTop).toBe(0);
+    main.scrollTop = 300;
+    await act(async () => {
+      await router.navigate("/c#far");
+    });
+    await screen.findByRole("region", { name: "c" });
+    // The new page's reset to the top comes first; the hash target's scroll is kept.
+    expect(scrolled).toContain("far");
+    expect(main.scrollTop).toBe(900);
+    spy.mockRestore();
+  });
+});
+
+function HashPage() {
+  useHashTarget("far", true);
+  return <TallPage name="c" />;
+}

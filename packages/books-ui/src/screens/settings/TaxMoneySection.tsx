@@ -38,8 +38,8 @@ const AMOUNT_ERROR = "Enter an amount more than $0.00, or leave it blank";
 const INSTALLMENTS: readonly Installment[] = [1, 2, 3, 4];
 
 const long = (iso: IsoDate): string => formatDate(iso, "long");
-/** Shown in place of the dates' amounts while none has been entered. */
-const noAmountsYet = (who: string): string => `Ask ${who} how much to set aside each quarter, then enter it here.`;
+/** Shown in place of the dates' amounts while none has been entered; the button that adds one is above it. */
+const noAmountsYet = (who: string): string => `Ask ${who} how much to set aside each quarter, then add it above.`;
 const entered = (on: IsoDate): string => `(you entered it ${long(on)})`;
 /** `Jan 15, 2027 (Sep 1–Dec 31)`: a due date and the period it covers. */
 const dateLabel = (d: EstimatedTaxDate): string => `${long(d.due)} (${d.period})`;

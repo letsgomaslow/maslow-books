@@ -32,6 +32,13 @@ describe("aboutPerWeek", () => {
     expect(aboutPerWeek(125000, "2027-01-15", "2027-01-15")).toBeNull();
     expect(aboutPerWeek(125000, "2027-02-01", "2027-01-15")).toBeNull();
   });
+
+  test("no weekly line when the figure rounds to $0 a week (Review Focus 5, ruling T22)", () => {
+    expect(aboutPerWeek(300, "2026-11-27", "2027-01-15")).toBeNull();
+    expect(aboutPerWeek(349, "2026-11-27", "2027-01-15")).toBeNull();
+    // 350¢ over 7 weeks is 50¢ a week, which rounds up to $1.
+    expect(aboutPerWeek(350, "2026-11-27", "2027-01-15")).toBe(100);
+  });
 });
 
 describe("the words", () => {

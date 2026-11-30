@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { useState } from "react";
+import type { ReactNode, RefObject } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router";
 import { useCompany } from "../../api/provider";
 import { Icon } from "../icons";
@@ -25,6 +25,20 @@ const NO_BUSINESS_PATHS = ["/welcome", "/onboarding"];
 const isOnboarding = (pathname: string): boolean => pathname === "/onboarding" || pathname.startsWith("/onboarding/");
 
 /**
+ * A new page opens at its top: `<main>` is the page's scroller and would otherwise keep the last page's offset. Only a
+ * change of pathname resets it (a query or hash change on the same page keeps the place). It runs as a layout effect,
+ * before the page's own effects, so a link to an item (`useHashTarget`) still scrolls to it afterwards.
+ */
+function useTopOnNewPage(main: RefObject<HTMLElement | null>, pathname: string): void {
+  const last = useRef(pathname);
+  useLayoutEffect(() => {
+    if (last.current === pathname) return;
+    last.current = pathname;
+    if (main.current) main.current.scrollTop = 0;
+  }, [main, pathname]);
+}
+
+/**
  * App frame (spec §6.2, §6.3): the mirror or demo banner, the header with the five tabs, then the page; below 800px
  * the tabs move to a bottom bar after the page. With no business at all (the list loaded, and empty) it sends the user
  * to `/welcome`. Onboarding shows without the tabs.
@@ -36,6 +50,8 @@ export function AppShell({ children }: AppShellProps) {
   const noBusiness = !isLoading && !error && company === null;
   const bare = isOnboarding(pathname);
   const narrow = useNarrow();
+  const main = useRef<HTMLElement>(null);
+  useTopOnNewPage(main, pathname);
   if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return <Navigate to="/welcome" replace />;
   }
@@ -54,7 +70,7 @@ export function AppShell({ children }: AppShellProps) {
         ) : null}
         {company?.isDemo ? <DemoBanner /> : null}
         <CoachHeader narrow={narrow} tabs={!bare} pageName={pageName} />
-        <main id="main" className="mb-content" tabIndex={-1}>
+        <main ref={main} id="main" className="mb-content" tabIndex={-1}>
           <PageNameContext.Provider value={setPageName}>
             <PageSettle>{children}</PageSettle>
           </PageNameContext.Provider>
