@@ -905,6 +905,36 @@ describe("Tax money (Coach)", () => {
     expect(screen.getByText(/Maslow does the arithmetic/)).toBeInTheDocument();
   });
 
+  test("a next date marked paid early says Paid in the hero: no bar, no to go, no weekly line (ruling T24)", async () => {
+    // The server sends no progress for a paid date; the hero also never draws one beside a paid mark.
+    const paid: TaxMoney = {
+      ...S_CORP,
+      dates: S_CORP.dates.map((d) => (d.next ? { ...d, paidOn: "2027-01-10", progress: null } : d)),
+    };
+    renderTaxMoney(tmRoutes(co, paid));
+    const h = await hero();
+    expect(within(h).getByText("Next payment · Friday, Jan 15, 2027")).toBeInTheDocument();
+    expect(within(h).getByRole("heading", { level: 2, name: "Estimated tax: $4,200.00" })).toBeInTheDocument();
+    expect(within(h).getByText("Your accountant's estimate, entered Oct 2")).toBeInTheDocument();
+    const mark = within(h).getByText("Paid Jan 10");
+    expect(mark.closest(".mb-taxmoney__paid")).toHaveTextContent("✓Paid Jan 10");
+    expect(within(h).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(h).queryByText(/to go|a week|set aside/)).not.toBeInTheDocument();
+    expect(await dateRow("Jan 15, 2027")).toHaveTextContent("Paid Jan 10");
+  });
+
+  test("a paid mark beats a stale progress: the hero draws no bar beside it", async () => {
+    const stale: TaxMoney = {
+      ...S_CORP,
+      dates: S_CORP.dates.map((d) => (d.next ? { ...d, paidOn: "2027-01-10" } : d)),
+    };
+    renderTaxMoney(tmRoutes(co, stale));
+    const h = await hero();
+    expect(within(h).getByText("Paid Jan 10")).toBeInTheDocument();
+    expect(within(h).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(h).queryByText(/to go|a week/)).not.toBeInTheDocument();
+  });
+
   test("a due date under a week away keeps the bar but has no weekly line", async () => {
     renderTaxMoney(tmRoutes(co, S_CORP), "2027-01-12");
     const h = await hero();

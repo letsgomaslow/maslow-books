@@ -75,7 +75,7 @@ describe("Year end screen", () => {
 describe("Year end: owner-pay facts (S corporations)", () => {
   test("the title is an h2, with the lines, each account and the questions verbatim", async () => {
     renderYearEnd({ ...NOT_READY, ownerPay: OWNER_PAY });
-    const h2 = await screen.findByRole("heading", { level: 2, name: "Year-end questions for your tax professional" });
+    const h2 = await screen.findByRole("heading", { level: 2, name: "Year-end questions for your accountant" });
     const section = h2.closest("section");
     if (!section) throw new Error("no section");
     for (const line of OWNER_PAY.lines) expect(within(section).getByText(line)).toBeInTheDocument();

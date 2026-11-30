@@ -26,8 +26,9 @@ const isOnboarding = (pathname: string): boolean => pathname === "/onboarding" |
 
 /**
  * A new page opens at its top: `<main>` is the page's scroller and would otherwise keep the last page's offset. Only a
- * change of pathname resets it (a query or hash change on the same page keeps the place). It runs as a layout effect,
- * before the page's own effects, so a link to an item (`useHashTarget`) still scrolls to it afterwards.
+ * change of pathname resets it (a query or hash change on the same page keeps the place). The reset is a layout
+ * effect, and every layout effect of a commit runs before any passive effect; `useHashTarget` scrolls to a linked item
+ * in a passive effect (`useEffect`), so it always runs after the reset and its scroll is kept.
  */
 function useTopOnNewPage(main: RefObject<HTMLElement | null>, pathname: string): void {
   const last = useRef(pathname);

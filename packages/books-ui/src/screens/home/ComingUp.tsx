@@ -22,7 +22,7 @@ const dayText = (date: IsoDate, today: IsoDate): string =>
 
 /**
  * The next estimated tax date, with the amount only when the owner entered one and what is set aside only when it is
- * more than nothing (never `$0`).
+ * more than nothing (never `$0`). Once the owner marked it paid, it says so instead (ruling T24).
  */
 function taxLine(money: TaxMoney, today: IsoDate): Line | null {
   const next = money.dates.find((d) => d.next);
@@ -30,7 +30,8 @@ function taxLine(money: TaxMoney, today: IsoDate): Line | null {
   const amount = money.tracked && next.amountCents ? next.amountCents : null;
   const setAside = amount && !money.account?.archived ? next.progress?.setAsideCents : null;
   let detail = "";
-  if (money.tracked && !amount) detail = " No amount entered yet.";
+  if (money.tracked && next.paidOn) detail = ` Paid ${formatDate(next.paidOn, "short")}.`;
+  else if (money.tracked && !amount) detail = " No amount entered yet.";
   else if (setAside && toBigCents(setAside) > 0n) detail = ` ${dollars(setAside)} set aside so far.`;
   return {
     key: "tax",

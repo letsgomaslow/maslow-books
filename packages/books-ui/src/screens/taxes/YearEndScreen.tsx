@@ -87,8 +87,9 @@ function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
   const titleId = useId();
   return (
     <section className="mb-tax__section" aria-labelledby={titleId}>
+      {/* The core's title stays generic for the package's README (ruling T25); on screen it names the accountant. */}
       <h2 id={titleId} className="mb-section-title">
-        {facts.title}
+        {`Year-end questions for ${who}`}
       </h2>
       {facts.lines.map((line) => (
         <p key={line} className="mb-year-end__fact">

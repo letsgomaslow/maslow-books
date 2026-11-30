@@ -206,13 +206,13 @@ const SYNC_FIX_LABEL: Record<SyncFix, string> = {
 export const mappingRow = (mercuryAccountId: string): string =>
   `/settings#mercury-account-${encodeURIComponent(mercuryAccountId)}`;
 
-/** Where a sync fix that is a place to go leads (`tryAgain` runs the sync instead). */
 /** "Ready for Priya: 3 steps left", linking to Year end. */
 function CpaReady({ item }: { item: Item<"cpaReady"> }) {
   const { who } = useAccountantWords();
   return <Line text={<Link to={`/taxes/year-end?year=${item.taxYear}`}>{cpaText(item.stepsLeft, who)}</Link>} />;
 }
 
+/** Where a sync fix that is a place to go leads (`tryAgain` runs the sync instead). */
 function syncFixTo(item: Item<"syncProblem">, mercury: MercuryAccount[]): string {
   const id = item.mercuryAccountId;
   if (item.fix === "seeWhy" && id) return mappingRow(id);

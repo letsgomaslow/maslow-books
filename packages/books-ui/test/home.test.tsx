@@ -364,6 +364,28 @@ describe("Coach Home", () => {
     expect(coming.textContent).not.toMatch(/\$0/);
   });
 
+  test("Coming up says the next tax date is paid once it is marked, not what is set aside (ruling T24)", async () => {
+    const paid = {
+      ...TAX_MONEY,
+      account: {
+        sourceAccountId: "sa-savings",
+        name: "Mercury Savings",
+        last4: "4410",
+        balanceCents: "295000",
+        dataThrough: "2026-11-20",
+        archived: false,
+      },
+      dates: TAX_MONEY.dates.map((d) =>
+        d.next ? { ...d, amountCents: "420000", enteredOn: "2026-10-02", paidOn: "2027-01-10", progress: null } : d,
+      ),
+    };
+    renderHome({ [`GET ${co}/tax/money`]: paid });
+    const coming = await screen.findByRole("region", { name: "Coming up" });
+    const line = (await within(coming).findByText("Jan 15, 2027")).closest("li");
+    expect(line).toHaveTextContent("Jan 15, 2027Estimated tax, $4,200.00 Paid Jan 10.");
+    expect(line?.textContent).not.toMatch(/set aside/);
+  });
+
   test("Coming up lists the month to wrap up and the steps left before sending to your accountant", async () => {
     renderHome({ [`GET ${co}/needs-you`]: needsYou([AI_NOTE, READY, CPA_READY]) });
     const coming = await screen.findByRole("region", { name: "Coming up" });

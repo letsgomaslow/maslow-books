@@ -67,6 +67,16 @@ h2.mb-taxmoney__eyebrow {
   overflow-wrap: anywhere;
 }
 
+/* The next date marked paid: a tick and the word, where the bar would be. */
+.mb-taxmoney__paid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-weight: 700;
+  color: var(--coach-teal-deep);
+}
+
 .mb-taxmoney__progress {
   display: grid;
   gap: 8px;

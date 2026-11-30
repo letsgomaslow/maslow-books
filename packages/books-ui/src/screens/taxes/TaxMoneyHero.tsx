@@ -65,13 +65,23 @@ function Headline({ id, next }: { id: string; next: TaxMoneyDate }) {
 /** The body under the headline: where the amount came from, the bar and the weekly line, each only when it applies. */
 function NextFacts({ next, words, today }: { next: TaxMoneyDate; words: AccountantWords; today: IsoDate }) {
   const amount = next.amountCents;
-  const weekly = amount && next.progress ? weeklyLine(next.progress, today, next.due) : null;
+  // Once marked paid there is nothing left to set aside for it (ruling T24): the mark takes the bar's place.
+  const progress = next.paidOn ? null : next.progress;
+  const weekly = amount && progress ? weeklyLine(progress, today, next.due) : null;
   return (
     <>
       {amount && next.enteredOn ? (
         <p className="mb-taxmoney__who">{`${words.Whose} estimate, entered ${formatDate(next.enteredOn, "short")}`}</p>
       ) : null}
-      {amount && next.progress ? <ProgressBar progress={next.progress} amountCents={amount} /> : null}
+      {next.paidOn ? (
+        <p className="mb-taxmoney__paid">
+          <span className="mb-tick mb-tick--done" aria-hidden="true">
+            ✓
+          </span>
+          <span>{`Paid ${formatDate(next.paidOn, "short")}`}</span>
+        </p>
+      ) : null}
+      {amount && progress ? <ProgressBar progress={progress} amountCents={amount} /> : null}
       {weekly ? <Panel tone="mint">{weekly}</Panel> : null}
     </>
   );

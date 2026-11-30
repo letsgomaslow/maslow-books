@@ -413,5 +413,13 @@ test("at 390px a 60-character accountant name doesn't widen the page (Review Foc
       await expect(page.getByRole("dialog", { name: `Package for ${LONG_ACCOUNTANT}`, exact: false })).toBeVisible();
       await expectNoSideScroll(page);
     }
+    if (path === "/taxes/tax-money") {
+      // The Mark paid form opens in the row, under the date: it fits too.
+      await page.getByRole("button", { name: "Mark paid" }).first().click();
+      await expect(page.getByLabel("Paid on")).toBeFocused();
+      await expectNoSideScroll(page);
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await expect(page.getByLabel("Paid on")).toHaveCount(0);
+    }
   }
 });

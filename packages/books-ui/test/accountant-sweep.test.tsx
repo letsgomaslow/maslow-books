@@ -4,17 +4,17 @@ import { describe, expect, test } from "vitest";
 import { type YearEndChecklist, YearEndScreen } from "../src/index";
 import { ComingUp } from "../src/screens/home/ComingUp";
 import { defaultRoutes, renderInShell, WORKING } from "./helpers";
-import { NOT_READY } from "./year-end-fixtures";
+import { NOT_READY, OWNER_PAY } from "./year-end-fixtures";
 
 const co = `/api/companies/${WORKING.id}`;
 const READY: YearEndChecklist = { ...NOT_READY, ready: true, items: NOT_READY.items.map((i) => ({ ...i, ok: true })) };
 
-const renderYearEnd = (name: string | null) =>
+const renderYearEnd = (name: string | null, checklist: YearEndChecklist = READY) =>
   renderInShell(
     "/taxes/year-end?year=2026",
     {
       ...defaultRoutes(),
-      [`GET ${co}/tax/year-end`]: READY,
+      [`GET ${co}/tax/year-end`]: checklist,
       [`GET ${co}/tax/money`]: { taxYear: 2026, accountantName: name, tracked: true, dates: [] },
     },
     [{ path: "taxes/year-end", element: <YearEndScreen today="2026-11-23" /> }],
@@ -43,6 +43,20 @@ describe("the accountant's name in the app's sentences", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Download package for your accountant" }));
     const dialog = await screen.findByRole("dialog", { name: "Package for your accountant, 2026" });
     expect(within(dialog).getByText("Email this file to your accountant.")).toBeInTheDocument();
+  });
+
+  test("the S-corp year-end questions are for the accountant by name; the core's title stays generic (ruling T25)", async () => {
+    renderYearEnd("Priya", { ...READY, ownerPay: OWNER_PAY });
+    expect(await screen.findByRole("heading", { level: 2, name: "Year-end questions for Priya" })).toBeInTheDocument();
+    expect(screen.queryByText(/tax professional/)).not.toBeInTheDocument();
+  });
+
+  test("with no name the year-end questions are for your accountant", async () => {
+    renderYearEnd(null, { ...READY, ownerPay: OWNER_PAY });
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Year-end questions for your accountant" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/tax professional/)).not.toBeInTheDocument();
   });
 
   test("Home's Coming up names the accountant on the year-end line", async () => {
