@@ -195,7 +195,7 @@ fieldset {
 /* The header's tab row; scoped to the header, since the in-page Tabs component's root is also `.mb-tabs`. */
 .mb-header .mb-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
@@ -204,7 +204,9 @@ fieldset {
 
 /*
  * The sliding marker (spec §6 #8, useSlidingMarker): one `.mb-marker` in each strip, moved with a transform to sit under
- * the current item. It is behind the items (they are positioned above it) and takes no clicks. With no marker yet
+ * the current item. It takes no clicks. The tabs have no ground of their own, so they sit above it; pills, chips and
+ * months have one (white), so the marker is painted over their ground and their label (`.mb-marker-label`, positioned
+ * above it) is drawn on top. Labels change colour over the marker's own duration, arriving together. With no marker yet
  * (before the first measurement, or nothing to measure) the strip has no `data-sliding` and the current item draws its
  * own mark, below; the items keep `aria-current`, weight and colour either way, so the marker is never the only cue.
  */
@@ -225,6 +227,11 @@ fieldset {
   box-shadow: inset 0 -3px 0 var(--coach-teal);
 }
 
+.mb-marker-label {
+  position: relative;
+  z-index: 1;
+}
+
 .mb-tabs__link {
   position: relative;
   z-index: 1;
@@ -238,6 +245,7 @@ fieldset {
   font-size: 15px;
   text-decoration: none;
   white-space: nowrap;
+  transition: color var(--coach-dur-sheet) var(--coach-curve);
 }
 
 .mb-tabs__link:hover {
@@ -376,8 +384,6 @@ fieldset {
 }
 
 .mb-pills__link {
-  position: relative;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   padding: 8px 14px;
@@ -390,6 +396,7 @@ fieldset {
   line-height: 20px;
   white-space: nowrap;
   text-decoration: none;
+  transition: color var(--coach-dur-sheet) var(--coach-curve);
 }
 
 .mb-pills__link:hover {
@@ -403,8 +410,9 @@ fieldset {
   background: var(--coach-navy);
 }
 
+/* The marker brings the navy; until it arrives the current pill is still white. */
 .mb-pills[data-sliding] .mb-pills__link[aria-current="page"] {
-  background: transparent;
+  background: var(--coach-card);
 }
 
 .mb-page-header__period {
@@ -597,8 +605,7 @@ fieldset {
 }
 
 .mb-period__presets .mb-chip {
-  position: relative;
-  z-index: 1;
+  transition: color var(--coach-dur-sheet) var(--coach-curve);
 }
 
 .mb-chip[aria-pressed="true"] {
@@ -607,21 +614,14 @@ fieldset {
   border-color: var(--coach-navy);
 }
 
-/* The presets wrap onto rows on a phone, where one sideways slide would land on the wrong row: no marker there. */
 .mb-marker--chip {
-  display: none;
   border-radius: var(--coach-radius-pill);
   background: var(--coach-navy);
 }
 
-@media (min-width: 800px) {
-  .mb-marker--chip {
-    display: block;
-  }
-
-  .mb-period__presets[data-sliding] .mb-chip[aria-pressed="true"] {
-    background: transparent;
-  }
+/* PeriodPicker draws no marker (and sets no data-sliding) on a phone, where the presets wrap onto rows. */
+.mb-period__presets[data-sliding] .mb-chip[aria-pressed="true"] {
+  background: var(--coach-card);
 }
 
 .mb-timeline {
@@ -643,7 +643,6 @@ fieldset {
 }
 
 .mb-timeline__cell {
-  z-index: 1;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -670,6 +669,7 @@ fieldset {
   border: 0;
   border-bottom: 2px solid var(--border-hairline);
   cursor: pointer;
+  transition: color var(--coach-dur-sheet) var(--coach-curve);
 }
 
 .mb-timeline__month:hover {
@@ -3751,6 +3751,7 @@ kbd {
   font-size: 11px;
   line-height: 14px;
   text-decoration: none;
+  transition: color var(--coach-dur-sheet) var(--coach-curve);
 }
 
 .mb-bottom-tabs__link:hover {

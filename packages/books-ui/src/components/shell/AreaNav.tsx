@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router";
 import { useInvoices, useMercuryConnection } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import { markerStyle, useSlidingMarker } from "../useSlidingMarker";
-import { activeArea, activeNavItem, areaPages, type NavItem } from "./nav";
+import { type AreaId, activeArea, activeNavItem, areaPages, type NavItem } from "./nav";
 import { usePeriodSearch } from "./period";
 
 type Conditions = Parameters<typeof areaPages>[1];
@@ -25,12 +25,13 @@ function useMoneyConditions(): Conditions {
   };
 }
 
-/** The pill links, the current one marked (a marker slides under it); each keeps the selected period. */
-function Pills({ pages, pathname }: { pages: NavItem[]; pathname: string }) {
+/** The pill links, the current one marked (a marker slides under it, even across screens: each screen renders its own pills); each keeps the selected
+ * period. */
+function Pills({ area, pages, pathname }: { area: AreaId; pages: NavItem[]; pathname: string }) {
   const current = activeNavItem(pages, pathname);
   const search = usePeriodSearch();
   const nav = useRef<HTMLElement>(null);
-  const marker = useSlidingMarker(nav, '[aria-current="page"]', [current, pages.length]);
+  const marker = useSlidingMarker(nav, '[aria-current="page"]', [current, pages.length], area);
   return (
     <nav ref={nav} aria-label="In this section" className="mb-pills" data-sliding={marker ? "" : undefined}>
       {pages.map((page) => (
@@ -40,7 +41,7 @@ function Pills({ pages, pathname }: { pages: NavItem[]; pathname: string }) {
           className="mb-pills__link"
           aria-current={page === current ? "page" : undefined}
         >
-          {page.label}
+          <span className="mb-marker-label">{page.label}</span>
         </Link>
       ))}
       {marker ? <span className="mb-marker mb-pills__marker" aria-hidden="true" style={markerStyle(marker)} /> : null}
@@ -49,7 +50,7 @@ function Pills({ pages, pathname }: { pages: NavItem[]; pathname: string }) {
 }
 
 function MoneyPills({ pathname }: { pathname: string }) {
-  return <Pills pages={areaPages("money", useMoneyConditions())} pathname={pathname} />;
+  return <Pills area="money" pages={areaPages("money", useMoneyConditions())} pathname={pathname} />;
 }
 
 /**
@@ -61,5 +62,5 @@ export function AreaNav() {
   const area = activeArea(pathname);
   if (area === "home" || area === "questions") return null;
   if (area === "money") return <MoneyPills pathname={pathname} />;
-  return <Pills pages={areaPages(area, NO_CONDITIONS)} pathname={pathname} />;
+  return <Pills area={area} pages={areaPages(area, NO_CONDITIONS)} pathname={pathname} />;
 }

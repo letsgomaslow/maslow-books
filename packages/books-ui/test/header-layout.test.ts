@@ -117,7 +117,8 @@ describe("the Coach header and bottom tab bar (spec §6.2, §6.3)", () => {
   });
 
   test("the header's tab row rule is scoped to the header, so the in-page Tabs (also .mb-tabs) stay a column", () => {
-    expect(rule(".mb-header .mb-tabs")).toMatch(/flex-wrap:\s*wrap/);
+    // One row: the marker only slides sideways, so the tabs never wrap (the header as a whole may).
+    expect(rule(".mb-header .mb-tabs")).toMatch(/flex-wrap:\s*nowrap/);
     expect(css).not.toMatch(/(^|\n)\.mb-tabs\s*\{/);
   });
 

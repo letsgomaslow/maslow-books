@@ -12,6 +12,7 @@ import {
 import { Button } from "../Button";
 import { markerStyle, useSlidingMarker } from "../useSlidingMarker";
 import { type Period, type PeriodPreset, PRESET_LABELS, presetPeriod, usePeriod } from "./period";
+import { useNarrow } from "./useNarrow";
 
 export interface PeriodPickerProps {
   /** The timeline starts at this date's month. */
@@ -28,7 +29,10 @@ export function PeriodPicker({ booksStartDate, today }: PeriodPickerProps) {
   const period = usePeriod({ today });
   const [customOpen, setCustomOpen] = useState(false);
   const presets = useRef<HTMLFieldSetElement>(null);
-  const marker = useSlidingMarker(presets, '.mb-chip[aria-pressed="true"]', [period.kind]);
+  // The presets wrap onto rows on a phone, where one sideways slide would land on the wrong row: no marker there.
+  const narrow = useNarrow();
+  const measured = useSlidingMarker(presets, '.mb-chip[aria-pressed="true"]', [period.kind, narrow]);
+  const marker = narrow ? null : measured;
   const start = monthOf(booksStartDate);
   const end = monthOf(period.today);
   const months = monthsBetween(start, end);
@@ -56,7 +60,7 @@ export function PeriodPicker({ booksStartDate, today }: PeriodPickerProps) {
             aria-pressed={period.kind === p}
             onClick={() => period.setPeriod(presetPeriod(p, period.today))}
           >
-            {PRESET_LABELS[p]}
+            <span className="mb-marker-label">{PRESET_LABELS[p]}</span>
           </button>
         ))}
         <button
@@ -66,7 +70,7 @@ export function PeriodPicker({ booksStartDate, today }: PeriodPickerProps) {
           aria-expanded={customOpen}
           onClick={() => setCustomOpen((o) => !o)}
         >
-          Custom
+          <span className="mb-marker-label">Custom</span>
         </button>
         {marker ? <span className="mb-marker mb-marker--chip" aria-hidden="true" style={markerStyle(marker)} /> : null}
         {customOpen ? (
@@ -129,7 +133,7 @@ function MonthTimeline({ months, period, onMonth }: TimelineProps) {
               data-in-range={inRange || undefined}
               onClick={(e) => onMonth(e, m)}
             >
-              {formatMonth(m).slice(0, 3)}
+              <span className="mb-marker-label">{formatMonth(m).slice(0, 3)}</span>
             </button>
           </div>
         );

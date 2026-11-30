@@ -1,8 +1,16 @@
-import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export interface MarkerBox {
   left: number;
   width: number;
+}
+
+/** The last box each remembered strip showed, so a strip that remounts with its screen can start where it was. */
+const remembered = new Map<string, MarkerBox>();
+
+/** Forgets every remembered box (tests only: the memory outlives a render). */
+export function resetMarkerMemory(): void {
+  remembered.clear();
 }
 
 /** `el`'s left edge inside `container`, adding up the offsets of any positioned wrappers in between. */
@@ -14,45 +22,90 @@ function leftWithin(el: HTMLElement, container: HTMLElement): number {
   return left;
 }
 
+/** Scrolls `root` sideways, only as far as needed, to show the box (never the page: no scrollIntoView). */
+function revealInScroller(root: HTMLElement, box: MarkerBox): void {
+  if (root.scrollWidth <= root.clientWidth) return;
+  const edge = 8;
+  if (box.left - edge < root.scrollLeft) root.scrollLeft = box.left - edge;
+  else if (box.left + box.width + edge > root.scrollLeft + root.clientWidth) {
+    root.scrollLeft = box.left + box.width + edge - root.clientWidth;
+  }
+}
+
 /**
  * Where the current item sits inside `container` (spec §6 #8): the left edge and width of the first descendant matching
- * `activeSelector`, to the right edge of the last match (a lone match is just that item). The container must be
- * positioned and the marker a child of it, so the marker moves with the container's own scrolling. Measured after each
- * render that changes `deps`, and again when the container resizes. Null until there is something to measure (no
- * match, no layout): the item then keeps its own static style. Render the box with `markerStyle`.
+ * `activeSelector` (every strip has one current item, so only the first match counts). The container must be
+ * positioned and the marker a child of it, so the marker moves with the container's own scrolling; a scrolling
+ * container is scrolled sideways to show the current item. Measured after each render that changes `deps`, and again
+ * when the container or its items resize and when fonts finish loading (a font swap changes item widths, not the
+ * strip's). Null until there is something to measure (no match, no layout): the item then keeps its own static style.
+ * Render the box with `markerStyle`.
+ *
+ * With `memoryKey`, a strip that remounts (each screen renders its own page header) first draws the marker at the box
+ * that key last showed and measures two frames later, so the move from the old item to the new one is a transition.
  */
 export function useSlidingMarker(
   container: RefObject<HTMLElement | null>,
   activeSelector: string,
   deps: unknown[],
+  memoryKey?: string,
 ): MarkerBox | null {
-  const [box, setBox] = useState<MarkerBox | null>(null);
+  const [box, setBox] = useState<MarkerBox | null>(() => (memoryKey ? (remembered.get(memoryKey) ?? null) : null));
+  // True from a remount with a remembered box until the first deferred measurement.
+  const deferred = useRef(box !== null);
   const measure = useCallback(() => {
     const root = container.current;
-    const hits = root ? Array.from(root.querySelectorAll<HTMLElement>(activeSelector)) : [];
-    const first = hits[0];
-    const last = hits[hits.length - 1];
+    const item = root?.querySelector<HTMLElement>(activeSelector);
     let next: MarkerBox | null = null;
-    if (root && first && last) {
-      const left = leftWithin(first, root);
-      const width = leftWithin(last, root) + last.offsetWidth - left;
-      if (width > 0) next = { left, width };
-    }
+    if (root && item && item.offsetWidth > 0) next = { left: leftWithin(item, root), width: item.offsetWidth };
     setBox((prev) => (prev?.left === next?.left && prev?.width === next?.width ? prev : next));
   }, [container, activeSelector]);
+  // Resizes and font loads while the first deferred measurement is pending would skip the old position.
+  const remeasure = useCallback(() => {
+    if (!deferred.current) measure();
+  }, [measure]);
 
-  useLayoutEffect(measure, [measure, ...deps]);
+  useLayoutEffect(() => {
+    if (!deferred.current || typeof requestAnimationFrame !== "function") {
+      deferred.current = false;
+      measure();
+      return;
+    }
+    let inner = 0;
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        deferred.current = false;
+        measure();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(outer);
+      cancelAnimationFrame(inner);
+    };
+  }, [measure, ...deps]);
 
   useEffect(() => {
     const root = container.current;
-    window.addEventListener("resize", measure);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    if (root) observer?.observe(root);
+    window.addEventListener("resize", remeasure);
+    document.fonts?.addEventListener?.("loadingdone", remeasure);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(remeasure);
+    if (root) {
+      observer?.observe(root);
+      for (const item of Array.from(root.children)) observer?.observe(item);
+    }
     return () => {
-      window.removeEventListener("resize", measure);
+      window.removeEventListener("resize", remeasure);
+      document.fonts?.removeEventListener?.("loadingdone", remeasure);
       observer?.disconnect();
     };
-  }, [container, measure]);
+  }, [container, remeasure, ...deps]);
+
+  useLayoutEffect(() => {
+    const root = container.current;
+    if (!box || deferred.current) return;
+    if (memoryKey) remembered.set(memoryKey, box);
+    if (root) revealInScroller(root, box);
+  }, [container, box, memoryKey]);
 
   return box;
 }
