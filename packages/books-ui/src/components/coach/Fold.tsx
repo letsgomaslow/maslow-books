@@ -12,7 +12,7 @@ export interface FoldProps {
 /** A closed-by-default card built on `<details>` (spec §8.17). */
 export function Fold({ title, term, children, defaultOpen = false }: FoldProps) {
   return (
-    <details className="mb-fold" open={defaultOpen || undefined}>
+    <details className="mb-fold mb-lift" open={defaultOpen || undefined}>
       <summary className="mb-fold__summary">
         <span className="mb-fold__heading">
           <span className="mb-fold__title">{title}</span>

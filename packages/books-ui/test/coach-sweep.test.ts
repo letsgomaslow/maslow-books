@@ -4,6 +4,8 @@ import { describe, expect, test } from "vitest";
 
 // jsdom does no layout or cascade, so these pin the Coach restyle (spec §7, §8.10–8.15) in the stylesheet text.
 const app = readFileSync(resolve(process.cwd(), "src/theme/app.css"), "utf8");
+const coach = readFileSync(resolve(process.cwd(), "src/theme/coach.css"), "utf8");
+const parts = readFileSync(resolve(process.cwd(), "src/components/coach/coach-parts.css"), "utf8");
 
 /** The declarations of the one rule whose selector is exactly `selector`. */
 function rule(selector: string): string {
@@ -177,4 +179,26 @@ describe("focus keeps each element's own shadow (P1)", () => {
       expect(focused).toContain(NAVY_INNER);
     });
   }
+});
+
+describe("motion and depth (spec §6, §7)", () => {
+  test("one reduced-motion block turns every motion off", () => {
+    const block = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(coach)?.[1] ?? "";
+    for (const token of ["--coach-dur-fast", "--coach-dur-dialog", "--coach-dur-sheet", "--coach-dur-count"]) {
+      expect(block).toContain(`${token}: 0ms;`);
+    }
+    expect(coach.match(/@media \(prefers-reduced-motion: reduce\)/g)).toHaveLength(1);
+  });
+
+  test("buttons press and lift; clickable cards lift", () => {
+    const decl = (css: string, selector: string): string => {
+      const escaped = selector.replace(/[.\\:()[\]]/g, "\\$&");
+      return new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    };
+    expect(decl(parts, ".mb-button:active")).toContain("transform: scale(0.97)");
+    expect(decl(parts, ".mb-button:hover")).toContain("translateY(-1px)");
+    const lift = decl(parts, ".mb-lift:hover");
+    expect(lift).toContain("translateY(-2px)");
+    expect(lift).toContain("var(--coach-shadow-2)");
+  });
 });

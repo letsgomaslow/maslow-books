@@ -2274,6 +2274,7 @@ kbd {
   border: 1px solid var(--coach-line);
   border-radius: var(--coach-radius-panel);
   background: var(--coach-card);
+  box-shadow: var(--coach-shadow-1);
 }
 
 .mb-home-card--wide {
@@ -3037,6 +3038,7 @@ kbd {
   background: var(--coach-card);
   border: 1px solid var(--coach-line);
   border-radius: var(--coach-radius-panel);
+  box-shadow: var(--coach-shadow-1);
   scroll-margin-top: 16px;
 }
 

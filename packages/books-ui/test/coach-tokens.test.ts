@@ -45,6 +45,22 @@ describe("the Coach token layer", () => {
     }
   });
 
+  test("motion and depth tokens have the spec's values", () => {
+    const root = rule(coach, ":root");
+    const expected: Record<string, string> = {
+      "--coach-curve": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      "--coach-dur-fast": "180ms",
+      "--coach-dur-dialog": "200ms",
+      "--coach-dur-sheet": "320ms",
+      "--coach-dur-count": "900ms",
+      "--coach-shadow-1": "0 1px 2px rgba(25, 35, 50, 0.06), 0 4px 16px rgba(25, 35, 50, 0.06)",
+      "--coach-shadow-2": "0 2px 4px rgba(25, 35, 50, 0.06), 0 12px 32px rgba(25, 35, 50, 0.1)",
+      "--coach-ease": "var(--coach-dur-fast) var(--coach-curve)",
+      "--coach-ease-sheet": "var(--coach-dur-sheet) var(--coach-curve)",
+    };
+    for (const [name, value] of Object.entries(expected)) expect(root).toContain(`${name}: ${value};`);
+  });
+
   test("links are teal and the focus ring is the Maslow teal with a navy inner line", () => {
     expect(rule(coach, ":root")).toContain("--action-link: var(--coach-teal);");
     const focus = rule(coach, ":focus-visible");

@@ -123,7 +123,7 @@ function Reports() {
       <ul className="mb-money__reports">
         {REPORTS.map((r) => (
           <li key={r.to}>
-            <Link to={{ pathname: r.to, search }} className="mb-money__report">
+            <Link to={{ pathname: r.to, search }} className="mb-money__report mb-lift">
               <span className="mb-money__report-name">{r.name}</span>
               <Term>{r.term}</Term>
             </Link>

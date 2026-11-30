@@ -21,6 +21,73 @@
   border-radius: var(--coach-radius-button-small);
 }
 
+/* Buttons respond (spec §6 #2): lift 1px with a shadow on hover, press to .97, 180ms. Ghost buttons stay flat. */
+.mb-button {
+  transition:
+    transform var(--coach-ease),
+    box-shadow var(--coach-ease),
+    background-color var(--coach-ease);
+}
+
+.mb-button:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--coach-shadow-1);
+}
+
+.mb-button:hover:focus-visible {
+  box-shadow:
+    0 0 0 1px var(--coach-navy),
+    var(--coach-shadow-1);
+}
+
+.mb-button:active {
+  transform: scale(0.97);
+  box-shadow: none;
+}
+
+.mb-button--ghost:hover,
+.mb-button:disabled:hover,
+.mb-button[aria-disabled="true"]:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+/* Clickable cards lift (spec §6 #3); non-clickable cards never carry this class. */
+.mb-lift {
+  transition:
+    transform var(--coach-ease),
+    box-shadow var(--coach-ease),
+    background-color var(--coach-ease),
+    border-color var(--coach-ease);
+}
+
+.mb-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--coach-shadow-2);
+}
+
+.mb-lift:focus-visible {
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 1px var(--coach-navy),
+    var(--coach-shadow-2);
+}
+
+/* An open fold is a reading surface, so only a closed one lifts. */
+.mb-fold[open].mb-lift:hover {
+  transform: none;
+  box-shadow: var(--coach-shadow-1);
+}
+
+.mb-lift__arrow {
+  transition: transform var(--coach-ease);
+}
+
+.mb-lift:hover .mb-lift__arrow,
+.mb-lift:focus-visible .mb-lift__arrow {
+  transform: translateX(3px);
+}
+
 /* Badge: a count is a number pill, so no tone dot. */
 .mb-badge--count {
   color: var(--coach-card);
@@ -37,7 +104,8 @@
   padding: var(--coach-card-pad);
   background: var(--coach-card);
   border: 1px solid var(--coach-line);
-  border-radius: var(--coach-radius-card);
+  border-radius: var(--coach-radius-panel);
+  box-shadow: var(--coach-shadow-1);
 }
 
 .mb-figure--kept {
@@ -84,9 +152,7 @@
   background: var(--coach-card);
   border: 1px solid var(--coach-line);
   border-radius: var(--coach-radius-panel);
-  transition:
-    background var(--coach-ease),
-    border-color var(--coach-ease);
+  box-shadow: var(--coach-shadow-1);
 }
 
 .mb-cta:hover {
@@ -217,6 +283,7 @@
   background: var(--coach-card);
   border: 1px solid var(--coach-line);
   border-radius: var(--coach-radius-card);
+  box-shadow: var(--coach-shadow-1);
 }
 
 .mb-fold__summary {

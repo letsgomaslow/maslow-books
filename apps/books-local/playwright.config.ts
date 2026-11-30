@@ -15,6 +15,6 @@ export default defineConfig({
   reporter: "list",
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  use: { headless: true, trace: "retain-on-failure" },
+  use: { headless: true, trace: "retain-on-failure", contextOptions: { reducedMotion: "reduce" } },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

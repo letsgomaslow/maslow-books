@@ -11,12 +11,12 @@ export interface CtaCardProps {
 /** A whole card that is one link (spec §8.4). */
 export function CtaCard({ to, title, text, go }: CtaCardProps) {
   return (
-    <Link to={to} className="mb-cta">
+    <Link to={to} className="mb-cta mb-lift">
       <span className="mb-cta__body">
         <span className="mb-cta__title">{title}</span>
         <span className="mb-cta__text">{text}</span>
       </span>
-      <span className="mb-cta__go" aria-hidden="true">
+      <span className="mb-cta__go mb-lift__arrow" aria-hidden="true">
         {go}
       </span>
     </Link>

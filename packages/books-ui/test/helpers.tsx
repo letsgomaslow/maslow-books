@@ -316,7 +316,7 @@ export function stubPhone(narrow = true): void {
     "matchMedia",
     (query: string): MediaQueryList =>
       ({
-        matches: narrow && query === "(max-width: 799px)",
+        matches: (narrow && query === "(max-width: 799px)") || query === "(prefers-reduced-motion: reduce)",
         media: query,
         addEventListener: () => {},
         removeEventListener: () => {},

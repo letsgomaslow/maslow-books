@@ -68,8 +68,16 @@
   --coach-measure-narrow: 720px;
   --coach-measure-table: 1040px;
   --coach-measure-header: 1120px;
-  --coach-ease: 180ms ease-out;
-  --coach-ease-sheet: 320ms ease-out;
+  /* Motion (spec §6) and depth (spec §7). Reduced motion zeroes the durations at the bottom of this file. */
+  --coach-curve: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --coach-dur-fast: 180ms;
+  --coach-dur-dialog: 200ms;
+  --coach-dur-sheet: 320ms;
+  --coach-dur-count: 900ms;
+  --coach-ease: var(--coach-dur-fast) var(--coach-curve);
+  --coach-ease-sheet: var(--coach-dur-sheet) var(--coach-curve);
+  --coach-shadow-1: 0 1px 2px rgba(25, 35, 50, 0.06), 0 4px 16px rgba(25, 35, 50, 0.06);
+  --coach-shadow-2: 0 2px 4px rgba(25, 35, 50, 0.06), 0 12px 32px rgba(25, 35, 50, 0.1);
 
   /* Aliases re-pointed to Coach values. */
   --action-link: var(--coach-teal);
@@ -106,7 +114,19 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --coach-ease: 0ms;
-    --coach-ease-sheet: 0ms;
+    --coach-dur-fast: 0ms;
+    --coach-dur-dialog: 0ms;
+    --coach-dur-sheet: 0ms;
+    --coach-dur-count: 0ms;
+  }
+
+  /* Hover and press states still colour, but nothing moves. */
+  .mb-button:hover,
+  .mb-button:active,
+  .mb-lift:hover,
+  .mb-lift:focus-visible,
+  .mb-lift:hover .mb-lift__arrow,
+  .mb-lift:focus-visible .mb-lift__arrow {
+    transform: none;
   }
 }

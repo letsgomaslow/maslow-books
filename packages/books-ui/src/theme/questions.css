@@ -51,6 +51,7 @@
   background: var(--coach-card);
   border: 1px solid var(--coach-line);
   border-radius: var(--coach-radius-panel);
+  box-shadow: var(--coach-shadow-1);
 }
 
 .mb-questions .mb-needs__item:first-child {

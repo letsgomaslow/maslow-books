@@ -201,7 +201,8 @@
   text-decoration: none;
   background: var(--coach-card);
   border: 1px solid var(--coach-line);
-  border-radius: var(--coach-radius-card);
+  border-radius: var(--coach-radius-panel);
+  box-shadow: var(--coach-shadow-1);
 }
 
 .mb-money__report:hover {
