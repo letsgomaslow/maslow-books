@@ -466,6 +466,7 @@ export const taxMoneySettingsBody = z.object({
   taxYear: z.number().int().min(1000).max(9999),
   taxAccountId: z.string().min(1).nullable().optional(),
   rateBasisPoints: z.number().nullable().optional(),
+  accountantName: z.string().nullable().optional(),
   amounts: z
     .array(z.object({ installment: z.literal([1, 2, 3, 4]), amountCents: cents.nullable() }))
     .max(4)

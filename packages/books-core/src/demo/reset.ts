@@ -51,6 +51,7 @@ export const DEMO_COMPANY_TABLES = [
   "journal_lines",
   "journal_entries",
   "bank_transactions",
+  "estimated_tax_paid",
   "estimated_tax_amounts",
   "tax_money_settings",
   "reconciliations",

@@ -1008,6 +1008,8 @@ export const taxMoneySettings = pgTable("tax_money_settings", {
   taxAccountId: text("tax_account_id").references(() => sourceAccounts.id),
   rateBasisPoints: integer("rate_basis_points"),
   rateEnteredOn: date("rate_entered_on", { mode: "string" }),
+  /** The owner's accountant's name (a first name is fine): words on owner screens only, never in exports. */
+  accountantName: text("accountant_name"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1028,6 +1030,21 @@ export const estimatedTaxAmounts = pgTable(
     primaryKey({ columns: [t.companyId, t.taxYear, t.installment] }),
     check("estimated_tax_amounts_installment", sql`${t.installment} between 1 and 4`),
     check("estimated_tax_amounts_positive", sql`${t.amountCents} > 0`),
+  ],
+);
+
+/** The day the owner marked one estimated-tax installment of a tax year paid (a manual tick; nothing is moved). */
+export const estimatedTaxPaid = pgTable(
+  "estimated_tax_paid",
+  {
+    companyId: companyId(),
+    taxYear: integer("tax_year").notNull(),
+    installment: integer("installment").notNull(),
+    paidOn: date("paid_on", { mode: "string" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.companyId, t.taxYear, t.installment] }),
+    check("estimated_tax_paid_installment", sql`${t.installment} between 1 and 4`),
   ],
 );
 

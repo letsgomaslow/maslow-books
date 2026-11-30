@@ -43,7 +43,7 @@ export class PayeeFieldError extends Error {
 }
 
 /** The tax-money setting `updateTaxMoneySettings` refused. */
-export type TaxMoneyField = "taxAccountId" | "rateBasisPoints" | "amounts";
+export type TaxMoneyField = "taxAccountId" | "rateBasisPoints" | "amounts" | "accountantName" | "paidOn";
 
 /** A tax-money setting the owner must fix; the server answers 400 naming the field, like `ProfileFieldError`. */
 export class TaxMoneyFieldError extends Error {

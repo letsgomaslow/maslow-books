@@ -64,6 +64,7 @@ const HOME_MONEY: TaxMoney = {
   source: DATES_2026.source,
   note: "",
   tracked: true,
+  accountantName: null,
   personalNote: null,
   account: null,
   dates: DATES_2026.dates.map((d, i) => ({
@@ -71,6 +72,7 @@ const HOME_MONEY: TaxMoney = {
     installment: (i + 1) as 1 | 2 | 3 | 4,
     amountCents: null,
     enteredOn: null,
+    paidOn: null,
     next: i === 3,
     progress: null,
   })),
@@ -81,6 +83,7 @@ const SETTINGS: TaxMoneySettings = {
   taxYear: 2026,
   taxAccountId: null,
   rate: { basisPoints: 2500, enteredOn: "2026-02-12" },
+  accountantName: null,
   amounts: [{ installment: 3, amountCents: "300000", enteredOn: "2026-02-12" }],
 };
 

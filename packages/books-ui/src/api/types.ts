@@ -2026,6 +2026,7 @@ export interface TaxMoneyDate extends EstimatedTaxDate {
   installment: Installment;
   amountCents: CentsString | null;
   enteredOn: IsoDate | null;
+  paidOn: IsoDate | null;
   next: boolean;
   progress: { setAsideCents: CentsString; toGoCents: CentsString; overCents: CentsString } | null;
 }
@@ -2046,6 +2047,7 @@ export interface TaxMoney {
   source: string;
   note: string;
   tracked: boolean;
+  accountantName: string | null;
   personalNote: string | null;
   account: TaxMoneyAccount | null;
   dates: TaxMoneyDate[];
@@ -2057,6 +2059,7 @@ export interface TaxMoneySettings {
   taxYear: number;
   taxAccountId: string | null;
   rate: { basisPoints: number; enteredOn: IsoDate } | null;
+  accountantName: string | null;
   amounts: { installment: Installment; amountCents: CentsString; enteredOn: IsoDate }[];
 }
 
@@ -2065,5 +2068,6 @@ export interface TaxMoneySettingsBody {
   taxYear: number;
   taxAccountId?: string | null;
   rateBasisPoints?: number | null;
+  accountantName?: string | null;
   amounts?: { installment: Installment; amountCents: CentsString | null }[];
 }

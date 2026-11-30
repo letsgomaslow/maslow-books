@@ -1,4 +1,11 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
 import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, ledgers } from "../src/db/schema.ts";
@@ -9,6 +16,7 @@ import {
   homeTaxYear,
   postEntry,
   setCloseDate,
+  setInstallmentPaid,
   type TaxClassification,
   TaxMoneyFieldError,
   type TaxMoneyInput,
@@ -114,6 +122,7 @@ describe("tax money settings", () => {
       taxYear: 2026,
       taxAccountId: savings.id,
       rate: { basisPoints: 2500, enteredOn: "2026-02-12" },
+      accountantName: null,
       amounts: [{ installment: 4, amountCents: 420_000n, enteredOn: "2026-02-12" }],
     });
     expect(await getTaxMoneySettings(db, companyId, 2026)).toEqual(saved);
@@ -360,5 +369,161 @@ describe("tax money on Home", () => {
     expect(m.dates.some((d) => d.next)).toBe(false);
     expect(m.dates.every((d) => d.progress === null)).toBe(true);
     expect(m.rate).toBeNull();
+  });
+});
+
+const paidAudits = () =>
+  db
+    .select()
+    .from(auditLog)
+    .where(and(eq(auditLog.companyId, companyId), eq(auditLog.action, "tax_money.paid")));
+
+describe("the accountant's name", () => {
+  it("the accountant's name is saved trimmed, cleared by empty, and audited", async () => {
+    expect((await getTaxMoneySettings(db, companyId, 2026)).accountantName).toBeNull();
+    const saved = await save({ taxYear: 2026, accountantName: "  Priya  " });
+    expect(saved.accountantName).toBe("Priya");
+    // The name belongs to the business, not the tax year.
+    expect((await getTaxMoneySettings(db, companyId, 2027)).accountantName).toBe("Priya");
+    expect((await money("2026-11-23")).accountantName).toBe("Priya");
+    const rows = await audits();
+    expect(rows).toHaveLength(1);
+    expect([rows[0]?.before, rows[0]?.after]).toEqual([{ accountantName: null }, { accountantName: "Priya" }]);
+
+    // The same name again (even padded) changes nothing and writes nothing.
+    await save({ taxYear: 2026, accountantName: "Priya " });
+    expect(await audits()).toHaveLength(1);
+
+    for (const empty of ["", "   ", null]) {
+      await save({ taxYear: 2026, accountantName: "Priya" });
+      const cleared = await save({ taxYear: 2026, accountantName: empty });
+      expect(cleared.accountantName).toBeNull();
+    }
+    const last = (await audits()).at(-1);
+    expect([last?.before, last?.after]).toEqual([{ accountantName: "Priya" }, { accountantName: null }]);
+  });
+
+  it("partnerships still get the name", async () => {
+    await save({ taxYear: 2026, accountantName: "Priya" });
+    await classify("partnership_1065");
+    expect(await money("2026-11-23")).toMatchObject({ tracked: false, accountantName: "Priya" });
+  });
+
+  it("a name over 60 characters is refused", async () => {
+    const long = save({ taxYear: 2026, accountantName: "x".repeat(61) });
+    await expect(long).rejects.toBeInstanceOf(TaxMoneyFieldError);
+    await expect(long).rejects.toMatchObject({ field: "accountantName", message: "Enter up to 60 characters" });
+    expect((await save({ taxYear: 2026, accountantName: "x".repeat(60) })).accountantName).toHaveLength(60);
+    expect(await audits()).toHaveLength(1);
+  });
+});
+
+describe("estimated tax paid marks", () => {
+  const mark = (installment: 1 | 2 | 3 | 4, paidOn: string | null, year = 2026) =>
+    setInstallmentPaid(db, companyId, year, installment, paidOn, "test");
+
+  it("marking an installment paid shows on that date, and null clears it", async () => {
+    expect((await money("2026-11-23")).dates.map((d) => d.paidOn)).toEqual([null, null, null, null]);
+    await mark(2, "2026-06-14");
+    expect((await money("2026-11-23")).dates.map((d) => d.paidOn)).toEqual([null, "2026-06-14", null, null]);
+    // A paid mark belongs to its tax year, and needs no amount.
+    expect((await money("2026-11-23", 2027)).dates.map((d) => d.paidOn)).toEqual([null, null, null, null]);
+
+    await mark(2, "2026-06-15");
+    await mark(2, null);
+    expect((await money("2026-11-23")).dates.map((d) => d.paidOn)).toEqual([null, null, null, null]);
+
+    const rows = await paidAudits();
+    expect(rows.map((r) => [r.before, r.after])).toEqual([
+      [
+        { taxYear: 2026, installment: 2, paidOn: null },
+        { taxYear: 2026, installment: 2, paidOn: "2026-06-14" },
+      ],
+      [
+        { taxYear: 2026, installment: 2, paidOn: "2026-06-14" },
+        { taxYear: 2026, installment: 2, paidOn: "2026-06-15" },
+      ],
+      [
+        { taxYear: 2026, installment: 2, paidOn: "2026-06-15" },
+        { taxYear: 2026, installment: 2, paidOn: null },
+      ],
+    ]);
+    expect(rows[0]).toMatchObject({ entityType: "company", entityId: companyId, actor: "test" });
+  });
+
+  it("a mark that changes nothing writes nothing, and a bad date is refused", async () => {
+    await mark(1, null);
+    await mark(1, "2026-04-15");
+    await mark(1, "2026-04-15");
+    expect(await paidAudits()).toHaveLength(1);
+    for (const bad of ["2026-02-30", "04/15/2026", "", "2026-4-15"]) {
+      await expect(mark(1, bad)).rejects.toMatchObject({ field: "paidOn" });
+    }
+    await expect(mark(5 as 4, "2026-04-15")).rejects.toMatchObject({ field: "paidOn" });
+    expect(await paidAudits()).toHaveLength(1);
+  });
+
+  it("paid marks are refused on the mirror, and allowed in closed years", async () => {
+    const mirror = await createCompany(db, { name: "Mirror", booksStartDate: "2025-01-01", kind: "mirror" });
+    await expect(setInstallmentPaid(db, mirror.id, 2026, 1, "2026-04-15", "t")).rejects.toMatchObject({
+      code: "READ_ONLY_COMPANY",
+    });
+    await setCloseDate(db, companyId, "2026-12-31", "test");
+    await mark(1, "2026-04-15");
+    expect((await money("2026-11-23")).dates[0]?.paidOn).toBe("2026-04-15");
+  });
+});
+
+describe("the migration", () => {
+  const MIGRATIONS = fileURLToPath(new URL("../drizzle", import.meta.url));
+  const cleanup: string[] = [];
+  afterEach(async () => {
+    await Promise.all(cleanup.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  });
+
+  /** A migrations folder holding only the journal entries before `tag`. */
+  async function folderBefore(tag: string): Promise<string> {
+    const cut = await mkdtemp(join(tmpdir(), "books-mig-"));
+    cleanup.push(cut);
+    await cp(MIGRATIONS, cut, { recursive: true });
+    const file = join(cut, "meta/_journal.json");
+    const journal = JSON.parse(await readFile(file, "utf8")) as { entries: { tag: string }[] };
+    const at = journal.entries.findIndex((e) => e.tag === tag);
+    if (at < 0) throw new Error(`no migration ${tag}`);
+    journal.entries = journal.entries.slice(0, at);
+    await writeFile(file, JSON.stringify(journal));
+    return cut;
+  }
+
+  it("the migration applies to a copy of an existing database", async () => {
+    const client = new PGlite();
+    const old = drizzle(client);
+    await migrate(old, { migrationsFolder: await folderBefore("0032_tax_money_coach") });
+    await client.query(
+      "insert into companies (id, name, books_start_date, kind) values ('c1', 'Old books', '2025-01-01', 'working')",
+    );
+    await client.query("insert into tax_money_settings (company_id, rate_basis_points) values ('c1', 2500)");
+    await client.query(
+      "insert into estimated_tax_amounts (company_id, tax_year, installment, amount_cents, entered_on) values ('c1', 2026, 1, 50000, '2026-02-01')",
+    );
+    await migrate(old, { migrationsFolder: MIGRATIONS });
+
+    const settings = await client.query<{ rate_basis_points: number; accountant_name: string | null }>(
+      "select rate_basis_points, accountant_name from tax_money_settings",
+    );
+    expect(settings.rows).toEqual([{ rate_basis_points: 2500, accountant_name: null }]);
+    const amounts = await client.query<{ c: number }>("select count(*)::int as c from estimated_tax_amounts");
+    expect(amounts.rows[0]?.c).toBe(1);
+    const paid = await client.query<{ c: number }>("select count(*)::int as c from estimated_tax_paid");
+    expect(paid.rows[0]?.c).toBe(0);
+    await client.query(
+      "insert into estimated_tax_paid (company_id, tax_year, installment, paid_on) values ('c1', 2026, 4, '2027-01-15')",
+    );
+    await expect(
+      client.query(
+        "insert into estimated_tax_paid (company_id, tax_year, installment, paid_on) values ('c1', 2026, 5, '2027-01-15')",
+      ),
+    ).rejects.toThrow();
+    await client.close();
   });
 });

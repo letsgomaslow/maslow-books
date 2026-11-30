@@ -1,8 +1,8 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { classOf, listSourceAccounts } from "../accounts/source-accounts.ts";
-import { localToday, nextDate } from "../dates.ts";
+import { isIsoDate, localToday, nextDate } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
-import { estimatedTaxAmounts, ledgers, sourceAccounts, taxMoneySettings } from "../db/schema.ts";
+import { estimatedTaxAmounts, estimatedTaxPaid, ledgers, sourceAccounts, taxMoneySettings } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import type { Cents } from "../money.ts";
@@ -20,6 +20,8 @@ export interface TaxMoneySettings {
   taxYear: number;
   taxAccountId: string | null;
   rate: { basisPoints: number; enteredOn: string } | null;
+  /** The owner's accountant's name; belongs to the business, so it is the same for every tax year. */
+  accountantName: string | null;
   amounts: { installment: Installment; amountCents: Cents; enteredOn: string }[];
 }
 
@@ -28,6 +30,8 @@ export interface TaxMoneyInput {
   taxYear: number;
   taxAccountId?: string | null;
   rateBasisPoints?: number | null;
+  /** Trimmed; empty clears it; up to 60 characters. */
+  accountantName?: string | null;
   amounts?: { installment: Installment; amountCents: Cents | null }[];
 }
 
@@ -49,6 +53,8 @@ export interface TaxMoneyDate {
   status: "published" | "computed";
   amountCents: Cents | null;
   enteredOn: string | null;
+  /** The day the owner marked this installment paid, or null. */
+  paidOn: string | null;
   /** The first date due on or after today. */
   next: boolean;
   /** Only on the next date, with an amount and a live tax account. */
@@ -73,6 +79,8 @@ export interface TaxMoney {
   note: string;
   /** False for partnerships: each partner keeps their own tax money. */
   tracked: boolean;
+  /** The owner's accountant's name, for every classification (partnerships included). */
+  accountantName: string | null;
   personalNote: string | null;
   account: TaxMoneyAccount | null;
   dates: TaxMoneyDate[];
@@ -102,6 +110,7 @@ export async function getTaxMoneySettings(db: DbOrTx, companyId: string, taxYear
     taxYear,
     taxAccountId: row?.taxAccountId ?? null,
     rate,
+    accountantName: row?.accountantName ?? null,
     amounts: amounts.map((a) => ({
       installment: a.installment as Installment,
       amountCents: a.amountCents,
@@ -143,17 +152,32 @@ function checkAmounts(amounts: TaxMoneyInput["amounts"]): void {
   }
 }
 
+const MAX_NAME = 60;
+
+/** The name as stored: trimmed, empty as null. `undefined` (not given) stays `undefined`. */
+function normalizeName(name: string | null | undefined): string | null | undefined {
+  if (name === undefined) return undefined;
+  const trimmed = name?.trim() ?? "";
+  if (trimmed.length > MAX_NAME) throw new TaxMoneyFieldError("accountantName", "Enter up to 60 characters");
+  return trimmed === "" ? null : trimmed;
+}
+
 type AmountChange = { installment: Installment; before: Cents | null; after: Cents | null };
 
 interface Changes {
   taxAccountId?: { before: string | null; after: string | null };
   rateBasisPoints?: { before: number | null; after: number | null };
+  accountantName?: { before: string | null; after: string | null };
   amounts: AmountChange[];
 }
 
 /** What `input` changes against `current`, keeping only real differences. */
 function changesOf(current: TaxMoneySettings, input: TaxMoneyInput): Changes {
   const out: Changes = { amounts: [] };
+  const name = normalizeName(input.accountantName);
+  if (name !== undefined && name !== current.accountantName) {
+    out.accountantName = { before: current.accountantName, after: name };
+  }
   if (input.taxAccountId !== undefined && input.taxAccountId !== current.taxAccountId) {
     out.taxAccountId = { before: current.taxAccountId, after: input.taxAccountId };
   }
@@ -173,6 +197,7 @@ function auditSide(c: Changes, taxYear: number, side: "before" | "after"): Recor
   const out: Record<string, unknown> = {};
   if (c.taxAccountId) out.taxAccountId = c.taxAccountId[side];
   if (c.rateBasisPoints) out.rateBasisPoints = c.rateBasisPoints[side];
+  if (c.accountantName) out.accountantName = c.accountantName[side];
   if (c.amounts.length > 0) {
     out.amounts = c.amounts.map((a) => ({
       taxYear,
@@ -190,6 +215,7 @@ async function saveChanges(tx: Tx, companyId: string, taxYear: number, c: Change
     settings.rateBasisPoints = c.rateBasisPoints.after;
     settings.rateEnteredOn = c.rateBasisPoints.after === null ? null : today;
   }
+  if (c.accountantName) settings.accountantName = c.accountantName.after;
   if (Object.keys(settings).length > 0) {
     await tx
       .insert(taxMoneySettings)
@@ -221,10 +247,11 @@ async function saveChanges(tx: Tx, companyId: string, taxYear: number, c: Change
   }
 }
 
-const hasChanges = (c: Changes): boolean => Boolean(c.taxAccountId || c.rateBasisPoints || c.amounts.length > 0);
+const hasChanges = (c: Changes): boolean =>
+  Boolean(c.taxAccountId || c.rateBasisPoints || c.accountantName || c.amounts.length > 0);
 
 /**
- * Change the tax account, the set-aside rate or the year's installment amounts (only the fields given; `null`
+ * Change the tax account, the set-aside rate, the accountant's name or the year's installment amounts (only the fields given; `null`
  * clears). The mirror is read-only (`READ_ONLY_COMPANY`); closed periods and the taxes-filed date don't apply (these
  * are not journal data). `TaxMoneyFieldError` names a bad field. One transaction with one `tax_money.update` audit row
  * holding only the changed fields; each changed value is stamped with today; a change that changes nothing writes
@@ -240,6 +267,7 @@ export async function updateTaxMoneySettings(
     await loadWritableCompany(tx, companyId);
     checkRate(input.rateBasisPoints);
     checkAmounts(input.amounts);
+    normalizeName(input.accountantName);
     const current = await getTaxMoneySettings(tx, companyId, input.taxYear);
     const changes = changesOf(current, input);
     if (!hasChanges(changes)) return current;
@@ -255,6 +283,68 @@ export async function updateTaxMoneySettings(
     });
     return getTaxMoneySettings(tx, companyId, input.taxYear);
   });
+}
+
+const auditPaid = (taxYear: number, installment: Installment, paidOn: string | null) => ({
+  taxYear,
+  installment,
+  paidOn,
+});
+
+/**
+ * Mark an installment paid on `paidOn` (any real ISO date), or clear the mark with `null`. A manual tick: nothing is
+ * moved or checked against the bank. Any installment 1–4, with or without an amount; allowed in closed years. The
+ * mirror is read-only (`READ_ONLY_COMPANY`); a bad installment or date is a `TaxMoneyFieldError("paidOn")`. One
+ * `tax_money.paid` audit row with the installment's before and after; a call that changes nothing writes nothing.
+ */
+export async function setInstallmentPaid(
+  db: DbOrTx,
+  companyId: string,
+  taxYear: number,
+  installment: Installment,
+  paidOn: string | null,
+  actor: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    if (!INSTALLMENTS.includes(installment)) throw new TaxMoneyFieldError("paidOn", "Installments are 1 to 4");
+    if (paidOn !== null && !isIsoDate(paidOn)) throw new TaxMoneyFieldError("paidOn", "Enter a real date");
+    const where = and(
+      eq(estimatedTaxPaid.companyId, companyId),
+      eq(estimatedTaxPaid.taxYear, taxYear),
+      eq(estimatedTaxPaid.installment, installment),
+    );
+    const before = (await tx.select().from(estimatedTaxPaid).where(where))[0]?.paidOn ?? null;
+    if (before === paidOn) return;
+    if (paidOn === null) {
+      await tx.delete(estimatedTaxPaid).where(where);
+    } else {
+      await tx
+        .insert(estimatedTaxPaid)
+        .values({ companyId, taxYear, installment, paidOn })
+        .onConflictDoUpdate({
+          target: [estimatedTaxPaid.companyId, estimatedTaxPaid.taxYear, estimatedTaxPaid.installment],
+          set: { paidOn },
+        });
+    }
+    await writeAudit(tx, companyId, {
+      actor,
+      action: "tax_money.paid",
+      entityType: "company",
+      entityId: companyId,
+      before: auditPaid(taxYear, installment, before),
+      after: auditPaid(taxYear, installment, paidOn),
+    });
+  });
+}
+
+/** The paid marks of a tax year by installment. */
+async function paidMarks(db: BooksDb, companyId: string, taxYear: number): Promise<Map<number, string>> {
+  const rows = await db
+    .select()
+    .from(estimatedTaxPaid)
+    .where(and(eq(estimatedTaxPaid.companyId, companyId), eq(estimatedTaxPaid.taxYear, taxYear)));
+  return new Map(rows.map((r) => [r.installment, r.paidOn]));
 }
 
 /** The last estimated-tax date of a tax year for the classification. */
@@ -312,6 +402,7 @@ function datesWithAmounts(
   est: EstimatedTaxDates,
   settings: TaxMoneySettings | null,
   account: TaxMoneyAccount | null,
+  paid: Map<number, string>,
   today: string,
 ): TaxMoneyDate[] {
   const nextIndex = est.dates.findIndex((d) => d.due >= today);
@@ -332,6 +423,7 @@ function datesWithAmounts(
       ...d,
       amountCents: amount?.amountCents ?? null,
       enteredOn: amount?.enteredOn ?? null,
+      paidOn: paid.get(i + 1) ?? null,
       next,
       progress,
     };
@@ -371,9 +463,11 @@ export async function taxMoney(
   const classification = (await getBusinessProfile(db, companyId)).taxClassification ?? "unknown";
   const est = estimatedTaxDates(classification, opts.taxYear);
   const tracked = classification !== "partnership_1065";
-  const settings = tracked ? await getTaxMoneySettings(db, companyId, opts.taxYear) : null;
+  const all = await getTaxMoneySettings(db, companyId, opts.taxYear);
+  const settings = tracked ? all : null;
   const account = await taxAccount(db, companyId, settings?.taxAccountId ?? null);
-  const dates = datesWithAmounts(est, settings, account, opts.today);
+  const paid = tracked ? await paidMarks(db, companyId, opts.taxYear) : new Map<number, string>();
+  const dates = datesWithAmounts(est, settings, account, paid, opts.today);
   const owners = classification === "s_corp_1120s" || classification === "partnership_1065";
   return {
     taxYear: opts.taxYear,
@@ -381,6 +475,7 @@ export async function taxMoney(
     source: est.source,
     note: est.note,
     tracked,
+    accountantName: all.accountantName,
     personalNote: owners ? PERSONAL_TAX_NOTE : null,
     account,
     dates,
