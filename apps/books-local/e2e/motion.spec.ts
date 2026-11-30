@@ -110,3 +110,26 @@ test("the Home cash figure counts up and lands on the exact value", async ({ pag
   expect(digits[0]).not.toBe(spoken);
   await expect(figure).toHaveText(spoken ?? "");
 });
+
+test("the cash line draws in to today's edge and stays there at 1440", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const svg = page.getByRole("region", { name: "Cash on hand" }).locator(".mb-area__svg");
+  await expect(svg).toBeVisible();
+  // Once drawn, nothing is left running and the line rests whole, with no dash: a non-scaling stroke sizes a dash from
+  // the viewBox (600) rather than the drawn width, which left the line ~10% short of today on a wide card.
+  const rest = `(() => {
+    const reveal = document.querySelector(".mb-area__reveal");
+    const line = document.querySelector(".mb-area__line");
+    return {
+      running: line.getAnimations().length + (reveal ? reveal.getAnimations().length : 0),
+      transform: reveal ? getComputedStyle(reveal).transform : "no reveal",
+      dash: getComputedStyle(line).strokeDasharray,
+    };
+  })()`;
+  await expect
+    .poll(() => page.evaluate<{ running: number; transform: string; dash: string }>(rest), { timeout: 10_000 })
+    .toEqual({ running: 0, transform: "none", dash: "none" });
+  // It was drawn in by a clip over the line that grows from nothing (transform only).
+  expect(await animationOf(page, ".mb-area__reveal")).toBe("mb-area-draw");
+});

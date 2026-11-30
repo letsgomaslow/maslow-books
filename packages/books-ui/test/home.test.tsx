@@ -415,8 +415,9 @@ describe("Home's Cash on hand card", () => {
     expect(within(cash).getByRole("radiogroup", { name: "Chart range" })).toBeInTheDocument();
     expect(within(cash).getByRole("radio", { name: "90D" })).toBeChecked();
     expect(cash).not.toHaveClass("mb-cash--phone");
-    // Under reduced motion (jsdom's default here) the line is simply there.
-    expect(chart.querySelector(".mb-area__line")).not.toHaveClass("mb-area__line--draw");
+    // Under reduced motion (jsdom's default here) the line is simply there: no reveal clip over it.
+    expect(chart.querySelector(".mb-area__line")).not.toHaveAttribute("clip-path");
+    expect(chart.querySelector(".mb-area__reveal")).toBeNull();
   });
 
   test("the line draws in on first data and again when a new range lands, never on a refetch", async () => {
@@ -428,9 +429,14 @@ describe("Home's Cash on hand card", () => {
       });
       const cash = await cashRegion();
       const line = () => cash.querySelector(".mb-area__line");
+      /** The line is drawn in by a growing clip: its clip-path names a clipPath holding the reveal rect. */
+      const revealed = () => {
+        const id = /^url\(#(.+)\)$/.exec(line()?.getAttribute("clip-path") ?? "")?.[1];
+        return id ? cash.querySelector(`clipPath[id="${id}"] .mb-area__reveal`) : null;
+      };
       await within(cash).findByRole("img", { name: /^Cash on hand, 13 weeks/ });
       const first = line();
-      expect(first).toHaveClass("mb-area__line--draw");
+      expect(revealed()).not.toBeNull();
       expect(cash).not.toHaveAttribute("data-switched");
       const ninetyReads = () => dashboardReads(urls).filter((q) => q === NINETY).length;
       expect(ninetyReads()).toBe(1);
@@ -440,7 +446,7 @@ describe("Home's Cash on hand card", () => {
       await userEvent.click(within(cash).getByRole("radio", { name: "30D" }));
       await within(cash).findByRole("img", { name: /^Cash on hand, 5 weeks/ });
       expect(line()).not.toBe(first);
-      expect(line()).toHaveClass("mb-area__line--draw");
+      expect(revealed()).not.toBeNull();
       // After a switch the line draws in at interaction speed (the stylesheet keys on this).
       expect(cash).toHaveAttribute("data-switched");
     } finally {

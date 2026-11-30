@@ -107,6 +107,18 @@ describe("Home's cash series", () => {
     expect(runwayText(dashboard(grew, { from: "2026-11-19", to: TODAY }), "2026-11-19")).toBeNull();
   });
 
+  test("cash already below zero and still falling has no runway (never negative months)", () => {
+    const overdrawn = { endingCents: "-50000", netCents: "-150000", coverageMonths: -1 };
+    expect(runwayText(dashboard(overdrawn), null)).toBeNull();
+    expect(runwayText(dashboard(overdrawn, { from: "2026-10-15", to: TODAY }), "2026-10-15")).toBeNull();
+    // A tiny overdraft would round to "0 months" or "-0 months": still nothing.
+    const barely = { endingCents: "-1", netCents: "-150000", coverageMonths: -0 };
+    expect(runwayText(dashboard(barely, { from: "2026-10-15", to: TODAY }), "2026-10-15")).toBeNull();
+    // Below zero but climbing back still says it grew: that is true and has its basis.
+    const climbing = { endingCents: "-50000", netCents: "20000", coverageMonths: null };
+    expect(runwayText(dashboard(climbing), null)?.text).toBe("Cash grew over the last 3 months");
+  });
+
   test("the change chip says up or down in words and is omitted when a value is missing", () => {
     expect(changeChip(4821000n, 4479000n, "2026-10-31")).toEqual({
       direction: "up",

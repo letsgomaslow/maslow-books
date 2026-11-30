@@ -93,11 +93,14 @@ function dateLabel(date: IsoDate, other: IsoDate): string {
 /**
  * An area chart (spec §5.1): a teal line through the real points with a teal-to-transparent fill under it, the first
  * and last dates under the plot. The image's accessible name is `summary`. The line draws in when the chart mounts,
- * unless the person asked for less motion; remount it (a new `key`) to draw a new series in.
+ * unless the person asked for less motion; remount it (a new `key`) to draw a new series in. The draw-in is a clip
+ * over the line whose rect grows from nothing to full width (transform only); a stroke dash would not do, since a
+ * non-scaling stroke sizes its dash from the viewBox, not the width drawn.
  */
 export function AreaChart({ points, summary, stale = false }: AreaChartProps): ReactElement {
   const reduced = usePrefersReducedMotion();
   const gradient = `mb-area-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const reveal = `${gradient}-reveal`;
   const first = points[0];
   const last = points.at(-1);
   if (!first || !last || points.length < 2) return <p className="mb-area__note">{TOO_FEW_POINTS}</p>;
@@ -116,12 +119,18 @@ export function AreaChart({ points, summary, stale = false }: AreaChartProps): R
             <stop className="mb-area__stop mb-area__stop--top" offset="0" />
             <stop className="mb-area__stop mb-area__stop--bottom" offset="1" />
           </linearGradient>
+          {reduced ? null : (
+            <clipPath id={reveal}>
+              {/* Wider and taller than the plot, so at rest it never trims the line's round ends. */}
+              <rect className="mb-area__reveal" x={-PAD} y={-PAD} width={W + 2 * PAD} height={H + 2 * PAD} />
+            </clipPath>
+          )}
         </defs>
         <path className="mb-area__fill" d={`${line} L${W},${H} L0,${H} Z`} fill={`url(#${gradient})`} />
         <path
-          className={reduced ? "mb-area__line" : "mb-area__line mb-area__line--draw"}
+          className="mb-area__line"
           d={line}
-          pathLength={1}
+          clipPath={reduced ? undefined : `url(#${reveal})`}
           vectorEffect="non-scaling-stroke"
         />
       </svg>

@@ -392,22 +392,26 @@
   stroke-linejoin: round;
 }
 
-/* The line draws in (pathLength is 1): over the count-up's time on first view, faster after a range switch. */
-.mb-area__line--draw {
-  stroke-dasharray: 1;
+/*
+ * The line draws in left to right: the clip over it grows from nothing to full width (transform only), over the
+ * count-up's time on first view, faster after a range switch. At rest the clip is its full size.
+ */
+.mb-area__reveal {
+  transform-box: view-box;
+  transform-origin: 0 0;
   animation: mb-area-draw var(--coach-dur-count) var(--coach-curve) backwards;
 }
 
-.mb-cash[data-switched] .mb-area__line--draw {
+.mb-cash[data-switched] .mb-area__reveal {
   animation-duration: var(--coach-dur-sheet);
 }
 
 @keyframes mb-area-draw {
   from {
-    stroke-dashoffset: 1;
+    transform: scaleX(0);
   }
   to {
-    stroke-dashoffset: 0;
+    transform: scaleX(1);
   }
 }
 
@@ -447,7 +451,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mb-area__line--draw {
+  .mb-area__reveal {
     animation: none;
   }
 

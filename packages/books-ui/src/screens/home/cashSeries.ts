@@ -101,12 +101,15 @@ const MIN_PACE_DAYS = 30n;
  * The runway from the 90-day read (spec §5.1, §10a.3): "7.4 months of cash at the last 3 months' pace", or when the
  * books start inside the 90 days, "… at the pace since Sep 3" worked from the read itself (and nothing while that read
  * covers under 30 days). When cash went up: "Cash grew over the last 3 months" / "Cash grew since Sep 3", past tense,
- * with its basis. Null with no read, no cash, or nothing moving (ruling B10).
+ * with its basis. Null with no read, no cash, nothing moving (ruling B10), or cash below zero and falling.
  */
 export function runwayText(d: Dashboard | undefined, clippedFrom: IsoDate | null): RunwayLine | null {
-  if (!d || cashCents(d) === null) return null;
+  const now = cashCents(d);
+  if (!d || now === null) return null;
   const net = toBigCents(d.cash.netCents);
   if (net === 0n || (clippedFrom && daysIn(d.period) < MIN_PACE_DAYS)) return null;
+  // Cash already below zero and still falling has no months left to count: no runway, never a negative one.
+  if (net < 0n && now < 0n) return null;
   const since = clippedFrom ? `since ${formatDate(clippedFrom, "short")}` : null;
   if (net > 0n) {
     const text = since ? `Cash grew ${since}` : "Cash grew over the last 3 months";

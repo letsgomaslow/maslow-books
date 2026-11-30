@@ -87,6 +87,23 @@ describe("the Coach token layer", () => {
     }
   });
 
+  test("the cash line draws in by a clip that grows (transform only), so the resting line carries no dash", () => {
+    // A dash on a non-scaling stroke is sized from the viewBox, not the drawn width: at 1440 a resting
+    // `stroke-dasharray` left the line ~10% short of today. The reveal is a clip rect scaled from 0 to full width.
+    const home = read("home.css");
+    expect(home).not.toMatch(/stroke-dash/);
+    expect(rule(home, ".mb-area__reveal")).toContain(
+      "animation: mb-area-draw var(--coach-dur-count) var(--coach-curve) backwards;",
+    );
+    expect(rule(home, ".mb-cash[data-switched] .mb-area__reveal")).toContain(
+      "animation-duration: var(--coach-dur-sheet);",
+    );
+    const frames = /@keyframes mb-area-draw \{([\s\S]*?)\n\}/.exec(home)?.[1] ?? "";
+    expect(frames).toMatch(/from \{\s*transform: scaleX\(0\);\s*\}/);
+    expect(frames).toMatch(/to \{\s*transform: scaleX\(1\);\s*\}/);
+    expect(frames.replace(/transform: scaleX\([01]\);/g, "")).not.toMatch(/[a-z-]+:/);
+  });
+
   test("links are teal and the focus ring is the Maslow teal with a navy inner line", () => {
     expect(rule(coach, ":root")).toContain("--action-link: var(--coach-teal);");
     const focus = rule(coach, ":focus-visible");
