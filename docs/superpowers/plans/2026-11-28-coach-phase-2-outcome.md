@@ -1,7 +1,7 @@
 # Coach Phase 2, the Coach look in production: outcome
 
-**Status:** built on `feature/coach-phase-2`, cut from main `e865c97`. **Not merged.** It waits for your walkthrough on
-a copy and your OK to merge. **Spec:** `docs/superpowers/specs/2026-11-28-coach-phase-1-design.md` (§10.1).
+**Status:** built on `feature/coach-phase-2`, cut from main `e865c97`, with the Phase 2b polish on top (see "Phase 2b
+(polish)" at the end). **Not merged.** It waits for your walkthrough on a copy and your OK to merge. **Spec:** `docs/superpowers/specs/2026-11-28-coach-phase-1-design.md` (§10.1).
 **Plan:** `docs/superpowers/plans/2026-11-28-coach-phases-2-3.md` (Tasks 1 to 12 are this phase).
 
 ## What shipped against spec §10.1
@@ -54,7 +54,8 @@ Logs are in the git-ignored SDD folder: `final-fix-unit.log` and `final-fix-e2e.
   scrolled to "How the business did". Home and Money were re-taken after the fix wave (the demo's Home now reads "10
   waiting for your OK" with "4 other questions are waiting", and the badge and the Questions card both say 5);
   Questions, Taxes and Settings are from Task 12. Taken from the demo business on a temporary copy (port 5191, its own
-  empty data folder, then **Explore the demo business**). Viewport shots, not full page.
+  empty data folder, then **Explore the demo business**). Viewport shots, not full page. (Home, Questions and Money
+  were replaced in Phase 2b; see that section.)
 
 ## Final review and its fix wave
 
@@ -301,3 +302,213 @@ from a copy of this worktree, not from inside `.claude/`. These commands use por
 5. **Stop and clean up** when done: press Ctrl+C, then `rm -rf "$HOME/coach-phase-2-copy" "$HOME/coach-phase-2-data"`.
 
 When you are happy, say so and I will ask for your OK to merge. Merging needs that OK. There is no remote.
+
+## Phase 2b (polish)
+
+**Status:** built on the same branch, `feature/coach-phase-2`, after the Phase 2 docs (`d4e61f7`). **Not merged.** It
+waits for your walkthrough on a copy. **Spec:** `docs/superpowers/specs/2026-11-29-coach-polish-design.md` (approved
+Nov 29, with §10a). **Plan:** `docs/superpowers/plans/2026-11-29-coach-phase-2b-polish.md` (8 tasks). You picked logo
+B, Home A and all nine motions.
+
+### What shipped against the polish spec §11
+
+| §11 item | What you get | Commits |
+|---|---|---|
+| The logo | The Maslow mark in white, beside MASLOW, a thin rule, then BOOKS in IBM Plex Mono, on the navy header. Its accessible name is "Maslow Books". On a phone the header shows only the mark. Welcome has the large lockup, and the favicon is the mark. | Task 2: `fb141fa` |
+| Home charts: Cash on hand | The cash figure counts up. A chip shows the change since last month end (▲/▼ in words). The runway line says how many months of cash are left at the last 90 days' pace. The chart switches between 30D, 90D and 1Y; the choice lasts the session. While a new range loads, the old line stays dimmed with "Loading…". New books get "The chart starts once there are two weeks of data." and never $0. | Task 6: `c8cb506`, `b01b4bc`, `4fdbe51` |
+| Home charts: "[Month] so far" tiles | Money in, Money out and Kept for this month so far. Each has a change line against the same days last month, and six months of bars: gaps before the books start, a hairline for a real $0, and losses below a baseline, read "lost" in words. | Task 7: `b295aa4`, `88ce541`. Task 8 polish: `6cb108f` |
+| Depth | Two shadow tokens. Owner-screen cards rest on the first; clickable cards rise to the second. Accountant tables stay flat. | Task 1: `b4e616b` |
+| The nine motions (§6) | 1. Side panel slides in and out. 2. Buttons respond. 3. Cards lift. 4. Help and dialogs pop up. 5. The toast slides up and away. 6. Numbers count up. 7. The page settles in. 8. Tabs, pills, the period picker and Home's range switch glide. 9. Ticks fill when an item is done. All are off under reduced motion. | #2, #3: Task 1 `b4e616b`. #1, #4, #5: Task 3 `5297c56`, `6e0e2e2`. #8: Task 4 `538cbe7`, `8732cb9` (Home's switch in Task 6). #6, #7, #9: Task 5 `cde8156`, `e34bcfe` |
+| Tests pass, no core or API change | See Verification below, including the new motion-on e2e spec. | Task 8: `cba7ccc` |
+| Screenshots | Home, Questions and Money at 1440 and 390 replace the Phase 2 ones in `coach-phase-2-shots/`, plus `home-motion-1440.png`. | Task 8: this docs commit |
+| This section, and your walkthrough on a copy | This section. Walkthrough items are at its end. | Task 8: this docs commit |
+
+**Task 8's Home polish** (`6cb108f`, from Task 7's review):
+
+- A losing month's Kept still shows "-$40.00". A screen reader now hears "Lost $40.00" (B12). The change line never says
+  "lost".
+- The three change lines show only when your books cover all of last month's same days (B13). A business that started
+  part-way through last month sees no change line until next month.
+- While the six months load, each tile keeps an empty box where the bars will go, so the page does not jump when they
+  arrive.
+- If a month can't be read, each tile says "Couldn't load the last six months." where the bars go. The cash chart does
+  the same.
+- The bars grow in 600ms, 60ms apart, so the last one lands with the 900ms count-up. Under reduced motion they are
+  simply there.
+- Tidy-ups:
+  - There is one shared counting helper.
+  - `keptOf` is the one place Kept is worked out.
+  - The bars' pure helpers live in `monthBars.ts`, which imports no component. `formatChange` moved to
+    `periodText.ts` and `signedDollars` moved to `format/money.ts`.
+
+### Verification (at `cba7ccc`, plus this docs commit)
+
+Logs are in the git-ignored SDD folder `.superpowers/sdd/2026-11-29-coach-phase-2b-polish/`: `task-8-full.log` (lint,
+typecheck, full `npm test`), `task-8-e2e.log` (full e2e), `task-8-e2e-motion.log` and each commit's `task-8-gate*.log`.
+
+- **lint:** `Checked 733 files in 499ms. No fixes applied.` Exit 0.
+- **typecheck:** clean in core, ui and local. Exit 0.
+- **npm test (full, including books-core):** exit 0. No failures, so no load re-runs were needed (R11), though the load
+  average was about 27 to 31.
+
+  | Suite | Files | Tests |
+  |---|---|---|
+  | core | 98 passed, 1 skipped | 1373 passed, 1 skipped (unchanged from Phase 2) |
+  | ui | 66 passed | 1042 passed (Phase 2 had 950) |
+  | local | 32 passed | 429 passed |
+
+- **e2e (full, from a copy outside the dot-folder, via `e2e.sh`):** 125 passed, 0 failed (2.5 minutes).
+  - The 125 are Phase 2's 123 and the new `motion.spec.ts` (2 tests).
+  - The tour's 70 runs (every route at 1440 and 390) are included.
+  - Every spec except `motion.spec.ts` runs with reduced motion (B2).
+- **The motion-on spec** (`apps/books-local/e2e/motion.spec.ts`) allows motion and records events before the app
+  loads:
+  - The side panel goes `open` → `closing` → removed, and so does the toast.
+  - The cash figure counts through several values and lands on the exact amount that screen readers were given from
+    the start.
+  - A guard checks that the browser really allows motion.
+  - Checked against a mutant: under reduced motion both tests fail (no `closing` state; no counting).
+- **No core, API or contract change:** `git diff --stat e865c97..HEAD -- packages/books-core apps/books-local/server
+  apps/books-local/contract` is empty. No dependency was added (no shadcn, Tailwind, Radix or `motion`).
+- **No sideways scroll:** Home, Questions and Money measured scrollWidth equal to the window at 1440 and 390 when the
+  shots were taken.
+- **Screenshots** (`coach-phase-2-shots/`) are from the demo business on the e2e copy, with a throwaway spec that is
+  not committed:
+  - Replaced: `home-1440.png`, `home-390.png`, `questions-1440.png`, `questions-390.png`, `money-1440.png` and
+    `money-390.png`. Home is the whole page, since its charts are below the fold. The others are the viewport, as in
+    Phase 2.
+  - New: `home-motion-1440.png`, Home about 250ms into its first view with motion on: the cash still counting, the
+    line drawing in, the bars growing.
+  - Taxes, Settings and the `money-figures-*` shots are Phase 2's, unchanged.
+
+### Rulings (B1 to B13)
+
+Copied from the run's ledger. Each has what it costs if it turns out wrong.
+
+- **B1.** `stubPhone()` (ui-test/helpers.tsx:314) also reports `(prefers-reduced-motion: reduce)` as matching, so unit
+  tests run with motion off unless a test stubs motion on deliberately (motion tests use their own stub). Done in Task
+  1. Cost: none.
+- **B2.** Task 1 (not Task 8) sets `use.reducedMotion: "reduce"` in apps/books-local/playwright.config.ts, so every
+  e2e run from Task 1 on is motion-free; Task 8 adds the motion-on spec. Cost: none. (Built as
+  `use.contextOptions.reducedMotion`.)
+- **B3.** Fix the e2e race in Task 3's dispatch (wait for the chosen category to register before clicking Apply, or
+  whatever the trace shows) — label/structure-neutral, intent kept. Cost: none recorded in the ledger. (Context:
+  onboarding.spec's "Apply to Summit Rewards" stuck disabled under load twice. Task 3 fixed it test-only, by waiting
+  for the categories to load.)
+- **B4.** Sliding markers may transition `width` (plan-mandated; absolutely positioned, no sibling reflow) despite
+  spec §6 "transform/opacity only". Cost: negligible paint cost.
+- **B5.** Settle = 6 steps × 48ms + 180ms fade = 420ms (the spec's 70ms × 6 conflicts with its own ≤420 cap). Cost: a
+  slightly quicker cascade than mocked.
+- **B6.** "The line greys" is a static (non-animated) colour on done items; the transform/opacity rule covers
+  animations only. Cost: none.
+- **B7.** CountUp's counted-memory is visit-scoped (pathname + figure id), not per instance, so remounts on the same
+  route never recount. Cost: none; needed for Home tiles.
+- **B8.** The chart line's draw-in may animate stroke-dashoffset (plan-mandated; spec §6 "transform/opacity only"
+  targets layout-affecting props; SVG stroke offset is paint-only). Cost: negligible.
+- **B9.** Short colour transitions on labels that move with a sliding marker are allowed (paint-only; same reasoning
+  as B4/B8). Cost: none.
+- **B10.** Home's runway line is omitted when the 90-day net is 0 (more honest than "Cash is growing"), though Money ›
+  Overview still says "Cash is growing" for zero net. Cost: small inconsistency between Home and Money (backlog: align
+  Money).
+- **B11.** When the 90-day read is clipped to the books' start, Home computes the runway from the read (endingCents ÷
+  (|net| × 30.4375 ÷ days)) and omits it under 30 days of data; unclipped keeps coverageMonths. Cost: Home and Money's
+  months-of-cash can differ for young books.
+- **B12.** Negative Kept stays "−$X" visibly (Phase 2 figure, no rewording); its screen-reader text says "Lost $X"
+  (CountUp accessible format); the change line never says "lost" (it's a difference). Cost: none.
+- **B13.** All three tile change lines are shown only when the prior same-days range is fully inside the books
+  (priorRange non-null and not clipped), so a book that started mid-last-month never shows an inflated "+X%". Cost:
+  young books see no change line for a month.
+
+Two more calls, recorded in the ledger without a number: Task 3 made dialogs and the help popover animate on entry only
+(spec §6 row 4 and §10a.8; the plan's line about "closing" them overstated it). Task 6 followed the spec's formula where
+the plan's worked example had an arithmetic typo.
+
+### Deferred minors (backlog)
+
+None of these blocks the walkthrough.
+
+**Logo (Task 2)**
+- No test that the logo's name is read once, that the wordmark is `aria-hidden`, that the brand is not a link, or that
+  all four favicon paths are right.
+- The SVG key is fragile, and the `.mb-brand` wrapper is redundant.
+- The header has 20px to spare at 1440, and may wrap by design.
+
+**Depth and buttons (Task 1)**
+- Fold cards have a 16px radius; §7 says 18 to 20.
+- `.mb-money__share` rows don't lift. They are list rows, so this is OK.
+- The Fold's shadow and lift also show on the accountant page `/for-your-accountant`. Borderline; OK.
+- A comment in `coach.css` (line 123) needs rewording.
+
+**Panels, dialogs, toasts (Task 3)**
+- SidePanel's snapshot ref is written during render (a concurrent-render purity point).
+- The deep-link test doesn't use `useSidePanelParam`.
+- Esc and Tab during the closing state are untested.
+- One toast test's name claims more than it checks.
+- An exit is removed on a timeout only (the Task 1 API).
+
+**Sliding markers (Task 4)**
+- The marker memory is not cleared on a business switch, so the first glide after a switch is cosmetic.
+- For about 300ms while gliding, the marker briefly covers the neighbouring pills.
+- The month and preset strips don't remember their place across screens.
+
+**Count-up, settle, ticks (Task 5)**
+- PageSettle may replay a wrapper if the page's shape changes within 600ms.
+- A remount mid-count counts again.
+- The late-settle test is weaker than its title.
+- The settle test hardcodes 180.
+
+**Cash card (Task 6)**
+- The chip-colour test only checks that a string is present.
+- A negative `endingCents` with a negative net would give negative months. Unlikely.
+- B10's follow-up: make Money › Overview match Home for a zero net.
+
+**Tiles (Task 7 and Task 8)**
+- "from [start]" is said even when the books start on the 1st (the demo's "Jul from Jul 1"). This follows §10a.5
+  literally.
+- One failed month leaves out all three tiles' bars, so the "Couldn't load the last six months." line shows three
+  times, once per tile.
+- That failure line can wrap to two lines on a narrow tile, so the tile grows a little, but only when a read failed.
+- The motion spec's entry-animation check (the animation name) also holds under reduced motion, because reduced motion
+  zeroes the durations and keeps the names. The recorded `closing` state is the real proof.
+- `MiniBars` now takes its text alternative as a prop, as `AreaChart` does, so the component imports only a type from
+  `monthBars.ts`.
+
+### Walk through Phase 2b on a copy
+
+Use the steps in "Walk through it on a copy" above: the same copy, port 5191 and the demo business. Then look at:
+
+1. **The logo.**
+   - At full width the header shows the white mark, MASLOW | BOOKS, with BOOKS in the mono face and muted.
+   - On a phone (390px) the header shows only the mark.
+   - Welcome shows the large lockup. Check the browser tab's icon too.
+2. **Home's Cash on hand card.**
+   - The figure counts up once and lands on the exact amount.
+   - The chip reads ▲/▼ with the change since last month end.
+   - The runway line sits beside the 30D / 90D / 1Y switch, which glides. On a phone the switch is under the figure.
+   - Switch to 1Y and back: the old line dims with "Loading…" until the new one arrives. Leave Home and come back:
+     the range you picked is still chosen.
+3. **Home's "[Month] so far" tiles.**
+   - Money in, Money out and Kept count up.
+   - Each has six bars, this month solid. Months before the books start are empty slots, never $0 bars.
+   - The change line reads "vs the same days in [last month]". On the demo it reads "None this period", because the
+     demo has no activity in the current month yet.
+   - On a phone the tiles are one column, and nothing scrolls sideways.
+4. **The nine motions:**
+   1. Open a transaction: the side panel slides in from the right and slides out on close.
+   2. Hover and press a button: it lifts, then presses in.
+   3. Hover a clickable card (the Questions card on Home): it lifts.
+   4. Open a **?** term or a dialog: it pops in.
+   5. Save something with a toast (rename the business in Settings): the toast slides up, and away when dismissed.
+   6. Home's and Money's figures count up the first time you open the page.
+   7. Each page's sections settle in, top to bottom.
+   8. Change tabs, pills or the period picker: the marker glides.
+   9. Tick a Getting started or Wrap up item: the tick fills and the line greys.
+5. **Reduced motion.** Turn on macOS **System Settings › Accessibility › Display › Reduce motion** and reload. Every
+   motion above switches off:
+   - Panels and toasts appear and vanish at once.
+   - Figures show their final value straight away.
+   - The bars and the cash line are simply there.
+
+   Turn it off again afterwards.
+
+When you are happy, say so and I will ask for your OK to merge. Merging needs that OK.
