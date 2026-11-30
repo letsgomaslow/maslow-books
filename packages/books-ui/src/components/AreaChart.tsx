@@ -8,9 +8,10 @@ export interface AreaPoint {
   cents: bigint;
 }
 
+/** What a weekly chart shows instead of a line until it has two points. */
+export const TOO_FEW_POINTS = "The chart starts once there are two weeks of data.";
+
 export interface AreaChartProps {
-  /** What the chart shows ("Cash on hand"); names the figure. */
-  title: string;
   /** Real points only, oldest first; the chart needs two. */
   points: AreaPoint[];
   /** The text alternative: the chart image's accessible name. */
@@ -94,15 +95,15 @@ function dateLabel(date: IsoDate, other: IsoDate): string {
  * and last dates under the plot. The image's accessible name is `summary`. The line draws in when the chart mounts,
  * unless the person asked for less motion; remount it (a new `key`) to draw a new series in.
  */
-export function AreaChart({ title, points, summary, stale = false }: AreaChartProps): ReactElement {
+export function AreaChart({ points, summary, stale = false }: AreaChartProps): ReactElement {
   const reduced = usePrefersReducedMotion();
   const gradient = `mb-area-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const first = points[0];
   const last = points.at(-1);
-  if (!first || !last || points.length < 2) return <p className="mb-area__note">{summary}</p>;
+  if (!first || !last || points.length < 2) return <p className="mb-area__note">{TOO_FEW_POINTS}</p>;
   const line = smoothPath(plot(points));
   return (
-    <figure className="mb-area" aria-label={title} data-stale={stale ? "" : undefined}>
+    <figure className="mb-area" data-stale={stale ? "" : undefined}>
       <svg
         className="mb-area__svg"
         viewBox={`0 0 ${W} ${H}`}

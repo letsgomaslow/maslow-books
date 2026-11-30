@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -18,6 +18,7 @@ import {
   type ReconciliationPeriod,
   type SourceAccount,
 } from "../src/index";
+import { resetChartRange } from "../src/screens/home/CashCard";
 import {
   apiError,
   defaultRoutes,
@@ -136,6 +137,7 @@ const MONTH_TO_DATE = "?from=2026-11-01&to=2026-11-28";
 const NINETY = "?from=2026-08-31&to=2026-11-28";
 const THIRTY = "?from=2026-10-30&to=2026-11-28";
 const LAST_MONTH = "?from=2026-10-01&to=2026-10-31";
+const ONE_YEAR = "?from=2025-11-29&to=2026-11-28";
 
 /** The query strings of the dashboard reads Home made, sorted. */
 const dashboardReads = (urls: URL[]): string[] =>
@@ -172,6 +174,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   localStorage.clear();
+  resetChartRange();
 });
 
 const CONNECTED = { ...NOT_CONNECTED, connected: true, status: "connected", tokenLast4: "1234" };
@@ -277,9 +280,14 @@ async function allClearChecks(): Promise<(string | null)[]> {
 }
 
 describe("Coach Home", () => {
-  test("Home has no Needs you list and no period picker", async () => {
-    renderHome({ [`GET ${co}/needs-you`]: needsYou([NEEDS_CATEGORY]) });
+  test("Home has no Needs you list, no period picker and one chart: cash on hand", async () => {
+    renderHome({
+      [`GET ${co}/needs-you`]: needsYou([NEEDS_CATEGORY]),
+      [`GET ${co}/dashboard${NINETY}`]: cashRead("2026-08-31", "2026-08-31", "94250"),
+    });
     await headline("4 need a category");
+    await waitFor(() => expect(within(main()).getAllByRole("img")).toHaveLength(1));
+    expect(within(main()).getByRole("img")).toHaveAccessibleName(/^Cash on hand, 13 weeks/);
     expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Cash" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /period/i })).not.toBeInTheDocument();
@@ -300,12 +308,18 @@ describe("Coach Home", () => {
     // Home's reads (spec §10a.3): this month so far, the 90 days the cash card's figure, runway and default chart
     // share, and last month for the change chip.
     await waitFor(() => expect(dashboardReads(urls)).toEqual([LAST_MONTH, NINETY, MONTH_TO_DATE].sort()));
+    // …and no fourth read follows.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dashboardReads(urls)).toEqual([LAST_MONTH, NINETY, MONTH_TO_DATE].sort());
   });
 
   test("an old Home link's period is ignored and left alone", async () => {
     const { urls } = renderHome({}, "/?from=2026-01-01&to=2026-01-31");
     await waitFor(() => expect(tile("Kept")).toHaveTextContent("$1,214.50"));
     await waitFor(() => expect(dashboardReads(urls)).toEqual([LAST_MONTH, NINETY, MONTH_TO_DATE].sort()));
+    // …and no fourth read follows.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(dashboardReads(urls)).toEqual([LAST_MONTH, NINETY, MONTH_TO_DATE].sort());
     expect(screen.getByTestId("location")).toHaveTextContent("/?from=2026-01-01&to=2026-01-31");
   });
 
@@ -467,7 +481,8 @@ describe("Home's Cash on hand card", () => {
     expect(await within(cash).findByText("The chart starts once there are two weeks of data.")).toBeInTheDocument();
     expect(within(cash).queryByRole("img")).not.toBeInTheDocument();
     expect(cash.textContent).not.toMatch(/\$0/);
-    expect(cash.textContent).not.toMatch(/Cash is growing|since/);
+    expect(cash.textContent).not.toMatch(/Cash grew|since/);
+    expect(within(cash).queryByRole("radiogroup")).not.toBeInTheDocument();
     // Every cash read starts at the books' start; there is no last month to compare with.
     const reads = dashboardReads(urls);
     expect(reads).toContain("?from=2026-11-25&to=2026-11-28");
@@ -478,8 +493,51 @@ describe("Home's Cash on hand card", () => {
   test("a drop in cash reads ▼ in words", async () => {
     renderHome({ [`GET ${co}/dashboard${LAST_MONTH}`]: lastMonth("100250") });
     const cash = await cashRegion();
-    const chip = await within(cash).findByText("▼ $60.00 since Oct 31");
-    expect(chip).toHaveAttribute("data-direction", "down");
+    const shown = await within(cash).findByText("▼ $60.00 since Oct 31");
+    expect(shown).toHaveAttribute("aria-hidden", "true");
+    // Screen readers get the word, not the arrow.
+    expect(within(cash).getByText("Down $60.00 since Oct 31")).toHaveClass("mb-sr-only");
+    expect(shown.closest(".mb-cash__chip")).toHaveAttribute("data-direction", "down");
+  });
+
+  test("the range is remembered for the session: switch to 1Y, leave Home, come back to 1Y", async () => {
+    const yearRoute = { [`GET ${co}/dashboard${ONE_YEAR}`]: cashRead("2025-11-29", "2025-11-24", "94250") };
+    renderHome(yearRoute);
+    const cash = await cashRegion();
+    await userEvent.click(within(cash).getByRole("radio", { name: "1Y" }));
+    await within(cash).findByRole("img", { name: /^Cash on hand, 53 weeks/ });
+    cleanup();
+    const { urls } = renderHome(yearRoute);
+    const again = await cashRegion();
+    expect(within(again).getByRole("radio", { name: "1Y" })).toBeChecked();
+    expect(await within(again).findByRole("img", { name: /^Cash on hand, 53 weeks/ })).toBeInTheDocument();
+    await waitFor(() => expect(dashboardReads(urls)).toContain(ONE_YEAR));
+  });
+
+  test("books from 45 days ago: the runway is worked from those days; from 10 days ago: no runway, no switch", async () => {
+    // $10,000 today and $1,500 out since Oct 15 (45 days): 10,000 / (1,500 x 30.4375 / 45) = 9.9 months.
+    const since = (from: string): Dashboard => ({
+      ...DASHBOARD,
+      period: { from, to: TODAY },
+      cash: { ...DASHBOARD.cash, endingCents: "1000000", netCents: "-150000", coverageMonths: 7.4 },
+    });
+    const books = (start: string) => ({
+      "GET /api/companies": [{ ...WORKING, closeDate: null, booksStartDate: start }, MIRROR],
+      [`GET ${co}/dashboard?from=${start}&to=${TODAY}`]: since(start),
+    });
+    renderHome(books("2026-10-15"));
+    let cash = await cashRegion();
+    expect(await within(cash).findByText(/of cash at the pace since Oct 15$/)).toHaveTextContent(
+      "9.9 months of cash at the pace since Oct 15",
+    );
+    expect(within(cash).getByRole("radiogroup", { name: "Chart range" })).toBeInTheDocument();
+    cleanup();
+    renderHome(books("2026-11-19"));
+    cash = await cashRegion();
+    await within(cash).findByText("$10,000.00", { selector: ".mb-cash__figure" });
+    expect(cash.textContent).not.toMatch(/months? of cash|Cash grew/);
+    // Every range is the same ten days: there is nothing to switch between.
+    expect(within(cash).queryByRole("radiogroup")).not.toBeInTheDocument();
   });
 
   test("Home order: letter, Getting started, Cash on hand, tiles, Questions, Coming up", async () => {

@@ -63,26 +63,67 @@ describe("Home's cash series", () => {
     expect(chipRange(TODAY, "2026-11-02")).toBeNull();
   });
 
-  test("runway names its basis, says Cash is growing when coverage is null, and says since when clipped", () => {
-    expect(runwayText(dashboard({ coverageMonths: 7.4 }), null)).toBe("7.4 months of cash at the last 3 months' pace");
-    expect(runwayText(dashboard({ coverageMonths: 1 }), null)).toBe("1 month of cash at the last 3 months' pace");
-    expect(runwayText(dashboard({ coverageMonths: 7.4 }), "2026-09-03")).toBe(
-      "7.4 months of cash at the pace since Sep 3",
-    );
-    expect(runwayText(dashboard({ coverageMonths: null, netCents: "4000" }), null)).toBe("Cash is growing");
-    expect(runwayText(undefined, null)).toBeNull();
-    // Nothing moved: there is no pace to speak of, so neither a runway nor "growing".
-    expect(runwayText(dashboard({ coverageMonths: null, netCents: "0" }), null)).toBeNull();
+  test("runway names its basis, says cash grew when it went up, and says since when clipped", () => {
+    const text = (d: Dashboard | undefined, clipped: string | null) => runwayText(d, clipped)?.text ?? null;
+    expect(runwayText(dashboard({ coverageMonths: 7.4 }), null)).toEqual({
+      months: "7.4 months",
+      rest: "of cash at the last 3 months' pace",
+      text: "7.4 months of cash at the last 3 months' pace",
+    });
+    expect(text(dashboard({ coverageMonths: 1 }), null)).toBe("1 month of cash at the last 3 months' pace");
+    // Cash went up: past tense, with its basis (never a claim about now).
+    const grew = { coverageMonths: null, netCents: "4000" };
+    expect(runwayText(dashboard(grew), null)).toEqual({
+      months: null,
+      rest: "Cash grew over the last 3 months",
+      text: "Cash grew over the last 3 months",
+    });
+    expect(text(dashboard(grew, { from: "2026-10-15", to: TODAY }), "2026-10-15")).toBe("Cash grew since Oct 15");
+    expect(text(undefined, null)).toBeNull();
+    // Nothing moved: there is no pace to speak of, so neither a runway nor "grew" (ruling B10).
+    expect(text(dashboard({ coverageMonths: null, netCents: "0" }), null)).toBeNull();
     // No cash recorded at all says nothing.
     const empty = { endingCents: "0", netCents: "0", inCents: "0", outCents: "0", byAccount: [] };
-    expect(runwayText(dashboard({ ...empty, coverageMonths: null }), "2026-11-25")).toBeNull();
+    expect(text(dashboard({ ...empty, coverageMonths: null }), "2026-11-25")).toBeNull();
+  });
+
+  test("a clipped runway is worked from the read's own days, and omitted under 30 days (ruling B11)", () => {
+    // $10,000 today, $1,500 out over the 45 days since Oct 15: 10,000 / (1,500 x 30.4375 / 45) = 9.86 months. The
+    // dashboard's own coverage (7.4, from whole months) is not used.
+    const young = { endingCents: "1000000", netCents: "-150000", coverageMonths: 7.4 };
+    expect(text45(dashboard(young, { from: "2026-10-15", to: TODAY }))).toBe(
+      "9.9 months of cash at the pace since Oct 15",
+    );
+    // Sep 3 to Nov 28 is 87 days: 10,000 / (3,000 x 30.4375 / 87) = 9.53.
+    const older = { ...young, netCents: "-300000" };
+    expect(runwayText(dashboard(older, { from: "2026-09-03", to: TODAY }), "2026-09-03")?.text).toBe(
+      "9.5 months of cash at the pace since Sep 3",
+    );
+    // Books from Nov 19: ten days say too little about a pace, whichever way cash went.
+    expect(runwayText(dashboard(young, { from: "2026-11-19", to: TODAY }), "2026-11-19")).toBeNull();
+    const grew = { coverageMonths: null, netCents: "4000" };
+    expect(runwayText(dashboard(grew, { from: "2026-11-19", to: TODAY }), "2026-11-19")).toBeNull();
   });
 
   test("the change chip says up or down in words and is omitted when a value is missing", () => {
-    expect(changeChip(4821000n, 4479000n, "2026-10-31")).toBe("▲ $3,420.00 since Oct 31");
-    expect(changeChip(4479000n, 4599000n, "2026-10-31")).toBe("▼ $1,200.00 since Oct 31");
-    expect(changeChip(4479000n, 4479000n, "2026-10-31")).toBe("No change since Oct 31");
+    expect(changeChip(4821000n, 4479000n, "2026-10-31")).toEqual({
+      direction: "up",
+      text: "▲ $3,420.00 since Oct 31",
+      spoken: "Up $3,420.00 since Oct 31",
+    });
+    expect(changeChip(4479000n, 4599000n, "2026-10-31")).toEqual({
+      direction: "down",
+      text: "▼ $1,200.00 since Oct 31",
+      spoken: "Down $1,200.00 since Oct 31",
+    });
+    expect(changeChip(4479000n, 4479000n, "2026-10-31")).toEqual({
+      direction: "none",
+      text: "No change since Oct 31",
+      spoken: "No change since Oct 31",
+    });
     expect(changeChip(null, 4479000n, "2026-10-31")).toBeNull();
     expect(changeChip(4479000n, null, "2026-10-31")).toBeNull();
   });
 });
+
+const text45 = (d: Dashboard): string | null => runwayText(d, "2026-10-15")?.text ?? null;

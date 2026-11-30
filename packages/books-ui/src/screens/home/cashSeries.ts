@@ -71,27 +71,75 @@ export function cashPoints(d: Dashboard, today: IsoDate): CashPoint[] {
   return points;
 }
 
-/**
- * "7.4 months of cash at the last 3 months' pace" from the 90-day read (or "…at the pace since Sep 3" when the books
- * start inside it), "Cash is growing" when cash isn't going down. Null with no read, no cash, or nothing moving.
- */
-export function runwayText(d: Dashboard | undefined, clippedFrom: IsoDate | null): string | null {
-  if (!d || cashCents(d) === null || toBigCents(d.cash.netCents) === 0n) return null;
-  const months = d.cash.coverageMonths;
-  if (months === null) return "Cash is growing";
-  const pace = clippedFrom ? `the pace since ${formatDate(clippedFrom, "short")}` : "the last 3 months' pace";
-  return `${months} ${months === 1 ? "month" : "months"} of cash at ${pace}`;
+/** The runway line: the months in bold (when cash is going down), then the rest; `text` is the whole line. */
+export interface RunwayLine {
+  months: string | null;
+  rest: string;
+  text: string;
 }
 
-/** "▲ $3,420.00 since Oct 31" / "▼ …": an arrow and a word, never colour alone. Null when either value is missing. */
+const dayNumber = (iso: IsoDate): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+/** Days from `from` through `to`, both included. */
+const daysIn = (r: DateRange): bigint => BigInt(Math.round(dayNumber(r.to) - dayNumber(r.from)) + 1);
+
+/**
+ * Months of cash at a clipped read's own pace (ruling B11): ending ÷ (|net| × 30.4375 ÷ days), to one decimal, half
+ * away from zero. The dashboard's coverage rounds the period to whole months (at least one), which misstates a young
+ * book. In bigint: ending × days × 10000 ÷ (|net| × 304375).
+ */
+function monthsAtOwnPace(d: Dashboard): number {
+  const net = toBigCents(d.cash.netCents);
+  const num = toBigCents(d.cash.endingCents) * daysIn(d.period) * 10000n * 20n;
+  const den = (net < 0n ? -net : net) * 304375n;
+  return Number((num + (num < 0n ? -den : den)) / (2n * den)) / 10;
+}
+
+/** A clipped read shorter than this says too little about a pace to give a runway (ruling B11). */
+const MIN_PACE_DAYS = 30n;
+
+/**
+ * The runway from the 90-day read (spec §5.1, §10a.3): "7.4 months of cash at the last 3 months' pace", or when the
+ * books start inside the 90 days, "… at the pace since Sep 3" worked from the read itself (and nothing while that read
+ * covers under 30 days). When cash went up: "Cash grew over the last 3 months" / "Cash grew since Sep 3", past tense,
+ * with its basis. Null with no read, no cash, or nothing moving (ruling B10).
+ */
+export function runwayText(d: Dashboard | undefined, clippedFrom: IsoDate | null): RunwayLine | null {
+  if (!d || cashCents(d) === null) return null;
+  const net = toBigCents(d.cash.netCents);
+  if (net === 0n || (clippedFrom && daysIn(d.period) < MIN_PACE_DAYS)) return null;
+  const since = clippedFrom ? `since ${formatDate(clippedFrom, "short")}` : null;
+  if (net > 0n) {
+    const text = since ? `Cash grew ${since}` : "Cash grew over the last 3 months";
+    return { months: null, rest: text, text };
+  }
+  const value = clippedFrom ? monthsAtOwnPace(d) : d.cash.coverageMonths;
+  if (value === null) return null;
+  const months = `${value} ${value === 1 ? "month" : "months"}`;
+  const rest = `of cash at ${since ? `the pace ${since}` : "the last 3 months' pace"}`;
+  return { months, rest, text: `${months} ${rest}` };
+}
+
+/** The change chip: which way cash moved since last month end, as shown and as spoken. */
+export interface ChangeChip {
+  direction: "up" | "down" | "none";
+  /** "▲ $3,420.00 since Oct 31": the arrow is the visible word. */
+  text: string;
+  /** "Up $3,420.00 since Oct 31": the same in words, for screen readers. */
+  spoken: string;
+}
+
+/** "▲ $3,420.00 since Oct 31" / "▼ …" / "No change since Oct 31": never colour alone. Null when a value is missing. */
 export function changeChip(
   nowCents: bigint | null,
   lastMonthEndCents: bigint | null,
   lastMonthEnd: IsoDate,
-): string | null {
+): ChangeChip | null {
   if (nowCents === null || lastMonthEndCents === null) return null;
   const since = `since ${formatDate(lastMonthEnd, "short")}`;
   const change = nowCents - lastMonthEndCents;
-  if (change === 0n) return `No change ${since}`;
-  return change > 0n ? `▲ ${dollars(change)} ${since}` : `▼ ${dollars(-change)} ${since}`;
+  if (change === 0n) return { direction: "none", text: `No change ${since}`, spoken: `No change ${since}` };
+  const amount = `${dollars(change > 0n ? change : -change)} ${since}`;
+  return change > 0n
+    ? { direction: "up", text: `▲ ${amount}`, spoken: `Up ${amount}` }
+    : { direction: "down", text: `▼ ${amount}`, spoken: `Down ${amount}` };
 }
