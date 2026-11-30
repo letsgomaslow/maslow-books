@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router";
 import { Badge } from "../Badge";
 import { Icon } from "../icons";
+import { MaslowLogo } from "../MaslowLogo";
 import { CompanySwitcher } from "./CompanySwitcher";
 import { activeArea, COACH_AREAS } from "./nav";
 import { usePeriodSearch } from "./period";
@@ -53,8 +54,7 @@ export function CoachHeader({ narrow, tabs, pageName }: CoachHeaderProps) {
   return (
     <header className={`mb-header${narrow ? " mb-header--narrow" : ""}`}>
       <span className="mb-brand">
-        <span className="mb-brand__mark" aria-hidden="true" />
-        {narrow ? null : <span className="mb-brand__name">Maslow Books</span>}
+        <MaslowLogo variant={narrow ? "mark" : "full"} />
       </span>
       {narrow ? <span className="mb-header__page">{pageName}</span> : null}
       {tabs && !narrow ? <MainTabs placement="header" /> : null}

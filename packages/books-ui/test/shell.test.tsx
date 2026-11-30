@@ -582,6 +582,21 @@ describe("the tabs at narrow widths", () => {
     expect(within(header()).getByRole("link", { name: "Help" })).toBeInTheDocument();
   });
 
+  test("the header shows the Maslow logo, mark only on a phone", async () => {
+    stubPhone(true);
+    render(
+      <TestProviders fetch={mockFetch(defaultRoutes()).fetch} initialPath="/transactions">
+        <AppShell>
+          <PageHeader title="Transactions" />
+        </AppShell>
+      </TestProviders>,
+    );
+    await screen.findByRole("heading", { level: 1, name: "Transactions" });
+    const logo = within(header()).getByText("Maslow Books").closest(".mb-logo");
+    expect(logo?.querySelector("svg")).toBeInTheDocument();
+    expect(logo).not.toHaveTextContent("BOOKS");
+  });
+
   test("a page without a page header doesn't keep the narrow header's name from the page before it", async () => {
     stubPhone(true);
     render(

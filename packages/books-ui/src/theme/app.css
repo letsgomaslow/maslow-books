@@ -189,22 +189,7 @@ fieldset {
 .mb-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
   flex: none;
-}
-
-.mb-brand__mark {
-  width: 18px;
-  height: 18px;
-  background: var(--maslow-dark-navy);
-}
-
-.mb-brand__name {
-  font-weight: 800;
-  font-size: 16px;
-  letter-spacing: -0.2px;
-  color: var(--coach-navy);
-  white-space: nowrap;
 }
 
 /* The header's tab row; scoped to the header, since the in-page Tabs component's root is also `.mb-tabs`. */

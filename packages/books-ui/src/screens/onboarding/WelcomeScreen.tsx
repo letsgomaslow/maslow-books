@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../../components/Button";
+import { MaslowLogo } from "../../components/MaslowLogo";
 import { OpenDemoAction } from "../../components/shell/OpenDemoAction";
 
 /** `/welcome`, when there is no business yet: set one up, or look around the demo first. */
@@ -11,7 +12,7 @@ export function WelcomeScreen() {
   }, []);
   return (
     <main className="mb-welcome" id="main">
-      <span className="mb-brand__mark" aria-hidden="true" />
+      <MaslowLogo size="lg" />
       <h1 className="mb-welcome__title">Welcome to Maslow Books</h1>
       <p className="mb-welcome__lead">
         Keep your business's books on this Mac. Bring in bank and card statements; each one is checked against its own

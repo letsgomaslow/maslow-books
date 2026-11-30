@@ -331,3 +331,51 @@
   padding: 0 20px 20px;
   overflow-x: auto;
 }
+
+/* The Maslow Books logo: the mark, then "MASLOW | BOOKS" (spec §4). The mark takes the text colour. */
+.mb-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  color: var(--coach-navy);
+  white-space: nowrap;
+}
+
+.mb-logo__mark {
+  flex: none;
+}
+
+.mb-logo__word {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: Manrope, sans-serif;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 2px;
+}
+
+.mb-logo__books {
+  padding-left: 6px;
+  border-left: 1px solid currentColor;
+  font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  font-weight: 500;
+  font-size: 10px;
+  letter-spacing: 3px;
+  color: var(--coach-muted);
+}
+
+.mb-logo--lg {
+  gap: 14px;
+}
+
+.mb-logo--lg .mb-logo__word {
+  gap: 12px;
+  font-size: 22px;
+}
+
+.mb-logo--lg .mb-logo__books {
+  padding-left: 12px;
+  font-size: 15px;
+}
