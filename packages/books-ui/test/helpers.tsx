@@ -77,6 +77,7 @@ export const noTaxMoneyRoutes = (companyId: string): Record<string, unknown> => 
     taxYear: 2026,
     taxAccountId: null,
     rate: null,
+    accountantName: null,
     amounts: [],
   },
   [`GET /api/companies/${companyId}/tax/estimated`]: ESTIMATED_2026,

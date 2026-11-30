@@ -205,7 +205,8 @@ describe("estimated tax and tax money routes", () => {
     taxYear: number;
     tracked: boolean;
     account: { sourceAccountId: string; balanceCents: string } | null;
-    dates: { installment: number; due: string; amountCents: string | null; next: boolean }[];
+    accountantName: string | null;
+    dates: { installment: number; due: string; amountCents: string | null; paidOn: string | null; next: boolean }[];
   }
 
   it("GET /tax/estimated gives the year's due dates for the classification (none yet: unknown)", async () => {
@@ -275,5 +276,53 @@ describe("estimated tax and tax money routes", () => {
       amounts: [{ installment: 5, amountCents: "100" }],
     });
     expect([installment.status, installment.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+  });
+  it("PUT /tax/money/settings keeps the accountant's name (trimmed, cleared, capped at 60)", async () => {
+    const put = await call<{ accountantName: string | null }>(h, "PUT", w("/tax/money/settings"), {
+      taxYear: 2026,
+      accountantName: "  Dana Lee, CPA ",
+    });
+    expect([put.status, put.body.accountantName]).toEqual([200, "Dana Lee, CPA"]);
+    const read = await call<Money>(h, "GET", w("/tax/money?year=2026"));
+    expect(read.body.accountantName).toBe("Dana Lee, CPA");
+    const long = await call<ErrorBody>(h, "PUT", w("/tax/money/settings"), {
+      taxYear: 2026,
+      accountantName: "x".repeat(61),
+    });
+    expect([long.status, long.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+    const clear = await call<{ accountantName: string | null }>(h, "PUT", w("/tax/money/settings"), {
+      taxYear: 2026,
+      accountantName: null,
+    });
+    expect([clear.status, clear.body.accountantName]).toEqual([200, null]);
+  });
+
+  it("PUT /tax/money/paid sets and clears a paid mark; 400 on installment 5 or a bad date; the mirror is 409", async () => {
+    const set = await call<unknown>(h, "PUT", w("/tax/money/paid"), {
+      taxYear: 2026,
+      installment: 2,
+      paidOn: "2026-06-10",
+    });
+    expect(set.status).toBe(204);
+    const marked = await call<Money>(h, "GET", w("/tax/money?year=2026"));
+    expect(marked.body.dates.map((d) => d.paidOn)).toEqual([null, "2026-06-10", null, null]);
+    const clear = await call<unknown>(h, "PUT", w("/tax/money/paid"), { taxYear: 2026, installment: 2, paidOn: null });
+    expect(clear.status).toBe(204);
+    const cleared = await call<Money>(h, "GET", w("/tax/money?year=2026"));
+    expect(cleared.body.dates[1]?.paidOn).toBeNull();
+    const five = await call<ErrorBody>(h, "PUT", w("/tax/money/paid"), { taxYear: 2026, installment: 5, paidOn: null });
+    expect([five.status, five.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+    const badDate = await call<ErrorBody>(h, "PUT", w("/tax/money/paid"), {
+      taxYear: 2026,
+      installment: 1,
+      paidOn: "2026-02-30",
+    });
+    expect([badDate.status, badDate.body.error.code]).toEqual([400, "VALIDATION_ERROR"]);
+    const mirror = await call<ErrorBody>(h, "PUT", m("/tax/money/paid"), {
+      taxYear: 2026,
+      installment: 1,
+      paidOn: "2026-04-10",
+    });
+    expect([mirror.status, mirror.body.error.code]).toEqual([409, "READ_ONLY_COMPANY"]);
   });
 });

@@ -2063,6 +2063,13 @@ export interface TaxMoneySettings {
   amounts: { installment: Installment; amountCents: CentsString; enteredOn: IsoDate }[];
 }
 
+/** `PUT /tax/money/paid`: marks an installment paid on a date, or clears the mark with `null`. */
+export interface TaxMoneyPaidBody {
+  taxYear: number;
+  installment: Installment;
+  paidOn: IsoDate | null;
+}
+
 /** `PUT /tax/money/settings`: only the fields sent change; `null` clears one. */
 export interface TaxMoneySettingsBody {
   taxYear: number;

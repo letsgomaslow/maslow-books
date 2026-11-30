@@ -466,11 +466,18 @@ export const taxMoneySettingsBody = z.object({
   taxYear: z.number().int().min(1000).max(9999),
   taxAccountId: z.string().min(1).nullable().optional(),
   rateBasisPoints: z.number().nullable().optional(),
-  accountantName: z.string().nullable().optional(),
+  accountantName: z.string().max(60).nullable().optional(),
   amounts: z
     .array(z.object({ installment: z.literal([1, 2, 3, 4]), amountCents: cents.nullable() }))
     .max(4)
     .optional(),
+});
+
+/** `PUT /tax/money/paid`: marks an installment paid on a date, or clears the mark with `null`. */
+export const taxMoneyPaidBody = z.object({
+  taxYear: z.number().int().min(1000).max(9999),
+  installment: z.literal([1, 2, 3, 4]),
+  paidOn: isoDate.nullable(),
 });
 
 /** `GET /contractors` and `GET /payees/candidates`: the tax year. */

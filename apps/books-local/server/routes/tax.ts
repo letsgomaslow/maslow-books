@@ -7,6 +7,7 @@ import {
   homeTaxYear,
   listTaxMapping,
   localToday,
+  setInstallmentPaid,
   setLedgerTaxLine,
   type TaxClassification,
   taxMoney,
@@ -20,6 +21,7 @@ import { sendJson } from "../json.ts";
 import {
   parse,
   taxMappingBody,
+  taxMoneyPaidBody,
   taxMoneyQuery,
   taxMoneySettingsBody,
   taxQuery,
@@ -96,5 +98,10 @@ function taxMoneyRoutes(db: BooksDb, router: Router): void {
   router.put("/tax/money/settings", async (req, res) => {
     const body = parse(taxMoneySettingsBody, req.body);
     sendJson(res, await updateTaxMoneySettings(db, companyOf(res).id, body, ACTOR));
+  });
+  router.put("/tax/money/paid", async (req, res) => {
+    const { taxYear, installment, paidOn } = parse(taxMoneyPaidBody, req.body);
+    await setInstallmentPaid(db, companyOf(res).id, taxYear, installment, paidOn, ACTOR);
+    res.status(204).end();
   });
 }

@@ -65,6 +65,7 @@ import type {
   TagPatch,
   TaskStatus,
   TaxLineChoice,
+  TaxMoneyPaidBody,
   TaxMoneySettingsBody,
   TaxQuery,
   TaxSummaryQuery,
@@ -1169,6 +1170,10 @@ export function useTaxMoneySettings(year: number | undefined) {
 /** Saves only the fields sent; Home's card follows. */
 export const useUpdateTaxMoneySettings = () =>
   useCompanyWrite((api, c, v: TaxMoneySettingsBody) => api.updateTaxMoneySettings(c, v), ["tax"]);
+
+/** Mark an estimated-tax installment paid on a date, or clear the mark (`paidOn: null`). */
+export const useSetTaxMoneyPaid = () =>
+  useCompanyWrite((api, c, v: TaxMoneyPaidBody) => api.setTaxMoneyPaid(c, v), ["tax"]);
 
 // ---------- Payees and 1099 contractors ----------
 

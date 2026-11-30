@@ -124,6 +124,7 @@ import type {
   TaxLineChoice,
   TaxMapping,
   TaxMoney,
+  TaxMoneyPaidBody,
   TaxMoneySettings,
   TaxMoneySettingsBody,
   TaxQuery,
@@ -547,6 +548,7 @@ function taxMoneyCalls(call: Call, co: (companyId: string, path: string) => stri
       get<TaxMoneySettings>(co(c, `/tax/money/settings${toQuery({ year })}`), signal),
     updateTaxMoneySettings: (c: string, body: TaxMoneySettingsBody) =>
       call<TaxMoneySettings>("PUT", co(c, "/tax/money/settings"), body),
+    setTaxMoneyPaid: (c: string, body: TaxMoneyPaidBody) => call<void>("PUT", co(c, "/tax/money/paid"), body),
   };
 }
 
