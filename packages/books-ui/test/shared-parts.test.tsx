@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, test, vi } from "vitest";
@@ -158,5 +160,74 @@ describe("HelpTerm", () => {
   it("HelpTerm throws on an id that is not in the glossary", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(() => renderTerm("nope")).toThrow(/nope/);
+  });
+});
+
+describe("overlays move in and out (spec §6 #1, #4, #5)", () => {
+  // jsdom runs no animations: these pin the motion in the stylesheet text.
+  const app = readFileSync(resolve(process.cwd(), "src/theme/app.css"), "utf8");
+  const rule = (selector: string): string => {
+    const escaped = selector.replace(/[.\\[\]="():>-]/g, "\\$&");
+    return new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(app)?.[1] ?? "";
+  };
+  const keyframes = (name: string): string =>
+    new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(app)?.[1] ?? "";
+  /** The keyframes named by the `animation` of `selector`, checked to run over `duration` on the Coach curve. */
+  const animation = (selector: string, duration: string): string => {
+    const hit = /animation: ([\w-]+) (var\(--[\w-]+\)) var\(--coach-curve\)/.exec(rule(selector));
+    expect(hit?.[2], selector).toBe(duration);
+    return keyframes(hit?.[1] ?? "");
+  };
+  const fromTo = (frames: string) => ({
+    from: /from \{([^}]*)\}/.exec(frames)?.[1] ?? "",
+    to: /to \{([^}]*)\}/.exec(frames)?.[1] ?? "",
+  });
+
+  test("the side panel enters from the right and leaves the same way, its scrim fading", () => {
+    const enter = fromTo(animation(".mb-overlay--panel > .mb-panel", "var(--coach-dur-sheet)"));
+    expect(enter.from).toContain("transform: translateX(100%)");
+    expect(enter.to).toContain("transform: none");
+    // The Coach Panel part shares the class: only the side panel in its overlay slides.
+    expect(rule(".mb-panel")).not.toContain("animation");
+    const exit = fromTo(animation('.mb-overlay--panel > .mb-panel[data-state="closing"]', "var(--coach-dur-sheet)"));
+    expect(exit.from).toContain("transform: none");
+    expect(exit.to).toContain("transform: translateX(100%)");
+    expect(fromTo(animation(".mb-overlay--panel .mb-scrim", "var(--coach-dur-sheet)")).from).toContain("opacity: 0");
+    expect(rule('.mb-overlay[data-state="closing"]')).toContain("pointer-events: none");
+  });
+
+  test("dialogs and the help popover fade and scale up from .96", () => {
+    for (const [selector, duration] of [
+      [".mb-dialog", "var(--coach-dur-dialog)"],
+      [".mb-help-term__popover", "var(--coach-dur-fast)"],
+    ] as const) {
+      const { from, to } = fromTo(animation(selector, duration));
+      expect(from).toContain("opacity: 0");
+      expect(from).toContain("scale(0.96)");
+      expect(to).toContain("transform: none");
+    }
+    expect(rule(".mb-help-term__popover")).toContain("transform-origin: top left");
+  });
+
+  test("toasts slide up from below and back down on dismiss", () => {
+    const enter = fromTo(animation(".mb-toast", "var(--coach-dur-sheet)"));
+    expect(enter.from).toMatch(/transform: translateY\(\d+%\)/);
+    expect(enter.to).toContain("transform: none");
+    const exit = fromTo(animation('.mb-toast[data-state="closing"]', "var(--coach-dur-sheet)"));
+    expect(exit.to).toMatch(/transform: translateY\(\d+%\)/);
+  });
+
+  test("a dialog and an open help popover say they are open", async () => {
+    const { fetch } = mockFetch(defaultRoutes());
+    render(
+      <TestProviders fetch={fetch}>
+        <Dialog open onClose={() => {}} title="Fix in a later month">
+          <HelpTerm id="category" />
+        </Dialog>
+      </TestProviders>,
+    );
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-state", "open");
+    await userEvent.setup().click(screen.getByRole("button", { name: "What does Category mean?" }));
+    expect(screen.getByRole("note", { name: "Category" })).toHaveAttribute("data-state", "open");
   });
 });

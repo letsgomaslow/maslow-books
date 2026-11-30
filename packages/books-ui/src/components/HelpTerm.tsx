@@ -7,7 +7,8 @@ import { MeaningText } from "../help/MeaningText";
  * A "?" button beside a glossary word. It opens a navy popover (spec §8.15): the word, its meaning, what the owner's
  * accountant may call it (when the glossary says), and a link to its Help entry (`/help#words-{id}`). Enter or Space opens it; Esc closes it and returns focus to the button, and so does a click
  * or Tab outside. A word whose meaning names a tax year (1099) says the `year` given, else the tax year pages open on.
- * Esc is heard here first and stopped, so a dialog or the menu panel around it stays open.
+ * Esc is heard here first and stopped, so a dialog or the menu panel around it stays open. It fades and scales in from
+ * the "?" (spec §6 #4) and hides at once.
  */
 export function HelpTerm({ id, year }: { id: string; year?: number }) {
   const entry = glossaryEntry(id);
@@ -54,7 +55,14 @@ export function HelpTerm({ id, year }: { id: string; year?: number }) {
       >
         ?
       </button>
-      <span id={popoverId} className="mb-help-term__popover" role="note" aria-label={entry.term} hidden={!open}>
+      <span
+        id={popoverId}
+        className="mb-help-term__popover"
+        role="note"
+        aria-label={entry.term}
+        hidden={!open}
+        data-state={open ? "open" : undefined}
+      >
         {open ? (
           <>
             <strong className="mb-help-term__term">{entry.term}</strong>

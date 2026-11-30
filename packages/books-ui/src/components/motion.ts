@@ -26,11 +26,14 @@ export function usePrefersReducedMotion(): boolean {
  */
 export function usePresence(open: boolean, exitMs: number): { mounted: boolean; state: "open" | "closing" } {
   const reduced = usePrefersReducedMotion();
-  const [closing, setClosing] = useState(false);
+  const [closingState, setClosing] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
+  let closing = closingState;
   if (open !== wasOpen) {
+    // This render already reports the new state, so not even a discarded render says "unmounted" mid-switch.
+    closing = !open && !reduced;
     setWasOpen(open);
-    setClosing(!open && !reduced);
+    setClosing(closing);
   }
   useEffect(() => {
     if (!closing) return;

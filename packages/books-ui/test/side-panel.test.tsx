@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { Dialog, SidePanel, useSidePanelParam } from "../src/index";
 import { LocationProbe } from "./helpers";
 
@@ -70,5 +71,94 @@ describe("Dialog", () => {
     render(<DialogHarness />);
     const dialog = screen.getByRole("dialog", { name: "Delete entry" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
+  });
+});
+
+/** A `matchMedia` that allows motion (the reduced-motion query does not match). */
+function stubMotionAllowed(): void {
+  vi.stubGlobal(
+    "matchMedia",
+    (query: string): MediaQueryList =>
+      ({
+        matches: false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+}
+
+function ToggleHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open details
+      </button>
+      <SidePanel open={open} onClose={() => setOpen(false)} title="Details">
+        <button type="button">Inside</button>
+      </SidePanel>
+    </>
+  );
+}
+
+/** A panel whose content follows a selection that clears on close. */
+function Selected() {
+  const [id, setId] = useState<string | null>("e7");
+  return (
+    <SidePanel open={id !== null} onClose={() => setId(null)} title={id ? `Entry ${id}` : "Nothing selected"}>
+      {id ? <p>Details of {id}</p> : <p>Not found</p>}
+    </SidePanel>
+  );
+}
+
+const panelEl = () => document.querySelector<HTMLElement>(".mb-panel");
+
+describe("SidePanel motion (spec §6 #1, §10a.8)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  test("a side panel slides out before it unmounts, and focus returns when it starts closing", () => {
+    stubMotionAllowed();
+    vi.useFakeTimers();
+    render(<ToggleHarness />);
+    const trigger = screen.getByRole("button", { name: "Open details" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(panelEl()).toHaveAttribute("data-state", "open");
+    expect(panelEl()).toContainElement(document.activeElement as HTMLElement);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(panelEl()).toBeInTheDocument();
+    expect(panelEl()).toHaveAttribute("data-state", "closing");
+    expect(trigger).toHaveFocus();
+    act(() => vi.advanceTimersByTime(369));
+    expect(panelEl()).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(1));
+    expect(panelEl()).not.toBeInTheDocument();
+  });
+
+  test("under reduced motion the side panel unmounts at once", () => {
+    render(<ToggleHarness />);
+    const trigger = screen.getByRole("button", { name: "Open details" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(panelEl()).toHaveAttribute("data-state", "open");
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(panelEl()).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  test("while it leaves it keeps showing what it showed open", () => {
+    stubMotionAllowed();
+    vi.useFakeTimers();
+    render(<Selected />);
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(panelEl()).toHaveAttribute("data-state", "closing");
+    expect(panelEl()).toHaveTextContent("Entry e7");
+    expect(panelEl()).toHaveTextContent("Details of e7");
+    expect(panelEl()?.parentElement).toHaveAttribute("inert");
   });
 });

@@ -3,6 +3,10 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router";
 import { useFocusTrap } from "./focus";
 import { Icon } from "./icons";
+import { usePresence } from "./motion";
+
+/** `--coach-dur-sheet`: the panel slides out over this before it unmounts. */
+const EXIT_MS = 320;
 
 export interface SidePanelProps {
   open: boolean;
@@ -20,19 +24,30 @@ export interface SidePanelProps {
   onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
 }
 
-/** Right-hand detail panel (Mercury-style). Traps focus, closes on Esc, returns focus to the trigger. */
+/**
+ * Right-hand detail panel (Mercury-style). Traps focus, closes on Esc, returns focus to the trigger. It slides in from
+ * the right and, when `open` turns false, slides out before it unmounts (spec §6 #1); focus returns as the exit starts
+ * and the closing panel takes no clicks or keys. It shows what it last showed open while it leaves (a caller's
+ * content for a cleared selection never flashes in). A caller that unmounts the panel itself gets the entry only.
+ */
 export function SidePanel(props: SidePanelProps) {
-  const { open, onClose, title, subtitle, actions, children, footer, width = 520, onKeyDown } = props;
+  const { open, onClose } = props;
+  const lastOpen = useRef(props);
+  if (open) lastOpen.current = props;
+  const { title, subtitle, actions, children, footer, width = 520, onKeyDown } = open ? props : lastOpen.current;
   const ref = useRef<HTMLElement>(null);
   const titleId = useId();
+  const presence = usePresence(open, EXIT_MS);
   useFocusTrap(ref, open, onClose);
-  if (!open) return null;
+  if (!presence.mounted) return null;
+  const closing = presence.state === "closing";
   return createPortal(
-    <div className="mb-overlay mb-overlay--panel">
+    <div className="mb-overlay mb-overlay--panel" data-state={presence.state} inert={closing}>
       <div className="mb-scrim mb-scrim--light" onClick={onClose} aria-hidden="true" />
       <aside
         ref={ref}
         className="mb-panel"
+        data-state={presence.state}
         style={{ width: `min(${width}px, 100vw)` }}
         role="dialog"
         aria-modal="true"

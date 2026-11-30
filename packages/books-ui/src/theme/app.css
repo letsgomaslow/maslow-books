@@ -410,6 +410,9 @@ fieldset {
   background: var(--coach-navy);
   border-radius: var(--coach-radius-button-small);
   box-shadow: var(--app-shadow-popup);
+  /* Help pops up (spec §6 #4): it grows from its top-left corner, under the "?"; it replays on each unhide. */
+  transform-origin: top left;
+  animation: mb-pop-in var(--coach-dur-fast) var(--coach-curve) both;
 }
 
 /* Teal fails on navy and the Maslow teal is for focus and Undo only: the link is white and underlined. */
@@ -1195,6 +1198,11 @@ fieldset {
   align-items: stretch;
 }
 
+/* A panel on its way out takes no clicks: the page under it is live again. */
+.mb-overlay[data-state="closing"] {
+  pointer-events: none;
+}
+
 .mb-scrim {
   position: absolute;
   inset: 0;
@@ -1203,6 +1211,84 @@ fieldset {
 
 .mb-scrim--light {
   background: var(--app-scrim-light);
+}
+
+.mb-overlay--panel .mb-scrim {
+  animation: mb-fade-in var(--coach-dur-sheet) var(--coach-curve) both;
+}
+
+.mb-overlay--panel[data-state="closing"] .mb-scrim {
+  animation: mb-fade-out var(--coach-dur-sheet) var(--coach-curve) both;
+}
+
+/* Overlay motion (spec §6 #1, #4, #5): transform and opacity only; the reduced-motion tokens make each instant. */
+@keyframes mb-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mb-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes mb-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes mb-panel-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes mb-panel-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes mb-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(160%);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes mb-toast-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(160%);
+  }
 }
 
 .mb-dialog {
@@ -1215,6 +1301,7 @@ fieldset {
   border: 1px solid var(--coach-line);
   border-radius: var(--coach-radius-panel);
   box-shadow: var(--app-shadow-popup);
+  animation: mb-pop-in var(--coach-dur-dialog) var(--coach-curve) both;
 }
 
 /* Focused by script on open: the focus ring's navy inner line joins the shadow instead of replacing it (P1). */
@@ -1288,6 +1375,15 @@ fieldset {
   box-shadow: var(--app-shadow-popup);
 }
 
+/* Scoped to the overlay: the Coach Panel part (coach-parts.css) shares the .mb-panel class and must not slide. */
+.mb-overlay--panel > .mb-panel {
+  animation: mb-panel-in var(--coach-dur-sheet) var(--coach-curve) both;
+}
+
+.mb-overlay--panel > .mb-panel[data-state="closing"] {
+  animation: mb-panel-out var(--coach-dur-sheet) var(--coach-curve) both;
+}
+
 .mb-panel__heading {
   min-width: 0;
 }
@@ -1345,6 +1441,11 @@ fieldset {
   background: var(--coach-navy);
   border-radius: var(--coach-radius-pill);
   box-shadow: var(--app-shadow-popup);
+  animation: mb-toast-in var(--coach-dur-sheet) var(--coach-curve) both;
+}
+
+.mb-toast[data-state="closing"] {
+  animation: mb-toast-out var(--coach-dur-sheet) var(--coach-curve) both;
 }
 
 .mb-toast--error {

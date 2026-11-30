@@ -16,7 +16,10 @@ export interface DialogProps {
   size?: "sm" | "md" | "lg";
 }
 
-/** Modal dialog: traps focus, closes on Esc or the scrim, returns focus to the trigger. */
+/**
+ * Modal dialog: traps focus, closes on Esc or the scrim, returns focus to the trigger. It fades and scales in (spec
+ * §6 #4); it leaves at once.
+ */
 export function Dialog(props: DialogProps) {
   const { open, onClose, title, titleMeta, description, children, footer, size = "md" } = props;
   const ref = useRef<HTMLDivElement>(null);
@@ -35,6 +38,7 @@ export function Dialog(props: DialogProps) {
       <div
         ref={ref}
         className={`mb-dialog mb-dialog--${size}`}
+        data-state="open"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

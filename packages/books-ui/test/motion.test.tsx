@@ -49,6 +49,34 @@ describe("usePresence", () => {
     act(() => vi.advanceTimersByTime(1000));
     expect(result.current).toEqual({ mounted: true, state: "open" });
   });
+
+  test("never reports unmounted at any render when reopened during the exit", () => {
+    stubMotionAllowed();
+    const seen: { mounted: boolean; state: string }[] = [];
+    const { rerender } = renderHook(
+      ({ open }) => {
+        const presence = usePresence(open, 320);
+        seen.push(presence);
+        return presence;
+      },
+      { initialProps: { open: true } },
+    );
+    rerender({ open: false });
+    act(() => vi.advanceTimersByTime(200));
+    rerender({ open: true });
+    act(() => vi.advanceTimersByTime(1000));
+    expect(seen.map((p) => p.state)).toContain("closing");
+    expect(seen.every((p) => p.mounted)).toBe(true);
+  });
+
+  test("clears its timer when unmounted while closing", () => {
+    stubMotionAllowed();
+    const { rerender, unmount } = renderHook(({ open }) => usePresence(open, 320), { initialProps: { open: true } });
+    rerender({ open: false });
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe("usePrefersReducedMotion", () => {
@@ -61,5 +89,31 @@ describe("usePrefersReducedMotion", () => {
   test("is false when the reduced-motion query does not match", () => {
     stubMotionAllowed();
     expect(renderHook(() => usePrefersReducedMotion()).result.current).toBe(false);
+  });
+
+  test("follows a change of the reduced-motion setting", () => {
+    const listeners = new Set<() => void>();
+    const state = { matches: false };
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string): MediaQueryList =>
+        ({
+          get matches() {
+            return state.matches;
+          },
+          media: query,
+          addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+          removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
+        }) as unknown as MediaQueryList,
+    );
+    const { result, unmount } = renderHook(() => usePrefersReducedMotion());
+    expect(result.current).toBe(false);
+    act(() => {
+      state.matches = true;
+      for (const fn of listeners) fn();
+    });
+    expect(result.current).toBe(true);
+    unmount();
+    expect(listeners.size).toBe(0);
   });
 });

@@ -1,6 +1,10 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { type PlainErrorContext, plainError } from "../format/plainError";
+import { usePresence } from "./motion";
+
+/** `--coach-dur-sheet`: a dismissed toast slides down over this before it is removed. */
+const EXIT_MS = 320;
 
 export type ToastTone = "info" | "success" | "error";
 
@@ -19,6 +23,8 @@ interface ToastItem {
   action?: ToastAction;
   /** How long it stays; null (errors) until dismissed. */
   durationMs: number | null;
+  /** False once dismissed: it slides out, then `remove` drops it. */
+  open: boolean;
 }
 
 interface ToastApi {
@@ -115,10 +121,28 @@ function useAutoDismiss(ms: number | null, id: number, dismiss: (id: number) => 
   return ref;
 }
 
-function ToastView({ t, dismiss }: { t: ToastItem; dismiss: (id: number) => void }) {
-  const ref = useAutoDismiss(t.durationMs, t.id, dismiss);
+interface ToastViewProps {
+  t: ToastItem;
+  dismiss: (id: number) => void;
+  remove: (id: number) => void;
+}
+
+/** One toast: slides up on show and down on dismiss (spec §6 #5); a closing toast takes no clicks or keys. */
+function ToastView({ t, dismiss, remove }: ToastViewProps) {
+  const presence = usePresence(t.open, EXIT_MS);
+  const ref = useAutoDismiss(t.open ? t.durationMs : null, t.id, dismiss);
+  useEffect(() => {
+    if (!presence.mounted) remove(t.id);
+  }, [presence.mounted, remove, t.id]);
+  if (!presence.mounted) return null;
   return (
-    <div ref={ref} className={`mb-toast mb-toast--${t.tone}`} role={t.tone === "error" ? "alert" : "status"}>
+    <div
+      ref={ref}
+      className={`mb-toast mb-toast--${t.tone}`}
+      role={t.tone === "error" ? "alert" : "status"}
+      data-state={presence.state}
+      inert={!t.open}
+    >
       <span className="mb-toast__label">{TONE_LABEL[t.tone]}</span>
       <span className="mb-toast__message">{t.message}</span>
       {t.action ? (
@@ -147,7 +171,11 @@ function ToastView({ t, dismiss }: { t: ToastItem; dismiss: (id: number) => void
 export function ToastProvider({ children, resetKey = null }: { children: ReactNode; resetKey?: string | null }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
-  const dismiss = useCallback((id: number) => setItems((all) => all.filter((t) => t.id !== id)), []);
+  const dismiss = useCallback(
+    (id: number) => setItems((all) => all.map((t) => (t.id === id ? { ...t, open: false } : t))),
+    [],
+  );
+  const remove = useCallback((id: number) => setItems((all) => all.filter((t) => t.id !== id)), []);
   const [shownFor, setShownFor] = useState(resetKey);
   if (shownFor !== resetKey) {
     setShownFor(resetKey);
@@ -157,7 +185,14 @@ export function ToastProvider({ children, resetKey = null }: { children: ReactNo
     const id = nextId.current++;
     const tone = opts.tone ?? "info";
     const durationMs = tone === "error" ? null : (opts.durationMs ?? (opts.action ? 10_000 : 5000));
-    setItems((all) => [...all.slice(-2), { id, message, tone, action: opts.action, durationMs }]);
+    // At most three shown: the oldest open ones give way; closing ones finish leaving on their own.
+    setItems((all) => {
+      const keep = new Set(all.filter((t) => t.open).slice(-2));
+      return [
+        ...all.filter((t) => !t.open || keep.has(t)),
+        { id, message, tone, action: opts.action, durationMs, open: true },
+      ];
+    });
   }, []);
   const api = useMemo(() => ({ show }), [show]);
   return (
@@ -165,7 +200,7 @@ export function ToastProvider({ children, resetKey = null }: { children: ReactNo
       {children}
       <section className="mb-toasts" aria-label="Notifications" aria-live="polite">
         {items.map((t) => (
-          <ToastView key={t.id} t={t} dismiss={dismiss} />
+          <ToastView key={t.id} t={t} dismiss={dismiss} remove={remove} />
         ))}
       </section>
     </ToastContext.Provider>

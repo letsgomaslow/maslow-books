@@ -190,12 +190,26 @@ describe("motion and depth (spec §6, §7)", () => {
     expect(coach.match(/@media \(prefers-reduced-motion: reduce\)/g)).toHaveLength(1);
   });
 
+  test("the reduced-motion block cancels the hover and press transforms", () => {
+    const block = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(coach)?.[1] ?? "";
+    const bare = block.replace(/\/\*[\s\S]*?\*\//g, "");
+    const cancel = /(?:^|\})\s*([^{}]+)\{\s*transform: none;\s*\}/.exec(bare);
+    const selectors = (cancel?.[1] ?? "").split(",").map((s) => s.trim());
+    for (const moving of [".mb-button:hover", ".mb-button:active", ".mb-lift:hover", ".mb-lift:focus-visible"]) {
+      expect(selectors).toContain(moving);
+    }
+    expect(selectors).toContain(".mb-lift:hover .mb-lift__arrow");
+    expect(selectors).toContain(".mb-lift:focus-visible .mb-lift__arrow");
+  });
+
   test("buttons press and lift; clickable cards lift", () => {
     const decl = (css: string, selector: string): string => {
       const escaped = selector.replace(/[.\\:()[\]]/g, "\\$&");
       return new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
     };
     expect(decl(parts, ".mb-button:active")).toContain("transform: scale(0.97)");
+    // A keyboard press keeps the focus ring's navy inner line (only the lift shadow goes).
+    expect(decl(parts, ".mb-button:active:focus-visible")).toContain(`box-shadow: ${NAVY_INNER}`);
     expect(decl(parts, ".mb-button:hover")).toContain("translateY(-1px)");
     const lift = decl(parts, ".mb-lift:hover");
     expect(lift).toContain("translateY(-2px)");

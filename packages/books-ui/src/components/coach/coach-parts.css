@@ -45,6 +45,11 @@
   box-shadow: none;
 }
 
+/* A keyboard press drops the lift shadow but keeps the focus ring's navy inner line. */
+.mb-button:active:focus-visible {
+  box-shadow: 0 0 0 1px var(--coach-navy);
+}
+
 .mb-button--ghost:hover,
 .mb-button:disabled:hover,
 .mb-button[aria-disabled="true"]:hover {

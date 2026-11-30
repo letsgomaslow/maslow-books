@@ -55,8 +55,12 @@ async function importChecking(page: Page, files: StatementFiles): Promise<void> 
   await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.checkingCsv);
   await expect(tieOut(page)).toContainText("✓ Matches your statement");
   // "Payment to Summit Rewards Card" groups past its bank prefix words (A4).
-  await page.getByRole("combobox", { name: "Category for Summit Rewards" }).fill("Credit Card Payments in Transit");
+  const category = page.getByRole("combobox", { name: "Category for Summit Rewards" });
+  await category.fill("Credit Card Payments in Transit");
+  // The categories load apart from the review: Enter before they arrive picks nothing and Apply stays disabled.
+  await expect(page.getByRole("option", { name: "Credit Card Payments in Transit", exact: true })).toBeVisible();
   await page.keyboard.press("Enter");
+  await expect(category).toHaveValue("Credit Card Payments in Transit");
   await page.getByRole("button", { name: "Apply to Summit Rewards" }).click();
   await expect(reviewRows(page).filter({ hasText: "Payment to Summit Rewards Card" })).toContainText(
     "Credit Card Payments in Transit",
