@@ -411,7 +411,7 @@ and 1373 tests (1 skipped), ui 66 files and 1054 tests, local 32 files and 429 t
 125 plus the new cash-line motion test). `git diff --stat e865c97..HEAD -- packages/books-core apps/books-local/server
 apps/books-local/contract` is still empty.
 
-### Rulings (B1 to B15)
+### Rulings (B1 to B16)
 
 Copied from the run's ledger. Each has what it costs if it turns out wrong.
 
@@ -452,6 +452,12 @@ Copied from the run's ledger. Each has what it costs if it turns out wrong.
   deviation from §6 #8 accepted. Cost: no glide on phone presets.
 - **B15.** Dialogs and the help popover animate in only (spec §6 row 4 + §10a.8 give exits only to panels and toasts).
   Cost: none. (Task 3 built it this way; the plan's line about "closing" them overstated it.)
+- **B16.** The cash chart's range switch is offered only when the ranges differ: hidden for books 30 days old or
+  younger, and 1Y hidden until the books are older than 90 days (refines Task 6's "under 30 days" boundary by one
+  day). Cost: none.
+
+The final review's fix wave replaced the line's dash draw-in with a clip that scales in from the left
+(transform-only), so ruling B8's exception is no longer used.
 
 One more call, recorded in the ledger without a number: Task 6 followed the spec's formula where the plan's worked
 example had an arithmetic typo.
@@ -530,6 +536,8 @@ yet); on another day the dates in them move.
    - **For you to judge:** the chart's vertical scale runs from the lowest to the highest balance shown, with no
      value labels, so a modest change fills the whole height (on the demo, $98,617.05 to $126,706.50). Say if you
      would rather have a zero baseline or labelled values.
+   - **If you use Safari:** the tests run in Chromium only. Check that the cash line draws in and stays visible in
+     Safari too.
 3. **Home's "November so far" tiles.**
    - On the demo all three tiles read $0.00, because there is no November activity yet, so nothing visibly counts up
      here. See the count-up on Cash on hand (above) and on Money › Overview, whose default period is last month
