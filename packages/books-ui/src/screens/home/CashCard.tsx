@@ -7,7 +7,6 @@ import { Counted } from "../../components/CountUp";
 import { useNarrow } from "../../components/shell/useNarrow";
 import { markerStyle, useSlidingMarker } from "../../components/useSlidingMarker";
 import {
-  CHART_RANGES,
   type ChangeChip,
   type ChartRange,
   cashCents,
@@ -16,6 +15,7 @@ import {
   chipRange,
   clippedStart,
   lastMonthEnd,
+  offeredRanges,
   type RunwayLine,
   rangeFor,
   runwayText,
@@ -33,10 +33,19 @@ export function resetChartRange(): void {
 }
 
 /** The 30D / 90D / 1Y switch: native radios (arrow keys move the choice), with a knob that glides (spec §6 #8). */
-function RangeSwitch(props: { value: ChartRange; onChange: (r: ChartRange) => void; narrow: boolean }) {
+function RangeSwitch(props: {
+  value: ChartRange;
+  options: ChartRange[];
+  onChange: (r: ChartRange) => void;
+  narrow: boolean;
+}) {
   const strip = useRef<HTMLDivElement>(null);
   const name = useId();
-  const marker = useSlidingMarker(strip, ".mb-range__option[data-checked]", [props.value, props.narrow]);
+  const marker = useSlidingMarker(strip, ".mb-range__option[data-checked]", [
+    props.value,
+    props.narrow,
+    props.options.length,
+  ]);
   return (
     <div
       ref={strip}
@@ -45,7 +54,7 @@ function RangeSwitch(props: { value: ChartRange; onChange: (r: ChartRange) => vo
       aria-label="Chart range"
       data-sliding={marker ? "" : undefined}
     >
-      {CHART_RANGES.map((r) => (
+      {props.options.map((r) => (
         <label key={r} className="mb-range__option" data-checked={r === props.value ? "" : undefined}>
           <input
             className="mb-range__input"
@@ -149,17 +158,20 @@ function CashChart(props: {
 /**
  * Home's Cash on hand card (spec §5.1, §10a.3-4). The figure and the runway come from a fixed 90-day read clipped to
  * the books' start, the chip from a read ending last month end, and only the chart follows the range switch (default
- * 90D, which shares the fixed read; the choice lasts the session). The switch shows only once the books are 30 days
- * old, when the ranges first differ. Nothing is read until the business has loaded, so no unclipped read goes out.
+ * 90D, which shares the fixed read; the choice lasts the session). The switch offers only ranges that draw different
+ * days (`offeredRanges`): none for books of 30 days or fewer, 30D and 90D until they are 90 days old; a remembered
+ * range not on offer shows 90D. Nothing is read until the business has loaded, so no unclipped read goes out.
  * Missing data never shows as $0: no figure, no chip, and no chart without two real points.
  */
 export function CashCard({ today }: { today: IsoDate }) {
   const id = useId();
   const narrow = useNarrow();
   const { company } = useCompany();
-  const [range, setRange] = useState<ChartRange>(sessionRange);
+  const [chosen, setRange] = useState<ChartRange>(sessionRange);
   const [switched, setSwitched] = useState(false);
   const start = company?.booksStartDate ?? null;
+  const offered = offeredRanges(today, start);
+  const range = offered.includes(chosen) ? chosen : "90D";
   const base = useDashboard(company ? rangeFor("90D", today, start) : null);
   const chartRange = company ? rangeFor(range, today, start) : null;
   const chart = useDashboard(chartRange);
@@ -168,8 +180,6 @@ export function CashCard({ today }: { today: IsoDate }) {
   const now = cashCents(base.data);
   const chip = changeChip(now, cashCents(before.data), lastMonthEnd(today));
   const runway = runwayText(base.data, clippedStart("90D", today, start));
-  // Books younger than 30 days clip every range to the same days: there is nothing to switch between.
-  const switchable = clippedStart("30D", today, start) === null && rangeFor("30D", today, start) !== null;
   const choose = (r: ChartRange) => {
     sessionRange = r;
     setRange(r);
@@ -189,7 +199,9 @@ export function CashCard({ today }: { today: IsoDate }) {
           <CashFigure now={now} failed={base.isError} chip={chip} />
         </div>
         <div className="mb-cash__side">
-          {switchable ? <RangeSwitch value={range} onChange={choose} narrow={narrow} /> : null}
+          {offered.length > 1 ? (
+            <RangeSwitch value={range} options={offered} onChange={choose} narrow={narrow} />
+          ) : null}
           {runway ? <Runway line={runway} /> : null}
         </div>
       </div>

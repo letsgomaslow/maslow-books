@@ -605,6 +605,28 @@ describe("Home's Cash on hand card", () => {
     expect(within(cash).queryByRole("radiogroup")).not.toBeInTheDocument();
   });
 
+  test("books 30 to 90 days old offer 30D and 90D only (1Y would draw 90D again); a remembered 1Y shows 90D", async () => {
+    const since = (from: string): Dashboard => ({ ...DASHBOARD, period: { from, to: TODAY } });
+    const books = (start: string) => ({
+      "GET /api/companies": [{ ...WORKING, closeDate: null, booksStartDate: start }, MIRROR],
+      [`GET ${co}/dashboard?from=${start}&to=${TODAY}`]: since(start),
+    });
+    // 1Y picked on books that have a year of history: the session remembers it.
+    renderHome({ [`GET ${co}/dashboard${ONE_YEAR}`]: cashRead("2025-11-29", "2025-11-24", "94250") });
+    await userEvent.click(within(await cashRegion()).getByRole("radio", { name: "1Y" }));
+    cleanup();
+    renderHome(books("2026-10-15"));
+    const cash = await cashRegion();
+    const range = within(cash).getByRole("radiogroup", { name: "Chart range" });
+    expect(
+      within(range)
+        .getAllByRole("radio")
+        .map((r) => r.getAttribute("value")),
+    ).toEqual(["30D", "90D"]);
+    expect(within(range).getByRole("radio", { name: "90D" })).toBeChecked();
+    await within(cash).findByText(/of cash at the pace since Oct 15$/);
+  });
+
   test("Home order: letter, Getting started, Cash on hand, tiles, Questions, Coming up", async () => {
     renderHome({
       [`GET ${co}/business-profile`]: { legalName: null, ein: null, taxClassification: null, registeredStates: [] },

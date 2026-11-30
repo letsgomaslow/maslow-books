@@ -5,6 +5,15 @@ export interface MarkerBox {
   width: number;
 }
 
+/** Where to draw the marker, and whether it is still at a remembered box waiting for its first measurement. */
+export interface PlacedMarker extends MarkerBox {
+  /**
+   * True from a remount until the marker sets off for the new item: the strip should keep the new item's label in
+   * the other items' colour until then (its own ground is not under it yet).
+   */
+  arriving: boolean;
+}
+
 /** The last box each remembered strip showed, so a strip that remounts with its screen can start where it was. */
 const remembered = new Map<string, MarkerBox>();
 
@@ -43,16 +52,19 @@ function revealInScroller(root: HTMLElement, box: MarkerBox): void {
  *
  * With `memoryKey`, a strip that remounts (each screen renders its own page header) first draws the marker at the box
  * that key last showed and measures two frames later, so the move from the old item to the new one is a transition.
+ * Meanwhile the result is `arriving`.
  */
 export function useSlidingMarker(
   container: RefObject<HTMLElement | null>,
   activeSelector: string,
   deps: unknown[],
   memoryKey?: string,
-): MarkerBox | null {
+): PlacedMarker | null {
   const [box, setBox] = useState<MarkerBox | null>(() => (memoryKey ? (remembered.get(memoryKey) ?? null) : null));
-  // True from a remount with a remembered box until the first deferred measurement.
+  // True from a remount with a remembered box until the first deferred measurement: a ref for the measuring
+  // callbacks, and state for the strip (the measurement may find the same box and not re-render by itself).
   const deferred = useRef(box !== null);
+  const [arriving, setArriving] = useState(box !== null);
   const measure = useCallback(() => {
     const root = container.current;
     const item = root?.querySelector<HTMLElement>(activeSelector);
@@ -68,6 +80,7 @@ export function useSlidingMarker(
   useLayoutEffect(() => {
     if (!deferred.current || typeof requestAnimationFrame !== "function") {
       deferred.current = false;
+      setArriving(false);
       measure();
       return;
     }
@@ -75,6 +88,7 @@ export function useSlidingMarker(
     const outer = requestAnimationFrame(() => {
       inner = requestAnimationFrame(() => {
         deferred.current = false;
+        setArriving(false);
         measure();
       });
     });
@@ -107,7 +121,7 @@ export function useSlidingMarker(
     if (root) revealInScroller(root, box);
   }, [container, box, memoryKey]);
 
-  return box;
+  return box ? { ...box, arriving } : null;
 }
 
 /** The inline style for a `.mb-marker` placed by `useSlidingMarker`; the stylesheet gives it the transition. */

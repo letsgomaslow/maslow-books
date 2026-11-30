@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { dayNumber } from "../src/format/date";
 import { formatCents, formatDate, nextDay } from "../src/index";
 
 describe("formatCents", () => {
@@ -39,6 +40,15 @@ describe("formatDate", () => {
 
   test("rejects malformed and impossible dates", () => {
     for (const bad of ["2026-3-1", "2026-02-30", "03/01/2026", ""]) expect(() => formatDate(bad, "grid")).toThrow();
+  });
+});
+
+describe("dayNumber", () => {
+  test("counts whole days, so two dates subtract to the days between them, across months and leap days", () => {
+    expect(dayNumber("1970-01-02")).toBe(1);
+    expect(dayNumber("2026-03-01") - dayNumber("2026-02-28")).toBe(1);
+    expect(dayNumber("2024-03-01") - dayNumber("2024-02-28")).toBe(2);
+    expect(dayNumber("2026-11-28") - dayNumber("2026-08-31")).toBe(89);
   });
 });
 

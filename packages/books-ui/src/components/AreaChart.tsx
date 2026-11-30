@@ -1,6 +1,6 @@
 import { type ReactElement, useId } from "react";
 import type { IsoDate } from "../api/types";
-import { formatDate, parseIsoDate } from "../format/date";
+import { dayNumber, formatDate } from "../format/date";
 import { usePrefersReducedMotion } from "./motion";
 
 export interface AreaPoint {
@@ -28,11 +28,6 @@ interface Xy {
   x: number;
   y: number;
 }
-
-const dayNumber = (iso: IsoDate): number => {
-  const { year, month, day } = parseIsoDate(iso);
-  return Date.UTC(year, month - 1, day) / 86_400_000;
-};
 
 /** Plot coordinates: x by date, y spread over the points' own range. Cents stay bigint until the last step. */
 function plot(points: AreaPoint[]): Xy[] {

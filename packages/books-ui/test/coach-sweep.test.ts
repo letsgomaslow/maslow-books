@@ -215,4 +215,21 @@ describe("motion and depth (spec §6, §7)", () => {
     expect(lift).toContain("translateY(-2px)");
     expect(lift).toContain("var(--coach-shadow-2)");
   });
+
+  // A Fold's focus lands on its summary, not the card, so `.mb-lift:focus-visible` never matched it.
+  const FOLD_FOCUSED = ".mb-fold.mb-lift:not([open]):has(> summary:focus-visible)";
+
+  test("a closed fold lifts for the keyboard too, when its summary has the focus", () => {
+    const escaped = FOLD_FOCUSED.replace(/[.\\:()[\]>]/g, "\\$&");
+    const focused = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(parts)?.[1] ?? "";
+    expect(focused).toContain("transform: translateY(-2px);");
+    expect(focused).toContain("box-shadow: var(--coach-shadow-2);");
+  });
+
+  test("under reduced motion the focused fold colours its shadow but does not move", () => {
+    const block = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(coach)?.[1] ?? "";
+    const bare = block.replace(/\/\*[\s\S]*?\*\//g, "");
+    const cancel = /(?:^|\})\s*([^{}]+)\{\s*transform: none;\s*\}/.exec(bare);
+    expect((cancel?.[1] ?? "").split(",").map((s) => s.trim())).toContain(FOLD_FOCUSED);
+  });
 });

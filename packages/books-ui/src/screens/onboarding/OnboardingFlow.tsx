@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, useParams } from "react-router";
 import { useSourceAccounts } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
+import { MaslowLogo } from "../../components/MaslowLogo";
 import { STEP_LABELS, STEPS, type StepId, stepPath } from "./parts";
 import { StepAccounts } from "./StepAccounts";
 import { StepBringData } from "./StepBringData";
@@ -80,6 +81,9 @@ export function OnboardingFlow() {
   const View = STEP_VIEWS[wanted];
   return (
     <div className="mb-onboarding">
+      <div className="mb-onboarding__brand">
+        <MaslowLogo size="lg" />
+      </div>
       <Progress step={wanted} />
       <div className="mb-onboarding__main">
         <View key={wanted} />

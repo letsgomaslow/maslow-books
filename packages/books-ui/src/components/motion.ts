@@ -1,5 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+/** Panels and toasts take this long to leave: `--coach-dur-sheet` in coach.css (a test keeps the two equal). */
+export const SHEET_MS = 320;
+
 const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
 
 const query = (): MediaQueryList | null =>

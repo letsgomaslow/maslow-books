@@ -33,7 +33,13 @@ function Pills({ area, pages, pathname }: { area: AreaId; pages: NavItem[]; path
   const nav = useRef<HTMLElement>(null);
   const marker = useSlidingMarker(nav, '[aria-current="page"]', [current, pages.length], area);
   return (
-    <nav ref={nav} aria-label="In this section" className="mb-pills" data-sliding={marker ? "" : undefined}>
+    <nav
+      ref={nav}
+      aria-label="In this section"
+      className="mb-pills"
+      data-sliding={marker ? "" : undefined}
+      data-arriving={marker?.arriving ? "" : undefined}
+    >
       {pages.map((page) => (
         <Link
           key={page.to}

@@ -362,7 +362,11 @@ fieldset {
   color: var(--coach-muted);
 }
 
-/* The area's pills under the title (spec §6.4, §8.9), then the period picker on the pages that cover a range. */
+/*
+ * The area's pills under the title (spec §6.4, §8.9), then the period picker on the pages that cover a range. The
+ * scroller clips what overflows it, so its padding holds the whole focus ring (3px outline at a 2px offset); it
+ * reaches out by that padding, so the pills sit where they would without it.
+ */
 .mb-pills {
   position: relative;
   display: flex;
@@ -371,14 +375,14 @@ fieldset {
   gap: 6px;
   min-width: 0;
   overflow-x: auto;
-  padding: 4px;
-  margin: 4px -4px 0;
+  padding: 6px;
+  margin: 2px -6px 0;
 }
 
 /* The marker is the current pill's navy ground; it spans the row between the scroller's padding. */
 .mb-pills__marker {
-  top: 4px;
-  bottom: 4px;
+  top: 6px;
+  bottom: 6px;
   border-radius: var(--coach-radius-pill);
   background: var(--coach-navy);
 }
@@ -413,6 +417,14 @@ fieldset {
 /* The marker brings the navy; until it arrives the current pill is still white. */
 .mb-pills[data-sliding] .mb-pills__link[aria-current="page"] {
   background: var(--coach-card);
+}
+
+/*
+ * A remounted strip draws its marker at the old pill first: until it sets off, the new current pill keeps the other
+ * pills' label colour (white on its white ground would vanish), then turns white as the marker glides under it.
+ */
+.mb-pills[data-arriving] .mb-pills__link[aria-current="page"] {
+  color: var(--coach-muted);
 }
 
 .mb-page-header__period {
@@ -3643,8 +3655,8 @@ kbd {
 .mb-app--narrow .mb-pills {
   flex-wrap: nowrap;
   overflow-x: auto;
-  padding: 4px;
-  margin: 4px -4px 0;
+  padding: 6px;
+  margin: 2px -6px 0;
 }
 
 .mb-app--narrow .mb-pills__link {
@@ -3912,6 +3924,11 @@ kbd {
 
 .mb-onboarding__status {
   font-weight: 600;
+}
+
+/* The large lockup heads the wizard (spec §4), across both columns. */
+.mb-onboarding__brand {
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 720px) {

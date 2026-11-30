@@ -70,6 +70,12 @@ export function nextDay(iso: string): string {
   return firstDay(addMonths({ year, month }, 1));
 }
 
+/** Whole days from 1970-01-01 to `iso`: two dates subtract to the days between them. */
+export function dayNumber(iso: string): number {
+  const { year, month, day } = parseIsoDate(iso);
+  return Date.UTC(year, month - 1, day) / 86_400_000;
+}
+
 /** `iso` moved by `n` calendar days (negative goes back), e.g. the start of "the last 30 days". */
 export function addDays(iso: string, n: number): string {
   const { year, month, day } = parseIsoDate(iso);

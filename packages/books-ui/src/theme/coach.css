@@ -161,6 +161,7 @@ body {
   .mb-button:active,
   .mb-lift:hover,
   .mb-lift:focus-visible,
+  .mb-fold.mb-lift:not([open]):has(> summary:focus-visible),
   .mb-lift:hover .mb-lift__arrow,
   .mb-lift:focus-visible .mb-lift__arrow {
     transform: none;

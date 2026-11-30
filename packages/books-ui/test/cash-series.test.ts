@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Dashboard } from "../src/index";
-import { cashPoints, changeChip, chipRange, rangeFor, runwayText } from "../src/screens/home/cashSeries";
+import { cashPoints, changeChip, chipRange, offeredRanges, rangeFor, runwayText } from "../src/screens/home/cashSeries";
 import { cashSummary } from "../src/screens/home/charts";
 
 const TODAY = "2026-11-28";
@@ -105,6 +105,18 @@ describe("Home's cash series", () => {
     expect(runwayText(dashboard(young, { from: "2026-11-19", to: TODAY }), "2026-11-19")).toBeNull();
     const grew = { coverageMonths: null, netCents: "4000" };
     expect(runwayText(dashboard(grew, { from: "2026-11-19", to: TODAY }), "2026-11-19")).toBeNull();
+  });
+
+  test("the switch offers a range only when it draws other days than the shorter one before it", () => {
+    // Today is Nov 28. Books from Oct 30 cover exactly 30 days: 30D and 90D would read the same days.
+    expect(offeredRanges(TODAY, "2026-10-30")).toEqual(["30D"]);
+    expect(offeredRanges(TODAY, "2026-10-29")).toEqual(["30D", "90D"]);
+    // Books from Aug 31 cover exactly 90 days: 1Y would draw 90D again.
+    expect(offeredRanges(TODAY, "2026-08-31")).toEqual(["30D", "90D"]);
+    expect(offeredRanges(TODAY, "2026-08-30")).toEqual(["30D", "90D", "1Y"]);
+    expect(offeredRanges(TODAY, null)).toEqual(["30D", "90D", "1Y"]);
+    // Books that start after today have nothing to draw.
+    expect(offeredRanges(TODAY, "2026-12-01")).toEqual([]);
   });
 
   test("cash already below zero and still falling has no runway (never negative months)", () => {

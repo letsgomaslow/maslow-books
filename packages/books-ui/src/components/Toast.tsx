@@ -1,10 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { type PlainErrorContext, plainError } from "../format/plainError";
-import { usePresence } from "./motion";
-
-/** `--coach-dur-sheet`: a dismissed toast slides down over this before it is removed. */
-const EXIT_MS = 320;
+import { SHEET_MS, usePresence } from "./motion";
 
 export type ToastTone = "info" | "success" | "error";
 
@@ -129,7 +126,7 @@ interface ToastViewProps {
 
 /** One toast: slides up on show and down on dismiss (spec §6 #5); a closing toast takes no clicks or keys. */
 function ToastView({ t, dismiss, remove }: ToastViewProps) {
-  const presence = usePresence(t.open, EXIT_MS);
+  const presence = usePresence(t.open, SHEET_MS);
   const ref = useAutoDismiss(t.open ? t.durationMs : null, t.id, dismiss);
   useEffect(() => {
     if (!presence.mounted) remove(t.id);

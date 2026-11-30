@@ -1,5 +1,5 @@
 import type { Dashboard, DateRange, IsoDate } from "../../api/types";
-import { addDays, addMonths, firstDay, formatDate, lastDay, monthOf } from "../../format/date";
+import { addDays, addMonths, dayNumber, firstDay, formatDate, lastDay, monthOf } from "../../format/date";
 import { dollars, toBigCents } from "../../format/money";
 
 /** The Cash on hand chart's ranges (spec §5.1). */
@@ -21,6 +21,23 @@ export function rangeFor(range: ChartRange, today: IsoDate, booksStart: IsoDate 
   if (booksStart !== null && booksStart > today) return null;
   const from = addDays(today, 1 - DAYS[range]);
   return { from: booksStart === null ? from : later(from, booksStart), to: today };
+}
+
+/**
+ * The ranges the switch offers (spec §5.1): each only when it reads other days than the shorter one before it, so
+ * books under 90 days old get 30D and 90D (1Y would draw 90D again) and books of 30 days or fewer get one range (no
+ * switch). Empty when the books start after today.
+ */
+export function offeredRanges(today: IsoDate, booksStart: IsoDate | null): ChartRange[] {
+  const offered: ChartRange[] = [];
+  let shorter: IsoDate | null = null;
+  for (const r of CHART_RANGES) {
+    const from = rangeFor(r, today, booksStart)?.from;
+    if (from === undefined) return [];
+    if (from !== shorter) offered.push(r);
+    shorter = from;
+  }
+  return offered;
 }
 
 /** The books' start when it cut `range` short (the runway then says "since" it), else null. */
@@ -78,9 +95,8 @@ export interface RunwayLine {
   text: string;
 }
 
-const dayNumber = (iso: IsoDate): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
 /** Days from `from` through `to`, both included. */
-const daysIn = (r: DateRange): bigint => BigInt(Math.round(dayNumber(r.to) - dayNumber(r.from)) + 1);
+const daysIn = (r: DateRange): bigint => BigInt(dayNumber(r.to) - dayNumber(r.from) + 1);
 
 /**
  * Months of cash at a clipped read's own pace (ruling B11): ending ÷ (|net| × 30.4375 ÷ days), to one decimal, half

@@ -84,6 +84,12 @@
   box-shadow: var(--coach-shadow-1);
 }
 
+/* A fold's keyboard focus lands on its summary (which draws the ring), so a closed fold lifts for that too. */
+.mb-fold.mb-lift:not([open]):has(> summary:focus-visible) {
+  transform: translateY(-2px);
+  box-shadow: var(--coach-shadow-2);
+}
+
 .mb-lift__arrow {
   transition: transform var(--coach-ease);
 }

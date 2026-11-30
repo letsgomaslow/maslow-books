@@ -3,10 +3,7 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router";
 import { useFocusTrap } from "./focus";
 import { Icon } from "./icons";
-import { usePresence } from "./motion";
-
-/** `--coach-dur-sheet`: the panel slides out over this before it unmounts. */
-const EXIT_MS = 320;
+import { SHEET_MS, usePresence } from "./motion";
 
 export interface SidePanelProps {
   open: boolean;
@@ -37,7 +34,7 @@ export function SidePanel(props: SidePanelProps) {
   const { title, subtitle, actions, children, footer, width = 520, onKeyDown } = open ? props : lastOpen.current;
   const ref = useRef<HTMLElement>(null);
   const titleId = useId();
-  const presence = usePresence(open, EXIT_MS);
+  const presence = usePresence(open, SHEET_MS);
   const closing = presence.mounted && presence.state === "closing";
   useFocusTrap(ref, open, onClose);
   // With nothing to return to (a deep link), focus would sit in the leaving panel: let it go now, so the screen's

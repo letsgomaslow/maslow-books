@@ -189,6 +189,18 @@ describe("explore the demo business", () => {
 });
 
 describe("onboarding wizard", () => {
+  test("setup shows the large lockup above the steps, as Welcome does (spec §4, §10a.6)", async () => {
+    renderApp("/onboarding/business", blankSlate());
+    await screen.findByLabelText("Books start date");
+    const main = screen.getByRole("main");
+    expect(main.querySelectorAll(".mb-logo--lg")).toHaveLength(1);
+    // One name in the page, read once; the header's own logo is separate.
+    expect(within(main).getAllByText("Maslow Books")).toHaveLength(1);
+    const lockup = main.querySelector(".mb-onboarding__brand");
+    const steps = screen.getByRole("complementary", { name: "Setup progress" });
+    expect(lockup?.compareDocumentPosition(steps)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   test("the field hints show: books start date and starting balance", async () => {
     renderApp("/onboarding/business", blankSlate());
     const start = await screen.findByLabelText("Books start date");

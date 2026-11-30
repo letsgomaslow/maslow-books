@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { SHEET_MS } from "../src/components/motion";
 
 const themeDir = resolve(process.cwd(), "src/theme");
 const read = (name: string): string => readFileSync(resolve(themeDir, name), "utf8");
@@ -60,6 +61,10 @@ describe("the Coach token layer", () => {
       "--coach-ease-sheet": "var(--coach-dur-sheet) var(--coach-curve)",
     };
     for (const [name, value] of Object.entries(expected)) expect(root).toContain(`${name}: ${value};`);
+  });
+
+  test("panels and toasts stay mounted for exactly the sheet duration the stylesheet animates", () => {
+    expect(rule(coach, ":root")).toContain(`--coach-dur-sheet: ${SHEET_MS}ms;`);
   });
 
   test("page settle: 6 steps of the settle token plus the fast fade end within 420ms, and reduced motion zeroes the step", () => {

@@ -52,6 +52,7 @@ function renderAt(path: string) {
 // Two screen components, as in the app: React remounts the page header (and its pills) when one replaces the other.
 const OverviewScreen = () => <PageHeader title="Overview" />;
 const TransactionsScreen = () => <PageHeader title="Transactions" />;
+const ImportScreen = () => <PageHeader title="Import" />;
 
 const mainNav = () => screen.getByRole("navigation", { name: "Main" });
 const marker = (nav: HTMLElement) => nav.querySelector<HTMLElement>(".mb-marker");
@@ -120,10 +121,42 @@ describe("the sliding marker (spec §6 #8)", () => {
     expect(after).not.toBe(before); // the screen changed: a new strip, a new marker element
     expect(within(after).getByRole("link", { name: "Transactions" })).toHaveAttribute("aria-current", "page");
     expect(marker(after)).toHaveStyle({ transform: "translateX(0px)" }); // drawn where the old one was
+    // Until the marker sets off, the new current pill keeps the other pills' label colour (the stylesheet keys on
+    // this): its white label would otherwise sit on its white ground, unreadable, for the whole glide.
+    expect(after).toHaveAttribute("data-arriving");
     nextFrame(); // the old position is painted
     expect(marker(after)).toHaveStyle({ transform: "translateX(0px)" });
-    nextFrame(); // then the move, which the stylesheet turns into a transition
+    expect(after).toHaveAttribute("data-arriving");
+    nextFrame(); // then the move, which the stylesheet turns into a transition, with the label's colour alongside
     expect(marker(after)).toHaveStyle({ transform: `translateX(${SLOT}px)` });
+    expect(after).not.toHaveAttribute("data-arriving");
+  });
+
+  test("a remount on the same pill also lets go of the arriving colour, though the marker has nowhere to move", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const nextFrame = () =>
+      act(() => {
+        for (const cb of frames.splice(0)) cb(0);
+      });
+    // The import flow lights the Transactions pill too, from its own screen.
+    const { router } = renderInShell("/transactions", defaultRoutes(), [
+      { path: "transactions", element: <TransactionsScreen /> },
+      { path: "import", element: <ImportScreen /> },
+    ]);
+    nextFrame();
+    nextFrame();
+    const before = screen.getByRole("navigation", { name: "In this section" });
+    expect(before).not.toHaveAttribute("data-arriving");
+    act(() => void router.navigate("/import"));
+    const after = screen.getByRole("navigation", { name: "In this section" });
+    expect(after).not.toBe(before);
+    expect(after).toHaveAttribute("data-arriving");
+    nextFrame();
+    nextFrame();
+    expect(marker(after)).toHaveStyle({ transform: `translateX(${SLOT}px)` });
+    expect(after).not.toHaveAttribute("data-arriving");
   });
 
   test("the marker is measured again when fonts finish loading", () => {
@@ -265,6 +298,23 @@ describe("the marker's styles", () => {
       ".mb-period__presets .mb-chip",
     ]) {
       expect(rule(selector), selector).toMatch(/transition:\s*color var\(--coach-dur-sheet\) var\(--coach-curve\)/);
+    }
+  });
+
+  test("a pill arriving under the marker keeps the other pills' label colour until the marker sets off", () => {
+    expect(rule('.mb-pills[data-arriving] .mb-pills__link[aria-current="page"]')).toMatch(
+      /color:\s*var\(--coach-muted\)/,
+    );
+  });
+
+  test("the pills' scroller leaves room for the whole focus ring (3px outline, 2px offset), the marker inset to match", () => {
+    for (const selector of [".mb-pills", ".mb-app--narrow .mb-pills"]) {
+      const strip = rule(selector);
+      const pad = Number(/padding:\s*(\d+)px;/.exec(strip)?.[1]);
+      expect(pad, selector).toBeGreaterThanOrEqual(5);
+      // The scroller reaches out by its padding, so the pills stay where they were.
+      expect(strip, selector).toMatch(new RegExp(`margin:\\s*\\d+px -${pad}px 0;`));
+      expect(rule(".mb-pills__marker")).toMatch(new RegExp(`top:\\s*${pad}px;[\\s\\S]*bottom:\\s*${pad}px;`));
     }
   });
 
