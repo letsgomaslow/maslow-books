@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Dialog, SidePanel, useSidePanelParam } from "../src/index";
+import { Dialog, SidePanel, useFocusHeadingOnClose, useSidePanelParam } from "../src/index";
 import { LocationProbe } from "./helpers";
 
 function PanelHarness() {
@@ -112,6 +112,20 @@ function Selected() {
   );
 }
 
+/** A panel deep-linked open (no trigger had focus), on a screen that sends focus to its heading on close. */
+function DeepLinked() {
+  const [id, setId] = useState<string | null>("e1");
+  useFocusHeadingOnClose(id);
+  return (
+    <>
+      <h1 tabIndex={-1}>Entries</h1>
+      <SidePanel open={id !== null} onClose={() => setId(null)} title="Entry e1">
+        <p>Details</p>
+      </SidePanel>
+    </>
+  );
+}
+
 const panelEl = () => document.querySelector<HTMLElement>(".mb-panel");
 
 describe("SidePanel motion (spec §6 #1, §10a.8)", () => {
@@ -160,5 +174,15 @@ describe("SidePanel motion (spec §6 #1, §10a.8)", () => {
     expect(panelEl()).toHaveTextContent("Entry e7");
     expect(panelEl()).toHaveTextContent("Details of e7");
     expect(panelEl()?.parentElement).toHaveAttribute("inert");
+  });
+
+  test("a deep-linked panel that slides out still hands focus to the screen's heading", () => {
+    stubMotionAllowed();
+    vi.useFakeTimers();
+    render(<DeepLinked />);
+    expect(panelEl()).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(panelEl()).toHaveAttribute("data-state", "closing");
+    expect(screen.getByRole("heading", { name: "Entries" })).toHaveFocus();
   });
 });

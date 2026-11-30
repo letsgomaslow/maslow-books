@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useCallback, useId, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router";
 import { useFocusTrap } from "./focus";
@@ -38,9 +38,15 @@ export function SidePanel(props: SidePanelProps) {
   const ref = useRef<HTMLElement>(null);
   const titleId = useId();
   const presence = usePresence(open, EXIT_MS);
+  const closing = presence.mounted && presence.state === "closing";
   useFocusTrap(ref, open, onClose);
+  // With nothing to return to (a deep link), focus would sit in the leaving panel: let it go now, so the screen's
+  // own close handling (useFocusHeadingOnClose, whose effect runs after this one) sees it free, as before the exit.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (closing && active instanceof HTMLElement && ref.current?.contains(active)) active.blur();
+  }, [closing]);
   if (!presence.mounted) return null;
-  const closing = presence.state === "closing";
   return createPortal(
     <div className="mb-overlay mb-overlay--panel" data-state={presence.state} inert={closing}>
       <div className="mb-scrim mb-scrim--light" onClick={onClose} aria-hidden="true" />
