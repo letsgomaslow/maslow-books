@@ -504,6 +504,28 @@ describe("Home's Cash on hand card", () => {
     expect(reads).toContain("?from=2026-11-25&to=2026-11-28");
     expect(reads).not.toContain(NINETY);
     expect(reads).not.toContain(LAST_MONTH);
+    // The tiles (Review Focus 1): only November has a bar, from the start; no earlier month, and no same days in
+    // October, is read, so Kept has no change line against days before the books.
+    const tiles = screen.getByRole("region", { name: "November so far" });
+    const bars = await within(tiles).findByRole("img", { name: /^Money in/ });
+    expect(bars).toHaveAccessibleName(
+      "Money in, last 6 months: Jun before the books start, Jul before the books start, Aug before the books start, " +
+        "Sep before the books start, Oct before the books start, Nov so far from Nov 25 $1,234.50",
+    );
+    expect(bars.querySelectorAll(".mb-bars__slot[data-gap]")).toHaveLength(5);
+    expect(tile("Kept")).toHaveTextContent(/^Kept\$1,214\.50Net income$/);
+    for (const month of [JUN, JUL, AUG, SEP, SAME_DAYS]) expect(dashboardReads(urls)).not.toContain(month);
+  });
+
+  test("books that start after today: the tiles show, with no bars", async () => {
+    const { urls } = renderHome({
+      "GET /api/companies": [{ ...WORKING, closeDate: null, booksStartDate: "2026-12-01" }, MIRROR],
+    });
+    await waitFor(() => expect(tile("Kept")).toHaveTextContent("Kept$1,214.50Net income"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const tiles = screen.getByRole("region", { name: "November so far" });
+    expect(within(tiles).queryAllByRole("img")).toHaveLength(0);
+    for (const month of [JUN, JUL, AUG, SEP, LAST_MONTH, SAME_DAYS]) expect(dashboardReads(urls)).not.toContain(month);
   });
 
   test("a drop in cash reads ▼ in words", async () => {
