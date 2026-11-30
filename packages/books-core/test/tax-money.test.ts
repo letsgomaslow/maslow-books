@@ -259,6 +259,21 @@ describe("tax money on Home", () => {
     expect(noAccount.dates[3]).toMatchObject({ amountCents: 420_000n, progress: null });
   });
 
+  it("a next date marked paid has no progress: nothing left to set aside for it (ruling T24)", async () => {
+    await fundSavings();
+    await save({ taxYear: 2026, taxAccountId: savings.id, amounts: [{ installment: 4, amountCents: 420_000n }] });
+    await setInstallmentPaid(db, companyId, 2026, 4, "2027-01-10", "test");
+    const m = await money("2026-11-23");
+    // Still the next date (first due on or after today), with its amount; only the arithmetic stops.
+    expect(m.dates[3]).toMatchObject({ next: true, amountCents: 420_000n, paidOn: "2027-01-10", progress: null });
+    await setInstallmentPaid(db, companyId, 2026, 4, null, "test");
+    expect((await money("2026-11-23")).dates[3]?.progress).toEqual({
+      setAsideCents: 310_000n,
+      toGoCents: 110_000n,
+      overCents: 0n,
+    });
+  });
+
   it("an archived tax account stops progress with a reason", async () => {
     await fundSavings();
     await save({ taxYear: 2026, taxAccountId: savings.id, amounts: [{ installment: 4, amountCents: 420_000n }] });

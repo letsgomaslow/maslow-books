@@ -57,7 +57,7 @@ export interface TaxMoneyDate {
   paidOn: string | null;
   /** The first date due on or after today. */
   next: boolean;
-  /** Only on the next date, with an amount and a live tax account. */
+  /** Only on the next date, with an amount and a live tax account, while it isn't marked paid. */
   progress: { setAsideCents: Cents; toGoCents: Cents; overCents: Cents } | null;
 }
 
@@ -409,9 +409,11 @@ function datesWithAmounts(
   return est.dates.map((d, i) => {
     const amount = settings?.amounts.find((a) => a.installment === i + 1) ?? null;
     const next = i === nextIndex;
+    const paidOn = paid.get(i + 1) ?? null;
     const balance = account?.balanceCents ?? 0n;
+    // A date the owner marked paid has nothing left to set aside (ruling T24).
     const progress =
-      next && amount && account && !account.archived
+      next && amount && account && !account.archived && paidOn === null
         ? {
             setAsideCents: balance,
             toGoCents: max0(amount.amountCents - balance),
@@ -423,7 +425,7 @@ function datesWithAmounts(
       ...d,
       amountCents: amount?.amountCents ?? null,
       enteredOn: amount?.enteredOn ?? null,
-      paidOn: paid.get(i + 1) ?? null,
+      paidOn,
       next,
       progress,
     };
