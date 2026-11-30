@@ -315,7 +315,7 @@ B, Home A and all nine motions.
 | §11 item | What you get | Commits |
 |---|---|---|
 | The logo | The Maslow mark in white, beside MASLOW, a thin rule, then BOOKS in IBM Plex Mono, on the navy header. Its accessible name is "Maslow Books". On a phone the header shows only the mark. Welcome has the large lockup, and the favicon is the mark. | Task 2: `fb141fa` |
-| Home charts: Cash on hand | The cash figure counts up. A chip shows the change since last month end (▲/▼ in words). The runway line says how many months of cash are left at the last 90 days' pace. The chart switches between 30D, 90D and 1Y; the choice lasts the session. While a new range loads, the old line stays dimmed with "Loading…". New books get "The chart starts once there are two weeks of data." and never $0. | Task 6: `c8cb506`, `b01b4bc`, `4fdbe51` |
+| Home charts: Cash on hand | The cash figure counts up. A chip shows the change since last month end (▲/▼ in words). Beside the switch, a runway line: when cash is falling, how many months it lasts at the last 90 days' pace; when it grew, "Cash grew over the last 3 months"; nothing for no change (B10). The chart switches between 30D, 90D and 1Y; the choice lasts the session. While a new range loads, the old line stays dimmed with "Loading…". New books get "The chart starts once there are two weeks of data." and never $0. | Task 6: `c8cb506`, `b01b4bc`, `4fdbe51` |
 | Home charts: "[Month] so far" tiles | Money in, Money out and Kept for this month so far. Each has a change line against the same days last month, and six months of bars: gaps before the books start, a hairline for a real $0, and losses below a baseline, read "lost" in words. | Task 7: `b295aa4`, `88ce541`. Task 8 polish: `6cb108f` |
 | Depth | Two shadow tokens. Owner-screen cards rest on the first; clickable cards rise to the second. Accountant tables stay flat. | Task 1: `b4e616b` |
 | The nine motions (§6) | 1. Side panel slides in and out. 2. Buttons respond. 3. Cards lift. 4. Help and dialogs pop up. 5. The toast slides up and away. 6. Numbers count up. 7. The page settles in. 8. Tabs, pills, the period picker and Home's range switch glide. 9. Ticks fill when an item is done. All are off under reduced motion. | #2, #3: Task 1 `b4e616b`. #1, #4, #5: Task 3 `5297c56`, `6e0e2e2`. #8: Task 4 `538cbe7`, `8732cb9` (Home's switch in Task 6). #6, #7, #9: Task 5 `cde8156`, `e34bcfe` |
@@ -340,6 +340,7 @@ B, Home A and all nine motions.
   - `keptOf` is the one place Kept is worked out.
   - The bars' pure helpers live in `monthBars.ts`, which imports no component. `formatChange` moved to
     `periodText.ts` and `signedDollars` moved to `format/money.ts`.
+  - `MiniBars` takes its text alternative as a prop, as `AreaChart` does.
 
 ### Verification (at `cba7ccc`, plus this docs commit)
 
@@ -470,8 +471,6 @@ None of these blocks the walkthrough.
 - That failure line can wrap to two lines on a narrow tile, so the tile grows a little, but only when a read failed.
 - The motion spec's entry-animation check (the animation name) also holds under reduced motion, because reduced motion
   zeroes the durations and keeps the names. The recorded `closing` state is the real proof.
-- `MiniBars` now takes its text alternative as a prop, as `AreaChart` does, so the component imports only a type from
-  `monthBars.ts`.
 
 ### Walk through Phase 2b on a copy
 
@@ -484,7 +483,9 @@ Use the steps in "Walk through it on a copy" above: the same copy, port 5191 and
 2. **Home's Cash on hand card.**
    - The figure counts up once and lands on the exact amount.
    - The chip reads ▲/▼ with the change since last month end.
-   - The runway line sits beside the 30D / 90D / 1Y switch, which glides. On a phone the switch is under the figure.
+   - The runway line sits beside the 30D / 90D / 1Y switch, which glides. On the demo, cash rose over the 90 days,
+     so it reads "Cash grew over the last 3 months" (a business whose cash is falling sees "N months of cash at the
+     last 3 months' pace"). On a phone the switch is under the figure.
    - Switch to 1Y and back: the old line dims with "Loading…" until the new one arrives. Leave Home and come back:
      the range you picked is still chosen.
 3. **Home's "[Month] so far" tiles.**
@@ -502,7 +503,9 @@ Use the steps in "Walk through it on a copy" above: the same copy, port 5191 and
    6. Home's and Money's figures count up the first time you open the page.
    7. Each page's sections settle in, top to bottom.
    8. Change tabs, pills or the period picker: the marker glides.
-   9. Tick a Getting started or Wrap up item: the tick fills and the line greys.
+   9. A tick fills and its line greys only when an item turns done while you are looking at the list (Getting started
+      on Home, or Wrap up). A list that opens with items already done shows them still, so this one is hard to see
+      on the demo. The unit tests pin it.
 5. **Reduced motion.** Turn on macOS **System Settings › Accessibility › Display › Reduce motion** and reload. Every
    motion above switches off:
    - Panels and toasts appear and vanish at once.
