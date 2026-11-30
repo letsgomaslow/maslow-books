@@ -314,13 +314,13 @@ B, Home A and all nine motions.
 
 | §11 item | What you get | Commits |
 |---|---|---|
-| The logo | The Maslow mark in white, beside MASLOW, a thin rule, then BOOKS in IBM Plex Mono, on the navy header. Its accessible name is "Maslow Books". On a phone the header shows only the mark. Welcome has the large lockup, and the favicon is the mark. | Task 2: `fb141fa` |
-| Home charts: Cash on hand | The cash figure counts up. A chip shows the change since last month end (▲/▼ in words). Beside the switch, a runway line: when cash is falling, how many months it lasts at the last 90 days' pace; when it grew, "Cash grew over the last 3 months"; nothing for no change (B10). The chart switches between 30D, 90D and 1Y; the choice lasts the session. While a new range loads, the old line stays dimmed with "Loading…". New books get "The chart starts once there are two weeks of data." and never $0. | Task 6: `c8cb506`, `b01b4bc`, `4fdbe51` |
+| The logo | The Maslow mark in navy, beside MASLOW, a thin rule, then BOOKS in IBM Plex Mono in the muted grey, on the white header. (The mark is drawn in the text colour, so it turns white only on a navy surface.) Its accessible name is "Maslow Books". On a phone the header shows only the mark. Welcome and onboarding have the large lockup, and the favicon is the mark. | Task 2: `fb141fa`. Onboarding: `caaa14a` |
+| Home charts: Cash on hand | The cash figure counts up. A chip shows the change since last month end (▲/▼ in words). Beside the switch, a runway line: when cash is falling, how many months it lasts at the last 90 days' pace; when it grew, "Cash grew over the last 3 months"; nothing for no change (B10), or when cash is already below zero and still falling. The chart switches between 30D, 90D and 1Y; the choice lasts the session. The switch offers only ranges that draw different days: books under 90 days old get 30D and 90D, books of 30 days or fewer get no switch. While a new range loads, the old line stays dimmed with "Loading…". New books get "The chart starts once there are two weeks of data." and never $0. | Task 6: `c8cb506`, `b01b4bc`, `4fdbe51`. Final fix wave: `e2b1355`, `caaa14a` |
 | Home charts: "[Month] so far" tiles | Money in, Money out and Kept for this month so far. Each has a change line against the same days last month, and six months of bars: gaps before the books start, a hairline for a real $0, and losses below a baseline, read "lost" in words. | Task 7: `b295aa4`, `88ce541`. Task 8 polish: `6cb108f` |
-| Depth | Two shadow tokens. Owner-screen cards rest on the first; clickable cards rise to the second. Accountant tables stay flat. | Task 1: `b4e616b` |
-| The nine motions (§6) | 1. Side panel slides in and out. 2. Buttons respond. 3. Cards lift. 4. Help and dialogs pop up. 5. The toast slides up and away. 6. Numbers count up. 7. The page settles in. 8. Tabs, pills, the period picker and Home's range switch glide. 9. Ticks fill when an item is done. All are off under reduced motion. | #2, #3: Task 1 `b4e616b`. #1, #4, #5: Task 3 `5297c56`, `6e0e2e2`. #8: Task 4 `538cbe7`, `8732cb9` (Home's switch in Task 6). #6, #7, #9: Task 5 `cde8156`, `e34bcfe` |
+| Depth | Two shadow tokens. Owner-screen cards rest on the first; clickable cards rise to the second. The Fold cards on `/for-your-accountant` get the resting shadow and lift too (on hover, and when a closed Fold's heading has keyboard focus); only the dense tables and grids stay flat. | Task 1: `b4e616b`. Fold keyboard lift: `caaa14a` |
+| The nine motions (§6) | 1. Side panel slides in and out. 2. Buttons respond. 3. Cards lift. 4. Help and dialogs pop up. 5. The toast slides up and away. 6. Numbers count up. 7. The page settles in. 8. Tabs, pills, the period picker and Home's range switch glide (on a phone the period presets wrap and don't glide, B14). 9. Ticks fill when an item is done. All are off under reduced motion. | #2, #3: Task 1 `b4e616b`. #1, #4, #5: Task 3 `5297c56`, `6e0e2e2`. #8: Task 4 `538cbe7`, `8732cb9` (Home's switch in Task 6). #6, #7, #9: Task 5 `cde8156`, `e34bcfe` |
 | Tests pass, no core or API change | See Verification below, including the new motion-on e2e spec. | Task 8: `cba7ccc` |
-| Screenshots | Home, Questions and Money at 1440 and 390 replace the Phase 2 ones in `coach-phase-2-shots/`, plus `home-motion-1440.png`. | Task 8: this docs commit |
+| Screenshots | Home, Questions and Money at 1440 and 390 replace the Phase 2 ones in `coach-phase-2-shots/`, plus `home-motion-1440.png`. | Task 8: `8b2c2a2`. `home-motion-1440.png` retaken in the final fix wave |
 | This section, and your walkthrough on a copy | This section. Walkthrough items are at its end. | Task 8: this docs commit |
 
 **Task 8's Home polish** (`6cb108f`, from Task 7's review):
@@ -378,11 +378,40 @@ typecheck, full `npm test`), `task-8-e2e.log` (full e2e), `task-8-e2e-motion.log
   - Replaced: `home-1440.png`, `home-390.png`, `questions-1440.png`, `questions-390.png`, `money-1440.png` and
     `money-390.png`. Home is the whole page, since its charts are below the fold. The others are the viewport, as in
     Phase 2.
-  - New: `home-motion-1440.png`, Home about 250ms into its first view with motion on: the cash still counting, the
-    line drawing in, the bars growing.
+  - New: `home-motion-1440.png`, Home at 1440 with motion on, taken after every animation had finished (the final
+    fix wave retook it on Nov 30, after the line fix): the cash line reaches today's edge.
   - Taxes, Settings and the `money-figures-*` shots are Phase 2's, unchanged.
 
-### Rulings (B1 to B13)
+### Final review and its fix wave (2b)
+
+The final whole-branch review (opus, `d4e61f7..2ab7d1d`) said "with fixes". One wave fixed all of it:
+
+- **Critical: the cash line stopped about 10% short of today on desktop with motion on.** The draw-in left
+  `stroke-dasharray: 1` on the line, and on a non-scaling stroke Chromium sizes that dash from the 600-unit viewBox,
+  not the drawn width. The line now draws in under a clip rect that scales from 0 to full width (transform only, so
+  B8's stroke-offset exception is no longer used), and rests with no dash. A new motion-on e2e test fails on the old
+  code (`dash: "1px"`) and passes now. Commit `e2b1355`.
+- **Cash below zero and still falling** gets no runway line (never negative months). `e2b1355`.
+- **This walkthrough was wrong in places** (the logo's colour, which tiles count up, the chip and change-line wording,
+  the accountant Folds). It is rewritten from what the demo shows on Nov 30.
+- **Minors** (`caaa14a`):
+  - Onboarding shows the large lockup.
+  - A pill's label no longer vanishes for the glide when a screen changes.
+  - The pills' focus ring is no longer clipped.
+  - A closed Fold lifts for keyboard focus.
+  - One `dayNumber` helper; panels and toasts read their exit time from `SHEET_MS`, which a test keeps equal to
+    `--coach-dur-sheet`.
+  - Books 30 to 90 days old no longer get a 1Y that redraws 90D.
+- `home-motion-1440.png` was retaken after the draw finished. `home-1440.png` is unchanged: it was taken with reduced
+  motion, where the line never had a dash.
+
+**Verification at `caaa14a`, plus this docs commit** (logs `final-fix-unit.log`, `final-fix-e2e.log` and
+`final-fix-*-gate.log` in the SDD folder): lint and typecheck clean; `npm test` exit 0 with core 98 files (1 skipped)
+and 1373 tests (1 skipped), ui 66 files and 1054 tests, local 32 files and 429 tests; full e2e 126 passed (Phase 2b's
+125 plus the new cash-line motion test). `git diff --stat e865c97..HEAD -- packages/books-core apps/books-local/server
+apps/books-local/contract` is still empty.
+
+### Rulings (B1 to B15)
 
 Copied from the run's ledger. Each has what it costs if it turns out wrong.
 
@@ -419,10 +448,13 @@ Copied from the run's ledger. Each has what it costs if it turns out wrong.
 - **B13.** All three tile change lines are shown only when the prior same-days range is fully inside the books
   (priorRange non-null and not clipped), so a book that started mid-last-month never shows an inflated "+X%". Cost:
   young books see no change line for a month.
+- **B14.** On a phone the period picker's presets don't glide (marker off when narrow, Task 4) — chips wrap there;
+  deviation from §6 #8 accepted. Cost: no glide on phone presets.
+- **B15.** Dialogs and the help popover animate in only (spec §6 row 4 + §10a.8 give exits only to panels and toasts).
+  Cost: none. (Task 3 built it this way; the plan's line about "closing" them overstated it.)
 
-Two more calls, recorded in the ledger without a number: Task 3 made dialogs and the help popover animate on entry only
-(spec §6 row 4 and §10a.8; the plan's line about "closing" them overstated it). Task 6 followed the spec's formula where
-the plan's worked example had an arithmetic typo.
+One more call, recorded in the ledger without a number: Task 6 followed the spec's formula where the plan's worked
+example had an arithmetic typo.
 
 ### Deferred minors (backlog)
 
@@ -460,7 +492,6 @@ None of these blocks the walkthrough.
 
 **Cash card (Task 6)**
 - The chip-colour test only checks that a string is present.
-- A negative `endingCents` with a negative net would give negative months. Unlikely.
 - B10's follow-up: make Money › Overview match Home for a zero net.
 
 **Tiles (Task 7 and Task 8)**
@@ -474,35 +505,51 @@ None of these blocks the walkthrough.
 
 ### Walk through Phase 2b on a copy
 
-Use the steps in "Walk through it on a copy" above: the same copy, port 5191 and the demo business. Then look at:
+Use the steps in "Walk through it on a copy" above: the same copy, port 5191 and the demo business. Then look at the
+items below. The demo strings quoted here were read off the demo on Nov 30, 2026 (the demo has no November activity
+yet); on another day the dates in them move.
 
 1. **The logo.**
-   - At full width the header shows the white mark, MASLOW | BOOKS, with BOOKS in the mono face and muted.
+   - At full width the white header shows the navy mark, then MASLOW | BOOKS, with BOOKS in the mono face and muted
+     grey. The mark is drawn in the text colour: it is white only on a navy surface, never on this header.
    - On a phone (390px) the header shows only the mark.
-   - Welcome shows the large lockup. Check the browser tab's icon too.
+   - Welcome and each onboarding step show the large lockup (navy on the page ground). Check the browser tab's icon
+     too.
 2. **Home's Cash on hand card.**
-   - The figure counts up once and lands on the exact amount.
-   - The chip reads ▲/▼ with the change since last month end.
+   - The figure counts up once and lands on the exact amount ($123,375.15 on the demo).
+   - The chip shows the change since last month end. On the demo it reads "No change since Oct 31", in grey; a
+     business whose cash moved sees "▲ $X since Oct 31" or "▼ $X since Oct 31".
    - The runway line sits beside the 30D / 90D / 1Y switch, which glides. On the demo, cash rose over the 90 days,
      so it reads "Cash grew over the last 3 months" (a business whose cash is falling sees "N months of cash at the
-     last 3 months' pace"). On a phone the switch is under the figure.
+     last 3 months' pace"). On a phone the switch is under the figure. Books under 90 days old see only 30D and 90D.
    - Switch to 1Y and back: the old line dims with "Loading…" until the new one arrives. Leave Home and come back:
      the range you picked is still chosen.
-3. **Home's "[Month] so far" tiles.**
-   - Money in, Money out and Kept count up.
-   - Each has six bars, this month solid. Months before the books start are empty slots, never $0 bars.
-   - The change line reads "vs the same days in [last month]". On the demo it reads "None this period", because the
-     demo has no activity in the current month yet.
+   - With motion on at full width, the line draws in from the left and ends at today's edge (Nov 30), where the fill
+     ends.
+   - **For you to judge:** the chart's vertical scale runs from the lowest to the highest balance shown, with no
+     value labels, so a modest change fills the whole height (on the demo, $98,617.05 to $126,706.50). Say if you
+     would rather have a zero baseline or labelled values.
+3. **Home's "November so far" tiles.**
+   - On the demo all three tiles read $0.00, because there is no November activity yet, so nothing visibly counts up
+     here. See the count-up on Cash on hand (above) and on Money › Overview, whose default period is last month
+     (October: Money in $22,362.94).
+   - Each has six bars. June, before the books start, is an empty slot (never a $0 bar). This month's bar is a $0
+     hairline at the baseline on the demo.
+   - The change lines compare with the same days last month. On the demo, Money in and Money out each read "None this
+     period, vs the same days in Oct", and Kept reads "-$7,894.39 vs the same days in Oct".
    - On a phone the tiles are one column, and nothing scrolls sideways.
 4. **The nine motions:**
    1. Open a transaction: the side panel slides in from the right and slides out on close.
    2. Hover and press a button: it lifts, then presses in.
-   3. Hover a clickable card (the Questions card on Home): it lifts.
+   3. Hover a clickable card (the Questions card on Home): it lifts. On Money › For your accountant, a closed Fold
+      card lifts on hover, and also when you Tab to its heading.
    4. Open a **?** term or a dialog: it pops in.
    5. Save something with a toast (rename the business in Settings): the toast slides up, and away when dismissed.
-   6. Home's and Money's figures count up the first time you open the page.
+   6. Figures count up the first time you open the page: Home's cash on hand, and Money › Overview's figures.
    7. Each page's sections settle in, top to bottom.
-   8. Change tabs, pills or the period picker: the marker glides.
+   8. Change tabs, pills or the period picker: the marker glides. Moving between Money's pills, the label of the pill
+      you picked stays readable while the marker slides under it. On a phone the period presets wrap onto rows and
+      don't glide (B14).
    9. A tick fills and its line greys only when an item turns done while you are looking at the list (Getting started
       on Home, or Wrap up). A list that opens with items already done shows them still, so this one is hard to see
       on the demo. The unit tests pin it.
