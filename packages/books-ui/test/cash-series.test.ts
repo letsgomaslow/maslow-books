@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Dashboard } from "../src/index";
 import { cashPoints, changeChip, chipRange, rangeFor, runwayText } from "../src/screens/home/cashSeries";
@@ -121,6 +123,10 @@ describe("Home's cash series", () => {
       text: "No change since Oct 31",
       spoken: "No change since Oct 31",
     });
+    // Each direction has its own chip colour in the stylesheet (down amber, none grey; up is the mint default).
+    const css = readFileSync(resolve(process.cwd(), "src/theme/home.css"), "utf8");
+    expect(css).toContain('.mb-cash__chip[data-direction="down"]');
+    expect(css).toContain('.mb-cash__chip[data-direction="none"]');
     expect(changeChip(null, 4479000n, "2026-10-31")).toBeNull();
     expect(changeChip(4479000n, null, "2026-10-31")).toBeNull();
   });

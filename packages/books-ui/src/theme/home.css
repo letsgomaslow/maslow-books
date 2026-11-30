@@ -146,7 +146,7 @@
   background: var(--coach-amber-bg);
 }
 
-.mb-cash__chip[data-direction="flat"] {
+.mb-cash__chip[data-direction="none"] {
   color: var(--coach-muted);
   background: var(--coach-soft);
 }
@@ -160,7 +160,7 @@
 }
 
 .mb-cash .mb-cash__runway {
-  max-width: 24ch;
+  max-width: 34ch;
   margin: 0;
   font: var(--coach-type-small);
   color: var(--coach-muted);
