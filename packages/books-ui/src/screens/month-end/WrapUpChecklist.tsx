@@ -21,11 +21,12 @@ function fixFor(item: ChecklistItem, { from, to }: Window): { to: string; label:
 
 /** One close check as a checklist row: passed is done, blocking and failing needs you, shown-only and failing is not yet. */
 function rowFor(item: ChecklistItem, window: Window): CoachChecklistItem {
-  if (item.ok) return { state: "done", title: item.label };
+  if (item.ok) return { id: item.key, state: "done", title: item.label };
   const link = fixFor(item, window);
   const amount = item.amountCents !== null && item.count > 0 ? ` · ${dollars(item.amountCents)}` : "";
   const note = item.blocks ? "" : " · Doesn't block locking";
   return {
+    id: item.key,
     state: item.blocks ? "needsYou" : "notYet",
     title: item.label,
     detail: (
@@ -40,9 +41,9 @@ function rowFor(item: ChecklistItem, window: Window): CoachChecklistItem {
 /** Step 1, "Check against the bank" (spec §5.1): the bank-match check, always a way into Reconciliation. */
 function bankRow(item: ChecklistItem | undefined): CoachChecklistItem {
   const title = <Link to="/reconciliation">Check against the bank</Link>;
-  if (!item) return { state: "notYet", title };
-  if (item.ok) return { state: "done", title };
-  return { state: "needsYou", title, detail: countText(item) };
+  if (!item) return { id: "bankMatch", state: "notYet", title };
+  if (item.ok) return { id: "bankMatch", state: "done", title };
+  return { id: "bankMatch", state: "needsYou", title, detail: countText(item) };
 }
 
 /**

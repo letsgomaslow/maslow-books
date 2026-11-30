@@ -4,7 +4,8 @@ import { Term } from "./Term";
 export interface FigureTileProps {
   /** The plain-words label; it comes first. */
   label: string;
-  value: string;
+  /** The figure; a node so a `CountUp` can go in. */
+  value: ReactNode;
   /** The accounting name, shown under the figure. */
   term?: string;
   /** The mint "Kept" variant. */

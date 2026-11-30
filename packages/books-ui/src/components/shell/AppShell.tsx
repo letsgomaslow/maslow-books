@@ -8,6 +8,7 @@ import { BottomTabs } from "./BottomTabs";
 import { CoachHeader } from "./CoachHeader";
 import { DemoBanner } from "./DemoBanner";
 import { PageNameContext } from "./PageHeader";
+import { PageSettle } from "./PageSettle";
 import { UnreachableBanner } from "./UnreachableBanner";
 import { useNarrow } from "./useNarrow";
 
@@ -54,7 +55,9 @@ export function AppShell({ children }: AppShellProps) {
         {company?.isDemo ? <DemoBanner /> : null}
         <CoachHeader narrow={narrow} tabs={!bare} pageName={pageName} />
         <main id="main" className="mb-content" tabIndex={-1}>
-          <PageNameContext.Provider value={setPageName}>{children}</PageNameContext.Provider>
+          <PageNameContext.Provider value={setPageName}>
+            <PageSettle>{children}</PageSettle>
+          </PageNameContext.Provider>
         </main>
         {narrow && !bare ? <BottomTabs /> : null}
       </div>

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { matchRoutes, Route, Routes } from "react-router";
@@ -623,5 +623,49 @@ describe("the tabs at narrow widths", () => {
     expect(within(header()).getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(document.querySelectorAll('nav[aria-label="Main"]')).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /menu/i })).toBeNull();
+  });
+});
+
+/** A routed page whose sections are the two regions. */
+const SettlePage = ({ name }: { name: string }) => (
+  <div>
+    <section aria-label={`${name} one`}>One</section>
+    <section aria-label={`${name} two`}>Two</section>
+  </div>
+);
+
+describe("page settle", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("a page's sections settle in once per visit, not on refetch", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string): MediaQueryList =>
+        ({
+          matches: false,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    const { router, queryClient } = renderInShell("/a", defaultRoutes(), [
+      { path: "a", element: <SettlePage name="a" /> },
+      { path: "b", element: <SettlePage name="b" /> },
+    ]);
+    const one = await screen.findByRole("region", { name: "a one" });
+    expect(one.className).toContain("mb-settle");
+    expect(screen.getByRole("region", { name: "a two" }).style.getPropertyValue("--settle-i")).toBe("1");
+    // A refetch, and a change of the query string alone, do not replay it.
+    one.classList.remove("mb-settle");
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      await router.navigate("/a?from=2026-01-01");
+    });
+    expect(screen.getByRole("region", { name: "a one" }).className).not.toContain("mb-settle");
+    // Another route does.
+    await act(async () => {
+      await router.navigate("/b");
+    });
+    expect((await screen.findByRole("region", { name: "b one" })).className).toContain("mb-settle");
   });
 });

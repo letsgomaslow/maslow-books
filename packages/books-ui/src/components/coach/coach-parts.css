@@ -227,6 +227,46 @@
   border: 1px solid var(--coach-mint-line);
 }
 
+/* A tick that has just turned done (spec §6 #9): it pops, and a teal fill fades out behind the mint. */
+.mb-checklist__item[data-just-done] .mb-tick--done {
+  position: relative;
+  animation: mb-tick-pop var(--coach-dur-sheet) var(--coach-curve);
+}
+
+.mb-checklist__item[data-just-done] .mb-tick--done::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  background: var(--coach-teal);
+  opacity: 0;
+  pointer-events: none;
+  animation: mb-tick-fill var(--coach-dur-sheet) var(--coach-curve);
+}
+
+@keyframes mb-tick-pop {
+  0% {
+    transform: scale(0.7);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes mb-tick-fill {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
 .mb-tick--needsYou {
   color: var(--coach-amber-ink);
   background: var(--coach-amber-bg);

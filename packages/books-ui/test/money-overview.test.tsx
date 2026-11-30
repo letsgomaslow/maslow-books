@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { COMPANY_STORAGE_KEY, type Dashboard, ForYourAccountant, MoneyOverview } from "../src/index";
 import {
   apiError,
@@ -127,6 +127,28 @@ const tile = (region: HTMLElement, label: string) =>
 
 describe("Money overview", () => {
   afterEach(() => localStorage.clear());
+
+  test("Cash today's accessible text is the exact formatted total immediately", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string): MediaQueryList =>
+        ({
+          matches: false,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      renderMoney(ACCOUNTS);
+      const cash = await screen.findByRole("region", { name: "Cash today" });
+      const total = await within(cash).findByText("$1,500.00", { selector: ".mb-sr-only" });
+      expect(total.parentElement?.className).toContain("mb-money__total");
+      expect(total.parentElement?.querySelector("[aria-hidden='true']")?.textContent).toBe("$0.00");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   test("Money overview totals cash in checking and savings and names what's owed on cards", async () => {
     renderMoney(ACCOUNTS);

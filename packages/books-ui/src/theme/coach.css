@@ -112,12 +112,39 @@ body {
   box-shadow: 0 0 0 1px var(--coach-navy);
 }
 
+/* Page settle (spec §6 #7): PageSettle adds the class and the step to a route's first six sections, once per visit. */
+.mb-settle-host {
+  display: contents;
+}
+
+.mb-settle {
+  animation: mb-settle-up var(--coach-dur-fast) var(--coach-curve) backwards;
+  animation-delay: calc(var(--settle-i, 0) * 70ms);
+}
+
+@keyframes mb-settle-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --coach-dur-fast: 0ms;
     --coach-dur-dialog: 0ms;
     --coach-dur-sheet: 0ms;
     --coach-dur-count: 0ms;
+  }
+
+  .mb-settle,
+  .mb-checklist__item[data-just-done] .mb-tick--done,
+  .mb-checklist__item[data-just-done] .mb-tick--done::before {
+    animation: none;
   }
 
   /* Hover and press states still colour, but nothing moves. */

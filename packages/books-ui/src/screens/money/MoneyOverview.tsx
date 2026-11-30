@@ -1,7 +1,8 @@
 import { type ReactNode, useId } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useDashboard, useSourceAccounts } from "../../api/hooks";
 import type { Dashboard, SourceAccount } from "../../api/types";
+import { CountUp } from "../../components/CountUp";
 import { Panel } from "../../components/coach/Panel";
 import { Term } from "../../components/coach/Term";
 import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
@@ -71,13 +72,16 @@ function CashToday() {
 }
 
 function CashTable({ accounts }: { accounts: SourceAccount[] }) {
+  const { pathname } = useLocation();
   const cash = accounts.filter(isCash);
   const cards = accounts.filter(isCard);
   return (
     <>
       {cash.some(hasBalance) ? (
         <>
-          <p className="mb-money__total">{dollars(centsOf(cash))}</p>
+          <p className="mb-money__total">
+            <CountUp cents={centsOf(cash)} format={dollars} runKey={pathname} />
+          </p>
           <p className="mb-money__note">In checking and savings</p>
         </>
       ) : (

@@ -1,6 +1,7 @@
 import { useId } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { CentsString, Dashboard, LedgerShare } from "../../api/types";
+import { CountUp } from "../../components/CountUp";
 import { FigureTile } from "../../components/coach/FigureTile";
 import type { Period } from "../../components/shell/period";
 import { dollars, toBigCents } from "../../format/money";
@@ -22,8 +23,15 @@ export function formatChange(pct: number | null, against: string): string {
 
 const percent = (pct: number | null): string => (pct === null ? "No money in" : `${pct}%`);
 
+/** A dollar figure that counts up on the page's first view (spec §6 #6); `format` says how it reads. */
+function Counted({ cents, format = dollars }: { cents: CentsString; format?: (cents: bigint) => string }) {
+  const { pathname } = useLocation();
+  return <CountUp cents={toBigCents(cents)} format={format} runKey={pathname} />;
+}
+
 /** `+$50.00` / `-$157.50` / `$0.00`: cash added always says which way it went. */
-const signed = (cents: CentsString): string => (toBigCents(cents) > 0n ? `+${dollars(cents)}` : dollars(cents));
+const signedDollars = (cents: bigint): string => (cents > 0n ? `+${dollars(cents)}` : dollars(cents));
+const signed = (cents: CentsString): string => signedDollars(toBigCents(cents));
 
 function monthsLeft(months: number | null): string {
   if (months === null) return "Cash is growing";
@@ -53,13 +61,13 @@ function EarnedAndSpent({ data, against }: { data: Dashboard; against: string })
     <div className="mb-money__figures">
       <FigureTile
         label="Money in"
-        value={dollars(revenue.totalCents)}
+        value={<Counted cents={revenue.totalCents} />}
         term="Revenue"
         note={formatChange(revenue.changePct, against)}
       />
       <FigureTile
         label="Money out"
-        value={dollars(expenses.totalCents)}
+        value={<Counted cents={expenses.totalCents} />}
         term="Expenses"
         note={formatChange(expenses.changePct, against)}
       />
@@ -76,12 +84,12 @@ function Cash({ data, against }: { data: Dashboard; against: string }) {
     <div className="mb-money__figures">
       <FigureTile
         label="Cash added"
-        value={signed(cash.netCents)}
+        value={<Counted cents={cash.netCents} format={signedDollars} />}
         term="Net cash flow"
         note={formatChange(cash.netChangePct, against)}
       />
-      <FigureTile label="Cash in" value={dollars(cash.inCents)} />
-      <FigureTile label="Cash out" value={dollars(cash.outCents)} />
+      <FigureTile label="Cash in" value={<Counted cents={cash.inCents} />} />
+      <FigureTile label="Cash out" value={<Counted cents={cash.outCents} />} />
       <FigureTile
         label="Months of cash left"
         value={monthsLeft(cash.coverageMonths)}

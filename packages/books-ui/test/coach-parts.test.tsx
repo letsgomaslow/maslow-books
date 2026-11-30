@@ -74,3 +74,22 @@ describe("the Coach parts", () => {
     expect(screen.getByText("3")).toHaveClass("mb-badge--count");
   });
 });
+
+describe("Checklist ticks", () => {
+  test("a checklist tick animates only when it changes to done", () => {
+    const items = (second: "needsYou" | "done") => [
+      { id: "a", state: "done" as const, title: "Bank connected" },
+      { id: "b", state: second, title: "Answer two questions" },
+      { id: "c", state: "notYet" as const, title: "Lock the month" },
+    ];
+    const { container, rerender } = render(<Checklist items={items("needsYou")} />);
+    const flagged = () => [...container.querySelectorAll("[data-just-done]")].map((el) => el.textContent);
+    expect(flagged()).toEqual([]);
+    rerender(<Checklist items={items("done")} />);
+    expect(flagged()).toHaveLength(1);
+    expect(flagged()[0]).toContain("Answer two questions");
+    // A re-render with nothing changed keeps that item as it was; the item that was already done never animates.
+    rerender(<Checklist items={items("done")} />);
+    expect(flagged()).toHaveLength(1);
+  });
+});
