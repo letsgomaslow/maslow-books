@@ -30,7 +30,7 @@ function Counted(props: { id: string; cents: CentsString; format?: (cents: bigin
 }
 
 /** `+$50.00` / `-$157.50` / `$0.00`: cash added always says which way it went. */
-const signedDollars = (cents: bigint): string => (cents > 0n ? `+${dollars(cents)}` : dollars(cents));
+export const signedDollars = (cents: bigint): string => (cents > 0n ? `+${dollars(cents)}` : dollars(cents));
 
 function monthsLeft(months: number | null): string {
   if (months === null) return "Cash is growing";

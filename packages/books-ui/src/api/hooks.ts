@@ -206,6 +206,18 @@ export function useDashboard(range: DashboardRange | null) {
   });
 }
 
+/** Several dashboard reads at once, each cached as `useDashboard` caches it, so a range read elsewhere is shared. */
+export function useDashboardsOf(ranges: DashboardRange[]) {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return useQueries({
+    queries: ranges.map((range) => ({
+      queryKey: queryKeys.dashboard(c ?? "", range),
+      queryFn: c ? ({ signal }: { signal: AbortSignal }) => client.dashboard(c, range, signal) : skipToken,
+    })),
+  });
+}
+
 /** Everything that needs the owner, in order (Home's list; the header count is its length). */
 export function useNeedsYou(enabled = true) {
   const client = useBooksApi();

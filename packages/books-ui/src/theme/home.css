@@ -97,6 +97,104 @@
   gap: 12px;
 }
 
+/*
+ * Six months of bars under each tile (spec §5.2, §10a.5): this month solid, the others lighter. A gap is an empty
+ * slot, a real $0 a hairline on the baseline, a loss hangs below the baseline. Bars grow from the baseline once.
+ */
+.mb-bars {
+  --mb-bars-tone: var(--coach-teal);
+  position: relative;
+  display: flex;
+  gap: 4px;
+  height: 34px;
+  margin-top: 8px;
+}
+
+.mb-bars--slate {
+  --mb-bars-tone: var(--coach-muted);
+}
+
+.mb-bars--kept {
+  --mb-bars-tone: var(--coach-teal-deep);
+}
+
+.mb-bars__slot {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.mb-bars__bar {
+  position: absolute;
+  right: 0;
+  left: 0;
+  min-height: 1px;
+  background: var(--mb-bars-tone);
+  border-radius: 4px 4px 2px 2px;
+  opacity: 0.3;
+  transform-origin: bottom;
+}
+
+.mb-bars__bar[data-current] {
+  opacity: 1;
+}
+
+.mb-bars__bar[data-negative] {
+  border-radius: 2px 2px 4px 4px;
+  transform-origin: top;
+}
+
+.mb-bars__bar[data-zero] {
+  height: 1px;
+  border-radius: 0;
+}
+
+.mb-bars__bar[data-zero]:not([data-current]) {
+  opacity: 0.6;
+}
+
+.mb-bars__base {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--mb-bars-tone);
+  opacity: 0.5;
+}
+
+.mb-bars[data-grow] .mb-bars__bar {
+  animation: mb-bars-grow var(--coach-dur-count) var(--coach-curve) backwards;
+}
+
+.mb-bars[data-grow] .mb-bars__slot:nth-child(2) .mb-bars__bar {
+  animation-delay: 48ms;
+}
+
+.mb-bars[data-grow] .mb-bars__slot:nth-child(3) .mb-bars__bar {
+  animation-delay: 96ms;
+}
+
+.mb-bars[data-grow] .mb-bars__slot:nth-child(4) .mb-bars__bar {
+  animation-delay: 144ms;
+}
+
+.mb-bars[data-grow] .mb-bars__slot:nth-child(5) .mb-bars__bar {
+  animation-delay: 192ms;
+}
+
+.mb-bars[data-grow] .mb-bars__slot:nth-child(6) .mb-bars__bar {
+  animation-delay: 240ms;
+}
+
+@keyframes mb-bars-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
 /* Cash on hand (spec §5.1): the figure, its change chip, the range switch with the runway beside it, then the chart. */
 .mb-cash {
   gap: 14px;
@@ -339,6 +437,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mb-area__line--draw {
+    animation: none;
+  }
+
+  .mb-bars[data-grow] .mb-bars__bar {
     animation: none;
   }
 

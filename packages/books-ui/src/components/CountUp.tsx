@@ -11,13 +11,26 @@ function countMs(): number {
   return raw.endsWith("ms") ? value : value * 1000;
 }
 
-/** The figures that have finished counting on this visit, as `runKey` + figure id. Cleared when the route is left. */
+/** The figures that have counted (or shown once) on this visit, as `runKey` + id. Cleared when the route is left. */
 const counted = new Set<string>();
 const countedKey = (runKey: string, id: string): string => `${runKey}\u0000${id}`;
 
 /** Forgets what has counted: the shell calls it when the route changes, so a later visit counts again (tests too). */
 export function forgetCountedFigures(): void {
   counted.clear();
+}
+
+/**
+ * True the first time `id` shows for `runKey` on this visit, then false for every later mount on the visit (a retry, a
+ * business switch), as a figure's count-up is; for things that animate once on mount, such as bars growing in.
+ */
+export function useFirstOnVisit(runKey: string, id: string): boolean {
+  const key = countedKey(runKey, id);
+  const [first] = useState(() => !counted.has(key));
+  useEffect(() => {
+    counted.add(key);
+  }, [key]);
+  return first;
 }
 
 const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;

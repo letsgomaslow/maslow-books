@@ -138,6 +138,19 @@ const NINETY = "?from=2026-08-31&to=2026-11-28";
 const THIRTY = "?from=2026-10-30&to=2026-11-28";
 const LAST_MONTH = "?from=2026-10-01&to=2026-10-31";
 const ONE_YEAR = "?from=2025-11-29&to=2026-11-28";
+/** The tiles' own month-to-date read, against the same days of October (spec §10a.2), and those days for Kept. */
+const TILES = "?from=2026-11-01&to=2026-11-28&compare=sameDays";
+const SAME_DAYS = "?from=2026-10-01&to=2026-10-28";
+const JUN = "?from=2026-06-01&to=2026-06-30";
+const JUL = "?from=2026-07-01&to=2026-07-31";
+const AUG = "?from=2026-08-01&to=2026-08-31";
+const SEP = "?from=2026-09-01&to=2026-09-30";
+/**
+ * Every dashboard read Home makes by default: the letter's month to date, the cash card's 90 days and last month (which
+ * is also October's bar), the tiles' month to date (also November's bar) and its same days in October, and June to
+ * September for the bars.
+ */
+const HOME_READS = [MONTH_TO_DATE, NINETY, LAST_MONTH, TILES, SAME_DAYS, JUN, JUL, AUG, SEP].sort();
 
 /** The query strings of the dashboard reads Home made, sorted. */
 const dashboardReads = (urls: URL[]): string[] =>
@@ -280,14 +293,18 @@ async function allClearChecks(): Promise<(string | null)[]> {
 }
 
 describe("Coach Home", () => {
-  test("Home has no Needs you list, no period picker and one chart: cash on hand", async () => {
+  test("Home has no Needs you list and no period picker; its charts are cash on hand and the tiles' bars", async () => {
     renderHome({
       [`GET ${co}/needs-you`]: needsYou([NEEDS_CATEGORY]),
       [`GET ${co}/dashboard${NINETY}`]: cashRead("2026-08-31", "2026-08-31", "94250"),
     });
     await headline("4 need a category");
-    await waitFor(() => expect(within(main()).getAllByRole("img")).toHaveLength(1));
-    expect(within(main()).getByRole("img")).toHaveAccessibleName(/^Cash on hand, 13 weeks/);
+    await waitFor(() => expect(within(main()).getAllByRole("img")).toHaveLength(4));
+    expect(
+      within(main())
+        .getAllByRole("img")
+        .map((img) => img.getAttribute("aria-label")?.split(",")[0]),
+    ).toEqual(["Cash on hand", "Money in", "Money out", "Kept"]);
     expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Cash" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /period/i })).not.toBeInTheDocument();
@@ -305,21 +322,20 @@ describe("Coach Home", () => {
     expect(tile("Money out")).toHaveTextContent("Money out$20.00Expenses");
     expect(tile("Kept")).toHaveTextContent("Kept$1,214.50Net income");
     expect(tile("Kept")).toHaveClass("mb-figure--kept");
-    // Home's reads (spec §10a.3): this month so far, the 90 days the cash card's figure, runway and default chart
-    // share, and last month for the change chip.
-    await waitFor(() => expect(dashboardReads(urls)).toEqual([LAST_MONTH, NINETY, MONTH_TO_DATE].sort()));
-    // …and no fourth read follows.
+    // Home's reads (spec §5.3, §10a.3): nine, each once; October's bar shares the change chip's read.
+    await waitFor(() => expect(dashboardReads(urls)).toEqual(HOME_READS));
+    // …and no tenth read follows.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(dashboardReads(urls)).toEqual([LAST_MONTH, NINETY, MONTH_TO_DATE].sort());
+    expect(dashboardReads(urls)).toEqual(HOME_READS);
   });
 
   test("an old Home link's period is ignored and left alone", async () => {
     const { urls } = renderHome({}, "/?from=2026-01-01&to=2026-01-31");
     await waitFor(() => expect(tile("Kept")).toHaveTextContent("$1,214.50"));
-    await waitFor(() => expect(dashboardReads(urls)).toEqual([LAST_MONTH, NINETY, MONTH_TO_DATE].sort()));
-    // …and no fourth read follows.
+    await waitFor(() => expect(dashboardReads(urls)).toEqual(HOME_READS));
+    // …and no tenth read follows.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(dashboardReads(urls)).toEqual([LAST_MONTH, NINETY, MONTH_TO_DATE].sort());
+    expect(dashboardReads(urls)).toEqual(HOME_READS);
     expect(screen.getByTestId("location")).toHaveTextContent("/?from=2026-01-01&to=2026-01-31");
   });
 
@@ -578,6 +594,159 @@ describe("Home's Cash on hand card", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+/** A read of `revenue` money in and `expenses` money out (cents), nothing to compare with. */
+const totals = (revenue: string, expenses: string, over: Partial<Dashboard> = {}): Dashboard => ({
+  ...DASHBOARD,
+  revenue: { ...DASHBOARD.revenue, totalCents: revenue, changePct: null },
+  expenses: { ...DASHBOARD.expenses, totalCents: expenses, changePct: null },
+  ...over,
+});
+
+describe("Home's month so far tiles", () => {
+  const tiles = () => screen.findByRole("region", { name: "November so far" });
+  /** A tile's bars: the image, its six slots, and the bars drawn in them. */
+  const barsOf = (label: string) => {
+    const img = within(tile(label) as HTMLElement).getByRole("img");
+    return {
+      img,
+      slots: Array.from(img.querySelectorAll<HTMLElement>(".mb-bars__slot")),
+      bar: (i: number) =>
+        img.querySelectorAll<HTMLElement>(".mb-bars__slot")[i]?.querySelector<HTMLElement>(".mb-bars__bar"),
+    };
+  };
+
+  test("tiles show this month so far with a same-days change line and six bars", async () => {
+    const { urls } = renderHome({
+      [`GET ${co}/dashboard${TILES}`]: {
+        ...DASHBOARD,
+        revenue: { ...DASHBOARD.revenue, changePct: 12 },
+        expenses: { ...DASHBOARD.expenses, changePct: -5 },
+      },
+      [`GET ${co}/dashboard${SAME_DAYS}`]: totals("100000", "5000"),
+      [`GET ${co}/dashboard${JUN}`]: totals("50000", "10000"),
+      [`GET ${co}/dashboard${JUL}`]: totals("60000", "20000"),
+      [`GET ${co}/dashboard${AUG}`]: totals("0", "0"),
+      [`GET ${co}/dashboard${SEP}`]: totals("80000", "30000"),
+      [`GET ${co}/dashboard${LAST_MONTH}`]: totals("90000", "40000", { cash: lastMonth("90000").cash }),
+    });
+    await tiles();
+    await waitFor(() => expect(within(tile("Kept") as HTMLElement).queryByRole("img")).toBeInTheDocument());
+    expect(tile("Money in")).toHaveTextContent("Money in$1,234.50Revenue+12% vs the same days in Oct");
+    expect(tile("Money out")).toHaveTextContent("Money out$20.00Expenses-5% vs the same days in Oct");
+    // Kept's change is in dollars: $1,214.50 now against $950.00 the same days in October.
+    await waitFor(() =>
+      expect(tile("Kept")).toHaveTextContent("Kept$1,214.50Net income+$264.50 vs the same days in Oct"),
+    );
+    expect(barsOf("Money in").img).toHaveAccessibleName(
+      "Money in, last 6 months: Jun $500.00, Jul $600.00, Aug $0.00, Sep $800.00, Oct $900.00, Nov so far $1,234.50",
+    );
+    expect(barsOf("Money out").img).toHaveAccessibleName(
+      "Money out, last 6 months: Jun $100.00, Jul $200.00, Aug $0.00, Sep $300.00, Oct $400.00, Nov so far $20.00",
+    );
+    expect(barsOf("Kept").img).toHaveAccessibleName(
+      "Kept, last 6 months: Jun $400.00, Jul $400.00, Aug $0.00, Sep $500.00, Oct $500.00, Nov so far $1,214.50",
+    );
+    const kept = barsOf("Kept");
+    expect(kept.img).toHaveClass("mb-bars--kept");
+    expect(barsOf("Money in").img).toHaveClass("mb-bars--teal");
+    expect(barsOf("Money out").img).toHaveClass("mb-bars--slate");
+    expect(kept.slots).toHaveLength(6);
+    // This month is the solid one; a month with nothing in or out is a hairline, not a gap.
+    expect(kept.bar(5)).toHaveAttribute("data-current");
+    expect(kept.slots.filter((s) => s.querySelector("[data-current]"))).toHaveLength(1);
+    expect(kept.bar(2)).toHaveAttribute("data-zero");
+    expect(kept.slots.some((s) => s.hasAttribute("data-gap"))).toBe(false);
+    // Under reduced motion (jsdom's default here) the bars are simply there.
+    expect(kept.img).not.toHaveAttribute("data-grow");
+    // Nine reads, each once: October's bar is the change chip's read, November's the tiles' own.
+    expect(dashboardReads(urls)).toEqual(HOME_READS);
+  });
+
+  test("a month before the books start is a gap, not a zero bar", async () => {
+    const { urls } = renderHome({
+      "GET /api/companies": [{ ...WORKING, closeDate: null, booksStartDate: "2026-08-15" }, MIRROR],
+      [`GET ${co}/dashboard?from=2026-08-15&to=2026-08-31`]: totals("30000", "0"),
+      [`GET ${co}/dashboard${SEP}`]: totals("0", "0"),
+    });
+    await tiles();
+    await waitFor(() => expect(within(tile("Money in") as HTMLElement).queryByRole("img")).toBeInTheDocument());
+    const money = barsOf("Money in");
+    expect(money.img).toHaveAccessibleName(
+      "Money in, last 6 months: Jun before the books start, Jul before the books start, Aug from Aug 15 $300.00, " +
+        "Sep $0.00, Oct $1,234.50, Nov so far $1,234.50",
+    );
+    // June and July keep their places, empty; August (the books' first month) is drawn; September's $0 is real.
+    expect(money.slots).toHaveLength(6);
+    expect(money.slots[0]).toHaveAttribute("data-gap");
+    expect(money.slots[1]).toHaveAttribute("data-gap");
+    expect(money.bar(0)).toBeNull();
+    expect(money.bar(1)).toBeNull();
+    expect(money.bar(2)).not.toHaveAttribute("data-zero");
+    expect(money.bar(3)).toHaveAttribute("data-zero");
+    // No month before the start is read; August is read from the start.
+    const reads = dashboardReads(urls);
+    expect(reads).toContain("?from=2026-08-15&to=2026-08-31");
+    expect(reads).not.toContain(JUN);
+    expect(reads).not.toContain(JUL);
+    expect(reads).not.toContain(AUG);
+  });
+
+  test("a losing month shows below the baseline and says lost in words", async () => {
+    renderHome({
+      [`GET ${co}/dashboard${TILES}`]: totals("1000", "5000"),
+      [`GET ${co}/dashboard${SAME_DAYS}`]: totals("1000", "1000"),
+      [`GET ${co}/dashboard${LAST_MONTH}`]: totals("10000", "50000", { cash: lastMonth("90000").cash }),
+    });
+    await tiles();
+    await waitFor(() => expect(within(tile("Kept") as HTMLElement).queryByRole("img")).toBeInTheDocument());
+    await waitFor(() => expect(tile("Kept")).toHaveTextContent("Kept-$40.00Net income-$40.00 vs the same days in Oct"));
+    const kept = barsOf("Kept");
+    expect(kept.img).toHaveAccessibleName(
+      "Kept, last 6 months: Jun $1,214.50, Jul $1,214.50, Aug $1,214.50, Sep $1,214.50, Oct lost $400.00, " +
+        "Nov so far lost $40.00",
+    );
+    // October and November hang from the baseline; the months that kept money stand on it.
+    const base = kept.img.querySelector<HTMLElement>(".mb-bars__base");
+    expect(base).not.toBeNull();
+    for (const i of [4, 5]) {
+      expect(kept.bar(i)).toHaveAttribute("data-negative");
+      expect(kept.bar(i)?.style.top).toBe(base?.style.top);
+    }
+    expect(kept.bar(0)).not.toHaveAttribute("data-negative");
+    expect(Number.parseFloat(kept.bar(0)?.style.top ?? "")).toBeLessThan(Number.parseFloat(base?.style.top ?? ""));
+    // Money out never lost anything: no baseline drawn there, and no "lost".
+    expect(barsOf("Money out").img.querySelector(".mb-bars__base")).toBeNull();
+    expect(barsOf("Money out").img.getAttribute("aria-label")).not.toMatch(/lost/);
+  });
+
+  test("the bars grow in once on the visit's first data, never on a refetch", async () => {
+    stubMotionAllowed();
+    try {
+      const { queryClient } = renderHome();
+      await tiles();
+      await waitFor(() => expect(within(tile("Kept") as HTMLElement).queryByRole("img")).toBeInTheDocument());
+      const first = barsOf("Kept").bar(5);
+      expect(barsOf("Kept").img).toHaveAttribute("data-grow");
+      await act(() => queryClient.refetchQueries({ queryKey: ["books", "company", WORKING.id, "dashboard"] }));
+      expect(barsOf("Kept").bar(5)).toBe(first);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a failed month read leaves the bars out, and a failed same-days read leaves out Kept's change", async () => {
+    renderHome({
+      [`GET ${co}/dashboard${JUL}`]: apiError(500, "INTERNAL", "boom"),
+      [`GET ${co}/dashboard${SAME_DAYS}`]: apiError(500, "INTERNAL", "boom"),
+    });
+    const region = await tiles();
+    await waitFor(() => expect(tile("Money out")).toHaveTextContent("+12% vs the same days in Oct"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(tile("Kept")).toHaveTextContent(/^Kept\$1,214\.50Net income$/);
+    expect(within(region).queryAllByRole("img")).toHaveLength(0);
   });
 });
 
