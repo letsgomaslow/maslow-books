@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
@@ -97,7 +97,7 @@ function renderApp(path: string, routes: Record<string, unknown>) {
     { initialEntries: [path] },
   );
   render(<RouterProvider router={router} />);
-  return { calls };
+  return { calls, queryClient };
 }
 
 const location = () => screen.getByTestId("location");
@@ -533,6 +533,23 @@ describe("getting started", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Dismiss the getting started checklist" }));
     expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
     expect(localStorage.getItem(`maslow-books.gettingStarted.dismissed.${NEW_ID}`)).toBe("1");
+  });
+
+  test("a Getting started item that turns Done is flagged for the tick, and the others are not", async () => {
+    let rules: unknown[] = [];
+    const { queryClient } = renderApp("/", { ...homeRoutes(), [`GET ${co}/rules`]: () => rules });
+    const card = await screen.findByRole("region", { name: "Getting started" });
+    const item = (name: string) => within(card).getByText(name).closest("li");
+    await waitFor(() => expect(item("Rules created")).toHaveTextContent("Not yet"));
+    expect(card.querySelector("[data-just-done]")).toBeNull();
+    rules = [{ id: "r1" }];
+    // Not awaited: the dashboard read in these routes never settles.
+    await act(async () => {
+      void queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(item("Rules created")).toHaveTextContent("Done"));
+    expect(item("Rules created")).toHaveAttribute("data-just-done");
+    expect(card.querySelectorAll("[data-just-done]")).toHaveLength(1);
   });
 
   test("Business details is Done by the Year end rule: a missing EIN or address is Not yet", async () => {

@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, test } from "vitest";
-import { Checklist } from "../src/components/coach/Checklist";
+import { Checklist, type CoachChecklistState } from "../src/components/coach/Checklist";
 import { CtaCard } from "../src/components/coach/CtaCard";
 import { FigureTile } from "../src/components/coach/FigureTile";
 import { Fold } from "../src/components/coach/Fold";
@@ -91,5 +93,43 @@ describe("Checklist ticks", () => {
     // A re-render with nothing changed keeps that item as it was; the item that was already done never animates.
     rerender(<Checklist items={items("done")} />);
     expect(flagged()).toHaveLength(1);
+  });
+
+  test("without ids the item's position stands in, and done then not done then done flags again", () => {
+    const list = (a: CoachChecklistState, b: CoachChecklistState) => (
+      <Checklist
+        items={[
+          { state: a, title: "First" },
+          { state: b, title: "Second" },
+        ]}
+      />
+    );
+    const { container, rerender } = render(list("done", "notYet"));
+    const flagged = () => [...container.querySelectorAll("[data-just-done]")].map((el) => el.textContent);
+    rerender(list("done", "done"));
+    expect(flagged()).toHaveLength(1);
+    expect(flagged()[0]).toContain("Second");
+    rerender(list("done", "needsYou"));
+    expect(flagged()).toEqual([]);
+    rerender(list("done", "done"));
+    expect(flagged()[0]).toContain("Second");
+  });
+
+  test("a done item's line is marked done so it can grey for good, flag or no flag", () => {
+    const { container } = render(
+      <Checklist
+        items={[
+          { id: "a", state: "done", title: "Bank connected" },
+          { id: "b", state: "needsYou", title: "Answer" },
+        ]}
+      />,
+    );
+    const states = [...container.querySelectorAll("li")].map((li) => li.getAttribute("data-state"));
+    expect(states).toEqual(["done", "needsYou"]);
+    expect(container.querySelector("[data-just-done]")).toBeNull();
+    const css = readFileSync(resolve(process.cwd(), "src/components/coach/coach-parts.css"), "utf8");
+    expect(css).toMatch(
+      /\.mb-checklist__item\[data-state="done"\] \.mb-checklist__title\s*\{\s*color: var\(--coach-muted\);/,
+    );
   });
 });

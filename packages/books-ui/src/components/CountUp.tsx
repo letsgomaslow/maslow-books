@@ -11,26 +11,37 @@ function countMs(): number {
   return raw.endsWith("ms") ? value : value * 1000;
 }
 
+/** The figures that have finished counting on this visit, as `runKey` + figure id. Cleared when the route is left. */
+const counted = new Set<string>();
+const countedKey = (runKey: string, id: string): string => `${runKey}\u0000${id}`;
+
+/** Forgets what has counted: the shell calls it when the route changes, so a later visit counts again (tests too). */
+export function forgetCountedFigures(): void {
+  counted.clear();
+}
+
 const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 
 export interface CountUpProps {
   cents: bigint;
   format: (cents: bigint) => string;
-  /** The count runs the first time this key is seen, then never again; pass the route's pathname. */
+  /** The count runs the first time this key is seen on a visit, then never again; pass the route's pathname. */
   runKey: string;
+  /** Names the figure on its page, so a remount on the same visit (a retry, a switch) doesn't count it again. */
+  id: string;
 }
 
 /**
  * A money figure that counts up from 0 over `--coach-dur-count` (spec §6 #6), the first time it shows for a `runKey`.
  * Screen readers get the final value at once in a visually hidden span; the counting digits are `aria-hidden`. The
  * count is display-only: it interpolates in `Number`, and the figure always ends on `format(cents)` itself. A new
- * value for the same key (a refetch, a period change) shows at once. Under reduced motion only the final value shows.
+ * value for the same key (a refetch, a period change), or the same figure mounting again on the visit, shows at once. Under reduced motion only the final value shows.
  */
-export function CountUp({ cents, format, runKey }: CountUpProps) {
+export function CountUp({ cents, format, runKey, id }: CountUpProps) {
   const reduced = usePrefersReducedMotion();
-  const [finishedKey, setFinishedKey] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ key: string; t: number }>({ key: runKey, t: 0 });
-  const counting = !reduced && finishedKey !== runKey;
+  const key = countedKey(runKey, id);
+  const counting = !reduced && !counted.has(key);
   useEffect(() => {
     if (!counting) return;
     const total = countMs();
@@ -39,12 +50,12 @@ export function CountUp({ cents, format, runKey }: CountUpProps) {
     const step = () => {
       const t = total <= 0 ? 1 : Math.min(1, (performance.now() - start) / total);
       setProgress({ key: runKey, t });
-      if (t >= 1) setFinishedKey(runKey);
+      if (t >= 1) counted.add(key);
       else frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [counting, runKey]);
+  }, [counting, runKey, key]);
   if (!counting) return <>{format(cents)}</>;
   const t = progress.key === runKey ? progress.t : 0;
   const shown = BigInt(Math.round(Number(cents) * easeOutCubic(t)));

@@ -53,12 +53,20 @@ describe("the Coach token layer", () => {
       "--coach-dur-dialog": "200ms",
       "--coach-dur-sheet": "320ms",
       "--coach-dur-count": "900ms",
+      "--coach-settle-step": "48ms",
       "--coach-shadow-1": "0 1px 2px rgba(25, 35, 50, 0.06), 0 4px 16px rgba(25, 35, 50, 0.06)",
       "--coach-shadow-2": "0 2px 4px rgba(25, 35, 50, 0.06), 0 12px 32px rgba(25, 35, 50, 0.1)",
       "--coach-ease": "var(--coach-dur-fast) var(--coach-curve)",
       "--coach-ease-sheet": "var(--coach-dur-sheet) var(--coach-curve)",
     };
     for (const [name, value] of Object.entries(expected)) expect(root).toContain(`${name}: ${value};`);
+  });
+
+  test("page settle: 6 steps of the settle token plus the fast fade end within 420ms, and reduced motion zeroes the step", () => {
+    const step = Number.parseInt(/--coach-settle-step:\s*(\d+)ms/.exec(rule(coach, ":root"))?.[1] ?? "", 10);
+    expect(5 * step + 180).toBeLessThanOrEqual(420);
+    expect(rule(coach, ".mb-settle")).toContain("calc(var(--settle-i, 0) * var(--coach-settle-step))");
+    expect(coach).toMatch(/prefers-reduced-motion: reduce\) \{\s*:root \{[^}]*--coach-settle-step: 0ms;/);
   });
 
   test("links are teal and the focus ring is the Maslow teal with a navy inner line", () => {

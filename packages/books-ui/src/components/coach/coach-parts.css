@@ -133,6 +133,7 @@
 
 .mb-figure__value {
   font: var(--coach-type-figure);
+  font-variant-numeric: tabular-nums;
   letter-spacing: var(--coach-track-figure);
   color: var(--coach-navy);
   overflow-wrap: anywhere;
@@ -244,6 +245,12 @@
   animation: mb-tick-fill var(--coach-dur-sheet) var(--coach-curve);
 }
 
+/* Getting started keeps its words ("Done" / "Not yet"): the word that just turned Done pops the same way. */
+.mb-getting-started__list li[data-just-done] .mb-getting-started__state {
+  display: inline-block;
+  animation: mb-tick-pop var(--coach-dur-sheet) var(--coach-curve);
+}
+
 @keyframes mb-tick-pop {
   0% {
     transform: scale(0.7);
@@ -289,6 +296,11 @@
   font: 700 15px / 23px var(--font-primary);
   color: var(--coach-navy);
   overflow-wrap: anywhere;
+}
+
+/* A done item's line is greyed for good (a still colour state, not keyed to the tick's animation). */
+.mb-checklist__item[data-state="done"] .mb-checklist__title {
+  color: var(--coach-muted);
 }
 
 .mb-checklist__detail {

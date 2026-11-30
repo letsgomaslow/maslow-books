@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { CountUp } from "../src/components/CountUp";
+import { CountUp, forgetCountedFigures } from "../src/components/CountUp";
 import { dollars } from "../src/format/money";
 
 /** A `matchMedia` that allows motion (the reduced-motion query does not match). */
@@ -17,10 +17,16 @@ function stubMotionAllowed(): void {
   );
 }
 
-const counter = (cents: bigint, runKey = "/money") => <CountUp cents={cents} format={dollars} runKey={runKey} />;
+const signed = (c: bigint): string => (c > 0n ? `+${dollars(c)}` : dollars(c));
+const counter = (cents: bigint, runKey = "/money", format: (c: bigint) => string = dollars) => (
+  <CountUp cents={cents} format={format} runKey={runKey} id="cash" />
+);
 
 describe("CountUp", () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => {
+    forgetCountedFigures();
+    vi.useFakeTimers();
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -52,5 +58,37 @@ describe("CountUp", () => {
     const { container } = render(counter(150000n));
     expect(container.textContent).toBe("$1,500.00");
     expect(container.querySelector("[aria-hidden='true']")).toBeNull();
+  });
+
+  test("a figure that mounts again on the same visit shows its final value without recounting", () => {
+    stubMotionAllowed();
+    const first = render(counter(150000n));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(first.container.textContent).toBe("$1,500.00");
+    first.unmount();
+    const again = render(counter(150000n));
+    expect(again.container.textContent).toBe("$1,500.00");
+    expect(again.container.querySelector("[aria-hidden='true']")).toBeNull();
+    // Leaving the route lets it count on the next visit.
+    again.unmount();
+    forgetCountedFigures();
+    const next = render(counter(150000n));
+    expect(next.container.querySelector("[aria-hidden='true']")?.textContent).toBe("$0.00");
+  });
+
+  test("amounts beyond 2^53 and negative signed amounts read exactly", () => {
+    stubMotionAllowed();
+    const big = render(counter(9007199254740993n));
+    expect(screen.getByText("$90,071,992,547,409.93", { selector: ".mb-sr-only" })).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(big.container.textContent).toBe("$90,071,992,547,409.93");
+    big.unmount();
+    forgetCountedFigures();
+    const negative = render(counter(-15750n, "/money", signed));
+    expect(screen.getByText("-$157.50", { selector: ".mb-sr-only" })).toBeTruthy();
+    act(() => vi.advanceTimersByTime(450));
+    expect(negative.container.querySelector("[aria-hidden='true']")?.textContent).toMatch(/^-\$/);
+    act(() => vi.advanceTimersByTime(600));
+    expect(negative.container.textContent).toBe("-$157.50");
   });
 });

@@ -80,7 +80,7 @@ function CashTable({ accounts }: { accounts: SourceAccount[] }) {
       {cash.some(hasBalance) ? (
         <>
           <p className="mb-money__total">
-            <CountUp cents={centsOf(cash)} format={dollars} runKey={pathname} />
+            <CountUp cents={centsOf(cash)} format={dollars} runKey={pathname} id="cash-today" />
           </p>
           <p className="mb-money__note">In checking and savings</p>
         </>

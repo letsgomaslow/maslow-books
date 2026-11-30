@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useBusinessProfile, useRules, useSourceAccounts, useTransactions } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import { Button } from "../../components/Button";
+import { useJustDone } from "../../components/coach/useJustDone";
 import { missingBusinessDetails } from "../../format/businessDetails";
 
 /** `localStorage` key, per business, holding `"1"` once its checklist is dismissed. */
@@ -67,10 +68,15 @@ function useItems(): Item[] | null {
 }
 
 function Checklist({ items }: { items: Item[] }) {
+  const justDone = useJustDone(items.map((item) => ({ key: item.label, done: item.done })));
   return (
     <ul className="mb-getting-started__list">
       {items.map((item) => (
-        <li key={item.label} className={item.done ? "is-done" : undefined}>
+        <li
+          key={item.label}
+          className={item.done ? "is-done" : undefined}
+          data-just-done={justDone.has(item.label) ? "" : undefined}
+        >
           <span className="mb-getting-started__label">{item.label}</span>
           <span className="mb-getting-started__state">{item.done ? "Done" : "Not yet"}</span>
           {item.done ? null : <Link to={item.to}>{item.action}</Link>}

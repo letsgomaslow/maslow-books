@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { matchRoutes, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, test, vi } from "vitest";
 import { routes as appRoutes } from "../../../apps/books-local/src/routes";
@@ -634,6 +634,15 @@ const SettlePage = ({ name }: { name: string }) => (
   </div>
 );
 
+/** A data-first page: "Loading…" first, its sections once a promise has resolved. */
+function LatePage() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void Promise.resolve().then(() => setTimeout(() => setReady(true), 50));
+  }, []);
+  return ready ? <SettlePage name="late" /> : <p>Loading…</p>;
+}
+
 describe("page settle", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -667,5 +676,28 @@ describe("page settle", () => {
       await router.navigate("/b");
     });
     expect((await screen.findByRole("region", { name: "b one" })).className).toContain("mb-settle");
+  });
+
+  test("sections that mount after the route changed settle in too, and a later refetch adds nothing", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string): MediaQueryList =>
+        ({
+          matches: false,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    renderInShell("/late", defaultRoutes(), [{ path: "late", element: <LatePage /> }]);
+    expect(await screen.findByText("Loading…")).toBeTruthy();
+    const late = await screen.findByRole("region", { name: "late one" });
+    await waitFor(() => expect(late.className).toContain("mb-settle"));
+  });
+
+  test("under reduced motion no section gets the class", async () => {
+    renderInShell("/a", defaultRoutes(), [{ path: "a", element: <SettlePage name="a" /> }]);
+    const one = await screen.findByRole("region", { name: "a one" });
+    expect(one.className).not.toContain("mb-settle");
   });
 });

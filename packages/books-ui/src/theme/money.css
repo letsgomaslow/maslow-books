@@ -124,6 +124,7 @@
 .mb-money__total {
   margin: 0;
   font: var(--coach-type-figure-hero);
+  font-variant-numeric: tabular-nums;
   letter-spacing: var(--coach-track-figure);
   color: var(--coach-navy);
   overflow-wrap: anywhere;

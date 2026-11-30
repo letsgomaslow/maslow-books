@@ -24,14 +24,13 @@ export function formatChange(pct: number | null, against: string): string {
 const percent = (pct: number | null): string => (pct === null ? "No money in" : `${pct}%`);
 
 /** A dollar figure that counts up on the page's first view (spec §6 #6); `format` says how it reads. */
-function Counted({ cents, format = dollars }: { cents: CentsString; format?: (cents: bigint) => string }) {
+function Counted(props: { id: string; cents: CentsString; format?: (cents: bigint) => string }) {
   const { pathname } = useLocation();
-  return <CountUp cents={toBigCents(cents)} format={format} runKey={pathname} />;
+  return <CountUp id={props.id} cents={toBigCents(props.cents)} format={props.format ?? dollars} runKey={pathname} />;
 }
 
 /** `+$50.00` / `-$157.50` / `$0.00`: cash added always says which way it went. */
 const signedDollars = (cents: bigint): string => (cents > 0n ? `+${dollars(cents)}` : dollars(cents));
-const signed = (cents: CentsString): string => signedDollars(toBigCents(cents));
 
 function monthsLeft(months: number | null): string {
   if (months === null) return "Cash is growing";
@@ -61,13 +60,13 @@ function EarnedAndSpent({ data, against }: { data: Dashboard; against: string })
     <div className="mb-money__figures">
       <FigureTile
         label="Money in"
-        value={<Counted cents={revenue.totalCents} />}
+        value={<Counted id="money-in" cents={revenue.totalCents} />}
         term="Revenue"
         note={formatChange(revenue.changePct, against)}
       />
       <FigureTile
         label="Money out"
-        value={<Counted cents={expenses.totalCents} />}
+        value={<Counted id="money-out" cents={expenses.totalCents} />}
         term="Expenses"
         note={formatChange(expenses.changePct, against)}
       />
@@ -84,18 +83,21 @@ function Cash({ data, against }: { data: Dashboard; against: string }) {
     <div className="mb-money__figures">
       <FigureTile
         label="Cash added"
-        value={<Counted cents={cash.netCents} format={signedDollars} />}
+        value={<Counted id="cash-added" cents={cash.netCents} format={signedDollars} />}
         term="Net cash flow"
         note={formatChange(cash.netChangePct, against)}
       />
-      <FigureTile label="Cash in" value={<Counted cents={cash.inCents} />} />
-      <FigureTile label="Cash out" value={<Counted cents={cash.outCents} />} />
+      <FigureTile label="Cash in" value={<Counted id="cash-in" cents={cash.inCents} />} />
+      <FigureTile label="Cash out" value={<Counted id="cash-out" cents={cash.outCents} />} />
       <FigureTile
         label="Months of cash left"
         value={monthsLeft(cash.coverageMonths)}
         note={cash.coverageMonths === null ? undefined : "If cash keeps going out as it did in this period"}
       />
-      <FigureTile label="Cash added per month" value={signed(cash.monthlyBuildCents)} />
+      <FigureTile
+        label="Cash added per month"
+        value={<Counted id="cash-added-per-month" cents={cash.monthlyBuildCents} format={signedDollars} />}
+      />
     </div>
   );
 }
