@@ -513,8 +513,29 @@ describe("Home's Cash on hand card", () => {
         "Sep before the books start, Oct before the books start, Nov so far from Nov 25 $1,234.50",
     );
     expect(bars.querySelectorAll(".mb-bars__slot[data-gap]")).toHaveLength(5);
+    // No change line on any tile (B13): the same days in October are before the books, so nothing is compared.
     expect(tile("Kept")).toHaveTextContent(/^Kept\$1,214\.50Net income$/);
+    for (const label of ["Money in", "Money out", "Kept"]) {
+      expect((tile(label) as HTMLElement).querySelector(".mb-figure__note")).toBeNull();
+    }
     for (const month of [JUN, JUL, AUG, SEP, SAME_DAYS]) expect(dashboardReads(urls)).not.toContain(month);
+  });
+
+  test("books that start mid-way through last month's same days: no change line on any tile (B13)", async () => {
+    const { urls } = renderHome({
+      "GET /api/companies": [{ ...WORKING, closeDate: null, booksStartDate: "2026-10-15" }, MIRROR],
+    });
+    const tiles = await screen.findByRole("region", { name: "November so far" });
+    await waitFor(() => expect(within(tiles).getAllByRole("img")).toHaveLength(3));
+    expect(tile("Money out")).toHaveTextContent(/^Money out\$20\.00Expenses$/);
+    expect(tile("Kept")).toHaveTextContent(/^Kept\$1,214\.50Net income$/);
+    for (const label of ["Money in", "Money out", "Kept"]) {
+      expect((tile(label) as HTMLElement).querySelector(".mb-figure__note")).toBeNull();
+    }
+    // Kept's earlier read isn't made, clipped or whole.
+    const reads = dashboardReads(urls);
+    expect(reads).not.toContain(SAME_DAYS);
+    expect(reads).not.toContain("?from=2026-10-15&to=2026-10-28");
   });
 
   test("books that start after today: the tiles show, with no bars", async () => {
@@ -627,6 +648,9 @@ const totals = (revenue: string, expenses: string, over: Partial<Dashboard> = {}
   ...over,
 });
 
+/** The line a tile shows in the bars' place when a month's read failed. */
+const BARS_FAILED = "Couldn't load the last six months.";
+
 describe("Home's month so far tiles", () => {
   const tiles = () => screen.findByRole("region", { name: "November so far" });
   /** A tile's bars: the image, its six slots, and the bars drawn in them. */
@@ -724,7 +748,14 @@ describe("Home's month so far tiles", () => {
     });
     await tiles();
     await waitFor(() => expect(within(tile("Kept") as HTMLElement).queryByRole("img")).toBeInTheDocument());
-    await waitFor(() => expect(tile("Kept")).toHaveTextContent("Kept-$40.00Net income-$40.00 vs the same days in Oct"));
+    // The figure shows "-$40.00" and a screen reader hears "Lost $40.00" (B12); the change line is a difference, so
+    // it never says lost.
+    const figure = (tile("Kept") as HTMLElement).querySelector<HTMLElement>(".mb-figure__value");
+    await waitFor(() => expect(figure?.querySelector(".mb-sr-only")).toHaveTextContent(/^Lost \$40\.00$/));
+    expect(figure?.querySelector('[aria-hidden="true"]')).toHaveTextContent(/^-\$40\.00$/);
+    const note = (tile("Kept") as HTMLElement).querySelector(".mb-figure__note");
+    await waitFor(() => expect(note).toHaveTextContent(/^-\$40\.00 vs the same days in Oct$/));
+    expect(note?.textContent).not.toMatch(/lost/i);
     const kept = barsOf("Kept");
     expect(kept.img).toHaveAccessibleName(
       "Kept, last 6 months: Jun $1,214.50, Jul $1,214.50, Aug $1,214.50, Sep $1,214.50, Oct lost $400.00, " +
@@ -759,15 +790,61 @@ describe("Home's month so far tiles", () => {
     }
   });
 
-  test("a failed month read leaves the bars out, and a failed same-days read leaves out Kept's change", async () => {
+  test("a remount on the same visit shows the bars at once, without growing again", async () => {
+    stubMotionAllowed();
+    // The tiles' read answers at once, until `held` holds it in flight.
+    let held: Promise<void> | null = null;
+    try {
+      const { queryClient } = renderHome({
+        [`GET ${co}/dashboard${TILES}`]: () => (held ? held.then(() => DASHBOARD) : DASHBOARD),
+      });
+      const region = await tiles();
+      await waitFor(() => expect(within(tile("Kept") as HTMLElement).queryByRole("img")).toBeInTheDocument());
+      const first = barsOf("Kept").bar(5);
+      expect(barsOf("Kept").img).toHaveAttribute("data-grow");
+      // Resetting the reads drops their data, so the tiles unmount, and mount again when the held read lands.
+      let release = () => {};
+      held = new Promise((resolve) => {
+        release = resolve;
+      });
+      act(() => {
+        void queryClient.resetQueries({ queryKey: ["books", "company", WORKING.id, "dashboard"] });
+      });
+      await waitFor(() => expect(within(region).queryAllByRole("img")).toHaveLength(0));
+      expect(region.querySelector(".mb-figure")).toBeNull();
+      release();
+      await waitFor(() => expect(within(tile("Kept") as HTMLElement).queryByRole("img")).toBeInTheDocument());
+      expect(barsOf("Kept").bar(5)).not.toBe(first);
+      expect(barsOf("Kept").img).not.toHaveAttribute("data-grow");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("while the earlier months load, each tile keeps the bars' place with an empty box", async () => {
+    renderHome({ [`GET ${co}/dashboard${JUL}`]: () => new Promise(() => {}) });
+    const region = await tiles();
+    await waitFor(() => expect(tile("Kept")).toHaveTextContent("$1,214.50"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(within(region).queryAllByRole("img")).toHaveLength(0);
+    for (const label of ["Money in", "Money out", "Kept"]) {
+      const box = (tile(label) as HTMLElement).querySelector(".mb-bars");
+      expect(box).not.toBeNull();
+      expect(box).not.toHaveAttribute("role");
+      expect(box?.childElementCount).toBe(0);
+    }
+  });
+
+  test("a failed month read says the bars couldn't load, and a failed same-days read leaves out Kept's change", async () => {
     renderHome({
       [`GET ${co}/dashboard${JUL}`]: apiError(500, "INTERNAL", "boom"),
       [`GET ${co}/dashboard${SAME_DAYS}`]: apiError(500, "INTERNAL", "boom"),
     });
     const region = await tiles();
     await waitFor(() => expect(tile("Money out")).toHaveTextContent("+12% vs the same days in Oct"));
+    await waitFor(() => expect(within(region).getAllByText(BARS_FAILED)).toHaveLength(3));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(tile("Kept")).toHaveTextContent(/^Kept\$1,214\.50Net income$/);
+    expect(tile("Kept")).toHaveTextContent(new RegExp(`^Kept\\$1,214\\.50Net income${BARS_FAILED}$`));
     expect(within(region).queryAllByRole("img")).toHaveLength(0);
   });
 });

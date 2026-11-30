@@ -1,11 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { barsSummary } from "../src/components/MiniBars";
 import type { Dashboard } from "../src/index";
 import {
   barsFrom,
+  barsSummary,
   changeLine,
   keptBars,
   keptChange,
+  keptOf,
+  keptWords,
   lastSixMonths,
   type MonthBar,
   priorRange,
@@ -125,11 +127,22 @@ describe("Home's six months of bars", () => {
     expect(keptChange(1000n, null, "Oct")).toBeNull();
   });
 
-  test("Kept's earlier read covers the same days, from the books' start, and none before it", () => {
+  test("the same days last month are compared only when the books cover all of them (B13)", () => {
     const prior = { from: "2026-10-01", to: "2026-10-28" };
     expect(priorRange(prior, "2025-01-01")).toEqual(prior);
-    expect(priorRange(prior, "2026-10-15")).toEqual({ from: "2026-10-15", to: "2026-10-28" });
+    expect(priorRange(prior, "2026-10-01")).toEqual(prior);
+    expect(priorRange(prior, null)).toEqual(prior);
+    // Books from mid-October cover only some of those days: comparing would inflate the change, so there is none.
+    expect(priorRange(prior, "2026-10-15")).toBeNull();
     expect(priorRange(prior, "2026-11-25")).toBeNull();
+  });
+
+  test("Kept is money in less money out, and a loss is said in words to a screen reader (B12)", () => {
+    expect(keptOf(read("123450", "2000"))).toBe(121450n);
+    expect(keptOf(read("1000", "5000"))).toBe(-4000n);
+    expect(keptWords(-4000n)).toBe("Lost $40.00");
+    expect(keptWords(121450n)).toBe("$1,214.50");
+    expect(keptWords(0n)).toBe("$0.00");
   });
 
   test("MiniBars' text alternative names each month, says lost for negatives and from [start] for the first month", () => {

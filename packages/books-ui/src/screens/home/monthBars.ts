@@ -1,10 +1,25 @@
 import type { CentsString, Dashboard, DateRange, IsoDate } from "../../api/types";
-import type { MonthBar } from "../../components/MiniBars";
-import { addMonths, firstDay, lastDay, monthOf } from "../../format/date";
-import { toBigCents } from "../../format/money";
-import { formatChange, signedDollars } from "../money/PeriodFigures";
+import { addMonths, firstDay, formatDate, formatMonth, lastDay, monthOf } from "../../format/date";
+import { dollars, signedDollars, toBigCents } from "../../format/money";
+import { formatChange } from "./periodText";
 
-export type { MonthBar } from "../../components/MiniBars";
+/** One month's bar. `cents` null is a gap (before the books start), never a zero bar. */
+export interface MonthBar {
+  /** `YYYY-MM`. */
+  month: string;
+  cents: bigint | null;
+  /** The books' start, on the month they start in: the bar covers only the days from it. */
+  from?: IsoDate;
+}
+
+/** "Oct", from `2026-10`. */
+export const shortMonth = (month: string): string => formatMonth(monthOf(`${month}-01`)).slice(0, 3);
+
+/** Kept: money in less money out (the dashboard has no net figure). Negative in a losing period. */
+export const keptOf = (d: Dashboard): bigint => toBigCents(d.revenue.totalCents) - toBigCents(d.expenses.totalCents);
+
+/** Kept as a screen reader hears it (B12): a loss in words, "Lost $40.00", where the figure shows "-$40.00". */
+export const keptWords = (cents: bigint): string => (cents < 0n ? `Lost ${dollars(-cents)}` : dollars(cents));
 
 /** One of the six months: `YYYY-MM` and the days to read, or null before the books start (a gap, never $0). */
 export interface MonthSlot {
@@ -78,11 +93,24 @@ export function keptChange(nowCents: bigint, priorCents: bigint | null, lastMont
 }
 
 /**
- * The read behind Kept's change: the same days last month the tiles' read compared with (its `prior`), from the books'
- * start. Null when those days are all before the start: there is nothing to compare with.
+ * The same days last month that the tiles compare with (their read's `prior`), or null unless the books cover every
+ * one of them (B13): days before the start read as $0 and would inflate the change, so no tile shows a change line.
  */
 export function priorRange(prior: DateRange, booksStart: IsoDate | null): DateRange | null {
-  if (booksStart === null) return prior;
-  if (booksStart > prior.to) return null;
-  return { from: booksStart > prior.from ? booksStart : prior.from, to: prior.to };
+  return booksStart === null || booksStart <= prior.from ? prior : null;
+}
+
+/**
+ * The bars' text alternative (spec §5.2, §10a.5): "Kept, last 6 months: Jun before the books start, Aug from Aug 15
+ * $300.00, Oct lost $40.00, Nov so far $1,214.50". The last bar is this month so far; `lost` says a negative in words.
+ */
+export function barsSummary(label: string, bars: MonthBar[], lost: boolean): string {
+  const parts = bars.map((b, i) => {
+    const name = i === bars.length - 1 ? `${shortMonth(b.month)} so far` : shortMonth(b.month);
+    if (b.cents === null) return `${name} before the books start`;
+    const from = b.from ? ` from ${formatDate(b.from, "short")}` : "";
+    const amount = lost && b.cents < 0n ? `lost ${dollars(-b.cents)}` : dollars(b.cents);
+    return `${name}${from} ${amount}`;
+  });
+  return `${label}, last ${bars.length} months: ${parts.join(", ")}`;
 }

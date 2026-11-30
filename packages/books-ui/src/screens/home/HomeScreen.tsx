@@ -3,34 +3,59 @@ import { Link, useLocation } from "react-router";
 import { useDashboard, useDashboardsOf } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Dashboard, IsoDate } from "../../api/types";
-import { CountUp } from "../../components/CountUp";
+import { Counted } from "../../components/CountUp";
 import { CtaCard } from "../../components/coach/CtaCard";
 import { FigureTile } from "../../components/coach/FigureTile";
 import { Panel } from "../../components/coach/Panel";
-import { MiniBars, type MonthBar, shortMonth } from "../../components/MiniBars";
+import { MiniBars } from "../../components/MiniBars";
 import { usePageTitle } from "../../components/shell/PageHeader";
 import { useQuestionsSummary } from "../../components/shell/useQuestionsCount";
 import { todayIso } from "../../format/date";
-import { dollars, toBigCents } from "../../format/money";
 import { GettingStartedCard } from "../onboarding/GettingStartedCard";
 import { CashCard } from "./CashCard";
 import { ComingUp } from "./ComingUp";
 import { Letter, monthToDate } from "./Letter";
-import { barsFrom, changeLine, keptBars, keptChange, lastSixMonths, priorRange } from "./monthBars";
+import {
+  barsFrom,
+  barsSummary,
+  changeLine,
+  keptBars,
+  keptChange,
+  keptOf,
+  keptWords,
+  lastSixMonths,
+  type MonthBar,
+  priorRange,
+  shortMonth,
+} from "./monthBars";
 import { monthName } from "./needsYouText";
 import { rangeText } from "./periodText";
 
-/** A tile's figure, counting up on the visit's first view (spec §6 #6). */
-function Counted({ id, cents }: { id: string; cents: bigint }) {
-  const { pathname } = useLocation();
-  return <CountUp id={id} cents={cents} format={dollars} runKey={pathname} />;
+type Tone = "teal" | "slate" | "kept";
+
+/** Where the six months' bars stand: drawn, still loading, a read failed, or every month before the books start. */
+type BarsStatus = "ready" | "loading" | "failed" | "none";
+
+interface SixMonths {
+  status: BarsStatus;
+  revenue: MonthBar[] | null;
+  expenses: MonthBar[] | null;
+  kept: MonthBar[] | null;
 }
 
-/** A tile's six months of bars, or nothing until every month has loaded (and nothing if one failed). */
-function Bars(props: { label: string; bars: MonthBar[] | null; tone: "teal" | "slate" | "kept"; id: string }) {
+/**
+ * A tile's six months of bars. While they load, an empty box keeps their place (so the tiles don't grow when they
+ * land); a failed read says so in a line, as the cash chart does; with every month before the books start, nothing.
+ */
+function Bars(props: { label: string; bars: MonthBar[] | null; status: BarsStatus; tone: Tone; id: string }) {
   const { pathname } = useLocation();
-  if (!props.bars) return null;
-  return <MiniBars label={props.label} bars={props.bars} tone={props.tone} id={props.id} runKey={pathname} />;
+  const { label, bars, status, tone, id } = props;
+  if (bars) {
+    const summary = barsSummary(label, bars, tone === "kept");
+    return <MiniBars summary={summary} bars={bars} tone={tone} id={id} runKey={pathname} />;
+  }
+  if (status === "failed") return <p className="mb-bars__note">Couldn't load the last six months.</p>;
+  return status === "loading" ? <div className={`mb-bars mb-bars--${tone}`} /> : null;
 }
 
 /**
@@ -38,25 +63,71 @@ function Bars(props: { label: string; bars: MonthBar[] | null; tone: "teal" | "s
  * start in from their start, so last month shares the cash card's chip read), and this month so far from the tiles'
  * own read. Nothing is read until the business has loaded, so no month before the books start is read.
  */
-function useSixMonths(today: IsoDate, booksStart: IsoDate | null | undefined, thisMonth: Dashboard | undefined) {
+function useSixMonths(
+  today: IsoDate,
+  booksStart: IsoDate | null | undefined,
+  thisMonth: Dashboard | undefined,
+): SixMonths {
   const slots = booksStart === undefined ? null : lastSixMonths(today, booksStart);
   const earlier = slots?.slice(0, -1) ?? [];
   const reads = useDashboardsOf(earlier.flatMap((slot) => (slot.range ? [slot.range] : [])));
-  if (!slots) return null;
+  const blank = { revenue: null, expenses: null, kept: null };
+  if (!slots) return { status: "loading", ...blank };
+  if (slots.every((slot) => slot.range === null)) return { status: "none", ...blank };
   // Gaps come first (the months before the books start), so the reads line up with the months after them.
   const gaps = earlier.length - reads.length;
   const data = [...earlier.map((_, i) => reads[i - gaps]?.data), thisMonth];
   const start = booksStart ?? null;
   const revenue = barsFrom(slots, start, data, (d) => d.revenue.totalCents);
   const expenses = barsFrom(slots, start, data, (d) => d.expenses.totalCents);
-  return { revenue, expenses, kept: revenue && expenses ? keptBars(revenue, expenses) : null };
+  // A month with no data: still loading, or its read failed (a failed refetch keeps the month's earlier data).
+  if (!revenue || !expenses) return { status: reads.some((read) => read.isError) ? "failed" : "loading", ...blank };
+  return { status: "ready", revenue, expenses, kept: keptBars(revenue, expenses) };
+}
+
+/**
+ * The three tiles. Each change line is against the same days last month, and only when the books cover all of those
+ * days (`compared`, B13). Kept's change is in dollars, from one more read of those days (`priorKept`); a loss reads
+ * "Lost $X" to a screen reader (B12).
+ */
+function Tiles(props: { data: Dashboard; six: SixMonths; compared: boolean; priorKept: bigint | null }) {
+  const { data, six, compared, priorKept } = props;
+  const lastMonth = shortMonth(data.prior.from.slice(0, 7));
+  const line = (pct: number | null) => (compared ? (changeLine(pct, lastMonth) ?? undefined) : undefined);
+  const kept = keptOf(data);
+  return (
+    <div className="mb-home__figures">
+      <FigureTile
+        label="Money in"
+        value={<Counted id="home-money-in" cents={data.revenue.totalCents} />}
+        term="Revenue"
+        note={line(data.revenue.changePct)}
+        chart={<Bars label="Money in" bars={six.revenue} status={six.status} tone="teal" id="home-bars-in" />}
+      />
+      <FigureTile
+        label="Money out"
+        value={<Counted id="home-money-out" cents={data.expenses.totalCents} />}
+        term="Expenses"
+        note={line(data.expenses.changePct)}
+        chart={<Bars label="Money out" bars={six.expenses} status={six.status} tone="slate" id="home-bars-out" />}
+      />
+      <FigureTile
+        label="Kept"
+        value={<Counted id="home-kept" cents={kept} srFormat={keptWords} />}
+        term="Net income"
+        note={(compared ? keptChange(kept, priorKept, lastMonth) : null) ?? undefined}
+        chart={<Bars label="Kept" bars={six.kept} status={six.status} tone="kept" id="home-bars-kept" />}
+        kept
+      />
+    </div>
+  );
 }
 
 /**
  * "[Month] so far" (spec §5.2, §10a.2): money in, money out and what was kept this month to date, from the tiles' own
  * read compared with the same days last month (the letter keeps its own read). Kept is the difference (the dashboard
- * has no net figure); its change is in dollars, from one more read of those same days, and left out if that fails.
- * Each tile carries six months of bars. Nothing shows while the figures load, never `$0`.
+ * has no net figure); its change is from one more read of those same days, made only when the books cover them all,
+ * and left out if it fails. Each tile carries six months of bars. Nothing shows while the figures load, never `$0`.
  */
 function MonthSoFar({ today }: { today: IsoDate }) {
   const id = useId();
@@ -65,13 +136,9 @@ function MonthSoFar({ today }: { today: IsoDate }) {
   const dashboard = useDashboard({ ...range, compare: "sameDays" });
   const data = dashboard.data;
   const start = company ? company.booksStartDate : undefined;
-  const prior = useDashboard(data && start !== undefined ? priorRange(data.prior, start) : null);
-  const bars = useSixMonths(today, start, data);
-  const lastMonth = data ? shortMonth(data.prior.from.slice(0, 7)) : "";
-  const kept = data ? toBigCents(data.revenue.totalCents) - toBigCents(data.expenses.totalCents) : 0n;
-  const priorKept = prior.data
-    ? toBigCents(prior.data.revenue.totalCents) - toBigCents(prior.data.expenses.totalCents)
-    : null;
+  const compared = data && start !== undefined ? priorRange(data.prior, start) : null;
+  const prior = useDashboard(compared);
+  const six = useSixMonths(today, start, data);
   return (
     <section className="mb-home__section" aria-labelledby={id}>
       <div className="mb-home__section-head">
@@ -79,30 +146,7 @@ function MonthSoFar({ today }: { today: IsoDate }) {
         <span className="mb-home__meta">{rangeText(range)}</span>
       </div>
       {data ? (
-        <div className="mb-home__figures">
-          <FigureTile
-            label="Money in"
-            value={<Counted id="home-money-in" cents={toBigCents(data.revenue.totalCents)} />}
-            term="Revenue"
-            note={changeLine(data.revenue.changePct, lastMonth) ?? undefined}
-            chart={<Bars label="Money in" bars={bars?.revenue ?? null} tone="teal" id="home-bars-in" />}
-          />
-          <FigureTile
-            label="Money out"
-            value={<Counted id="home-money-out" cents={toBigCents(data.expenses.totalCents)} />}
-            term="Expenses"
-            note={changeLine(data.expenses.changePct, lastMonth) ?? undefined}
-            chart={<Bars label="Money out" bars={bars?.expenses ?? null} tone="slate" id="home-bars-out" />}
-          />
-          <FigureTile
-            label="Kept"
-            value={<Counted id="home-kept" cents={kept} />}
-            term="Net income"
-            note={keptChange(kept, priorKept, lastMonth) ?? undefined}
-            chart={<Bars label="Kept" bars={bars?.kept ?? null} tone="kept" id="home-bars-kept" />}
-            kept
-          />
-        </div>
+        <Tiles data={data} six={six} compared={compared !== null} priorKept={prior.data ? keptOf(prior.data) : null} />
       ) : dashboard.isError ? (
         <p className="mb-home__note">Couldn't load this month's figures.</p>
       ) : null}

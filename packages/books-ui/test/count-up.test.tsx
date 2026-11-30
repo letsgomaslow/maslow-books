@@ -91,4 +91,20 @@ describe("CountUp", () => {
     act(() => vi.advanceTimersByTime(600));
     expect(negative.container.textContent).toBe("-$157.50");
   });
+
+  test("srFormat words what a screen reader hears, while counting and after; the figure shows format's", () => {
+    const lost = (c: bigint): string => (c < 0n ? `Lost ${dollars(-c)}` : dollars(c));
+    const kept = (cents: bigint) => <CountUp cents={cents} format={dollars} srFormat={lost} runKey="/" id="kept" />;
+    stubMotionAllowed();
+    const counting = render(kept(-4000n));
+    expect(screen.getByText("Lost $40.00", { selector: ".mb-sr-only" })).toBeTruthy();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText("Lost $40.00", { selector: ".mb-sr-only" })).toBeTruthy();
+    expect(counting.container.querySelector("[aria-hidden='true']")?.textContent).toBe("-$40.00");
+    counting.unmount();
+    // When the words are the same as the figure, the figure is just the figure.
+    vi.unstubAllGlobals();
+    const same = render(kept(4000n));
+    expect(same.container.innerHTML).toBe("$40.00");
+  });
 });

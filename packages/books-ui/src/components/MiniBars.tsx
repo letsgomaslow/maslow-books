@@ -1,36 +1,7 @@
 import type { CSSProperties, ReactElement } from "react";
-import type { IsoDate } from "../api/types";
-import { formatDate, formatMonth, monthOf } from "../format/date";
-import { dollars } from "../format/money";
+import type { MonthBar } from "../screens/home/monthBars";
 import { useFirstOnVisit } from "./CountUp";
 import { usePrefersReducedMotion } from "./motion";
-
-/** One month's bar. `cents` null is a gap (before the books start), never a zero bar. */
-export interface MonthBar {
-  /** `YYYY-MM`. */
-  month: string;
-  cents: bigint | null;
-  /** The books' start, on the month they start in: the bar covers only the days from it. */
-  from?: IsoDate;
-}
-
-/** "Oct", from `2026-10`. */
-export const shortMonth = (month: string): string => formatMonth(monthOf(`${month}-01`)).slice(0, 3);
-
-/**
- * The bars' text alternative (spec §5.2, §10a.5): "Kept, last 6 months: Jun before the books start, Aug from Aug 15
- * $300.00, Oct lost $40.00, Nov so far $1,214.50". The last bar is this month so far; `lost` says a negative in words.
- */
-export function barsSummary(label: string, bars: MonthBar[], lost: boolean): string {
-  const parts = bars.map((b, i) => {
-    const name = i === bars.length - 1 ? `${shortMonth(b.month)} so far` : shortMonth(b.month);
-    if (b.cents === null) return `${name} before the books start`;
-    const from = b.from ? ` from ${formatDate(b.from, "short")}` : "";
-    const amount = lost && b.cents < 0n ? `lost ${dollars(-b.cents)}` : dollars(b.cents);
-    return `${name}${from} ${amount}`;
-  });
-  return `${label}, last ${bars.length} months: ${parts.join(", ")}`;
-}
 
 /** A share of `span` as a percentage, to two places. */
 const percent = (cents: bigint, span: bigint): number => Number((cents * 10000n) / span) / 100;
@@ -43,8 +14,8 @@ function barStyle(cents: bigint, base: number, span: bigint): CSSProperties {
 }
 
 export interface MiniBarsProps {
-  /** Names the bars in the text alternative: "Money in". */
-  label: string;
+  /** The text alternative: each month in words (`barsSummary`). */
+  summary: string;
   /** Oldest first; the last is this month so far, drawn solid. */
   bars: MonthBar[];
   tone: "teal" | "slate" | "kept";
@@ -60,7 +31,7 @@ export interface MiniBarsProps {
  * scaled between the largest month and the deepest loss. The bars grow up (or down) from the baseline the first time
  * they show on a visit, unless the person asked for less motion; a refetch or a remount on the visit redraws nothing.
  */
-export function MiniBars({ label, bars, tone, id, runKey }: MiniBarsProps): ReactElement {
+export function MiniBars({ summary, bars, tone, id, runKey }: MiniBarsProps): ReactElement {
   const reduced = usePrefersReducedMotion();
   const first = useFirstOnVisit(runKey, id);
   let top = 0n;
@@ -75,7 +46,7 @@ export function MiniBars({ label, bars, tone, id, runKey }: MiniBarsProps): Reac
     <div
       className={`mb-bars mb-bars--${tone}`}
       role="img"
-      aria-label={barsSummary(label, bars, tone === "kept")}
+      aria-label={summary}
       data-grow={first && !reduced ? "" : undefined}
     >
       {bars.map((b, i) => (

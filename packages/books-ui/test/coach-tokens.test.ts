@@ -69,6 +69,24 @@ describe("the Coach token layer", () => {
     expect(coach).toMatch(/prefers-reduced-motion: reduce\) \{\s*:root \{[^}]*--coach-settle-step: 0ms;/);
   });
 
+  test("the bars' grow ends with the 900ms count-up: 600ms plus 5 steps of 60ms, all zeroed under reduced motion", () => {
+    const root = rule(coach, ":root");
+    const ms = (name: string): number => Number.parseInt(new RegExp(`${name}:\\s*(\\d+)ms`).exec(root)?.[1] ?? "", 10);
+    expect(ms("--coach-dur-bars") + 5 * ms("--coach-bars-step")).toBe(ms("--coach-dur-count"));
+    const home = read("home.css");
+    expect(rule(home, ".mb-bars[data-grow] .mb-bars__bar")).toContain(
+      "animation: mb-bars-grow var(--coach-dur-bars) var(--coach-curve) backwards;",
+    );
+    for (const n of [2, 3, 4, 5, 6]) {
+      expect(rule(home, `.mb-bars[data-grow] .mb-bars__slot:nth-child(${n}) .mb-bars__bar`)).toContain(
+        `animation-delay: calc(var(--coach-bars-step) * ${n - 1});`,
+      );
+    }
+    for (const name of ["--coach-dur-bars", "--coach-bars-step"]) {
+      expect(coach).toMatch(new RegExp(`prefers-reduced-motion: reduce\\) \\{\\s*:root \\{[^}]*${name}: 0ms;`));
+    }
+  });
+
   test("links are teal and the focus ring is the Maslow teal with a navy inner line", () => {
     expect(rule(coach, ":root")).toContain("--action-link: var(--coach-teal);");
     const focus = rule(coach, ":focus-visible");

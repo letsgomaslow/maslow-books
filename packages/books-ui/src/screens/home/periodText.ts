@@ -45,3 +45,14 @@ export function comparedWith(prior: DateRange, period: DateRange): string {
   if (prior.from === `${from.year}-01-01` && prior.to === `${from.year}-12-31`) return String(from.year);
   return rangeText(prior);
 }
+
+/**
+ * `+12% vs September`: always a sign and a word, never colour alone. Nothing against something is "None this period",
+ * never −100%.
+ */
+export function formatChange(pct: number | null, against: string): string {
+  if (pct === null) return `Nothing in ${against} to compare`;
+  if (pct <= -100) return `None this period, vs ${against}`;
+  const sign = pct > 0 ? "+" : pct < 0 ? "-" : "";
+  return `${sign}${Math.abs(pct)}% vs ${against}`;
+}

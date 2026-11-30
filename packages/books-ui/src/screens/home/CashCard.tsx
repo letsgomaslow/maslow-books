@@ -1,13 +1,11 @@
 import { useId, useRef, useState } from "react";
-import { useLocation } from "react-router";
 import { useDashboard } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { Dashboard, IsoDate } from "../../api/types";
 import { AreaChart, TOO_FEW_POINTS } from "../../components/AreaChart";
-import { CountUp } from "../../components/CountUp";
+import { Counted } from "../../components/CountUp";
 import { useNarrow } from "../../components/shell/useNarrow";
 import { markerStyle, useSlidingMarker } from "../../components/useSlidingMarker";
-import { dollars } from "../../format/money";
 import {
   CHART_RANGES,
   type ChangeChip,
@@ -98,12 +96,11 @@ function Chip({ chip }: { chip: ChangeChip }) {
 
 /** Cash on hand today, counting up on the visit's first view, and its change since last month end. */
 function CashFigure({ now, failed, chip }: { now: bigint | null; failed: boolean; chip: ChangeChip | null }) {
-  const { pathname } = useLocation();
   return (
     <>
       {now !== null ? (
         <p className="mb-cash__figure mb-num">
-          <CountUp id="home-cash" cents={now} format={dollars} runKey={pathname} />
+          <Counted id="home-cash" cents={now} />
         </p>
       ) : failed ? (
         <p className="mb-home__note">Couldn't load cash on hand.</p>

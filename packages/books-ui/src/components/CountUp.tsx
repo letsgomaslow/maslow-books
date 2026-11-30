@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
+import { useLocation } from "react-router";
+import { type CentsInput, dollars, toBigCents } from "../format/money";
 import { usePrefersReducedMotion } from "./motion";
 
 const FALLBACK_MS = 900;
@@ -42,15 +44,29 @@ export interface CountUpProps {
   runKey: string;
   /** Names the figure on its page, so a remount on the same visit (a retry, a switch) doesn't count it again. */
   id: string;
+  /** What a screen reader hears, when it differs from what shows: Kept's "-$40.00" is read "Lost $40.00". */
+  srFormat?: (cents: bigint) => string;
+}
+
+/** The final figure: as shown, or, when a screen reader should hear it in other words, shown and spoken apart. */
+function Final({ shown, spoken }: { shown: string; spoken: string }): ReactElement {
+  if (spoken === shown) return <>{shown}</>;
+  return (
+    <>
+      <span className="mb-sr-only">{spoken}</span>
+      <span aria-hidden="true">{shown}</span>
+    </>
+  );
 }
 
 /**
  * A money figure that counts up from 0 over `--coach-dur-count` (spec §6 #6), the first time it shows for a `runKey`.
  * Screen readers get the final value at once in a visually hidden span; the counting digits are `aria-hidden`. The
  * count is display-only: it interpolates in `Number`, and the figure always ends on `format(cents)` itself. A new
- * value for the same key (a refetch, a period change), or the same figure mounting again on the visit, shows at once. Under reduced motion only the final value shows.
+ * value for the same key (a refetch, a period change), or the same figure mounting again on the visit, shows at once.
+ * Under reduced motion only the final value shows.
  */
-export function CountUp({ cents, format, runKey, id }: CountUpProps) {
+export function CountUp({ cents, format, runKey, id, srFormat }: CountUpProps) {
   const reduced = usePrefersReducedMotion();
   const [progress, setProgress] = useState<{ key: string; t: number }>({ key: runKey, t: 0 });
   const key = countedKey(runKey, id);
@@ -69,13 +85,29 @@ export function CountUp({ cents, format, runKey, id }: CountUpProps) {
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
   }, [counting, runKey, key]);
-  if (!counting) return <>{format(cents)}</>;
+  const spoken = (srFormat ?? format)(cents);
+  if (!counting) return <Final shown={format(cents)} spoken={spoken} />;
   const t = progress.key === runKey ? progress.t : 0;
   const shown = BigInt(Math.round(Number(cents) * easeOutCubic(t)));
   return (
     <>
-      <span className="mb-sr-only">{format(cents)}</span>
+      <span className="mb-sr-only">{spoken}</span>
       <span aria-hidden="true">{format(shown)}</span>
     </>
   );
+}
+
+/**
+ * A tile's money figure that counts up on its page's first view (spec §6 #6), keyed on the route: Home's and Money's
+ * tiles. `format` says how it reads (dollars by default), `srFormat` how a screen reader hears it when that differs.
+ */
+export function Counted(props: {
+  id: string;
+  cents: CentsInput;
+  format?: (cents: bigint) => string;
+  srFormat?: (cents: bigint) => string;
+}): ReactElement {
+  const { pathname } = useLocation();
+  const { id, cents, format = dollars, srFormat } = props;
+  return <CountUp id={id} cents={toBigCents(cents)} format={format} runKey={pathname} srFormat={srFormat} />;
 }

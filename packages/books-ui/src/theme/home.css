@@ -99,7 +99,8 @@
 
 /*
  * Six months of bars under each tile (spec §5.2, §10a.5): this month solid, the others lighter. A gap is an empty
- * slot, a real $0 a hairline on the baseline, a loss hangs below the baseline. Bars grow from the baseline once.
+ * slot, a real $0 a hairline on the baseline, a loss hangs below the baseline. Bars grow from the baseline once,
+ * staggered so the last lands with the count-up. While they load, the same box stands empty and keeps their place.
  */
 .mb-bars {
   --mb-bars-tone: var(--coach-teal);
@@ -163,27 +164,37 @@
 }
 
 .mb-bars[data-grow] .mb-bars__bar {
-  animation: mb-bars-grow var(--coach-dur-count) var(--coach-curve) backwards;
+  animation: mb-bars-grow var(--coach-dur-bars) var(--coach-curve) backwards;
 }
 
 .mb-bars[data-grow] .mb-bars__slot:nth-child(2) .mb-bars__bar {
-  animation-delay: 48ms;
+  animation-delay: calc(var(--coach-bars-step) * 1);
 }
 
 .mb-bars[data-grow] .mb-bars__slot:nth-child(3) .mb-bars__bar {
-  animation-delay: 96ms;
+  animation-delay: calc(var(--coach-bars-step) * 2);
 }
 
 .mb-bars[data-grow] .mb-bars__slot:nth-child(4) .mb-bars__bar {
-  animation-delay: 144ms;
+  animation-delay: calc(var(--coach-bars-step) * 3);
 }
 
 .mb-bars[data-grow] .mb-bars__slot:nth-child(5) .mb-bars__bar {
-  animation-delay: 192ms;
+  animation-delay: calc(var(--coach-bars-step) * 4);
 }
 
 .mb-bars[data-grow] .mb-bars__slot:nth-child(6) .mb-bars__bar {
-  animation-delay: 240ms;
+  animation-delay: calc(var(--coach-bars-step) * 5);
+}
+
+/* In the bars' place when a month's read failed: a plain line, as the cash chart says it (no layout jump either way). */
+.mb-bars__note {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  margin: 8px 0 0;
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
 }
 
 @keyframes mb-bars-grow {

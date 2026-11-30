@@ -1,36 +1,16 @@
 import { useId } from "react";
-import { Link, useLocation } from "react-router";
-import type { CentsString, Dashboard, LedgerShare } from "../../api/types";
-import { CountUp } from "../../components/CountUp";
+import { Link } from "react-router";
+import type { Dashboard, LedgerShare } from "../../api/types";
+import { Counted } from "../../components/CountUp";
 import { FigureTile } from "../../components/coach/FigureTile";
 import type { Period } from "../../components/shell/period";
-import { dollars, toBigCents } from "../../format/money";
-import { comparedWith, rangeText } from "../home/periodText";
+import { dollars, signedDollars } from "../../format/money";
+import { comparedWith, formatChange, rangeText } from "../home/periodText";
 
 /** Categories listed per side (the API sends up to 15). */
 const TOP_CATEGORIES = 5;
 
-/**
- * `+12% vs September`: always a sign and a word, never colour alone. Nothing against something is "None this period",
- * never −100%.
- */
-export function formatChange(pct: number | null, against: string): string {
-  if (pct === null) return `Nothing in ${against} to compare`;
-  if (pct <= -100) return `None this period, vs ${against}`;
-  const sign = pct > 0 ? "+" : pct < 0 ? "-" : "";
-  return `${sign}${Math.abs(pct)}% vs ${against}`;
-}
-
 const percent = (pct: number | null): string => (pct === null ? "No money in" : `${pct}%`);
-
-/** A dollar figure that counts up on the page's first view (spec §6 #6); `format` says how it reads. */
-function Counted(props: { id: string; cents: CentsString; format?: (cents: bigint) => string }) {
-  const { pathname } = useLocation();
-  return <CountUp id={props.id} cents={toBigCents(props.cents)} format={props.format ?? dollars} runKey={pathname} />;
-}
-
-/** `+$50.00` / `-$157.50` / `$0.00`: cash added always says which way it went. */
-export const signedDollars = (cents: bigint): string => (cents > 0n ? `+${dollars(cents)}` : dollars(cents));
 
 function monthsLeft(months: number | null): string {
   if (months === null) return "Cash is growing";

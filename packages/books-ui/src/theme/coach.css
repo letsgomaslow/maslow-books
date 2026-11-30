@@ -76,6 +76,9 @@
   --coach-dur-count: 900ms;
   /* Page settle: six steps of 48ms plus the 180ms fade end at 420ms. */
   --coach-settle-step: 48ms;
+  /* Home's six bars: each grows in 600ms, 60ms apart, so the last lands with the 900ms count-up. */
+  --coach-dur-bars: 600ms;
+  --coach-bars-step: 60ms;
   --coach-ease: var(--coach-dur-fast) var(--coach-curve);
   --coach-ease-sheet: var(--coach-dur-sheet) var(--coach-curve);
   --coach-shadow-1: 0 1px 2px rgba(25, 35, 50, 0.06), 0 4px 16px rgba(25, 35, 50, 0.06);
@@ -142,6 +145,8 @@ body {
     --coach-dur-sheet: 0ms;
     --coach-dur-count: 0ms;
     --coach-settle-step: 0ms;
+    --coach-dur-bars: 0ms;
+    --coach-bars-step: 0ms;
   }
 
   .mb-settle,

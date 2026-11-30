@@ -30,6 +30,9 @@ export function dollars(cents: CentsInput): string {
   return value < 0n ? `-$${formatCents(-value)}` : `$${formatCents(value)}`;
 }
 
+/** `+$50.00` / `-$157.50` / `$0.00`: a change in money always says which way it went. */
+export const signedDollars = (cents: bigint): string => (cents > 0n ? `+${dollars(cents)}` : dollars(cents));
+
 /** Sum of cent strings, in bigint. */
 export function sumCents(values: readonly CentsInput[]): bigint {
   return values.reduce<bigint>((acc, v) => acc + toBigCents(v), 0n);
