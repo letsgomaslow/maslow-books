@@ -1,6 +1,6 @@
 import type { IsoDate } from "../../api/types";
 import { formatDate } from "../../format/date";
-import { formatCents } from "../../format/money";
+import { dollars, formatCents } from "../../format/money";
 
 export interface SeriesPoint {
   /** The week's Monday. */
@@ -21,7 +21,16 @@ export function seriesSummary(title: string, points: SeriesPoint[]): string {
   return `${title}, ${weeks}, from ${formatCents(min)} to ${formatCents(max)}; latest ${formatCents(last.cents)}`;
 }
 
-function extent(points: SeriesPoint[]): { min: bigint; max: bigint } {
+/** "Cash on hand, 13 weeks, from $A to $B; today $C": the cash chart's text alternative (spec §5.1), in dollars. */
+export function cashSummary(title: string, points: { cents: bigint }[]): string {
+  const last = points.at(-1);
+  if (!last) return `${title}: no data`;
+  const { min, max } = extent(points);
+  const weeks = `${points.length} ${points.length === 1 ? "week" : "weeks"}`;
+  return `${title}, ${weeks}, from ${dollars(min)} to ${dollars(max)}; today ${dollars(last.cents)}`;
+}
+
+function extent(points: { cents: bigint }[]): { min: bigint; max: bigint } {
   let min = points[0]?.cents ?? 0n;
   let max = min;
   for (const p of points) {

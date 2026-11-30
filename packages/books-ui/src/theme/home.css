@@ -97,6 +97,256 @@
   gap: 12px;
 }
 
+/* Cash on hand (spec §5.1): the figure, its change chip, the range switch with the runway beside it, then the chart. */
+.mb-cash {
+  gap: 14px;
+}
+
+.mb-cash__top {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.mb-cash__lead {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.mb-cash__label {
+  margin: 0;
+  font: var(--coach-type-small);
+  font-weight: 700;
+  color: var(--coach-muted);
+}
+
+.mb-cash .mb-cash__figure {
+  margin: 0;
+  font: var(--coach-type-figure-hero);
+  letter-spacing: var(--coach-track-figure);
+  color: var(--coach-navy);
+  overflow-wrap: anywhere;
+}
+
+.mb-cash__chip {
+  margin: 0;
+  padding: 2px 10px;
+  border-radius: var(--coach-radius-pill);
+  font: var(--coach-type-term);
+  font-weight: 700;
+  color: var(--coach-teal-deep);
+  background: var(--coach-mint);
+}
+
+.mb-cash__chip[data-direction="down"] {
+  color: var(--coach-amber-ink);
+  background: var(--coach-amber-bg);
+}
+
+.mb-cash__chip[data-direction="flat"] {
+  color: var(--coach-muted);
+  background: var(--coach-soft);
+}
+
+.mb-cash__side {
+  display: grid;
+  flex: none;
+  gap: 10px;
+  justify-items: end;
+  text-align: right;
+}
+
+.mb-cash .mb-cash__runway {
+  max-width: 24ch;
+  margin: 0;
+  font: var(--coach-type-small);
+  color: var(--coach-muted);
+}
+
+.mb-cash__runway b {
+  display: block;
+  font: var(--coach-type-section);
+  color: var(--coach-navy);
+}
+
+/* The range switch: a soft track whose white knob glides to the checked option (spec §6 #8). */
+.mb-range {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--coach-radius-control);
+  background: var(--coach-soft);
+}
+
+.mb-range__option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font: var(--coach-type-term);
+  font-weight: 800;
+  color: var(--coach-muted);
+  cursor: pointer;
+  transition: color var(--coach-dur-sheet) var(--coach-curve);
+}
+
+.mb-range__option[data-checked] {
+  color: var(--coach-navy);
+}
+
+/* Before the knob is measured (or with nothing to measure) the checked option draws its own ground. */
+.mb-range:not([data-sliding]) .mb-range__option[data-checked] {
+  background: var(--coach-card);
+  box-shadow: var(--coach-shadow-1);
+}
+
+.mb-range__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mb-range__option:has(.mb-range__input:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 1px var(--coach-navy);
+}
+
+.mb-range__knob {
+  top: 3px;
+  bottom: 3px;
+  border-radius: 8px;
+  background: var(--coach-card);
+  box-shadow: var(--coach-shadow-1);
+}
+
+/* The chart, and "Loading…" over it while a new range loads (the old line stays, dimmed). */
+.mb-cash__chart {
+  position: relative;
+  min-width: 0;
+}
+
+.mb-cash .mb-cash__status {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+  font: var(--coach-type-small);
+  color: var(--coach-navy);
+}
+
+.mb-area {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  transition: opacity var(--coach-dur-fast) var(--coach-curve);
+}
+
+.mb-area[data-stale] {
+  opacity: 0.4;
+}
+
+.mb-area__svg {
+  display: block;
+  width: 100%;
+  height: 96px;
+  overflow: visible;
+}
+
+.mb-area__stop {
+  stop-color: var(--coach-teal);
+}
+
+.mb-area__stop--top {
+  stop-opacity: 0.28;
+}
+
+.mb-area__stop--bottom {
+  stop-opacity: 0;
+}
+
+.mb-area__line {
+  fill: none;
+  stroke: var(--coach-teal);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The line draws in (pathLength is 1): over the count-up's time on first view, faster after a range switch. */
+.mb-area__line--draw {
+  stroke-dasharray: 1;
+  animation: mb-area-draw var(--coach-dur-count) var(--coach-curve) backwards;
+}
+
+.mb-cash[data-switched] .mb-area__line--draw {
+  animation-duration: var(--coach-dur-sheet);
+}
+
+@keyframes mb-area-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.mb-area__dates {
+  display: flex;
+  justify-content: space-between;
+  font: var(--coach-type-term);
+  color: var(--coach-muted);
+}
+
+/* On a phone the switch sits under the figure, full width with 44px options, and the runway under it. */
+.mb-cash--phone .mb-cash__top {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.mb-cash--phone .mb-cash__side {
+  justify-items: stretch;
+  text-align: left;
+}
+
+.mb-cash--phone .mb-range {
+  display: flex;
+}
+
+.mb-cash--phone .mb-range__option {
+  flex: 1 1 0;
+  min-height: 44px;
+}
+
+.mb-cash--phone .mb-cash__runway {
+  max-width: none;
+}
+
+.mb-cash--phone .mb-cash__runway b {
+  display: inline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mb-area__line--draw {
+    animation: none;
+  }
+
+  .mb-area {
+    transition: none;
+  }
+}
+
 .mb-coming__lines {
   display: flex;
   flex-direction: column;

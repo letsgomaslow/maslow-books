@@ -11,6 +11,7 @@ import { useQuestionsSummary } from "../../components/shell/useQuestionsCount";
 import { todayIso } from "../../format/date";
 import { dollars, toBigCents } from "../../format/money";
 import { GettingStartedCard } from "../onboarding/GettingStartedCard";
+import { CashCard } from "./CashCard";
 import { ComingUp } from "./ComingUp";
 import { Letter, monthToDate } from "./Letter";
 import { monthName } from "./needsYouText";
@@ -90,9 +91,10 @@ function QuestionsCard({ readOnly }: { readOnly: boolean }) {
 }
 
 /**
- * Home (spec §6.1): a calm letter from a good bookkeeper in one 720px column. The date and the letter, this month's
- * three figures, the Questions card, then Coming up. It reads only data the app already has and offers no write: every
- * button goes somewhere. A `from`/`to` in the URL (old Home links) is ignored.
+ * Home (spec §6.1, Phase 2b §10a.1): a calm letter from a good bookkeeper in one 720px column. The date and the
+ * letter, Getting started, cash on hand with its chart, this month's three figures, the Questions card, then Coming up.
+ * It reads only data the app already has and offers no write: every button goes somewhere. A `from`/`to` in the URL
+ * (old Home links) is ignored.
  */
 export function HomeScreen({ today: todayProp }: { today?: IsoDate }) {
   const today = todayProp ?? todayIso();
@@ -102,6 +104,7 @@ export function HomeScreen({ today: todayProp }: { today?: IsoDate }) {
     <div className="mb-home">
       <Letter today={today} readOnly={readOnly} />
       <GettingStartedCard />
+      <CashCard today={today} />
       <MonthSoFar today={today} />
       <QuestionsCard readOnly={readOnly} />
       <ComingUp today={today} readOnly={readOnly} />
