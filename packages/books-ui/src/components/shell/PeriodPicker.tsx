@@ -10,6 +10,7 @@ import {
   type YearMonth,
 } from "../../format/date";
 import { Button } from "../Button";
+import { markerStyle, useSlidingMarker } from "../useSlidingMarker";
 import { type Period, type PeriodPreset, PRESET_LABELS, presetPeriod, usePeriod } from "./period";
 
 export interface PeriodPickerProps {
@@ -26,6 +27,8 @@ export interface PeriodPickerProps {
 export function PeriodPicker({ booksStartDate, today }: PeriodPickerProps) {
   const period = usePeriod({ today });
   const [customOpen, setCustomOpen] = useState(false);
+  const presets = useRef<HTMLFieldSetElement>(null);
+  const marker = useSlidingMarker(presets, '.mb-chip[aria-pressed="true"]', [period.kind]);
   const start = monthOf(booksStartDate);
   const end = monthOf(period.today);
   const months = monthsBetween(start, end);
@@ -43,7 +46,7 @@ export function PeriodPicker({ booksStartDate, today }: PeriodPickerProps) {
 
   return (
     <div className="mb-period">
-      <fieldset className="mb-period__presets">
+      <fieldset ref={presets} className="mb-period__presets" data-sliding={marker ? "" : undefined}>
         <legend className="mb-sr-only">Period</legend>
         {(Object.keys(PRESET_LABELS) as PeriodPreset[]).map((p) => (
           <button
@@ -65,6 +68,7 @@ export function PeriodPicker({ booksStartDate, today }: PeriodPickerProps) {
         >
           Custom
         </button>
+        {marker ? <span className="mb-marker mb-marker--chip" aria-hidden="true" style={markerStyle(marker)} /> : null}
         {customOpen ? (
           <CustomRange
             initial={period}
@@ -92,13 +96,19 @@ interface TimelineProps {
 
 function MonthTimeline({ months, period, onMonth }: TimelineProps) {
   const endRef = useRef<HTMLButtonElement>(null);
+  const strip = useRef<HTMLFieldSetElement>(null);
+  const marker = useSlidingMarker(strip, '.mb-timeline__month[aria-pressed="true"]', [
+    period.from,
+    period.to,
+    months.length,
+  ]);
   // Keep the end of the selected range in view, e.g. after a preset is chosen.
   useEffect(() => {
     if (period.from && period.to) endRef.current?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [period.from, period.to]);
   const lastInRange = months.filter((m) => firstDay(m) <= period.to && lastDay(m) >= period.from).at(-1);
   return (
-    <fieldset className="mb-timeline">
+    <fieldset ref={strip} className="mb-timeline" data-sliding={marker ? "" : undefined}>
       <legend className="mb-sr-only">Months</legend>
       {months.map((m) => {
         const inRange = firstDay(m) <= period.to && lastDay(m) >= period.from;
@@ -124,6 +134,7 @@ function MonthTimeline({ months, period, onMonth }: TimelineProps) {
           </div>
         );
       })}
+      {marker ? <span className="mb-marker mb-marker--month" aria-hidden="true" style={markerStyle(marker)} /> : null}
     </fieldset>
   );
 }

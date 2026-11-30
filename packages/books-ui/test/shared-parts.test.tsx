@@ -209,6 +209,15 @@ describe("overlays move in and out (spec §6 #1, #4, #5)", () => {
     expect(rule(".mb-help-term__popover")).toContain("transform-origin: top left");
   });
 
+  test("an entry animation fills backwards only, so a finished one leaves no transform behind", () => {
+    for (const selector of [".mb-dialog", ".mb-help-term__popover", ".mb-overlay--panel > .mb-panel", ".mb-toast"]) {
+      expect(rule(selector), selector).toMatch(/var\(--coach-curve\) backwards;/);
+    }
+    for (const selector of [".mb-overlay--panel > .mb-panel", ".mb-toast"]) {
+      expect(rule(`${selector}[data-state="closing"]`), selector).toMatch(/var\(--coach-curve\) both;/);
+    }
+  });
+
   test("toasts slide up from below and back down on dismiss", () => {
     const enter = fromTo(animation(".mb-toast", "var(--coach-dur-sheet)"));
     expect(enter.from).toMatch(/transform: translateY\(\d+%\)/);

@@ -60,8 +60,9 @@ async function importChecking(page: Page, files: StatementFiles): Promise<void> 
   // The categories load apart from the review: Enter before they arrive picks nothing and Apply stays disabled.
   await expect(page.getByRole("option", { name: "Credit Card Payments in Transit", exact: true })).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(category).toHaveValue("Credit Card Payments in Transit");
-  await page.getByRole("button", { name: "Apply to Summit Rewards" }).click();
+  const apply = page.getByRole("button", { name: "Apply to Summit Rewards" });
+  await expect(apply).toBeEnabled();
+  await apply.click();
   await expect(reviewRows(page).filter({ hasText: "Payment to Summit Rewards Card" })).toContainText(
     "Credit Card Payments in Transit",
   );

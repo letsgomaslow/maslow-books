@@ -1,6 +1,8 @@
+import { useRef } from "react";
 import { Link, useLocation } from "react-router";
 import { useInvoices, useMercuryConnection } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
+import { markerStyle, useSlidingMarker } from "../useSlidingMarker";
 import { activeArea, activeNavItem, areaPages, type NavItem } from "./nav";
 import { usePeriodSearch } from "./period";
 
@@ -23,12 +25,14 @@ function useMoneyConditions(): Conditions {
   };
 }
 
-/** The pill links, the current one marked; each keeps the selected period. */
+/** The pill links, the current one marked (a marker slides under it); each keeps the selected period. */
 function Pills({ pages, pathname }: { pages: NavItem[]; pathname: string }) {
   const current = activeNavItem(pages, pathname);
   const search = usePeriodSearch();
+  const nav = useRef<HTMLElement>(null);
+  const marker = useSlidingMarker(nav, '[aria-current="page"]', [current, pages.length]);
   return (
-    <nav aria-label="In this section" className="mb-pills">
+    <nav ref={nav} aria-label="In this section" className="mb-pills" data-sliding={marker ? "" : undefined}>
       {pages.map((page) => (
         <Link
           key={page.to}
@@ -39,6 +43,7 @@ function Pills({ pages, pathname }: { pages: NavItem[]; pathname: string }) {
           {page.label}
         </Link>
       ))}
+      {marker ? <span className="mb-marker mb-pills__marker" aria-hidden="true" style={markerStyle(marker)} /> : null}
     </nav>
   );
 }

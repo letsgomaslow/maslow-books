@@ -1,7 +1,9 @@
+import { useRef } from "react";
 import { Link, useLocation } from "react-router";
 import { Badge } from "../Badge";
 import { Icon } from "../icons";
 import { MaslowLogo } from "../MaslowLogo";
+import { markerStyle, useSlidingMarker } from "../useSlidingMarker";
 import { CompanySwitcher } from "./CompanySwitcher";
 import { activeArea, COACH_AREAS } from "./nav";
 import { usePeriodSearch } from "./period";
@@ -19,7 +21,8 @@ export interface CoachHeaderProps {
 
 /**
  * The five areas as links, in the header (wide) or the bottom bar (narrow); only one of the two is ever rendered.
- * Each keeps the selected period. The current area has `aria-current="page"`; Questions carries the waiting count.
+ * Each keeps the selected period. The current area has `aria-current="page"` and the marker beneath it, which slides
+ * to the next current tab; Questions carries the waiting count.
  */
 export function MainTabs({ placement }: { placement: "header" | "bottom" }) {
   const { pathname } = useLocation();
@@ -27,8 +30,10 @@ export function MainTabs({ placement }: { placement: "header" | "bottom" }) {
   const search = usePeriodSearch();
   const waiting = useQuestionsCount();
   const block = placement === "header" ? "mb-tabs" : "mb-bottom-tabs";
+  const nav = useRef<HTMLElement>(null);
+  const marker = useSlidingMarker(nav, '[aria-current="page"]', [current, placement, waiting ?? 0]);
   return (
-    <nav aria-label="Main" className={block}>
+    <nav ref={nav} aria-label="Main" className={block} data-sliding={marker ? "" : undefined}>
       {COACH_AREAS.map((area) => {
         const count = area.id === "questions" ? waiting : null;
         return (
@@ -45,6 +50,7 @@ export function MainTabs({ placement }: { placement: "header" | "bottom" }) {
           </Link>
         );
       })}
+      {marker ? <span className={`mb-marker ${block}__marker`} aria-hidden="true" style={markerStyle(marker)} /> : null}
     </nav>
   );
 }

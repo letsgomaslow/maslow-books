@@ -199,9 +199,35 @@ fieldset {
   gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
+  position: relative;
+}
+
+/*
+ * The sliding marker (spec §6 #8, useSlidingMarker): one `.mb-marker` in each strip, moved with a transform to sit under
+ * the current item. It is behind the items (they are positioned above it) and takes no clicks. With no marker yet
+ * (before the first measurement, or nothing to measure) the strip has no `data-sliding` and the current item draws its
+ * own mark, below; the items keep `aria-current`, weight and colour either way, so the marker is never the only cue.
+ */
+.mb-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+  transition:
+    transform var(--coach-dur-sheet) var(--coach-curve),
+    width var(--coach-dur-sheet) var(--coach-curve);
+}
+
+.mb-tabs__marker {
+  border-radius: var(--coach-radius-control);
+  background: var(--coach-soft);
+  box-shadow: inset 0 -3px 0 var(--coach-teal);
 }
 
 .mb-tabs__link {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -231,6 +257,16 @@ fieldset {
   box-shadow:
     inset 0 -3px 0 var(--coach-teal),
     0 0 0 1px var(--coach-navy);
+}
+
+/* With the marker drawing the ground and the underline, the current tab keeps only the focus ring's inner line. */
+.mb-tabs[data-sliding] .mb-tabs__link[aria-current="page"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.mb-tabs[data-sliding] .mb-tabs__link[aria-current="page"]:focus-visible {
+  box-shadow: 0 0 0 1px var(--coach-navy);
 }
 
 .mb-header__tools {
@@ -320,15 +356,28 @@ fieldset {
 
 /* The area's pills under the title (spec §6.4, §8.9), then the period picker on the pages that cover a range. */
 .mb-pills {
+  position: relative;
   display: flex;
   flex: 1 1 100%;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   min-width: 0;
-  margin-top: 8px;
+  overflow-x: auto;
+  padding: 4px;
+  margin: 4px -4px 0;
+}
+
+/* The marker is the current pill's navy ground; it spans the row between the scroller's padding. */
+.mb-pills__marker {
+  top: 4px;
+  bottom: 4px;
+  border-radius: var(--coach-radius-pill);
+  background: var(--coach-navy);
 }
 
 .mb-pills__link {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   padding: 8px 14px;
@@ -352,6 +401,10 @@ fieldset {
   color: var(--coach-card);
   border-color: var(--coach-navy);
   background: var(--coach-navy);
+}
+
+.mb-pills[data-sliding] .mb-pills__link[aria-current="page"] {
+  background: transparent;
 }
 
 .mb-page-header__period {
@@ -412,7 +465,7 @@ fieldset {
   box-shadow: var(--app-shadow-popup);
   /* Help pops up (spec §6 #4): it grows from its top-left corner, under the "?"; it replays on each unhide. */
   transform-origin: top left;
-  animation: mb-pop-in var(--coach-dur-fast) var(--coach-curve) both;
+  animation: mb-pop-in var(--coach-dur-fast) var(--coach-curve) backwards;
 }
 
 /* Teal fails on navy and the Maslow teal is for focus and Undo only: the link is white and underlined. */
@@ -543,10 +596,32 @@ fieldset {
   border-color: var(--coach-navy);
 }
 
+.mb-period__presets .mb-chip {
+  position: relative;
+  z-index: 1;
+}
+
 .mb-chip[aria-pressed="true"] {
   color: var(--coach-card);
   background: var(--coach-navy);
   border-color: var(--coach-navy);
+}
+
+/* The presets wrap onto rows on a phone, where one sideways slide would land on the wrong row: no marker there. */
+.mb-marker--chip {
+  display: none;
+  border-radius: var(--coach-radius-pill);
+  background: var(--coach-navy);
+}
+
+@media (min-width: 800px) {
+  .mb-marker--chip {
+    display: block;
+  }
+
+  .mb-period__presets[data-sliding] .mb-chip[aria-pressed="true"] {
+    background: transparent;
+  }
 }
 
 .mb-timeline {
@@ -557,9 +632,18 @@ fieldset {
   overflow-x: auto;
   scrollbar-width: thin;
   padding: 2px 2px 4px;
+  position: relative;
+}
+
+/* The selected month's fill; the strip scrolls, and the marker, a child of it, scrolls with the months. */
+.mb-marker--month {
+  top: 14px;
+  bottom: 4px;
+  background: var(--action-button);
 }
 
 .mb-timeline__cell {
+  z-index: 1;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -603,6 +687,10 @@ fieldset {
   color: var(--action-button-ink);
   background: var(--action-button);
   font-weight: 700;
+}
+
+.mb-timeline[data-sliding] .mb-timeline__month[aria-pressed="true"] {
+  background: transparent;
 }
 
 .mb-popover {
@@ -1301,7 +1389,7 @@ fieldset {
   border: 1px solid var(--coach-line);
   border-radius: var(--coach-radius-panel);
   box-shadow: var(--app-shadow-popup);
-  animation: mb-pop-in var(--coach-dur-dialog) var(--coach-curve) both;
+  animation: mb-pop-in var(--coach-dur-dialog) var(--coach-curve) backwards;
 }
 
 /* Focused by script on open: the focus ring's navy inner line joins the shadow instead of replacing it (P1). */
@@ -1377,7 +1465,7 @@ fieldset {
 
 /* Scoped to the overlay: the Coach Panel part (coach-parts.css) shares the .mb-panel class and must not slide. */
 .mb-overlay--panel > .mb-panel {
-  animation: mb-panel-in var(--coach-dur-sheet) var(--coach-curve) both;
+  animation: mb-panel-in var(--coach-dur-sheet) var(--coach-curve) backwards;
 }
 
 .mb-overlay--panel > .mb-panel[data-state="closing"] {
@@ -1441,7 +1529,7 @@ fieldset {
   background: var(--coach-navy);
   border-radius: var(--coach-radius-pill);
   box-shadow: var(--app-shadow-popup);
-  animation: mb-toast-in var(--coach-dur-sheet) var(--coach-curve) both;
+  animation: mb-toast-in var(--coach-dur-sheet) var(--coach-curve) backwards;
 }
 
 .mb-toast[data-state="closing"] {
@@ -3649,6 +3737,7 @@ kbd {
 
 .mb-bottom-tabs__link {
   position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3668,6 +3757,15 @@ kbd {
   color: var(--coach-navy);
 }
 
+/* The marker is the current tab's mint ground and 3px bar; it spans the bar's padding box inside its own padding. */
+.mb-bottom-tabs__marker {
+  top: 6px;
+  bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  border-radius: var(--coach-radius-control);
+  background: var(--coach-mint);
+  box-shadow: inset 0 3px 0 var(--coach-teal);
+}
+
 /* Teal on mint, plus marks that aren't colour: the heavier label and a 3px teal bar on top (the wide tab's underline). */
 .mb-bottom-tabs__link[aria-current="page"] {
   color: var(--coach-teal);
@@ -3681,6 +3779,15 @@ kbd {
   box-shadow:
     inset 0 3px 0 var(--coach-teal),
     0 0 0 1px var(--coach-navy);
+}
+
+.mb-bottom-tabs[data-sliding] .mb-bottom-tabs__link[aria-current="page"] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.mb-bottom-tabs[data-sliding] .mb-bottom-tabs__link[aria-current="page"]:focus-visible {
+  box-shadow: 0 0 0 1px var(--coach-navy);
 }
 
 /* The count badge (spec §8.11): teal with white 12px 800 text. */

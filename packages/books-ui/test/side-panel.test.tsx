@@ -126,6 +126,21 @@ function DeepLinked() {
   );
 }
 
+/** A panel that can be closed and reopened on other content, as a list's detail panel is. */
+function Reopenable() {
+  const [id, setId] = useState<string | null>("e7");
+  return (
+    <>
+      <button type="button" onClick={() => setId("e9")}>
+        Open e9
+      </button>
+      <SidePanel open={id !== null} onClose={() => setId(null)} title={`Entry ${id ?? "none"}`}>
+        <p>Details of {id ?? "none"}</p>
+      </SidePanel>
+    </>
+  );
+}
+
 const panelEl = () => document.querySelector<HTMLElement>(".mb-panel");
 
 describe("SidePanel motion (spec §6 #1, §10a.8)", () => {
@@ -174,6 +189,23 @@ describe("SidePanel motion (spec §6 #1, §10a.8)", () => {
     expect(panelEl()).toHaveTextContent("Entry e7");
     expect(panelEl()).toHaveTextContent("Details of e7");
     expect(panelEl()?.parentElement).toHaveAttribute("inert");
+  });
+
+  test("reopening it with other content while it is closing shows the new content", () => {
+    stubMotionAllowed();
+    vi.useFakeTimers();
+    render(<Reopenable />);
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(panelEl()).toHaveAttribute("data-state", "closing");
+    expect(panelEl()).toHaveTextContent("Details of e7");
+    fireEvent.click(screen.getByRole("button", { name: "Open e9" }));
+    expect(panelEl()).toHaveAttribute("data-state", "open");
+    expect(panelEl()).toHaveTextContent("Entry e9");
+    expect(panelEl()).toHaveTextContent("Details of e9");
+    expect(panelEl()).not.toHaveTextContent("e7");
+    // The closing timer of the first close does not take the reopened panel away.
+    act(() => vi.advanceTimersByTime(1000));
+    expect(panelEl()).toHaveTextContent("Details of e9");
   });
 
   test("a deep-linked panel that slides out still hands focus to the screen's heading", () => {
