@@ -27,6 +27,8 @@ describe("the accountant's name in the app's sentences", () => {
     expect(screen.getByText("The books for 2026 are ready for Priya.")).toBeInTheDocument();
     // The page's own title is a place, not a sentence about them.
     expect(screen.getByRole("heading", { level: 1, name: "Send to your accountant" })).toBeInTheDocument();
+    // A button holding the name may wrap (never truncated).
+    expect(screen.getByRole("button", { name: "Download package for Priya" })).toHaveClass("mb-button--wrap");
     await userEvent.click(screen.getByRole("button", { name: "Download package for Priya" }));
     const dialog = await screen.findByRole("dialog", { name: "Package for Priya, 2026" });
     expect(within(dialog).getByText("Ready for Priya")).toBeInTheDocument();

@@ -350,13 +350,18 @@ fieldset {
 
 .mb-page-header__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   margin-left: auto;
 }
 
 /* Last in the row, so the buttons keep the title's line and this one sits under both. */
 .mb-page-header__subtitle {
   flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font: 500 16px / 24px var(--font-primary);
   color: var(--coach-muted);
@@ -743,6 +748,17 @@ fieldset {
   border: 1px solid transparent;
   border-radius: var(--coach-radius-button);
   cursor: pointer;
+}
+
+/* A button that holds the accountant's name may wrap onto more lines (never truncated); touch size is kept. */
+.mb-button--wrap {
+  height: auto;
+  min-height: var(--app-control-height);
+  max-width: 100%;
+  padding-block: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 .mb-button--sm {
@@ -1443,6 +1459,7 @@ fieldset {
 .mb-panel__title {
   font: var(--coach-type-section);
   color: var(--coach-navy);
+  overflow-wrap: anywhere;
 }
 
 .mb-dialog__description {
@@ -2504,6 +2521,7 @@ kbd {
 .mb-needs__text {
   flex: 1 1 280px;
   min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text-heading);
 }
 
@@ -4675,6 +4693,8 @@ a.mb-button {
 
 /* The CPA package's download status, beside its button (announced as it changes). */
 .mb-tax__status {
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-self: center;
   font-size: 12px;
   color: var(--text-secondary);
@@ -5315,6 +5335,10 @@ a.mb-button {
   .mb-timeline__month,
   .mb-menu__item,
   .mb-toast__action {
+    min-height: 44px;
+  }
+
+  .mb-button--wrap {
     min-height: 44px;
   }
 

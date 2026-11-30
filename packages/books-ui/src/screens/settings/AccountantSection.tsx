@@ -52,7 +52,6 @@ function NameForm({ settings, readOnly }: { settings: TaxMoneySettings; readOnly
       { taxYear: settings.taxYear, accountantName: value.trim() || null },
       {
         onSuccess: () => {
-          setDraft(null);
           toast.show("Your accountant's name saved", { tone: "success" });
         },
         onError: (err) => setServer(refusal(err)),

@@ -49,9 +49,9 @@ function HashTarget({ id }: { id: string }) {
 
 /**
  * A contents list, then Your business (the owner's facts and Business details), Connections (Mercury for working
- * businesses, then the AI providers, which are app-wide), Taxes (the return filed), Your accountant (the name the app uses for them), Tags and Your data (where the
- * books and receipts live). Month lock and tax money have their own pages (`/month-end/lock`, `/taxes/tax-money`). The
- * mirror only views its own books.
+ * businesses, then the AI providers, which are app-wide), Taxes (the return filed), Your accountant (the name the app
+ * uses for them), Tags and Your data (where the books and receipts live). Month lock and tax money have their own
+ * pages (`/month-end/lock`, `/taxes/tax-money`). The mirror only views its own books.
  */
 export function SettingsScreen({ today }: { today?: IsoDate }) {
   const { company, readOnly } = useCompany();

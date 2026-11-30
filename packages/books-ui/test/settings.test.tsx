@@ -391,6 +391,9 @@ describe("Settings: Your accountant", () => {
       accountantName: "Priya",
     });
     expect(await screen.findByText("Your accountant's name saved")).toBeInTheDocument();
+    // The preview keeps the new name through the refetch (it never flips back to the old one).
+    expect(screen.getByTestId("accountant-preview")).toHaveTextContent("Priya's estimate");
+    expect(await name()).toHaveValue("Priya");
   });
 
   test("clearing the name saves null and Save waits for a change", async () => {

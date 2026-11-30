@@ -355,3 +355,42 @@ test("at 390px Tax categories stack: name and activity, then code and source, th
   expect(box.scroll).toBeLessThanOrEqual(box.client);
   await expectNoSideScroll(page);
 });
+
+// Review Focus 3 for the accountant's name: 60 characters with an unbroken word of 30, in every place it is spoken.
+// Task 16 adds `/taxes/tax-money` to NAME_PAGES.
+const LONG_ACCOUNTANT = `${"Wolfeschlegelsteinhausenbergerd".slice(0, 30)} Associates Tax and Advisory Group`.slice(
+  0,
+  60,
+);
+const NAME_PAGES = ["/settings", "/taxes/year-end", "/"];
+
+test("at 390px a 60-character accountant name doesn't widen the page (Review Focus 3)", async ({ page }) => {
+  expect(LONG_ACCOUNTANT).toHaveLength(60);
+  const companies = (await (await page.request.get("/api/companies")).json()) as { id: string; name: string }[];
+  const working = companies.find((c) => c.name === "Working books");
+  if (!working) throw new Error("the seed has no Working books");
+  const api = `/api/companies/${working.id}`;
+  const settings = (await (await page.request.get(`${api}/tax/money/settings`)).json()) as { taxYear: number };
+  const saved = await page.request.put(`${api}/tax/money/settings`, {
+    data: { taxYear: settings.taxYear, accountantName: LONG_ACCOUNTANT },
+  });
+  expect(saved.ok()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of NAME_PAGES) {
+    await page.goto(path);
+    await expect(page.getByRole("main")).toBeVisible();
+    if (path === "/settings") {
+      await expect(page.getByRole("textbox", { name: "Name (optional)" })).toHaveValue(LONG_ACCOUNTANT);
+    }
+    if (path === "/taxes/year-end") {
+      await expect(page.getByText(`Everything ${LONG_ACCOUNTANT} needs`)).toBeVisible();
+    }
+    await expectNoSideScroll(page);
+    if (path === "/taxes/year-end") {
+      // Ready or not, the header button holds the name or says "anyway"; the dialog title always names them.
+      await page.getByRole("button", { name: /^Download (package for|anyway)/ }).click();
+      await expect(page.getByRole("dialog", { name: `Package for ${LONG_ACCOUNTANT}`, exact: false })).toBeVisible();
+      await expectNoSideScroll(page);
+    }
+  }
+});

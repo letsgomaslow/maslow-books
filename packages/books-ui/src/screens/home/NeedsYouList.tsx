@@ -164,7 +164,6 @@ interface ItemLineProps {
 
 function ItemLine(props: ItemLineProps) {
   const { item, today } = props;
-  const { who } = useAccountantWords();
   switch (item.kind) {
     case "syncProblem":
       return <SyncProblem item={item} mercury={props.mercury ?? []} />;
@@ -191,7 +190,7 @@ function ItemLine(props: ItemLineProps) {
     case "readyToLock":
       return <ReadyToLock item={item} today={today} />;
     case "cpaReady":
-      return <Line text={<Link to={`/taxes/year-end?year=${item.taxYear}`}>{cpaText(item.stepsLeft, who)}</Link>} />;
+      return <CpaReady item={item} />;
   }
 }
 
@@ -208,6 +207,12 @@ export const mappingRow = (mercuryAccountId: string): string =>
   `/settings#mercury-account-${encodeURIComponent(mercuryAccountId)}`;
 
 /** Where a sync fix that is a place to go leads (`tryAgain` runs the sync instead). */
+/** "Ready for Priya: 3 steps left", linking to Year end. */
+function CpaReady({ item }: { item: Item<"cpaReady"> }) {
+  const { who } = useAccountantWords();
+  return <Line text={<Link to={`/taxes/year-end?year=${item.taxYear}`}>{cpaText(item.stepsLeft, who)}</Link>} />;
+}
+
 function syncFixTo(item: Item<"syncProblem">, mercury: MercuryAccount[]): string {
   const id = item.mercuryAccountId;
   if (item.fix === "seeWhy" && id) return mappingRow(id);
