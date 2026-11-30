@@ -39,16 +39,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Package for your CPA dialog", () => {
+describe("Package for your accountant dialog", () => {
   test("not ready: the package is still offered, labelled so", async () => {
     renderAt(NOT_READY);
     expect(await screen.findByRole("button", { name: "Download anyway (not ready)" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Download package for your CPA" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download package for your accountant" })).not.toBeInTheDocument();
   });
 
-  test("ready: Download package for your CPA is the primary action", async () => {
+  test("ready: Download package for your accountant is the primary action", async () => {
     renderAt(READY);
-    const button = await screen.findByRole("button", { name: "Download package for your CPA" });
+    const button = await screen.findByRole("button", { name: "Download package for your accountant" });
     expect(button).toHaveClass("mb-button--primary");
   });
 
@@ -57,7 +57,7 @@ describe("Package for your CPA dialog", () => {
     const { fetch } = renderAt(NOT_READY);
     const trigger = await screen.findByRole("button", { name: "Download anyway (not ready)" });
     await user.click(trigger);
-    const dialog = screen.getByRole("dialog", { name: "Package for your CPA, 2026" });
+    const dialog = screen.getByRole("dialog", { name: "Package for your accountant, 2026" });
     expect(within(dialog).getByText(MASKED_TAX_IDS_NOTE)).toBeInTheDocument();
     expect(MASKED_TAX_IDS_NOTE).toBe(
       "Tax ID numbers in the files Maslow Books writes show only the last 4 digits. Receipts are copied exactly as " +
@@ -69,7 +69,7 @@ describe("Package for your CPA dialog", () => {
     expect(within(dialog).queryByText(/full numbers in the package|include tax id/i)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("radio", { name: "Include receipts" }));
     await user.click(within(dialog).getByRole("button", { name: "Download" }));
-    expect(await screen.findByRole("status", { name: "Package for your CPA download" })).toHaveTextContent(
+    expect(await screen.findByRole("status", { name: "Package for your accountant download" })).toHaveTextContent(
       "Downloaded acme-2026-cpa-package.zip.",
     );
     expect(saved).toEqual(["acme-2026-cpa-package.zip"]);
@@ -84,7 +84,7 @@ describe("Package for your CPA dialog", () => {
   test("Download can't be pressed until a receipts choice is made", async () => {
     const user = userEvent.setup();
     const { fetch } = renderAt(READY);
-    await user.click(await screen.findByRole("button", { name: "Download package for your CPA" }));
+    await user.click(await screen.findByRole("button", { name: "Download package for your accountant" }));
     const dialog = screen.getByRole("dialog");
     for (const radio of within(dialog).getAllByRole("radio")) expect(radio).not.toBeChecked();
     const download = within(dialog).getByRole("button", { name: "Download" });
@@ -99,7 +99,7 @@ describe("Package for your CPA dialog", () => {
   test('"Leave receipts out" asks for includeReceipts=false', async () => {
     const user = userEvent.setup();
     const { fetch } = renderAt(READY);
-    await user.click(await screen.findByRole("button", { name: "Download package for your CPA" }));
+    await user.click(await screen.findByRole("button", { name: "Download package for your accountant" }));
     await user.click(screen.getByRole("radio", { name: "Leave receipts out" }));
     await user.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(requestedUrls(fetch)).toContain(`${co}/cpa-package?year=2026&includeReceipts=false`));
@@ -116,17 +116,17 @@ describe("Package for your CPA dialog", () => {
     expect(screen.getByText("Not ready: 2 checks still to do. The README inside says so too.")).toBeInTheDocument();
   });
 
-  test('a ready year says "Ready for your CPA"', async () => {
+  test('a ready year says "Ready for your accountant"', async () => {
     const user = userEvent.setup();
     renderAt(READY);
-    await user.click(await screen.findByRole("button", { name: "Download package for your CPA" }));
-    expect(screen.getByText("Ready for your CPA")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Download package for your accountant" }));
+    expect(screen.getByText("Ready for your accountant")).toBeInTheDocument();
   });
 
   it("lists what's inside", async () => {
     const user = userEvent.setup();
     renderAt(READY);
-    await user.click(await screen.findByRole("button", { name: "Download package for your CPA" }));
+    await user.click(await screen.findByRole("button", { name: "Download package for your accountant" }));
     const dialog = screen.getByRole("dialog");
     const list = within(dialog).getByRole("list", { name: "What's inside" });
     expect(
@@ -136,14 +136,14 @@ describe("Package for your CPA dialog", () => {
     ).toEqual([
       "Profit & loss and balance sheet for 2026",
       "Your year's totals by tax category",
-      "Every transaction for the year, for your CPA's detail",
+      "Every transaction for the year, for your accountant's detail",
       "Contractors you paid, for 1099 forms (tax IDs masked)",
       "Receipts, if you include them",
-      "A note to your CPA saying what's done and what isn't",
+      "A note to your accountant saying what's done and what isn't",
     ]);
     // The list comes before the Download button, and the email line after it.
     const download = within(dialog).getByRole("button", { name: "Download" });
-    const email = within(dialog).getByText("Email this file to your tax professional.");
+    const email = within(dialog).getByText("Email this file to your accountant.");
     expect(list.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(download.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -151,7 +151,7 @@ describe("Package for your CPA dialog", () => {
   test("Esc closes the dialog without a request and returns focus", async () => {
     const user = userEvent.setup();
     const { fetch } = renderAt(READY);
-    const trigger = await screen.findByRole("button", { name: "Download package for your CPA" });
+    const trigger = await screen.findByRole("button", { name: "Download package for your accountant" });
     await user.click(trigger);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await user.keyboard("{Escape}");
@@ -163,15 +163,15 @@ describe("Package for your CPA dialog", () => {
   test("a failed download says so in the dialog and the status, and saves nothing", async () => {
     const user = userEvent.setup();
     renderAt(READY, apiError(400, "TAX_IDS_NOT_ALLOWED", "Tax IDs are never included"));
-    await user.click(await screen.findByRole("button", { name: "Download package for your CPA" }));
+    await user.click(await screen.findByRole("button", { name: "Download package for your accountant" }));
     await user.click(screen.getByRole("radio", { name: "Include receipts" }));
     await user.click(screen.getByRole("button", { name: "Download" }));
     const dialog = screen.getByRole("dialog");
     expect(
       await within(dialog).findByText("Could not download the package: Tax IDs are never included"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("status", { name: "Package for your CPA download" })).toHaveTextContent(
-      "The package for your CPA could not be downloaded.",
+    expect(screen.getByRole("status", { name: "Package for your accountant download" })).toHaveTextContent(
+      "The package for your accountant could not be downloaded.",
     );
     expect(saved).toEqual([]);
   });

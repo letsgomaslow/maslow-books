@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
@@ -6,6 +8,7 @@ import {
   apiError,
   type Call,
   MIRROR,
+  MockReply,
   NO_AI_ROUTES,
   NOT_CONNECTED,
   noTaxMoneyRoutes,
@@ -112,7 +115,7 @@ describe("Settings", () => {
     await screen.findByRole("region", { name: "Your data" });
     await screen.findByRole("region", { name: "Taxes" });
     await screen.findByRole("region", { name: "Your business" });
-    const names = ["Your business", "Connections", "Taxes", "Tags", "Your data"];
+    const names = ["Your business", "Connections", "Taxes", "Your accountant", "Tags", "Your data"];
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(names);
     const contents = screen.getByRole("navigation", { name: "On this page" });
     const links = within(contents).getAllByRole("link");
@@ -121,6 +124,7 @@ describe("Settings", () => {
       "/settings#your-business",
       "/settings#connections",
       "/settings#taxes",
+      "/settings#your-accountant",
       "/settings#tags",
       "/settings#your-data",
     ]);
@@ -182,7 +186,7 @@ describe("Settings", () => {
     ).toEqual(["Connections", "Tags", "Your data"]);
     await screen.findByRole("region", { name: "Taxes" });
     const links = within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("link");
-    expect(links).toHaveLength(5);
+    expect(links).toHaveLength(6);
   });
 
   test("shows the business facts, locked-through date and tags", async () => {
@@ -349,5 +353,108 @@ describe("Return filed for", () => {
     const row = await taxesRow();
     expect(within(row).getByText("Not set")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change return filed for" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Settings: Your accountant", () => {
+  const name = () => screen.findByRole("textbox", { name: "Name (optional)" });
+  const nameRoutes = (saved: string | null, extra: Record<string, unknown> = {}) => {
+    const settings = { taxYear: 2026, taxAccountId: null, rate: null, accountantName: saved, amounts: [] };
+    return settingsRoutes({
+      [`GET ${co}/tax/money/settings`]: () => settings,
+      [`PUT ${co}/tax/money/settings`]: (c: Call) => {
+        Object.assign(settings, c.body);
+        return settings;
+      },
+      ...extra,
+    });
+  };
+
+  test("Settings saves the accountant's name and the preview line updates", async () => {
+    const { calls } = renderSettings(nameRoutes(null));
+    const field = await name();
+    expect(field).toHaveAttribute("placeholder", "For example, Priya");
+    expect(field).toHaveAttribute("maxlength", "60");
+    expect(
+      screen.getByText("Name only. The app never contacts your accountant; you send the package yourself."),
+    ).toBeInTheDocument();
+    const preview = screen.getByTestId("accountant-preview");
+    expect(preview).toHaveTextContent(
+      'The app will say "your accountant\'s estimate" and "a question for your accountant".',
+    );
+    await userEvent.type(field, "Priya");
+    expect(preview).toHaveTextContent('The app will say "Priya\'s estimate" and "a question for Priya".');
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes(calls).filter((c) => c.path === `${co}/tax/money/settings`)).toHaveLength(1));
+    expect(writes(calls).find((c) => c.path === `${co}/tax/money/settings`)?.body).toEqual({
+      taxYear: 2026,
+      accountantName: "Priya",
+    });
+    expect(await screen.findByText("Your accountant's name saved")).toBeInTheDocument();
+  });
+
+  test("clearing the name saves null and Save waits for a change", async () => {
+    const { calls } = renderSettings(nameRoutes("Priya"));
+    const field = await name();
+    await waitFor(() => expect(field).toHaveValue("Priya"));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.clear(field);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(writes(calls).find((c) => c.path === `${co}/tax/money/settings`)?.body).toEqual({
+        taxYear: 2026,
+        accountantName: null,
+      }),
+    );
+  });
+
+  test("a refused name shows the message beside the field", async () => {
+    renderSettings(
+      nameRoutes(null, {
+        [`PUT ${co}/tax/money/settings`]: new MockReply(400, {
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "Invalid",
+            details: { issues: [{ path: "accountantName", message: "Enter up to 60 characters" }] },
+          },
+        }),
+      }),
+    );
+    await userEvent.type(await name(), "Priya");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Enter up to 60 characters")).toBeInTheDocument();
+  });
+
+  test("a 60-character name wraps in the preview line", async () => {
+    renderSettings(nameRoutes("W".repeat(60)));
+    const preview = await screen.findByTestId("accountant-preview");
+    await waitFor(() => expect(preview).toHaveTextContent("W".repeat(60)));
+    expect(preview).toHaveClass("mb-settings__preview");
+    const css = readFileSync(resolve(__dirname, "../src/theme/app.css"), "utf8");
+    const rule = /\.mb-settings__preview\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toContain("overflow-wrap: anywhere");
+    expect(rule).not.toContain("nowrap");
+  });
+
+  test("on the mirror the name field is read-only with the existing note", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    const mi = `/api/companies/${MIRROR.id}`;
+    renderSettings(
+      settingsRoutes({
+        [`GET ${mi}/tax/money/settings`]: {
+          taxYear: 2026,
+          taxAccountId: null,
+          rate: null,
+          accountantName: "Priya",
+          amounts: [],
+        },
+      }),
+    );
+    const field = await name();
+    expect(field).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(
+      screen.getByText("This is a read-only copy, so your accountant's name can't be changed here."),
+    ).toBeInTheDocument();
   });
 });

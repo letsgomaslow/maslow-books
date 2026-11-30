@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useNeedsYou, useTaxMoney } from "../../api/hooks";
 import type { IsoDate, NeedsYouItem, TaxMoney } from "../../api/types";
 import { RetryButton, useLoadFailure } from "../../components/LoadFailure";
+import { accountantWords } from "../../format/accountant";
 import { formatDate } from "../../format/date";
 import { dollars, toBigCents } from "../../format/money";
 import { plural } from "../reconciliation/reconcileText";
@@ -44,7 +45,7 @@ function taxLine(money: TaxMoney, today: IsoDate): Line | null {
 }
 
 /** Lines from Needs you: the month to wrap up, and the year-end package's steps left. */
-function needsLines(items: NeedsYouItem[], today: IsoDate): Line[] {
+function needsLines(items: NeedsYouItem[], today: IsoDate, who: string): Line[] {
   const lines: Line[] = [];
   for (const item of items) {
     if (item.kind === "readyToLock") {
@@ -56,7 +57,7 @@ function needsLines(items: NeedsYouItem[], today: IsoDate): Line[] {
         when: "Year end",
         what: (
           <Link to={`/taxes/year-end?year=${item.taxYear}`}>
-            {`Send to your accountant: ${plural(item.stepsLeft, "step")} left`}
+            {`Send to ${who}: ${plural(item.stepsLeft, "step")} left`}
           </Link>
         ),
       });
@@ -72,10 +73,11 @@ function needsLines(items: NeedsYouItem[], today: IsoDate): Line[] {
 export function ComingUp({ today, readOnly }: { today: IsoDate; readOnly: boolean }) {
   const id = useId();
   const money = useTaxMoney();
+  const { who } = accountantWords(money.data?.accountantName ?? null);
   const needs = useNeedsYou(!readOnly);
   const failure = useLoadFailure([money]);
   const tax = money.data ? taxLine(money.data, today) : null;
-  const lines = [...needsLines(needs.data?.items ?? [], today), ...(tax ? [tax] : [])];
+  const lines = [...needsLines(needs.data?.items ?? [], today, who), ...(tax ? [tax] : [])];
   const loaded = money.data !== undefined && (readOnly || needs.data !== undefined);
   return (
     <section className="mb-coming" aria-labelledby={id}>

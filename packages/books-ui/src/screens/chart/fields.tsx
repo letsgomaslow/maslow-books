@@ -40,10 +40,22 @@ interface TextFieldProps extends FieldNotes {
   /** Shown but not editable (a created ledger's code). */
   fixed?: boolean;
   inputMode?: "numeric" | "text";
+  placeholder?: string;
+  maxLength?: number;
   onChange: (value: string) => void;
 }
 
-export function TextField({ label, value, disabled, fixed, inputMode, onChange, ...notes }: TextFieldProps) {
+export function TextField({
+  label,
+  value,
+  disabled,
+  fixed,
+  inputMode,
+  placeholder,
+  maxLength,
+  onChange,
+  ...notes
+}: TextFieldProps) {
   const id = useId();
   return (
     <div className="mb-field">
@@ -57,6 +69,8 @@ export function TextField({ label, value, disabled, fixed, inputMode, onChange, 
         disabled={disabled}
         readOnly={fixed}
         inputMode={inputMode}
+        placeholder={placeholder}
+        maxLength={maxLength}
         {...describedBy(id, notes)}
         onChange={(e) => onChange(e.target.value)}
       />

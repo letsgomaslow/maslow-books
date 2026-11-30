@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   isSyncAlreadyRunning,
+  useAccountantWords,
   useCloseBooks,
   useMercuryAccounts,
   useNeedsYou,
@@ -163,6 +164,7 @@ interface ItemLineProps {
 
 function ItemLine(props: ItemLineProps) {
   const { item, today } = props;
+  const { who } = useAccountantWords();
   switch (item.kind) {
     case "syncProblem":
       return <SyncProblem item={item} mercury={props.mercury ?? []} />;
@@ -189,7 +191,7 @@ function ItemLine(props: ItemLineProps) {
     case "readyToLock":
       return <ReadyToLock item={item} today={today} />;
     case "cpaReady":
-      return <Line text={<Link to={`/taxes/year-end?year=${item.taxYear}`}>{cpaText(item.stepsLeft)}</Link>} />;
+      return <Line text={<Link to={`/taxes/year-end?year=${item.taxYear}`}>{cpaText(item.stepsLeft, who)}</Link>} />;
   }
 }
 

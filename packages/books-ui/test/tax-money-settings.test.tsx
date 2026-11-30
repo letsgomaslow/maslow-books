@@ -153,7 +153,7 @@ describe("Tax money", () => {
         .map((o) => o.textContent),
     ).toEqual(["None", "Mercury Savings ••4410"]);
     await userEvent.selectOptions(select, "sa-savings");
-    const rate = within(form).getByLabelText("Set-aside rate from your tax professional (%)");
+    const rate = within(form).getByLabelText("Set-aside rate from your accountant (%)");
     await userEvent.clear(rate);
     await userEvent.type(rate, "27.5");
     await userEvent.type(within(form).getByLabelText("Jan 15, 2027 (Sep 1–Dec 31)"), "4,200");
@@ -171,7 +171,7 @@ describe("Tax money", () => {
   test("a blank rate or amount clears it (null); unchanged fields are not sent", async () => {
     const { calls } = renderSettings(routes(co));
     const form = await openForm();
-    await userEvent.clear(within(form).getByLabelText("Set-aside rate from your tax professional (%)"));
+    await userEvent.clear(within(form).getByLabelText("Set-aside rate from your accountant (%)"));
     await userEvent.clear(within(form).getByLabelText("Sep 15, 2026 (Jun 1–Aug 31)"));
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
@@ -191,7 +191,7 @@ describe("Tax money", () => {
     });
     renderSettings(r);
     const form = await openForm();
-    const rate = within(form).getByLabelText("Set-aside rate from your tax professional (%)");
+    const rate = within(form).getByLabelText("Set-aside rate from your accountant (%)");
     await userEvent.clear(rate);
     await userEvent.type(rate, "120");
     expect(rate).toHaveAccessibleDescription("Enter a rate from 0.01% to 100%");
@@ -271,7 +271,7 @@ describe("Tax money", () => {
     renderSettings(routes(co, { [`GET ${co}/tax/money/settings`]: { ...SETTINGS, amounts: [] } }));
     const s = await section();
     expect(
-      await within(s).findByText("Ask your CPA how much to set aside each quarter, then enter it here."),
+      await within(s).findByText("Ask your accountant how much to set aside each quarter, then enter it here."),
     ).toBeInTheDocument();
     expect(within(s).queryByText("No amount entered")).not.toBeInTheDocument();
     expect(within(s).queryByText("Jan 15, 2027 (Sep 1–Dec 31)")).not.toBeInTheDocument();
@@ -311,7 +311,7 @@ describe("Tax money", () => {
   test("the page title is the only Tax money heading", async () => {
     renderSettings(routes(co, { [`GET ${co}/tax/money/settings`]: { ...SETTINGS, amounts: [] } }));
     const s = await section();
-    await within(s).findByText("Ask your CPA how much to set aside each quarter, then enter it here.");
+    await within(s).findByText("Ask your accountant how much to set aside each quarter, then enter it here.");
     expect(screen.getAllByRole("heading", { name: "Tax money" })).toHaveLength(1);
   });
 

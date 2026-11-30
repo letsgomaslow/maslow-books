@@ -62,7 +62,8 @@ export const needsCategoryHeading = (n: number): string => `${n} need a category
 
 export const LOCKED_NOTE = "In a locked month. Unlock to change";
 
-export const cpaText = (stepsLeft: number): string => `Ready for your CPA: ${plural(stepsLeft, "step")} left`;
+export const cpaText = (stepsLeft: number, who: string): string =>
+  `Ready for ${who}: ${plural(stepsLeft, "step")} left`;
 
 /** "All caught up. Synced today at 9:02 AM." (no "Synced" before a first good sync). */
 export const caughtUpText = (syncedAt: string | null, now: Date): string =>

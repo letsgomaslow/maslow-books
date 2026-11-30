@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Link } from "react-router";
-import { useYearEnd } from "../../api/hooks";
+import { useAccountantWords, useYearEnd } from "../../api/hooks";
 import type { IsoDate, OwnerPayFacts, YearEndChecklist, YearEndItem } from "../../api/types";
 import { CategorizeLink } from "../../components/CategorizeLink";
 import { ErrorAlert } from "../../components/ErrorAlert";
@@ -59,17 +59,18 @@ function ItemRow({ item, taxYear }: { item: YearEndItem; taxYear: number }) {
 }
 
 /** The summary line: ready, or how many checks are left. */
-function readyText(c: YearEndChecklist): string {
-  if (c.ready) return `The books for ${c.taxYear} are ready for your tax professional.`;
+function readyText(c: YearEndChecklist, who: string): string {
+  if (c.ready) return `The books for ${c.taxYear} are ready for ${who}.`;
   const left = c.items.filter((i) => !i.ok).length;
   return `${left} of ${c.items.length} checks still to do for ${c.taxYear}.`;
 }
 
 /** The checklist body, once loaded. */
 function YearEndChecklistView({ checklist }: { checklist: YearEndChecklist }) {
+  const { who } = useAccountantWords();
   return (
     <section className="mb-tax__section" aria-label={`Year-end checklist for ${checklist.taxYear}`}>
-      <p className="mb-year-end__summary">{readyText(checklist)}</p>
+      <p className="mb-year-end__summary">{readyText(checklist, who)}</p>
       <ul className="mb-year-end__list">
         {checklist.items.map((i) => (
           <ItemRow key={i.key} item={i} taxYear={checklist.taxYear} />
@@ -81,6 +82,7 @@ function YearEndChecklistView({ checklist }: { checklist: YearEndChecklist }) {
 
 /** S corporations: officer salary and distributions from the books, as facts and questions (never a check). */
 function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
+  const { who } = useAccountantWords();
   const kind = { salary: "Salary", distribution: "Distributions" } as const;
   const titleId = useId();
   return (
@@ -118,7 +120,7 @@ function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
           </StackBody>
         </StackTable>
       ) : null}
-      <ul aria-label="Questions for your tax professional" className="mb-year-end__questions">
+      <ul aria-label={`Questions for ${who}`} className="mb-year-end__questions">
         {facts.questions.map((q) => (
           <li key={q}>{q}</li>
         ))}
@@ -133,6 +135,7 @@ function OwnerPay({ facts }: { facts: OwnerPayFacts }) {
  * whether or not the year is ready (labelled so when it isn't). The year comes from the picker (`?year=`).
  */
 export function YearEndScreen({ today }: { today?: IsoDate }) {
+  const { who } = useAccountantWords();
   const { year, setYear, years } = useTaxYear(today);
   const checklist = useYearEnd(year);
   const data = checklist.isPlaceholderData ? undefined : checklist.data;
@@ -141,7 +144,7 @@ export function YearEndScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-tax">
       <PageHeader
         title="Send to your accountant"
-        subtitle="Everything your tax professional needs for the year, in one file."
+        subtitle={`Everything ${who} needs for the year, in one file.`}
         actions={
           data ? (
             <PackageButton taxYear={data.taxYear} ready={data.ready} toDo={data.items.filter((i) => !i.ok).length} />

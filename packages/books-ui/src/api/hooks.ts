@@ -9,6 +9,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { type AccountantWords, accountantWords } from "../format/accountant";
 import type { DownloadedFile, UploadFile } from "./client";
 import { ApiError, type BooksClient } from "./client";
 import { queryKeys, type Scope } from "./keys";
@@ -1154,6 +1155,12 @@ export function useTaxMoney(year?: number) {
     queryKey: queryKeys.tax(c ?? "", { part: "money", year }),
     queryFn: c ? ({ signal }) => client.taxMoney(c, year, signal) : skipToken,
   });
+}
+
+/** The words for the owner's accountant: their name once entered, "your accountant" while loading or on error. */
+export function useAccountantWords(): AccountantWords {
+  const money = useTaxMoney();
+  return accountantWords(money.data?.accountantName ?? null);
 }
 
 /** What the owner entered for tax money: the account, the rate and the year's amounts. */

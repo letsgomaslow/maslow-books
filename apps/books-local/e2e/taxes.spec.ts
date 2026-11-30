@@ -266,7 +266,7 @@ async function checkYearEnd(page: Page, year: number): Promise<void> {
 /** Download anyway (not ready) → choose receipts (asked, never assumed) → Download; resolves with the zip's files by path. */
 async function downloadPackage(page: Page, year: number): Promise<Record<string, Uint8Array>> {
   await page.getByRole("button", { name: "Download anyway (not ready)" }).click();
-  const dialog = page.getByRole("dialog", { name: `Package for your CPA, ${year}` });
+  const dialog = page.getByRole("dialog", { name: `Package for your accountant, ${year}` });
   const download = dialog.getByRole("button", { name: "Download", exact: true });
   await expect(download).toHaveAttribute("aria-disabled", "true");
   await dialog.getByRole("radio", { name: "Include receipts" }).check();
@@ -274,7 +274,7 @@ async function downloadPackage(page: Page, year: number): Promise<Record<string,
   await download.click();
   const saved = await downloading;
   expect(saved.suggestedFilename()).toMatch(new RegExp(`-${year}-cpa-package\\.zip$`));
-  await expect(page.getByRole("status", { name: "Package for your CPA download" })).toContainText("Downloaded");
+  await expect(page.getByRole("status", { name: "Package for your accountant download" })).toContainText("Downloaded");
   const path = await saved.path();
   return unzipSync(new Uint8Array(await readFile(path)));
 }

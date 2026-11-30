@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { ApiError } from "../../api/client";
 import {
+  useAccountantWords,
   useBusinessProfile,
   useEstimatedTax,
   useSourceAccounts,
@@ -27,19 +28,19 @@ import { accountLabel, NOT_TRACKED_TEXT, percentOf } from "../home/estimatedTax"
 import { TaxYearPicker } from "../taxes/TaxYearPicker";
 import { Section } from "./Section";
 
-const INTRO =
-  "Amounts and the set-aside rate come from your tax professional. Home compares the next amount with what's in the " +
+const intro = (who: string): string =>
+  `Amounts and the set-aside rate come from ${who}. Home compares the next amount with what's in the ` +
   "account you keep tax money in. Maslow Books doesn't calculate tax and never moves money.";
 /** The section's own name: the Tax money page already has its title, so the region is named for what it holds. */
 const SECTION_TITLE = "Set-aside plan";
-const RATE_LABEL = "Set-aside rate from your tax professional (%)";
+const rateLabel = (who: string): string => `Set-aside rate from ${who} (%)`;
 const RATE_ERROR = "Enter a rate from 0.01% to 100%";
 const AMOUNT_ERROR = "Enter an amount more than $0.00, or leave it blank";
 const INSTALLMENTS: readonly Installment[] = [1, 2, 3, 4];
 
 const long = (iso: IsoDate): string => formatDate(iso, "long");
 /** Shown in place of the dates' amounts while none has been entered. */
-const NO_AMOUNTS_YET = "Ask your CPA how much to set aside each quarter, then enter it here.";
+const noAmountsYet = (who: string): string => `Ask ${who} how much to set aside each quarter, then enter it here.`;
 const entered = (on: IsoDate): string => `(you entered it ${long(on)})`;
 /** `Jan 15, 2027 (Sep 1–Dec 31)`: a due date and the period it covers. */
 const dateLabel = (d: EstimatedTaxDate): string => `${long(d.due)} (${d.period})`;
@@ -51,11 +52,12 @@ const yearsAround = (today: IsoDate): number[] => {
 };
 
 /**
- * Tax money: the account the owner keeps tax money in, the tax professional's set-aside rate and amount for
+ * Tax money: the account the owner keeps tax money in, the accountant's set-aside rate and amount for
  * each estimated-tax date, read-only until "Edit tax money". Partnerships aren't tracked; the mirror only views.
  */
 export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today: IsoDate }) {
   const profile = useBusinessProfile();
+  const { who } = useAccountantWords();
   const [year, setYear] = useState<number | undefined>(undefined);
   const settings = useTaxMoneySettings(year);
   const shown = year ?? settings.data?.taxYear;
@@ -85,7 +87,7 @@ export function TaxMoneySection({ readOnly, today }: { readOnly: boolean; today:
   }
   return (
     <Section title={SECTION_TITLE} id="tax-money">
-      <p className="mb-settings__text">{INTRO}</p>
+      <p className="mb-settings__text">{intro(who)}</p>
       {shown === undefined ? null : <YearPicker shown={shown} today={today} onChange={setYear} />}
       {body}
       {readOnly ? (
@@ -124,6 +126,7 @@ interface FactsProps {
 
 /** `readOnly`: the read-only copy can't enter amounts, so it isn't told to. */
 function TaxMoneyFacts({ settings, dates, accounts, readOnly }: FactsProps & { readOnly: boolean }) {
+  const { who } = useAccountantWords();
   const account = accounts.find((a) => a.id === settings.taxAccountId);
   const accountText = account
     ? `${accountLabel(account.name, account.last4)}${account.archived ? " (archived)" : ""}`
@@ -131,10 +134,7 @@ function TaxMoneyFacts({ settings, dates, accounts, readOnly }: FactsProps & { r
   const rate = settings.rate;
   const rows: [string, string][] = [
     ["Tax account", accountText],
-    [
-      "Set-aside rate from your tax professional",
-      rate ? `${percentOf(rate.basisPoints)}% ${entered(rate.enteredOn)}` : "Not set",
-    ],
+    [`Set-aside rate from ${who}`, rate ? `${percentOf(rate.basisPoints)}% ${entered(rate.enteredOn)}` : "Not set"],
     ...(settings.amounts.length === 0
       ? []
       : dates.map((d, i): [string, string] => {
@@ -155,7 +155,7 @@ function TaxMoneyFacts({ settings, dates, accounts, readOnly }: FactsProps & { r
           </div>
         ))}
       </dl>
-      {settings.amounts.length === 0 && !readOnly ? <p className="mb-settings__text">{NO_AMOUNTS_YET}</p> : null}
+      {settings.amounts.length === 0 && !readOnly ? <p className="mb-settings__text">{noAmountsYet(who)}</p> : null}
     </>
   );
 }
@@ -313,6 +313,7 @@ interface FieldsProps {
 
 /** The account, the rate, and one amount per due date, labelled by the date and its period. */
 function TaxMoneyFields({ draft, errors, dates, options, set }: FieldsProps) {
+  const { who } = useAccountantWords();
   return (
     <div className="mb-ledger-form__fields">
       <SelectField
@@ -324,7 +325,7 @@ function TaxMoneyFields({ draft, errors, dates, options, set }: FieldsProps) {
         onChange={(v) => set({ account: v }, "taxAccountId")}
       />
       <TextField
-        label={RATE_LABEL}
+        label={rateLabel(who)}
         value={draft.rate}
         disabled={false}
         problem={errors.rateBasisPoints}

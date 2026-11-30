@@ -1,6 +1,6 @@
 import { Fragment, useMemo } from "react";
 import { Link } from "react-router";
-import { useLedgers, useTaxSummary, useTaxSummaryCsvUrl } from "../../api/hooks";
+import { useAccountantWords, useLedgers, useTaxSummary, useTaxSummaryCsvUrl } from "../../api/hooks";
 import { useCompany } from "../../api/provider";
 import type { CentsString, IsoDate, TaxSummary, TaxSummaryLedger, TaxSummaryLine } from "../../api/types";
 import { CategorizeLink } from "../../components/CategorizeLink";
@@ -26,6 +26,7 @@ type OnDrill = (row: ModelRow, column: ModelColumn, value: CentsString, trigger:
  */
 export function TaxSummaryScreen({ today }: { today?: IsoDate }) {
   const { company } = useCompany();
+  const { who } = useAccountantWords();
   const { year, setYear, years } = useTaxYear(today);
   const { form, pending, error } = useTaxForm();
   const params = form ? { year, form } : null;
@@ -53,7 +54,7 @@ export function TaxSummaryScreen({ today }: { today?: IsoDate }) {
               <a className="mb-button mb-button--secondary mb-button--sm" href={href} download>
                 Export CSV
               </a>
-              <Link to={`/taxes/year-end?year=${data.taxYear}`}>Get the package for your CPA</Link>
+              <Link to={`/taxes/year-end?year=${data.taxYear}`}>{`Get the package for ${who}`}</Link>
             </>
           ) : null
         }

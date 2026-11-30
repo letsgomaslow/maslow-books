@@ -3268,6 +3268,11 @@ kbd {
   color: var(--coach-muted);
 }
 
+/* A long name in the preview line wraps instead of widening the page. */
+.mb-settings__preview {
+  overflow-wrap: anywhere;
+}
+
 .mb-settings__value {
   display: flex;
   flex-wrap: wrap;

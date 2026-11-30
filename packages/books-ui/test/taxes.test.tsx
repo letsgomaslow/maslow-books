@@ -354,10 +354,10 @@ describe("Tax summary", () => {
     expect(within(meals).getByRole("link", { name: /IRS source/ })).toHaveAttribute("href", MEALS_SOURCE);
   });
 
-  test('Tax summary links "Get the package for your CPA" to Year end for its year and has no download button', async () => {
+  test('Tax summary links "Get the package for your accountant" to Year end for its year and has no download button', async () => {
     renderAt("/taxes/summary");
     await screen.findByRole("table", { name: "Deductions" });
-    expect(screen.getByRole("link", { name: "Get the package for your CPA" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Get the package for your accountant" })).toHaveAttribute(
       "href",
       "/taxes/year-end?year=2026",
     );

@@ -60,7 +60,7 @@ describe("Year end screen", () => {
 
   test("a ready year says so", async () => {
     renderYearEnd({ ...NOT_READY, ready: true, items: NOT_READY.items.map((i) => ({ ...i, ok: true })) });
-    expect(await screen.findByText("The books for 2026 are ready for your tax professional.")).toBeInTheDocument();
+    expect(await screen.findByText("The books for 2026 are ready for your accountant.")).toBeInTheDocument();
     expect(screen.queryByText("To do")).not.toBeInTheDocument();
   });
 
@@ -86,7 +86,7 @@ describe("Year end: owner-pay facts (S corporations)", () => {
         .map((h) => h.textContent),
     ).toEqual(["Category", "Amount"]);
     expect(within(table).getByRole("row", { name: /Officers' Salaries \(Salary\) \$54,000\.00/ })).toBeInTheDocument();
-    const questions = within(section).getByRole("list", { name: "Questions for your tax professional" });
+    const questions = within(section).getByRole("list", { name: "Questions for your accountant" });
     expect(
       within(questions)
         .getAllByRole("listitem")

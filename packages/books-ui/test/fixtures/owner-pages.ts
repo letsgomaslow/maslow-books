@@ -1105,6 +1105,7 @@ const taxSummary: OwnerPage = {
     ...shellRoutes(),
     [`GET ${co}/business-profile`]: { taxClassification: "schedule_c" },
     [`GET ${co}/tax/summary`]: TAX_SUMMARY,
+    [`GET ${co}/tax/money`]: TAX_MONEY,
     [`GET ${co}/transactions`]: { rows: [], total: 2 },
     [`GET ${co}/ledgers`]: [],
   }),
@@ -1175,6 +1176,7 @@ const yearEnd: OwnerPage = {
   routes: () => ({
     ...shellRoutes(),
     [`GET ${co}/tax/year-end`]: NOT_READY,
+    [`GET ${co}/tax/money`]: TAX_MONEY,
     [`GET ${co}/transactions`]: { rows: [], total: 3 },
   }),
   ready: "All transactions reviewed",
@@ -1350,8 +1352,9 @@ const taxMoney: OwnerPage = {
     [`GET ${co}/business-profile`]: PROFILE,
     ...NO_AI_ROUTES,
     ...noTaxMoneyRoutes(WORKING.id),
+    [`GET ${co}/tax/money`]: TAX_MONEY,
   }),
-  ready: "Ask your CPA how much",
+  ready: "Ask your accountant how much",
 };
 
 // ---- Onboarding (onboarding.test.tsx): a business that hasn't finished setup, resuming at its accounts ----

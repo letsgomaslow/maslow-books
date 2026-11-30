@@ -7,6 +7,7 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { useHashTarget } from "../../components/useHashTarget";
 import { todayIso } from "../../format/date";
 import { returnFiled } from "../../format/returnFiled";
+import { AccountantSection } from "./AccountantSection";
 import { AiProvidersSection } from "./ai/AiProvidersSection";
 import { BusinessSection } from "./BusinessSection";
 import { MercurySection } from "./mercury/MercurySection";
@@ -32,6 +33,7 @@ const SECTIONS: SectionInfo[] = [
   { id: "your-business", title: "Your business", shown: needsCompany },
   { id: "connections", title: "Connections", shown: always },
   { id: "taxes", title: "Taxes", shown: needsCompany },
+  { id: "your-accountant", title: "Your accountant", shown: needsCompany },
   { id: "tags", title: "Tags", shown: always },
   { id: "your-data", title: "Your data", shown: always },
 ];
@@ -47,7 +49,7 @@ function HashTarget({ id }: { id: string }) {
 
 /**
  * A contents list, then Your business (the owner's facts and Business details), Connections (Mercury for working
- * businesses, then the AI providers, which are app-wide), Taxes (the return filed), Tags and Your data (where the
+ * businesses, then the AI providers, which are app-wide), Taxes (the return filed), Your accountant (the name the app uses for them), Tags and Your data (where the
  * books and receipts live). Month lock and tax money have their own pages (`/month-end/lock`, `/taxes/tax-money`). The
  * mirror only views its own books.
  */
@@ -74,6 +76,7 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
       {company ? (
         <TaxesSection company={company} readOnly={readOnly} today={now} onChange={() => setDialog("taxes")} />
       ) : null}
+      {company ? <AccountantSection readOnly={readOnly} /> : null}
       <TagsSection />
       <YourDataSection />
       {dialog === "taxes" && company?.closeDate && !readOnly ? (

@@ -201,7 +201,7 @@ describe("Questions → Needs you", () => {
       "Match a payment to an invoice",
       "5 waiting for your OK: check and approve",
       "1 need a category",
-      "Ready for your CPA: 3 steps left",
+      "Ready for your accountant: 3 steps left",
     ];
     await within(region).findByText(lines[0] ?? "");
     const text = region.textContent ?? "";
@@ -218,7 +218,7 @@ describe("Questions → Needs you", () => {
       "/reconciliation?account=sa-chk&year=2025&end=2025-12-31",
     );
     expect(link("Add the loan: Debt with no recorded borrowing")).toHaveAttribute("href", "/accounts?add=loan");
-    expect(link("Ready for your CPA: 3 steps left")).toHaveAttribute("href", "/taxes/year-end?year=2025");
+    expect(link("Ready for your accountant: 3 steps left")).toHaveAttribute("href", "/taxes/year-end?year=2025");
   });
 
   test("repeated controls each have their own accessible name, containing the visible words", async () => {
@@ -833,7 +833,7 @@ describe("Questions page", () => {
   test("a ready month is the Wrap up card only, never a Needs you line", async () => {
     renderNeedsYou(EVERY_KIND);
     const region = await needsYouCard();
-    await within(region).findByText("Ready for your CPA: 3 steps left");
+    await within(region).findByText("Ready for your accountant: 3 steps left");
     expect(within(region).queryByText("November is ready to lock")).toBeNull();
     expect(within(region).queryByRole("button", { name: "Lock November" })).toBeNull();
     expect(await screen.findByRole("link", { name: /^Wrap up November/ })).toHaveAttribute("href", "/month-end/lock");
