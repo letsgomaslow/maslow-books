@@ -94,7 +94,8 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
 - **The pre-Coach look** (sidebar navigation with groups, the Wave 2 words) is preserved in git at tag
   **`classic-ui-2026-11-28`** (commit e865c97). To see it: `git worktree add $HOME/classic-ui classic-ui-2026-11-28`,
   install, and run it on a copy of the data on another port. A future "Classic / accountant view" would be a second
-  shell over the same screens (see the history doc).
+  shell over the same screens. It is parked; its record is
+  `docs/superpowers/specs/2026-11-30-classic-view-parked.md`.
 
 ## Words and design rules
 

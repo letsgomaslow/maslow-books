@@ -148,6 +148,10 @@ density switch on shared components, words that flip between plain and accountin
 Risk to manage: every new screen must then work in both shells. This needs its own brainstorm and spec before
 anything is built.
 
+**Parked by the owner on 2026-11-30.** The research, a fact-check of what still exists (onboarding and file
+imports are in the app; user logins were never part of Maslow Books), the approaches and the open questions are in
+[`superpowers/specs/2026-11-30-classic-view-parked.md`](superpowers/specs/2026-11-30-classic-view-parked.md).
+
 ## How the work was done
 
 - **Brainstorm → spec → plan → build → outcome doc.** Each build was subagent-driven: one implementer and one reviewer
