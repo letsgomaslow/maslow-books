@@ -1,0 +1,116 @@
+# Maslow Books: guide for coding agents
+
+Maslow Books is the owner's local, double-entry bookkeeping app. It replaces Mercury Books, which is free until
+**2026-12-31** and then costs $35/month. It runs on the owner's Mac against their real books, so **safety rules come
+first**. For the full history (every plan, wave and phase, with dates, merge commits and decisions), read
+[`docs/project-history.md`](docs/project-history.md). For what the app does, read [`README.md`](README.md).
+
+## Hard rules (never break these)
+
+- **Never touch `.data/` or `.env`.** `.data/` holds the owner's real books (`.data/books.db`) and backups. Verify
+  anything that needs real data **on a copy** (`cp -R .data $HOME/<task>-copy-data`, then `BOOKS_DATA_DIR=…`).
+- **Never use port 5180.** It is the owner's running app. Use 5191 and up for walkthrough copies; e2e uses 5199 and up.
+- **No real Mercury API and no real AI providers** in tests or checks. Tests use the mock Mercury and the fake
+  provider. A live call needs the owner's explicit consent.
+- **The main checkout (`/Users/kesh/Documents/CodeVault`) stays on `main`.** The owner runs `npm start` there. Work in
+  a git worktree on a feature branch. Never leave the main checkout on a feature branch.
+- **Merging into `main` needs the owner's OK.** There is no git remote, so merges are local
+  (`git merge --no-ff <branch>` in the main checkout). Leave the main checkout's unrelated changes alone: the `client/`
+  edits and the mode bit on `packages/books-core/src/cli.ts` are not ours.
+- **Stop processes by their PID only.** Never `pkill -f server/main.ts`; that can kill the owner's app.
+- **Never point rsync at a worktree as its destination.** A reversed `--delete` emptied a worktree once.
+- **Don't edit `packages/books-ui/src/theme/maslow/`** (the vendored Maslow brand tokens).
+- **Never delete `.data/books.db/.books.lock` while a books process is alive.** If the app says the database is in
+  use, the old process is often paused (Ctrl+Z, state `T` in `ps`); stop it gracefully instead.
+
+## Commits
+
+- Conventional Commits with explicit paths (`git add <paths>`, never `git add -A`), for example
+  `fix(ui): say a paid next payment is paid`.
+- Every commit message ends with `Authored-By: Rakesh David <rakesh@maslow.ai>`.
+- Branch prefixes: `feature/`, `fix/`, `docs/`, `refactor/`.
+
+## Layout
+
+```
+maslow-books/
+  packages/books-core/   ledger engine: PGlite (Postgres) + Drizzle, money as bigint cents
+    src/                 import, mercury, reports, tax, needs-you, reconcile, close, receipts, ai, demo, cli.ts …
+    drizzle/             SQL migrations 0000–0032 (additive; the app backs up before applying)
+  apps/books-local/      Express 5 API (server/) + Vite client (src/), Playwright e2e (e2e/)
+  packages/books-ui/     React 19 + React Router 7 + TanStack Query screens, used by books-local
+    src/components/shell/  Coach shell: CoachHeader, AreaNav pills, BottomTabs (<800px), nav.ts (BOOKS_NAV)
+    src/components/coach/  Coach parts: Checklist, FigureTile, Fold, Panel, CtaCard, Term
+    src/theme/             app.css (base), coach.css (Coach tokens + motion), per-area CSS, maslow/ (brand, don't edit)
+    src/screens/           one folder per area: home, money, questions, taxes, settings, accountant, journal …
+  design-lab/            design explorations: Aurora Glass, Coach, other directions, the clickable Coach preview
+  docs/                  specs, plans, outcome docs, research, UX reviews, Mercury reverse-engineering
+```
+
+Two companies can share one database: the **Mercury mirror** (read-only, for to-the-cent parity with Mercury's
+reports) and the **working books**. The demo business ("Riverbend Studio (Demo)") is built offline from synthetic
+statements.
+
+## Commands (run from `maslow-books/`)
+
+```sh
+npm install
+npm test             # vitest in every workspace (core, ui with TZ=America/Los_Angeles, local)
+npm run typecheck
+npm run e2e          # Playwright; see the e2e note below
+npm start            # owner only: builds, then serves http://127.0.0.1:5180 on real .data
+```
+
+- **Lint in the main checkout:** `npx biome check packages apps scripts biome.json package.json`. Plain
+  `npm run lint` there also trips on nested worktrees' `biome.json` files under `.claude/worktrees/`.
+- **One test file:** `cd packages/books-ui && npx vitest run test/taxes.test.tsx`.
+- **e2e from a worktree fails** (`res.sendFile` refuses paths with a dot-folder like `.claude/`). Copy first, with the
+  Bash sandbox off:
+  `rsync -a --delete --exclude .data --exclude .env --exclude '.env.*' <worktree>/maslow-books/ $HOME/<task>-e2e/`,
+  then `npm run e2e -- taxes.spec.ts` there. Delete the copy afterwards.
+- **Machine load is high.** Timing tests can fail under load (see rulings R10/R11 in the Phase 2 outcome doc). A
+  timeout failure counts only if it also fails when re-run alone.
+- **Typical green counts on `main` (2026-11-30):** core 1381 (+1 skipped), ui 1101, local 431, e2e 127. The one
+  skipped test is `packages/books-core/test/parity.real.test.ts`, which runs only when a real Mercury export
+  directory is given.
+
+## How work is done here
+
+- **Process:** brainstorm, then a written spec (`docs/superpowers/specs/`), then a plan
+  (`docs/superpowers/plans/`), then subagent-driven build (one implementer and one reviewer per task, a final
+  whole-branch review), then an **outcome doc** (`…-outcome.md`) that records every ruling, the backlog and how to
+  walk through it on a copy. The outcome docs are the record; read the latest ones before changing an area.
+- **The owner walks through every change on a copy** (a copied `.data` on port 5191+) before saying "merge".
+- **SDD ledgers** live outside the repo, in the session notes folder, and are deleted or kept per run.
+
+## The UI today, and the older UI
+
+- **Coach** (since 2026-11-30) is the only interface in the app. It has five areas: Home, Questions, Money, Taxes and
+  Settings. Its audience is owners who don't want to do bookkeeping. Plain words come first, with the accounting
+  name underneath.
+- **Every screen from before Coach still exists.** Coach restyled and regrouped the same screens and web addresses. It
+  did not delete features or change the engine. The dense accountant views (journal entries, general ledger, trial
+  balance, fixes in a later month) live under **Money › For your accountant**.
+- **The pre-Coach look** (sidebar navigation with groups, the Wave 2 words) is preserved in git at tag
+  **`classic-ui-2026-11-28`** (commit e865c97). To see it: `git worktree add $HOME/classic-ui classic-ui-2026-11-28`,
+  install, and run it on a copy of the data on another port. A future "Classic / accountant view" would be a second
+  shell over the same screens (see the history doc).
+
+## Words and design rules
+
+- Plain words for owners; the accounting term goes underneath or in a `?` glossary popover (`src/help/glossary.ts`).
+  A retired-word guard test fails if old jargon comes back.
+- Coach colours: navy and teal; amber for "Needs you"; pink only inside the Maslow logo. State is never shown by
+  colour alone (mark + word).
+- Motion uses the `--coach-*` tokens in `theme/coach.css` and respects reduced motion (one block covers all).
+- The accountant's name (Settings › Your accountant) is used where the owner acts on it; reference and legal text
+  stays generic (owner call, 2026-11-30).
+
+## Open items (2026-11-30)
+
+- **Before 2026-12-31:** run the real Mercury parity test with a fresh export (needs the owner's consent and export).
+- **Owner decisions:** check in Safari; the Home cash chart's vertical scale; "Cash is growing" shown at zero net on
+  Money but not on Home; whether to add `@axe-core/playwright`.
+- **Wave 3, run without a terminal:** not started. Its session and worktree `infallible-raman-204f39` are idle.
+- **Later:** a paper test with 5–8 owners before the letter and check-in engines; forecasts ("Ahead", "Check a
+  purchase"); 2026 IRS catalogs once the forms publish; the outcome docs' backlogs.
