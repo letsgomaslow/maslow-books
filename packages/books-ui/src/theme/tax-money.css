@@ -67,6 +67,13 @@ h2.mb-taxmoney__eyebrow {
   overflow-wrap: anywhere;
 }
 
+/* The day a date's amount was entered: a quiet second line under the row's own. */
+.mb-taxmoney__entered {
+  display: block;
+  font-size: 0.875em;
+  color: var(--coach-muted);
+}
+
 /* The next date marked paid: a tick and the word, where the bar would be. */
 .mb-taxmoney__paid {
   display: flex;

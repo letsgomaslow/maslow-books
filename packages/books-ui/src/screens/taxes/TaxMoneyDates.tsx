@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import { useSetTaxMoneyPaid } from "../../api/hooks";
 import type { Installment, IsoDate, TaxMoney, TaxMoneyDate } from "../../api/types";
@@ -8,16 +8,36 @@ import { DateField } from "../../components/DateField";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { useSavedUndoToast } from "../../components/Toast";
 import type { AccountantWords } from "../../format/accountant";
-import { formatDate } from "../../format/date";
+import { dayInYear, formatDate } from "../../format/date";
 import { dollars } from "../../format/money";
 
-const short = (iso: IsoDate): string => formatDate(iso, "short");
-
 /** The row's line: when it was marked paid, else the amount and whose estimate it is, else that there is none. */
-function detailOf(d: TaxMoneyDate, words: AccountantWords): string {
+function lineOf(d: TaxMoneyDate, words: AccountantWords, today: IsoDate): string {
   const amount = d.amountCents ? dollars(d.amountCents) : null;
-  if (d.paidOn) return amount ? `${amount} · Paid ${short(d.paidOn)}` : `Paid ${short(d.paidOn)}`;
+  const paid = d.paidOn ? `Paid ${dayInYear(d.paidOn, today)}` : null;
+  if (paid) return amount ? `${amount} · ${paid}` : paid;
   return amount ? `${amount}, ${words.whose} estimate` : "No amount entered";
+}
+
+/** The line, and under it in grey the day the amount was entered (the set-aside plan no longer repeats it). */
+function detailOf(d: TaxMoneyDate, words: AccountantWords, today: IsoDate): ReactNode {
+  const line = lineOf(d, words, today);
+  if (!d.amountCents || !d.enteredOn) return line;
+  return (
+    <>
+      {line}
+      <span className="mb-taxmoney__entered">{`Entered ${dayInYear(d.enteredOn, today)}`}</span>
+    </>
+  );
+}
+
+/**
+ * A past date not marked paid needs the owner only when an amount was entered for it: with none, nothing says a
+ * payment was owed, so it stays a quiet "No amount entered" (owner call, 2026-11-30).
+ */
+function stateOf(d: TaxMoneyDate, place: "past" | "next" | "later"): CoachChecklistItem["state"] {
+  if (d.paidOn) return "done";
+  return place === "past" && d.amountCents ? "needsYou" : "notYet";
 }
 
 /**
@@ -124,6 +144,8 @@ function useReturnFocus(editing: Installment | null) {
 export interface DatesProps {
   money: TaxMoney;
   words: AccountantWords;
+  /** Today: a paid or entered day in another year shows its year. */
+  today: IsoDate;
   /** The read-only note's id: on the mirror every Mark paid and Change is disabled and described by it. */
   readOnlyNoteId: string | null;
 }
@@ -132,7 +154,7 @@ export interface DatesProps {
  * The year's estimated-tax dates (spec §10.2): each with its amount, or "Paid [day]" with a tick once the owner marked
  * it. Payments are never detected; past dates and the next one have "Mark paid" (a paid one "Change").
  */
-export function TaxMoneyDates({ money, words, readOnlyNoteId }: DatesProps) {
+export function TaxMoneyDates({ money, words, today, readOnlyNoteId }: DatesProps) {
   const headingId = useId();
   const [editing, setEditing] = useState<Installment | null>(null);
   const mark = useMarkPaid(money.taxYear, () => setEditing(null));
@@ -154,9 +176,9 @@ export function TaxMoneyDates({ money, words, readOnlyNoteId }: DatesProps) {
     const open = editing === d.installment && readOnlyNoteId === null;
     return {
       id: String(d.installment),
-      state: d.paidOn ? "done" : place === "past" ? "needsYou" : "notYet",
+      state: stateOf(d, place),
       title: formatDate(d.due, "long"),
-      detail: detailOf(d, words),
+      detail: detailOf(d, words, today),
       actions: open ? (
         <MarkPaidForm
           date={d}

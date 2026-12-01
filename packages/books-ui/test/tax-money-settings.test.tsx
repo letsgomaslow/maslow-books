@@ -139,13 +139,14 @@ async function openForm(): Promise<HTMLElement> {
 const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT" && c.path === `${co}/tax/money/settings`);
 
 describe("Tax money", () => {
-  test("read-only facts: the account, the rate and each date's amount with the day it was entered", async () => {
+  test("read-only facts: the account and the rate only; each date's amount is on the dates list", async () => {
     renderSettings(routes(co));
     const s = await section();
     expect(await within(s).findByText("25% (you entered it Feb 12, 2026)")).toBeInTheDocument();
-    expect(within(s).getByText("Jan 15, 2027 (Sep 1–Dec 31)")).toBeInTheDocument();
-    expect(within(s).getByText("$3,000.00 (you entered it Feb 12, 2026)")).toBeInTheDocument();
-    expect(within(s).getAllByText("No amount entered")).toHaveLength(3);
+    // Owner call 2026-11-30: the plan no longer repeats each date's amount and the day it was entered.
+    expect(within(s).queryByText("Jan 15, 2027 (Sep 1–Dec 31)")).not.toBeInTheDocument();
+    expect(within(s).queryByText(/\$3,000\.00/)).not.toBeInTheDocument();
+    expect(within(s).queryByText("No amount entered")).not.toBeInTheDocument();
     expect(within(s).getByText("None")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Tax year" })).toHaveValue("2026");
     expect(s.closest("section")).toHaveAttribute("id", "tax-money");

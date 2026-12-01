@@ -916,11 +916,12 @@ describe("Tax money (Coach)", () => {
     expect(within(h).getByText("Next payment · Friday, Jan 15, 2027")).toBeInTheDocument();
     expect(within(h).getByRole("heading", { level: 2, name: "Estimated tax: $4,200.00" })).toBeInTheDocument();
     expect(within(h).getByText("Your accountant's estimate, entered Oct 2")).toBeInTheDocument();
-    const mark = within(h).getByText("Paid Jan 10");
-    expect(mark.closest(".mb-taxmoney__paid")).toHaveTextContent("✓Paid Jan 10");
+    // Today is in 2026, so a day paid in 2027 says its year (owner call, 2026-11-30).
+    const mark = within(h).getByText("Paid Jan 10, 2027");
+    expect(mark.closest(".mb-taxmoney__paid")).toHaveTextContent("✓Paid Jan 10, 2027");
     expect(within(h).queryByRole("img")).not.toBeInTheDocument();
     expect(within(h).queryByText(/to go|a week|set aside/)).not.toBeInTheDocument();
-    expect(await dateRow("Jan 15, 2027")).toHaveTextContent("Paid Jan 10");
+    expect(await dateRow("Jan 15, 2027")).toHaveTextContent("Paid Jan 10, 2027");
   });
 
   test("a paid mark beats a stale progress: the hero draws no bar beside it", async () => {
@@ -930,9 +931,42 @@ describe("Tax money (Coach)", () => {
     };
     renderTaxMoney(tmRoutes(co, stale));
     const h = await hero();
-    expect(within(h).getByText("Paid Jan 10")).toBeInTheDocument();
+    expect(within(h).getByText("Paid Jan 10, 2027")).toBeInTheDocument();
     expect(within(h).queryByRole("img")).not.toBeInTheDocument();
     expect(within(h).queryByText(/to go|a week/)).not.toBeInTheDocument();
+  });
+
+  test("a past date not marked paid needs you only when an amount was entered (owner call, 2026-11-30)", async () => {
+    const money: TaxMoney = {
+      ...S_CORP,
+      dates: tmDates(3, [{ amountCents: "400000", enteredOn: "2026-02-12" }, {}, {}, { amountCents: "420000" }]),
+    };
+    renderTaxMoney(tmRoutes(co, money));
+    const owed = await dateRow("Apr 15, 2026");
+    expect(owed).toHaveAttribute("data-state", "needsYou");
+    expect(within(owed).getByText("Needs you")).toBeInTheDocument();
+    const none = await dateRow("Jun 15, 2026");
+    expect(none).toHaveAttribute("data-state", "notYet");
+    expect(none).toHaveTextContent("No amount entered");
+    expect(within(none).queryByText("Needs you")).not.toBeInTheDocument();
+    // Still markable: the owner may have paid without entering an amount.
+    expect(within(none).getByRole("button", { name: "Mark paid" })).toBeInTheDocument();
+  });
+
+  test("each row with an amount says the day it was entered, with the year only when it isn't this one", async () => {
+    const money: TaxMoney = {
+      ...S_CORP,
+      dates: tmDates(3, [
+        {},
+        {},
+        { amountCents: "420000", enteredOn: "2025-12-30" },
+        { amountCents: "420000", enteredOn: "2026-10-02" },
+      ]),
+    };
+    renderTaxMoney(tmRoutes(co, money));
+    expect(within(await dateRow("Sep 15, 2026")).getByText("Entered Dec 30, 2025")).toBeInTheDocument();
+    expect(within(await dateRow("Jan 15, 2027")).getByText("Entered Oct 2")).toBeInTheDocument();
+    expect((await dateRow("Apr 15, 2026")).textContent).not.toMatch(/Entered/);
   });
 
   test("a due date under a week away keeps the bar but has no weekly line", async () => {

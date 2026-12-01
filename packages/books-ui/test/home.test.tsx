@@ -382,7 +382,7 @@ describe("Coach Home", () => {
     renderHome({ [`GET ${co}/tax/money`]: paid });
     const coming = await screen.findByRole("region", { name: "Coming up" });
     const line = (await within(coming).findByText("Jan 15, 2027")).closest("li");
-    expect(line).toHaveTextContent("Jan 15, 2027Estimated tax, $4,200.00 Paid Jan 10.");
+    expect(line).toHaveTextContent("Jan 15, 2027Estimated tax, $4,200.00 Paid Jan 10, 2027.");
     expect(line?.textContent).not.toMatch(/set aside/);
   });
 

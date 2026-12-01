@@ -57,7 +57,7 @@ export function TaxMoneyCoach({ year, today, readOnly, onChangeAmounts, plan }: 
           readOnlyNote={note}
         />
       ) : null}
-      {shown ? <TaxMoneyDates money={shown} words={words} readOnlyNoteId={note?.id ?? null} /> : null}
+      {shown ? <TaxMoneyDates money={shown} words={words} today={today} readOnlyNoteId={note?.id ?? null} /> : null}
       {plan}
       {shown ? <Notes money={shown} words={words} /> : null}
     </>

@@ -47,6 +47,10 @@ export function formatDate(iso: string, style: "grid" | "long" | "short"): strin
   return `${MONTHS[month - 1]} ${day}, ${year}`;
 }
 
+/** `Jan 15` in today's year, else `Jan 15, 2027`: a day near today, with the year only when it isn't this one. */
+export const dayInYear = (iso: string, today: string): string =>
+  formatDate(iso, iso.slice(0, 4) === today.slice(0, 4) ? "short" : "long");
+
 /** `Mar 2026`. */
 export const formatMonth = (ym: YearMonth): string => `${MONTHS[ym.month - 1]} ${ym.year}`;
 

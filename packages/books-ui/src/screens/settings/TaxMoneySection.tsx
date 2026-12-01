@@ -126,8 +126,11 @@ interface FactsProps {
   accounts: SourceAccount[];
 }
 
-/** `readOnly`: the read-only copy can't enter amounts, so it isn't told to. */
-function TaxMoneyFacts({ settings, dates, accounts, readOnly }: FactsProps & { readOnly: boolean }) {
+/**
+ * The account and the rate only: each date's amount and the day it was entered are on the dates list above (owner
+ * call, 2026-11-30). `readOnly`: the read-only copy can't enter amounts, so it isn't told to.
+ */
+function TaxMoneyFacts({ settings, accounts, readOnly }: FactsProps & { readOnly: boolean }) {
   const { who } = useAccountantWords();
   const account = accounts.find((a) => a.id === settings.taxAccountId);
   const accountText = account
@@ -137,15 +140,6 @@ function TaxMoneyFacts({ settings, dates, accounts, readOnly }: FactsProps & { r
   const rows: [string, string][] = [
     ["Tax account", accountText],
     [`Set-aside rate from ${who}`, rate ? `${percentOf(rate.basisPoints)}% ${entered(rate.enteredOn)}` : "Not set"],
-    ...(settings.amounts.length === 0
-      ? []
-      : dates.map((d, i): [string, string] => {
-          const amount = settings.amounts.find((a) => a.installment === i + 1);
-          return [
-            dateLabel(d),
-            amount ? `$${formatCents(amount.amountCents)} ${entered(amount.enteredOn)}` : "No amount entered",
-          ];
-        })),
   ];
   return (
     <>

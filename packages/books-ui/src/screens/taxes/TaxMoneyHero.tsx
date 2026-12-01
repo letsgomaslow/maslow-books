@@ -5,7 +5,7 @@ import { Button } from "../../components/Button";
 import { CountUp } from "../../components/CountUp";
 import { Panel } from "../../components/coach/Panel";
 import type { AccountantWords } from "../../format/accountant";
-import { formatDate } from "../../format/date";
+import { dayInYear } from "../../format/date";
 import { dollars, toBigCents } from "../../format/money";
 import { aboutPerWeek, barPercent, nextPaymentDay, progressWords, weeklyWords, weeksLeft } from "./taxMoneyMath";
 
@@ -71,14 +71,14 @@ function NextFacts({ next, words, today }: { next: TaxMoneyDate; words: Accounta
   return (
     <>
       {amount && next.enteredOn ? (
-        <p className="mb-taxmoney__who">{`${words.Whose} estimate, entered ${formatDate(next.enteredOn, "short")}`}</p>
+        <p className="mb-taxmoney__who">{`${words.Whose} estimate, entered ${dayInYear(next.enteredOn, today)}`}</p>
       ) : null}
       {next.paidOn ? (
         <p className="mb-taxmoney__paid">
           <span className="mb-tick mb-tick--done" aria-hidden="true">
             ✓
           </span>
-          <span>{`Paid ${formatDate(next.paidOn, "short")}`}</span>
+          <span>{`Paid ${dayInYear(next.paidOn, today)}`}</span>
         </p>
       ) : null}
       {amount && progress ? <ProgressBar progress={progress} amountCents={amount} /> : null}

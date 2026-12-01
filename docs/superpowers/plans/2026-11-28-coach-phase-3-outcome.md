@@ -88,6 +88,20 @@ also opens a Mark paid form. A scoped re-review found all five addressed and not
    accountant.", Receipts, Reconciliation, the corrections dialog, Help and the glossary, the business profile's "Your CPA
    needs…" hint, and Settings' "Taxes & CPA" pointer. Say if any of these should use the name.
 
+### Owner calls (2026-11-30)
+
+1. **Trimmed.** The Set-aside plan card holds only the tax account and the rate. Each row on the dates list says the
+   day its amount was entered ("Entered Oct 2", in grey, under the row's own line).
+2. **The year on the paid day is decided** (see below). The other words stay as built; the owner was not asked about
+   them one by one.
+3. **Changed.** A past date not marked paid shows "Needs you" only when an amount was entered for it. With no amount,
+   the row keeps the quiet "…" tick and "No amount entered", and Mark paid stays.
+4–6. **Kept** as built.
+7. **Kept generic.**
+
+A paid or entered day in a year other than today's now shows its year everywhere it appears: Home ("Paid Jan 10,
+2027."), the hero, and the dates list. This was the backlog's "no year" item.
+
 ## Deviations and controller rulings
 
 The full ledger with every ruling is in the side-session notes folder

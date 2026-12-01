@@ -4,7 +4,7 @@ import { useNeedsYou, useTaxMoney } from "../../api/hooks";
 import type { IsoDate, NeedsYouItem, TaxMoney } from "../../api/types";
 import { RetryButton, useLoadFailure } from "../../components/LoadFailure";
 import { accountantWords } from "../../format/accountant";
-import { formatDate } from "../../format/date";
+import { dayInYear } from "../../format/date";
 import { dollars, toBigCents } from "../../format/money";
 import { plural } from "../reconciliation/reconcileText";
 import { TAX_MONEY_SETTINGS } from "./estimatedTax";
@@ -16,10 +16,6 @@ interface Line {
   what: ReactNode;
 }
 
-/** `Jan 15` in today's year, else `Jan 15, 2027`. */
-const dayText = (date: IsoDate, today: IsoDate): string =>
-  formatDate(date, date.slice(0, 4) === today.slice(0, 4) ? "short" : "long");
-
 /**
  * The next estimated tax date, with the amount only when the owner entered one and what is set aside only when it is
  * more than nothing (never `$0`). Once the owner marked it paid, it says so instead (ruling T24).
@@ -30,12 +26,12 @@ function taxLine(money: TaxMoney, today: IsoDate): Line | null {
   const amount = money.tracked && next.amountCents ? next.amountCents : null;
   const setAside = amount && !money.account?.archived ? next.progress?.setAsideCents : null;
   let detail = "";
-  if (money.tracked && next.paidOn) detail = ` Paid ${formatDate(next.paidOn, "short")}.`;
+  if (money.tracked && next.paidOn) detail = ` Paid ${dayInYear(next.paidOn, today)}.`;
   else if (money.tracked && !amount) detail = " No amount entered yet.";
   else if (setAside && toBigCents(setAside) > 0n) detail = ` ${dollars(setAside)} set aside so far.`;
   return {
     key: "tax",
-    when: dayText(next.due, today),
+    when: dayInYear(next.due, today),
     what: (
       <>
         <Link to={TAX_MONEY_SETTINGS}>{amount ? `Estimated tax, ${dollars(amount)}` : "Estimated tax"}</Link>
