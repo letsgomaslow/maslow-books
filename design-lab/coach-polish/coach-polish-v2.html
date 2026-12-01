@@ -1,0 +1,266 @@
+<style>
+@font-face { font-family: "Manrope"; src: url("Manrope-Variable.ttf") format("truetype"); font-weight: 200 800; }
+.cp { --navy:#192332; --ink:#33404F; --muted:#545F70; --line:#E3E7EE; --page:#F6F7F9; --soft:#EEF1F5; --teal:#2E7D6B; --teal-d:#1F5A4D; --mint:#E9F5F1; --mint-l:#C5E6DC; --ring:#73C1AE;
+  --sh-1: 0 1px 2px rgba(25,35,50,.06), 0 4px 16px rgba(25,35,50,.06);
+  --sh-2: 0 2px 4px rgba(25,35,50,.06), 0 12px 32px rgba(25,35,50,.10);
+  --ease: cubic-bezier(.2,.8,.2,1);
+  font-family: Manrope, system-ui, sans-serif; color: var(--ink); }
+.cp * { box-sizing: border-box; }
+.cp h2 { font: 800 26px/32px Manrope, sans-serif; color: var(--navy); letter-spacing: -.4px; margin: 0 0 6px; }
+.cp h3.sec { font: 800 19px/26px Manrope, sans-serif; color: var(--navy); margin: 36px 0 4px; }
+.cp .lead { color: var(--muted); margin: 0 0 14px; max-width: 70ch; }
+.cp .pick { margin-top: 12px; font: 700 13px Manrope, sans-serif; border: 1px solid var(--line); background: #fff; color: var(--navy); border-radius: 999px; padding: 8px 14px; cursor: pointer; transition: all .18s var(--ease); }
+.cp .option.selected .pick, .cp .card.selected .pick { background: var(--navy); color: #fff; border-color: var(--navy); }
+.cp .option.selected { outline: 3px solid var(--ring); outline-offset: 2px; }
+.cp .option { cursor: default; display: block; }
+.cp .options { display: grid !important; flex-direction: initial; }
+.cp .options.logos { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)) !important; }
+.cp .options.homes { grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)) !important; }
+.cp .options.motions { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)) !important; }
+.cp .option.homes-opt { padding: 0; border: 0; background: none; }
+/* ---------- Logo ---------- */
+.cp .logos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.cp .logo-card { border: 1px solid var(--line); border-radius: 16px; background: #fff; padding: 18px; }
+.cp .bar { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
+.cp .bar.dark { background: var(--navy); border-color: var(--navy); margin-top: 10px; }
+.cp .mark { width: 34px; height: 23px; background: center/contain no-repeat; flex: none; }
+.cp .m-navy { background-image: url("mark-navy.svg"); }
+.cp .m-white { background-image: url("mark-white.svg"); }
+.cp .m-grad { background-image: url("mark-gradient.svg"); }
+.cp .wm-a { font: 800 17px Manrope, sans-serif; color: var(--navy); letter-spacing: -.2px; }
+.cp .wm-a span { font-weight: 500; color: var(--muted); }
+.cp .bar.dark .wm-a, .cp .bar.dark .wm-b { color: #fff; } .cp .bar.dark .wm-a span, .cp .bar.dark .wm-b i { color: #B8C4D9; }
+.cp .wm-b { font: 600 15px Manrope, sans-serif; letter-spacing: 2px; color: var(--navy); display: flex; align-items: center; gap: 8px; }
+.cp .wm-b i { font: 500 11px ui-monospace, Menlo, monospace; letter-spacing: 3px; font-style: normal; color: var(--muted); border-left: 1px solid currentColor; padding-left: 8px; }
+.cp .logo-note { font-size: 13px; color: var(--muted); margin-top: 10px; }
+/* ---------- Home mockups ---------- */
+.cp .homes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.cp .frame { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: var(--page); }
+.cp .frame.glow { background: radial-gradient(1200px 360px at 20% -10%, #E6F3EF 0%, rgba(230,243,239,0) 60%), linear-gradient(#F7F9FA, #F3F6F8); }
+.cp .fhead { display: flex; align-items: center; gap: 14px; height: 48px; padding: 0 16px; background: rgba(255,255,255,.85); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); font-size: 13px; }
+.cp .fhead .mark { width: 26px; height: 18px; }
+.cp .tabs { display: flex; gap: 4px; position: relative; }
+.cp .tab { padding: 6px 10px; border-radius: 8px; color: var(--muted); font-weight: 600; cursor: pointer; position: relative; }
+.cp .tab.cur { color: var(--navy); font-weight: 800; }
+.cp .tab .bdg { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: var(--teal); color: #fff; font: 800 11px/18px Manrope; text-align: center; }
+.cp .uline { position: absolute; bottom: -2px; height: 3px; border-radius: 3px; background: var(--teal); transition: left .32s var(--ease), width .32s var(--ease); }
+.cp .fbody { padding: 18px; display: grid; gap: 14px; }
+.cp .date { font-size: 12px; color: var(--muted); }
+.cp .ltr { font: 700 23px/28px Manrope; color: var(--navy); letter-spacing: -.5px; margin: 2px 0 4px; }
+.cp .ltr-lead { font-size: 14px; color: var(--ink); }
+.cp .btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px; border-radius: 12px; border: 0; background: var(--navy); color: #fff; font: 700 13px Manrope; cursor: pointer; margin-top: 10px;
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease), background .18s; box-shadow: 0 1px 2px rgba(25,35,50,.2); }
+.cp .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(25,35,50,.22); }
+.cp .btn:active { transform: translateY(0) scale(.97); box-shadow: 0 1px 2px rgba(25,35,50,.2); }
+.cp .btn .arr { transition: transform .18s var(--ease); } .cp .btn:hover .arr { transform: translateX(3px); }
+.cp .cc { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 16px; box-shadow: var(--sh-1); }
+.cp .hero { display: grid; gap: 8px; }
+.cp .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.cp .k { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: none; }
+.cp .big { font: 800 32px/36px Manrope; color: var(--navy); letter-spacing: -.8px; font-variant-numeric: tabular-nums; }
+.cp .chip { display: inline-flex; align-items: center; gap: 4px; font: 700 12px Manrope; padding: 2px 8px; border-radius: 999px; background: var(--mint); color: var(--teal-d); }
+.cp .seg { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; position: relative; }
+.cp .seg b { position: relative; z-index: 1; font: 700 11px Manrope; padding: 5px 9px; color: var(--muted); cursor: pointer; }
+.cp .seg b.on { color: var(--navy); }
+.cp .seg .knob { position: absolute; top: 3px; bottom: 3px; border-radius: 8px; background: #fff; box-shadow: 0 1px 3px rgba(25,35,50,.15); transition: left .28s var(--ease), width .28s var(--ease); }
+.cp .runway { font-size: 12px; color: var(--muted); text-align: right; } .cp .runway b { display: block; font: 800 15px Manrope; color: var(--navy); }
+.cp svg.area { width: 100%; height: 96px; display: block; }
+.cp svg.area .line { stroke-dasharray: 900; stroke-dashoffset: 900; animation: draw 1.1s var(--ease) .15s forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.cp .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.cp .tile { padding: 12px; }
+.cp .tile .v { font: 800 19px Manrope; color: var(--navy); font-variant-numeric: tabular-nums; margin: 2px 0; }
+.cp .tile .t { font: 600 11px Manrope; color: var(--muted); letter-spacing: .2px; }
+.cp .tile.kept { background: var(--mint); border-color: var(--mint-l); }
+.cp .bars { display: flex; align-items: flex-end; gap: 4px; height: 34px; margin-top: 8px; }
+.cp .bars i { flex: 1; border-radius: 4px 4px 2px 2px; background: var(--c, var(--teal)); opacity: .28; transform-origin: bottom; animation: grow .7s var(--ease) both; }
+.cp .bars i:last-child { opacity: 1; }
+.cp .bars i:nth-child(2){animation-delay:.05s}.cp .bars i:nth-child(3){animation-delay:.1s}.cp .bars i:nth-child(4){animation-delay:.15s}.cp .bars i:nth-child(5){animation-delay:.2s}.cp .bars i:nth-child(6){animation-delay:.25s}
+@keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.cp .qcard { display: flex; align-items: center; gap: 12px; cursor: pointer; transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s; }
+.cp .qcard:hover { transform: translateY(-2px); box-shadow: var(--sh-2); border-color: #D5DCE5; }
+.cp .qcard .go { margin-left: auto; background: var(--navy); color: #fff; border-radius: 999px; padding: 6px 12px; font: 700 12px Manrope; transition: transform .2s var(--ease); }
+.cp .qcard:hover .go { transform: translateX(3px); }
+.cp .qnum { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--mint); color: var(--teal-d); font: 800 16px Manrope; }
+/* glow variant */
+.cp .glow .hero { background: radial-gradient(420px 180px at 85% 0%, rgba(115,193,174,.35), rgba(115,193,174,0) 70%), linear-gradient(135deg, #1C2838 0%, #192332 60%, #1D3A3A 100%); border: 0; color: #DCE4EE; box-shadow: 0 10px 30px rgba(25,35,50,.25); }
+.cp .glow .hero .k, .cp .glow .hero .runway { color: #B8C4D9; } .cp .glow .hero .big, .cp .glow .hero .runway b { color: #fff; }
+.cp .glow .hero .chip { background: rgba(115,193,174,.18); color: #A8E0D1; }
+.cp .glow .hero .seg { background: rgba(255,255,255,.08); } .cp .glow .hero .seg b { color: #B8C4D9; } .cp .glow .hero .seg b.on { color: var(--navy); }
+.cp .glow .tile { background: linear-gradient(180deg, #fff 0%, #FAFCFC 100%); }
+.cp .glow .tile.kept { background: linear-gradient(160deg, #E9F5F1 0%, #DDF0E9 100%); }
+.cp .glow .cc { box-shadow: var(--sh-2); }
+/* ---------- Motion demos ---------- */
+.cp .motions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.cp .mo { border: 1px solid var(--line); border-radius: 16px; background: #fff; padding: 16px; position: relative; overflow: hidden; }
+.cp .mo h4 { margin: 0 0 2px; font: 800 15px Manrope; color: var(--navy); }
+.cp .mo p { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+.cp .stage { height: 150px; border-radius: 12px; background: var(--page); position: relative; overflow: hidden; display: grid; place-items: center; }
+.cp .ghost { border: 1px solid #C9D0DB; background: #fff; color: var(--navy); }
+.cp .panel { position: absolute; top: 0; right: 0; bottom: 0; width: 62%; background: #fff; box-shadow: -12px 0 32px rgba(25,35,50,.18); border-radius: 14px 0 0 14px; padding: 12px; transform: translateX(105%); transition: transform .32s var(--ease); font-size: 12px; }
+.cp .scrim { position: absolute; inset: 0; background: rgba(25,35,50,.35); opacity: 0; pointer-events: none; transition: opacity .32s var(--ease); }
+.cp .stage.open .panel { transform: none; } .cp .stage.open .scrim { opacity: 1; pointer-events: auto; }
+.cp .pop { position: absolute; bottom: 22px; width: 190px; background: var(--navy); color: #fff; border-radius: 12px; padding: 10px 12px; font-size: 12px; box-shadow: 0 12px 30px rgba(25,35,50,.3); opacity: 0; transform: translateY(6px) scale(.96); transform-origin: bottom center; transition: opacity .18s var(--ease), transform .18s var(--ease); pointer-events: none; }
+.cp .pop small { display: block; color: #B8C4D9; margin-top: 4px; }
+.cp .stage.pop-on .pop { opacity: 1; transform: none; }
+.cp .qbtn { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid #7F8999; background: #fff; font: 800 13px Manrope; color: var(--navy); cursor: pointer; transition: transform .15s var(--ease), background .15s; }
+.cp .qbtn:hover { background: var(--soft); transform: scale(1.06); }
+.cp .toast { position: absolute; bottom: 14px; left: 50%; display: flex; gap: 12px; align-items: center; background: var(--navy); color: #fff; border-radius: 999px; padding: 9px 16px; font-size: 12.5px; box-shadow: 0 10px 24px rgba(25,35,50,.3); transform: translate(-50%, 160%); transition: transform .32s var(--ease); white-space: nowrap; }
+.cp .toast u { color: #73C1AE; text-decoration: none; font-weight: 800; }
+.cp .stage.toast-on .toast { transform: translate(-50%, 0); }
+.cp .mini-card { width: 78%; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--navy); font-weight: 700; transition: transform .2s var(--ease), box-shadow .2s var(--ease); box-shadow: var(--sh-1); cursor: pointer; }
+.cp .mini-card:hover { transform: translateY(-3px); box-shadow: var(--sh-2); }
+.cp .mini-card .go { margin-left: auto; transition: transform .2s var(--ease); } .cp .mini-card:hover .go { transform: translateX(4px); }
+.cp .count { font: 800 34px Manrope; color: var(--navy); font-variant-numeric: tabular-nums; letter-spacing: -.8px; }
+.cp .stagger { display: grid; gap: 8px; width: 80%; }
+.cp .stagger div { height: 26px; border-radius: 8px; background: #fff; border: 1px solid var(--line); opacity: 0; transform: translateY(8px); }
+.cp .stagger.run div { animation: up .42s var(--ease) forwards; }
+.cp .stagger.run div:nth-child(2){animation-delay:.07s}.cp .stagger.run div:nth-child(3){animation-delay:.14s}.cp .stagger.run div:nth-child(4){animation-delay:.21s}
+@keyframes up { to { opacity: 1; transform: none; } }
+.cp .check { display: flex; gap: 10px; align-items: center; font: 700 13px Manrope; color: var(--navy); cursor: pointer; }
+.cp .tick { width: 26px; height: 26px; border-radius: 50%; background: var(--soft); display: grid; place-items: center; color: transparent; transition: background .25s var(--ease), transform .25s var(--ease); }
+.cp .check.done .tick { background: var(--teal); color: #fff; transform: scale(1.08); }
+.cp .check.done .lbl { text-decoration: line-through; color: var(--muted); transition: color .25s; }
+@media (prefers-reduced-motion: reduce) { .cp * { animation: none !important; transition: none !important; } .cp svg.area .line { stroke-dashoffset: 0; } .cp .stagger div { opacity: 1; transform: none; } }
+</style>
+
+<div class="cp">
+  <h2>Coach, livelier: three things to react to</h2>
+  <p class="lead">Same screens and words as Phase 2. These change how it looks and moves. Pick what feels right in each section, then tell me in the chat what to change. Nothing here changes data or adds pink outside the logo.</p>
+
+  <h3 class="sec">1. The logo</h3>
+  <p class="lead">The real Maslow mark replaces the square. Shown in the white header and on navy.</p>
+  <div class="options logos">
+    <div class="option logo-card">
+      <div class="bar"><span class="mark m-navy"></span><span class="wm-a">Maslow <span>Books</span></span></div>
+      <div class="bar dark"><span class="mark m-white"></span><span class="wm-a">Maslow <span>Books</span></span></div>
+      <div class="logo-note"><b>A. Black and white mark, "Maslow Books".</b> Quiet; the mark carries the brand.</div>
+      <button class="pick" data-choice="logo-a" onclick="toggleSelect(this.closest('.option'))">Pick A</button>
+    </div>
+    <div class="option logo-card">
+      <div class="bar"><span class="mark m-navy"></span><span class="wm-b">MASLOW <i>BOOKS</i></span></div>
+      <div class="bar dark"><span class="mark m-white"></span><span class="wm-b">MASLOW <i>BOOKS</i></span></div>
+      <div class="logo-note"><b>B. Black and white, brand-guide wordmark.</b> Follows "MASLOW | AI" from the Maslow logo spec, with BOOKS in the tag.</div>
+      <button class="pick" data-choice="logo-b" onclick="toggleSelect(this.closest('.option'))">Pick B</button>
+    </div>
+    <div class="option logo-card">
+      <div class="bar"><span class="mark m-grad"></span><span class="wm-a">Maslow <span>Books</span></span></div>
+      <div class="bar dark"><span class="mark m-grad"></span><span class="wm-a">Maslow <span>Books</span></span></div>
+      <div class="logo-note"><b>C. The full-colour gradient mark.</b> The only pink in the app would be here, in the logo.</div>
+      <button class="pick" data-choice="logo-c" onclick="toggleSelect(this.closest('.option'))">Pick C</button>
+    </div>
+  </div>
+
+  <h3 class="sec">2. Home, with charts back</h3>
+  <p class="lead">The letter stays first. Below it: cash on hand with a chart you can switch (30D / 90D / 1Y), then this month's money in, money out and kept, each with six months of bars. Hover the Questions card, and click the tabs and the chart range.</p>
+  <div class="options homes">
+    <div class="option">
+      <div class="frame">
+        <div class="fhead"><span class="mark m-navy"></span><b style="color:var(--navy)">Maslow <span style="font-weight:500;color:var(--muted)">Books</span></b>
+          <div class="tabs" data-tabs><span class="tab cur">Home</span><span class="tab">Questions<span class="bdg">5</span></span><span class="tab">Money</span><span class="tab">Taxes</span><span class="tab">Settings</span><span class="uline"></span></div></div>
+        <div class="fbody">
+          <div><div class="date">Sunday, November 29</div>
+            <div class="ltr">10 waiting for your OK: check and approve</div>
+            <div class="ltr-lead">This needs you first. 4 other questions are waiting.</div>
+            <button class="btn">Open Questions <span class="arr">→</span></button></div>
+          <div class="cc hero">
+            <div class="hero-top"><div><div class="k">Cash on hand</div><div class="big" data-count="48210">$48,210</div><span class="chip">▲ $3,420 since Oct 31</span></div>
+              <div><div class="seg" data-seg><b class="on">30D</b><b>90D</b><b>1Y</b><span class="knob"></span></div><div class="runway" style="margin-top:8px"><b>7.4 months</b>of cash at this pace</div></div></div>
+            <svg class="area" viewBox="0 0 600 96" preserveAspectRatio="none"><defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2E7D6B" stop-opacity=".28"/><stop offset="1" stop-color="#2E7D6B" stop-opacity="0"/></linearGradient></defs>
+              <path d="M0,70 C40,66 70,72 110,60 C150,48 180,58 220,52 C260,46 290,30 330,36 C370,42 400,26 440,22 C480,18 520,28 560,16 L600,12 L600,96 L0,96 Z" fill="url(#ga)"/>
+              <path class="line" d="M0,70 C40,66 70,72 110,60 C150,48 180,58 220,52 C260,46 290,30 330,36 C370,42 400,26 440,22 C480,18 520,28 560,16 L600,12" fill="none" stroke="#2E7D6B" stroke-width="2.5"/></svg>
+          </div>
+          <div class="trio">
+            <div class="cc tile"><div class="k">Money in</div><div class="v">$18,940</div><div class="t">Revenue · +$2,110 vs Oct</div><div class="bars" style="--c:#2E7D6B"><i style="height:55%"></i><i style="height:62%"></i><i style="height:48%"></i><i style="height:70%"></i><i style="height:66%"></i><i style="height:86%"></i></div></div>
+            <div class="cc tile"><div class="k">Money out</div><div class="v">$14,470</div><div class="t">Expenses · −$380 vs Oct</div><div class="bars" style="--c:#545F70"><i style="height:70%"></i><i style="height:64%"></i><i style="height:72%"></i><i style="height:60%"></i><i style="height:68%"></i><i style="height:62%"></i></div></div>
+            <div class="cc tile kept"><div class="k">Kept</div><div class="v">$4,470</div><div class="t">Net income · best in 6 months</div><div class="bars" style="--c:#1F5A4D"><i style="height:30%"></i><i style="height:42%"></i><i style="height:22%"></i><i style="height:52%"></i><i style="height:46%"></i><i style="height:80%"></i></div></div>
+          </div>
+          <div class="cc qcard"><span class="qnum">5</span><div><b style="color:var(--navy)">5 questions waiting</b><div style="font-size:12px;color:var(--muted)">10 transactions to approve, 7 need a category…</div></div><span class="go">Open →</span></div>
+        </div>
+      </div>
+      <p class="logo-note"><b>A. Calm, with charts.</b> White cards with soft depth, a teal chart that draws itself in, bars that grow. Closest to Phase 2.</p>
+      <button class="pick" data-choice="home-a" onclick="toggleSelect(this.closest('.option'))">Pick A</button>
+    </div>
+
+    <div class="option">
+      <div class="frame glow">
+        <div class="fhead"><span class="mark m-navy"></span><b style="color:var(--navy)">Maslow <span style="font-weight:500;color:var(--muted)">Books</span></b>
+          <div class="tabs" data-tabs><span class="tab cur">Home</span><span class="tab">Questions<span class="bdg">5</span></span><span class="tab">Money</span><span class="tab">Taxes</span><span class="tab">Settings</span><span class="uline"></span></div></div>
+        <div class="fbody">
+          <div><div class="date">Sunday, November 29</div>
+            <div class="ltr">10 waiting for your OK: check and approve</div>
+            <div class="ltr-lead">This needs you first. 4 other questions are waiting.</div>
+            <button class="btn">Open Questions <span class="arr">→</span></button></div>
+          <div class="cc hero">
+            <div class="hero-top"><div><div class="k">Cash on hand</div><div class="big" data-count="48210">$48,210</div><span class="chip">▲ $3,420 since Oct 31</span></div>
+              <div><div class="seg" data-seg><b class="on">30D</b><b>90D</b><b>1Y</b><span class="knob"></span></div><div class="runway" style="margin-top:8px"><b>7.4 months</b>of cash at this pace</div></div></div>
+            <svg class="area" viewBox="0 0 600 96" preserveAspectRatio="none"><defs><linearGradient id="gb" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#73C1AE" stop-opacity=".45"/><stop offset="1" stop-color="#73C1AE" stop-opacity="0"/></linearGradient></defs>
+              <path d="M0,70 C40,66 70,72 110,60 C150,48 180,58 220,52 C260,46 290,30 330,36 C370,42 400,26 440,22 C480,18 520,28 560,16 L600,12 L600,96 L0,96 Z" fill="url(#gb)"/>
+              <path class="line" d="M0,70 C40,66 70,72 110,60 C150,48 180,58 220,52 C260,46 290,30 330,36 C370,42 400,26 440,22 C480,18 520,28 560,16 L600,12" fill="none" stroke="#A8E0D1" stroke-width="2.5"/></svg>
+          </div>
+          <div class="trio">
+            <div class="cc tile"><div class="k">Money in</div><div class="v">$18,940</div><div class="t">Revenue · +$2,110 vs Oct</div><div class="bars" style="--c:#2E7D6B"><i style="height:55%"></i><i style="height:62%"></i><i style="height:48%"></i><i style="height:70%"></i><i style="height:66%"></i><i style="height:86%"></i></div></div>
+            <div class="cc tile"><div class="k">Money out</div><div class="v">$14,470</div><div class="t">Expenses · −$380 vs Oct</div><div class="bars" style="--c:#545F70"><i style="height:70%"></i><i style="height:64%"></i><i style="height:72%"></i><i style="height:60%"></i><i style="height:68%"></i><i style="height:62%"></i></div></div>
+            <div class="cc tile kept"><div class="k">Kept</div><div class="v">$4,470</div><div class="t">Net income · best in 6 months</div><div class="bars" style="--c:#1F5A4D"><i style="height:30%"></i><i style="height:42%"></i><i style="height:22%"></i><i style="height:52%"></i><i style="height:46%"></i><i style="height:80%"></i></div></div>
+          </div>
+          <div class="cc qcard"><span class="qnum">5</span><div><b style="color:var(--navy)">5 questions waiting</b><div style="font-size:12px;color:var(--muted)">10 transactions to approve, 7 need a category…</div></div><span class="go">Open →</span></div>
+        </div>
+      </div>
+      <p class="logo-note"><b>B. Navy glow hero.</b> The cash card becomes a deep navy panel with a soft teal glow; the page gets a faint mint wash. More "premium SaaS", still no pink.</p>
+      <button class="pick" data-choice="home-b" onclick="toggleSelect(this.closest('.option'))">Pick B</button>
+    </div>
+  </div>
+
+  <h3 class="sec">3. Micro-animations (try each)</h3>
+  <p class="lead">Pick every one you want; leave out any that feel like too much. All of them switch off for people who set "reduce motion" on their Mac or phone.</p>
+  <div class="options motions" data-multiselect>
+    <div class="option mo"><h4>Side panel slides in</h4><p>Opening a transaction: the panel glides in from the right, the page dims.</p>
+      <div class="stage" data-panel><button class="btn" data-open>Open a transaction</button><div class="scrim" data-close></div><div class="panel"><b style="color:var(--navy)">Adobe Creative Cloud</b><div style="color:var(--muted);margin:4px 0 10px">Nov 12 · Everyday Checking</div><div>Category: Software</div><button class="btn ghost" data-close style="margin-top:14px">Close</button></div></div>
+      <button class="pick" data-choice="motion-panel" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+    <div class="option mo"><h4>Buttons respond</h4><p>Lift on hover, a small press on click, the arrow nudges forward.</p>
+      <div class="stage"><button class="btn">Approve all 10 <span class="arr">→</span></button></div>
+      <button class="pick" data-choice="motion-buttons" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+    <div class="option mo"><h4>Cards lift on hover</h4><p>Cards you can open rise a little and gain shadow, so it's clear they're clickable.</p>
+      <div class="stage"><div class="mini-card">Wrap up October <span class="go">→</span></div></div>
+      <button class="pick" data-choice="motion-cards" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+    <div class="option mo"><h4>Help pops up</h4><p>The glossary "?" opens with a quick fade and scale.</p>
+      <div class="stage" data-popst><button class="qbtn" data-pop>?</button><div class="pop"><b>Kept</b>: what's left after costs.<small>Your accountant may say: net income</small></div></div>
+      <button class="pick" data-choice="motion-popover" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+    <div class="option mo"><h4>Saved, with Undo</h4><p>The confirmation slides up from the bottom and slides away.</p>
+      <div class="stage" data-toastst><button class="btn" data-toast>Save category</button><div class="toast">Saved. <u>Undo</u></div></div>
+      <button class="pick" data-choice="motion-toast" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+    <div class="option mo"><h4>Numbers count up</h4><p>Big figures roll up to their value when a page opens.</p>
+      <div class="stage"><div><div class="count" data-countup="48210">$0</div><button class="btn ghost" data-recount>Replay</button></div></div>
+      <button class="pick" data-choice="motion-countup" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+    <div class="option mo"><h4>Page settles in</h4><p>On each page, cards fade up one after another instead of appearing at once.</p>
+      <div class="stage"><div><div class="stagger run" data-stagger style="margin-bottom:10px"><div></div><div></div><div></div></div><button class="btn ghost" data-restagger>Replay</button></div></div>
+      <button class="pick" data-choice="motion-stagger" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+    <div class="option mo"><h4>Tabs glide</h4><p>The teal underline slides to the tab you pick (try the tabs in the Home mockups above).</p>
+      <div class="stage"><div class="seg" data-seg><b class="on">Overview</b><b>Transactions</b><b>Reports</b><span class="knob"></span></div></div>
+      <button class="pick" data-choice="motion-tabs" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+    <div class="option mo"><h4>Ticks that feel done</h4><p>Checklist items fill with teal and strike through when you finish them (Wrap up, Getting started).</p>
+      <div class="stage"><div class="check" data-check><span class="tick">✓</span><span class="lbl">Check against the bank</span></div></div>
+      <button class="pick" data-choice="motion-ticks" onclick="toggleSelect(this.closest('.option'))">I want this</button></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const root = document.querySelector('.cp');
+  const fmt = (n) => '$' + Math.round(n).toLocaleString('en-US');
+  function countUp(el, to) { const t0 = performance.now(), d = 900; (function f(t) { const p = Math.min(1, (t - t0) / d), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(to * e); if (p < 1) requestAnimationFrame(f); })(t0); }
+  root.querySelectorAll('[data-count]').forEach((el) => countUp(el, +el.dataset.count));
+  root.querySelectorAll('[data-countup]').forEach((el) => countUp(el, +el.dataset.countup));
+  root.querySelectorAll('[data-recount]').forEach((b) => b.addEventListener('click', () => { const el = b.parentElement.querySelector('[data-countup]'); countUp(el, +el.dataset.countup); }));
+  root.querySelectorAll('[data-restagger]').forEach((b) => b.addEventListener('click', () => { const s = b.parentElement.querySelector('[data-stagger]'); s.classList.remove('run'); void s.offsetWidth; s.classList.add('run'); }));
+  function placeKnob(seg) { const on = seg.querySelector('b.on'), k = seg.querySelector('.knob'); k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; }
+  root.querySelectorAll('[data-seg]').forEach((seg) => { placeKnob(seg); seg.querySelectorAll('b').forEach((b) => b.addEventListener('click', () => { seg.querySelectorAll('b').forEach((x) => x.classList.remove('on')); b.classList.add('on'); placeKnob(seg); })); });
+  function placeLine(tabs) { const cur = tabs.querySelector('.tab.cur'), u = tabs.querySelector('.uline'); u.style.left = cur.offsetLeft + 'px'; u.style.width = cur.offsetWidth + 'px'; }
+  root.querySelectorAll('[data-tabs]').forEach((tabs) => { placeLine(tabs); tabs.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => { tabs.querySelectorAll('.tab').forEach((x) => x.classList.remove('cur')); t.classList.add('cur'); placeLine(tabs); })); });
+  root.querySelectorAll('[data-panel]').forEach((st) => { st.querySelector('[data-open]').addEventListener('click', () => st.classList.add('open')); st.querySelectorAll('[data-close]').forEach((c) => c.addEventListener('click', () => st.classList.remove('open'))); });
+  root.querySelectorAll('[data-popst]').forEach((st) => st.querySelector('[data-pop]').addEventListener('click', () => st.classList.toggle('pop-on')));
+  root.querySelectorAll('[data-toastst]').forEach((st) => st.querySelector('[data-toast]').addEventListener('click', () => { st.classList.add('toast-on'); clearTimeout(st._t); st._t = setTimeout(() => st.classList.remove('toast-on'), 2200); }));
+  root.querySelectorAll('[data-check]').forEach((c) => c.addEventListener('click', () => c.classList.toggle('done')));
+  window.addEventListener('load', () => { root.querySelectorAll('[data-seg]').forEach(placeKnob); root.querySelectorAll('[data-tabs]').forEach(placeLine); });
+})();
+</script>
