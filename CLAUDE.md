@@ -12,11 +12,18 @@ first**. For the full history (every plan, wave and phase, with dates, merge com
 - **Never use port 5180.** It is the owner's running app. Use 5191 and up for walkthrough copies; e2e uses 5199 and up.
 - **No real Mercury API and no real AI providers** in tests or checks. Tests use the mock Mercury and the fake
   provider. A live call needs the owner's explicit consent.
-- **The main checkout (`/Users/kesh/Documents/CodeVault`) stays on `main`.** The owner runs `npm start` there. Work in
-  a git worktree on a feature branch. Never leave the main checkout on a feature branch.
-- **Merging into `main` needs the owner's OK.** There is no git remote, so merges are local
-  (`git merge --no-ff <branch>` in the main checkout). Leave the main checkout's unrelated changes alone: the `client/`
-  edits and the mode bit on `packages/books-core/src/cli.ts` are not ours.
+- **The main checkout (the clone at `~/Documents/maslow-books`) stays on `main`.** Work in a git worktree on a feature
+  branch, at `../maslow-books-wt/<task>` next to the clone. Never leave the main checkout on a feature branch.
+- **The place of record is `github.com/letsgomaslow/maslow-books` (private).** Work happens on feature branches in
+  worktrees of the clone, and merges into `main` by pull request, still only with the owner's OK. The CodeVault copy
+  (`/Users/kesh/Documents/CodeVault`) is frozen and read-only. Leave unrelated changes alone: the mode bit on
+  `packages/books-core/src/cli.ts` (a side effect of `npm ci`) is not ours, so never `git add` it.
+- **Vercel deploys `main` (from H3).** Never put `.data/`, `.env*` or real exports in a PR. Database URLs are read from
+  environment variables only, never printed or committed.
+- **Until the owner moves the app to the clone, the owner's running app is still the CodeVault copy.** The owner's
+  cutover steps (not before 2026-12-31, after the Mercury Books cutover): stop the app by its PID, `cp -R` (not move)
+  `.data` into the clone, run `npm start` there and check that the books open and the totals match, and only then
+  retire the CodeVault copy. Agents never copy `.data`.
 - **Stop processes by their PID only.** Never `pkill -f server/main.ts`; that can kill the owner's app.
 - **Never point rsync at a worktree as its destination.** A reversed `--delete` emptied a worktree once.
 - **Don't edit `packages/books-ui/src/theme/maslow/`** (the vendored Maslow brand tokens).
@@ -61,12 +68,12 @@ npm run e2e          # Playwright; see the e2e note below
 npm start            # owner only: builds, then serves http://127.0.0.1:5180 on real .data
 ```
 
-- **Lint in the main checkout:** `npx biome check packages apps scripts biome.json package.json`. Plain
+- **Lint in the main checkout (CI runs the same command):** `npx biome check packages apps scripts biome.json package.json`. Plain
   `npm run lint` there also trips on nested worktrees' `biome.json` files under `.claude/worktrees/`.
 - **One test file:** `cd packages/books-ui && npx vitest run test/taxes.test.tsx`.
 - **e2e from a worktree fails** (`res.sendFile` refuses paths with a dot-folder like `.claude/`). Copy first, with the
   Bash sandbox off:
-  `rsync -a --delete --exclude .data --exclude .env --exclude '.env.*' <worktree>/maslow-books/ $HOME/<task>-e2e/`,
+  `rsync -a --delete --exclude .data --exclude .env --exclude '.env.*' $HOME/Documents/maslow-books-wt/<task>/ $HOME/<task>-e2e/`,
   then `npm run e2e -- taxes.spec.ts` there. Delete the copy afterwards.
 - **Machine load is high.** Timing tests can fail under load (see rulings R10/R11 in the Phase 2 outcome doc). A
   timeout failure counts only if it also fails when re-run alone.
