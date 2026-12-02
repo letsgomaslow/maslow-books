@@ -27,11 +27,12 @@ export function withDatabase(url: string, name: string): string {
 export async function admin<R extends pg.QueryResultRow = pg.QueryResultRow>(
   adminUrl: string,
   statement: string,
+  params: unknown[] = [],
 ): Promise<R[]> {
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
   try {
-    return (await client.query<R>(statement)).rows;
+    return (await client.query<R>(statement, params)).rows;
   } finally {
     await client.end();
   }

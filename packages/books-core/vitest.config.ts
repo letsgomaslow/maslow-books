@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 // A real hosted Postgres (Task 5): one migrated template per run, and network round trips need longer timeouts.
-const realPostgres = process.env.BOOKS_TEST_DATABASE_URL_DIRECT !== undefined;
+const realPostgres = Boolean(process.env.BOOKS_TEST_DATABASE_URL_DIRECT);
 
 export default defineConfig({
   // Each test file opens its own PGlite database with migrations; under parallel load that alone can
