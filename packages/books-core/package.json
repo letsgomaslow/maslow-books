@@ -13,6 +13,7 @@
     "books": "node src/cli.ts",
     "accuracy": "node scripts/accuracy-report.ts",
     "test": "vitest run",
+    "test:pg": "BOOKS_TEST_DRIVER=pg vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "db:migrate": "node scripts/migrate.ts",
     "db:generate": "drizzle-kit generate"

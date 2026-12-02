@@ -20,3 +20,17 @@ jobs:
       - run: npx biome check packages apps scripts biome.json package.json
       - run: npm run typecheck
       - run: npm test
+
+  # The core suite again, through node-postgres (the hosted driver) against an in-memory PGlite socket server.
+  core-pg:
+    runs-on: ubuntu-latest
+    env:
+      TZ: America/Los_Angeles
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:pg -w @maslow/books-core

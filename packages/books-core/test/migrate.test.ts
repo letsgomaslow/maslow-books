@@ -7,40 +7,11 @@ import { closeDatabase } from "../src/db/client.ts";
 import { describeDbError, migratePostgres, openPostgres } from "../src/db/postgres.ts";
 import { seedBasicCompany } from "./helpers.ts";
 import { startPgServer } from "./pg-server.ts";
+import { admin, safe, withDatabase } from "./pg-url.ts";
 
 const directUrl = process.env.BOOKS_TEST_DATABASE_URL_DIRECT;
 let counter = 0;
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
-
-/**
- * Run database work and rethrow any failure as a plain Error carrying only `describeDbError`'s text: a bad URL or a
- * network error would otherwise print the connection string, password or host in vitest's serialized error.
- */
-async function safe<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (e) {
-    throw new Error(describeDbError(e));
-  }
-}
-
-/** The same URL pointing at another database (the path is the database name). */
-function withDatabase(url: string, name: string): string {
-  const u = new URL(url);
-  u.pathname = `/${name}`;
-  return u.toString();
-}
-
-/** Run one statement on the admin database at `adminUrl` (create/drop of per-test databases). */
-async function admin(adminUrl: string, statement: string): Promise<void> {
-  const client = new pg.Client({ connectionString: adminUrl });
-  await client.connect();
-  try {
-    await client.query(statement);
-  } finally {
-    await client.end();
-  }
-}
 
 /**
  * A fresh, empty database per test: a new in-memory PGlite behind a socket locally, or a new `books_test_<n>` on the
@@ -56,7 +27,12 @@ async function freshDatabase(): Promise<{ url: string; stop(): Promise<void> }> 
     await admin(adminUrl, `create database ${name}`);
     return target;
   });
-  return { url, stop: () => safe(() => admin(adminUrl, `drop database if exists ${name} with (force)`)) };
+  return {
+    url,
+    stop: async () => {
+      await safe(() => admin(adminUrl, `drop database if exists ${name} with (force)`));
+    },
+  };
 }
 
 describe("hosted Postgres migrations", () => {

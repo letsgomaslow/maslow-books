@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type BooksDb, closeDatabase, openDatabase } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
+import { newTestDb } from "./helpers.ts";
 
 let db: BooksDb;
 
 beforeEach(async () => {
-  db = await openDatabase();
+  db = await newTestDb();
 });
 
 afterEach(async () => {

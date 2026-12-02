@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { closeDatabase, DatabaseLockedError, openDatabase, takeOverStale } from "../src/db/client.ts";
+import { closeDatabase, DatabaseLockedError, openDatabase, takeOverStale, wrapCloser } from "../src/db/client.ts";
 
 function runChild(script: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -77,6 +77,19 @@ describe("one process at a time per data directory", () => {
     await closeDatabase(db);
     await expect(db.execute(sql`select 1`)).rejects.toThrow();
     await expect(closeDatabase(db)).resolves.toBeUndefined();
+  });
+
+  it("wrapCloser runs its cleanup around the registered closer, once", async () => {
+    const db = await openDatabase();
+    const steps: string[] = [];
+    wrapCloser(db, async (close) => {
+      await close();
+      steps.push("after");
+    });
+    await closeDatabase(db);
+    await closeDatabase(db);
+    expect(steps).toEqual(["after"]);
+    await expect(db.execute(sql`select 1`)).rejects.toThrow();
   });
 
   it("lock with empty pid is treated as held", async () => {

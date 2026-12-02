@@ -17,6 +17,12 @@ export function registerCloser(db: BooksDb, close: () => Promise<void>): void {
   closers.set(db, close);
 }
 
+/** Replace `db`'s closer with `wrap`, which receives the current one (to run before or after its own cleanup). */
+export function wrapCloser(db: BooksDb, wrap: (close: () => Promise<void>) => Promise<void>): void {
+  const close = closers.get(db) ?? (async () => {});
+  closers.set(db, () => wrap(close));
+}
+
 const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
 
 /** The data directory is open in another live process (PGlite is single-process; writes would be lost). */
