@@ -109,6 +109,14 @@ Plaid (Phase 2) → webhooks → /api/plaid/webhook → stageRows()
 - **One business = one Clerk Organization.** It is created along with the `companies` row and linked to it by `companies.clerk_org_id`. Clerk's org switcher handles moving between businesses, including an accountant moving between clients.
 - **The app is the source of truth for roles.** A new `company_members` table holds `company_id`, `clerk_user_id` (null while invited), `email`, `role`, `invited_by` and timestamps. Clerk's built-in roles are used only so the owner can manage members: owner = `org:admin`, everyone else = `org:member`. The membership row is written when the invite is sent, and bound to the user by Clerk's membership webhook or on their first request.
 - **`app_settings` and `ai_provider_keys`** gain owner or business scope. They are the only 2 of 42 data tables without `company_id` today.
+- **People are managed only in the app (builder-check call, made by me).**
+  - The app has its own Invite and People screens. They call Clerk's invitation and membership APIs. Clerk's built-in member-management UI is not exposed.
+  - **Access requires an active `company_members` row.** That row is the only thing `companyScope` checks.
+  - The `:companyId` in the URL decides which business a request acts on. The business selected in Clerk's org switcher is only a UI convenience and grants nothing.
+  - Removing a person revokes their row immediately. The Clerk membership webhook is reconciled: a deletion on Clerk's side also revokes the row.
+  - The tenancy gate proves both directions: a revoked person gets 403, and a person who is a Clerk member but has no row gets 403.
+- **Time zone:** `companies.timezone` already exists (default UTC). Onboarding sets it, and `localToday()` reads it.
+- **Restoring one business** always restores into a **new copy**, which the owner then switches to. It never overwrites a live business in place (my call; see §4).
 
 **Roles (proposed; the accountant row is the owner's call, see §10):**
 
@@ -126,7 +134,7 @@ Every accountant change inside a closed period is recorded in the audit log and 
 
 ## 9. Security minimum before any friend's real data
 
-- Clerk with **MFA required**. CSRF protection and `authorizedParties` replace the cross-site and DNS-rebinding defence that `loopbackOnly` gives today.
+- Clerk with **MFA required**. MFA is Pro-only on Clerk (verified at clerk.com/pricing on 2026-12-01): $25/month, or $20/month billed annually. That brings the running cost to about $45–65/month (owner call, §10). CSRF protection and `authorizedParties` replace the cross-site and DNS-rebinding defence that `loopbackOnly` gives today.
 - **A tenancy test suite as a release gate.** User A calls every route (about 150, about 92 of them mutating) with business B's ids and must get 403 or 404. Role tests check that a viewer can't write and a bookkeeper can't manage people or banks.
 - Postgres row-level security on `company_id` as a backstop (Phase 3; the app-level check comes first).
 - Secrets encrypted at rest. Plaid `/item/remove` is called on disconnect and on business deletion.
