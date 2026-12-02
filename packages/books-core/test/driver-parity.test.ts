@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { bankTransactions, journalEntries, journalLines, sourceAccounts } from "../src/db/schema.ts";
 import { resetDemo } from "../src/demo/reset.ts";
@@ -45,6 +45,13 @@ describe("driver parity", () => {
     // PGlite returns a safe int8 as a number; node-postgres is given the same parser.
     expect(typeof rows[0]?.n).toBe("number");
     expect(rows[0]?.n).toBe(2);
+    // A raw read of the stored unsafe int8 goes through the driver's int8 parser (no ::text cast on the way).
+    const stored = await db.execute<{ a: unknown }>(
+      sql`select amount_cents as a from journal_lines where amount_cents > 0`,
+    );
+    expect(stored.rows[0]?.a).toBe(9007199254740993n);
+    const computed = await db.execute<{ v: unknown }>(sql`select ${"9007199254740993"}::int8 + 0 as v`);
+    expect(computed.rows[0]?.v).toBe(9007199254740993n);
   });
 
   it("date columns stay YYYY-MM-DD; timestamptz keeps its instant", async () => {
@@ -52,6 +59,7 @@ describe("driver parity", () => {
     const postedAt = new Date("2026-12-31T23:30:00Z");
     const read = await db.transaction(async (tx) => {
       await tx.execute(sql`set local time zone 'Pacific/Kiritimati'`);
+      const zone = await tx.execute<{ z: string }>(sql`select current_setting('TimeZone') as z`);
       const { id } = await postEntry(
         tx,
         s.companyId,
@@ -87,8 +95,9 @@ describe("driver parity", () => {
         .select({ at: bankTransactions.postedAt })
         .from(bankTransactions)
         .where(eq(bankTransactions.id, txn.id));
-      return { built: built?.d, raw: rows[0]?.d, at: back?.at };
+      return { zone: zone.rows[0]?.z, built: built?.d, raw: rows[0]?.d, at: back?.at };
     });
+    expect(read.zone).toBe("Pacific/Kiritimati");
     expect(read.built).toBe("2026-12-31");
     expect(read.raw).toBe("2026-12-31");
     expect(read.at?.getTime()).toBe(Date.parse("2026-12-31T23:30:00Z"));
@@ -97,6 +106,7 @@ describe("driver parity", () => {
   it("a raw unbalanced entry is rejected at commit", async () => {
     const s = await seedBasicCompany(db);
     const entryId = crypto.randomUUID();
+    let reachedCommit = false;
     const err = await db
       .transaction(async (tx) => {
         await tx.insert(journalEntries).values({
@@ -110,6 +120,7 @@ describe("driver parity", () => {
           { companyId: s.companyId, journalEntryId: entryId, ledgerId: s.cash, amountCents: 100n, sortOrder: 0 },
           { companyId: s.companyId, journalEntryId: entryId, ledgerId: s.revenue, amountCents: -99n, sortOrder: 1 },
         ]);
+        reachedCommit = true;
       })
       .then(
         () => undefined,
@@ -117,18 +128,36 @@ describe("driver parity", () => {
       );
     // node-postgres: drizzle wraps the failed `commit` as "Failed query: commit" with the trigger's error on `cause`.
     // PGlite: its own transaction runs the commit, so the trigger's error arrives unwrapped. Either way, it is named.
+    expect(reachedCommit).toBe(true);
     expect(err).toBeInstanceOf(Error);
     const cause = (err as Error).cause;
     const named = cause instanceof Error ? cause.message : (err as Error).message;
     expect(named).toMatch(/journal entry .* does not balance/);
   });
 
-  it("set local bypass does not leak", async () => {
+  it("set local bypass does not leak", async (ctx) => {
     const { id } = await createCompany(db, { name: "Demo", booksStartDate: "2025-01-01", isDemo: true });
-    await resetDemo(db, id);
-    const { rows } = await db.execute<{ v: string | null }>(
-      sql`select current_setting('books.bypass_lock', true) as v`,
+    const backendPid = async (on: Pick<BooksDb, "execute">): Promise<unknown> =>
+      (await on.execute<{ p: unknown }>(sql`select pg_backend_pid() as p`)).rows[0]?.p;
+    // Record the backend inside resetDemo's own transaction, to compare with the follow-up query's backend.
+    const pids: unknown[] = [];
+    const transaction = db.transaction.bind(db);
+    const spy = vi.spyOn(db, "transaction").mockImplementation(((run, config) =>
+      transaction(async (tx) => {
+        pids.push(await backendPid(tx));
+        return run(tx);
+      }, config)) as typeof db.transaction);
+    try {
+      await resetDemo(db, id);
+    } finally {
+      spy.mockRestore();
+    }
+    const { rows } = await db.execute<{ v: string | null; p: unknown }>(
+      sql`select current_setting('books.bypass_lock', true) as v, pg_backend_pid() as p`,
     );
+    expect(pids).toHaveLength(1);
+    // Behind a transaction pooler the follow-up may run on another backend, which proves nothing: say so, don't pass.
+    if (pids[0] !== rows[0]?.p) ctx.skip("not exercised: the follow-up query ran on another backend than the reset");
     expect([null, ""]).toContain(rows[0]?.v);
   });
 });
