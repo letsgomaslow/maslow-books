@@ -1,0 +1,98 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import pg from "pg";
+import { registerCloser } from "./client.ts";
+import * as schema from "./schema.ts";
+import type { BooksDb } from "./types.ts";
+
+/** The advisory lock every deploy-time migrator takes, so two deploys never migrate at once. */
+export const MIGRATE_LOCK_KEY = 727274;
+
+const defaultMigrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
+
+const INT8_OID = 20;
+const NUMERIC_OID = 1700;
+let parsersInstalled = false;
+
+/**
+ * Make raw rows match PGlite's, once per process. A pool-level `types` option would not work: drizzle passes its own
+ * per-query `types`, which falls back to these global parsers. PGlite 0.5.17 returns int8 as a number when it is a safe
+ * integer and a bigint otherwise, and numeric as a string (node-postgres's default, kept explicitly).
+ */
+function installTypeParsers(): void {
+  if (parsersInstalled) return;
+  pg.types.setTypeParser(INT8_OID, (v: string): number | bigint => {
+    const n = Number(v);
+    return Number.isSafeInteger(n) ? n : BigInt(v);
+  });
+  pg.types.setTypeParser(NUMERIC_OID, (v: string): string => v);
+  parsersInstalled = true;
+}
+
+/** Open a hosted Postgres database through a node-postgres pool. Does not migrate; `closeDatabase` ends the pool. */
+export async function openPostgres(opts: { url: string; max?: number }): Promise<BooksDb> {
+  installTypeParsers();
+  const pool = new pg.Pool({ connectionString: opts.url, max: opts.max ?? 5 });
+  // An idle connection the server drops (a restart, a hosted idle timeout) emits "error" on the pool; unheard, it
+  // would crash the process. The pool replaces the connection on the next query. Only the code is printed: a network
+  // error's message can name the host.
+  pool.on("error", (e: Error & { code?: string }) =>
+    console.error(`books: a database connection dropped (${e.code ?? "unknown error"})`),
+  );
+  const db: BooksDb = drizzle({ client: pool, schema });
+  registerCloser(db, () => pool.end());
+  return db;
+}
+
+/** Tags of journal migrations recorded in drizzle's table (matched by `created_at`, the journal's `when`). */
+async function appliedTags(client: pg.PoolClient, folder: string): Promise<Set<string>> {
+  const journal = JSON.parse(await readFile(join(folder, "meta/_journal.json"), "utf8")) as {
+    entries: { tag: string; when: number }[];
+  };
+  const exists = await client.query<{ present: boolean }>(
+    "select to_regclass('drizzle.__drizzle_migrations') is not null as present",
+  );
+  if (!exists.rows[0]?.present) return new Set();
+  const { rows } = await client.query<{ at: string }>(
+    "select created_at::text as at from drizzle.__drizzle_migrations",
+  );
+  const recorded = new Set(rows.map((r) => Number(r.at)));
+  return new Set(journal.entries.filter((e) => recorded.has(e.when)).map((e) => e.tag));
+}
+
+/**
+ * Apply pending migrations to a hosted database at deploy time. One connection holds the advisory lock
+ * `MIGRATE_LOCK_KEY` for the whole run, so concurrent migrators queue; `applied` lists the tags this run added.
+ */
+export async function migratePostgres(opts: {
+  url: string;
+  migrationsFolder?: string;
+  log?: (line: string) => void;
+}): Promise<{ applied: string[] }> {
+  const { url, migrationsFolder = defaultMigrationsFolder, log = console.log } = opts;
+  installTypeParsers();
+  const pool = new pg.Pool({ connectionString: url, max: 1 });
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query("select pg_advisory_lock($1)", [MIGRATE_LOCK_KEY]);
+      try {
+        const before = await appliedTags(client, migrationsFolder);
+        await migrate(drizzle({ client, schema }), { migrationsFolder });
+        const after = await appliedTags(client, migrationsFolder);
+        const applied = [...after].filter((tag) => !before.has(tag));
+        log(applied.length === 0 ? "books: no migrations to apply" : `books: applied ${applied.join(", ")}`);
+        return { applied };
+      } finally {
+        await client.query("select pg_advisory_unlock($1)", [MIGRATE_LOCK_KEY]);
+      }
+    } finally {
+      client.release();
+    }
+  } finally {
+    await pool.end();
+  }
+}
