@@ -19,7 +19,8 @@ export function registerCloser(db: BooksDb, close: () => Promise<void>): void {
 
 /** Replace `db`'s closer with `wrap`, which receives the current one (to run before or after its own cleanup). */
 export function wrapCloser(db: BooksDb, wrap: (close: () => Promise<void>) => Promise<void>): void {
-  const close = closers.get(db) ?? (async () => {});
+  const close = closers.get(db);
+  if (close === undefined) throw new Error("wrapCloser: db has no registered closer");
   closers.set(db, () => wrap(close));
 }
 

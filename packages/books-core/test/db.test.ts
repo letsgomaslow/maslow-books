@@ -92,6 +92,12 @@ describe("one process at a time per data directory", () => {
     await expect(db.execute(sql`select 1`)).rejects.toThrow();
   });
 
+  it("wrapCloser refuses a db with no registered closer", async () => {
+    const db = await openDatabase();
+    await closeDatabase(db);
+    expect(() => wrapCloser(db, async () => {})).toThrow("wrapCloser: db has no registered closer");
+  });
+
   it("lock with empty pid is treated as held", async () => {
     const dir = await dataDir();
     await mkdir(dir, { recursive: true });
