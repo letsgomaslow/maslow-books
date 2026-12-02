@@ -58,7 +58,7 @@ Two companies can share one database: the **Mercury mirror** (read-only, for to-
 reports) and the **working books**. The demo business ("Riverbend Studio (Demo)") is built offline from synthetic
 statements.
 
-## Commands (run from `maslow-books/`)
+## Commands (run from the repo root)
 
 ```sh
 npm install
@@ -68,12 +68,14 @@ npm run e2e          # Playwright; see the e2e note below
 npm start            # owner only: builds, then serves http://127.0.0.1:5180 on real .data
 ```
 
-- **Lint in the main checkout (CI runs the same command):** `npx biome check packages apps scripts biome.json package.json`. Plain
-  `npm run lint` there also trips on nested worktrees' `biome.json` files under `.claude/worktrees/`.
+- **Lint (CI runs the same command):**
+  `npx biome check packages apps scripts biome.json package.json`. Plain `npm run lint` can also trip on other
+  `biome.json` files nested under the repo, such as worktrees inside it; keep worktrees outside the clone.
 - **One test file:** `cd packages/books-ui && npx vitest run test/taxes.test.tsx`.
 - **e2e from a worktree fails** (`res.sendFile` refuses paths with a dot-folder like `.claude/`). Copy first, with the
   Bash sandbox off:
-  `rsync -a --delete --exclude .data --exclude .env --exclude '.env.*' $HOME/Documents/maslow-books-wt/<task>/ $HOME/<task>-e2e/`,
+  `rsync -a --delete --exclude .data --exclude .env --exclude '.env.*'
+  $HOME/Documents/maslow-books-wt/<task>/ $HOME/<task>-e2e/`,
   then `npm run e2e -- taxes.spec.ts` there. Delete the copy afterwards.
 - **Machine load is high.** Timing tests can fail under load (see rulings R10/R11 in the Phase 2 outcome doc). A
   timeout failure counts only if it also fails when re-run alone.
