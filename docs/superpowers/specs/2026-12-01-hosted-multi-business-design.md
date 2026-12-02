@@ -1,6 +1,6 @@
 # Maslow Books (hosted, multi-business): Design
 
-Date: 2026-12-01 · Status: draft, waiting on the owner's approval
+Date: 2026-12-01 · Status: builder check done, owner decisions recorded, waiting on the owner's approval
 Background:
 - The original local design is in `2026-11-21-maslow-books-local-design.md`. Its §1 already said a hosted version would come later, on Clerk + Neon + Plaid.
 - The 2026-12-01 readiness research is summarised in §11.
@@ -20,10 +20,11 @@ The audience and the plain-words Coach interface stay the same: owners who don't
 1. **Safe sharing first.** A person can only ever see the businesses they belong to, and can only do what their role allows. This is enforced on every request and proven by tests.
 2. **Same engine, same correctness.** The ledger, its database-enforced rules (balanced entries, locked periods), the 33 migrations and the ~1381 core tests carry over unchanged.
 3. **The local app keeps working.** The owner's own books stay on the local app until the owner decides otherwise. Both run from one codebase.
-4. **Phase 1:** something friends can use without live bank feeds:
+4. **Phase 1:** something friends can use now:
    - several businesses per person;
    - email invites and roles;
    - file import (CSV, PDF, the Mercury export, and a new OFX/QFX importer);
+   - **live Mercury sync** for friends who bank there;
    - Coach screens;
    - the CPA package export.
 5. **Phase 2:** live bank feeds through Plaid, starting on Plaid's free Trial (10 bank connections).
@@ -118,14 +119,14 @@ Plaid (Phase 2) → webhooks → /api/plaid/webhook → stageRows()
 - **Time zone:** `companies.timezone` already exists (default UTC). Onboarding sets it, and `localToday()` reads it.
 - **Restoring one business** always restores into a **new copy**, which the owner then switches to. It never overwrites a live business in place (my call; see §4).
 
-**Roles (proposed; the accountant row is the owner's call, see §10):**
+**Roles (the accountant powers were confirmed by the owner, 2026-12-01):**
 
 | | Owner | Bookkeeper (team) | Accountant | Viewer |
 |---|---|---|---|---|
 | See everything, run reports, export the CPA package | ✓ | ✓ | ✓ | ✓ |
 | Import, categorize, receipts, reconcile, invoices | ✓ | ✓ | ✓ | – |
-| Post adjusting entries / reclassify **inside a closed month** | ✓ | – | ✓ *(proposed)* | – |
-| Move the close date | ✓ | – | ✓ *(proposed)* | – |
+| Post adjusting entries / reclassify **inside a closed month** | ✓ | – | ✓ | – |
+| Move the close date | ✓ | – | ✓ | – |
 | Mark "taxes filed through" (the hard lock) | ✓ | – | proposes; the owner confirms | – |
 | Connect or disconnect banks, manage people, delete the business | ✓ | – | – | – |
 | Counts as a paid seat (later) | – | – | never, as in QuickBooks Online | never |
@@ -134,7 +135,7 @@ Every accountant change inside a closed period is recorded in the audit log and 
 
 ## 9. Security minimum before any friend's real data
 
-- Clerk with **MFA required**. MFA is Pro-only on Clerk (verified at clerk.com/pricing on 2026-12-01): $25/month, or $20/month billed annually. That brings the running cost to about $45–65/month (owner call, §10). CSRF protection and `authorizedParties` replace the cross-site and DNS-rebinding defence that `loopbackOnly` gives today.
+- **MFA is optional in Phase 1** (owner, 2026-12-01). Enforcing MFA is a Clerk Pro feature ($25/month, verified 2026-12-01), and Phase 1 stays on the free plan. **Revisit before Plaid (Phase 2).** Bank tokens raise the stakes. CSRF protection and `authorizedParties` replace the cross-site and DNS-rebinding defence that `loopbackOnly` gives today.
 - **A tenancy test suite as a release gate.** User A calls every route (about 150, about 92 of them mutating) with business B's ids and must get 403 or 404. Role tests check that a viewer can't write and a bookkeeper can't manage people or banks.
 - Postgres row-level security on `company_id` as a backstop (Phase 3; the app-level check comes first).
 - Secrets encrypted at rest. Plaid `/item/remove` is called on disconnect and on business deletion.
@@ -145,27 +146,35 @@ Every accountant change inside a closed period is recorded in the audit log and 
 
 ## 10. Decisions
 
-**Made**
+**Made by the owner (2026-12-01)**
 
-- **Approach A** (owner, 2026-12-01).
-- **Repo:** private `letsgomaslow/maslow-books` (owner, 2026-12-01).
+- **Approach A.**
+- **Repo:** private `letsgomaslow/maslow-books`, and it is the **place of record**.
+  - Work moves to a clone of it, with pull requests into `main`, and Vercel deploys `main`.
+  - The owner's local app runs from that clone. The CodeVault copy is frozen.
+  - `maslow-books/CLAUDE.md` gets updated in the first PR: GitHub remote, PR merges, still never touch `.data/` or `.env`.
+- **Live Mercury sync is in Phase 1.**
+  - Friends paste a read-only Mercury token, stored in the encrypted `DbSecretStore`.
+  - Syncs run on Vercel Cron with lease rows.
+  - The Mercury routes are opened per business.
+  - We apply for Mercury OAuth early.
+- **Invite-only.** Only emails the owner approves can create a business, through a Clerk allowlist plus an app-side approved list. Invited accountants and teammates can join businesses, but can't create their own unless the owner approves them.
+- **AI is bring-your-own-key.**
+  - Each business can enter its own Anthropic, OpenAI or Gemini key on a per-business screen, stored encrypted.
+  - Without a key, AI features are hidden and PDF import uses local extraction only.
+  - AI usage is tracked per business. The CLI providers are never offered in the hosted app.
+  - The privacy policy says transaction text goes to the provider whose key the business entered.
+- **Accountant** posts adjusting entries in closed months and moves the close date, as in the §8 table. "Taxes filed through" still needs the owner to confirm.
+- **MFA is optional on Clerk's free plan in Phase 1.** Revisit before Plaid.
 
 **Proposed by me (the owner can override)**
 
 - The owner's own books stay on the local app.
-- Phase 1 has no live bank feeds.
 - The hosted build is a free beta and US-only.
-- Friends on Mercury paste a read-only token until Mercury approves an OAuth app. We apply for that early.
 
-**Open: the owner's call**
+**Open (blocks Phase 2 only)**
 
-1. **Accountant powers.** Should an accountant be able to post adjusting entries and move the close date (the QuickBooks/Xero norm, proposed above)? Or should they be review-and-export only, with posting rights granted per business?
-2. **Who pays for AI** in the hosted app:
-   - off;
-   - a platform key with a cap per business;
-   - or each business brings its own key.
-3. **Where work happens from now on.** Is the new GitHub repo the place of record (with `maslow-books/CLAUDE.md` updated), or does CodeVault stay the record with the GitHub repo as a mirror?
-4. **Plaid team.** Does Maslow AI already have a Plaid team created before 2026-04-15? If so, the free 10-Item Trial isn't available.
+- Does Maslow AI already have a Plaid team created before 2026-04-15? If so, the free 10-Item Trial isn't available.
 
 ## 11. Research basis (2026-12-01)
 
@@ -197,12 +206,16 @@ Not yet verified: exact Plaid per-Item prices beyond the Trial, and whether `@cl
    - Cron + leases.
    - Owner-only features hidden.
    - An OFX/QFX importer.
+   - Live Mercury sync per business (pasted read-only token, encrypted).
+   - Invite-only sign-up.
+   - A per-business bring-your-own AI key screen.
+   - The repo move: the clone becomes the place of record; `CLAUDE.md` updated; Vercel wired to `main`.
    - Backups and per-business export.
    - The privacy policy, terms and security program.
 2. **Bank feeds pilot:**
    - Plaid Transactions on the Trial (`/transactions/sync` + webhooks into `stageRows()`), for 3–5 businesses.
    - Compare against Teller's free tier.
-   - Encrypted Mercury tokens.
+   - Decide on required MFA (Clerk Pro) before the first Plaid connection.
 3. **Open up:**
    - Plaid Production (pay-as-you-go).
    - Row-level security.
