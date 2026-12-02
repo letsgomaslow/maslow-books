@@ -87,7 +87,8 @@ export async function migratePostgres(opts: {
         log(applied.length === 0 ? "books: no migrations to apply" : `books: applied ${applied.join(", ")}`);
         return { applied };
       } finally {
-        await client.query("select pg_advisory_unlock($1)", [MIGRATE_LOCK_KEY]);
+        // On a broken connection the unlock fails too; keep the original error (the session's end frees the lock).
+        await client.query("select pg_advisory_unlock($1)", [MIGRATE_LOCK_KEY]).catch(() => {});
       }
     } finally {
       client.release();
@@ -95,4 +96,16 @@ export async function migratePostgres(opts: {
   } finally {
     await pool.end();
   }
+}
+
+/**
+ * What a database error says, safe to print: never the URL, host or password. A server-reported error keeps its
+ * SQLSTATE code and message; any other error (a bad URL, whose `input` is the whole connection string; a network error,
+ * whose message and properties name the host) is reduced to its code. drizzle's wrapper is unwrapped to its cause.
+ */
+export function describeDbError(e: unknown): string {
+  if (e instanceof pg.DatabaseError) return `${e.code ?? "error"}: ${e.message}`;
+  if (e instanceof Error && e.cause !== undefined) return describeDbError(e.cause);
+  const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+  return typeof code === "string" ? code : "unknown database error";
 }
