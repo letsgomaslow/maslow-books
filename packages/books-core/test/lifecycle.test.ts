@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, journalLines, ledgers } from "../src/db/schema.ts";
 import {
   type ChecklistItem,
@@ -46,7 +46,7 @@ describe("task lifecycle and month close", () => {
     mirrorId = await make("mirror");
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   const ledgerId = async (cid: string, name: string): Promise<string> => {

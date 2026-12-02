@@ -6,8 +6,16 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { backupPath, copyDataDir, LOCK_FILE, pendingMigrations } from "./backup.ts";
 import * as schema from "./schema.ts";
+import type { BooksDb } from "./types.ts";
 
-export type BooksDb = ReturnType<typeof drizzle<typeof schema, PGlite>>;
+export type { BooksDb } from "./types.ts";
+
+const closers = new WeakMap<BooksDb, () => Promise<void>>();
+
+/** Register how to close `db` (and release anything tied to it). `closeDatabase` calls it exactly once. */
+export function registerCloser(db: BooksDb, close: () => Promise<void>): void {
+  closers.set(db, close);
+}
 
 const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
 
@@ -145,7 +153,7 @@ function claim(dataDir: string, file: string): boolean {
 
 /**
  * Open (and migrate) the books database. No `dataDir` means in-memory. A data directory is locked to
- * this process until the database is closed (`closeDatabase`, or `db.$client.close()`); opening it while
+ * this process until the database is closed (`closeDatabase`); opening it while
  * another live process holds it throws `DatabaseLockedError`. When an existing data directory has migrations
  * to apply, a copy of it is saved next to it (under `backups/`) first; if that copy fails nothing is migrated.
  */
@@ -157,7 +165,7 @@ export async function openDatabase(
   try {
     const client = await openClient(dataDir, folder, now, log);
     const close = client.close.bind(client);
-    client.close = async () => {
+    const closeAndRelease = async (): Promise<void> => {
       try {
         await close();
       } finally {
@@ -166,9 +174,10 @@ export async function openDatabase(
     };
     const db = drizzle(client, { schema });
     await migrate(db, { migrationsFolder: folder }).catch(async (e: unknown) => {
-      await client.close();
+      await closeAndRelease();
       throw e;
     });
+    registerCloser(db, closeAndRelease);
     return db;
   } catch (e) {
     release();
@@ -201,7 +210,10 @@ async function openClient(
   }
 }
 
-/** Close the database and release its data-directory lock. */
+/** Close the database through its registered closer, once; a second call is a no-op. */
 export async function closeDatabase(db: BooksDb): Promise<void> {
-  await db.$client.close();
+  const close = closers.get(db);
+  if (close === undefined) return;
+  closers.delete(db);
+  await close();
 }

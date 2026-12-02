@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { balanceSheet, postEntry, trialBalance } from "../src/index.ts";
 import { newTestDb, seedMiniCompany } from "./helpers.ts";
 
@@ -11,7 +11,7 @@ describe("reports of one company ignore another company's books", () => {
     db = await newTestDb();
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("trial balance and balance sheet of A are unchanged by B's entries", async () => {

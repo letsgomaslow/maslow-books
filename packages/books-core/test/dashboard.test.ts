@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import {
   bankMatch,
   createCompany,
@@ -28,7 +28,7 @@ describe("dashboardMetrics (mini fixture, February 2026)", () => {
     await importMercuryExport(db, { exportDir: FIXTURE, companyId, mode: "working", actor: "test" });
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("computes cash figures", async () => {

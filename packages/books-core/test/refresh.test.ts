@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, ledgers } from "../src/db/schema.ts";
 import {
   balanceSheet,
@@ -57,7 +57,7 @@ describe("a mirror refresh clears the ledger fields Mercury nulls", () => {
     db = await newTestDb();
   });
   afterEach(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("mirror refresh clears nulled fields", async () => {
@@ -164,7 +164,7 @@ describe("Dec 28 refresh rehearsal", () => {
     working = await importInto(db, "working");
   });
   afterEach(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("public upsertLedgers refuses the mirror", async () => {

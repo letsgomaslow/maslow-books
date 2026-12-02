@@ -65,12 +65,19 @@ describe("one process at a time per data directory", () => {
     expect(existsSync(lockFile(dir))).toBe(false);
   }, 60_000);
 
-  it("releases the lock when the client is closed directly", async () => {
+  it("releases the lock when the database is closed", async () => {
     const dir = await dataDir();
     const db = await openDatabase({ dataDir: dir });
-    await db.$client.close();
+    await closeDatabase(db);
     expect(existsSync(lockFile(dir))).toBe(false);
   }, 60_000);
+
+  it("closeDatabase closes through the registered closer, once", async () => {
+    const db = await openDatabase();
+    await closeDatabase(db);
+    await expect(db.execute(sql`select 1`)).rejects.toThrow();
+    await expect(closeDatabase(db)).resolves.toBeUndefined();
+  });
 
   it("lock with empty pid is treated as held", async () => {
     const dir = await dataDir();

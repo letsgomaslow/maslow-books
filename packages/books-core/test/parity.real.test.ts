@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { createCompany, importMercuryExport } from "../src/index.ts";
 import { compareWithMercury, type ParityMismatch } from "../src/parity/compare.ts";
 import { newTestDb } from "./helpers.ts";
@@ -42,7 +42,7 @@ function describeMismatches(mismatches: ParityMismatch[], limit = 20): string {
 describe.skipIf(!exportDir)("parity with the real Mercury export", () => {
   let db: BooksDb | undefined;
   afterAll(async () => {
-    await db?.$client.close();
+    if (db) await closeDatabase(db);
   });
 
   it(

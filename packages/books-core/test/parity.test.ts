@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { buildPeriods, createCompany, importMercuryExport } from "../src/index.ts";
 import { compareWithMercury, reportOptionsFor } from "../src/parity/compare.ts";
 import { newTestDb } from "./helpers.ts";
@@ -80,7 +80,7 @@ describe("compareWithMercury (mini fixture)", () => {
     });
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
     await rm(tamperedDir, { recursive: true, force: true });
   });
 
@@ -122,7 +122,7 @@ describe("rows present on one side only", () => {
     companyId = await mirrorCompany(db);
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
     await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true })));
   });
   const without = async (name: string) => {
@@ -161,7 +161,7 @@ describe("cash-flow totals and nesting", () => {
     companyId = await mirrorCompany(db);
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
     await Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true })));
   });
   const compareEdited = async (edit: (report: JsonCashFlow) => void) => {

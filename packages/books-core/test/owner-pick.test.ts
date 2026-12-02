@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, bankTransactions, companies, journalEntries, journalLines } from "../src/db/schema.ts";
 import { categorizeEntries, listRules, postBatch, saveRule, undoCategorizeEntries } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
@@ -21,7 +21,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await books.close();
-  await db.$client.close();
+  await closeDatabase(db);
 });
 
 /** Stages and posts `rows` on Mercury Checking (all Uncategorized); returns the entry id of each, in order. */

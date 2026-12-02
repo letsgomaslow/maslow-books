@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog } from "../src/db/schema.ts";
 import {
   type BusinessProfile,
@@ -22,7 +22,7 @@ describe("business profile", () => {
     db = await newTestDb();
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   const fresh = async (): Promise<string> => (await seedBasicCompany(db)).companyId;

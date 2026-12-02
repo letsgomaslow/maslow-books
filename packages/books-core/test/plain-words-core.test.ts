@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findRetiredWords } from "../../books-ui/src/help/retired.ts";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import {
   journalLines,
   ledgers,
@@ -171,7 +171,7 @@ beforeAll(async () => {
   await seedSyncProblems();
 });
 afterAll(async () => {
-  await db.$client.close();
+  await closeDatabase(db);
 });
 
 describe("words core writes for the owner", () => {

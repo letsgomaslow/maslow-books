@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { ledgers } from "../src/db/schema.ts";
 import {
   balanceSheet,
@@ -25,7 +25,7 @@ beforeAll(async () => {
   ({ companyId } = await seedMiniCompany(db));
 });
 afterAll(async () => {
-  await db.$client.close();
+  await closeDatabase(db);
 });
 
 type Named<T> = { name: string; children: T[] };
@@ -227,7 +227,7 @@ describe("cashFlowAnalysis", () => {
       const cf = await cashFlowAnalysis(own, mini.companyId, may);
       expect(cf.ledgers.map((r) => [r.name, r.netCashFlows, r.children.length])).toEqual([["Card", [-1000n], 0]]);
     } finally {
-      await own.$client.close();
+      await closeDatabase(own);
     }
   });
 

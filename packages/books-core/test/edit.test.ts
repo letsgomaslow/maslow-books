@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, journalEntries, journalLines, ledgers, lineTags, tags } from "../src/db/schema.ts";
 import {
   archiveLedger,
@@ -35,7 +35,7 @@ describe("edit services", () => {
     mirrorId = await make("Edit mirror", "mirror");
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   const ledgerId = async (cid: string, name: string): Promise<string> => {

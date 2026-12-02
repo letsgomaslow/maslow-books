@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { journalEntries, ledgers } from "../src/db/schema.ts";
 import {
   createCompany,
@@ -71,7 +71,7 @@ describe("reportMercuryChanges", () => {
     working = await importInto(db, "working");
   });
   afterEach(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("an unchanged export reports 0 changes", async () => {
@@ -273,7 +273,7 @@ describe("Mercury's own `user` categorization", () => {
         });
       });
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
     }
   });
 });

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type BooksDb, openDatabase } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase, openDatabase } from "../src/db/client.ts";
 
 let db: BooksDb;
 
@@ -9,7 +9,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await db.$client.close();
+  await closeDatabase(db);
 });
 
 async function seed(closeDate: string | null = null) {
