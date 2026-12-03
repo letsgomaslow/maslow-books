@@ -15,7 +15,7 @@ import { NotFoundError } from "../ledger/errors.ts";
 import { addDays } from "../reports/periods.ts";
 import type { CardSign, CardSignEvidence } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient, type MercuryQuery } from "./client.ts";
-import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import { assertMercuryCompany, loadMercuryCompany, MercuryError } from "./errors.ts";
 import { BANK_CONNECTION_NAME } from "./name.ts";
 import type { MercuryDepositoryAccount } from "./org.ts";
 
@@ -287,7 +287,7 @@ export async function refreshMercuryAccounts(
   client: MercuryClient,
   companyId: string,
 ): Promise<MercuryAccountView[]> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const listing = await fetchListed(client);
   if (await unchangedListing(db, companyId, listing)) return listMercuryAccounts(db, companyId);
   await db.transaction(async (tx) => {
@@ -427,7 +427,7 @@ export async function proposeMapping(
   companyId: string,
   unanswered: UnansweredAccount[] = [],
 ): Promise<MercuryAccountView[]> {
-  const { closeDate } = await loadMercuryCompany(db, companyId);
+  const { closeDate } = await assertMercuryCompany(db, companyId);
   const postedStart = addDays(closeDate ?? localToday(), -60);
   const unmapped = (await selectMercuryAccountRows(db, companyId)).filter(awaitsMapping);
   const overlap = new Map<string, string | null>();

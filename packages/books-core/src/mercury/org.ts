@@ -7,7 +7,7 @@ import { updateBusinessProfile } from "../profile/business-profile.ts";
 import { type BusinessProfile, type BusinessProfileInput, type ProfileField, US_STATES } from "../profile/fields.ts";
 import { mercuryTokenAccount, type SecretStore } from "../secret-store/store.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
-import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import { assertMercuryCompany, loadMercuryCompany, MercuryError } from "./errors.ts";
 import type { MercuryConnectionStatus } from "./token.ts";
 
 export interface MercuryOrganization {
@@ -100,7 +100,7 @@ export async function testMercuryConnection(
   companyId: string,
   client: MercuryClient,
 ): Promise<MercuryConnectionStatus> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   if ((await secrets.get(mercuryTokenAccount(companyId))) === null) {
     throw new MercuryError("NOT_CONNECTED", "Add a Mercury token first");
   }

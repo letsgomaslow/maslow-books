@@ -611,7 +611,7 @@ async function planPayment(
  * TASK_NOT_OPEN; NO_PAYMENT_LINE (a task whose entry lost its non-card bank line); then each payment's own posting
  * checks (`planPayment`). The correction date is `correctionDate`, else the day after the close date.
  */
-async function planCardPaid(tx: DbOrTx, companyId: string, input: CardPaidInput): Promise<CardPaidPlan> {
+async function planCardPaid(tx: Tx, companyId: string, input: CardPaidInput): Promise<CardPaidPlan> {
   const { closeDate } = await loadWritableCompany(tx, companyId);
   const card = await loadCard(tx, companyId, input.cardSourceAccountId);
   const ids = [...new Set(input.taskIds)];

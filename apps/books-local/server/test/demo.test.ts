@@ -1,3 +1,4 @@
+import { resetDemo } from "@maslow/books-core";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
@@ -46,6 +47,22 @@ describe("POST /api/companies/demo", () => {
     expect(after.body.filter((c) => c.isDemo).map((c) => c.id)).toEqual([reset.body.id]);
     expect(after.body.filter((c) => !c.isDemo)).toEqual(before.body.filter((c) => !c.isDemo));
     expect(await call(h, "GET", `/api/companies/${h.workingId}/transactions?limit=500`)).toEqual(working);
+  }, 120_000);
+
+  it("a reset that finds the demo already deleted by another one still opens a demo", async () => {
+    const { body } = await call<CompanyJson[]>(h, "GET", "/api/companies");
+    const old = body.find((c) => c.isDemo)?.id ?? "";
+    const transaction = h.db.transaction.bind(h.db);
+    // The other reset commits just before this one's transaction starts.
+    const other = vi.spyOn(h.db, "transaction").mockImplementationOnce(async (run, config) => {
+      await resetDemo(h.db, old);
+      return transaction(run, config);
+    });
+    const reset = await call<CompanyJson>(h, "POST", "/api/companies/demo", { reset: true });
+    other.mockRestore();
+    expect(reset.status).toBe(201);
+    expect(reset.body).toMatchObject({ isDemo: true });
+    expect(reset.body.id).not.toBe(old);
   }, 120_000);
 
   it("refuses an unknown field", async () => {

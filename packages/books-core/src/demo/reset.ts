@@ -83,7 +83,12 @@ export async function findDemoCompany(db: BooksDb): Promise<string | null> {
  */
 export async function resetDemo(db: BooksDb, companyId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const [company] = await tx.select({ isDemo: companies.isDemo }).from(companies).where(eq(companies.id, companyId));
+    // Not `lockCompany`: the delete needs the stronger lock, and it keeps new child rows out from the start.
+    const [company] = await tx
+      .select({ isDemo: companies.isDemo })
+      .from(companies)
+      .where(eq(companies.id, companyId))
+      .for("update");
     if (!company) throw new NotFoundError(`Company ${companyId} not found`);
     if (!company.isDemo) throw new DemoError("NOT_A_DEMO", "Only a demo business can be reset", companyId);
     await tx.execute(sql`set local books.bypass_lock = 'on'`);

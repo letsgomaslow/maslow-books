@@ -27,18 +27,20 @@ export const MINI_EXPORT = fileURLToPath(new URL("./fixtures/mercury-export-mini
  * 2. `BOOKS_TEST_DRIVER=pg`: node-postgres against an in-memory PGlite behind a socket (`startPgServer`).
  * 3. Otherwise: PGlite in memory.
  *
+ * `max` is the real server's pool size (default 1); the other two have one session, so they ignore it.
+ *
  * PGlite-only by design (they open PGlite or a data directory directly, so `test:pg` runs them on PGlite again):
  * db.test.ts, db-backup.test.ts, migrations.test.ts, tax-money.test.ts, cli.test.ts, and support/mirror-backfill.ts
  * (seedSyncedWithMirror opens a data dir; used by cli.test.ts). The harness itself (pg-server.ts) also runs PGlite,
  * behind the socket.
  */
-export async function newTestDb(): Promise<BooksDb> {
-  return trackTestDb(await openTestDb());
+export async function newTestDb(opts: { max?: number } = {}): Promise<BooksDb> {
+  return trackTestDb(await openTestDb(opts.max ?? 1));
 }
 
-async function openTestDb(): Promise<BooksDb> {
+async function openTestDb(max: number): Promise<BooksDb> {
   const { BOOKS_TEST_DATABASE_URL: pooled, BOOKS_TEST_DATABASE_URL_DIRECT: direct } = process.env;
-  if (pooled && direct) return realTestDb(pooled, direct);
+  if (pooled && direct) return realTestDb(pooled, direct, max);
   if (process.env.BOOKS_TEST_DRIVER === "pg") return socketTestDb();
   return openDatabase();
 }
@@ -69,7 +71,7 @@ let realDbCount = 0;
  * A new database copied from the template on the real server. Every setup and teardown error is reduced to
  * `describeDbError`'s text (no URL, host or password); closing ends the pool, then drops the database.
  */
-async function realTestDb(pooledUrl: string, directUrl: string): Promise<BooksDb> {
+async function realTestDb(pooledUrl: string, directUrl: string, max: number): Promise<BooksDb> {
   const worker = process.env.VITEST_POOL_ID ?? "0";
   // Unique across files and runs (pool ids repeat, the counter restarts per file); well under Postgres's 63 bytes.
   const name = `books_test_${worker}_${process.pid}_${realDbCount++}_${randomBytes(4).toString("hex")}`;
@@ -77,7 +79,7 @@ async function realTestDb(pooledUrl: string, directUrl: string): Promise<BooksDb
   await safe(() => admin(directUrl, `create database ${name} template ${TEMPLATE_DB}`));
   let db: BooksDb;
   try {
-    db = await safe(() => openPostgres({ url: withDatabase(pooledUrl, name), max: 1 }));
+    db = await safe(() => openPostgres({ url: withDatabase(pooledUrl, name), max }));
   } catch (e) {
     await drop();
     throw e;

@@ -1,7 +1,7 @@
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { tasks } from "../db/schema.ts";
-import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
+import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { getCloseDate } from "../ledger/close.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import { BANK_CONNECTION_NAME } from "../mercury/name.ts";
@@ -296,7 +296,7 @@ export async function detectCleanupTasks(
 }
 
 /** `detectCleanupTasks` for a caller already inside a transaction (the close checklist and close). */
-export async function detectInTransaction(tx: DbOrTx, companyId: string, asOf: string): Promise<DetectResult> {
+export async function detectInTransaction(tx: Tx, companyId: string, asOf: string): Promise<DetectResult> {
   await loadWritableCompany(tx, companyId);
   const ctx: Ctx = { db: tx, companyId, asOf, closeDate: await getCloseDate(tx, companyId) };
   const before = await tx

@@ -19,7 +19,7 @@ import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { EntryValidationError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { type MercuryAccountRow, selectMercuryAccountRows } from "./accounts.ts";
-import { loadMercuryCompany } from "./errors.ts";
+import { assertMercuryCompany } from "./errors.ts";
 
 export interface SeededBalance {
   sourceAccountId: string;
@@ -184,7 +184,7 @@ export async function seedStartingBalances(
   opts: { syncStart: string },
   actor: string,
 ): Promise<SeededBalance[]> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const marks = await seedMarks(db, companyId);
   const out: SeededBalance[] = [];
   for (const a of await syncedAccounts(db, companyId)) {

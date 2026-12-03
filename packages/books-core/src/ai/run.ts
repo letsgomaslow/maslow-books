@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { aiRuns } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWritableCompany } from "../ledger/company-state.ts";
 import { type AiSettings, getAiSettings } from "../settings/app-settings.ts";
 import type { AiRegistry } from "./registry.ts";
 import {
@@ -142,7 +142,7 @@ const CONNECTION_TEST_PROMPT = 'This is a connection test. Answer with {"ok": tr
  * `{ ok: true }` is `INVALID_OUTPUT`.
  */
 export async function testProviderRun(ctx: AiRunContext, providerId: ProviderId): Promise<AiRunResult<{ ok: true }>> {
-  await loadWritableCompany(ctx.db, ctx.companyId);
+  await assertWritableCompany(ctx.db, ctx.companyId);
   const settings = await getAiSettings(ctx.db);
   const provider = ctx.registry.get(providerId);
   if (!provider) return aiFailure("NO_PROVIDER", { phrase: TASK_NOUNS[CONNECTION_TEST] });

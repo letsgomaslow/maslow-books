@@ -13,6 +13,7 @@ import type { FileStore } from "../files/store.ts";
 import { loadImportAccount } from "../import/batch-data.ts";
 import { autoMatchInvoices } from "../invoices/auto-match.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
+import { loadWritableCompany } from "../ledger/company-state.ts";
 import { autoMarkReady } from "../reconcile/auto-mark.ts";
 import { addDays } from "../reports/periods.ts";
 import {
@@ -27,7 +28,7 @@ import {
 import { MERCURY_BOOKS_END, pullMercuryBooks, recordBooksPullError } from "./books-pull.ts";
 import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
-import { diagnosticOf, loadMercuryCompany, MercuryError } from "./errors.ts";
+import { assertMercuryCompany, diagnosticOf, MercuryError } from "./errors.ts";
 import { type InvoiceSyncResult, runInvoiceSync } from "./invoices-sync.ts";
 import { BANK_CONNECTION_NAME } from "./name.ts";
 import { seededOpenings, seedStartingBalances } from "./seed-opening.ts";
@@ -136,7 +137,7 @@ export async function syncMercury(
   opts: SyncOptions,
   actor = "mercury-sync",
 ): Promise<SyncResult> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const [conn] = await db.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, companyId));
   if (!conn?.tokenLast4) throw new MercuryError("NOT_CONNECTED", `Add a ${BANK_CONNECTION_NAME} token first`);
   return singleFlight(db, companyId, () => run(db, deps, companyId, opts, actor));
@@ -577,6 +578,7 @@ async function finish(db: BooksDb, companyId: string, f: Finish): Promise<void> 
     ...(f.diagnostic ? { diagnostic: f.diagnostic } : {}),
   };
   await db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
     const { ok, errorCode, message } = f.result;
     await tx
       .update(mercurySyncRuns)

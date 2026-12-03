@@ -8,6 +8,7 @@ import { chosenProvider, runAiTask } from "../ai/run.ts";
 import type { AiErrorCode } from "../ai/types.ts";
 import type { BooksDb } from "../db/client.ts";
 import { suggestableLedgers } from "../import/ai/suggest.ts";
+import { loadWritableCompany } from "../ledger/company-state.ts";
 import { recategorizeEntry } from "../ledger/edit.ts";
 import { EntryValidationError, NotFoundError } from "../ledger/errors.ts";
 import { formatCents } from "../money.ts";
@@ -83,6 +84,7 @@ async function writeEntry(
   const splits = [{ ledgerId: write.ledgerId, amountCents: -bankCents }];
   try {
     return await db.transaction(async (tx) => {
+      await loadWritableCompany(tx, companyId); // before the entry's row lock, or it deadlocks with the owner's edits
       if (!(await stillWaiting(tx, companyId, entryId, bankCents))) return false;
       await recategorizeEntry(tx, companyId, entryId, splits, actor, { method: write.method });
       return true;

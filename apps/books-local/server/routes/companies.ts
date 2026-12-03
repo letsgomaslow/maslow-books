@@ -30,7 +30,11 @@ async function summary(db: BooksDb, id: string): Promise<CompanySummary> {
  */
 async function openDemo(db: BooksDb, store: FileStore, reset: boolean, res: Response): Promise<void> {
   const existing = await findDemoCompany(db);
-  if (existing && reset) await resetDemo(db, existing);
+  if (existing && reset) {
+    await resetDemo(db, existing).catch((e: unknown) => {
+      if (!(e instanceof NotFoundError)) throw e; // another reset deleted it first
+    });
+  }
   try {
     const { companyId } = await createDemoBusiness(db, store, { today: localToday() }, ACTOR);
     sendJson(res, await summary(db, companyId), 201);

@@ -4,9 +4,9 @@
 // (`SYNC_RUNNING`).
 import {
   type AiRegistry,
+  assertMercuryCompany,
   type BooksDb,
   type FileStore,
-  loadMercuryCompany,
   localToday,
   type MercuryClient,
   MercuryError,
@@ -60,7 +60,7 @@ export function createMercurySync(deps: MercurySchedulerDeps): MercurySyncRunner
   const runNow = (companyId: string): Promise<SyncResult> => {
     const run = (async () => {
       // The mirror and a demo are refused before the token is even looked up.
-      await loadMercuryCompany(deps.db, companyId);
+      await assertMercuryCompany(deps.db, companyId);
       const client = await deps.clientFactory(companyId);
       const now = deps.now();
       const syncDeps = { client, store: deps.store, registry: deps.registry };

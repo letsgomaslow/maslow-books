@@ -15,7 +15,7 @@ import {
   type MercuryTransaction,
 } from "./accounts.ts";
 import type { MercuryClient } from "./client.ts";
-import { loadMercuryCompany } from "./errors.ts";
+import { assertMercuryCompany } from "./errors.ts";
 
 /** `asIs`: Mercury's amount is the books' amount (money in positive). `flipped`: it is the negation. */
 export type CardSign = "asIs" | "flipped";
@@ -244,7 +244,7 @@ export async function detectCardSign(
   companyId: string,
   mercuryAccountId: string,
 ): Promise<CardSignResult> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const row = await loadMercuryAccountRow(db, companyId, mercuryAccountId);
   const card = row.source === "credit";
   const txns = (

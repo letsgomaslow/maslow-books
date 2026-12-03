@@ -17,7 +17,7 @@ import { inInvoiceOrder } from "../invoices/line-order.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { type Cents, toCents } from "../money.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
-import { loadMercuryCompany } from "./errors.ts";
+import { assertMercuryCompany } from "./errors.ts";
 import { BANK_CONNECTION_NAME } from "./name.ts";
 
 export interface InvoiceSyncCounts {
@@ -125,7 +125,7 @@ export async function runInvoiceSync(
   companyId: string,
   actor: string,
 ): Promise<InvoiceSyncResult> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   let fetched: Fetched;
   try {
     fetched = await fetchInvoicing(db, client, companyId);

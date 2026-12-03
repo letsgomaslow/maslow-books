@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { companies } from "../db/schema.ts";
-import type { DbOrTx } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import type { DbOrTx, Tx } from "../ledger/audit.ts";
+import { assertWritableCompany, loadWritableCompany } from "../ledger/company-state.ts";
 
 export type MercuryErrorCode =
   | "INVALID_TOKEN"
@@ -27,16 +27,27 @@ export class MercuryError extends Error {
   }
 }
 
-/**
- * The company, when it may talk to Mercury: the mirror is read-only (`READ_ONLY_COMPANY`) and a demo business is
- * sample data (`NOT_A_WORKING_COMPANY`).
- */
-export async function loadMercuryCompany(db: DbOrTx, companyId: string): Promise<{ closeDate: string | null }> {
-  const company = await loadWritableCompany(db, companyId);
+async function assertNotDemo(db: DbOrTx, companyId: string): Promise<void> {
   const [row] = await db.select({ isDemo: companies.isDemo }).from(companies).where(eq(companies.id, companyId));
   if (row?.isDemo) {
     throw new MercuryError("NOT_A_WORKING_COMPANY", "A demo business can't connect to Mercury");
   }
+}
+
+/**
+ * The company, locked for writing (`loadWritableCompany`), when it may talk to Mercury: the mirror is read-only
+ * (`READ_ONLY_COMPANY`) and a demo business is sample data (`NOT_A_WORKING_COMPANY`).
+ */
+export async function loadMercuryCompany(tx: Tx, companyId: string): Promise<{ closeDate: string | null }> {
+  const company = await loadWritableCompany(tx, companyId);
+  await assertNotDemo(tx, companyId);
+  return company;
+}
+
+/** The same checks without the lock, for before any call to Mercury: a write after it locks again. */
+export async function assertMercuryCompany(db: DbOrTx, companyId: string): Promise<{ closeDate: string | null }> {
+  const company = await assertWritableCompany(db, companyId);
+  await assertNotDemo(db, companyId);
   return company;
 }
 

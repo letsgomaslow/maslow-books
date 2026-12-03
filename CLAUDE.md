@@ -66,12 +66,17 @@ npm test             # vitest in every workspace (core, ui with TZ=America/Los_A
 npm run typecheck
 npm run e2e          # Playwright; see the e2e note below
 npm run test:pg -w @maslow/books-core     # the core suite again, through the hosted Postgres driver (CI runs it too)
+npm run test:races -w @maslow/books-core  # two writers at once; needs a real Postgres, see below (CI runs it too)
 npm run db:migrate -w @maslow/books-core  # deploy time only: migrates the database in DATABASE_URL_DIRECT
 npm start            # owner only: builds, then serves http://127.0.0.1:5180 on real .data
 ```
 
-- **CI:** `.circleci/config.yml` and `.github/workflows/ci.yml` run the same two jobs, `check` and `core-pg`; change both
-  together. GitHub Actions can't start while the account has a billing lock, so go by the CircleCI results until then.
+- **CI:** `.circleci/config.yml` and `.github/workflows/ci.yml` run the same three jobs, `check`, `core-pg` and
+  `core-races`; change both together. GitHub Actions can't start while the account has a billing lock, so go by the
+  CircleCI results until then.
+- **Race tests** (`packages/books-core/test/races.test.ts`) need `BOOKS_TEST_DATABASE_URL` and
+  `BOOKS_TEST_DATABASE_URL_DIRECT` set to a throwaway Postgres 17. `npm test` skips them without one; `test:races` fails.
+  One run per server at a time: each run drops every `books_test_` database it finds.
 - **Lint (CI runs the same command):**
   `npx biome check packages apps scripts biome.json package.json`. Plain `npm run lint` can also trip on other
   `biome.json` files nested under the repo, such as worktrees inside it; keep worktrees outside the clone.
@@ -86,10 +91,10 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
   Then `npm run e2e -- taxes.spec.ts` there. Delete the copy afterwards.
 - **Machine load is high.** Timing tests can fail under load (see rulings R10/R11 in the Phase 2 outcome doc). A
   timeout failure counts only if it also fails when re-run alone.
-- **Typical green counts with hosted H1 (2026-12-03):** core 1400 (+2 skipped), ui 1101, local 431; e2e 127
-  (2026-11-30). The skipped tests are `packages/books-core/test/parity.real.test.ts`, which runs only when a real
-  Mercury export directory is given, and the two-migrations-at-once test in `migrate.test.ts`, which needs a real
-  Postgres server.
+- **Typical green counts (2026-12-03):** core 1400 (+7 skipped), ui 1101, local 432; e2e 127 (2026-11-30). The skipped
+  tests are `packages/books-core/test/parity.real.test.ts`, which runs only when a real Mercury export directory is
+  given, and the five race tests and the two-migrations-at-once test in `migrate.test.ts`, which need a real Postgres
+  server.
 
 ## How work is done here
 

@@ -6,7 +6,7 @@ import { companies, ledgers, mercuryBooksCategorizations, mercurySyncState } fro
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { toCents } from "../money.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
-import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import { assertMercuryCompany, MercuryError } from "./errors.ts";
 
 /** The last day Mercury Books exists: the daily pull stops after it and the comparison is final. */
 export const MERCURY_BOOKS_END = "2026-12-31";
@@ -173,7 +173,7 @@ export async function pullMercuryBooks(
   companyId: string,
   window: { from: string; to: string },
 ): Promise<{ fetched: number; stopped: "booksEnded" | "notFound" | "forbidden" | null }> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const query = {
     startDate: window.from,
     endDate: window.to,
@@ -257,7 +257,7 @@ export async function backfillFromMirror(
   companyId: string,
   mirrorCompanyId: string,
 ): Promise<{ filled: number }> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const [mirror] = await db.select({ kind: companies.kind }).from(companies).where(eq(companies.id, mirrorCompanyId));
   if (mirror?.kind !== "mirror")
     throw new MercuryError("NOT_A_WORKING_COMPANY", "Backfill reads only the Mercury mirror");

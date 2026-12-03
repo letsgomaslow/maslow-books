@@ -43,8 +43,10 @@ export async function upsertLedgers(
   inputs: LedgerInput[],
   actor = "system",
 ): Promise<Map<string, string>> {
-  await loadWritableCompany(db, companyId);
-  return (await applyLedgerUpserts(db, companyId, inputs, actor)).ids;
+  return db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    return (await applyLedgerUpserts(tx, companyId, inputs, actor)).ids;
+  });
 }
 
 /** Chart of accounts as a forest nested by parent_id, siblings ordered by sort_code. */

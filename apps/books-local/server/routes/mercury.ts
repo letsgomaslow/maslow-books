@@ -2,6 +2,7 @@ import {
   addDays,
   applyMercuryChange,
   applyMercuryProfile,
+  assertMercuryCompany,
   type BooksDb,
   confirmMapping,
   detectCardSign,
@@ -13,7 +14,6 @@ import {
   importTokenFromEnvFile,
   keepOurs,
   listMercuryAccounts,
-  loadMercuryCompany,
   loadMercuryStatementHistory,
   localToday,
   type MercuryAccountView,
@@ -200,7 +200,7 @@ function statementRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
   router.post("/mercury/statements/load", async (req, res) => {
     const company = companyOf(res);
     const body = parse(statementsLoadBody, req.body ?? {});
-    await loadMercuryCompany(db, company.id);
+    await assertMercuryCompany(db, company.id);
     const client = await clientFor(company.id);
     const opts = { since: body.since ?? company.booksStartDate, today: localToday() };
     sendJson(res, await loadMercuryStatementHistory(db, client, company.id, opts, ACTOR));
@@ -244,7 +244,7 @@ export type InvoiceSyncBody = InvoiceSyncResult | { status: "notConnected" };
 function invoiceSyncRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
   router.post("/invoices/sync", async (_req, res) => {
     const { id } = companyOf(res);
-    await loadMercuryCompany(db, id);
+    await assertMercuryCompany(db, id);
     const client = await clientOrNull(clientFor, id);
     const body: InvoiceSyncBody = client
       ? await syncMercuryInvoices(db, client, id, ACTOR)

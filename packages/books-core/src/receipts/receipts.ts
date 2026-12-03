@@ -7,7 +7,7 @@ import type { BooksDb } from "../db/client.ts";
 import { ledgers, receipts } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
 import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWritableCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import type { Cents } from "../money.ts";
 import { getAiSettings } from "../settings/app-settings.ts";
 import { settleMatch } from "./attach.ts";
@@ -219,7 +219,7 @@ export async function uploadReceipt(
   input: { fileName: string; mediaType: string; bytes: Uint8Array },
   actor: string,
 ): Promise<ReceiptUpload> {
-  await loadWritableCompany(db, companyId);
+  await assertWritableCompany(db, companyId);
   if (!(RECEIPT_MEDIA_TYPES as readonly string[]).includes(input.mediaType)) {
     throw new ReceiptError("UNSUPPORTED_FILE", "Receipts are images (PNG, JPEG, WebP, GIF) or PDFs");
   }
@@ -244,7 +244,7 @@ export async function extractReceipt(
   receiptId: string,
   actor: string,
 ): Promise<ReceiptView> {
-  await loadWritableCompany(db, companyId);
+  await assertWritableCompany(db, companyId);
   const r = await getReceipt(db, companyId, receiptId);
   if (r.status === "matched") throw new ReceiptError("RECEIPT_ATTACHED", "Detach the receipt before reading it again");
   await readOrRelease(db, store, registry, { companyId, id: r.id, fileId: r.fileId, mediaType: r.mediaType, actor });

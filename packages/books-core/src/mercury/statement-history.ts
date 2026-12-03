@@ -11,7 +11,7 @@ import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { addDays } from "../reports/periods.ts";
 import { type MercuryAccountRow, refusesAccount, selectMercuryAccountRows } from "./accounts.ts";
 import type { MercuryClient } from "./client.ts";
-import { loadMercuryCompany } from "./errors.ts";
+import { assertMercuryCompany, loadMercuryCompany } from "./errors.ts";
 import { readStatementChecks, type StatementCheck, storeStatementChecks } from "./statements-check.ts";
 
 /**
@@ -220,7 +220,7 @@ export async function loadMercuryStatementHistory(
   opts: StatementHistoryOptions,
   actor: string,
 ): Promise<StatementHistoryResult> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const reads = await readAll(db, client, companyId, { sinceOf: () => opts.since, today: opts.today });
   return storeReads(db, companyId, reads, { actor, window: { since: opts.since, today: opts.today } });
 }
@@ -254,7 +254,7 @@ export async function loadNewStatements(
   opts: { today: string },
   actor: string,
 ): Promise<StatementHistoryResult> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const [company] = await db.select().from(companies).where(eq(companies.id, companyId));
   const booksStart = company?.booksStartDate ?? opts.today;
   const loaded = await historyMarks(db, companyId);

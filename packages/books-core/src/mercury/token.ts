@@ -6,7 +6,7 @@ import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
 import { addDays } from "../reports/periods.ts";
 import { mercuryTokenAccount, type SecretStore } from "../secret-store/store.ts";
 import { createMercuryClient, type MercuryClient } from "./client.ts";
-import { loadMercuryCompany, MercuryError } from "./errors.ts";
+import { assertMercuryCompany, loadMercuryCompany, MercuryError } from "./errors.ts";
 import { BANK_CONNECTION_NAME } from "./name.ts";
 
 export type MercuryConnectionStatus =
@@ -136,7 +136,7 @@ export async function importTokenFromEnvFile(
   envPath: string,
   actor: string,
 ): Promise<{ last4: string }> {
-  await loadMercuryCompany(db, companyId);
+  await assertMercuryCompany(db, companyId);
   const text = await readFile(envPath, "utf8").catch(() => null);
   const token = text === null ? null : tokenLine(text);
   if (token === null) {

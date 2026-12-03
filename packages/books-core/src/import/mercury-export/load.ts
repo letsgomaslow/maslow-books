@@ -17,7 +17,7 @@ import {
 import { inInvoiceOrder } from "../../invoices/line-order.ts";
 import { type Tx, writeAudit } from "../../ledger/audit.ts";
 import type { LedgerInput } from "../../ledger/chart.ts";
-import { loadCompany, writeCloseDate } from "../../ledger/company-state.ts";
+import { lockCompany, writeCloseDate } from "../../ledger/company-state.ts";
 import { applyLedgerUpserts } from "../../ledger/upsert.ts";
 import { toCents } from "../../money.ts";
 import { compareWithExport, type MercuryChangeReport } from "./changes.ts";
@@ -671,9 +671,12 @@ async function importCustomers(ctx: Ctx, list: MercuryInvoice[]): Promise<IdMap>
   return ids;
 }
 
-/** The company's close date; its kind must match the import mode (a mirror import never touches working books). */
+/**
+ * The company's close date, with the company locked for the whole import; its kind must match the import mode (a mirror
+ * import never touches working books).
+ */
 async function companyCloseDate(tx: Tx, companyId: string, mode: ImportMode): Promise<string | null> {
-  const company = await loadCompany(tx, companyId);
+  const company = await lockCompany(tx, companyId);
   if (company.kind !== mode) {
     throw new ImportError(
       "COMPANY_KIND_MISMATCH",

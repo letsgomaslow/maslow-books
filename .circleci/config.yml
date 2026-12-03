@@ -1,5 +1,6 @@
-# CircleCI: the same two jobs as .github/workflows/ci.yml, for while GitHub Actions can't run. Keep the two in step.
-# No database URLs or other secrets belong here: every test uses an in-memory database and fake providers.
+# CircleCI: the same three jobs as .github/workflows/ci.yml, for while GitHub Actions can't run. Keep the two in step.
+# No secrets belong here: every test uses fake providers and an in-memory database, or a throwaway Postgres container
+# that has no password.
 version: 2.1
 
 executors:
@@ -44,8 +45,25 @@ jobs:
           command: npm run test:pg -w @maslow/books-core
           no_output_timeout: 20m
 
+  # Two writers at once, the migrations and the database's own checks, on a real Postgres (PGlite has one session).
+  core-races:
+    executor: node
+    docker: # replaces the executor's
+      - image: cimg/node:24.23
+      - image: cimg/postgres:17.6
+        environment:
+          POSTGRES_HOST_AUTH_METHOD: trust
+    environment:
+      BOOKS_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      BOOKS_TEST_DATABASE_URL_DIRECT: postgres://postgres@localhost:5432/postgres
+    steps:
+      - install
+      - run: dockerize -wait tcp://localhost:5432 -timeout 1m
+      - run: npm run test:races -w @maslow/books-core
+
 workflows:
   ci:
     jobs:
       - check
       - core-pg
+      - core-races

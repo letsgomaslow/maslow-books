@@ -12,6 +12,7 @@ import { getBatchReview } from "../import/review.ts";
 import { stageRows } from "../import/stage.ts";
 import type { NormalizedRow } from "../import/types.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
+import { loadWritableCompany } from "../ledger/company-state.ts";
 import { flagBookedDifferences, type ReviewNote, reopenRaised, reviewOf, settleHandled } from "./review-state.ts";
 import { snapshotOf, type TxnSnapshot } from "./snapshots.ts";
 import type { ReadyAccount, Unplaced } from "./sync-fetch.ts";
@@ -169,6 +170,7 @@ export interface ApplyInput {
 /** Plans every transaction's step, then stages and records them in one transaction (an interrupted run re-runs). */
 export async function applyTransitions(db: BooksDb, companyId: string, input: ApplyInput, actor: string) {
   return db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
     const known = await knownTxns(
       tx,
       companyId,
