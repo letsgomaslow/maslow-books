@@ -2,7 +2,7 @@ import pg from "pg";
 import { migratePostgres } from "../src/db/postgres.ts";
 import { admin, safe, TEMPLATE_DB, withDatabase } from "./pg-url.ts";
 
-/** Drop every per-test database a run left behind (tests that never close theirs), then the template. */
+/** Drop every per-test database a killed run or a failed drop left behind, then the template. */
 async function dropTestDatabases(directUrl: string): Promise<void> {
   const left = await admin<{ name: string }>(
     directUrl,
@@ -31,8 +31,8 @@ export default async function setup(): Promise<() => Promise<void>> {
     await dropTestDatabases(directUrl);
     await admin(directUrl, `create database ${TEMPLATE_DB}`);
     await migratePostgres({ url: withDatabase(directUrl, TEMPLATE_DB), log: () => {} });
-    // `create database … template` fails (55006) while any session is connected to the template. Neon's own
-    // background sessions visit every database, so refuse new connections the way Postgres does for template0.
+    // `create database … template` fails (55006) while any session is connected to the template. Seen on Neon
+    // though nothing here connects to it (probably Neon's own sessions), so refuse connections, like template0.
     await admin(directUrl, `alter database ${TEMPLATE_DB} with allow_connections false`);
   });
   return () => safe(() => dropTestDatabases(directUrl));

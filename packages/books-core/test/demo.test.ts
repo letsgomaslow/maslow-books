@@ -41,7 +41,8 @@ import { addMonths } from "../src/synth/ledger.ts";
 import { booksSnapshot, MINI_EXPORT, newTestDb } from "./helpers.ts";
 
 const TODAY = "2026-11-23";
-const SLOW = 180_000;
+// One demo build over the network to a real server takes ~155s from a laptop, and one test builds two.
+const SLOW = process.env.BOOKS_TEST_DATABASE_URL_DIRECT ? 600_000 : 180_000;
 
 interface Fixture {
   db: BooksDb;
