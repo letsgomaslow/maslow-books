@@ -1,6 +1,6 @@
 # Hosted H1, Postgres foundation: outcome
 
-**Status:** built on `feature/hosted-h1-postgres`, in draft PR #2. **Not merged.** It waits for the owner's OK.
+**Status:** merged into `main` on 2026-12-03 (`161ddb6`, PR #2), after both CircleCI jobs passed on `3cf373e`.
 **Spec:** `docs/superpowers/specs/2026-12-01-hosted-multi-business-design.md`
 **Plan:** `docs/superpowers/plans/2026-12-01-hosted-h1-postgres-foundation.md`
 **Neon report:** `docs/superpowers/spikes/2026-12-neon-spike.md`
@@ -39,7 +39,7 @@ No migration was added. The engine's bookkeeping code did not change.
 | `npm run test:pg` (local socket server) | Pass at `937ada4`: 1,400 (2 skipped) |
 | `test:pg` on Neon | At `cd49807`: 1,396 passed, 1 timed out, 1 skipped. The timed-out test passes at `769f456`, where only its file was run. The dropped-connection fixes came later and were tested locally only |
 | e2e, in installed Google Chrome (Playwright's own browser is not on this Mac) | 126 passed, 1 failed at `937ada4`: `workflows.spec.ts` test 8, "Tab never reached a Transactions grid row". It fails the same way, 3 of 3, on `93b4d11`, before this branch, so H1 did not cause it. Cause not found |
-| CI on GitHub | **Has not run any test.** GitHub refuses to start the jobs: "your account is locked due to a billing issue" |
+| CI | CircleCI on `3cf373e`: `check` passed (17m 53s) and `core-pg` passed (1,400 passed, 2 skipped, 15m 2s), using 659 credits. GitHub Actions has never run a test: "your account is locked due to a billing issue" |
 
 The two local skips are the real-Mercury parity test and the two-migrations-at-once test, which needs a real server and
 passes on Neon.
@@ -71,8 +71,8 @@ The Neon commands are in the spike report. The owner's own terminal holds the co
 ## Owner steps
 
 - After merging and pulling, run `npm install` before `npm start`: the app now needs the `pg` package to start.
-- Fix the GitHub billing lock, then re-run CI on PR #2 before merging.
-- Reset the `neondb_owner` password on the `spike` and `production` branches. `neonctl branches create` printed it in a
+- Fix the GitHub billing lock when convenient. CircleCI runs the same two jobs meanwhile.
+- Reset (if not done yet) the `neondb_owner` password on the `spike` and `production` branches. `neonctl branches create` printed it in a
   terminal that the agent then read.
 - Move `.data` to the new clone only after 2026-12-31 (the steps are in `CLAUDE.md`).
 
@@ -90,7 +90,7 @@ The Neon commands are in the spike report. The owner's own terminal holds the co
 - Runs that share one Neon branch collide. Add a per-run name if CI ever uses Neon.
 - `describeDbError` has no depth limit if an error is its own `cause`.
 - An int8 array column would come back as strings on `node-postgres`.
-- The `core-pg` job's 30 s hook limit is untested on GitHub's runners, and `ci.yml` has no `permissions` or `concurrency`
+- The `core-pg` job's 30 s hook limit holds on CircleCI but is untested on GitHub's runners, and `ci.yml` has no `permissions` or `concurrency`
   block.
 - A database error's message can include the database or user name (never the host or password).
 - `pglite-socket` brings seven extra dev-only `pglite-*` packages.
