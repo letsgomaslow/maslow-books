@@ -1,6 +1,6 @@
 # Maslow Books (hosted, multi-business): Design
 
-Date: 2026-12-01 · Status: builder check done, owner decisions recorded, waiting on the owner's approval
+Date: 2026-12-01 · Status: approved by the owner. **Read §14 first:** some Clerk and engine facts below were wrong (corrected 2026-12-03).
 Background:
 - The original local design is in `2026-11-21-maslow-books-local-design.md`. Its §1 already said a hosted version would come later, on Clerk + Neon + Plaid.
 - The 2026-12-01 readiness research is summarised in §11.
@@ -234,3 +234,22 @@ Each phase gets its own plan, its own build, and its own outcome doc, as in earl
 - The cron schedule.
 - Test infrastructure for the tenancy gate.
 - How the hosted build hides owner-only screens.
+
+## 14. Corrections (2026-12-03)
+
+Checked against Clerk's and Vercel's current docs and against the code while planning H2. Where this section and the text above disagree, this section is right. The owner decisions it reopens are listed in the H2a plan, with a suggested default for each.
+
+| Where | What it said | What is true |
+|---|---|---|
+| §9, §10 | Optional MFA is free; only enforcing it needs Clerk Pro | In production, MFA and passkeys need Clerk Pro ($25/month, $20 billed yearly), even when optional. [Clerk: sign-up and sign-in options](https://clerk.com/docs/guides/configure/auth-strategies/sign-up-sign-in-options), [pricing](https://clerk.com/pricing) |
+| §10 | Invite-only through a Clerk allowlist | The allowlist needs a paid plan in production and doesn't apply in Invite-only mode. Clerk's **Invite-only** access mode plus our own approved list does the job. It looks free; confirm it in the dashboard. [Clerk: restricting access](https://clerk.com/docs/guides/secure/restricting-access) |
+| §5 | 100 businesses with 20 members each, free | The 100 counts organizations with two or more members that are active in a month. The member limit starts at 5 and must be raised to 20. [Clerk: organizations](https://clerk.com/docs/guides/organizations/configure) |
+| §7 | Every `/api` call carries a Bearer token from one sender | Seven links and images use plain URLs, which can't carry one. They become fetched files in H2b |
+| §7, §9 | `authorizedParties` replaces `loopbackOnly` | It checks only a claim inside the token. Clerk also accepts its cookie. The hosted app must itself require the Bearer header and check `Origin` |
+| §8 | Clerk's org switcher moves between businesses | It also shows Clerk's own member screens, which §8 forbids. The app's own switcher does this |
+| §8 | A revoked person gets 403 | They get the same 404 as for a business that doesn't exist, so the answer never reveals that it exists |
+| §8 | In Clerk, an owner is `org:admin` | Nobody is. An admin could remove people through Clerk's own API, and the app would follow. Everyone is `org:member`, and the app's own table holds the real role |
+| §8 | The app's list is reconciled with Clerk's | Only a signed removal event from Clerk revokes someone. Being absent from Clerk's list doesn't, because some valid members never join it |
+| §2, §7 | The engine carries over unchanged | It assumes one writer at a time, which PGlite guarantees and Postgres does not. Two people (or a double click) could post one statement twice. H2a adds a lock per business |
+| not mentioned | Domain | Production Clerk keys need a domain the owner owns. `*.vercel.app` works only with development keys. [Clerk: deploying](https://clerk.com/docs/guides/development/deployment/vercel) |
+| not mentioned | Tax IDs | Contractors' SSNs and EINs and the business's EIN are stored as plain text. Encrypt them before any friend's real data goes in (with H3's secret store) |
