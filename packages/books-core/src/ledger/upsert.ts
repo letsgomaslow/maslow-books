@@ -98,10 +98,11 @@ function wantedParents(inputs: LedgerInput[], chart: Chart, ids: Map<string, str
     if (input.parentKey === undefined) continue;
     const parent = input.parentKey === null ? null : chart.find(input.parentKey, input.parentKey);
     const id = ids.get(keyOf(input));
-    if (parent === undefined || !id) {
+    if (parent === undefined) {
       const message = `Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`;
       throw new EntryValidationError("UNKNOWN_LEDGER", message);
     }
+    if (!id) throw new Error(`Ledger ${input.sortCode} was not upserted`);
     parents.set(id, parent?.id ?? null);
   }
   return parents;

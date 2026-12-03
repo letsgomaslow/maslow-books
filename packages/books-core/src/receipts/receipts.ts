@@ -4,10 +4,11 @@ import type { AiRegistry } from "../ai/registry.ts";
 import { chosenProvider, runAiTask } from "../ai/run.ts";
 import { isIsoDate } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
-import { ledgers, receipts } from "../db/schema.ts";
+import { files, ledgers, receipts } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { assertWritableCompany, loadWritableCompany, lockCompany } from "../ledger/company-state.ts";
+import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { getAiSettings } from "../settings/app-settings.ts";
 import { settleMatch } from "./attach.ts";
@@ -272,13 +273,19 @@ export async function extractReceipt(
   actor: string,
 ): Promise<ReceiptView> {
   await assertWritableCompany(db, companyId);
-  const r = await getReceipt(db, companyId, receiptId);
-  if (r.status === "matched") throw new ReceiptError("RECEIPT_ATTACHED", "Detach the receipt before reading it again");
   const before = await loadReceiptRow(db, companyId, receiptId);
-  const target = { companyId, id: r.id, fileId: r.fileId, mediaType: r.mediaType, actor, before };
+  if (before.status === "matched") {
+    throw new ReceiptError("RECEIPT_ATTACHED", "Detach the receipt before reading it again");
+  }
+  const [file] = await db
+    .select({ mediaType: files.mediaType })
+    .from(files)
+    .where(and(eq(files.companyId, companyId), eq(files.id, before.fileId)));
+  if (!file) throw new NotFoundError(`File ${before.fileId} not found`);
+  const target = { companyId, id: before.id, fileId: before.fileId, mediaType: file.mediaType, actor, before };
   await readOrRelease(db, store, registry, target);
-  await settleMatch(db, companyId, r.id, actor);
-  return getReceipt(db, companyId, r.id);
+  await settleMatch(db, companyId, before.id, actor);
+  return getReceipt(db, companyId, before.id);
 }
 
 export interface ReceiptFieldsInput {

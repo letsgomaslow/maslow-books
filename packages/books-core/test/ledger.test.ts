@@ -113,7 +113,6 @@ describe("postEntry", () => {
 
 describe("an unknown business", () => {
   it("is NOT_FOUND for a read and for a write that locks it", async () => {
-    const db = await newTestDb();
     const lines = [
       { ledgerId: "a", amountCents: 100n },
       { ledgerId: "b", amountCents: -100n },
@@ -121,7 +120,6 @@ describe("an unknown business", () => {
     const input = { date: "2026-01-05", description: "x", creationSource: "manual", lines };
     await expect(loadCompany(db, "nobody")).rejects.toBeInstanceOf(NotFoundError);
     await expect(postEntry(db, "nobody", input, "test")).rejects.toBeInstanceOf(NotFoundError);
-    await closeDatabase(db);
   });
 });
 

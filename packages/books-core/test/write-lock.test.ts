@@ -44,12 +44,23 @@ const EXEMPT: Record<string, string> = {
   "mercury/sync.ts#recordCategorize": "one owner per row: the run's own counts",
   "receipts/receipts.ts#auditFailedRead": "append-only: one audit row",
   "receipts/receipts.ts#insertReceipt": "the unique (business, file) key settles a double upload",
+  "receipts/receipts.ts#recoverInterruptedReceipts":
+    "locks when given a business; its global form runs at the local app's start-up, before anyone else writes",
   "settings/app-settings.ts#markOwnerPicksBackfilled": "app-wide; only the local app's startup runs it",
   "settings/app-settings.ts#removeProviderKey": "app-wide: the key's own row",
   "settings/app-settings.ts#setProviderKey": "app-wide: the key's own row",
   "settings/app-settings.ts#updateAiSettings": "app-wide: it locks the settings' own row",
   "tax/package.ts#buildCpaPackage": "append-only: one audit row",
   "tax/payees.ts#revealTin": "append-only: one audit row, and it must work on the mirror",
+};
+
+/** Functions that write with `db` itself, outside a transaction and so without the lock, and why that is safe. */
+const BARE_WRITES: Record<string, string> = {
+  "ai/run.ts#recordRun": "append-only: one row per run",
+  "cli.ts#findMercuryCompany":
+    "the local command line, alone with the database: it gives an old business its role once",
+  "files/store.ts#createFileStore": "the unique (business, sha256) key settles a double upload",
+  "mercury/sync.ts#run": "append-only: the run's own row",
 };
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
@@ -84,15 +95,23 @@ function resolve(file: string, code: string, name: string): string {
   return `${file}#${name}`;
 }
 
-/** What the code from `start` does first with `tx`: the function it passes it to, or null for a query of its own. */
+/** Code that ends right before a call that only runs sometimes: after `if (…)`, `else`, `&&`, `||` or `?`. */
+const CONDITIONAL =
+  /(?:\bif\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*\{?|\belse\s*\{?|&&|\|\||\?)\s*(?:(?:const|let)\s[^=;]*=\s*)?(?:return\s+)?\(?(?:await\s+)?$/;
+
+/**
+ * What the code from `start` does first with `tx`: the function it passes it to, or null for a query of its own, or for
+ * a call that only runs sometimes.
+ */
 function firstUse(file: string, code: string, start: number, tx: string): string | null {
   const use = new RegExp(`\\b${tx}\\b`, "g");
   use.lastIndex = start;
   for (let hit = use.exec(code); hit; hit = use.exec(code)) {
     // `set local …` reads and locks nothing, so it may come first.
     if (/^\.execute\(\s*sql`\s*set local /.test(code.slice(hit.index + tx.length))) continue;
-    const callee = /(?<![.\w])(\w+)\(\s*$/.exec(code.slice(0, hit.index))?.[1];
-    return callee ? resolve(file, code, callee) : null;
+    const call = /(?<![.\w])(\w+)\(\s*$/.exec(code.slice(start, hit.index));
+    if (!call?.[1] || CONDITIONAL.test(code.slice(start, start + call.index))) return null;
+    return resolve(file, code, call[1]);
   }
   return null;
 }
@@ -117,6 +136,16 @@ function unlocked(sources: Sources): string[] {
   return [...out].sort();
 }
 
+/** The functions that insert, update or delete with `db` itself (`ctx.db` too), as `file#function`. */
+function bareWrites(sources: Sources): string[] {
+  const out = new Set<string>();
+  for (const [file, code] of sources) {
+    for (const write of code.matchAll(/\bdb\s*\.(?:insert|update|delete)\(/g))
+      out.add(`${file}#${enclosing(code, write.index)}`);
+  }
+  return [...out].sort();
+}
+
 /** The listed helpers that are gone, or that don't start with the lock themselves. */
 function brokenHelpers(sources: Sources, helpers: readonly string[]): string[] {
   return helpers.filter((id) => {
@@ -137,6 +166,10 @@ describe("every transaction takes the business's lock first", () => {
 
   it("except the listed ones, all of which still need to be listed", () => {
     expect(unlocked(sources)).toEqual(Object.keys(EXEMPT).sort());
+  });
+
+  it("nothing else writes outside a transaction, and all of those still need to be listed", () => {
+    expect(bareWrites(sources)).toEqual(Object.keys(BARE_WRITES).sort());
   });
 
   it("the listed helpers and loaders exist, and the helpers start with the lock", () => {
@@ -190,6 +223,44 @@ export async function dismiss(db: BooksDb, companyId: string) {
   });
 }`;
     expect(unlocked(sample(code))).toEqual([`${FILE}#save`]);
+  });
+
+  const saving = (body: string) =>
+    sample(`export async function save(db: BooksDb, companyId: string, only?: Only) {
+  await db.transaction(async (tx) => {
+    ${body}
+    await tx.update(receipts).set({ status: "needsReview" });
+  });
+}`);
+
+  it.each([
+    "if (only) await loadWritableCompany(tx, companyId);",
+    "if (known(only) && (await ready(only.id))) {\n      await loadWritableCompany(tx, companyId);\n    }",
+    "if (!only) skip();\n    else await loadWritableCompany(tx, companyId);",
+    "const company = only ? await loadWritableCompany(tx, companyId) : null;",
+    "only && (await loadWritableCompany(tx, companyId));",
+  ])("finds one that only locks sometimes: %s", (lock) => {
+    expect(unlocked(saving(lock))).toEqual([`${FILE}#save`]);
+  });
+
+  it.each([
+    "if (!only) return;\n    await loadWritableCompany(tx, companyId);",
+    "if (!(await loadWritableCompany(tx, companyId))) return;",
+  ])("passes a lock that always runs before the first write: %s", (lock) => {
+    expect(unlocked(saving(lock))).toEqual([]);
+  });
+
+  it("finds a write with the database itself, over several lines or through a context", () => {
+    const code = sample(`export async function save(db: BooksDb) {
+  const [row] = await db
+    .insert(tags)
+    .values({});
+}
+const drop = async (ctx: Ctx) => ctx.db.delete(tags);
+async function rename(tx: Tx) {
+  await tx.update(tags).set({});
+}`);
+    expect(bareWrites(code)).toEqual([`${FILE}#drop`, `${FILE}#save`]);
   });
 
   it("passes one that locks through a listed helper", () => {

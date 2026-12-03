@@ -21,6 +21,8 @@ import {
 } from "../src/db/schema.ts";
 import {
   applyRuleToExisting,
+  applySuggestedCategory,
+  attachReceipt,
   autoMarkReady,
   booksStartDateStatus,
   categorizeWaiting,
@@ -29,6 +31,7 @@ import {
   createFileStore,
   createMemorySecretStore,
   deleteManualEntry,
+  detachReceipt,
   detectCleanupTasks,
   getAiSettings,
   listSourceAccounts,
@@ -334,13 +337,17 @@ describe.skipIf(!realPostgres)("two writers in one business", () => {
   });
 
   it.each([
-    ["Home", (today: string): Promise<unknown> => needsYou(db, companyId, today)],
+    ["Home", (today: string): Promise<unknown> => needsYou(db, companyId, today), { kind: "toFix", taskId: "task-1" }],
     [
       "the close checklist",
       (today: string): Promise<unknown> => closeChecklist(db, companyId, "2026-02-28", { today }),
+      { key: "openTasks", count: 1 },
     ],
-  ])("%s answers while a post is running", async (_name, read) => {
+  ])("%s answers while a post is running", async (_name, read, item) => {
     await posted("CLIENT DEPOSIT", [["2026-02-02", 100000n]]);
+    // Nothing in the books calls for it, so a detection that ran would settle it: it is shown as last detected.
+    const task = { kind: "clearingBalanceNonZero", title: "Transfers that don't match up", periodDate: "2026-02-10" };
+    await db.insert(tasks).values({ id: "task-1", companyId, ledgerId: software, ...task });
     const batchId = await books.stage(checking.id, [row("2026-03-03", "CORNER BISTRO", -4500n)]);
     const { first, second, waited } = await race(
       db,
@@ -348,6 +355,7 @@ describe.skipIf(!realPostgres)("two writers in one business", () => {
       () => read("2026-04-10"),
     );
     expect([failure(first), failure(second)]).toEqual([null, null]);
+    expect(second).toMatchObject({ value: { items: expect.arrayContaining([expect.objectContaining(item)]) } });
     expect(waited).toBe(false);
   });
 
@@ -388,6 +396,36 @@ describe.skipIf(!realPostgres)("two writers in one business", () => {
     expect([failure(first), failure(second)]).toEqual([null, null]);
     const [receipt] = await db.select().from(receipts).where(eq(receipts.id, id));
     expect(receipt).toMatchObject({ status: "dismissed", matchedEntryId: null });
+    expect(waited).toBe(true);
+  });
+
+  it("a receipt moved to another entry against its suggested category: the entry it is on now gets it", async () => {
+    const [from, to] = await posted("CORNER BISTRO", [
+      ["2026-03-03", -4218n],
+      ["2026-03-04", -4218n],
+    ]);
+    const [fromId, toId] = [from?.entryId ?? "", to?.entryId ?? ""];
+    const file = await books.store.put(companyId, new TextEncoder().encode("receipt"), {
+      fileName: "receipt.png",
+      mediaType: "image/png",
+    });
+    const id = crypto.randomUUID();
+    await db
+      .insert(receipts)
+      .values({ id, companyId, fileId: file.id, status: "needsReview", suggestedLedgerId: travel });
+    await attachReceipt(db, companyId, id, fromId, "test");
+    const before = await linesOf(fromId);
+    const { first, second, waited } = await race(
+      db,
+      async (tx) => {
+        await detachReceipt(tx, companyId, id, "first");
+        await attachReceipt(tx, companyId, id, toId, "first");
+      },
+      () => applySuggestedCategory(db, companyId, id, "second"),
+    );
+    expect([failure(first), failure(second)]).toEqual([null, null]);
+    expect(await linesOf(fromId)).toEqual(before);
+    expect((await linesOf(toId)).map((l) => l.ledgerId)).toEqual([checking.ledgerId, travel]);
     expect(waited).toBe(true);
   });
 
