@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { journalEntries, ledgers, tasks } from "../db/schema.ts";
 import { writeAudit } from "../ledger/audit.ts";
-import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWorking, loadCompany, lockCompany } from "../ledger/company-state.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { TaskRow } from "./detectors.ts";
 
@@ -64,12 +64,13 @@ export async function setTaskStatus(
   actor: string,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    const company = await lockCompany(tx, companyId);
     const [task] = await tx
       .select()
       .from(tasks)
       .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
     if (!task) throw new NotFoundError(`Task ${taskId} not found`);
-    await loadWritableCompany(tx, companyId);
+    assertWorking(company, companyId);
     const { autoResolved: _dropped, ...rest } = (task.detail ?? {}) as Record<string, unknown>;
     await tx
       .update(tasks)

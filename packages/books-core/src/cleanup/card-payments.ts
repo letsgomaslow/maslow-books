@@ -19,7 +19,7 @@ import { ledgers, sourceAccounts, tasks } from "../db/schema.ts";
 import { bookedCentsSql } from "../import/booked-cents.ts";
 import { clearingLedger, findClearingLedger } from "../import/transfers.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
-import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWritableCompany, type CompanyState, loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { postPriorPeriodCorrection } from "../ledger/corrections.ts";
 import { assertNoInvoicePayment, recategorizeEntry, type Split } from "../ledger/edit.ts";
 import { assertDateOpen, isLocked, validateDate } from "../ledger/entry-validation.ts";
@@ -606,13 +606,18 @@ async function planPayment(
 }
 
 /**
- * What recording `input` does, task by task, writing nothing; `recordCardPaid` posts exactly this plan. Checks, in
- * order: READ_ONLY_COMPANY, NOT_FOUND / NOT_A_CARD (the card), then per task NOT_FOUND, WRONG_TASK_KIND,
- * TASK_NOT_OPEN; NO_PAYMENT_LINE (a task whose entry lost its non-card bank line); then each payment's own posting
- * checks (`planPayment`). The correction date is `correctionDate`, else the day after the close date.
+ * What recording `input` does, task by task, writing nothing; `recordCardPaid` posts exactly this plan. `company` is
+ * locked for the recording, not for its preview. Checks, in order: NOT_FOUND / NOT_A_CARD (the card), then per task
+ * NOT_FOUND, WRONG_TASK_KIND, TASK_NOT_OPEN; NO_PAYMENT_LINE (a task whose entry lost its non-card bank line); then
+ * each payment's own posting checks (`planPayment`). The correction date is `correctionDate`, else the day after the
+ * close date.
  */
-async function planCardPaid(tx: Tx, companyId: string, input: CardPaidInput): Promise<CardPaidPlan> {
-  const { closeDate } = await loadWritableCompany(tx, companyId);
+async function planCardPaid(
+  tx: Tx,
+  companyId: string,
+  { closeDate }: CompanyState,
+  input: CardPaidInput,
+): Promise<CardPaidPlan> {
   const card = await loadCard(tx, companyId, input.cardSourceAccountId);
   const ids = [...new Set(input.taskIds)];
   await assertOpenCardTasks(tx, companyId, ids);
@@ -631,7 +636,8 @@ async function planCardPaid(tx: Tx, companyId: string, input: CardPaidInput): Pr
 /** What `recordCardPaid` would post for each task (ruling G7), from the same plan; refuses as it does, writes nothing. */
 export async function previewCardPaid(db: DbOrTx, companyId: string, input: CardPaidInput): Promise<CardPaidPreview[]> {
   return db.transaction(async (tx) => {
-    const { payments } = await planCardPaid(tx, companyId, input);
+    const company = await assertWritableCompany(tx, companyId); // no lock: a preview never waits for a writer
+    const { payments } = await planCardPaid(tx, companyId, company, input);
     return payments.map((pp) => ({
       taskId: pp.payment.taskId,
       action: pp.action,
@@ -728,7 +734,8 @@ export async function recordCardPaid(
   actor: string,
 ): Promise<CardPaidResult> {
   return db.transaction(async (tx) => {
-    const { card, payments } = await planCardPaid(tx, companyId, input);
+    const company = await loadWritableCompany(tx, companyId);
+    const { card, payments } = await planCardPaid(tx, companyId, company, input);
     const result: CardPaidResult = { corrected: 0, recategorized: 0, unchanged: 0 };
     for (const pp of payments) {
       await postPlanned(tx, companyId, pp, card, actor);

@@ -14,7 +14,7 @@ import {
   transferMatches,
 } from "../db/schema.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWorking, type CompanyState, loadWritableCompany, lockCompany } from "../ledger/company-state.ts";
 import { assertNoInvoicePayment } from "../ledger/edit.ts";
 import { isLocked } from "../ledger/entry-validation.ts";
 import { releaseEntryReceipts } from "../receipts/release.ts";
@@ -35,8 +35,14 @@ async function batchEntries(tx: Tx, batchId: string) {
     .where(eq(journalEntries.importBatchId, batchId));
 }
 
-async function assertUndoable(tx: Tx, companyId: string, batch: BatchRecord, entries: { id: string; date: string }[]) {
-  const { closeDate } = await loadWritableCompany(tx, companyId);
+async function assertUndoable(
+  tx: Tx,
+  company: CompanyState,
+  batch: BatchRecord,
+  entries: { id: string; date: string }[],
+) {
+  const { closeDate } = company;
+  assertWorking(company, batch.companyId);
   if (batch.status !== "posted") {
     throw new ImportBatchError("BATCH_NOT_POSTED", `This import hasn't been added, so it can't be undone`);
   }
@@ -109,6 +115,7 @@ export async function undoBatch(
   actor: string,
 ): Promise<{ removed: number }> {
   return db.transaction(async (tx) => {
+    const company = await lockCompany(tx, companyId);
     const batch = await loadBatch(tx, companyId, batchId);
     const entries = await batchEntries(tx, batch.id);
     const reversals = await correctionsOf(
@@ -116,7 +123,7 @@ export async function undoBatch(
       batch,
       entries.map((e) => e.id),
     );
-    await assertUndoable(tx, companyId, batch, [...entries, ...reversals]);
+    await assertUndoable(tx, company, batch, [...entries, ...reversals]);
     await tx.delete(transferMatches).where(eq(transferMatches.batchId, batch.id));
     await removeEntries(
       tx,

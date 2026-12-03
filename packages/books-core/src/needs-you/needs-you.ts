@@ -389,7 +389,8 @@ export async function needsYou(db: BooksDb, companyId: string, today: string): P
   if (!company) throw new Error(`Unknown company ${companyId}`);
   if (company.kind === "mirror") return { items: [], count: 0, syncedAt: null };
   const activity = await activityOf(db, company, `${Number(today.slice(0, 4)) - 1}-12-31`);
-  // First: the lock check re-detects cleanup tasks (once), so the task list read below is current.
+  // First: the lock check re-detects cleanup tasks (once), so the task list read below is current. While someone is
+  // writing it doesn't wait to: the list is then as of the last detection.
   const lock = await lockItems(db, company, today, activity.open);
   const sync = await syncItems(db, companyId);
   const deposits = await unmatchedDeposits(db, companyId, {});

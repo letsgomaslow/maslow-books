@@ -163,8 +163,8 @@ export async function renameCompany(
 ): Promise<CompanySummary> {
   const next = normalizeCompanyName(name);
   return db.transaction(async (tx) => {
-    const before = await companySummary(tx, companyId);
     await loadWritableCompany(tx, companyId);
+    const before = await companySummary(tx, companyId);
     if (before.name !== next) {
       await tx.update(companies).set({ name: next }).where(eq(companies.id, companyId));
       await writeAudit(tx, companyId, {
@@ -183,8 +183,8 @@ export async function renameCompany(
 /** Marks onboarding finished, once: a second call changes nothing. Audited `company.onboarded`. */
 export async function completeOnboarding(db: BooksDb, companyId: string, actor: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const company = await companySummary(tx, companyId);
     await loadWritableCompany(tx, companyId);
+    const company = await companySummary(tx, companyId);
     if (company.onboardedAt !== null) return;
     const [row] = await tx
       .update(companies)

@@ -6,7 +6,7 @@ import { localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { setCloseDate } from "../ledger/close.ts";
-import { loadCompany, loadWritableCompany } from "../ledger/company-state.ts";
+import { loadCompany, loadWritableCompany, tryLockCompany } from "../ledger/company-state.ts";
 import { validateDate } from "../ledger/entry-validation.ts";
 import { EntryValidationError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
@@ -222,12 +222,24 @@ async function computeChecklist(
 }
 
 /**
+ * Re-detects cleanup tasks for a read (Home, the close checklist), in a short transaction of its own: never on the
+ * read-only mirror, and not while someone is writing. A read doesn't wait for an import, and an import doesn't wait for
+ * a checklist. The tasks shown are then as of the last detection, and the next read catches up.
+ */
+async function detectUnlessBusy(db: DbOrTx, companyId: string, asOf: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const company = await tryLockCompany(tx, companyId);
+    if (company?.kind === "working") await detectInTransaction(tx, companyId, asOf);
+  });
+}
+
+/**
  * The readiness checks for closing the books through `date` (the window is after the current close): five that
  * block (the fifth, "Bank statements match", on any month with a statement the books don't match), and "Months with
  * no statement", which is shown but never blocks. Alongside, the starting-balance fix for each account whose
  * statements are all off by the same amount.
- * For a working company, cleanup tasks are re-detected (as of `opts.today`) in the same transaction first, so the
- * count reflects every edit so far. The read-only mirror is never written: its checklist uses the stored tasks.
+ * For a working company, cleanup tasks are re-detected (as of `opts.today`) first, unless someone is writing right now
+ * (`detectUnlessBusy`). The read-only mirror is never written: its checklist uses the stored tasks.
  */
 export async function closeChecklist(
   db: DbOrTx,
@@ -236,24 +248,22 @@ export async function closeChecklist(
   opts: CloseOptions = {},
 ): Promise<CloseChecklist> {
   validateDate(date);
-  return db.transaction(async (tx) => {
-    const company = await loadCompany(tx, companyId);
-    if (company.kind === "working") await detectInTransaction(tx, companyId, opts.today ?? localToday());
-    const { match, ...checklist } = await computeChecklist(tx, companyId, date, company.closeDate);
-    const today = opts.today ?? localToday();
-    const fixes: StartingBalanceFix[] = [];
-    for (const account of match.accounts.filter((a) => a.mismatchedEnds.length > 0)) {
-      const fix = await constantGapFix(tx, companyId, account.sourceAccountId, today);
-      if (fix) fixes.push(fix);
-    }
-    return { ...checklist, startingBalanceFixes: fixes };
-  });
+  const today = opts.today ?? localToday();
+  await detectUnlessBusy(db, companyId, today);
+  const { closeDate } = await loadCompany(db, companyId);
+  const { match, ...checklist } = await computeChecklist(db, companyId, date, closeDate);
+  const fixes: StartingBalanceFix[] = [];
+  for (const account of match.accounts.filter((a) => a.mismatchedEnds.length > 0)) {
+    const fix = await constantGapFix(db, companyId, account.sourceAccountId, today);
+    if (fix) fixes.push(fix);
+  }
+  return { ...checklist, startingBalanceFixes: fixes };
 }
 
 /**
  * The first of `dates` (ascending) the books could close through now, else null: cleanup tasks are re-detected once (as
- * of `opts.today`; never on the read-only mirror), then each date's checklist is read from the stored state, as
- * `closeChecklist` would answer it. "Needs you" asks it which month is ready to lock.
+ * of `opts.today`; never on the read-only mirror, nor while someone is writing), then each date's checklist is read from
+ * the stored state, as `closeChecklist` would answer it. "Needs you" asks it which month is ready to lock.
  */
 export async function firstClosableDate(
   db: DbOrTx,
@@ -262,20 +272,19 @@ export async function firstClosableDate(
   opts: CloseOptions = {},
 ): Promise<string | null> {
   for (const date of dates) validateDate(date);
-  return db.transaction(async (tx) => {
-    const company = await loadCompany(tx, companyId);
-    if (company.kind === "working") await detectInTransaction(tx, companyId, opts.today ?? localToday());
-    for (const date of dates) {
-      if ((await computeChecklist(tx, companyId, date, company.closeDate)).canClose) return date;
-    }
-    return null;
-  });
+  await detectUnlessBusy(db, companyId, opts.today ?? localToday());
+  const { closeDate } = await loadCompany(db, companyId);
+  for (const date of dates) {
+    if ((await computeChecklist(db, companyId, date, closeDate)).canClose) return date;
+  }
+  return null;
 }
 
 /**
  * Close the books through `date`. Checks, in order: READ_ONLY_COMPANY, CLOSE_NOT_FORWARD (date must be after the
  * current close), CLOSE_BLOCKED (the checklist has open items; `.items` says which). Cleanup tasks are re-detected
- * (as of `opts.today`) in the same transaction before the checklist is computed.
+ * (as of `opts.today`) and the checklist computed in the same transaction, which waits for the lock and holds it
+ * throughout: unlike the reads above, this one must be exact.
  */
 export async function closeBooks(
   db: BooksDb,

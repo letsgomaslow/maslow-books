@@ -5,6 +5,7 @@ import type { BooksDb } from "../db/client.ts";
 import { bankTransactions, journalEntries, journalLines } from "../db/schema.ts";
 import { normalizeDescription } from "../import/dedupe.ts";
 import type { Tx } from "../ledger/audit.ts";
+import { lockCompany } from "../ledger/company-state.ts";
 import { type CategorizationSnapshot, recategorizeEntry, restoreCategorization } from "../ledger/edit.ts";
 import { firstMatchingRule, type RuleSubject } from "../rules/apply.ts";
 import { deleteRule, listRules, saveRule } from "../rules/rules.ts";
@@ -94,6 +95,7 @@ export async function categorizeEntries(
 ): Promise<CategorizeEntriesResult> {
   const ids = [...new Set(input.entryIds)];
   return db.transaction(async (tx) => {
+    await lockCompany(tx, companyId);
     const totals = await bankTotals(tx, companyId, ids);
     const prior: CategorizationSnapshot[] = [];
     for (const id of ids) {
@@ -117,6 +119,7 @@ export async function undoCategorizeEntries(
   actor: string,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCompany(tx, companyId);
     for (const snapshot of [...input.prior].reverse()) await restoreCategorization(tx, companyId, snapshot, actor);
     if (input.ruleId) await deleteRule(tx, companyId, input.ruleId, actor);
   });

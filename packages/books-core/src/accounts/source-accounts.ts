@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { isIsoDate, localToday } from "../dates.ts";
 import { importBatches, journalEntries, journalLines, ledgers, sourceAccounts } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWorking, loadWritableCompany, lockCompany } from "../ledger/company-state.ts";
 import { deleteManualEntry } from "../ledger/edit.ts";
 import { assertDateOpen } from "../ledger/entry-validation.ts";
 import { EntryValidationError, NotFoundError } from "../ledger/errors.ts";
@@ -393,12 +393,13 @@ export async function updateSourceAccount(
   actor: string,
 ): Promise<SourceAccountView> {
   return db.transaction(async (tx) => {
+    const company = await lockCompany(tx, companyId);
     const [row] = await tx
       .select()
       .from(sourceAccounts)
       .where(and(eq(sourceAccounts.companyId, companyId), eq(sourceAccounts.id, id)));
     if (!row) throw new NotFoundError(`Account ${id} not found`);
-    await loadWritableCompany(tx, companyId);
+    assertWorking(company, companyId);
     const before = await loadSourceAccountView(tx, companyId, id);
     const changes = accountChanges(row, patch);
     if (Object.keys(changes).length > 0) {

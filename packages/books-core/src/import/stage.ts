@@ -3,7 +3,7 @@ import type { BooksDb } from "../db/client.ts";
 import { importBatches, importRows } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWritableCompany, loadWritableCompany } from "../ledger/company-state.ts";
 import { validateDate } from "../ledger/entry-validation.ts";
 import { analyzeBatch } from "./analyses.ts";
 import { assertKindMatches, type BatchRecord, loadImportAccount, loadRows } from "./batch-data.ts";
@@ -281,7 +281,7 @@ async function earlierBatchOf(
   companyId: string,
   sourceAccountId: string,
   fileId: string,
-): Promise<{ id: string; status: SameFile } | null> {
+): Promise<{ batchId: string; sameFile: SameFile } | null> {
   const hits = await db
     .select({ id: importBatches.id, status: importBatches.status })
     .from(importBatches)
@@ -296,7 +296,7 @@ async function earlierBatchOf(
     .orderBy(desc(importBatches.createdAt));
   const posted = hits.find((h) => h.status === "posted");
   const hit = posted ?? hits[0];
-  return hit ? { id: hit.id, status: hit.status === "posted" ? "posted" : "waiting" } : null;
+  return hit ? { batchId: hit.id, sameFile: hit.status === "posted" ? "posted" : "waiting" } : null;
 }
 
 /**
@@ -313,14 +313,12 @@ export async function stageStatement(
   extract: Extract,
   actor: string,
 ): Promise<{ batchId: string; sameFile?: SameFile }> {
-  await db.transaction(async (tx) => {
-    await loadWritableCompany(tx, companyId);
-    assertKindMatches(await loadImportAccount(tx, companyId, input.sourceAccountId), input.statementKind);
-  });
+  await assertWritableCompany(db, companyId);
+  assertKindMatches(await loadImportAccount(db, companyId, input.sourceAccountId), input.statementKind);
   const file = await store.put(companyId, input.bytes, { fileName: input.fileName, mediaType: input.mediaType });
   const { sourceAccountId, statementKind, fileName, mediaType } = input;
-  const earlier = await earlierBatchOf(db, companyId, sourceAccountId, file.id);
-  if (earlier) return { batchId: earlier.id, sameFile: earlier.status };
+  const known = await earlierBatchOf(db, companyId, sourceAccountId, file.id);
+  if (known) return known;
   const result = await extract(input.bytes, { companyId, sourceAccountId, statementKind, fileName, mediaType });
   const format = formatOf(input);
   const base = { sourceAccountId, statementKind, format, fileId: file.id };
@@ -341,6 +339,10 @@ export async function stageStatement(
           balances: NO_BALANCES,
         };
   const failure = result.kind === "rows" ? null : failureOf(result);
-  const batch = await db.transaction((tx) => createBatch(tx, companyId, staged, failure, actor));
-  return { batchId: batch.id };
+  return db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
+    // The same file again, staged while this one was being read.
+    const earlier = await earlierBatchOf(tx, companyId, sourceAccountId, file.id);
+    return earlier ?? { batchId: (await createBatch(tx, companyId, staged, failure, actor)).id };
+  });
 }

@@ -19,7 +19,7 @@ import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { EntryValidationError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { type MercuryAccountRow, selectMercuryAccountRows } from "./accounts.ts";
-import { assertMercuryCompany } from "./errors.ts";
+import { assertMercuryCompany, loadMercuryCompany } from "./errors.ts";
 
 export interface SeededBalance {
   sourceAccountId: string;
@@ -144,15 +144,30 @@ async function leaveOpeningRows(tx: Tx, companyId: string, seed: SeededBalance, 
     await analyzeBatch(tx, await loadBatch(tx, companyId, batchId));
 }
 
+/** Whether a seed may still set the account's starting balance: it has none, no journal line, and no seed mark. */
+async function unopened(db: DbOrTx, marks: Map<string, SeedMark>, a: Synced): Promise<boolean> {
+  const { startingBalance, ledgerId } = a.account;
+  return startingBalance === null && !markedFor(marks, a) && ledgerId !== null && !(await hasLines(db, ledgerId));
+}
+
+/** Under the lock: the Mercury account still books to this source account with this sign, still `unopened`. */
+async function stillSeedable(tx: Tx, companyId: string, a: Synced): Promise<boolean> {
+  const now = (await syncedAccounts(tx, companyId)).find((b) => b.row.mercuryAccountId === a.row.mercuryAccountId);
+  if (now?.account.id !== a.account.id || now.row.cardSign !== a.row.cardSign) return false;
+  return unopened(tx, await seedMarks(tx, companyId), now);
+}
+
 /**
  * Seeds one account in one transaction: the opening through `updateSourceAccount` (audited `source_account.update`),
- * the staged rows the opening already holds (`leaveOpeningRows`), and the seed mark. A statement date in a locked
- * period is refused (CLOSED_PERIOD): the account is skipped.
+ * the staged rows the opening already holds (`leaveOpeningRows`), and the seed mark. The account is skipped when the
+ * owner got there first (`stillSeedable`), or when the statement date is in a locked period (CLOSED_PERIOD).
  */
 async function seedOne(db: BooksDb, companyId: string, a: Synced, seed: SeededBalance, actor: string) {
   const opening = { date: seed.date, amountCents: seed.amountCents };
   try {
-    await db.transaction(async (tx) => {
+    return await db.transaction(async (tx) => {
+      await loadMercuryCompany(tx, companyId);
+      if (!(await stillSeedable(tx, companyId, a))) return false;
       await updateSourceAccount(tx, companyId, a.account.id, { openingBalance: opening }, actor);
       await leaveOpeningRows(tx, companyId, seed, actor);
       await writeAudit(tx, companyId, {
@@ -162,8 +177,8 @@ async function seedOne(db: BooksDb, companyId: string, a: Synced, seed: SeededBa
         entityId: a.row.mercuryAccountId,
         after: { sourceAccountId: a.account.id, date: seed.date, amountCents: seed.amountCents.toString() },
       });
+      return true;
     });
-    return true;
   } catch (e) {
     if (e instanceof EntryValidationError && e.code === "CLOSED_PERIOD") return false;
     throw e;
@@ -189,8 +204,7 @@ export async function seedStartingBalances(
   const out: SeededBalance[] = [];
   for (const a of await syncedAccounts(db, companyId)) {
     const { row, account } = a;
-    if (account.startingBalance !== null || markedFor(marks, a) || !account.ledgerId) continue;
-    if (await hasLines(db, account.ledgerId)) continue;
+    if (!(await unopened(db, marks, a))) continue;
     const statement = await statementBefore(db, companyId, row.mercuryAccountId, opts.syncStart);
     if (!statement) continue;
     const amountCents = row.source === "credit" ? -statement.endingCents : statement.endingCents;

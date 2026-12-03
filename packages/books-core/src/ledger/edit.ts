@@ -12,7 +12,7 @@ import {
 import type { Cents } from "../money.ts";
 import { releaseEntryReceipts } from "../receipts/release.ts";
 import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
-import { loadWritableCompany } from "./company-state.ts";
+import { assertWorking, type CompanyState, lockCompany } from "./company-state.ts";
 import { assertDateOpen, assertLedgersExist, validateDate, validateLines } from "./entry-validation.ts";
 import { EntryValidationError, NotFoundError } from "./errors.ts";
 import type { PostEntryInput } from "./post.ts";
@@ -186,11 +186,10 @@ async function mapDbErrors<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Common guard: the company must be writable and the entry's current date open. */
-async function guardEditable(tx: Tx, companyId: string, entry: EntryRow): Promise<string | null> {
-  const { closeDate } = await loadWritableCompany(tx, companyId);
-  assertDateOpen(entry.entryDate, closeDate);
-  return closeDate;
+/** Common guard: the (locked) company must be writable and the entry's current date open. */
+function guardEditable(company: CompanyState, companyId: string, entry: EntryRow): void {
+  assertWorking(company, companyId);
+  assertDateOpen(entry.entryDate, company.closeDate);
 }
 
 function validateSplits(bankLines: LineRow[], splits: readonly Split[]): void {
@@ -257,12 +256,13 @@ export interface CategorizationSnapshot {
 }
 
 /**
- * The entry's bank lines and the rest, after the entry guards: NOT_A_BANK_ENTRY when it has no bank line,
- * MATCHED_TO_INVOICE when an invoice payment is applied to one.
+ * Locks the company, then loads the entry's bank lines and the rest, after the entry guards: NOT_A_BANK_ENTRY when it has
+ * no bank line, MATCHED_TO_INVOICE when an invoice payment is applied to one.
  */
 async function bankAndOtherLines(tx: Tx, companyId: string, entryId: string) {
+  const company = await lockCompany(tx, companyId);
   const entry = await loadEntryRow(tx, companyId, entryId);
-  await guardEditable(tx, companyId, entry);
+  guardEditable(company, companyId, entry);
   const lines = await loadLineRows(tx, entryId);
   const bank = lines.filter((l) => l.bankTransactionId !== null);
   if (bank.length === 0) {
@@ -420,6 +420,7 @@ export async function setReviewStatus(
   const ids = [...new Set(entryIds)];
   return mapDbErrors(() =>
     db.transaction(async (tx) => {
+      const company = await lockCompany(tx, companyId);
       const rows =
         ids.length === 0
           ? []
@@ -428,8 +429,8 @@ export async function setReviewStatus(
               .from(journalEntries)
               .where(and(eq(journalEntries.companyId, companyId), inArray(journalEntries.id, ids)));
       if (rows.length !== ids.length) throw new NotFoundError("One or more journal entries not found");
-      const { closeDate } = await loadWritableCompany(tx, companyId);
-      for (const r of rows) assertDateOpen(r.entryDate, closeDate);
+      assertWorking(company, companyId);
+      for (const r of rows) assertDateOpen(r.entryDate, company.closeDate);
       const changed = rows.filter((r) => r.reviewStatus !== status);
       if (changed.length === 0) return { updated: 0 };
       await tx
@@ -460,12 +461,13 @@ export async function setReviewStatus(
 }
 
 /**
- * Shared by update and delete: NOT_FOUND, READ_ONLY_COMPANY, CLOSED_PERIOD (current date), NOT_MANUAL, then
- * MATCHED_TO_INVOICE (a typed-in deposit that pays an invoice).
+ * Shared by update and delete: locks the company, then NOT_FOUND, READ_ONLY_COMPANY, CLOSED_PERIOD (current date),
+ * NOT_MANUAL, then MATCHED_TO_INVOICE (a typed-in deposit that pays an invoice).
  */
 async function loadManualEntry(tx: Tx, companyId: string, entryId: string) {
+  const company = await lockCompany(tx, companyId);
   const entry = await loadEntryRow(tx, companyId, entryId);
-  const closeDate = await guardEditable(tx, companyId, entry);
+  guardEditable(company, companyId, entry);
   if (entry.creationSource !== "manual") {
     throw new EntryValidationError("NOT_MANUAL", "Only manual journal entries can be edited or deleted");
   }
@@ -474,7 +476,7 @@ async function loadManualEntry(tx: Tx, companyId: string, entryId: string) {
     tx,
     lines.map((l) => l.id),
   );
-  return { entry, closeDate, lines };
+  return { entry, closeDate: company.closeDate, lines };
 }
 
 function entrySnapshot(entry: EntryRow) {

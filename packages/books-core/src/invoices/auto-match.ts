@@ -2,12 +2,10 @@
 // case only: Mercury links the deposit to the invoice, it is exactly what the invoice still owes, and nothing else is in
 // play (the invoice has no other candidate and the deposit is no other open invoice's candidate, uncapped). The match books through the
 // owner's own `matchInvoicePayment`, so the deposit is `matched` and still waits for the owner's OK (unreviewed).
-import { and, eq, inArray } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
-import { journalEntries } from "../db/schema.ts";
 import { EntryValidationError, NotFoundError } from "../ledger/errors.ts";
 import { InvoiceMatchError } from "./errors.ts";
-import { matchInvoicePayment } from "./match.ts";
+import { matchInvoicePayment, OwnerDecidedError, ownerDecidedEntries } from "./match.ts";
 import { candidatesByInvoice, type DepositCandidate } from "./suggest.ts";
 
 interface Pair {
@@ -33,33 +31,25 @@ function certainPairs(byInvoice: Map<string, DepositCandidate[]>): Pair[] {
   return out;
 }
 
-/** Methods that are the owner's own pick: the app never rebooks them (nor a row the owner reviewed). */
-const OWNER_METHODS = ["user", "ai"];
-
 /** The pairs whose deposit the app may rebook: not reviewed, and not categorized by the owner. */
 async function appMayRebook(db: BooksDb, companyId: string, pairs: Pair[]): Promise<Pair[]> {
-  if (pairs.length === 0) return [];
-  const rows = await db
-    .select({ id: journalEntries.id, review: journalEntries.reviewStatus, method: journalEntries.categorizationMethod })
-    .from(journalEntries)
-    .where(
-      and(
-        eq(journalEntries.companyId, companyId),
-        inArray(
-          journalEntries.id,
-          pairs.map((p) => p.entryId),
-        ),
-      ),
-    );
-  const owners = new Set(
-    rows.filter((r) => r.review === "reviewed" || OWNER_METHODS.includes(r.method ?? "")).map((r) => r.id),
+  const owners = await ownerDecidedEntries(
+    db,
+    companyId,
+    pairs.map((p) => p.entryId),
   );
   return pairs.filter((p) => !owners.has(p.entryId));
 }
 
-/** A refusal the matcher gives the owner too (LINE_NEEDS_LEDGER, CLOSED_PERIOD, ALREADY_MATCHED …): skip the pair. */
+/**
+ * A refusal the matcher gives the owner too (LINE_NEEDS_LEDGER, CLOSED_PERIOD, ALREADY_MATCHED …), or the owner decided
+ * about the deposit since the pairs were read: skip the pair.
+ */
 const isRefusal = (e: unknown): boolean =>
-  e instanceof InvoiceMatchError || e instanceof EntryValidationError || e instanceof NotFoundError;
+  e instanceof OwnerDecidedError ||
+  e instanceof InvoiceMatchError ||
+  e instanceof EntryValidationError ||
+  e instanceof NotFoundError;
 
 /**
  * Matches each certain pair (see `certainPairs`) through `matchInvoicePayment` as `actor`. The pairs are found before

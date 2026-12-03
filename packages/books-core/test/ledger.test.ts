@@ -9,11 +9,13 @@ import {
   LedgerEditError,
   ledgerTree,
   listCompanies,
+  NotFoundError,
   postEntry,
   postPriorPeriodCorrection,
   setCloseDate,
   upsertLedgers,
 } from "../src/index.ts";
+import { loadCompany } from "../src/ledger/company-state.ts";
 import { newTestDb, seedBasicCompany } from "./helpers.ts";
 
 let db: BooksDb;
@@ -106,6 +108,20 @@ describe("postEntry", () => {
 
     expect(await db.select().from(journalEntries)).toHaveLength(0);
     expect(await db.select().from(auditLog).where(eq(auditLog.action, "entry.post"))).toHaveLength(0);
+  });
+});
+
+describe("an unknown business", () => {
+  it("is NOT_FOUND for a read and for a write that locks it", async () => {
+    const db = await newTestDb();
+    const lines = [
+      { ledgerId: "a", amountCents: 100n },
+      { ledgerId: "b", amountCents: -100n },
+    ];
+    const input = { date: "2026-01-05", description: "x", creationSource: "manual", lines };
+    await expect(loadCompany(db, "nobody")).rejects.toBeInstanceOf(NotFoundError);
+    await expect(postEntry(db, "nobody", input, "test")).rejects.toBeInstanceOf(NotFoundError);
+    await closeDatabase(db);
   });
 });
 

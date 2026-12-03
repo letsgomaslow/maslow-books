@@ -96,6 +96,20 @@ describe("dedupe", () => {
     expect(await stage("june.csv bytes")).toEqual({ batchId: first.batchId, sameFile: "posted" });
   });
 
+  it("the same file staged while this one was being read stages nothing more", async () => {
+    const bytes = new TextEncoder().encode("july.csv bytes");
+    const file = { sourceAccountId: checking.id, statementKind: "bank" as const, fileName: "july.csv" };
+    const input = { ...file, mediaType: "text/csv", bytes };
+    const read = extractRows([row("2026-07-01", "JULY RENT", -90000n)]);
+    let other: { batchId: string } | undefined;
+    const slow = async () => {
+      other = await stageStatement(db, books.store, books.companyId, input, read, "other");
+      return read();
+    };
+    const mine = await stageStatement(db, books.store, books.companyId, input, slow, "test");
+    expect(mine).toEqual({ batchId: other?.batchId, sameFile: "waiting" });
+  });
+
   it("a discarded or undone batch doesn't count: the file can come in again", async () => {
     const first = await books.upload(checking.id, "may.csv bytes", TEN);
     await discardBatch(db, books.companyId, first, "test");

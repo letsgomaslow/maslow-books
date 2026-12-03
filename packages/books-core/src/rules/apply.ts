@@ -5,7 +5,7 @@ import type { BatchRecord, RowRecord } from "../import/batch-data.ts";
 import { normalizeDescription } from "../import/dedupe.ts";
 import { storedTransfer } from "../import/transfers.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWorking, lockCompany } from "../ledger/company-state.ts";
 import { recategorizeEntry } from "../ledger/edit.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
@@ -118,7 +118,7 @@ async function correctedEntryIds(db: DbOrTx, companyId: string): Promise<Set<str
  * Unreviewed, open-period bank entries whose every category line is uncategorized, matching `match`. A deposit that
  * pays an invoice (unmatch it first) and an entry another entry corrects (a reversal) are never offered.
  */
-async function matchingExisting(db: BooksDb, companyId: string, match: RuleMatch): Promise<TransactionRow[]> {
+async function matchingExisting(db: DbOrTx, companyId: string, match: RuleMatch): Promise<TransactionRow[]> {
   const uncategorized = await uncategorizedLedgerIds(db, companyId);
   const corrected = await correctedEntryIds(db, companyId);
   const rule = { enabled: true, match };
@@ -161,22 +161,13 @@ export async function applyRuleToExisting(
   ruleId: string,
   actor: string,
 ): Promise<{ updated: number }> {
-  const rule = (await listRules(db, companyId)).find((r) => r.id === ruleId);
-  if (!rule) throw new NotFoundError(`Rule ${ruleId} not found`);
-  const hits = await matchingExisting(db, companyId, rule.match);
   return db.transaction(async (tx) => {
-    await loadWritableCompany(tx, companyId);
-    const ids = hits.map((h) => h.entryId);
-    const still =
-      ids.length === 0
-        ? []
-        : await tx
-            .select({ id: journalEntries.id })
-            .from(journalEntries)
-            .where(and(inArray(journalEntries.id, ids), eq(journalEntries.reviewStatus, "unreviewed")));
-    const open = new Set(still.map((s) => s.id));
+    const company = await lockCompany(tx, companyId);
+    const rule = (await listRules(tx, companyId)).find((r) => r.id === ruleId);
+    if (!rule) throw new NotFoundError(`Rule ${ruleId} not found`);
+    assertWorking(company, companyId);
     let updated = 0;
-    for (const t of hits.filter((h) => open.has(h.entryId))) {
+    for (const t of await matchingExisting(tx, companyId, rule.match)) {
       const splits = [{ ledgerId: rule.ledgerId, amountCents: -t.amountCents }];
       await recategorizeEntry(tx, companyId, t.entryId, splits, actor, { method: "rule", reason: "ruleApply" });
       await recordRuleCategory(

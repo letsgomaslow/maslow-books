@@ -70,6 +70,7 @@ export async function saveProfile(
   actor: string,
 ): Promise<ImportProfile> {
   return db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
     const account =
       input.sourceAccountId === null
         ? isNull(importProfiles.sourceAccountId)

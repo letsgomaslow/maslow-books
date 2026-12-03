@@ -5,6 +5,7 @@ import {
   assertMercuryCompany,
   type BooksDb,
   confirmMapping,
+  dbConflict,
   detectCardSign,
   EntryValidationError,
   getBusinessProfile,
@@ -40,7 +41,7 @@ import {
 } from "@maslow/books-core";
 import { type Request, type Response, Router } from "express";
 import { createEinTokens, type EinTokens } from "../ein-tokens.ts";
-import { ApiError } from "../errors.ts";
+import { ApiError, busyError } from "../errors.ts";
 import { sendJson } from "../json.ts";
 import type { MercurySyncRunner } from "../mercury-scheduler.ts";
 import {
@@ -75,6 +76,7 @@ async function guardTokenWrite<T>(write: () => Promise<T>): Promise<T> {
     return await write();
   } catch (e) {
     if (e instanceof MercuryError || e instanceof EntryValidationError) throw e;
+    if (dbConflict(e)) throw busyError();
     throw new ApiError(500, "TOKEN_SAVE_FAILED", "The token could not be saved.");
   }
 }

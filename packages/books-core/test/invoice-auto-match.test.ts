@@ -15,6 +15,7 @@ import {
   autoMatchInvoices,
   type BooksDb,
   createCompany,
+  matchInvoicePayment,
   postEntry,
   suggestDeposits,
   unmatchInvoicePayment,
@@ -268,6 +269,19 @@ describe("autoMatchInvoices", () => {
       expect(await categoryLedgers(s.db, own.entryId), why).toEqual([s.sales]);
       expect(await applications(s.db), why).toEqual([]);
     }
+  });
+
+  it("the match itself refuses a deposit the owner decided about since the pairs were read; the owner's own doesn't", async () => {
+    const s = await scene();
+    const invoiceId = await addInvoice(s, { cents: 50_000n, number: "INV-1", paidBy: "mx-1" });
+    const own = await addDeposit(s, { date: "2026-02-10", cents: 50_000n, extBankId: "mx-1", method: "user" });
+    const pair = { invoiceId, bankTransactionId: own.bankTransactionId };
+    await expect(matchInvoicePayment(s.db, s.companyId, pair, "mercury-sync", "auto")).rejects.toThrow(
+      "The owner has reviewed or categorized this deposit",
+    );
+    expect(await applications(s.db)).toEqual([]);
+    await matchInvoicePayment(s.db, s.companyId, pair, "owner");
+    expect(await applications(s.db)).toHaveLength(1);
   });
 
   it("skips a pair the matcher refuses without failing", async () => {

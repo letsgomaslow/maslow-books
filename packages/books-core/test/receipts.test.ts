@@ -21,6 +21,7 @@ import {
   attachReceipt,
   detachReceipt,
   dismissReceipt,
+  extractReceipt,
   getReceipt,
   listReceipts,
   recoverInterruptedReceipts,
@@ -482,5 +483,63 @@ describe("a receipt never stays stuck reading (final review A F2-2)", () => {
       .values({ id: "r-old", companyId: books.companyId, fileId: stored.id, status: "extracting", createdAt: old });
     const again = await upload(createAiRegistry([]), file);
     expect(again).toMatchObject({ id: "r-old", status: "needsReview", extractionMessage: STUCK, duplicate: true });
+  });
+});
+
+describe("a receipt changed while the provider was reading it", () => {
+  /** Uploads the receipt unread, then reads it again; `meanwhile` runs while the provider is answering. */
+  async function readAgain(answer: unknown, meanwhile: (id: string) => Promise<unknown>) {
+    const { file } = await receiptFile(BISTRO);
+    const { id } = await upload(createAiRegistry([]), file);
+    const registry = await aiOn(async () => {
+      await meanwhile(id);
+      return answer;
+    });
+    return { id, read: () => extractReceipt(db, books.store, registry, books.companyId, id, "test") };
+  }
+  const unusable = { ...receiptJson(BISTRO), total: "-1" };
+
+  it.each([
+    ["a good reading", receiptJson(BISTRO)],
+    ["an unusable one", unusable],
+  ])("attached meanwhile: %s changes nothing", async (_name, reading) => {
+    const [entryId = ""] = await postCharges([["2026-06-01", "SOMETHING ELSE", -999n]]);
+    const { read } = await readAgain(reading, (id) => attachReceipt(db, books.companyId, id, entryId, "owner"));
+    expect(await read()).toMatchObject({ status: "matched", matchedEntry: { id: entryId }, merchant: null });
+  });
+
+  it.each([
+    ["a good reading", receiptJson(BISTRO)],
+    ["an unusable one", unusable],
+  ])("dismissed meanwhile: it stays dismissed after %s", async (_name, reading) => {
+    const { read } = await readAgain(reading, (id) => dismissReceipt(db, books.companyId, id, "owner"));
+    expect(await read()).toMatchObject({ status: "dismissed", merchant: null });
+  });
+
+  it("the owner's own figures, typed meanwhile, are kept", async () => {
+    const typed = { merchant: "My own words", date: "2026-03-05", totalCents: 5000n };
+    const { read } = await readAgain(receiptJson(BISTRO), (id) =>
+      updateReceipt(db, books.companyId, id, typed, "owner"),
+    );
+    expect(await read()).toMatchObject({ ...typed, extractedBy: "user" });
+  });
+
+  it("Read again on a dismissed receipt still stores the reading", async () => {
+    const { id, read } = await readAgain(receiptJson(BISTRO), async () => {});
+    await dismissReceipt(db, books.companyId, id, "owner");
+    expect(await read()).toMatchObject({ status: "dismissed", merchant: BISTRO.merchant, extractedBy: "ai" });
+  });
+
+  it("a slow reading is still good after recovery sent its receipt to the inbox", async () => {
+    const { file } = await receiptFile(BISTRO);
+    const registry = await aiOn(async () => {
+      expect(await recoverInterruptedReceipts(db)).toBe(1);
+      return receiptJson(BISTRO);
+    });
+    expect(await upload(registry, file)).toMatchObject({
+      status: "needsReview",
+      merchant: BISTRO.merchant,
+      extractionMessage: null,
+    });
   });
 });

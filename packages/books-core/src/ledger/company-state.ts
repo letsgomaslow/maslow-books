@@ -1,6 +1,7 @@
 // Internal (not re-exported from the package): company lookups shared by the services and the importer, and the lock
-// every write takes first. One writer per business at a time: a transaction that writes a business's rows starts with
-// `lockCompany` (or a loader built on it), before any read it depends on and any other row lock.
+// every write takes first. One writer per business at a time: a transaction that writes a business's rows must start
+// with `lockCompany` (or a loader built on it), before any read it depends on and any other row lock. The exceptions,
+// each with its reason, are in test/write-lock.test.ts, which fails for any other.
 import { eq } from "drizzle-orm";
 import { companies } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
@@ -39,6 +40,15 @@ export async function lockCompany(tx: Tx, companyId: string): Promise<CompanySta
   return found(row, companyId);
 }
 
+/**
+ * `lockCompany` for a read that may tidy up on the way (the checklists' detection): null at once, instead of waiting,
+ * while someone is writing (or for an unknown id).
+ */
+export async function tryLockCompany(tx: Tx, companyId: string): Promise<CompanyState | null> {
+  const [row] = await selectCompany(tx, companyId).for("no key update", { skipLocked: true });
+  return row ?? null;
+}
+
 /** READ_ONLY_COMPANY for the mirror: Mercury's books are only ever written by the importer. */
 export function assertWorking(state: CompanyState, companyId: string): void {
   if (state.kind === "mirror") {
@@ -53,7 +63,10 @@ export async function loadWritableCompany(tx: Tx, companyId: string): Promise<Co
   return company;
 }
 
-/** The same check without the lock, for before network or AI work and for previews: a write after it locks again. */
+/**
+ * The same check without the lock, for before network or AI work and for previews. It protects nothing: a write after
+ * it must lock again and re-check what it depends on.
+ */
 export async function assertWritableCompany(db: DbOrTx, companyId: string): Promise<CompanyState> {
   const company = await loadCompany(db, companyId);
   assertWorking(company, companyId);

@@ -65,9 +65,9 @@ async function setSign(db: BooksDb, companyId: string, mercuryAccountId: string,
     .where(and(eq(mercuryAccounts.companyId, companyId), eq(mercuryAccounts.mercuryAccountId, mercuryAccountId)));
 }
 
-/** The working books with the mini export, both Mercury accounts mapped and ready, the token saved. */
-export async function syncScene(mock: MercuryMock): Promise<SyncScene> {
-  const db = await newTestDb();
+/** The working books with the mini export, both Mercury accounts mapped and ready, the token saved (`opts`: `newTestDb`'s). */
+export async function syncScene(mock: MercuryMock, opts: { max?: number } = {}): Promise<SyncScene> {
+  const db = await newTestDb(opts);
   const { id: companyId } = await createCompany(db, {
     name: "Working",
     booksStartDate: "2025-01-01",

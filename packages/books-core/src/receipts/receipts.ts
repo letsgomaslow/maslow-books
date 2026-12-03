@@ -6,8 +6,8 @@ import { isIsoDate } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { ledgers, receipts } from "../db/schema.ts";
 import type { FileStore } from "../files/store.ts";
-import { type DbOrTx, writeAudit } from "../ledger/audit.ts";
-import { assertWritableCompany, loadWritableCompany } from "../ledger/company-state.ts";
+import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
+import { assertWritableCompany, loadWritableCompany, lockCompany } from "../ledger/company-state.ts";
 import type { Cents } from "../money.ts";
 import { getAiSettings } from "../settings/app-settings.ts";
 import { settleMatch } from "./attach.ts";
@@ -17,6 +17,7 @@ import {
   getReceipt,
   loadReceiptRow,
   ReceiptError,
+  type ReceiptRow,
   type ReceiptUpload,
   type ReceiptView,
   storedLineItems,
@@ -50,22 +51,46 @@ async function expenseLedgers(db: DbOrTx, companyId: string): Promise<{ id: stri
     .orderBy(asc(ledgers.sortCode));
 }
 
+type ReadTarget = {
+  companyId: string;
+  id: string;
+  fileId: string;
+  mediaType: string;
+  actor: string;
+  /** The receipt as the read began. */
+  before: Pick<ReceiptRow, "status" | "extraction">;
+};
+
+/**
+ * Locks the company; whether the read's outcome may still be written. Not once someone attached or dismissed the
+ * receipt, or typed or read its fields, while the provider was reading. The status alone doesn't say that: "Read again"
+ * works on a dismissed receipt, and recovery moves a slow read's receipt to `needsReview`, whose reading is still good.
+ */
+async function stillOurs(tx: Tx, t: ReadTarget): Promise<boolean> {
+  await loadWritableCompany(tx, t.companyId);
+  const now = await loadReceiptRow(tx, t.companyId, t.id);
+  if (now.status === "matched" || (now.status === "dismissed" && t.before.status !== "dismissed")) return false;
+  return JSON.stringify(now.extraction) === JSON.stringify(t.before.extraction);
+}
+
 /** The receipt waits for the owner: nothing was read (`message` says why). */
-async function markUnread(db: BooksDb, companyId: string, id: string, message: string): Promise<void> {
-  await db
-    .update(receipts)
-    .set({ status: "needsReview", extractionMessage: message })
-    .where(and(eq(receipts.companyId, companyId), eq(receipts.id, id)));
+async function markUnread(db: BooksDb, t: ReadTarget, message: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    if (!(await stillOurs(tx, t))) return;
+    await tx.update(receipts).set({ status: "needsReview", extractionMessage: message }).where(eq(receipts.id, t.id));
+  });
 }
 
 /** Stores a checked reading; audited `receipt.extract` with the provider, outcome and amounts only. */
 async function storeReading(
   db: BooksDb,
-  ctx: { companyId: string; id: string; actor: string; extraction: Extraction },
+  t: ReadTarget,
+  extraction: Extraction,
   fields: ReceiptFields,
   ledgerId: string | null,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    if (!(await stillOurs(tx, t))) return;
     await tx
       .update(receipts)
       .set({
@@ -76,21 +101,19 @@ async function storeReading(
         currency: fields.currency,
         lineItems: storedLineItems(fields.lineItems),
         suggestedLedgerId: ledgerId,
-        extraction: ctx.extraction,
+        extraction,
         extractionMessage: null,
       })
-      .where(eq(receipts.id, ctx.id));
-    await writeAudit(tx, ctx.companyId, {
-      actor: ctx.actor,
+      .where(eq(receipts.id, t.id));
+    await writeAudit(tx, t.companyId, {
+      actor: t.actor,
       action: "receipt.extract",
       entityType: "receipt",
-      entityId: ctx.id,
-      after: { providerId: ctx.extraction.providerId, ok: true, totalCents: fields.totalCents.toString() },
+      entityId: t.id,
+      after: { providerId: extraction.providerId, ok: true, totalCents: fields.totalCents.toString() },
     });
   });
 }
-
-type ReadTarget = { companyId: string; id: string; fileId: string; mediaType: string; actor: string };
 
 /**
  * Reads the receipt with the receipt provider, only when one is on (ruling P17: otherwise nothing is sent and it
@@ -98,7 +121,7 @@ type ReadTarget = { companyId: string; id: string; fileId: string; mediaType: st
  */
 async function readReceipt(db: BooksDb, store: FileStore, registry: AiRegistry, t: ReadTarget): Promise<void> {
   const chosen = chosenProvider(await getAiSettings(db), registry, "receipt");
-  if (!chosen?.enabled) return markUnread(db, t.companyId, t.id, NO_RECEIPT_PROVIDER);
+  if (!chosen?.enabled) return markUnread(db, t, NO_RECEIPT_PROVIDER);
   const offered = await expenseLedgers(db, t.companyId);
   const names = offered.map((l) => l.name);
   const path = await store.pathFor(t.companyId, t.fileId);
@@ -115,7 +138,7 @@ async function readReceipt(db: BooksDb, store: FileStore, registry: AiRegistry, 
   const checked = result.ok ? checkReceiptJson(result.value, names) : { invalid: result.message };
   if ("invalid" in checked) {
     await auditFailedRead(db, t, chosen.id, result.ok ? "INVALID_OUTPUT" : result.code);
-    return markUnread(db, t.companyId, t.id, checked.invalid);
+    return markUnread(db, t, checked.invalid);
   }
   const ledgerId = offered.find((l) => l.name === checked.suggestedCategory)?.id ?? null;
   const extraction: Extraction = {
@@ -124,7 +147,7 @@ async function readReceipt(db: BooksDb, store: FileStore, registry: AiRegistry, 
     at: new Date().toISOString(),
     label: chosen.provider.descriptor.label,
   };
-  await storeReading(db, { ...t, extraction }, checked, ledgerId);
+  await storeReading(db, t, extraction, checked, ledgerId);
 }
 
 /** Reads the receipt; whatever throws (the file, the provider), it waits in the inbox with a fixed message. */
@@ -133,20 +156,22 @@ async function readOrRelease(db: BooksDb, store: FileStore, registry: AiRegistry
     await readReceipt(db, store, registry, t);
   } catch {
     // Never the error's text: it may hold a file path or the provider's words.
-    await markUnread(db, t.companyId, t.id, READ_INTERRUPTED);
+    await markUnread(db, t, READ_INTERRUPTED);
   }
 }
 
 /**
  * Receipts left `extracting` by a read that never finished (the server stopped mid-read) go to the inbox with
  * `READ_INTERRUPTED`, audited `receipt.read_interrupted`. At server start every one is stale (one process holds the
- * database); otherwise only those of `companyId` older than `olderThan`. Returns how many.
+ * database), so that form is for the local app's startup only, before anyone else writes: it spans every business and
+ * locks none. Otherwise only those of `companyId`, which is locked, older than `olderThan`. Returns how many.
  */
 export async function recoverInterruptedReceipts(
   db: BooksDb,
   only?: { companyId: string; olderThan: Date },
 ): Promise<number> {
   return db.transaction(async (tx) => {
+    if (only) await lockCompany(tx, only.companyId);
     const where = only
       ? and(
           eq(receipts.status, "extracting"),
@@ -230,7 +255,9 @@ export async function uploadReceipt(
     await recoverInterruptedReceipts(db, { companyId, olderThan: new Date(Date.now() - STALE_READ_MS) });
     return { ...(await getReceipt(db, companyId, known)), duplicate: true };
   }
-  await readOrRelease(db, store, registry, { companyId, id, fileId: stored.id, mediaType: input.mediaType, actor });
+  const before = { status: "extracting" as const, extraction: null };
+  const target = { companyId, id, fileId: stored.id, mediaType: input.mediaType, actor, before };
+  await readOrRelease(db, store, registry, target);
   await settleMatch(db, companyId, id, actor);
   return { ...(await getReceipt(db, companyId, id)), duplicate: false };
 }
@@ -247,7 +274,9 @@ export async function extractReceipt(
   await assertWritableCompany(db, companyId);
   const r = await getReceipt(db, companyId, receiptId);
   if (r.status === "matched") throw new ReceiptError("RECEIPT_ATTACHED", "Detach the receipt before reading it again");
-  await readOrRelease(db, store, registry, { companyId, id: r.id, fileId: r.fileId, mediaType: r.mediaType, actor });
+  const before = await loadReceiptRow(db, companyId, receiptId);
+  const target = { companyId, id: r.id, fileId: r.fileId, mediaType: r.mediaType, actor, before };
+  await readOrRelease(db, store, registry, target);
   await settleMatch(db, companyId, r.id, actor);
   return getReceipt(db, companyId, r.id);
 }

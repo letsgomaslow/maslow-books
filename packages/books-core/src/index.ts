@@ -45,6 +45,7 @@ export * from "./close/checklist.ts";
 export * from "./dashboard/metrics.ts";
 export { addBusinessDays, businessDaysBetween, daysBetween, isIsoDate, lastMonthEnd, localToday } from "./dates.ts";
 export { type BooksDb, closeDatabase, DatabaseLockedError, openDatabase } from "./db/client.ts";
+export { dbConflict } from "./db/errors.ts";
 export { MIGRATE_LOCK_KEY, migratePostgres, openPostgres } from "./db/postgres.ts";
 export * as schema from "./db/schema.ts";
 export { DEMO_COMPANY_TABLES, DemoError, type DemoErrorCode, findDemoCompany, resetDemo } from "./demo/reset.ts";

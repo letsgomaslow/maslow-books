@@ -246,6 +246,7 @@ type Outcome = "posted" | "duplicate" | "held" | "skipped";
  */
 export async function reconcile(db: BooksDb, companyId: string): Promise<Settled> {
   return db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
     const res = await tx.execute<{ id: string; book_to: string; outcome: Outcome; bt: string | null }>(sql`
       select mt.mercury_id as id, coalesce(mt.card_id, mt.mercury_account_id) as book_to,
         case when b.status in ('discarded', 'undone') or r.excluded then 'skipped'

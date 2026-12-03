@@ -336,6 +336,12 @@ const CASES = [...shapedCases(), ...copyCases(), ...codedCases()];
 const UNMAPPED = new Set(["DatabaseLockedError", "ImportError", "PdfLimitError"]);
 const INTERNAL: ErrorBody = { status: 500, error: { code: "INTERNAL_ERROR", message: "Internal server error" } };
 
+/** A database error `code`, two causes deep. */
+const lostRace = (code: string): Error => {
+  const driver = Object.assign(new Error("driver"), { code });
+  return new Error("outer", { cause: new Error("Failed query", { cause: driver }) });
+};
+
 describe("toErrorBody", () => {
   it.each(CASES.map((c) => [c.name, c] as const))("%s", (_name, c) => {
     expect(toErrorBody(c.error)).toEqual(c.body);
@@ -355,6 +361,14 @@ describe("toErrorBody", () => {
     expect(toErrorBody(Object.assign(new Error("boom"), { status: 500 }))).toEqual(INTERNAL);
     expect(toErrorBody(new Error("boom"))).toEqual(INTERNAL);
     expect(toErrorBody("boom")).toEqual(INTERNAL);
+  });
+
+  it("losing to another writer, however deep the database's code is, is 409 BUSY", () => {
+    const busy = { status: 409, error: { code: "BUSY", message: "Someone else is changing these books. Try again." } };
+    expect(toErrorBody(lostRace("40P01"))).toEqual(busy);
+    expect(toErrorBody(lostRace("55P03"))).toEqual(busy);
+    expect(toErrorBody(lostRace("40001"))).toEqual(busy);
+    expect(toErrorBody(lostRace("23505"))).toEqual(INTERNAL);
   });
 
   it("every error class books-core exports is mapped above or is a known 500", () => {

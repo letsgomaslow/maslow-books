@@ -44,7 +44,12 @@ export async function loadMercuryCompany(tx: Tx, companyId: string): Promise<{ c
   return company;
 }
 
-/** The same checks without the lock, for before any call to Mercury: a write after it locks again. */
+/**
+ * The same checks without the lock, for before any call to Mercury. They protect nothing: a write after them must lock
+ * again and re-check what it depends on. Before hosted Mercury sync opens (H4): `detectCardSign` and the sign gate don't
+ * lock yet, and `proposeMapping`, `storeReads`, `applyTransitions` and `finish` lock but don't re-check the mapping or
+ * the token.
+ */
 export async function assertMercuryCompany(db: DbOrTx, companyId: string): Promise<{ closeDate: string | null }> {
   const company = await assertWritableCompany(db, companyId);
   await assertNotDemo(db, companyId);

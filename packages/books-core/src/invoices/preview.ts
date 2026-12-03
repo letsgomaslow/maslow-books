@@ -1,6 +1,7 @@
 // What a match would book, without booking it: the Match dialog's preview. It runs the match's own checks and split
 // (`loadMatchable`, `planSplit`), so the owner sees exactly the lines the match posts.
 import type { BooksDb } from "../db/client.ts";
+import { assertWritableCompany } from "../ledger/company-state.ts";
 import type { Cents } from "../money.ts";
 import { orderedLines } from "./detail.ts";
 import { loadMatchable } from "./match.ts";
@@ -23,7 +24,8 @@ export async function previewInvoiceMatch(
   input: { invoiceId: string; bankTransactionId: string },
 ): Promise<MatchPreview> {
   return db.transaction(async (tx) => {
-    const { invoice, deposit } = await loadMatchable(tx, companyId, input);
+    const company = await assertWritableCompany(tx, companyId); // no lock: a preview never waits for a writer
+    const { invoice, deposit } = await loadMatchable(tx, companyId, company, input);
     const plan = planSplit(await orderedLines(tx, invoice.id), invoice.grossCents, deposit.amountCents);
     return { ...plan, depositCents: deposit.amountCents, remainingCents: invoice.remainingCents };
   });

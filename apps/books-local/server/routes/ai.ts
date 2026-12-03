@@ -6,6 +6,7 @@ import {
   aiSettingsPatchSchema,
   aiUsageSummary,
   type BooksDb,
+  dbConflict,
   getAiSettings,
   isProviderId,
   listCompanies,
@@ -17,7 +18,7 @@ import {
   updateAiSettings,
 } from "@maslow/books-core";
 import { type Request, Router } from "express";
-import { ApiError } from "../errors.ts";
+import { ApiError, busyError } from "../errors.ts";
 import { sendJson } from "../json.ts";
 import { aiKeyBody, aiTestRunBody, aiUsageQuery, parse } from "../schemas.ts";
 import { ACTOR } from "../scope.ts";
@@ -59,6 +60,7 @@ async function guardKeyWrite(write: () => Promise<unknown>): Promise<void> {
     await write();
   } catch (e) {
     if (e instanceof AiSettingsError || e instanceof SecretStoreError) throw e;
+    if (dbConflict(e)) throw busyError();
     throw new ApiError(500, "KEY_SAVE_FAILED", "The key could not be saved.");
   }
 }

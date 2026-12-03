@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { entryAttachments, journalEntries, journalLines, receipts } from "../db/schema.ts";
 import { type Tx, writeAudit } from "../ledger/audit.ts";
-import { loadWritableCompany } from "../ledger/company-state.ts";
+import { assertWorking, type CompanyState, loadWritableCompany, lockCompany } from "../ledger/company-state.ts";
 import { recategorizeEntry } from "../ledger/edit.ts";
 import { EntryValidationError, NotFoundError } from "../ledger/errors.ts";
 import { candidatesFor, isClearWinner } from "./match.ts";
@@ -92,6 +92,7 @@ export async function detachReceipt(db: BooksDb, companyId: string, receiptId: s
  */
 export async function settleMatch(db: BooksDb, companyId: string, receiptId: string, actor: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await loadWritableCompany(tx, companyId);
     const r = await loadReceiptRow(tx, companyId, receiptId);
     if (r.status === "matched" || r.status === "dismissed") return;
     const facts = { id: r.id, merchant: r.merchant, date: r.receiptDate, totalCents: r.totalCents };
@@ -105,9 +106,10 @@ export async function settleMatch(db: BooksDb, companyId: string, receiptId: str
   });
 }
 
-/** The matched entry's single category line and its bank total; CLOSED_PERIOD, ENTRY_IS_SPLIT. */
-async function categoryTarget(tx: Tx, companyId: string, entryId: string) {
-  const { closeDate } = await loadWritableCompany(tx, companyId);
+/** The matched entry's single category line and its bank total; READ_ONLY_COMPANY, CLOSED_PERIOD, ENTRY_IS_SPLIT. */
+async function categoryTarget(tx: Tx, company: CompanyState, companyId: string, entryId: string) {
+  const { closeDate } = company;
+  assertWorking(company, companyId);
   const entry = await loadEntry(tx, companyId, entryId);
   if (closeDate !== null && entry.date <= closeDate) {
     throw new EntryValidationError("CLOSED_PERIOD", `Entry ${entryId} is in a closed period`);
@@ -126,6 +128,7 @@ async function categoryTarget(tx: Tx, companyId: string, entryId: string) {
  */
 export async function applySuggestedCategory(db: BooksDb, companyId: string, receiptId: string, actor: string) {
   await db.transaction(async (tx) => {
+    const company = await lockCompany(tx, companyId);
     const r = await loadReceiptRow(tx, companyId, receiptId);
     if (r.status !== "matched" || !r.matchedEntryId) {
       throw new ReceiptError("RECEIPT_NOT_MATCHED", "Attach the receipt to a transaction first");
@@ -133,7 +136,7 @@ export async function applySuggestedCategory(db: BooksDb, companyId: string, rec
     const ledgerId = r.suggestedLedgerId;
     if (!ledgerId) throw new ReceiptError("NO_SUGGESTION", "This receipt has no suggested category");
     const entryId = r.matchedEntryId;
-    const { bankTotal } = await categoryTarget(tx, companyId, entryId);
+    const { bankTotal } = await categoryTarget(tx, company, companyId, entryId);
     const splits = [{ ledgerId, amountCents: -bankTotal }];
     await recategorizeEntry(tx, companyId, entryId, splits, actor, { reason: "receiptCategory" });
     const audit = { actor, action: "receipt.apply_category", entityType: "receipt", entityId: r.id };

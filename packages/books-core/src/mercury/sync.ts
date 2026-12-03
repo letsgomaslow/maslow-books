@@ -28,7 +28,7 @@ import {
 import { MERCURY_BOOKS_END, pullMercuryBooks, recordBooksPullError } from "./books-pull.ts";
 import { detectCardSign } from "./card-sign.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
-import { assertMercuryCompany, diagnosticOf, MercuryError } from "./errors.ts";
+import { assertMercuryCompany, diagnosticOf, loadMercuryCompany, MercuryError } from "./errors.ts";
 import { type InvoiceSyncResult, runInvoiceSync } from "./invoices-sync.ts";
 import { BANK_CONNECTION_NAME } from "./name.ts";
 import { seededOpenings, seedStartingBalances } from "./seed-opening.ts";
@@ -217,6 +217,7 @@ async function planAccounts(db: BooksDb, client: MercuryClient, companyId: strin
  */
 async function resolveSyncStart(db: BooksDb, companyId: string, actor: string): Promise<string> {
   return db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
     const [conn] = await tx.select().from(mercuryConnections).where(eq(mercuryConnections.companyId, companyId));
     const [state] = await tx.select().from(mercurySyncState).where(eq(mercurySyncState.companyId, companyId));
     const [company] = await tx.select().from(companies).where(eq(companies.id, companyId));

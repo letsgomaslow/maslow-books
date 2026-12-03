@@ -77,6 +77,9 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
 - **Race tests** (`packages/books-core/test/races.test.ts`) need `BOOKS_TEST_DATABASE_URL` and
   `BOOKS_TEST_DATABASE_URL_DIRECT` set to a throwaway Postgres 17. `npm test` skips them without one; `test:races` fails.
   One run per server at a time: each run drops every `books_test_` database it finds.
+- **Writing a business's rows:** the transaction's first statement takes its lock (`lockCompany` or a loader built on it,
+  `packages/books-core/src/ledger/company-state.ts`), before any read it depends on. `test/write-lock.test.ts` fails for
+  one that doesn't; its `EXEMPT` list holds the exceptions and why.
 - **Lint (CI runs the same command):**
   `npx biome check packages apps scripts biome.json package.json`. Plain `npm run lint` can also trip on other
   `biome.json` files nested under the repo, such as worktrees inside it; keep worktrees outside the clone.
@@ -91,9 +94,9 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
   Then `npm run e2e -- taxes.spec.ts` there. Delete the copy afterwards.
 - **Machine load is high.** Timing tests can fail under load (see rulings R10/R11 in the Phase 2 outcome doc). A
   timeout failure counts only if it also fails when re-run alone.
-- **Typical green counts (2026-12-03):** core 1400 (+7 skipped), ui 1101, local 432; e2e 127 (2026-11-30). The skipped
+- **Typical green counts (2026-12-03):** core 1419 (+22 skipped), ui 1101, local 435; e2e 127 (2026-11-30). The skipped
   tests are `packages/books-core/test/parity.real.test.ts`, which runs only when a real Mercury export directory is
-  given, and the five race tests and the two-migrations-at-once test in `migrate.test.ts`, which need a real Postgres
+  given, and the 20 race tests and the two-migrations-at-once test in `migrate.test.ts`, which need a real Postgres
   server.
 
 ## How work is done here

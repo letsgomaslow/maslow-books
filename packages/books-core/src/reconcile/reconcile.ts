@@ -17,6 +17,7 @@ import {
   reconcileAccounts,
   sourceStatements,
 } from "./statements.ts";
+import { unmarkedLedgers } from "./unmarked.ts";
 
 export interface ReconciliationAccount {
   sourceAccountId: string;
@@ -166,12 +167,26 @@ function markOf(row: ReconciliationRow | undefined) {
   };
 }
 
+/** The owner decided about the period since auto-mark read it: marked it, or unmarked it at the balance it has now. */
+async function ownerDecided(tx: Tx, companyId: string, at: At, row: ReconciliationRow | undefined, ledger: Cents) {
+  if (row?.reconciledAt) return true;
+  const { entityId } = audited(at);
+  return (await unmarkedLedgers(tx, companyId, entityId)).get(entityId) === text(ledger);
+}
+
 /**
  * Marks the period ending `endDate` reconciled, keeping the ledger and statement balances it agreed at. Needs a
- * statement (`NO_STATEMENT`) and a difference of exactly zero (`NOT_BALANCED`). Allowed in closed periods.
+ * statement (`NO_STATEMENT`) and a difference of exactly zero (`NOT_BALANCED`). Allowed in closed periods. With `auto`
+ * (the app's own mark) a period the owner has decided about is left as it is. Returns whether it marked.
  */
-export async function markReconciled(db: BooksDb, companyId: string, input: At, actor: string): Promise<void> {
-  await db.transaction(async (tx) => {
+export async function markReconciled(
+  db: BooksDb,
+  companyId: string,
+  input: At,
+  actor: string,
+  opts: { auto?: boolean } = {},
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
     const { account, row } = await begin(tx, companyId, input);
     const sources = await sourceStatements(tx, companyId, account, { from: input.endDate, to: input.endDate });
     const statement = statementOf(input.endDate, sources, row);
@@ -181,6 +196,7 @@ export async function markReconciled(db: BooksDb, companyId: string, input: At, 
     if (ledgerCents !== statement.endingCents) {
       throw new ReconcileError("NOT_BALANCED", "The books and the statement must agree before marking it reconciled");
     }
+    if (opts.auto && (await ownerDecided(tx, companyId, input, row, ledgerCents))) return false;
     const mark = {
       ledgerCents: text(ledgerCents),
       statementCents: text(statement.endingCents),
@@ -200,6 +216,7 @@ export async function markReconciled(db: BooksDb, companyId: string, input: At, 
       before: markOf(row),
       after: mark,
     });
+    return true;
   });
 }
 

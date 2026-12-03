@@ -1,5 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import type { BooksDb } from "../db/client.ts";
+import type { DbOrTx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { badgeSql, clampLimit, clampOffset, inList, lockedSql, toCents } from "./shared.ts";
 
@@ -161,7 +161,7 @@ function toRow(r: RawRow): TransactionRow {
 }
 
 export async function listTransactions(
-  db: BooksDb,
+  db: DbOrTx,
   companyId: string,
   filter: TransactionFilter,
 ): Promise<{ rows: TransactionRow[]; total: number }> {

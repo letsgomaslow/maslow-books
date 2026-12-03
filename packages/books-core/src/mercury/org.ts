@@ -89,10 +89,20 @@ async function probe(client: MercuryClient) {
   }
 }
 
+/** Which token the connection holds, to see whether it is still the same one: its last 4 and when it was saved. */
+async function savedToken(db: DbOrTx, companyId: string): Promise<string> {
+  const [row] = await db
+    .select({ last4: mercuryConnections.tokenLast4, at: mercuryConnections.connectedAt })
+    .from(mercuryConnections)
+    .where(eq(mercuryConnections.companyId, companyId));
+  return `${row?.last4 ?? ""} ${row?.at?.toISOString() ?? ""}`;
+}
+
 /**
  * Test the saved token with `GET /organization`: on success the org's id and legal name are stored. A 401 or 403
  * is recorded as `unauthorized` / `forbidden` (each with its message). Without a token: `NOT_CONNECTED`, and
- * Mercury is never called.
+ * Mercury is never called. A token removed or replaced while Mercury answers records nothing: the answer is about the
+ * old one.
  */
 export async function testMercuryConnection(
   db: DbOrTx,
@@ -101,11 +111,14 @@ export async function testMercuryConnection(
   client: MercuryClient,
 ): Promise<MercuryConnectionStatus> {
   await assertMercuryCompany(db, companyId);
+  const tested = await savedToken(db, companyId);
   if ((await secrets.get(mercuryTokenAccount(companyId))) === null) {
     throw new MercuryError("NOT_CONNECTED", "Add a Mercury token first");
   }
   const result = await probe(client);
   await db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
+    if ((await savedToken(tx, companyId)) !== tested) return;
     const org = result.status === "connected" ? { orgId: result.orgId, orgName: result.orgName } : {};
     await tx
       .update(mercuryConnections)

@@ -3,7 +3,7 @@ import type { BooksDb } from "../db/client.ts";
 import { journalLines, ledgers } from "../db/schema.ts";
 import { writeAudit } from "./audit.ts";
 import type { LedgerInput } from "./chart.ts";
-import { loadWritableCompany } from "./company-state.ts";
+import { assertWorking, loadWritableCompany, lockCompany } from "./company-state.ts";
 import { LedgerEditError, NotFoundError } from "./errors.ts";
 import { applyLedgerUpserts } from "./upsert.ts";
 
@@ -47,12 +47,13 @@ export async function updateLedger(
   actor: string,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    const company = await lockCompany(tx, companyId);
     const [row] = await tx
       .select()
       .from(ledgers)
       .where(and(eq(ledgers.companyId, companyId), eq(ledgers.id, ledgerId)));
     if (!row) throw new NotFoundError(`Ledger ${ledgerId} not found`);
-    await loadWritableCompany(tx, companyId);
+    assertWorking(company, companyId);
     await applyLedgerUpserts(
       tx,
       companyId,
@@ -79,12 +80,13 @@ export async function updateLedger(
  */
 export async function archiveLedger(db: BooksDb, companyId: string, ledgerId: string, actor: string): Promise<void> {
   await db.transaction(async (tx) => {
+    const company = await lockCompany(tx, companyId);
     const [ledger] = await tx
       .select()
       .from(ledgers)
       .where(and(eq(ledgers.companyId, companyId), eq(ledgers.id, ledgerId)));
     if (!ledger) throw new NotFoundError(`Ledger ${ledgerId} not found`);
-    await loadWritableCompany(tx, companyId);
+    assertWorking(company, companyId);
     if (ledger.archived) return;
     if (ledger.isRequired || ledger.requiredPurpose !== null) {
       throw new LedgerEditError("LEDGER_REQUIRED", `Ledger ${ledger.name} is required and cannot be archived`);

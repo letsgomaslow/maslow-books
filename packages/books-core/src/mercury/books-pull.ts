@@ -6,7 +6,7 @@ import { companies, ledgers, mercuryBooksCategorizations, mercurySyncState } fro
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { toCents } from "../money.ts";
 import { MercuryApiError, type MercuryClient } from "./client.ts";
-import { assertMercuryCompany, MercuryError } from "./errors.ts";
+import { assertMercuryCompany, loadMercuryCompany, MercuryError } from "./errors.ts";
 
 /** The last day Mercury Books exists: the daily pull stops after it and the comparison is final. */
 export const MERCURY_BOOKS_END = "2026-12-31";
@@ -140,6 +140,7 @@ async function recordPull(tx: Tx, companyId: string, set: PullState, action: str
  */
 async function stopPull(db: BooksDb, companyId: string, notFound: boolean, on: string) {
   return db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
     if (!notFound) {
       await recordPull(tx, companyId, { booksPull: "forbidden", booksPullDiagnostic: null }, "mercury.books_forbidden");
       return "forbidden" as const;
@@ -156,9 +157,10 @@ async function stopPull(db: BooksDb, companyId: string, notFound: boolean, on: s
 
 /** A pull that failed some other way (a reply it couldn't read or store): paused, with the reason kept. */
 export async function recordBooksPullError(db: BooksDb, companyId: string, diagnostic: string): Promise<void> {
-  await db.transaction((tx) =>
-    recordPull(tx, companyId, { booksPull: "error", booksPullDiagnostic: diagnostic }, "mercury.books_error"),
-  );
+  await db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
+    await recordPull(tx, companyId, { booksPull: "error", booksPullDiagnostic: diagnostic }, "mercury.books_error");
+  });
 }
 
 /**
@@ -191,6 +193,7 @@ export async function pullMercuryBooks(
   const byBooksId = await ledgersByBooksId(db, companyId);
   const rows = entries.flatMap((e) => categorizationsOf(e, byBooksId));
   await db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
     const changed = await storeCategorizations(tx, companyId, rows);
     // Books answered: a 404 seen earlier (a wrong path or scope) wasn't its end.
     await recordPull(tx, companyId, OK_STATE, null);
@@ -207,8 +210,8 @@ export async function pullMercuryBooks(
 }
 
 /** The mirror company's entries for the working company's synced banking ids that no pull stored yet. */
-async function mirrorRows(db: DbOrTx, companyId: string, mirrorCompanyId: string) {
-  const res = await db.execute<{
+async function mirrorRows(tx: Tx, companyId: string, mirrorCompanyId: string) {
+  const res = await tx.execute<{
     ext: string;
     entry: string;
     books_entry: string | null;
@@ -231,8 +234,8 @@ async function mirrorRows(db: DbOrTx, companyId: string, mirrorCompanyId: string
   return res.rows;
 }
 
-async function mirrorLines(db: DbOrTx, entryId: string, byBooksId: Map<string, { id: string; name: string }>) {
-  const lines = await db.execute<{ ext: string | null; name: string; cents: string }>(sql`
+async function mirrorLines(tx: Tx, entryId: string, byBooksId: Map<string, { id: string; name: string }>) {
+  const lines = await tx.execute<{ ext: string | null; name: string; cents: string }>(sql`
     select lg.ext_books_id as ext, lg.name, l.amount_cents::text as cents from journal_lines l
     join ledgers lg on lg.id = l.ledger_id
     where l.journal_entry_id = ${entryId} and l.bank_transaction_id is null order by l.sort_order`);
@@ -247,24 +250,12 @@ async function mirrorLines(db: DbOrTx, entryId: string, byBooksId: Map<string, {
   });
 }
 
-/**
- * After the Dec 28 mirror refresh: categorizations a daily pull missed are filled from the mirror's entries for the
- * same banking ids (`source 'mirror'`), so the final comparison covers every synced day. Reads the mirror; writes
- * only the working company's comparison rows (audited `mercury.books_backfill`).
- */
-export async function backfillFromMirror(
-  db: BooksDb,
-  companyId: string,
-  mirrorCompanyId: string,
-): Promise<{ filled: number }> {
-  await assertMercuryCompany(db, companyId);
-  const [mirror] = await db.select({ kind: companies.kind }).from(companies).where(eq(companies.id, mirrorCompanyId));
-  if (mirror?.kind !== "mirror")
-    throw new MercuryError("NOT_A_WORKING_COMPANY", "Backfill reads only the Mercury mirror");
-  const byBooksId = await ledgersByBooksId(db, companyId);
+/** Those entries as the comparison stores them, on the working company's ledgers. */
+async function missingFromMirror(tx: Tx, companyId: string, mirrorCompanyId: string): Promise<CategorizationRow[]> {
+  const byBooksId = await ledgersByBooksId(tx, companyId);
   const rows: CategorizationRow[] = [];
-  for (const r of await mirrorRows(db, companyId, mirrorCompanyId)) {
-    const lines = await mirrorLines(db, r.entry, byBooksId);
+  for (const r of await mirrorRows(tx, companyId, mirrorCompanyId)) {
+    const lines = await mirrorLines(tx, r.entry, byBooksId);
     const { method, confidence } = r;
     rows.push({
       mercuryTxnId: r.ext,
@@ -276,8 +267,27 @@ export async function backfillFromMirror(
       source: "mirror",
     });
   }
-  if (rows.length === 0) return { filled: 0 };
-  await db.transaction(async (tx) => {
+  return rows;
+}
+
+/**
+ * After the Dec 28 mirror refresh: categorizations a daily pull missed are filled from the mirror's entries for the
+ * same banking ids (`source 'mirror'`), so the final comparison covers every synced day. Reads the mirror; locks and
+ * writes only the working company, its comparison rows (audited `mercury.books_backfill`).
+ */
+export async function backfillFromMirror(
+  db: BooksDb,
+  companyId: string,
+  mirrorCompanyId: string,
+): Promise<{ filled: number }> {
+  await assertMercuryCompany(db, companyId);
+  const [mirror] = await db.select({ kind: companies.kind }).from(companies).where(eq(companies.id, mirrorCompanyId));
+  if (mirror?.kind !== "mirror")
+    throw new MercuryError("NOT_A_WORKING_COMPANY", "Backfill reads only the Mercury mirror");
+  return db.transaction(async (tx) => {
+    await loadMercuryCompany(tx, companyId);
+    const rows = await missingFromMirror(tx, companyId, mirrorCompanyId);
+    if (rows.length === 0) return { filled: 0 };
     await storeCategorizations(tx, companyId, rows);
     await writeAudit(tx, companyId, {
       actor: "mercury-sync",
@@ -286,6 +296,6 @@ export async function backfillFromMirror(
       entityId: companyId,
       after: { mirrorCompanyId, filled: rows.length },
     });
+    return { filled: rows.length };
   });
-  return { filled: rows.length };
 }

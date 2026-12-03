@@ -99,6 +99,27 @@ describe("Mercury token routes", () => {
     }
   });
 
+  it("a save that lost to another writer is 409 BUSY, and logs nothing of the token", async () => {
+    const output = captureConsole();
+    const busy: SecretStore = {
+      get: async () => null,
+      set: async (_a, value) => {
+        const driver = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+        throw new Error(`boom ${value}`, { cause: new Error("Failed query", { cause: driver }) });
+      },
+      delete: async () => {},
+    };
+    const h2 = await startHarness({ secrets: busy });
+    try {
+      const r = await call<ErrorBody>(h2, "PUT", `/api/companies/${h2.workingId}/mercury/token`, { token: TOKEN });
+      expect(r.status).toBe(409);
+      expect(r.body.error).toEqual({ code: "BUSY", message: "Someone else is changing these books. Try again." });
+      expect(output()).not.toContain("abcdef");
+    } finally {
+      await h2.close();
+    }
+  });
+
   it("PUT on the mirror is 409 READ_ONLY_COMPANY", async () => {
     const r = await call<ErrorBody>(h, "PUT", m("/mercury/token"), { token: TOKEN });
     expect(r.status).toBe(409);

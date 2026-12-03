@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { BooksDb } from "../db/client.ts";
 import { companies, importBatches, journalEntries } from "../db/schema.ts";
 import { type DbOrTx, writeAudit } from "./audit.ts";
+import { lockCompany } from "./company-state.ts";
 import { validateDate } from "./entry-validation.ts";
 import { EntryValidationError, NotFoundError } from "./errors.ts";
 
@@ -76,6 +77,7 @@ export async function setBooksStartDate(
 ): Promise<BooksStartDateStatus> {
   validateDate(date);
   return db.transaction(async (tx) => {
+    await lockCompany(tx, companyId); // a first post can't slip in after `lockOf` finds no entries
     const lock = await lockOf(tx, companyId);
     if (lock.refusal) throw lock.refusal;
     if (lock.date !== date) {

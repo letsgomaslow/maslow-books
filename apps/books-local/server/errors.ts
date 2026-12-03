@@ -9,6 +9,7 @@ import {
   CompanyEditError,
   CompanyNameError,
   DemoError,
+  dbConflict,
   EntryValidationError,
   FORBIDDEN_MESSAGE,
   ImportBatchError,
@@ -298,12 +299,16 @@ const ERROR_RULES: ErrorRule[] = [
   on(EntryValidationError, entryValidationBody),
 ];
 
+/** The work lost to another writer (a deadlock, a lock timeout) and was rolled back, so trying again is safe. */
+export const busyError = (): ApiError => new ApiError(409, "BUSY", "Someone else is changing these books. Try again.");
+
 /** Maps anything thrown below the routes to an HTTP status and the `{ error }` payload. */
 export function toErrorBody(e: unknown): ErrorBody {
   for (const rule of ERROR_RULES) {
     const body = rule.body(e);
     if (body) return body;
   }
+  if (dbConflict(e)) return plain(409, busyError());
   if (bodyParserStatus(e) !== undefined) {
     return { status: 400, error: { code: "VALIDATION_ERROR", message: "Request body could not be read" } };
   }

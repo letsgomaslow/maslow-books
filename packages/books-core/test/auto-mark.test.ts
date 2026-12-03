@@ -191,6 +191,19 @@ describe("autoMarkReady", () => {
     });
   });
 
+  it("the app's own mark checks again: a period the owner has marked or unmarked since is left alone", async () => {
+    const f = await setup();
+    const { db } = f.books;
+    const jan = { sourceAccountId: f.checking.id, endDate: "2026-01-31" };
+    const auto = () => markReconciled(db, f.companyId, jan, AUTO_MARK_ACTOR, { auto: true });
+    expect(await markReconciled(db, f.companyId, jan, "owner")).toBe(true);
+    expect(await auto()).toBe(false);
+    expect(period(await periods(f, f.checking.id), "2026-01-31").reconciledBy).toBe("owner");
+    await unmarkReconciled(db, f.companyId, jan, "owner");
+    expect(await auto()).toBe(false);
+    expect(period(await periods(f, f.checking.id), "2026-01-31").status).toBe("ready");
+  });
+
   it("an owner unmark of a stale mark is kept: the balance at the unmark is what counts", async () => {
     const f = await setup();
     const { db } = f.books;

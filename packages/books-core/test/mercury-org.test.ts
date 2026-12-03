@@ -103,6 +103,21 @@ describe("test connection", () => {
     );
   });
 
+  it("a token replaced while Mercury answers keeps its own status: the answer was about the old one", async () => {
+    await saveMercuryToken(db, secrets, companyId, TOKEN, "test");
+    mock.on("GET", "/organization", answer(401));
+    const old = client();
+    const slow = {
+      ...old,
+      get: async <T>(path: string, query?: Parameters<typeof old.get>[1]): Promise<T> => {
+        await saveMercuryToken(db, secrets, companyId, "secret-token:TEST-second1234", "test");
+        return old.get<T>(path, query);
+      },
+    };
+    expect(await testMercuryConnection(db, secrets, companyId, slow)).toBe("unauthorized");
+    expect(await getMercuryConnection(db, companyId)).toMatchObject({ status: "untested", tokenLast4: "1234" });
+  });
+
   it("without a token it is NOT_CONNECTED and Mercury is never called", async () => {
     const err = await testMercuryConnection(db, secrets, companyId, client()).catch((e: unknown) => e);
     expect((err as { code: string }).code).toBe("NOT_CONNECTED");

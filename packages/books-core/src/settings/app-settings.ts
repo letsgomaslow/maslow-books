@@ -85,20 +85,20 @@ export async function getAiSettings(db: DbOrTx): Promise<AiSettings> {
 
 /**
  * Applies the patch (validated: known provider ids only) and audits it as `settings.ai`, before and after, in every
- * non-mirror business. A patch that changes nothing writes nothing. Returns the saved settings.
+ * non-mirror business. A patch that changes nothing is not audited. Returns the saved settings. The settings are
+ * app-wide, so their own row is locked, not a business: it has to exist first, and the defaults read as no row does.
  */
 export async function updateAiSettings(db: DbOrTx, patch: AiSettingsPatch, actor: string): Promise<AiSettings> {
   const parsed = aiSettingsPatchSchema.parse(patch);
   return db.transaction(async (tx) => {
     const ids = await auditCompanies(tx);
+    await tx.insert(appSettings).values({ key: AI_KEY, value: DEFAULT_AI_SETTINGS }).onConflictDoNothing();
+    await tx.select().from(appSettings).where(eq(appSettings.key, AI_KEY)).for("update");
     const before = await getAiSettings(tx);
     const after: AiSettings = { ...before, ...parsed };
     after.enabled = [...new Set(after.enabled)];
     if (JSON.stringify(after) === JSON.stringify(before)) return before;
-    await tx
-      .insert(appSettings)
-      .values({ key: AI_KEY, value: after })
-      .onConflictDoUpdate({ target: appSettings.key, set: { value: after, updatedAt: sql`now()` } });
+    await tx.update(appSettings).set({ value: after, updatedAt: sql`now()` }).where(eq(appSettings.key, AI_KEY));
     await auditEach(tx, ids, "settings.ai", { actor, before, after });
     return after;
   });
