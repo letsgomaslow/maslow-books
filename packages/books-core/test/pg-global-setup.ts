@@ -31,6 +31,9 @@ export default async function setup(): Promise<() => Promise<void>> {
     await dropTestDatabases(directUrl);
     await admin(directUrl, `create database ${TEMPLATE_DB}`);
     await migratePostgres({ url: withDatabase(directUrl, TEMPLATE_DB), log: () => {} });
+    // `create database … template` fails (55006) while any session is connected to the template. Neon's own
+    // background sessions visit every database, so refuse new connections the way Postgres does for template0.
+    await admin(directUrl, `alter database ${TEMPLATE_DB} with allow_connections false`);
   });
   return () => safe(() => dropTestDatabases(directUrl));
 }
