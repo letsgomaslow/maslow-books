@@ -1,7 +1,8 @@
+import { type AddressInfo, connect, createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pendingMigrations } from "../src/db/backup.ts";
 import { closeDatabase } from "../src/db/client.ts";
 import { describeDbError, migratePostgres, openPostgres } from "../src/db/postgres.ts";
@@ -90,23 +91,65 @@ describe("hosted Postgres migrations", () => {
   });
 });
 
+/** A proxy in front of `url` that cuts the connection, once, when the client first sends `trigger`. */
+async function cutOnce(url: string, trigger: string): Promise<{ url: string; cuts(): number; stop(): Promise<void> }> {
+  const { hostname, port } = new URL(url);
+  let cuts = 0;
+  const proxy = createServer((client) => {
+    const server = connect(Number(port), hostname);
+    client.on("error", () => server.destroy()).on("close", () => server.destroy());
+    server.on("error", () => client.destroy()).on("close", () => client.destroy());
+    server.on("data", (data) => client.write(data));
+    client.on("data", (data) => {
+      if (cuts === 0 && data.toString("latin1").includes(trigger)) {
+        cuts++;
+        client.resetAndDestroy();
+      } else server.write(data);
+    });
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const proxied = new URL(url);
+  proxied.port = String((proxy.address() as AddressInfo).port);
+  return {
+    url: proxied.href,
+    cuts: () => cuts,
+    stop: () => new Promise((resolve) => proxy.close(() => resolve())),
+  };
+}
+
+// Without a listener on the checked-out client, pg's "error" event is unhandled and vitest fails the run.
 describe("a connection dropped while in use", () => {
-  it("rejects the transaction instead of crashing the process", async () => {
-    const server = await startPgServer();
-    const db = await openPostgres({ url: server.url, max: 1 });
-    try {
-      // Without a listener on the checked-out client, pg's "error" event is unhandled and vitest fails the run.
-      await expect(
-        db.transaction(async (tx) => {
-          await tx.execute(sql`select 1`);
-          await server.stop();
-          await new Promise((resolve) => setTimeout(resolve, 50)); // the drop arrives between two queries
-          await tx.execute(sql`select 1`);
-        }),
-      ).rejects.toThrow();
-    } finally {
+  let server: Awaited<ReturnType<typeof startPgServer>>;
+  beforeEach(async () => {
+    server = await startPgServer();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await server.stop();
+  });
+
+  it.each(["begin", "select 'inside'", "commit"])(
+    "at %s: the transaction rejects and its pool slot is free again",
+    async (trigger) => {
+      const proxy = await cutOnce(server.url, trigger);
+      const db = await openPostgres({ url: proxy.url, max: 1 });
+      await expect(db.transaction((tx) => tx.execute(sql`select 'inside'`))).rejects.toThrow();
+      expect(proxy.cuts()).toBe(1);
+      expect((await db.execute(sql`select 1 as one`)).rows).toEqual([{ one: 1 }]);
+      expect(console.error).toHaveBeenCalledExactlyOnceWith("books: a database connection dropped (ECONNRESET)");
       await closeDatabase(db);
-    }
+      await proxy.stop();
+    },
+    10_000,
+  );
+
+  it("during a migration: it rejects, and the next run completes", async () => {
+    const proxy = await cutOnce(server.url, "to_regclass");
+    await expect(migratePostgres({ url: proxy.url, log: () => {} })).rejects.toThrow();
+    expect(proxy.cuts()).toBe(1);
+    expect((await migratePostgres({ url: proxy.url, log: () => {} })).applied).toHaveLength(33);
+    await proxy.stop();
   });
 });
 

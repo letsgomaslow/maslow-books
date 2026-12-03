@@ -33,17 +33,27 @@ function installTypeParsers(): void {
 }
 
 /**
- * A pool whose dropped connections never crash the process. node-postgres emits "error" on a client whose connection
- * drops, and an unheard "error" ends Node. The pool listens only while a client is idle, so each client also gets its
- * own listener for when it is in use; there the query or transaction rejects, which is how callers learn of it.
+ * A pool that survives dropped connections. node-postgres emits "error" on a client whose connection drops, and an
+ * unheard "error" ends the process. pg-pool listens only while a client is idle, so each client also gets a listener for
+ * when it is checked out: the running work rejects, and the dead client leaves the pool at once. Its holder can't be
+ * relied on for that, because drizzle never releases a client whose `begin` failed, and the lost slot would make later
+ * queries wait forever. Only the error's code is printed: a network error's message can name the host.
  */
 function createPool(url: string, max: number): pg.Pool {
   const pool = new pg.Pool({ connectionString: url, max });
-  pool.on("connect", (client) => client.on("error", () => {}));
-  // An idle connection the server drops (a restart, a hosted idle timeout). The pool replaces it on the next query.
-  // Only the code is printed: a network error's message can name the host.
-  pool.on("error", (e: Error & { code?: string }) =>
-    console.error(`books: a database connection dropped (${e.code ?? "unknown error"})`),
+  const report = (e: Error & { code?: string }) =>
+    console.error(`books: a database connection dropped (${e.code ?? "unknown error"})`);
+  const checkedOut = new WeakSet<pg.PoolClient>();
+  pool.on("error", report); // idle clients; pg-pool removes them itself
+  pool.on("acquire", (client) => checkedOut.add(client));
+  pool.on("release", (_err, client) => checkedOut.delete(client));
+  pool.on("connect", (client) =>
+    client.on("error", (e) => {
+      if (!checkedOut.has(client)) return;
+      report(e);
+      client.release(e);
+      client.release = () => {}; // the holder may still release it; pg-pool throws on a second release
+    }),
   );
   return pool;
 }
