@@ -12,6 +12,7 @@ import { type LedgerInput, upsertLedgers } from "../src/ledger/chart.ts";
 import { createCompany } from "../src/ledger/company.ts";
 import { postEntry } from "../src/ledger/post.ts";
 import { balanceSheet, incomeStatement, trialBalance } from "../src/reports/index.ts";
+import { trackTestDb } from "./open-dbs.ts";
 import { startPgServer } from "./pg-server.ts";
 import { admin, safe, TEMPLATE_DB, withDatabase } from "./pg-url.ts";
 
@@ -19,7 +20,8 @@ import { admin, safe, TEMPLATE_DB, withDatabase } from "./pg-url.ts";
 export const MINI_EXPORT = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
 
 /**
- * A fresh, migrated, empty books database for one test; `closeDatabase` releases it. The driver, by precedence:
+ * A fresh, migrated, empty books database for one test; `closeDatabase` releases it, and `open-dbs.ts` closes it after
+ * the test (or the file, when opened in `beforeAll`) if the test doesn't. The driver, by precedence:
  * 1. `BOOKS_TEST_DATABASE_URL` and `BOOKS_TEST_DATABASE_URL_DIRECT` both set: a real Postgres database copied from
  *    `books_test_template` (see `pg-global-setup.ts`), opened through the pooled URL. URLs are never printed.
  * 2. `BOOKS_TEST_DRIVER=pg`: node-postgres against an in-memory PGlite behind a socket (`startPgServer`).
@@ -31,6 +33,10 @@ export const MINI_EXPORT = fileURLToPath(new URL("./fixtures/mercury-export-mini
  * behind the socket.
  */
 export async function newTestDb(): Promise<BooksDb> {
+  return trackTestDb(await openTestDb());
+}
+
+async function openTestDb(): Promise<BooksDb> {
   const { BOOKS_TEST_DATABASE_URL: pooled, BOOKS_TEST_DATABASE_URL_DIRECT: direct } = process.env;
   if (pooled && direct) return realTestDb(pooled, direct);
   if (process.env.BOOKS_TEST_DRIVER === "pg") return socketTestDb();

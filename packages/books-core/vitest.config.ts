@@ -8,6 +8,7 @@ export default defineConfig({
   // take ~5s, vitest's default test timeout.
   test: {
     include: ["test/**/*.test.ts"],
+    setupFiles: "test/open-dbs.ts",
     testTimeout: realPostgres ? 120_000 : 30_000,
     hookTimeout: realPostgres ? 120_000 : 30_000,
     ...(realPostgres ? { globalSetup: "test/pg-global-setup.ts" } : {}),
