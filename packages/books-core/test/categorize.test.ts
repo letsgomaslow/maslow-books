@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import {
   aiRuns,
   bankTransactions,
@@ -51,7 +51,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await books.close();
-  await db.$client.close();
+  await closeDatabase(db);
 });
 
 type Answer = { group: string; ledgerName: string | null; sure: boolean; why: string };

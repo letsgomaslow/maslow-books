@@ -125,7 +125,7 @@ The core count always has one skip: the real-export parity test, which needs a f
    restyled pages. It did not delete features, routes, the engine or the API. The Phase 2 merge did not change
    `books-core` or the server at all. The dense accountant views (journal entries, general ledger, trial balance,
    fixes in a later month, tax categories) are all still there, under Money › For your accountant and Taxes.
-2. **The exact pre-Coach look is in git**, at tag **`classic-ui-2026-11-28`** (commit e865c97): the sidebar with
+2. **The exact pre-Coach look is in git**, at tag **`classic-ui-2026-11-28`** (commit e865c97 in CodeVault, dd4d809 in this repo): the sidebar with
    groups (Home, Transactions, Month end, Reports, Invoices, For your accountant, Taxes & CPA, Setup, Help), the
    Wave 2 words, and the Home dashboard. Run it with
    `git worktree add $HOME/classic-ui classic-ui-2026-11-28` on a copy of the data and another port.

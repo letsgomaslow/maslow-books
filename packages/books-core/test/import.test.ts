@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { autocatResults, journalEntries, ledgers, lineTags, paymentApplications } from "../src/db/schema.ts";
 import {
   balanceSheet,
@@ -131,7 +131,7 @@ describe("mirror import", () => {
     ({ companyId, summary } = await importInto(db, "mirror"));
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("mirror import loads everything", async () => {
@@ -337,7 +337,7 @@ describe("working import", () => {
     ({ companyId, summary } = await importInto(db, "working"));
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("working import locks 2025 and sets review status", async () => {
@@ -393,7 +393,7 @@ describe("mirror is read-only and import modes match company kinds", () => {
     ({ companyId: mirrorId } = await importInto(db, "mirror"));
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   async function rejection(run: Promise<unknown>): Promise<unknown> {
@@ -468,7 +468,7 @@ describe("re-imports into a locked period", () => {
       expect(await tableCounts(db, companyId)).toEqual(before);
       expect(await getCloseDate(db, companyId)).toBe("2025-12-31");
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
     }
   });
 
@@ -487,7 +487,7 @@ describe("re-imports into a locked period", () => {
         });
       });
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
     }
   });
 });
@@ -525,7 +525,7 @@ describe("a working re-run never changes the working books", () => {
     ({ companyId } = await importInto(db, "working"));
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   const rerun = (exportDir = FIXTURE) => importMercuryExport(db, { exportDir, companyId, mode: "working", actor: "t" });
@@ -615,7 +615,7 @@ describe("refreshing the mirror", () => {
         expect(lines.rows.map((r) => r.code)).toEqual(["54020", "2101"]);
       });
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
     }
   });
 });
@@ -644,7 +644,7 @@ describe("payment applications", () => {
         expect(rows.rows[0]?.label.startsWith("E2 ")).toBe(true);
       });
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
     }
   });
 });
@@ -686,7 +686,7 @@ describe("payment applications in the real export's shape", () => {
         expect(await appliedLedgers(db, companyId)).toEqual(["Checking"]);
       });
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
     }
   });
 
@@ -699,7 +699,7 @@ describe("payment applications in the real export's shape", () => {
         expect(await appliedLedgers(db, companyId)).toEqual(["Checking"]);
       });
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
     }
   });
 });
@@ -733,7 +733,7 @@ describe("line tags", () => {
       const apps = await db.select().from(paymentApplications).where(eq(paymentApplications.companyId, companyId));
       expect(apps).toHaveLength(1);
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
       await rm(dir, { recursive: true, force: true });
     }
   });
@@ -761,7 +761,7 @@ describe("real-format timestamps", () => {
       expect(e8.entryDate).toBe("2026-02-10");
       expect(e8.entryAt?.toISOString()).toBe("2026-02-10T12:00:00.534Z");
     } finally {
-      await db.$client.close();
+      await closeDatabase(db);
       await rm(dir, { recursive: true, force: true });
     }
   });
@@ -785,7 +785,7 @@ describe("seeded earnings ledgers and imports", () => {
       }
       await expect(balanceSheet(db, companyId, Q1)).resolves.toBeDefined();
     }
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("adopts a seeded earnings ledger whose sort code differs from Mercury's", async () => {
@@ -806,7 +806,7 @@ describe("seeded earnings ledgers and imports", () => {
     expect(holders[0]).toMatchObject({ extBooksId: mercury.id, name: mercury.name, sortCode: mercury.sortCode });
     expect(rows.filter((r) => r.sortCode === "89999")).toHaveLength(0);
     expect(rows).toHaveLength(15);
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("listCompanies returns both companies after both imports", async () => {
@@ -819,6 +819,6 @@ describe("seeded earnings ledgers and imports", () => {
       ["Mini mirror", "mirror"],
     ]);
     expect(list.map((c) => c.closeDate)).toEqual(["2025-12-31", "2026-03-31"]);
-    await db.$client.close();
+    await closeDatabase(db);
   });
 });

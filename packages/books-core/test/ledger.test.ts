@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, journalEntries, ledgers } from "../src/db/schema.ts";
 import {
   balanceSheet,
@@ -21,7 +21,7 @@ beforeEach(async () => {
   db = await newTestDb();
 });
 afterEach(async () => {
-  await db.$client.close();
+  await closeDatabase(db);
 });
 
 async function codeOf(run: Promise<unknown>): Promise<string | undefined> {

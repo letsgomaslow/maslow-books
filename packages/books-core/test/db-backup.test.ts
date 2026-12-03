@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -78,7 +79,10 @@ describe("copy before pending migrations", () => {
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(`books: saved a copy of your books at ${copy} before updating them`);
     expect(existsSync(join(copy, LOCK_FILE))).toBe(false);
-    expect(await count(db.$client, "drizzle.__drizzle_migrations")).toBe((await journalTags()).length);
+    const migrations = await db.execute<{ n: number }>(
+      sql`select count(*)::int as n from drizzle.__drizzle_migrations`,
+    );
+    expect(migrations.rows[0]?.n).toBe((await journalTags()).length);
     await closeDatabase(db);
     expect(await applied(copy)).toEqual({ n: N, companies: 1 });
   });

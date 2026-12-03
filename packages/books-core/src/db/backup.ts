@@ -1,7 +1,6 @@
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import type { PGlite } from "@electric-sql/pglite";
 import { localToday } from "../dates.ts";
 
 /**
@@ -10,13 +9,18 @@ import { localToday } from "../dates.ts";
  */
 export const LOCK_FILE = ".books.lock";
 
+/** The one method `pendingMigrations` needs; PGlite and a node-postgres `PoolClient` both have it. */
+export interface MigrationsClient {
+  query<T>(sql: string): Promise<{ rows: T[] }>;
+}
+
 /**
  * Which journal migrations the database has not applied yet. A journal entry is pending when its `when` is
  * later than the newest `created_at` in drizzle's table (the migrator's own rule); `applied` is that table's
  * row count, 0 when the table does not exist (a new database).
  */
 export async function pendingMigrations(
-  client: PGlite,
+  client: MigrationsClient,
   migrationsFolder: string,
 ): Promise<{ applied: number; pending: string[] }> {
   const journal = JSON.parse(await readFile(join(migrationsFolder, "meta/_journal.json"), "utf8")) as {

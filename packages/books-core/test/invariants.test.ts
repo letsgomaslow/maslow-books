@@ -1,15 +1,16 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type BooksDb, openDatabase } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
+import { newTestDb } from "./helpers.ts";
 
 let db: BooksDb;
 
 beforeEach(async () => {
-  db = await openDatabase();
+  db = await newTestDb();
 });
 
 afterEach(async () => {
-  await db.$client.close();
+  await closeDatabase(db);
 });
 
 async function seed(closeDate: string | null = null) {
@@ -24,7 +25,10 @@ async function seed(closeDate: string | null = null) {
   return { companyId, cash, revenue };
 }
 
-/** Drizzle wraps statement errors as `Failed query`; the Postgres message is on `cause`. */
+/**
+ * Drizzle wraps statement errors as `Failed query`; the Postgres message is on `cause`. A deferred trigger fails the
+ * commit: PGlite raises that error unwrapped, node-postgres as `Failed query: commit` with it on `cause`.
+ */
 async function expectPgError(run: Promise<unknown>, pattern: RegExp) {
   const err = await run.then(
     () => undefined,
@@ -52,7 +56,7 @@ async function insertEntry(s: Seed, entryDate: string, amounts: bigint[], entryI
 describe("balance invariant", () => {
   it("rejects an unbalanced entry at commit", async () => {
     const s = await seed();
-    await expect(insertEntry(s, "2026-01-05", [1000n, -999n])).rejects.toThrow(/journal entry .* does not balance/);
+    await expectPgError(insertEntry(s, "2026-01-05", [1000n, -999n]), /journal entry .* does not balance/);
   });
 
   it("accepts a balanced entry", async () => {
@@ -62,7 +66,7 @@ describe("balance invariant", () => {
 
   it("rejects a single-line entry", async () => {
     const s = await seed();
-    await expect(insertEntry(s, "2026-01-05", [1000n])).rejects.toThrow(/at least two lines/);
+    await expectPgError(insertEntry(s, "2026-01-05", [1000n]), /at least two lines/);
   });
 
   it("rejects zero-amount lines", async () => {
@@ -72,12 +76,13 @@ describe("balance invariant", () => {
 
   it("rejects an entry with no lines at commit", async () => {
     const s = await seed();
-    await expect(
+    await expectPgError(
       db.transaction(async (tx) => {
         await tx.execute(sql`insert into journal_entries (id, company_id, entry_date, description, creation_source)
           values (${crypto.randomUUID()}, ${s.companyId}, '2026-01-05', 'empty', 'manual')`);
       }),
-    ).rejects.toThrow(/at least two lines/);
+      /at least two lines/,
+    );
   });
 
   it("commits an entry inserted together with two balanced lines", async () => {

@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { customers, invoices, tagGroups, tags } from "../src/db/schema.ts";
 import { createCompany, importMercuryExport, listInvoices, listTags } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
@@ -39,7 +39,7 @@ describe("listInvoices and listTags", () => {
     ]);
   });
   afterAll(async () => {
-    await db.$client.close();
+    await closeDatabase(db);
   });
 
   it("returns the fixture's invoice with its customer and bigint cents (string-safe for JSON)", async () => {

@@ -12,11 +12,18 @@ first**. For the full history (every plan, wave and phase, with dates, merge com
 - **Never use port 5180.** It is the owner's running app. Use 5191 and up for walkthrough copies; e2e uses 5199 and up.
 - **No real Mercury API and no real AI providers** in tests or checks. Tests use the mock Mercury and the fake
   provider. A live call needs the owner's explicit consent.
-- **The main checkout (`/Users/kesh/Documents/CodeVault`) stays on `main`.** The owner runs `npm start` there. Work in
-  a git worktree on a feature branch. Never leave the main checkout on a feature branch.
-- **Merging into `main` needs the owner's OK.** There is no git remote, so merges are local
-  (`git merge --no-ff <branch>` in the main checkout). Leave the main checkout's unrelated changes alone: the `client/`
-  edits and the mode bit on `packages/books-core/src/cli.ts` are not ours.
+- **The main checkout (the clone at `~/Documents/maslow-books`) stays on `main`.** Work in a git worktree on a feature
+  branch, at `../maslow-books-wt/<task>` next to the clone. Never leave the main checkout on a feature branch.
+- **The place of record is `github.com/letsgomaslow/maslow-books` (private).** Work happens on feature branches in
+  worktrees of the clone, and merges into `main` by pull request, still only with the owner's OK. The CodeVault copy
+  (`/Users/kesh/Documents/CodeVault`) is frozen and read-only. Leave unrelated changes alone: the mode bit on
+  `packages/books-core/src/cli.ts` (a side effect of `npm ci`) is not ours, so never `git add` it.
+- **Vercel deploys `main` (from H3).** Never put `.data/`, `.env*` or real exports in a PR. Database URLs are read from
+  environment variables only, never printed or committed.
+- **Until the owner moves the app to the clone, the owner's running app is still the CodeVault copy.** The owner's
+  cutover steps (not before 2026-12-31, after the Mercury Books cutover): stop the app by its PID, `cp -R` (not move)
+  `.data` into the clone, run `npm start` there and check that the books open and the totals match, and only then
+  retire the CodeVault copy. Agents never copy `.data`.
 - **Stop processes by their PID only.** Never `pkill -f server/main.ts`; that can kill the owner's app.
 - **Never point rsync at a worktree as its destination.** A reversed `--delete` emptied a worktree once.
 - **Don't edit `packages/books-ui/src/theme/maslow/`** (the vendored Maslow brand tokens).
@@ -51,28 +58,38 @@ Two companies can share one database: the **Mercury mirror** (read-only, for to-
 reports) and the **working books**. The demo business ("Riverbend Studio (Demo)") is built offline from synthetic
 statements.
 
-## Commands (run from `maslow-books/`)
+## Commands (run from the repo root)
 
 ```sh
 npm install
 npm test             # vitest in every workspace (core, ui with TZ=America/Los_Angeles, local)
 npm run typecheck
 npm run e2e          # Playwright; see the e2e note below
+npm run test:pg -w @maslow/books-core     # the core suite again, through the hosted Postgres driver (CI runs it too)
+npm run db:migrate -w @maslow/books-core  # deploy time only: migrates the database in DATABASE_URL_DIRECT
 npm start            # owner only: builds, then serves http://127.0.0.1:5180 on real .data
 ```
 
-- **Lint in the main checkout:** `npx biome check packages apps scripts biome.json package.json`. Plain
-  `npm run lint` there also trips on nested worktrees' `biome.json` files under `.claude/worktrees/`.
+- **CI:** `.circleci/config.yml` and `.github/workflows/ci.yml` run the same two jobs, `check` and `core-pg`; change both
+  together. GitHub Actions can't start while the account has a billing lock, so go by the CircleCI results until then.
+- **Lint (CI runs the same command):**
+  `npx biome check packages apps scripts biome.json package.json`. Plain `npm run lint` can also trip on other
+  `biome.json` files nested under the repo, such as worktrees inside it; keep worktrees outside the clone.
 - **One test file:** `cd packages/books-ui && npx vitest run test/taxes.test.tsx`.
 - **e2e from a worktree fails** (`res.sendFile` refuses paths with a dot-folder like `.claude/`). Copy first, with the
   Bash sandbox off:
-  `rsync -a --delete --exclude .data --exclude .env --exclude '.env.*' <worktree>/maslow-books/ $HOME/<task>-e2e/`,
-  then `npm run e2e -- taxes.spec.ts` there. Delete the copy afterwards.
+
+  ```sh
+  rsync -a --delete --exclude .data --exclude .env --exclude '.env.*' $HOME/Documents/maslow-books-wt/<task>/ $HOME/<task>-e2e/
+  ```
+
+  Then `npm run e2e -- taxes.spec.ts` there. Delete the copy afterwards.
 - **Machine load is high.** Timing tests can fail under load (see rulings R10/R11 in the Phase 2 outcome doc). A
   timeout failure counts only if it also fails when re-run alone.
-- **Typical green counts on `main` (2026-11-30):** core 1381 (+1 skipped), ui 1101, local 431, e2e 127. The one
-  skipped test is `packages/books-core/test/parity.real.test.ts`, which runs only when a real Mercury export
-  directory is given.
+- **Typical green counts with hosted H1 (2026-12-03):** core 1400 (+2 skipped), ui 1101, local 431; e2e 127
+  (2026-11-30). The skipped tests are `packages/books-core/test/parity.real.test.ts`, which runs only when a real
+  Mercury export directory is given, and the two-migrations-at-once test in `migrate.test.ts`, which needs a real
+  Postgres server.
 
 ## How work is done here
 
@@ -92,8 +109,8 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
   did not delete features or change the engine. The dense accountant views (journal entries, general ledger, trial
   balance, fixes in a later month) live under **Money › For your accountant**.
 - **The pre-Coach look** (sidebar navigation with groups, the Wave 2 words) is preserved in git at tag
-  **`classic-ui-2026-11-28`** (commit e865c97). To see it: `git worktree add $HOME/classic-ui classic-ui-2026-11-28`,
-  install, and run it on a copy of the data on another port. A future "Classic / accountant view" would be a second
+  **`classic-ui-2026-11-28`** (commit dd4d809 in this repo). To see it: `git fetch --tags`,
+  then `git worktree add $HOME/classic-ui classic-ui-2026-11-28`, install, and run it on a copy of the data on another port. A future "Classic / accountant view" would be a second
   shell over the same screens. It is parked; its record is
   `docs/superpowers/specs/2026-11-30-classic-view-parked.md`.
 

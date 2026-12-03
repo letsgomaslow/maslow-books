@@ -1,21 +1,104 @@
+import { randomBytes } from "node:crypto";
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { eq } from "drizzle-orm";
-import { type BooksDb, openDatabase } from "../src/db/client.ts";
+import { eq, sql } from "drizzle-orm";
+import { type BooksDb, closeDatabase, openDatabase, wrapCloser } from "../src/db/client.ts";
+import { migratePostgres, openPostgres } from "../src/db/postgres.ts";
 import { ledgers } from "../src/db/schema.ts";
 import { readMercuryExport } from "../src/import/mercury-export/read.ts";
 import { type LedgerInput, upsertLedgers } from "../src/ledger/chart.ts";
 import { createCompany } from "../src/ledger/company.ts";
 import { postEntry } from "../src/ledger/post.ts";
 import { balanceSheet, incomeStatement, trialBalance } from "../src/reports/index.ts";
+import { trackTestDb } from "./open-dbs.ts";
+import { startPgServer } from "./pg-server.ts";
+import { admin, safe, TEMPLATE_DB, withDatabase } from "./pg-url.ts";
 
 /** The synthetic mini Mercury export (E1–E9); tests edit copies of it, never the fixture itself. */
 export const MINI_EXPORT = fileURLToPath(new URL("./fixtures/mercury-export-mini", import.meta.url));
 
+/**
+ * A fresh, migrated, empty books database for one test; `closeDatabase` releases it, and `open-dbs.ts` closes it after
+ * the test (or the file, when opened in `beforeAll`) if the test doesn't. The driver, by precedence:
+ * 1. `BOOKS_TEST_DATABASE_URL` and `BOOKS_TEST_DATABASE_URL_DIRECT` both set: a real Postgres database copied from
+ *    `books_test_template` (see `pg-global-setup.ts`), opened through the pooled URL. URLs are never printed.
+ * 2. `BOOKS_TEST_DRIVER=pg`: node-postgres against an in-memory PGlite behind a socket (`startPgServer`).
+ * 3. Otherwise: PGlite in memory.
+ *
+ * PGlite-only by design (they open PGlite or a data directory directly, so `test:pg` runs them on PGlite again):
+ * db.test.ts, db-backup.test.ts, migrations.test.ts, tax-money.test.ts, cli.test.ts, and support/mirror-backfill.ts
+ * (seedSyncedWithMirror opens a data dir; used by cli.test.ts). The harness itself (pg-server.ts) also runs PGlite,
+ * behind the socket.
+ */
 export async function newTestDb(): Promise<BooksDb> {
+  return trackTestDb(await openTestDb());
+}
+
+async function openTestDb(): Promise<BooksDb> {
+  const { BOOKS_TEST_DATABASE_URL: pooled, BOOKS_TEST_DATABASE_URL_DIRECT: direct } = process.env;
+  if (pooled && direct) return realTestDb(pooled, direct);
+  if (process.env.BOOKS_TEST_DRIVER === "pg") return socketTestDb();
   return openDatabase();
+}
+
+/** node-postgres over a fresh in-memory PGlite socket server; closing ends the pool, then stops the server. */
+async function socketTestDb(): Promise<BooksDb> {
+  const server = await startPgServer();
+  try {
+    await migratePostgres({ url: server.url, log: () => {} });
+    const db = await openPostgres({ url: server.url, max: 1 });
+    wrapCloser(db, async (endPool) => {
+      try {
+        await endPool();
+      } finally {
+        await server.stop();
+      }
+    });
+    return db;
+  } catch (e) {
+    await server.stop();
+    throw e;
+  }
+}
+
+let realDbCount = 0;
+
+/**
+ * A new database copied from the template on the real server. Every setup and teardown error is reduced to
+ * `describeDbError`'s text (no URL, host or password); closing ends the pool, then drops the database.
+ */
+async function realTestDb(pooledUrl: string, directUrl: string): Promise<BooksDb> {
+  const worker = process.env.VITEST_POOL_ID ?? "0";
+  // Unique across files and runs (pool ids repeat, the counter restarts per file); well under Postgres's 63 bytes.
+  const name = `books_test_${worker}_${process.pid}_${realDbCount++}_${randomBytes(4).toString("hex")}`;
+  const drop = () => safe(() => admin(directUrl, `drop database if exists ${name} with (force)`));
+  await safe(() => admin(directUrl, `create database ${name} template ${TEMPLATE_DB}`));
+  let db: BooksDb;
+  try {
+    db = await safe(() => openPostgres({ url: withDatabase(pooledUrl, name), max: 1 }));
+  } catch (e) {
+    await drop();
+    throw e;
+  }
+  wrapCloser(db, async (endPool) => {
+    try {
+      await safe(endPool);
+    } finally {
+      await drop();
+    }
+  });
+  // openPostgres is lazy: connect now, inside the sanitizer, so a wrong or suspended endpoint (ENOTFOUND,
+  // ECONNREFUSED, ETIMEDOUT, whose errors name the host) never reaches a test. A connection that drops mid-run is not
+  // sanitized: drizzle's error then carries the raw network error on `cause`.
+  try {
+    await safe(() => db.execute(sql`select 1`));
+  } catch (e) {
+    await closeDatabase(db).catch(() => {});
+    throw e;
+  }
+  return db;
 }
 
 /** A company with Cash (10000), Revenue (40000) and Office Expense (54000); returns ids by sort code. */

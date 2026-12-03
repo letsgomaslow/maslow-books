@@ -1,0 +1,51 @@
+# CircleCI: the same two jobs as .github/workflows/ci.yml, for while GitHub Actions can't run. Keep the two in step.
+# No database URLs or other secrets belong here: every test uses an in-memory database and fake providers.
+version: 2.1
+
+executors:
+  node:
+    docker:
+      - image: cimg/node:24.23 # runs as a normal user, like GitHub's runners
+    resource_class: large # 4 CPUs, 8 GB
+    environment:
+      TZ: America/Los_Angeles
+      VITEST_MAX_WORKERS: "4" # a container sees every CPU of its host, so vitest would start far too many workers
+
+commands:
+  install:
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - npm-{{ checksum "package-lock.json" }}
+      - run: npm ci
+      - save_cache:
+          key: npm-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
+
+jobs:
+  check:
+    executor: node
+    steps:
+      - install
+      - run: npx biome check packages apps scripts biome.json package.json
+      - run: npm run typecheck
+      - run:
+          command: npm test
+          no_output_timeout: 20m
+
+  # The core suite again, through node-postgres (the hosted driver) against an in-memory PGlite socket server.
+  core-pg:
+    executor: node
+    steps:
+      - install
+      - run:
+          command: npm run test:pg -w @maslow/books-core
+          no_output_timeout: 20m
+
+workflows:
+  ci:
+    jobs:
+      - check
+      - core-pg

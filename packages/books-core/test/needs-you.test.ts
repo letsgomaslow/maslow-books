@@ -1,6 +1,6 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BooksDb } from "../src/db/client.ts";
+import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import {
   bankTransactions,
   customers,
@@ -47,7 +47,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await books.close();
-  await db.$client.close();
+  await closeDatabase(db);
 });
 
 /** Stages and posts `rows` on Mercury Checking (all Uncategorized, unreviewed); returns each row's entry id. */

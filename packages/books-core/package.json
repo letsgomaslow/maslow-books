@@ -13,7 +13,9 @@
     "books": "node src/cli.ts",
     "accuracy": "node scripts/accuracy-report.ts",
     "test": "vitest run",
+    "test:pg": "BOOKS_TEST_DRIVER=pg vitest run",
     "typecheck": "tsc -p tsconfig.json",
+    "db:migrate": "node scripts/migrate.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
@@ -25,10 +27,13 @@
     "openai": "^7.62.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite-socket": "0.2.20",
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
