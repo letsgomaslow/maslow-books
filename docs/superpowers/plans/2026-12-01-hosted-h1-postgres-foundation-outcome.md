@@ -17,8 +17,7 @@ hosted yet, and the local app works as before.
 | 3. Hosted open and migrate | `openPostgres` (pool), `migratePostgres` (one connection holds an advisory lock), `npm run db:migrate` (reads `DATABASE_URL_DIRECT`). Errors go through `describeDbError`, which drops URLs, hosts and passwords. | `d8d6068`, `bc3660d` |
 | 4. The core suite on the hosted driver | `npm run test:pg`, driver-parity tests, the `core-pg` CI job. | `e82ccb6`, `f0ca01d`, `9d8a1da`, `4b62621`, `9ea2e2a` |
 | 5. Neon spike | The suite on a real Neon branch, three test-setup fixes, and the report. | `04731a7`, `cd49807`, `769f456` |
-
-| Final review | Three reviewers, nothing critical or important. One bug fixed: a hosted connection that dropped in the middle of a transaction or a migration crashed the whole process; now only that work fails. Empty test variables now count as unset everywhere. | the two commits after `f8c9912` |
+| Final review | Three reviewers, nothing critical or important. One bug they found was fixed, and its re-review found a second one, also fixed: a hosted connection that dropped in the middle of a transaction or a migration crashed the whole process, and one that dropped at `begin` lost its pool slot for good. Now only that transaction or migration fails. Empty test variables also count as unset everywhere. | `97f758a`, `937ada4` |
 
 No migration was added. The engine's bookkeeping code did not change.
 
@@ -35,11 +34,11 @@ No migration was added. The engine's bookkeeping code did not change.
 
 | Check | Result |
 |---|---|
-| Lint and typecheck | Clean at `769f456` |
-| `npm test` | Pass at `769f456`: core 1,396 (2 skipped), UI 1,101, local 431 |
-| `npm run test:pg` (local socket server) | Pass at `cd49807`: 1,396 (2 skipped) |
-| `test:pg` on Neon | At `cd49807`: 1,396 passed, 1 timed out, 1 skipped. The timed-out test passes at `769f456`, where only its file was run |
-| e2e | **Not run** for this branch |
+| Lint and typecheck | Clean at `937ada4` |
+| `npm test` | Core at `937ada4`: 1,400 passed (2 skipped). UI 1,101 and local 431 passed at `769f456`; no file of theirs changed after it |
+| `npm run test:pg` (local socket server) | Pass at `937ada4`: 1,400 (2 skipped) |
+| `test:pg` on Neon | At `cd49807`: 1,396 passed, 1 timed out, 1 skipped. The timed-out test passes at `769f456`, where only its file was run. The dropped-connection fixes came later and were tested locally only |
+| e2e, in installed Google Chrome (Playwright's own browser is not on this Mac) | 126 passed, 1 failed at `937ada4`: `workflows.spec.ts` test 8, "Tab never reached a Transactions grid row". It fails the same way, 3 of 3, on `93b4d11`, before this branch, so H1 did not cause it. Cause not found |
 | CI on GitHub | **Has not run any test.** GitHub refuses to start the jobs: "your account is locked due to a billing issue" |
 
 The two local skips are the real-Mercury parity test and the two-migrations-at-once test, which needs a real server and
@@ -85,6 +84,7 @@ The Neon commands are in the spike report. The owner's own terminal holds the co
 - H3: confirm `node-postgres` on Vercel. `neon-serverless` was not evaluated.
 
 **Small items, not blocking**
+- Find out why keyboard test 8 fails in installed Chrome: the browser, the date, or a real keyboard problem on Transactions.
 - The end-of-file half of `test/open-dbs.ts` has no test of its own; the end-of-run sweep backs it up.
 - Dropping a Neon test database could fail if one of Neon's own sessions is connected to it. Not seen. Add a retry if it is.
 - Runs that share one Neon branch collide. Add a per-run name if CI ever uses Neon.

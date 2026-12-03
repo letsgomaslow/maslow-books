@@ -84,7 +84,7 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
   Then `npm run e2e -- taxes.spec.ts` there. Delete the copy afterwards.
 - **Machine load is high.** Timing tests can fail under load (see rulings R10/R11 in the Phase 2 outcome doc). A
   timeout failure counts only if it also fails when re-run alone.
-- **Typical green counts with hosted H1 (2026-12-03):** core 1397 (+2 skipped), ui 1101, local 431; e2e 127
+- **Typical green counts with hosted H1 (2026-12-03):** core 1400 (+2 skipped), ui 1101, local 431; e2e 127
   (2026-11-30). The skipped tests are `packages/books-core/test/parity.real.test.ts`, which runs only when a real
   Mercury export directory is given, and the two-migrations-at-once test in `migrate.test.ts`, which needs a real
   Postgres server.
@@ -107,8 +107,8 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
   did not delete features or change the engine. The dense accountant views (journal entries, general ledger, trial
   balance, fixes in a later month) live under **Money › For your accountant**.
 - **The pre-Coach look** (sidebar navigation with groups, the Wave 2 words) is preserved in git at tag
-  **`classic-ui-2026-11-28`** (commit dd4d809 in this repo). To see it: `git fetch --tags`, then `git worktree add $HOME/classic-ui classic-ui-2026-11-28`,
-  install, and run it on a copy of the data on another port. A future "Classic / accountant view" would be a second
+  **`classic-ui-2026-11-28`** (commit dd4d809 in this repo). To see it: `git fetch --tags`,
+  then `git worktree add $HOME/classic-ui classic-ui-2026-11-28`, install, and run it on a copy of the data on another port. A future "Classic / accountant view" would be a second
   shell over the same screens. It is parked; its record is
   `docs/superpowers/specs/2026-11-30-classic-view-parked.md`.
 
