@@ -70,6 +70,8 @@ npm run db:migrate -w @maslow/books-core  # deploy time only: migrates the datab
 npm start            # owner only: builds, then serves http://127.0.0.1:5180 on real .data
 ```
 
+- **CI:** `.circleci/config.yml` and `.github/workflows/ci.yml` run the same two jobs, `check` and `core-pg`; change both
+  together. GitHub Actions can't start while the account has a billing lock, so go by the CircleCI results until then.
 - **Lint (CI runs the same command):**
   `npx biome check packages apps scripts biome.json package.json`. Plain `npm run lint` can also trip on other
   `biome.json` files nested under the repo, such as worktrees inside it; keep worktrees outside the clone.
