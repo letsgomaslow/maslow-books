@@ -18,7 +18,9 @@ export type EntryValidationCode =
   | "TAXES_FILED_AFTER_CLOSE"
   | "MISSING_OPENING_LEDGER"
   /** The deposit pays an invoice: unmatch it first. */
-  | "MATCHED_TO_INVOICE";
+  | "MATCHED_TO_INVOICE"
+  /** The parent given to a ledger is under that ledger already (or is the ledger itself). */
+  | "LEDGER_PARENT_LOOP";
 
 export class EntryValidationError extends Error {
   readonly code: EntryValidationCode;

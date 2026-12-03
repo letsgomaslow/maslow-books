@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ApiError } from "../errors.ts";
 import { sendJson } from "../json.ts";
 import { parse } from "../schemas.ts";
+import { access } from "../scope.ts";
 
 const run = promisify(execFile);
 
@@ -33,10 +34,10 @@ export function dataLocationRoutes(deps: DataLocationDeps): Router {
     if (deps.dataDir === undefined) throw new ApiError(404, "NOT_AVAILABLE", "This server keeps its books in memory.");
     return { booksFile: resolve(deps.dataDir), receiptsFolder: resolve(deps.filesDir) };
   };
-  router.get("/", (_req, res) => {
+  router.get("/", access("localOnly"), (_req, res) => {
     sendJson(res, paths());
   });
-  router.post("/reveal", async (req, res) => {
+  router.post("/reveal", access("localOnly"), async (req, res) => {
     const { which } = parse(revealBody, req.body);
     const path = paths()[which];
     if (!deps.reveal) throw new ApiError(501, "NOT_AVAILABLE", "This server can't open Finder.");

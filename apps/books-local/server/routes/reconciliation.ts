@@ -12,7 +12,7 @@ import {
 import { type Request, Router } from "express";
 import { sendJson } from "../json.ts";
 import { parse, reconcileEndQuery, reconcileMarkBody, reconcileStatementBody, reconcileYearQuery } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, requireRole } from "../scope.ts";
 
 /**
  * The year of an end date the engine has already accepted (a write checks it first), for the periods the write
@@ -32,35 +32,35 @@ export function reconciliationRoutes(db: BooksDb): Router {
   const yearPeriods = (companyId: string, sourceAccountId: string, endDate: string): Promise<ReconciliationPeriod[]> =>
     reconciliationPeriods(db, companyId, sourceAccountId, yearOf(endDate));
   // Before `/:sourceAccountId`, which would otherwise take "accounts" for an account id.
-  router.get("/reconciliation/accounts", async (_req, res) => {
+  router.get("/reconciliation/accounts", requireRole("viewer"), async (_req, res) => {
     sendJson(res, await listReconciliationAccounts(db, companyOf(res).id));
   });
-  router.get("/reconciliation/:sourceAccountId", async (req, res) => {
+  router.get("/reconciliation/:sourceAccountId", requireRole("viewer"), async (req, res) => {
     const { year } = parse(reconcileYearQuery, req.query);
     sendJson(res, await reconciliationPeriods(db, companyOf(res).id, accountOf(req), year));
   });
-  router.get("/reconciliation/:sourceAccountId/register", async (req, res) => {
+  router.get("/reconciliation/:sourceAccountId/register", requireRole("viewer"), async (req, res) => {
     const { end } = parse(reconcileEndQuery, req.query);
     sendJson(res, await accountRegister(db, companyOf(res).id, accountOf(req), end));
   });
-  router.get("/reconciliation/:sourceAccountId/differences", async (req, res) => {
+  router.get("/reconciliation/:sourceAccountId/differences", requireRole("viewer"), async (req, res) => {
     const { end } = parse(reconcileEndQuery, req.query);
     sendJson(res, await findDifferences(db, companyOf(res).id, accountOf(req), end));
   });
-  router.put("/reconciliation/:sourceAccountId/statement", async (req, res) => {
+  router.put("/reconciliation/:sourceAccountId/statement", requireRole("bookkeeper"), async (req, res) => {
     const { endDate, endingCents } = parse(reconcileStatementBody, req.body);
     const at = { sourceAccountId: accountOf(req), endDate };
-    await setTypedStatementBalance(db, companyOf(res).id, { ...at, endingCents }, ACTOR);
+    await setTypedStatementBalance(db, companyOf(res).id, { ...at, endingCents }, actorOf(res));
     sendJson(res, await yearPeriods(companyOf(res).id, at.sourceAccountId, endDate));
   });
-  router.post("/reconciliation/:sourceAccountId/reconciled", async (req, res) => {
+  router.post("/reconciliation/:sourceAccountId/reconciled", requireRole("bookkeeper"), async (req, res) => {
     const { endDate } = parse(reconcileMarkBody, req.body);
-    await markReconciled(db, companyOf(res).id, { sourceAccountId: accountOf(req), endDate }, ACTOR);
+    await markReconciled(db, companyOf(res).id, { sourceAccountId: accountOf(req), endDate }, actorOf(res));
     sendJson(res, await yearPeriods(companyOf(res).id, accountOf(req), endDate));
   });
-  router.delete("/reconciliation/:sourceAccountId/reconciled", async (req, res) => {
+  router.delete("/reconciliation/:sourceAccountId/reconciled", requireRole("bookkeeper"), async (req, res) => {
     const { end } = parse(reconcileEndQuery, req.query);
-    await unmarkReconciled(db, companyOf(res).id, { sourceAccountId: accountOf(req), endDate: end }, ACTOR);
+    await unmarkReconciled(db, companyOf(res).id, { sourceAccountId: accountOf(req), endDate: end }, actorOf(res));
     sendJson(res, await yearPeriods(companyOf(res).id, accountOf(req), end));
   });
   return router;

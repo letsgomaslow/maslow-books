@@ -12,7 +12,7 @@ import { ApiError } from "../errors.ts";
 import { sendJson } from "../json.ts";
 import { redetect } from "../redetect.ts";
 import { cardPaidBody, cardPaymentsQuery, parse } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, priorPeriodOption, requireRole } from "../scope.ts";
 
 /** `GET /card-payments`: the worksheet's rows and the cards the picker offers. */
 export interface CardPaymentsBody {
@@ -44,7 +44,7 @@ async function plainNotFound<T>(run: () => Promise<T>): Promise<T> {
  */
 export function cardPaymentRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
-  router.get("/card-payments.csv", async (req, res) => {
+  router.get("/card-payments.csv", requireRole("viewer"), async (req, res) => {
     const { status } = parse(cardPaymentsQuery, req.query);
     const rows = await listCardPayments(db, companyOf(res).id, { status: status ?? "open" });
     res.set({
@@ -54,7 +54,7 @@ export function cardPaymentRoutes(db: BooksDb): Router {
     });
     res.status(200).send(cardPaymentsCsv(rows));
   });
-  router.get("/card-payments", async (req, res) => {
+  router.get("/card-payments", requireRole("viewer"), async (req, res) => {
     const { status } = parse(cardPaymentsQuery, req.query);
     const companyId = companyOf(res).id;
     const body: CardPaymentsBody = {
@@ -63,14 +63,16 @@ export function cardPaymentRoutes(db: BooksDb): Router {
     };
     sendJson(res, body);
   });
-  router.post("/card-payments/preview", async (req, res) => {
+  router.post("/card-payments/preview", requireRole("bookkeeper"), async (req, res) => {
     const input = parse(cardPaidBody, req.body);
-    sendJson(res, await plainNotFound(() => previewCardPaid(db, companyOf(res).id, input)));
+    sendJson(res, await plainNotFound(() => previewCardPaid(db, companyOf(res).id, input, priorPeriodOption(res))));
   });
-  router.post("/card-payments/paid", async (req, res) => {
+  router.post("/card-payments/paid", requireRole("bookkeeper"), async (req, res) => {
     const input = parse(cardPaidBody, req.body);
     const companyId = companyOf(res).id;
-    const result = await plainNotFound(() => recordCardPaid(db, companyId, input, ACTOR));
+    const result = await plainNotFound(() =>
+      recordCardPaid(db, companyId, input, actorOf(res), priorPeriodOption(res)),
+    );
     await redetect(db, companyId);
     sendJson(res, result);
   });

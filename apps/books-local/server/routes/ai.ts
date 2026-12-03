@@ -21,7 +21,7 @@ import { type Request, Router } from "express";
 import { ApiError, busyError } from "../errors.ts";
 import { sendJson } from "../json.ts";
 import { aiKeyBody, aiTestRunBody, aiUsageQuery, parse } from "../schemas.ts";
-import { ACTOR } from "../scope.ts";
+import { access, actorOf } from "../scope.ts";
 
 export interface AiDeps {
   registry: AiRegistry;
@@ -67,7 +67,7 @@ async function guardKeyWrite(write: () => Promise<unknown>): Promise<void> {
 
 /** "Test a run": one tiny request through the real path, recorded against the named business (404 when unknown). */
 function testRunRoute(router: Router, db: BooksDb, deps: AiDeps): void {
-  router.post("/providers/:id/test", async (req, res) => {
+  router.post("/providers/:id/test", access("localOnly"), async (req, res) => {
     const { id } = providerOf(deps, req).descriptor;
     const { companyId } = parse(aiTestRunBody, req.body);
     if (!(await listCompanies(db)).some((c) => c.id === companyId)) {
@@ -80,17 +80,17 @@ function testRunRoute(router: Router, db: BooksDb, deps: AiDeps): void {
 }
 
 function keyRoutes(router: Router, db: BooksDb, deps: AiDeps): void {
-  router.put("/providers/:id/key", async (req, res) => {
+  router.put("/providers/:id/key", access("localOnly"), async (req, res) => {
     const { id } = providerOf(deps, req, { takesKey: true }).descriptor;
     const { key } = parse(aiKeyBody, req.body);
-    await guardKeyWrite(() => setProviderKey(db, deps.secrets, id, key, ACTOR));
+    await guardKeyWrite(() => setProviderKey(db, deps.secrets, id, key, actorOf(res)));
     // A "Check again" result was about the old key: the listing says "not checked" until the owner checks again.
     deps.registry.forgetCheck(id);
     res.status(204).end();
   });
-  router.delete("/providers/:id/key", async (req, res) => {
+  router.delete("/providers/:id/key", access("localOnly"), async (req, res) => {
     const { id } = providerOf(deps, req, { takesKey: true }).descriptor;
-    await guardKeyWrite(() => removeProviderKey(db, deps.secrets, id, ACTOR));
+    await guardKeyWrite(() => removeProviderKey(db, deps.secrets, id, actorOf(res)));
     deps.registry.forgetCheck(id);
     res.status(204).end();
   });
@@ -99,7 +99,7 @@ function keyRoutes(router: Router, db: BooksDb, deps: AiDeps): void {
 /** AI providers (app-wide, not per business): their status, the owner's choices, API keys and usage. */
 export function aiRoutes(db: BooksDb, deps: AiDeps): Router {
   const router = Router();
-  router.get("/providers", async (_req, res) => {
+  router.get("/providers", access("localOnly"), async (_req, res) => {
     const body: AiProvidersBody = {
       providers: await deps.registry.listProviders(db),
       settings: await getAiSettings(db),
@@ -108,18 +108,18 @@ export function aiRoutes(db: BooksDb, deps: AiDeps): Router {
   });
   // The choices alone (no provider status): the import review reads it to offer "Suggest categories" without
   // probing a provider that is on (ruling P17).
-  router.get("/settings", async (_req, res) => {
+  router.get("/settings", access("localOnly"), async (_req, res) => {
     sendJson(res, await getAiSettings(db));
   });
-  router.put("/settings", async (req, res) => {
-    sendJson(res, await updateAiSettings(db, parse(aiSettingsPatchSchema, req.body), ACTOR));
+  router.put("/settings", access("localOnly"), async (req, res) => {
+    sendJson(res, await updateAiSettings(db, parse(aiSettingsPatchSchema, req.body), actorOf(res)));
   });
   keyRoutes(router, db, deps);
   testRunRoute(router, db, deps);
-  router.post("/providers/:id/check", async (req, res) => {
+  router.post("/providers/:id/check", access("localOnly"), async (req, res) => {
     sendJson(res, await deps.registry.check(providerOf(deps, req).descriptor.id));
   });
-  router.get("/usage", async (req, res) => {
+  router.get("/usage", access("localOnly"), async (req, res) => {
     sendJson(res, await aiUsageSummary(db, parse(aiUsageQuery, req.query)));
   });
   return router;

@@ -12,7 +12,7 @@ import { Router } from "express";
 import { sendJson } from "../json.ts";
 import { redetect } from "../redetect.ts";
 import { invoiceMatchBody, invoiceQuery, matchPreviewQuery, parse, unmatchedDepositsQuery } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, requireRole } from "../scope.ts";
 
 /**
  * Invoices (imported and synced), and matching deposits to their payments. Fixed paths come before `:invoiceId`
@@ -22,36 +22,36 @@ import { ACTOR, companyOf } from "../scope.ts";
  */
 export function invoiceRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
-  router.get("/invoices", async (req, res) => {
+  router.get("/invoices", requireRole("viewer"), async (req, res) => {
     sendJson(res, await listInvoices(db, companyOf(res).id, parse(invoiceQuery, req.query)));
   });
-  router.get("/invoices/unmatched-deposits", async (req, res) => {
+  router.get("/invoices/unmatched-deposits", requireRole("viewer"), async (req, res) => {
     sendJson(res, await unmatchedDeposits(db, companyOf(res).id, parse(unmatchedDepositsQuery, req.query)));
   });
-  router.get("/invoices/:invoiceId", async (req, res) => {
+  router.get("/invoices/:invoiceId", requireRole("viewer"), async (req, res) => {
     sendJson(res, await invoiceDetail(db, companyOf(res).id, req.params.invoiceId));
   });
-  router.get("/invoices/:invoiceId/suggestions", async (req, res) => {
+  router.get("/invoices/:invoiceId/suggestions", requireRole("viewer"), async (req, res) => {
     sendJson(res, await suggestDeposits(db, companyOf(res).id, req.params.invoiceId));
   });
   // What the match would book (the Match dialog's split), computed by the match's own code; a GET, so it writes nothing.
-  router.get("/invoices/:invoiceId/match-preview", async (req, res) => {
+  router.get("/invoices/:invoiceId/match-preview", requireRole("viewer"), async (req, res) => {
     const { bankTransactionId } = parse(matchPreviewQuery, req.query);
     const input = { invoiceId: req.params.invoiceId, bankTransactionId };
     sendJson(res, await previewInvoiceMatch(db, companyOf(res).id, input));
   });
-  router.post("/invoices/:invoiceId/payments", async (req, res) => {
+  router.post("/invoices/:invoiceId/payments", requireRole("bookkeeper"), async (req, res) => {
     const body = parse(invoiceMatchBody, req.body);
     const companyId = companyOf(res).id;
-    const result = await matchInvoicePayment(db, companyId, { invoiceId: req.params.invoiceId, ...body }, ACTOR);
+    const result = await matchInvoicePayment(db, companyId, { invoiceId: req.params.invoiceId, ...body }, actorOf(res));
     await redetect(db, companyId);
     sendJson(res, result);
   });
-  router.delete("/invoices/:invoiceId/payments/:applicationId", async (req, res) => {
+  router.delete("/invoices/:invoiceId/payments/:applicationId", requireRole("bookkeeper"), async (req, res) => {
     const { invoiceId, applicationId } = req.params;
     const companyId = companyOf(res).id;
     // The payment must belong to this invoice: another invoice's payment is 404 (ruling G27).
-    await unmatchInvoicePayment(db, companyId, applicationId, ACTOR, { invoiceId });
+    await unmatchInvoicePayment(db, companyId, applicationId, actorOf(res), { invoiceId });
     await redetect(db, companyId);
     res.status(204).end();
   });

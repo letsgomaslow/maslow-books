@@ -18,46 +18,46 @@ import {
   parse,
   reviewBody,
 } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, requireRole } from "../scope.ts";
 
 export function entryRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
-  router.get("/entries/:entryId", async (req, res) => {
+  router.get("/entries/:entryId", requireRole("viewer"), async (req, res) => {
     sendJson(res, await getEntryDetail(db, companyOf(res).id, req.params.entryId));
   });
-  router.put("/entries/:entryId/categorization", async (req, res) => {
+  router.put("/entries/:entryId/categorization", requireRole("bookkeeper"), async (req, res) => {
     const { splits } = parse(categorizationBody, req.body);
     const companyId = companyOf(res).id;
-    const prior = await recategorizeEntry(db, companyId, req.params.entryId, splits, ACTOR, { reviewed: true });
+    const prior = await recategorizeEntry(db, companyId, req.params.entryId, splits, actorOf(res), { reviewed: true });
     await redetect(db, companyId);
     sendJson(res, { prior });
   });
-  router.post("/entries/:entryId/categorization/restore", async (req, res) => {
+  router.post("/entries/:entryId/categorization/restore", requireRole("bookkeeper"), async (req, res) => {
     const snapshot = parse(categorizationSnapshotBody, req.body);
     const companyId = companyOf(res).id;
-    await restoreCategorization(db, companyId, { ...snapshot, entryId: req.params.entryId }, ACTOR);
+    await restoreCategorization(db, companyId, { ...snapshot, entryId: req.params.entryId }, actorOf(res));
     await redetect(db, companyId);
     res.status(204).end();
   });
   // The owner's pick for a group (Home's "Needs you"): every row approved in one write, detection once after it.
-  router.post("/entries/categorize", async (req, res) => {
+  router.post("/entries/categorize", requireRole("bookkeeper"), async (req, res) => {
     const input = parse(categorizeEntriesBody, req.body);
     const companyId = companyOf(res).id;
-    const result = await categorizeEntries(db, companyId, input, ACTOR);
+    const result = await categorizeEntries(db, companyId, input, actorOf(res));
     await redetect(db, companyId);
     sendJson(res, result);
   });
-  router.post("/entries/categorize/undo", async (req, res) => {
+  router.post("/entries/categorize/undo", requireRole("bookkeeper"), async (req, res) => {
     const input = parse(categorizeUndoBody, req.body);
     const companyId = companyOf(res).id;
-    await undoCategorizeEntries(db, companyId, input, ACTOR);
+    await undoCategorizeEntries(db, companyId, input, actorOf(res));
     await redetect(db, companyId);
     res.status(204).end();
   });
-  router.post("/entries/review", async (req, res) => {
+  router.post("/entries/review", requireRole("bookkeeper"), async (req, res) => {
     const { entryIds, status } = parse(reviewBody, req.body);
     const companyId = companyOf(res).id;
-    const result = await setReviewStatus(db, companyId, entryIds, status, ACTOR);
+    const result = await setReviewStatus(db, companyId, entryIds, status, actorOf(res));
     await redetect(db, companyId);
     sendJson(res, result);
   });

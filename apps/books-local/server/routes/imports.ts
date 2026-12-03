@@ -38,7 +38,7 @@ import {
   rowPatchBody,
   transferBody,
 } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, priorPeriodOption, requireRole } from "../scope.ts";
 import { rawUpload, sniffMediaType, uploadedBytes, uploadFileName } from "../upload.ts";
 
 export interface ImportDeps {
@@ -66,106 +66,112 @@ function statementFile(req: Request) {
 }
 
 function uploadRoutes(router: Router, db: BooksDb, deps: ImportDeps): void {
-  router.post("/imports", rawUpload(), async (req, res) => {
+  router.post("/imports", requireRole("bookkeeper"), rawUpload(), async (req, res) => {
     const file = statementFile(req);
     const { sourceAccountId, kind } = parse(importUploadQuery, req.query);
     const c = companyOf(res).id;
     const extract = file.mediaType === "application/pdf" ? localPdfExtract : csvExtractor(db, c, sourceAccountId);
     const input = { sourceAccountId, statementKind: kind, ...file };
-    const staged = await stageStatement(db, deps.store, c, input, extract, ACTOR);
+    const staged = await stageStatement(db, deps.store, c, input, extract, actorOf(res));
     sendJson(res, staged, staged.sameFile ? 200 : 201);
-  });
-  router.get("/imports", async (req, res) => {
-    sendJson(res, await listImportBatches(db, companyOf(res).id, parse(importHistoryQuery, req.query)));
   });
 }
 
 function reviewRoutes(router: Router, db: BooksDb, deps: ImportDeps): void {
-  router.get("/imports/:batchId", async (req, res) => {
+  router.get("/imports/:batchId", requireRole("viewer"), async (req, res) => {
     const { c, batchId } = target(req, res);
     sendJson(res, await getBatchReview(db, c, batchId, { ai: deps.registry }));
   });
-  router.get("/imports/:batchId/csv-preview", async (req, res) => {
+  router.get("/imports/:batchId/csv-preview", requireRole("viewer"), async (req, res) => {
     const { c, batchId } = target(req, res);
     sendJson(res, await csvPreviewForBatch(db, deps.store, c, batchId));
   });
-  router.put("/imports/:batchId/mapping", async (req, res) => {
+  router.put("/imports/:batchId/mapping", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
     const { mapping, saveProfile } = parse(mappingBody, req.body);
-    sendJson(res, await applyMapping(db, deps.store, c, batchId, mapping, { saveProfile }, ACTOR));
+    sendJson(res, await applyMapping(db, deps.store, c, batchId, mapping, { saveProfile }, actorOf(res)));
   });
-  router.put("/imports/:batchId/balances", async (req, res) => {
+  router.put("/imports/:batchId/balances", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    await setBalances(db, c, batchId, parse(balancesBody, req.body), ACTOR);
+    await setBalances(db, c, batchId, parse(balancesBody, req.body), actorOf(res));
     res.status(204).end();
   });
-  router.post("/imports/:batchId/acknowledge", async (req, res) => {
+  router.post("/imports/:batchId/acknowledge", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    await acknowledgeSkipped(db, c, batchId, ACTOR);
+    await acknowledgeSkipped(db, c, batchId, actorOf(res));
     res.status(204).end();
   });
 }
 
 function rowRoutes(router: Router, db: BooksDb): void {
-  router.patch("/imports/:batchId/rows/:rowId", async (req, res) => {
+  router.patch("/imports/:batchId/rows/:rowId", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    await editRow(db, c, batchId, String(req.params.rowId), parse(rowPatchBody, req.body), ACTOR);
+    await editRow(db, c, batchId, String(req.params.rowId), parse(rowPatchBody, req.body), actorOf(res));
     res.status(204).end();
   });
-  router.post("/imports/:batchId/rows", async (req, res) => {
+  router.post("/imports/:batchId/rows", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    sendJson(res, await addRow(db, c, batchId, parse(rowAddBody, req.body), ACTOR), 201);
+    sendJson(res, await addRow(db, c, batchId, parse(rowAddBody, req.body), actorOf(res)), 201);
   });
-  router.put("/imports/:batchId/rows/:rowId/transfer", async (req, res) => {
+  router.put("/imports/:batchId/rows/:rowId/transfer", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    await setTransfer(db, c, batchId, String(req.params.rowId), parse(transferBody, req.body), ACTOR);
+    await setTransfer(db, c, batchId, String(req.params.rowId), parse(transferBody, req.body), actorOf(res));
     res.status(204).end();
   });
-  router.post("/imports/:batchId/groups", async (req, res) => {
+  router.post("/imports/:batchId/groups", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    sendJson(res, await categorizeGroup(db, c, batchId, parse(groupCategorizeBody, req.body), ACTOR));
+    sendJson(res, await categorizeGroup(db, c, batchId, parse(groupCategorizeBody, req.body), actorOf(res)));
   });
-  router.post("/imports/:batchId/held/:rowId/dismiss", async (req, res) => {
+  router.post("/imports/:batchId/held/:rowId/dismiss", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    await dismissHeldRow(db, c, batchId, String(req.params.rowId), ACTOR);
+    await dismissHeldRow(db, c, batchId, String(req.params.rowId), actorOf(res));
     res.status(204).end();
   });
-  router.post("/imports/:batchId/held/:rowId/correction", async (req, res) => {
+  router.post("/imports/:batchId/held/:rowId/correction", requireRole("accountant"), async (req, res) => {
     const { c, batchId } = target(req, res);
     const input = parse(heldCorrectionBody, req.body);
-    sendJson(res, await postHeldRowAsCorrection(db, c, batchId, String(req.params.rowId), input, ACTOR), 201);
+    sendJson(res, await postHeldRowAsCorrection(db, c, batchId, String(req.params.rowId), input, actorOf(res)), 201);
   });
 }
 
 /** The AI routes run only when the user clicks for them (ruling P17): nothing else here contacts a provider. */
 function aiRoutes(router: Router, db: BooksDb, deps: ImportDeps): void {
-  router.post("/imports/:batchId/read-with-ai", async (req, res) => {
+  router.post("/imports/:batchId/read-with-ai", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    sendJson(res, await reextractWithAi(db, deps.store, deps.registry, c, batchId, ACTOR));
+    sendJson(res, await reextractWithAi(db, deps.store, deps.registry, c, batchId, actorOf(res)));
   });
-  router.post("/imports/:batchId/suggest-categories", async (req, res) => {
+  router.post("/imports/:batchId/suggest-categories", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
     sendJson(res, await aiSuggester(db, deps.registry, c, batchId));
   });
 }
 
 function lifecycleRoutes(router: Router, db: BooksDb): void {
-  router.post("/imports/:batchId/post", async (req, res) => {
+  router.post("/imports/:batchId/post", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    sendJson(res, await postBatch(db, c, batchId, ACTOR));
+    sendJson(res, await postBatch(db, c, batchId, actorOf(res)));
   });
-  router.post("/imports/:batchId/discard", async (req, res) => {
+  router.post("/imports/:batchId/discard", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    await discardBatch(db, c, batchId, ACTOR);
+    await discardBatch(db, c, batchId, actorOf(res));
     res.status(204).end();
   });
-  router.post("/imports/:batchId/undo", async (req, res) => {
+  router.post("/imports/:batchId/undo", requireRole("bookkeeper"), async (req, res) => {
     const { c, batchId } = target(req, res);
-    sendJson(res, await undoBatch(db, c, batchId, ACTOR));
+    sendJson(res, await undoBatch(db, c, batchId, actorOf(res), priorPeriodOption(res)));
   });
 }
 
-/** Statement imports: upload, history, the review and its edits, AI reading and suggestions, post, discard, undo. */
+/** The import history: only the database, and right (empty) before any file exists, so it is apart from the rest. */
+export function importListRoutes(db: BooksDb): Router {
+  const router = Router({ mergeParams: true });
+  router.get("/imports", requireRole("viewer"), async (req, res) => {
+    sendJson(res, await listImportBatches(db, companyOf(res).id, parse(importHistoryQuery, req.query)));
+  });
+  return router;
+}
+
+/** Statement imports: upload, the review and its edits, AI reading and suggestions, post, discard, undo. */
 export function importRoutes(db: BooksDb, deps: ImportDeps): Router {
   const router = Router({ mergeParams: true });
   uploadRoutes(router, db, deps);

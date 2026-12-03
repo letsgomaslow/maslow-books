@@ -2,7 +2,7 @@ import { type BooksDb, buildCpaPackage, type FileStore } from "@maslow/books-cor
 import { Router } from "express";
 import { refuseTaxIds } from "../errors.ts";
 import { cpaPackageQuery, parse } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, requireRole } from "../scope.ts";
 
 /**
  * The CPA package: one zip of the year's reports, tax summary, ledger, 1099 contractors, corrections and (by default)
@@ -11,11 +11,11 @@ import { ACTOR, companyOf } from "../scope.ts";
  */
 export function cpaPackageRoutes(db: BooksDb, store: FileStore): Router {
   const router = Router({ mergeParams: true });
-  router.get("/cpa-package", async (req, res) => {
+  router.get("/cpa-package", requireRole("viewer"), async (req, res) => {
     refuseTaxIds(req);
     const { year, includeReceipts } = parse(cpaPackageQuery, req.query);
     const opts = { taxYear: year, includeReceipts };
-    const { fileName, bytes } = await buildCpaPackage(db, store, companyOf(res).id, opts, ACTOR);
+    const { fileName, bytes } = await buildCpaPackage(db, store, companyOf(res).id, opts, actorOf(res));
     res.set({
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${fileName}"`,

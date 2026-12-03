@@ -29,21 +29,21 @@ import { aiRoutes } from "./routes/ai.ts";
 import { businessProfileRoutes } from "./routes/business-profile.ts";
 import { cardPaymentRoutes } from "./routes/card-payments.ts";
 import { closeRoutes } from "./routes/close.ts";
-import { companyRoutes } from "./routes/companies.ts";
+import { companyRoutes, companySettingsRoutes, demoRoutes } from "./routes/companies.ts";
 import { cpaPackageRoutes } from "./routes/cpa-package.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
 import { dataLocationRoutes } from "./routes/data-location.ts";
 import { entryRoutes } from "./routes/entries.ts";
 import { fileRoutes } from "./routes/files.ts";
-import { importRoutes } from "./routes/imports.ts";
+import { importListRoutes, importRoutes } from "./routes/imports.ts";
 import { invoiceRoutes } from "./routes/invoices.ts";
 import { journalRoutes } from "./routes/journal.ts";
 import { ledgerRoutes } from "./routes/ledgers.ts";
 import { lineRoutes } from "./routes/lines.ts";
-import { type MercuryDeps, mercuryRoutes } from "./routes/mercury.ts";
+import { type MercuryDeps, mercuryLocalRoutes, mercuryReadRoutes, mercuryRoutes } from "./routes/mercury.ts";
 import { needsYouRoutes } from "./routes/needs-you.ts";
 import { payeeRoutes } from "./routes/payees.ts";
-import { receiptRoutes } from "./routes/receipts.ts";
+import { receiptListRoutes, receiptRoutes } from "./routes/receipts.ts";
 import { reconciliationRoutes } from "./routes/reconciliation.ts";
 import { reportRoutes } from "./routes/reports.ts";
 import { ruleRoutes } from "./routes/rules.ts";
@@ -52,7 +52,7 @@ import { tagRoutes } from "./routes/tags.ts";
 import { taskRoutes } from "./routes/tasks.ts";
 import { taxRoutes } from "./routes/tax.ts";
 import { transactionRoutes } from "./routes/transactions.ts";
-import { companyScope } from "./scope.ts";
+import { companyScope, localCaller } from "./scope.ts";
 
 export interface AppOptions {
   /** Built client (`apps/books-local/dist`). Served with an SPA fallback only when the directory exists. */
@@ -129,16 +129,16 @@ function mercuryDeps(db: BooksDb, opts: AppOptions): MercuryDeps {
   };
 }
 
-/** What the company routes share: the one file store and the one AI registry of this server. */
+/** What the business routes share: the one file store and the one AI registry of this server. */
 interface Shared {
   store: FileStore;
   registry: AiRegistry;
 }
 
-function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Router {
-  const router = express.Router({ mergeParams: true });
-  router.use(companyScope(db));
-  for (const routes of [
+/** A business's routes that need only the database. */
+function coreRoutes(db: BooksDb, mercury: MercuryDeps): express.Router[] {
+  const routes = [
+    companySettingsRoutes,
     transactionRoutes,
     entryRoutes,
     journalRoutes,
@@ -158,14 +158,32 @@ function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Ro
     taxRoutes,
     payeeRoutes,
     reconciliationRoutes,
-  ]) {
-    router.use(routes(db));
-  }
-  router.use(importRoutes(db, shared));
-  router.use(receiptRoutes(db, shared));
-  router.use(fileRoutes(shared.store));
-  router.use(cpaPackageRoutes(db, shared.store));
-  router.use(mercuryRoutes(db, mercuryDeps(db, opts)));
+    importListRoutes,
+    receiptListRoutes,
+  ];
+  return [...routes.map((r) => r(db)), mercuryReadRoutes(db, mercury)];
+}
+
+/** Those that need the file store, or a batch or receipt that only an upload creates. */
+const filesRoutes = (db: BooksDb, shared: Shared): express.Router[] => [
+  importRoutes(db, shared),
+  receiptRoutes(db, shared),
+  fileRoutes(shared.store),
+  cpaPackageRoutes(db, shared.store),
+];
+
+/**
+ * Every route of a business, by what it needs (docs/superpowers/plans/2026-12-03-hosted-h2a-route-rules.md). The order
+ * matters where a fixed path and a parameter share a place, so the groups keep it: core, files, Mercury, local only.
+ */
+function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Router {
+  const router = express.Router({ mergeParams: true });
+  router.use(companyScope(db));
+  const mercury = mercuryDeps(db, opts);
+  router.use(...coreRoutes(db, mercury));
+  router.use(...filesRoutes(db, shared));
+  router.use(mercuryRoutes(db, mercury));
+  router.use(mercuryLocalRoutes(db, mercury));
   return router;
 }
 
@@ -190,11 +208,13 @@ export function createApp(db: BooksDb, options: AppOptions = {}): express.Expres
   app.disable("x-powered-by");
   app.use(loopbackOnly);
   app.use(express.json({ limit: "1mb" }));
-  app.use("/api/companies", companyRoutes(db, shared));
+  // Before the scope, which would otherwise take "demo" for a business's id.
+  app.use("/api/companies", localCaller, companyRoutes(db), demoRoutes(db, shared.store));
   app.use("/api/companies/:companyId", scopedRoutes(db, opts, shared));
-  app.use("/api/ai", aiRoutes(db, { registry, secrets }));
+  app.use("/api/ai", localCaller, aiRoutes(db, { registry, secrets }));
   const filesDir = opts.filesDir ?? defaultFilesDir();
-  app.use("/api/data-location", dataLocationRoutes({ dataDir: opts.dataDir, filesDir, reveal: opts.reveal }));
+  const location = dataLocationRoutes({ dataDir: opts.dataDir, filesDir, reveal: opts.reveal });
+  app.use("/api/data-location", localCaller, location);
   app.use("/api", notFoundHandler);
   if (opts.staticDir && existsSync(opts.staticDir)) serveClient(app, opts.staticDir);
   app.use(errorHandler);

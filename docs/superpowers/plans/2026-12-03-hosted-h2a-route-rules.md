@@ -46,6 +46,10 @@ after each call, and no call changed another business's rows. Three answers rest
 The 156 rows were compared with a walk of the running router, in both directions. A second check listed the routes
 again from the source and re-ran the same scripts, with the same answers. It added runs of undo and of a parent loop.
 
+**Since then, H2a Task 3** put this table in code (`apps/books-local/server/test/route-rules.ts`; its test walks the app
+and compares), split the routers below and changed three answers: `parentKey`, a rule's `match.sourceAccountId` and
+`ledgerForUnmapped`. Their rows and notes show the new answers.
+
 ## Tally
 
 | Access | core | files | mercury | none | Total | of which write |
@@ -74,7 +78,7 @@ In `receipts.ts`, only the upload and `extract` do.
 
 ## Routes
 
-### Businesses (`companies.ts`, outside the scope today)
+### Businesses (`companies.ts`; the first three are outside the scope)
 
 | Method | Path | Kind | Access | Group | Foreign ids | A's URL, B's ids, today |
 |---|---|---|---|---|---|---|
@@ -107,8 +111,8 @@ In `receipts.ts`, only the upload and `extract` do.
 | Method | Path | Kind | Access | Group | Foreign ids | A's URL, B's ids, today |
 |---|---|---|---|---|---|---|
 | GET | `C/ledgers` | read | viewer | core | – | – |
-| POST | `C/ledgers`[^parent] | write | bookkeeper | core | b `parentKey` | **500** `INTERNAL_ERROR` |
-| PUT | `C/ledgers/:id`[^parent] | write | bookkeeper | core | p `id`; b `parentKey` | 404; **500** `INTERNAL_ERROR` |
+| POST | `C/ledgers`[^parent] | write | bookkeeper | core | b `parentKey` | 422 `UNKNOWN_LEDGER` |
+| PUT | `C/ledgers/:id`[^parent] | write | bookkeeper | core | p `id`; b `parentKey` | 404; 422 `UNKNOWN_LEDGER` |
 | POST | `C/ledgers/:id/archive` | write | bookkeeper | core | p `id` | 404 |
 | GET | `C/reports/balance-sheet` | read | viewer | core | – | – |
 | GET | `C/reports/profit-and-loss` | read | viewer | core | – | – |
@@ -144,7 +148,7 @@ In `receipts.ts`, only the upload and `extract` do.
 | GET | `C/invoices/:invoiceId` | read | viewer | core | p `invoiceId` | 404 |
 | GET | `C/invoices/:invoiceId/suggestions` | read | viewer | core | p `invoiceId` | 404 |
 | GET | `C/invoices/:invoiceId/match-preview` | read | viewer | core | p `invoiceId`; q `bankTransactionId` | 404; 404 |
-| POST | `C/invoices/:invoiceId/payments`[^unmapped] | write | bookkeeper | core | p `invoiceId`; b `bankTransactionId`, `ledgerForUnmapped` | 404; 404, 409 `LINE_NEEDS_LEDGER` or ignored (**200**) |
+| POST | `C/invoices/:invoiceId/payments`[^unmapped] | write | bookkeeper | core | p `invoiceId`; b `bankTransactionId`, `ledgerForUnmapped` | 404; 404, 422 `UNKNOWN_LEDGER` |
 | DELETE | `C/invoices/:invoiceId/payments/:applicationId` | write | bookkeeper | core | p `invoiceId`, `applicationId` | 404, 404 |
 | POST | `C/invoices/sync`[^mixed] | write | bookkeeper | mercury | – | – |
 
@@ -161,10 +165,10 @@ In `receipts.ts`, only the upload and `extract` do.
 | DELETE | `C/tags/:tagId` | write | bookkeeper | core | p `tagId` | 404 |
 | POST | `C/entries/tags`[^lockedok] | write | bookkeeper | core | b `entryIds[]`, `add[]`, `remove[]` | 404, 422 `UNKNOWN_TAG`, 422 `UNKNOWN_TAG` |
 | GET | `C/rules` | read | viewer | core | – | – |
-| POST | `C/rules`[^rule] | write | bookkeeper | core | b `ledgerId`, `match.sourceAccountId` | 422 `UNKNOWN_LEDGER`, **201, stored** |
+| POST | `C/rules`[^rule] | write | bookkeeper | core | b `ledgerId`, `match.sourceAccountId` | 422 `UNKNOWN_LEDGER`, 404 |
 | POST | `C/rules/reorder` | write | bookkeeper | core | b `ids[]` | 404 |
 | POST | `C/rules/preview`[^preview] | read | bookkeeper | core | b `match.sourceAccountId` | 200, count 0 |
-| PUT | `C/rules/:id`[^rule] | write | bookkeeper | core | p `id`; b `ledgerId`, `match.sourceAccountId` | 404; 422 `UNKNOWN_LEDGER`, **200, stored** |
+| PUT | `C/rules/:id`[^rule] | write | bookkeeper | core | p `id`; b `ledgerId`, `match.sourceAccountId` | 404; 422 `UNKNOWN_LEDGER`, 404 |
 | DELETE | `C/rules/:id` | write | bookkeeper | core | p `id` | 404 |
 | POST | `C/rules/:id/apply` | write | bookkeeper | core | p `id` | 404 |
 | GET | `C/entries/:entryId/rule-suggestion` | read | viewer | core | p `entryId` | 404 |
@@ -332,15 +336,15 @@ The table above follows the decisions as given. These are the ones I would chang
 
 [^demo]: There is one demo per database, and `reset: true` deletes whoever's it is. It also needs the file store.
 
-[^outside]: Mounted before `companyScope` (`app.ts:193-194`), so no membership check would reach it. H2a moves both into
-    the scoped router; the URLs don't change. Onboarding is owner because only the creator is there to finish it.
+[^outside]: Was mounted before `companyScope`, where no membership check would reach it. H2a Task 3 moved both into the
+    scoped router; the URLs didn't change. Onboarding is owner because only the creator is there to finish it.
 
 [^restore]: The path's entry id replaces the body's, so a foreign id in the body alone does nothing: the call restores
     A's own entry. Pin 204.
 
-[^parent]: Nothing of B's is read, but an unknown key throws a plain `Error` (`ledger/upsert.ts:99`). Make it a 4xx in
-    H2a. A parent that would make a loop throws the same way (`:116`, 500 with A's own ids, run), so fix both. The key
-    can be a code or an external id, and one that A also has resolves to A's own ledger.
+[^parent]: Nothing of B's is read. Both were a 500 before H2a Task 3: an unknown key is now 422 `UNKNOWN_LEDGER`, and a
+    parent that would make a loop (A's own ids) 422 `LEDGER_PARENT_LOOP` (`ledger/upsert.ts`). The key can be a code or
+    an external id, and one that A also has resolves to A's own ledger.
 
 [^link]: A plain link or image URL in the client, which can't carry a Bearer token. H2b fetches it instead.
 
@@ -351,16 +355,17 @@ The table above follows the decisions as given. These are the ones I would chang
 [^preview]: A POST that stores nothing. It stays bookkeeper, not viewer: it is the confirm step of a bookkeeper's write.
 
 [^later]: **A bookkeeper may not post into a later month for a locked entry.** The role marker alone can't tell, because
-    it depends on the entry. Pass the role into the core call and refuse where the plan turns into a correction:
-    `planPayment` (`cleanup/card-payments.ts`, action `correct`) and `reverse` (`mercury/changes.ts`, `prior`). Refuse
-    the whole request with 403 before anything posts. Accountant and owner pass. A card payment that only settles its
-    task (`resolveOnly`) is allowed. `planPayment` also serves `card-payments/preview`: pass the role there too, so the
-    dialog never offers what `paid` then refuses.
+    it depends on the entry. The route passes `allowPriorPeriod` and core refuses where the plan turns into a correction:
+    `planPayment` (`cleanup/card-payments.ts`, action `correct`) and `reverse` (`mercury/changes.ts`, `prior`). The whole
+    request is 403 `PRIOR_PERIOD_NOT_ALLOWED` before anything posts. Accountant and owner pass. A card payment that only
+    settles its task (`resolveOnly`) is allowed. `planPayment` also serves `card-payments/preview`, which refuses the
+    same, so the dialog never offers what `paid` then refuses.
 
 [^filed]: The accountant's "propose" is a new route in H2c.
 
-[^unmapped]: A foreign `ledgerForUnmapped` is checked only when an invoice line has no ledger (409). Otherwise it is
-    ignored and the match goes through (200) without using it. Pin both, or check it always.
+[^unmapped]: A `ledgerForUnmapped` that isn't one of A's ledgers is refused whether or not an invoice line needs one
+    (H2a Task 3; it was 409 or ignored before). A's own ledger is ignored when no line needs one, and must be a revenue
+    ledger when one does (409 `LINE_NEEDS_LEDGER`).
 
 [^mixed]: Lives in `mercury.ts` because it needs the Mercury client, so it goes with that group whatever its path says.
     With no token it answers `notConnected` (or `notMercury`).
@@ -369,14 +374,13 @@ The table above follows the decisions as given. These are the ones I would chang
     or category. Uploading, editing or re-reading a receipt can attach it to a locked entry by itself (`settleMatch`).
     `receipts/:id/apply-category` does change a category, and is refused there (`CLOSED_PERIOD`).
 
-[^rule]: `saveRule` (`rules/rules.ts:137`) never checks `match.sourceAccountId`. A keeps B's account id in its own rule,
-    which then never matches. No leak, but the gate should not pin this: check the account and answer 404 in H2a.
+[^rule]: `saveRule` checks `match.sourceAccountId` after the ledger (H2a Task 3). Before, A kept B's account id in its
+    own rule, which then never matched.
 
 [^profile]: Below owner, a body with any field other than `taxClassification` is 403. The check is in the route.
 
-[^ein]: **EIN masked below accountant.** The route sends it in full today, because the app only listens on loopback
-    (`business-profile.ts`). Mask it with `maskEin` for viewer and bookkeeper. Of the nine reads I searched for a saved
-    EIN, only this one returned it. The CPA package masks it already (`tax/package.ts:83`).
+[^ein]: **EIN masked below accountant:** `maskEin` for viewer and bookkeeper (`business-profile.ts`). Of the nine
+    reads I searched for a saved EIN, only this one returned it. The CPA package masks it already (`tax/package.ts:83`).
 
 [^tin]: The only way a contractor's full number leaves the server. Audited.
 
@@ -391,7 +395,8 @@ The table above follows the decisions as given. These are the ones I would chang
 [^held]: "Fix in a later month" for a held row. It posts a prior-period correction, so the corrections rule wins over
     the imports rule.
 
-[^undo]: Also deletes corrections posted from the batch's held rows. See the first rule I would change.
+[^undo]: Also deletes corrections posted from the batch's held rows, so a bookkeeper is refused (403
+    `PRIOR_PERIOD_NOT_ALLOWED`) when the undo would remove one. See the first rule I would change.
 
 [^ai]: Works without AI but does nothing useful: `suggest-categories` answers 409 `NO_PROVIDER`, `read-with-ai` is
     refused, an uploaded or re-read receipt waits for typed figures. The hosted registry must stay empty until H4,

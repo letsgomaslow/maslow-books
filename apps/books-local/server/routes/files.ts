@@ -1,6 +1,6 @@
 import type { FileStore } from "@maslow/books-core";
 import { Router } from "express";
-import { companyOf } from "../scope.ts";
+import { companyOf, requireRole } from "../scope.ts";
 
 /** An ASCII stand-in for the name (the `filename*` parameter carries the real one). */
 const asciiName = (name: string): string => name.replace(/[^\x20-\x7e]|["\\]/g, "_");
@@ -11,7 +11,7 @@ const asciiName = (name: string): string => name.replace(/[^\x20-\x7e]|["\\]/g, 
  */
 export function fileRoutes(store: FileStore): Router {
   const router = Router({ mergeParams: true });
-  router.get("/files/:fileId", async (req, res) => {
+  router.get("/files/:fileId", requireRole("viewer"), async (req, res) => {
     const { bytes, file } = await store.read(companyOf(res).id, String(req.params.fileId));
     res.set({
       "Content-Type": file.mediaType,

@@ -13,7 +13,7 @@ import { Router } from "express";
 import { ApiError } from "../errors.ts";
 import { sendJson } from "../json.ts";
 import { entryTagsBody, parse, tagCreateBody, tagGroupBody, tagPatchBody } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, requireRole } from "../scope.ts";
 
 /**
  * The most distinct entries one `POST /entries/tags` may name: well above the owner's ~1.3k entries (a "select all").
@@ -24,34 +24,34 @@ export const MAX_TAG_ENTRIES = 5000;
 
 /** Tag groups: create, rename and delete (an empty group only). */
 function tagGroupRoutes(db: BooksDb, router: Router): void {
-  router.post("/tag-groups", async (req, res) => {
+  router.post("/tag-groups", requireRole("bookkeeper"), async (req, res) => {
     const input = parse(tagGroupBody, req.body);
-    sendJson(res, await createTagGroup(db, companyOf(res).id, input, ACTOR), 201);
+    sendJson(res, await createTagGroup(db, companyOf(res).id, input, actorOf(res)), 201);
   });
-  router.patch("/tag-groups/:groupId", async (req, res) => {
+  router.patch("/tag-groups/:groupId", requireRole("bookkeeper"), async (req, res) => {
     const { name } = parse(tagGroupBody, req.body);
-    await renameTagGroup(db, companyOf(res).id, req.params.groupId, name, ACTOR);
+    await renameTagGroup(db, companyOf(res).id, req.params.groupId, name, actorOf(res));
     res.status(204).end();
   });
-  router.delete("/tag-groups/:groupId", async (req, res) => {
-    await deleteTagGroup(db, companyOf(res).id, req.params.groupId, ACTOR);
+  router.delete("/tag-groups/:groupId", requireRole("bookkeeper"), async (req, res) => {
+    await deleteTagGroup(db, companyOf(res).id, req.params.groupId, actorOf(res));
     res.status(204).end();
   });
 }
 
 /** Tags: create, rename / move / enable / disable, and delete (an unused tag only). */
 function tagItemRoutes(db: BooksDb, router: Router): void {
-  router.post("/tags", async (req, res) => {
+  router.post("/tags", requireRole("bookkeeper"), async (req, res) => {
     const input = parse(tagCreateBody, req.body);
-    sendJson(res, await createTag(db, companyOf(res).id, input, ACTOR), 201);
+    sendJson(res, await createTag(db, companyOf(res).id, input, actorOf(res)), 201);
   });
-  router.patch("/tags/:tagId", async (req, res) => {
+  router.patch("/tags/:tagId", requireRole("bookkeeper"), async (req, res) => {
     const patch = parse(tagPatchBody, req.body);
-    await updateTag(db, companyOf(res).id, req.params.tagId, patch, ACTOR);
+    await updateTag(db, companyOf(res).id, req.params.tagId, patch, actorOf(res));
     res.status(204).end();
   });
-  router.delete("/tags/:tagId", async (req, res) => {
-    await deleteTag(db, companyOf(res).id, req.params.tagId, ACTOR);
+  router.delete("/tags/:tagId", requireRole("bookkeeper"), async (req, res) => {
+    await deleteTag(db, companyOf(res).id, req.params.tagId, actorOf(res));
     res.status(204).end();
   });
 }
@@ -62,15 +62,15 @@ function tagItemRoutes(db: BooksDb, router: Router): void {
  */
 export function tagRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
-  router.get("/tags", async (_req, res) => sendJson(res, await listTags(db, companyOf(res).id)));
+  router.get("/tags", requireRole("viewer"), async (_req, res) => sendJson(res, await listTags(db, companyOf(res).id)));
   tagGroupRoutes(db, router);
   tagItemRoutes(db, router);
-  router.post("/entries/tags", async (req, res) => {
+  router.post("/entries/tags", requireRole("bookkeeper"), async (req, res) => {
     const input = parse(entryTagsBody, req.body);
     if (new Set(input.entryIds).size > MAX_TAG_ENTRIES) {
       throw new ApiError(400, "TOO_MANY_ENTRIES", "Tag at most 5,000 transactions at a time.");
     }
-    sendJson(res, await setEntryTags(db, companyOf(res).id, input, ACTOR));
+    sendJson(res, await setEntryTags(db, companyOf(res).id, input, actorOf(res)));
   });
   return router;
 }

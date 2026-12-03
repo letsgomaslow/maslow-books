@@ -33,6 +33,15 @@ interface RuleJson {
 const w = (path: string) => `/api/companies/${h.workingId}${path}`;
 
 describe("rules", () => {
+  it("a match on another business's account is 404 and stores nothing", async () => {
+    const theirs = await call<{ id: string }[]>(h, "GET", `/api/companies/${h.mirrorId}/source-accounts`);
+    const match = { descriptionContains: ["SOMETHING"], sourceAccountId: theirs.body[0]?.id };
+    expect(match.sourceAccountId).toEqual(expect.any(String));
+    const r = await call<ErrorBody>(h, "POST", w("/rules"), { name: "Theirs", match, ledgerId: meals });
+    expect([r.status, r.body.error.code]).toEqual([404, "NOT_FOUND"]);
+    expect((await call<RuleJson[]>(h, "GET", w("/rules"))).body).toEqual([]);
+  });
+
   it("CRUD round-trip, preview, apply and a suggestion from a categorization", async () => {
     const created = await call<RuleJson>(h, "POST", w("/rules"), {
       name: "Unknown merchant",

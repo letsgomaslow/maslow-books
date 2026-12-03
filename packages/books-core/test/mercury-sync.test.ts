@@ -33,6 +33,7 @@ import {
   postEntry,
   postHeldRowAsCorrection,
   postPriorPeriodCorrection,
+  reopenBooks,
   type SyncResult,
   saveRule,
   setCloseDate,
@@ -406,6 +407,28 @@ describe("syncMercury", () => {
     const res = await s.db.execute<{ date: string; prior: boolean }>(sql`select entry_date::text as date,
       prior_period_correction as prior from journal_entries where corrects_entry_id = ${entry?.id ?? ""}`);
     expect(res.rows[0]).toMatchObject({ date: "2026-03-05", prior: true });
+  });
+
+  it("without allowPriorPeriod a locked entry's reversal is refused and nothing changes; an open one's isn't", async () => {
+    const NO = { allowPriorPeriod: false };
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12), sent("m-2", CHECKING, "2026-03-06", -20));
+    await run();
+    s.world.txns = s.world.txns.map((t) => ({ ...t, status: "reversed" }));
+    await run();
+    await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
+    const counts = async () => [
+      await s.db.$count(journalEntries, eq(journalEntries.companyId, s.companyId)),
+      await s.db.$count(auditLog, eq(auditLog.companyId, s.companyId)),
+    ];
+    const before = await counts();
+    await expect(applyMercuryChange(s.db, s.companyId, "m-1", "bookkeeper", NO)).rejects.toMatchObject({
+      name: "RoleError",
+      code: "PRIOR_PERIOD_NOT_ALLOWED",
+    });
+    expect(await counts()).toEqual(before);
+    expect((await stateOf("m-1"))?.state).toBe("reviewNeeded");
+    await applyMercuryChange(s.db, s.companyId, "m-2", "bookkeeper", NO);
+    expect((await stateOf("m-2"))?.state).toBe("cancelled");
   });
 
   describe("an account whose sign is only the default (ruling C2-4)", () => {
@@ -943,6 +966,10 @@ describe("undo and discard of a synced batch (final review A I1, C2 m8, C2 obser
       await editRow(s.db, s.companyId, batchId, r.id, { decision: "skip" }, "owner");
     }
     await postBatch(s.db, s.companyId, batchId, "owner");
+    await expect(
+      undoBatch(s.db, s.companyId, batchId, "bookkeeper", { allowPriorPeriod: false }),
+    ).rejects.toMatchObject({ code: "PRIOR_PERIOD_NOT_ALLOWED" });
+    expect(await corrections()).toBe(1);
     await undoBatch(s.db, s.companyId, batchId, "owner");
     expect(await corrections()).toBe(0);
     expect((await stateOf("m-1"))?.state).toBe("pending");
@@ -966,6 +993,25 @@ describe("undo and discard of a synced batch (final review A I1, C2 m8, C2 obser
     await run();
     expect((await stateOf("m-1"))?.state).toBe("cancelled");
     expect(await syncedCount("m-1")).toBe(0);
+  });
+
+  it("without allowPriorPeriod an undo that would take a later-month Mercury reversal with it is refused", async () => {
+    s.world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await run();
+    const entry = await entryOf((await bySyncedId("m-1"))?.id ?? "");
+    s.world.txns = [{ ...sent("m-1", CHECKING, "2026-03-03", -12), status: "reversed" }];
+    await run();
+    await setCloseDate(s.db, s.companyId, "2026-03-04", "test");
+    await applyMercuryChange(s.db, s.companyId, "m-1", "owner");
+    await reopenBooks(s.db, s.companyId, "2026-02-28", "owner");
+    const [batch] = await syncBatches("posted");
+    const undo = (allowPriorPeriod: boolean) =>
+      undoBatch(s.db, s.companyId, batch?.id ?? "", "someone", { allowPriorPeriod });
+    await expect(undo(false)).rejects.toMatchObject({ code: "PRIOR_PERIOD_NOT_ALLOWED" });
+    expect(await s.db.$count(journalEntries, eq(journalEntries.id, entry?.id ?? ""))).toBe(1);
+    expect(await corrections()).toBe(1);
+    expect(await undo(true)).toEqual({ removed: 1 });
+    expect(await corrections()).toBe(0);
   });
 });
 

@@ -9,7 +9,8 @@ import { applyLedgerUpserts } from "./upsert.ts";
 
 /**
  * Create a ledger (optionally under `parentKey`, a parent's sort code or external id). Checks, in order:
- * READ_ONLY_COMPANY, LEDGER_EXISTS (the sort code is taken). A structure-lock refusal surfaces as LEDGER_LOCKED.
+ * READ_ONLY_COMPANY, LEDGER_EXISTS (the sort code is taken), UNKNOWN_LEDGER (no such parent). A structure-lock refusal
+ * surfaces as LEDGER_LOCKED.
  */
 export async function createLedger(
   db: BooksDb,
@@ -35,9 +36,9 @@ export async function createLedger(
 export type LedgerPatch = Partial<Omit<LedgerInput, "sortCode" | "extBooksId">>;
 
 /**
- * Change the supplied fields of one ledger. Checks, in order: NOT_FOUND, READ_ONLY_COMPANY; a structure-lock
- * refusal surfaces as LEDGER_LOCKED. Only supplied fields change (a null subType stays null); a null parentKey
- * clears the parent (the HTTP API only ever sets one).
+ * Change the supplied fields of one ledger. Checks, in order: NOT_FOUND, READ_ONLY_COMPANY, UNKNOWN_LEDGER (no such
+ * parent), LEDGER_PARENT_LOOP; a structure-lock refusal surfaces as LEDGER_LOCKED. Only supplied fields change (a null
+ * subType stays null); a null parentKey clears the parent (the HTTP API only ever sets one).
  */
 export async function updateLedger(
   db: BooksDb,

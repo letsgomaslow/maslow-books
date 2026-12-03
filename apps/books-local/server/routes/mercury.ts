@@ -53,7 +53,7 @@ import {
   parse,
   statementsLoadBody,
 } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { access, actorOf, companyOf, priorPeriodOption, requireRole } from "../scope.ts";
 
 export interface MercuryDeps {
   secrets: SecretStore;
@@ -102,11 +102,11 @@ async function suggestionFor(db: BooksDb, client: MercuryClient, companyId: stri
 
 function profileRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
   const tokens = createEinTokens();
-  router.get("/mercury/profile-suggestion", async (_req, res) => {
+  router.get("/mercury/profile-suggestion", requireRole("owner"), async (_req, res) => {
     const { id } = companyOf(res);
     sendJson(res, masked(await suggestionFor(db, await clientFor(id), id), id, tokens));
   });
-  router.post("/mercury/profile-suggestion/apply", async (req, res) => {
+  router.post("/mercury/profile-suggestion/apply", requireRole("owner"), async (req, res) => {
     const { id } = companyOf(res);
     const body = parse(mercuryApplyBody, req.body);
     const ein = body.fields.includes("ein") ? tokens.redeem(id, body.einToken) : null;
@@ -114,7 +114,7 @@ function profileRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
       throw new MercuryError("EIN_TOKEN_EXPIRED", "The EIN from Mercury expired. Open Fill from Mercury again.");
     }
     const suggestion = await suggestionFor(db, await clientFor(id), id);
-    sendJson(res, await applyMercuryProfile(db, id, suggestion, { ...body, ein }, ACTOR));
+    sendJson(res, await applyMercuryProfile(db, id, suggestion, { ...body, ein }, actorOf(res)));
   });
 }
 
@@ -134,10 +134,7 @@ async function checkNewSigns(db: BooksDb, client: MercuryClient, companyId: stri
 }
 
 function accountRoutes(router: Router, db: BooksDb, deps: MercuryDeps, clientFor: ClientFor) {
-  router.get("/mercury/accounts", async (_req, res) => {
-    sendJson(res, await listMercuryAccounts(db, companyOf(res).id));
-  });
-  router.post("/mercury/accounts/refresh", async (_req, res) => {
+  router.post("/mercury/accounts/refresh", requireRole("owner"), async (_req, res) => {
     const { id } = companyOf(res);
     const client = await clientFor(id);
     await refreshMercuryAccounts(db, client, id);
@@ -145,17 +142,17 @@ function accountRoutes(router: Router, db: BooksDb, deps: MercuryDeps, clientFor
     await checkNewSigns(db, client, id);
     sendJson(res, await listMercuryAccounts(db, id));
   });
-  router.put("/mercury/accounts/:mercuryAccountId/mapping", async (req, res) => {
+  router.put("/mercury/accounts/:mercuryAccountId/mapping", requireRole("owner"), async (req, res) => {
     const { id } = companyOf(res);
     const choice = parse(mercuryMappingBody, req.body);
-    const view = await confirmMapping(db, id, req.params.mercuryAccountId, choice, ACTOR);
+    const view = await confirmMapping(db, id, req.params.mercuryAccountId, choice, actorOf(res));
     const connected = (await deps.secrets.get(mercuryTokenAccount(id))) !== null;
     if (view.syncState === "signUnchecked" && connected) {
       await detectCardSign(db, await clientFor(id), id, view.mercuryAccountId);
     }
     sendJson(res, await accountView(db, id, view.mercuryAccountId));
   });
-  router.post("/mercury/accounts/:mercuryAccountId/detect-sign", async (req, res) => {
+  router.post("/mercury/accounts/:mercuryAccountId/detect-sign", requireRole("owner"), async (req, res) => {
     const { id } = companyOf(res);
     const { mercuryAccountId } = req.params;
     await accountView(db, id, mercuryAccountId);
@@ -172,18 +169,22 @@ export interface ShadowDecisionBody {
 
 /** The shadow comparison with Mercury Books (Task 13): the report, the owner's answers, and a manual pull. */
 function comparisonRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
-  router.get("/mercury/comparison", async (req, res) => {
+  router.get("/mercury/comparison", access("localOnly"), async (req, res) => {
     sendJson(res, await shadowComparison(db, companyOf(res).id, parse(comparisonQuery, req.query)));
   });
   const decided = (decision: ShadowDecision, act: typeof keepOurs) => async (req: Request, res: Response) => {
     const entryId = String(req.params.entryId);
-    await act(db, companyOf(res).id, entryId, ACTOR);
+    await act(db, companyOf(res).id, entryId, actorOf(res));
     const body: ShadowDecisionBody = { entryId, decision };
     sendJson(res, body);
   };
-  router.post("/mercury/comparison/:entryId/use-mercury", decided("useMercury", useMercuryCategorization));
-  router.post("/mercury/comparison/:entryId/keep-ours", decided("keepOurs", keepOurs));
-  router.post("/mercury/books-pull", async (req, res) => {
+  router.post(
+    "/mercury/comparison/:entryId/use-mercury",
+    access("localOnly"),
+    decided("useMercury", useMercuryCategorization),
+  );
+  router.post("/mercury/comparison/:entryId/keep-ours", access("localOnly"), decided("keepOurs", keepOurs));
+  router.post("/mercury/books-pull", access("localOnly"), async (req, res) => {
     const { id } = companyOf(res);
     const body = parse(booksPullBody, req.body ?? {});
     const syncStart = (await getMercuryConnection(db, id)).syncStart;
@@ -199,13 +200,13 @@ function comparisonRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
  * failure maps as the sync's do (502 `MERCURY_*`, a fixed message).
  */
 function statementRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
-  router.post("/mercury/statements/load", async (req, res) => {
+  router.post("/mercury/statements/load", requireRole("bookkeeper"), async (req, res) => {
     const company = companyOf(res);
     const body = parse(statementsLoadBody, req.body ?? {});
     await assertMercuryCompany(db, company.id);
     const client = await clientFor(company.id);
     const opts = { since: body.since ?? company.booksStartDate, today: localToday() };
-    sendJson(res, await loadMercuryStatementHistory(db, client, company.id, opts, ACTOR));
+    sendJson(res, await loadMercuryStatementHistory(db, client, company.id, opts, actorOf(res)));
   });
 }
 
@@ -214,16 +215,13 @@ export interface MercuryChangeAppliedBody {
   applied: boolean;
 }
 
-/** The header's Sync, what the sync did, and applying a change Mercury made after posting. */
+/** The header's Sync, and applying a change Mercury made after posting. */
 function syncRoutes(router: Router, db: BooksDb, deps: MercuryDeps) {
-  router.post("/mercury/sync", async (_req, res) => {
+  router.post("/mercury/sync", requireRole("bookkeeper"), async (_req, res) => {
     sendJson(res, await deps.sync.runNow(companyOf(res).id));
   });
-  router.get("/mercury/sync/status", async (_req, res) => {
-    sendJson(res, await getSyncStatus(db, companyOf(res).id));
-  });
-  router.post("/mercury/changes/:mercuryId/apply", async (req, res) => {
-    await applyMercuryChange(db, companyOf(res).id, req.params.mercuryId, ACTOR);
+  router.post("/mercury/changes/:mercuryId/apply", requireRole("bookkeeper"), async (req, res) => {
+    await applyMercuryChange(db, companyOf(res).id, req.params.mercuryId, actorOf(res), priorPeriodOption(res));
     const body: MercuryChangeAppliedBody = { applied: true };
     sendJson(res, body);
   });
@@ -244,12 +242,12 @@ export type InvoiceSyncBody = InvoiceSyncResult | { status: "notConnected" };
  * the Mercury client. The mirror and a demo are refused before the token is looked up.
  */
 function invoiceSyncRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
-  router.post("/invoices/sync", async (_req, res) => {
+  router.post("/invoices/sync", requireRole("bookkeeper"), async (_req, res) => {
     const { id } = companyOf(res);
     await assertMercuryCompany(db, id);
     const client = await clientOrNull(clientFor, id);
     const body: InvoiceSyncBody = client
-      ? await syncMercuryInvoices(db, client, id, ACTOR)
+      ? await syncMercuryInvoices(db, client, id, actorOf(res))
       : { status: "notConnected" };
     sendJson(res, body);
   });
@@ -264,7 +262,7 @@ export type MercuryAttachmentsBody = MercuryAttachmentsResult;
  * they read `notConnected`). Each item's `url` is a time-limited file link: `no-store`, and never logged.
  */
 function attachmentRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
-  router.get("/entries/:entryId/mercury-attachments", async (req, res) => {
+  router.get("/entries/:entryId/mercury-attachments", requireRole("viewer"), async (req, res) => {
     res.set("Cache-Control", "no-store");
     const { id } = companyOf(res);
     const client = await clientOrNull(clientFor, id);
@@ -273,40 +271,65 @@ function attachmentRoutes(router: Router, db: BooksDb, clientFor: ClientFor) {
   });
 }
 
-/** The Mercury connection: the token (stored only in the secret store), its test, and what Mercury offers. */
+/** The company's Mercury client (NOT_CONNECTED when no token is saved). */
+const clientsOf =
+  (deps: MercuryDeps): ClientFor =>
+  (companyId) =>
+    mercuryClientFor(deps.secrets, companyId, { baseUrl: deps.baseUrl, fetch: deps.fetch });
+
+/** Answers with the connection as it stands now. */
+const sendConnection = async (db: BooksDb, deps: Pick<MercuryDeps, "envFilePath">, res: Response): Promise<void> =>
+  sendJson(res, await getMercuryConnection(db, companyOf(res).id, { envFilePath: deps.envFilePath }));
+
+/** The connection, the accounts and the last sync, from the database alone: right with no token ("not connected"). */
+export function mercuryReadRoutes(db: BooksDb, deps: Pick<MercuryDeps, "envFilePath"> = {}): Router {
+  const router = Router({ mergeParams: true });
+  router.get("/mercury/connection", requireRole("viewer"), async (_req, res) => sendConnection(db, deps, res));
+  router.get("/mercury/accounts", requireRole("viewer"), async (_req, res) => {
+    sendJson(res, await listMercuryAccounts(db, companyOf(res).id));
+  });
+  router.get("/mercury/sync/status", requireRole("viewer"), async (_req, res) => {
+    sendJson(res, await getSyncStatus(db, companyOf(res).id));
+  });
+  return router;
+}
+
+/** The token (stored only in the secret store), its test, and everything that asks Mercury or changes what a sync did. */
 export function mercuryRoutes(db: BooksDb, deps: MercuryDeps): Router {
   const router = Router({ mergeParams: true });
-  const clientFor = (companyId: string) =>
-    mercuryClientFor(deps.secrets, companyId, { baseUrl: deps.baseUrl, fetch: deps.fetch });
-  const connection = async (res: Response) =>
-    sendJson(res, await getMercuryConnection(db, companyOf(res).id, { envFilePath: deps.envFilePath }));
-  router.get("/mercury/connection", async (_req, res) => connection(res));
-  router.put("/mercury/token", async (req, res) => {
+  const clientFor = clientsOf(deps);
+  router.put("/mercury/token", requireRole("owner"), async (req, res) => {
     const { token } = parse(mercuryTokenBody, req.body);
-    await guardTokenWrite(() => saveMercuryToken(db, deps.secrets, companyOf(res).id, token, ACTOR));
-    await connection(res);
+    await guardTokenWrite(() => saveMercuryToken(db, deps.secrets, companyOf(res).id, token, actorOf(res)));
+    await sendConnection(db, deps, res);
   });
-  router.post("/mercury/token/import-env", async (_req, res) => {
-    const path = deps.envFilePath;
-    if (!path) throw new MercuryError("ENV_TOKEN_NOT_FOUND", "No .env.local file is configured for this server");
-    await guardTokenWrite(() => importTokenFromEnvFile(db, deps.secrets, companyOf(res).id, path, ACTOR));
-    await connection(res);
+  router.delete("/mercury/token", requireRole("owner"), async (_req, res) => {
+    await guardTokenWrite(() => removeMercuryToken(db, deps.secrets, companyOf(res).id, actorOf(res)));
+    await sendConnection(db, deps, res);
   });
-  router.delete("/mercury/token", async (_req, res) => {
-    await guardTokenWrite(() => removeMercuryToken(db, deps.secrets, companyOf(res).id, ACTOR));
-    await connection(res);
-  });
-  router.post("/mercury/connection/test", async (_req, res) => {
+  router.post("/mercury/connection/test", requireRole("owner"), async (_req, res) => {
     const { id } = companyOf(res);
     await testMercuryConnection(db, deps.secrets, id, await clientFor(id));
-    await connection(res);
+    await sendConnection(db, deps, res);
   });
   profileRoutes(router, db, clientFor);
   accountRoutes(router, db, deps, clientFor);
   syncRoutes(router, db, deps);
-  comparisonRoutes(router, db, clientFor);
   statementRoutes(router, db, clientFor);
   invoiceSyncRoutes(router, db, clientFor);
   attachmentRoutes(router, db, clientFor);
+  return router;
+}
+
+/** The local app only: the token in this install's `.env.local`, and the comparison with Mercury Books. */
+export function mercuryLocalRoutes(db: BooksDb, deps: MercuryDeps): Router {
+  const router = Router({ mergeParams: true });
+  router.post("/mercury/token/import-env", access("localOnly"), async (_req, res) => {
+    const path = deps.envFilePath;
+    if (!path) throw new MercuryError("ENV_TOKEN_NOT_FOUND", "No .env.local file is configured for this server");
+    await guardTokenWrite(() => importTokenFromEnvFile(db, deps.secrets, companyOf(res).id, path, actorOf(res)));
+    await sendConnection(db, deps, res);
+  });
+  comparisonRoutes(router, db, clientsOf(deps));
   return router;
 }

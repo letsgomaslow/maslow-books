@@ -32,19 +32,23 @@ export async function resyncMercuryRows(tx: Tx, companyId: string, batch: BatchR
   return back.length;
 }
 
+/** What undo needs to know of an entry it would remove. */
+export const UNDONE_ENTRY = {
+  id: journalEntries.id,
+  date: journalEntries.entryDate,
+  priorPeriodCorrection: journalEntries.priorPeriodCorrection,
+};
+export type UndoneEntry = { id: string; date: string; priorPeriodCorrection: boolean };
+
 /**
  * Entries outside the batch that correct one of its entries. For a sync batch these are Mercury reversals (the
  * owner's "Apply Mercury's change"), which leave with it; for a file batch undo is refused
  * (`UNDO_BLOCKED_BY_CORRECTION`), so an owner's own correction is never removed silently.
  */
-export async function correctionsOf(
-  tx: Tx,
-  batch: BatchRecord,
-  entryIds: string[],
-): Promise<{ id: string; date: string }[]> {
+export async function correctionsOf(tx: Tx, batch: BatchRecord, entryIds: string[]): Promise<UndoneEntry[]> {
   if (entryIds.length === 0) return [];
   const found = await tx
-    .select({ id: journalEntries.id, date: journalEntries.entryDate })
+    .select(UNDONE_ENTRY)
     .from(journalEntries)
     .where(and(inArray(journalEntries.correctsEntryId, entryIds), notInArray(journalEntries.id, entryIds)));
   if (found.length > 0 && batch.format !== "mercuryApi") {

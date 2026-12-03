@@ -135,6 +135,7 @@ export {
 } from "./invoices/suggest.ts";
 export { type LedgerEditCode, LedgerEditError, NotFoundError } from "./ledger/errors.ts";
 export * from "./ledger/index.ts";
+export * from "./members/roles.ts";
 export * from "./mercury/accounts.ts";
 export * from "./mercury/attachments.ts";
 export {

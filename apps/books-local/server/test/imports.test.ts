@@ -1,10 +1,11 @@
-import { createFakeAiProvider, schema } from "@maslow/books-core";
+import { createAiRegistry, createFakeAiProvider, createFileStore, schema } from "@maslow/books-core";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LEDGERLINE } from "../../../../packages/books-core/src/synth/banks.ts";
 import { generateActivity } from "../../../../packages/books-core/src/synth/ledger.ts";
 import { renderPdf } from "../../../../packages/books-core/src/synth/pdf.ts";
-import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
+import { importRoutes } from "../routes/imports.ts";
+import { call, callAs, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 /** A bank export with running balances from $1,000.00 that ties out; `tag` makes the bytes unique (files dedupe). */
 function bankCsv(tag: string, opts: { total?: boolean } = {}): string {
@@ -178,6 +179,31 @@ describe("import upload, review, post and history", () => {
     expect(undone.status).toBe(200);
     const after = await call<{ status: string; posted: number }[]>(h, "GET", `${co}/imports?status=undone`);
     expect(after.body).toEqual([expect.objectContaining({ status: "undone", posted: 0 })]);
+  });
+
+  it("an import with a closed month's correction is undone by an accountant, not by a bookkeeper (403)", async () => {
+    // The fixture's books are closed through 2025-12-31.
+    const csv = [
+      "Posting Date,Description,Amount,Balance",
+      "12/30/2025,December rent,-100.00,900.00",
+      "01/05/2026,Old Mill Hardware,-20.00,880.00",
+      "01/06/2026,Corner Bistro,-30.00,850.00",
+    ].join("\n");
+    const account = await call<{ id: string }>(h, "POST", `${co}/source-accounts`, { name: "Undo", kind: "checking" });
+    const { batchId } = (await upload(uploadTo(account.body.id), csv, { fileName: "undo.csv" })).body;
+    const review = await call<Review>(h, "GET", `${co}/imports/${batchId}`);
+    const held = review.body.rows.find((r) => r.description === "December rent")?.id;
+    const ledgers = await h.db.select().from(schema.ledgers).where(eq(schema.ledgers.companyId, h.workingId));
+    const ledgerId = ledgers.find((l) => l.sortCode === "55500")?.id;
+    const fix = await call(h, "POST", `${co}/imports/${batchId}/held/${held}/correction`, { ledgerId, note: "Missed" });
+    expect(fix.status).toBe(201);
+    expect((await call(h, "POST", `${co}/imports/${batchId}/post`)).status).toBe(200);
+    const store = createFileStore(h.filesDir, h.db);
+    const routes = importRoutes(h.db, { store, registry: createAiRegistry([]) });
+    const refused = await callAs<ErrorBody>("bookkeeper", routes, "POST", `${co}/imports/${batchId}/undo`);
+    expect([refused.status, refused.body.error.code]).toEqual([403, "PRIOR_PERIOD_NOT_ALLOWED"]);
+    const undone = await callAs("accountant", routes, "POST", `${co}/imports/${batchId}/undo`);
+    expect(undone).toEqual({ status: 200, body: { removed: 3 } });
   });
 
   it("a text PDF statement uploads, reviews as read locally and tied out, and posts", async () => {

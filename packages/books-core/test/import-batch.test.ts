@@ -407,6 +407,31 @@ describe("closed-period hold", () => {
 });
 
 describe("undo", () => {
+  it("without allowPriorPeriod, an import with a held row's correction stays; a plain one is undone", async () => {
+    await setCloseDate(db, books.companyId, "2026-01-31", "test");
+    const batchId = await books.stage(checking.id, [
+      row("2026-01-20", "JANUARY RENT", -150000n),
+      row("2026-02-03", "CORNER BISTRO", -4500n),
+    ]);
+    const rent = (await getBatchReview(db, books.companyId, batchId)).rows.find((r) => r.status === "held");
+    const input = { ledgerId: await books.ledger("53910"), note: "Missing from January" };
+    await postHeldRowAsCorrection(db, books.companyId, batchId, rent?.id ?? "", input, "test");
+    await postBatch(db, books.companyId, batchId, "test");
+    const before = await booksSnapshot(db, books.companyId);
+    const NO = { allowPriorPeriod: false };
+    await expect(undoBatch(db, books.companyId, batchId, "test", NO)).rejects.toMatchObject({
+      name: "RoleError",
+      code: "PRIOR_PERIOD_NOT_ALLOWED",
+    });
+    expect(await booksSnapshot(db, books.companyId)).toBe(before);
+    expect(await books.auditCount("import.undo")).toBe(0);
+    expect(await undoBatch(db, books.companyId, batchId, "test")).toEqual({ removed: 2 });
+
+    const plain = await books.stage(checking.id, THREE);
+    await postBatch(db, books.companyId, plain, "test");
+    expect(await undoBatch(db, books.companyId, plain, "test", NO)).toEqual({ removed: 3 });
+  });
+
   it("undo restores the books", async () => {
     await createSourceAccount(
       db,

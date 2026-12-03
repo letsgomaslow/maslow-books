@@ -39,6 +39,8 @@ import {
   type ReceiptErrorCode,
   ReconcileError,
   type ReconcileErrorCode,
+  RoleError,
+  type RoleErrorCode,
   RuleError,
   type SecretStoreCode,
   SecretStoreError,
@@ -106,6 +108,7 @@ const ENTRY_VALIDATION: Record<EntryValidationCode, number> = {
   TAXES_FILED_AFTER_CLOSE: 409,
   MISSING_OPENING_LEDGER: 409,
   MATCHED_TO_INVOICE: 409,
+  LEDGER_PARENT_LOOP: 422,
 };
 const LEDGER_EDIT: Record<LedgerEditCode, number> = {
   LEDGER_LOCKED: 409,
@@ -189,6 +192,7 @@ const MERCURY: Record<MercuryErrorCode, number> = {
   MERCURY_CHANGE_UNSUPPORTED: 409,
   MERCURY_LEDGER_MISSING: 409,
 };
+const ROLE: Record<RoleErrorCode, number> = { ROLE_NOT_ALLOWED: 403, PRIOR_PERIOD_NOT_ALLOWED: 403 };
 const AI_SETTINGS: Record<AiSettingsErrorCode, number> = { NO_BUSINESS: 409 };
 const SECRET_STORE: Record<SecretStoreCode, number> = {
   INVALID_SECRET: 422,
@@ -326,6 +330,7 @@ function codedCases(): Case[] {
     ...perCode("InvoiceMatchError", INVOICE_MATCH, (c) => new InvoiceMatchError(c, RAW)),
     ...perCode("MercuryError", MERCURY, (c) => new MercuryError(c, RAW)),
     ...perCode("AiSettingsError", AI_SETTINGS, (c) => new AiSettingsError(c, RAW)),
+    ...perCode("RoleError", ROLE, (c) => new RoleError(c, RAW)),
     ...perCode("SecretStoreError", SECRET_STORE, (c) => new SecretStoreError(c, RAW)),
   ];
 }

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { journalLines, ledgers } from "../db/schema.ts";
 import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
 import type { LedgerInput } from "./chart.ts";
-import { LedgerEditError } from "./errors.ts";
+import { EntryValidationError, LedgerEditError } from "./errors.ts";
 
 type LedgerRow = typeof ledgers.$inferSelect;
 
@@ -88,7 +88,10 @@ async function updateChanged(tx: Tx, row: LedgerRow, wanted: Fields, actor: stri
   return true;
 }
 
-/** ledger id -> wanted parent id (null: no parent), for every input with a parentKey (null included). */
+/**
+ * ledger id -> wanted parent id (null: no parent), for every input with a parentKey (null included). UNKNOWN_LEDGER
+ * for one the chart doesn't have.
+ */
 function wantedParents(inputs: LedgerInput[], chart: Chart, ids: Map<string, string>): Map<string, string | null> {
   const parents = new Map<string, string | null>();
   for (const input of inputs) {
@@ -96,14 +99,15 @@ function wantedParents(inputs: LedgerInput[], chart: Chart, ids: Map<string, str
     const parent = input.parentKey === null ? null : chart.find(input.parentKey, input.parentKey);
     const id = ids.get(keyOf(input));
     if (parent === undefined || !id) {
-      throw new Error(`Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`);
+      const message = `Unknown parentKey "${input.parentKey}" for ledger ${input.sortCode}`;
+      throw new EntryValidationError("UNKNOWN_LEDGER", message);
     }
     parents.set(id, parent?.id ?? null);
   }
   return parents;
 }
 
-/** Throws if giving ledgers their `wanted` parents would put any of them in a parent cycle. */
+/** LEDGER_PARENT_LOOP if giving ledgers their `wanted` parents would put any of them in a parent cycle. */
 function assertNoParentCycle(chart: Chart, wanted: Map<string, string | null>): void {
   const parentOf = (id: string): string | null =>
     wanted.has(id) ? (wanted.get(id) ?? null) : (chart.byId.get(id)?.parentId ?? null);
@@ -113,7 +117,8 @@ function assertNoParentCycle(chart: Chart, wanted: Map<string, string | null>): 
       seen.add(id);
       if (parentOf(id) === start) {
         const name = chart.byId.get(start)?.sortCode ?? start;
-        throw new Error(`Ledger ${name}: that parent would create a parent cycle`);
+        const message = `Ledger ${name}: that parent would create a parent cycle`;
+        throw new EntryValidationError("LEDGER_PARENT_LOOP", message);
       }
     }
   }

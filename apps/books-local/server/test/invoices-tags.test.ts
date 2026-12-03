@@ -341,6 +341,16 @@ describe("invoice matching routes", () => {
     expect(again.body.error.code).toBe("INVOICE_NOT_OPEN");
   });
 
+  it("a ledger picked from another business is 422 UNKNOWN_LEDGER, even when no line needs one", async () => {
+    const id = await addInvoice("INV-0109", 30000n);
+    const { bankTransactionId } = await addDeposit("2026-02-24", 30000n);
+    const [theirs] = await hm.db.select({ id: ledgers.id }).from(ledgers).where(eq(ledgers.companyId, hm.mirrorId));
+    const body = { bankTransactionId, ledgerForUnmapped: theirs?.id };
+    const r = await call<ErrorBody>(hm, "POST", wm(`/invoices/${id}/payments`), body);
+    expect([r.status, r.body.error.code]).toEqual([422, "UNKNOWN_LEDGER"]);
+    expect((await call<DetailJson>(hm, "GET", wm(`/invoices/${id}`))).body.payments).toEqual([]);
+  });
+
   it("GET match-preview lists exactly the lines the match then books", async () => {
     const id = await addInvoice("INV-0110", 90000n);
     await hm.db.update(invoices).set({ grossCents: 120000n, remainingCents: 120000n }).where(eq(invoices.id, id));

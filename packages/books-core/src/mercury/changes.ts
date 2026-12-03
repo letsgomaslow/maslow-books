@@ -11,6 +11,7 @@ import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { assertNoInvoicePayment } from "../ledger/edit.ts";
 import { assertDateOpen, isLocked } from "../ledger/entry-validation.ts";
 import { postEntry } from "../ledger/post.ts";
+import { assertPriorPeriodAllowed, type PriorPeriodOptions } from "../members/roles.ts";
 import { addDays } from "../reports/periods.ts";
 import { loadMercuryCompany, MercuryError } from "./errors.ts";
 import type { ReviewNote } from "./review-state.ts";
@@ -77,9 +78,10 @@ async function editToMercury(tx: Tx, companyId: string, c: Change, b: Booked) {
  * original, dated the original's day when open, else the first open day (a prior-period correction). The original,
  * locked or not, is never edited.
  */
-async function reverse(tx: Tx, companyId: string, c: Change, b: Booked, actor: string) {
+async function reverse(tx: Tx, companyId: string, c: Change, b: Booked, actor: string, opts: PriorPeriodOptions) {
   const locked = await lockedThrough(tx, companyId);
   const prior = isLocked(b.entry.entryDate, locked);
+  if (prior) assertPriorPeriodAllowed(opts);
   const date = prior && locked ? addDays(locked, 1) : b.entry.entryDate;
   const lines = [b.bank, ...b.others].map((l) => ({
     ledgerId: l.ledgerId,
@@ -96,16 +98,23 @@ async function reverse(tx: Tx, companyId: string, c: Change, b: Booked, actor: s
  * Applies what Mercury changed, in one audited transaction (`mercury.apply_change`), and settles the change.
  * `CLOSED_PERIOD` for an amount or date change on a locked entry (the owner posts a correcting entry instead);
  * `MERCURY_CHANGE_UNSUPPORTED` for an amount or date change on a split entry; `MATCHED_TO_INVOICE` while the deposit
- * pays an invoice; the mirror is read-only.
+ * pays an invoice; `PRIOR_PERIOD_NOT_ALLOWED` for a locked entry's reversal without `allowPriorPeriod`; the mirror is
+ * read-only.
  */
-export async function applyMercuryChange(db: BooksDb, companyId: string, mercuryId: string, actor: string) {
+export async function applyMercuryChange(
+  db: BooksDb,
+  companyId: string,
+  mercuryId: string,
+  actor: string,
+  opts: PriorPeriodOptions = {},
+) {
   await db.transaction(async (tx) => {
     await loadMercuryCompany(tx, companyId);
     const c = await loadChange(tx, companyId, mercuryId);
     const b = await bookedEntry(tx, companyId, c.bankTransactionId);
     // A deposit that pays an invoice changes only once it is unmatched (its amount is what the invoice was paid).
     await assertNoInvoicePayment(tx, [b.bank.id]);
-    const done = c.status ? await reverse(tx, companyId, c, b, actor) : await editToMercury(tx, companyId, c, b);
+    const done = c.status ? await reverse(tx, companyId, c, b, actor, opts) : await editToMercury(tx, companyId, c, b);
     await tx
       .update(mercuryTransactions)
       .set({ state: done.state, review: null })

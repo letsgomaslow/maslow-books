@@ -503,6 +503,34 @@ describe("match", () => {
     });
   });
 
+  it("a picked ledger of another business is UNKNOWN_LEDGER, whether or not a line needs one; its own are as before", async () => {
+    const s = await scene();
+    const { id: otherId } = await createCompany(s.db, {
+      name: "Other",
+      booksStartDate: "2025-01-01",
+      chart: "starter",
+    });
+    const theirs = await ledgerByCode(s.db, otherId, "43600");
+    const own = { description: "Work", ledgerId: s.sales, amountCents: 100000n };
+    const none = { description: "Sales tax", ledgerId: null, amountCents: 8000n };
+    const mapped = await addOpenInvoice(s.db, s.companyId, { grossCents: 100000n, lines: [own] });
+    const unmapped = await addOpenInvoice(s.db, s.companyId, { grossCents: 108000n, lines: [own, none] });
+    const full = await addDeposit(s, { date: "2026-02-10", cents: 100000n });
+    const taxed = await addDeposit(s, { date: "2026-02-11", cents: 108000n });
+    const match = (invoiceId: string, bankTransactionId: string, ledgerForUnmapped: string) =>
+      matchInvoicePayment(s.db, s.companyId, { invoiceId, bankTransactionId, ledgerForUnmapped }, "test");
+    for (const foreign of [theirs, "nope"]) {
+      expect(await rejectCode(match(mapped, full.bankTransactionId, foreign))).toBe("UNKNOWN_LEDGER");
+      expect(await rejectCode(match(unmapped, taxed.bankTransactionId, foreign))).toBe("UNKNOWN_LEDGER");
+    }
+    expect(await applicationsOf(s.db, mapped)).toEqual([]);
+    // Its own ledger that isn't revenue: refused where a line needs one, ignored where none does.
+    const bank = await ledgerByCode(s.db, s.companyId, "1101");
+    expect(await rejectCode(match(unmapped, taxed.bankTransactionId, bank))).toBe("LINE_NEEDS_LEDGER");
+    await match(mapped, full.bankTransactionId, bank);
+    expect(await categoryLines(s.db, full.entryId)).toEqual([{ ledgerId: s.sales, amountCents: -100000n }]);
+  });
+
   it("a $0 line with no ledger asks for none on a full payment (nothing is booked to it)", async () => {
     const s = await scene();
     const lines = [

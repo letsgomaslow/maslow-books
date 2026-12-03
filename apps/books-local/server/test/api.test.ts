@@ -378,6 +378,27 @@ describe("ledgers", () => {
 });
 
 describe("ledger update fields deferred to Plan 3", () => {
+  it("a parent code the business doesn't have, or one that makes a loop, is 422, not a 500", async () => {
+    const travel = { name: "T", type: "expense", subType: "operatingExpenses", normalSide: "debit" };
+    const meals = await ledgerByCode("55500");
+    const unknown = await call<ErrorBody>(h, "POST", w("/ledgers"), {
+      ...travel,
+      sortCode: "56100",
+      parentKey: "no-such-code",
+    });
+    expect([unknown.status, unknown.body.error]).toEqual([
+      422,
+      { code: "UNKNOWN_LEDGER", message: 'Unknown parentKey "no-such-code" for ledger 56100' },
+    ]);
+    for (const [parentKey, code] of [
+      ["no-such-code", "UNKNOWN_LEDGER"],
+      ["55500", "LEDGER_PARENT_LOOP"],
+    ]) {
+      const r = await call<ErrorBody>(h, "PUT", w(`/ledgers/${meals.id}`), { parentKey });
+      expect([r.status, r.body.error.code]).toEqual([422, code]);
+    }
+  });
+
   it("PUT /ledgers/:id ignores openingBalanceCents and financialAccountType (stripped, like any unknown field)", async () => {
     const meals = await ledgerByCode("55500");
     const full = flatten((await call<(Node & Record<string, unknown>)[]>(h, "GET", w("/ledgers"))).body);

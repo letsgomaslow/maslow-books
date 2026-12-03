@@ -1016,6 +1016,55 @@ describe("card-payment worksheet", () => {
     });
   });
 
+  describe("allowPriorPeriod: false (a bookkeeper)", () => {
+    const NO = { allowPriorPeriod: false };
+    const refused = { name: "RoleError", code: "PRIOR_PERIOD_NOT_ALLOWED" };
+
+    it("refuses a closed payment, and a batch with one, before anything is written; the preview refuses the same", async () => {
+      const companyId = await fresh();
+      const card = await accountOf(companyId, "2101");
+      const pay = await openPayment(companyId);
+      await cardRow(companyId, "2026-02-18", 12000n);
+      await detect(companyId);
+      const closed = (await e4(companyId)).taskId;
+      const open = (await taskFor(companyId, pay.entryId)).id;
+      const audited = () => db.$count(auditLog, eq(auditLog.companyId, companyId));
+      const before = await audited();
+      for (const taskIds of [[closed], [open, closed]]) {
+        const input = { taskIds, cardSourceAccountId: card };
+        await expect(previewCardPaid(db, companyId, input, NO)).rejects.toMatchObject(refused);
+        await expect(recordCardPaid(db, companyId, input, "me", NO)).rejects.toMatchObject(refused);
+      }
+      expect(await audited()).toBe(before);
+      expect((await taskFor(companyId, pay.entryId)).status).toBe("open");
+      expect((await e4(companyId)).status).toBe("open");
+      expect(await linesOf(pay.entryId)).toEqual({ "1101": -12000n, "21000": 12000n });
+      const both = { taskIds: [open, closed], cardSourceAccountId: card };
+      expect(await recordCardPaid(db, companyId, both, "me", { allowPriorPeriod: true })).toMatchObject({
+        corrected: 1,
+        recategorized: 1,
+      });
+    });
+
+    it("still records an open payment, and resolves a closed one that posts nothing", async () => {
+      const companyId = await fresh();
+      const card = await accountOf(companyId, "2101");
+      const pay = await openPayment(companyId);
+      await cardRow(companyId, "2026-02-18", 12000n);
+      let settled = { btId: "", entryId: "" };
+      await unlocked(companyId, async () => {
+        settled = await bankEntry(companyId, { date: "2025-09-15", bank: "1101", other: "2101", bankCents: -8000n });
+      });
+      await detect(companyId);
+      const ids = [(await taskFor(companyId, pay.entryId)).id, (await taskFor(companyId, settled.entryId)).id];
+      const input = { taskIds: ids, cardSourceAccountId: card };
+      const plan = await previewCardPaid(db, companyId, input, NO);
+      expect(plan.map((p) => p.action).sort()).toEqual(["recategorize", "resolveOnly"]);
+      const done = { corrected: 0, recategorized: 1, unchanged: 1 };
+      expect(await recordCardPaid(db, companyId, input, "me", NO)).toEqual(done);
+    });
+  });
+
   describe("counterpart classification (final fix wave C-I2)", () => {
     /** The card's "payment received" row with its other side on `other`. */
     const cardRowOn = (companyId: string, date: string, cents: bigint, other: string) =>

@@ -28,7 +28,7 @@ import {
   taxSummaryQuery,
   yearQuery,
 } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, requireRole } from "../scope.ts";
 
 /**
  * Tax lines: a form's line catalog for a tax year (or the latest earlier one), the ledger → line mapping with each
@@ -39,22 +39,22 @@ import { ACTOR, companyOf } from "../scope.ts";
  */
 export function taxRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
-  router.get("/tax/catalog", (req, res) => {
+  router.get("/tax/catalog", requireRole("viewer"), (req, res) => {
     const { form, year } = parse(taxQuery, req.query);
     sendJson(res, catalogFor(form, year));
   });
-  router.get("/tax/mapping", async (req, res) => {
+  router.get("/tax/mapping", requireRole("viewer"), async (req, res) => {
     const { form, year } = parse(taxQuery, req.query);
     sendJson(res, await listTaxMapping(db, companyOf(res).id, { form, taxYear: year }));
   });
-  router.put("/tax/mapping", async (req, res) => {
-    sendJson(res, await setLedgerTaxLine(db, companyOf(res).id, parse(taxMappingBody, req.body), ACTOR));
+  router.put("/tax/mapping", requireRole("accountant"), async (req, res) => {
+    sendJson(res, await setLedgerTaxLine(db, companyOf(res).id, parse(taxMappingBody, req.body), actorOf(res)));
   });
-  router.get("/tax/summary", async (req, res) => {
+  router.get("/tax/summary", requireRole("viewer"), async (req, res) => {
     const { form, year } = parse(taxSummaryQuery, req.query);
     sendJson(res, await taxSummary(db, companyOf(res).id, { taxYear: year, form }));
   });
-  router.get("/tax/summary.csv", async (req, res) => {
+  router.get("/tax/summary.csv", requireRole("viewer"), async (req, res) => {
     const { form, year } = parse(taxSummaryQuery, req.query);
     const summary = await taxSummary(db, companyOf(res).id, { taxYear: year, form });
     res.set({
@@ -64,7 +64,7 @@ export function taxRoutes(db: BooksDb): Router {
     });
     res.status(200).send(taxSummaryCsv(summary));
   });
-  router.get("/tax/year-end", async (req, res) => {
+  router.get("/tax/year-end", requireRole("viewer"), async (req, res) => {
     const { year } = parse(yearQuery, req.query);
     sendJson(res, await yearEndChecklist(db, companyOf(res).id, { taxYear: year }));
   });
@@ -80,28 +80,28 @@ async function yearFor(db: BooksDb, companyId: string, year: number | undefined)
 }
 
 function taxMoneyRoutes(db: BooksDb, router: Router): void {
-  router.get("/tax/estimated", async (req, res) => {
+  router.get("/tax/estimated", requireRole("viewer"), async (req, res) => {
     const { year } = parse(taxMoneyQuery, req.query);
     const { classification, taxYear } = await yearFor(db, companyOf(res).id, year);
     sendJson(res, { taxYear, ...estimatedTaxDates(classification, taxYear) });
   });
-  router.get("/tax/money", async (req, res) => {
+  router.get("/tax/money", requireRole("viewer"), async (req, res) => {
     const { year } = parse(taxMoneyQuery, req.query);
     const { today, taxYear } = await yearFor(db, companyOf(res).id, year);
     sendJson(res, await taxMoney(db, companyOf(res).id, { taxYear, today }));
   });
-  router.get("/tax/money/settings", async (req, res) => {
+  router.get("/tax/money/settings", requireRole("viewer"), async (req, res) => {
     const { year } = parse(taxMoneyQuery, req.query);
     const { taxYear } = await yearFor(db, companyOf(res).id, year);
     sendJson(res, await getTaxMoneySettings(db, companyOf(res).id, taxYear));
   });
-  router.put("/tax/money/settings", async (req, res) => {
+  router.put("/tax/money/settings", requireRole("accountant"), async (req, res) => {
     const body = parse(taxMoneySettingsBody, req.body);
-    sendJson(res, await updateTaxMoneySettings(db, companyOf(res).id, body, ACTOR));
+    sendJson(res, await updateTaxMoneySettings(db, companyOf(res).id, body, actorOf(res)));
   });
-  router.put("/tax/money/paid", async (req, res) => {
+  router.put("/tax/money/paid", requireRole("accountant"), async (req, res) => {
     const { taxYear, installment, paidOn } = parse(taxMoneyPaidBody, req.body);
-    await setInstallmentPaid(db, companyOf(res).id, taxYear, installment, paidOn, ACTOR);
+    await setInstallmentPaid(db, companyOf(res).id, taxYear, installment, paidOn, actorOf(res));
     res.status(204).end();
   });
 }

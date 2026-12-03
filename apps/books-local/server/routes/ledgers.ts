@@ -11,7 +11,7 @@ import {
 import { Router } from "express";
 import { sendJson } from "../json.ts";
 import { ledgerCreateBody, ledgerUpdateBody, parse } from "../schemas.ts";
-import { ACTOR, companyOf } from "../scope.ts";
+import { actorOf, companyOf, requireRole } from "../scope.ts";
 
 export type BalancedNode = Omit<LedgerNode, "children"> & { balanceCents: bigint; children: BalancedNode[] };
 
@@ -30,7 +30,7 @@ function withBalances(nodes: LedgerNode[], debitPositive: Map<string, bigint>): 
 export function ledgerRoutes(db: BooksDb): Router {
   const router = Router({ mergeParams: true });
 
-  router.get("/ledgers", async (_req, res) => {
+  router.get("/ledgers", requireRole("viewer"), async (_req, res) => {
     const companyId = companyOf(res).id;
     const [tree, tb] = await Promise.all([
       ledgerTree(db, companyId),
@@ -39,17 +39,17 @@ export function ledgerRoutes(db: BooksDb): Router {
     sendJson(res, withBalances(tree, new Map(tb.rows.map((r) => [r.ledgerId, r.debitCents - r.creditCents]))));
   });
 
-  router.post("/ledgers", async (req, res) => {
-    sendJson(res, await createLedger(db, companyOf(res).id, parse(ledgerCreateBody, req.body), ACTOR), 201);
+  router.post("/ledgers", requireRole("bookkeeper"), async (req, res) => {
+    sendJson(res, await createLedger(db, companyOf(res).id, parse(ledgerCreateBody, req.body), actorOf(res)), 201);
   });
 
-  router.put("/ledgers/:id", async (req, res) => {
-    await updateLedger(db, companyOf(res).id, req.params.id, parse(ledgerUpdateBody, req.body), ACTOR);
+  router.put("/ledgers/:id", requireRole("bookkeeper"), async (req, res) => {
+    await updateLedger(db, companyOf(res).id, req.params.id, parse(ledgerUpdateBody, req.body), actorOf(res));
     sendJson(res, { id: req.params.id });
   });
 
-  router.post("/ledgers/:id/archive", async (req, res) => {
-    await archiveLedger(db, companyOf(res).id, req.params.id, ACTOR);
+  router.post("/ledgers/:id/archive", requireRole("bookkeeper"), async (req, res) => {
+    await archiveLedger(db, companyOf(res).id, req.params.id, actorOf(res));
     sendJson(res, { id: req.params.id });
   });
   return router;

@@ -2,7 +2,8 @@ import { postEntry, schema } from "@maslow/books-core";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CARD_PAYMENT_ERRORS } from "../errors.ts";
-import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
+import { cardPaymentRoutes } from "../routes/card-payments.ts";
+import { call, callAs, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 let h: Harness;
 beforeAll(async () => {
@@ -149,6 +150,27 @@ describe("POST /card-payments/paid", () => {
     }
   });
 
+  it("a closed month's payment is 403 for a bookkeeper, on the preview too; an accountant may preview it", async () => {
+    const { taskId, card } = await e4AndCard();
+    const body = { taskIds: [taskId], cardSourceAccountId: card };
+    const routes = cardPaymentRoutes(h.db);
+    for (const path of ["/card-payments/preview", "/card-payments/paid"]) {
+      const r = await callAs<ErrorBody>("bookkeeper", routes, "POST", w(path), body);
+      expect(r).toEqual({
+        status: 403,
+        body: {
+          error: {
+            code: "PRIOR_PERIOD_NOT_ALLOWED",
+            message: "Only an accountant or the owner can post or undo a correction for a closed month.",
+          },
+        },
+      });
+    }
+    expect((await worksheet()).rows).toHaveLength(1);
+    const ok = await callAs<{ action: string }[]>("accountant", routes, "POST", w("/card-payments/preview"), body);
+    expect([ok.status, ok.body[0]?.action]).toEqual([200, "correct"]);
+  });
+
   it("POST paid returns counts", async () => {
     const { taskId, card } = await e4AndCard();
     const r = await call(h, "POST", w("/card-payments/paid"), { taskIds: [taskId], cardSourceAccountId: card });
@@ -179,6 +201,24 @@ describe("POST /card-payments/paid", () => {
     for (const [code, { message }] of Object.entries(CARD_PAYMENT_ERRORS)) {
       expect(message).not.toContain(code);
       expect(message).not.toMatch(/[A-Z]{2,}_[A-Z]/);
+    }
+  });
+});
+
+describe("an accountant", () => {
+  it("may record a closed month's payment", async () => {
+    const own = await startHarness();
+    try {
+      await own.db.update(schema.sourceAccounts).set({ origin: "csv" });
+      const base = `/api/companies/${own.workingId}`;
+      await call(own, "POST", `${base}/tasks/refresh`, { asOf: "2026-03-31" });
+      const { rows, cards } = (await call<Worksheet>(own, "GET", `${base}/card-payments`)).body;
+      expect(rows[0]?.locked).toBe(true);
+      const body = { taskIds: [rows[0]?.taskId], cardSourceAccountId: cards[0]?.sourceAccountId };
+      const r = await callAs("accountant", cardPaymentRoutes(own.db), "POST", `${base}/card-payments/paid`, body);
+      expect(r).toEqual({ status: 200, body: { corrected: 1, recategorized: 0, unchanged: 0 } });
+    } finally {
+      await own.close();
     }
   });
 });

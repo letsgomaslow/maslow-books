@@ -24,6 +24,7 @@ import { postPriorPeriodCorrection } from "../ledger/corrections.ts";
 import { assertNoInvoicePayment, recategorizeEntry, type Split } from "../ledger/edit.ts";
 import { assertDateOpen, isLocked, validateDate } from "../ledger/entry-validation.ts";
 import { NotFoundError } from "../ledger/errors.ts";
+import { assertPriorPeriodAllowed, type PriorPeriodOptions } from "../members/roles.ts";
 import type { Cents } from "../money.ts";
 import { inList } from "../queries/shared.ts";
 import { addDays } from "../reports/periods.ts";
@@ -576,7 +577,8 @@ interface CardPaidPlan {
 
 /**
  * One payment's plan, with the refusals its posting would raise checked here, before anything is written: the
- * correction date's (INVALID_DATE, CLOSED_PERIOD) and the recategorize's MATCHED_TO_INVOICE, by their own checks.
+ * correction itself, for a caller who may not post one (PRIOR_PERIOD_NOT_ALLOWED), its date's (INVALID_DATE,
+ * CLOSED_PERIOD) and the recategorize's MATCHED_TO_INVOICE, by their own checks.
  */
 async function planPayment(
   tx: DbOrTx,
@@ -584,6 +586,7 @@ async function planPayment(
   card: Card,
   p: CardPaymentRow,
   dates: { closeDate: string | null; correctionDate: string | null },
+  opts: PriorPeriodOptions,
 ): Promise<PlannedPayment> {
   // A closed entry posts on the correction date; an open one stays on its own date.
   const postingDate = p.locked ? (dates.correctionDate ?? p.date) : p.date;
@@ -593,6 +596,7 @@ async function planPayment(
   const action: CardPaidAction = moved.length === 0 ? "resolveOnly" : p.locked ? "correct" : "recategorize";
   const date = action === "correct" ? postingDate : p.date;
   if (action === "correct") {
+    assertPriorPeriodAllowed(opts);
     validateDate(date);
     assertDateOpen(date, dates.closeDate);
   }
@@ -617,6 +621,7 @@ async function planCardPaid(
   companyId: string,
   { closeDate }: CompanyState,
   input: CardPaidInput,
+  opts: PriorPeriodOptions,
 ): Promise<CardPaidPlan> {
   const card = await loadCard(tx, companyId, input.cardSourceAccountId);
   const ids = [...new Set(input.taskIds)];
@@ -629,15 +634,21 @@ async function planCardPaid(
   const found = await withCounterparts(tx, companyId, rows, closeDate);
   const correctionDate = input.correctionDate ?? (closeDate === null ? null : addDays(closeDate, 1));
   const payments: PlannedPayment[] = [];
-  for (const p of found) payments.push(await planPayment(tx, companyId, card, p, { closeDate, correctionDate }));
+  const dates = { closeDate, correctionDate };
+  for (const p of found) payments.push(await planPayment(tx, companyId, card, p, dates, opts));
   return { card, payments };
 }
 
 /** What `recordCardPaid` would post for each task (ruling G7), from the same plan; refuses as it does, writes nothing. */
-export async function previewCardPaid(db: DbOrTx, companyId: string, input: CardPaidInput): Promise<CardPaidPreview[]> {
+export async function previewCardPaid(
+  db: DbOrTx,
+  companyId: string,
+  input: CardPaidInput,
+  opts: PriorPeriodOptions = {},
+): Promise<CardPaidPreview[]> {
   return db.transaction(async (tx) => {
     const company = await assertWritableCompany(tx, companyId); // no lock: a preview never waits for a writer
-    const { payments } = await planCardPaid(tx, companyId, company, input);
+    const { payments } = await planCardPaid(tx, companyId, company, input, opts);
     return payments.map((pp) => ({
       taskId: pp.payment.taskId,
       action: pp.action,
@@ -732,10 +743,11 @@ export async function recordCardPaid(
   companyId: string,
   input: CardPaidInput,
   actor: string,
+  opts: PriorPeriodOptions = {},
 ): Promise<CardPaidResult> {
   return db.transaction(async (tx) => {
     const company = await loadWritableCompany(tx, companyId);
-    const { card, payments } = await planCardPaid(tx, companyId, company, input);
+    const { card, payments } = await planCardPaid(tx, companyId, company, input, opts);
     const result: CardPaidResult = { corrected: 0, recategorized: 0, unchanged: 0 };
     for (const pp of payments) {
       await postPlanned(tx, companyId, pp, card, actor);

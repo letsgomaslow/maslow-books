@@ -16,7 +16,7 @@ import {
 import { type Response, Router } from "express";
 import { sendJson } from "../json.ts";
 import { companyCreateBody, companyRenameBody, demoBody, parse } from "../schemas.ts";
-import { ACTOR } from "../scope.ts";
+import { access, actorOf, companyOf, requireRole } from "../scope.ts";
 
 async function summary(db: BooksDb, id: string): Promise<CompanySummary> {
   const company = (await listCompanies(db)).find((c) => c.id === id);
@@ -36,7 +36,7 @@ async function openDemo(db: BooksDb, store: FileStore, reset: boolean, res: Resp
     });
   }
   try {
-    const { companyId } = await createDemoBusiness(db, store, { today: localToday() }, ACTOR);
+    const { companyId } = await createDemoBusiness(db, store, { today: localToday() }, actorOf(res));
     sendJson(res, await summary(db, companyId), 201);
   } catch (e) {
     if (!(e instanceof DemoError) || e.code !== "DEMO_EXISTS") throw e;
@@ -44,25 +44,37 @@ async function openDemo(db: BooksDb, store: FileStore, reset: boolean, res: Resp
   }
 }
 
-/** The business list, creating a business (with the starter chart) or the demo, renaming one and finishing onboarding. */
-export function companyRoutes(db: BooksDb, deps: { store: FileStore }): Router {
+/** Outside any business: the business list, and creating a business (with the starter chart). */
+export function companyRoutes(db: BooksDb): Router {
   const router = Router();
-  router.get("/", async (_req, res) => sendJson(res, await listCompanies(db)));
-  router.post("/demo", async (req, res) => {
-    const { reset } = parse(demoBody, req.body ?? {});
-    await openDemo(db, deps.store, reset === true, res);
-  });
-  router.post("/", async (req, res) => {
+  router.get("/", access("signedIn"), async (_req, res) => sendJson(res, await listCompanies(db)));
+  router.post("/", access("approvedCreator"), async (req, res) => {
     const body = parse(companyCreateBody, req.body);
-    const { id } = await createCompany(db, { ...body, chart: "starter" }, ACTOR);
+    const { id } = await createCompany(db, { ...body, chart: "starter" }, actorOf(res));
     sendJson(res, await summary(db, id), 201);
   });
-  router.put("/:companyId/name", async (req, res) => {
-    const { name } = parse(companyRenameBody, req.body);
-    sendJson(res, await renameCompany(db, req.params.companyId, name, ACTOR));
+  return router;
+}
+
+/** The local app's demo business: there is one per database. */
+export function demoRoutes(db: BooksDb, store: FileStore): Router {
+  const router = Router();
+  router.post("/demo", access("localOnly"), async (req, res) => {
+    const { reset } = parse(demoBody, req.body ?? {});
+    await openDemo(db, store, reset === true, res);
   });
-  router.post("/:companyId/onboarding/complete", async (req, res) => {
-    await completeOnboarding(db, req.params.companyId, ACTOR);
+  return router;
+}
+
+/** The business itself: renaming it and finishing its onboarding. */
+export function companySettingsRoutes(db: BooksDb): Router {
+  const router = Router({ mergeParams: true });
+  router.put("/name", requireRole("owner"), async (req, res) => {
+    const { name } = parse(companyRenameBody, req.body);
+    sendJson(res, await renameCompany(db, companyOf(res).id, name, actorOf(res)));
+  });
+  router.post("/onboarding/complete", requireRole("owner"), async (_req, res) => {
+    await completeOnboarding(db, companyOf(res).id, actorOf(res));
     res.status(204).end();
   });
   return router;

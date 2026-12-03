@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { ledgers, rules } from "../db/schema.ts";
+import { ledgers, rules, sourceAccounts } from "../db/schema.ts";
 import { assertRuleCategory } from "../import/category-target.ts";
 import { normalizeDescription } from "../import/dedupe.ts";
 import { refreshOtherBatches } from "../import/stage.ts";
@@ -130,9 +130,20 @@ const auditable = (v: unknown): unknown =>
 /** Staged statements pick up the change: their rule categories are worked out again. */
 const restage = (tx: Tx, companyId: string) => refreshOtherBatches(tx, companyId, "");
 
+/** The account a rule is limited to must be one of the company's. */
+async function assertOwnAccount(tx: Tx, companyId: string, id: string | undefined): Promise<void> {
+  if (id === undefined) return;
+  const [found] = await tx
+    .select({ id: sourceAccounts.id })
+    .from(sourceAccounts)
+    .where(and(eq(sourceAccounts.companyId, companyId), eq(sourceAccounts.id, id)));
+  if (!found) throw new NotFoundError(`Source account ${id} not found`);
+}
+
 /**
  * Add a rule (it goes after the last: `max(priority) + 10`) or change one (`id`). Checks READ_ONLY_COMPANY,
- * RULE_EMPTY, UNKNOWN_LEDGER and NOT_FOUND; audited `rule.save`; staged statements are re-categorized.
+ * RULE_EMPTY, UNKNOWN_LEDGER and NOT_FOUND (the account to match, then the rule); audited `rule.save`; staged
+ * statements are re-categorized.
  */
 export async function saveRule(db: DbOrTx, companyId: string, input: RuleInput, actor: string): Promise<RuleView> {
   return db.transaction(async (tx) => {
@@ -140,6 +151,7 @@ export async function saveRule(db: DbOrTx, companyId: string, input: RuleInput, 
     const match = cleanMatch(input.match);
     await assertLedgersExist(tx, companyId, [input.ledgerId]);
     await assertRuleCategory(tx, companyId, input.ledgerId);
+    await assertOwnAccount(tx, companyId, match.sourceAccountId);
     const before = input.id ? await loadRuleRow(tx, companyId, input.id) : null;
     const [last] = await tx
       .select({ max: sql<number | null>`max(${rules.priority})` })

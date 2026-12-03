@@ -49,6 +49,27 @@ describe("createLedger / updateLedger", () => {
     expect(row?.parentId).toBe(s.expense);
   });
 
+  it("a parent the business doesn't have is UNKNOWN_LEDGER, and one that would make a loop LEDGER_PARENT_LOOP", async () => {
+    const s = await seedBasicCompany(db);
+    const { id: other } = await createCompany(db, { name: "Other", booksStartDate: "2025-01-01" });
+    await createLedger(db, other, { ...expense, sortCode: "99123" }, "t");
+    const unknown = { name: "EntryValidationError", code: "UNKNOWN_LEDGER" };
+    for (const parentKey of ["99123", "nope"]) {
+      await expect(createLedger(db, s.companyId, { ...expense, parentKey }, "t")).rejects.toMatchObject(unknown);
+      await expect(updateLedger(db, s.companyId, s.expense, { parentKey }, "t")).rejects.toMatchObject(unknown);
+    }
+    expect(await find(s.companyId, "56000")).toBeUndefined();
+    await createLedger(db, s.companyId, { ...expense, parentKey: "54000" }, "t");
+    for (const parentKey of ["56000", "54000"]) {
+      await expect(updateLedger(db, s.companyId, s.expense, { parentKey }, "t")).rejects.toMatchObject({
+        name: "EntryValidationError",
+        code: "LEDGER_PARENT_LOOP",
+        message: "Ledger 54000: that parent would create a parent cycle",
+      });
+    }
+    expect((await find(s.companyId, "54000"))?.parentId).toBeNull();
+  });
+
   it("LEDGER_EXISTS on a duplicate sort code", async () => {
     const s = await seedBasicCompany(db);
     await createLedger(db, s.companyId, expense, "t");

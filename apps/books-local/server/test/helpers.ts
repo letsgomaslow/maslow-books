@@ -13,8 +13,12 @@ import {
   listJournalEntries,
   listTransactions,
   openDatabase,
+  type Role,
 } from "@maslow/books-core";
+import express, { type Express, type RequestHandler } from "express";
 import { type AppOptions, createApp } from "../app.ts";
+import { errorHandler } from "../errors.ts";
+import type { Caller } from "../scope.ts";
 
 export const FIXTURE = fileURLToPath(
   new URL("../../../../packages/books-core/test/fixtures/mercury-export-mini", import.meta.url),
@@ -45,19 +49,15 @@ export async function startHarness(opts: AppOptions = {}): Promise<Harness> {
   const workingId = await importInto(db, "Working books", "working");
   const mirrorId = await importInto(db, "Mercury mirror", "mirror");
   const filesDir = await mkdtemp(join(tmpdir(), "books-local-files-"));
-  const server: Server = await new Promise((resolve) => {
-    const s = createApp(db, { filesDir, ...opts }).listen(0, "127.0.0.1", () => resolve(s));
-  });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const served = await serve(createApp(db, { filesDir, ...opts }));
   return {
     db,
-    base,
+    base: served.base,
     workingId,
     mirrorId,
     filesDir,
     close: async () => {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await served.close();
       await closeDatabase(db);
       await rm(filesDir, { recursive: true, force: true });
     },
@@ -69,7 +69,12 @@ export interface Reply<T = unknown> {
   body: T;
 }
 
-export async function call<T = unknown>(h: Harness, method: string, path: string, body?: unknown): Promise<Reply<T>> {
+export async function call<T = unknown>(
+  h: Pick<Harness, "base">,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Reply<T>> {
   const res = await fetch(`${h.base}${path}`, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
@@ -94,4 +99,46 @@ export async function journalEntryId(db: BooksDb, companyId: string, prefix: str
   const row = rows.find((r) => r.description.startsWith(prefix));
   if (!row) throw new Error(`no journal entry starting "${prefix}"`);
   return row.entryId;
+}
+
+/** An app on a random port: its address, and how to stop it. */
+export async function serve(app: Express): Promise<{ base: string; close(): Promise<void> }> {
+  const server: Server = await new Promise((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  return {
+    base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/**
+ * One request to `router`, mounted under `/api/companies/:companyId` as the app mounts it, by someone who has `role` in
+ * the business (the local app is always the owner). Their actor is `test-<role>`.
+ */
+export async function callAs<T = unknown>(
+  role: Role,
+  router: RequestHandler,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Reply<T>> {
+  const app = express();
+  app.use(express.json());
+  const scope: RequestHandler = (req, res, next) => {
+    res.locals.company = { id: req.params.companyId };
+    res.locals.caller = { actor: `test-${role}`, role } satisfies Caller;
+    next();
+  };
+  app.use("/api/companies/:companyId", scope, router);
+  app.use(errorHandler);
+  const served = await serve(app);
+  try {
+    return await call<T>(served, method, path, body);
+  } finally {
+    await served.close();
+  }
 }

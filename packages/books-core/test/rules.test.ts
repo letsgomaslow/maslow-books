@@ -91,10 +91,10 @@ describe("matching", () => {
         direction: "out",
         minCents: 1000n,
         maxCents: 5000n,
-        sourceAccountId: "a",
+        sourceAccountId: checking.id,
       },
     });
-    const at = (amountCents: bigint, sourceAccountId = "a") =>
+    const at = (amountCents: bigint, sourceAccountId = checking.id) =>
       firstMatchingRule([r], { description: "ACME SUPPLY", amountCents, sourceAccountId })?.id ?? null;
     expect(at(-2000n)).toBe(r.id);
     expect(at(-1000n)).toBe(r.id);
@@ -104,7 +104,11 @@ describe("matching", () => {
     expect(at(-6000n)).toBeNull();
     expect(at(-2000n, "b")).toBeNull();
     expect(
-      firstMatchingRule([{ ...r, enabled: false }], { description: "ACME", amountCents: -2000n, sourceAccountId: "a" }),
+      firstMatchingRule([{ ...r, enabled: false }], {
+        description: "ACME",
+        amountCents: -2000n,
+        sourceAccountId: checking.id,
+      }),
     ).toBeNull();
     const suggestions = await rulesSuggester([r]).suggest([
       { description: "ACME SUPPLY", amountCents: -2000n },
@@ -143,6 +147,21 @@ describe("saving rules", () => {
     expect(await books.auditCount("rule.save")).toBe(3);
     expect(await books.auditCount("rule.reorder")).toBe(1);
     expect(await books.auditCount("rule.delete")).toBe(1);
+  });
+
+  it("an account to match must be one of the business's own, checked after the ledger", async () => {
+    const other = await starterBooks(db);
+    const theirs = await other.account("Their checking", "checking");
+    const save = (sourceAccountId: string, extra: { id?: string; ledgerId?: string } = {}) =>
+      rule("Cloud", ["CLOUD"], "54020", { match: { descriptionContains: ["CLOUD"], sourceAccountId }, ...extra });
+    await expect(save(theirs.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(save("nope")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(save(theirs.id, { ledgerId: "nope" })).rejects.toMatchObject({ code: "UNKNOWN_LEDGER" });
+    expect(await listRules(db, books.companyId)).toEqual([]);
+    const mine = await save(checking.id);
+    expect(mine.match.sourceAccountId).toBe(checking.id);
+    await expect(save(theirs.id, { id: mine.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await listRules(db, books.companyId)).toEqual([mine]);
   });
 
   it("the mirror is read-only", async () => {

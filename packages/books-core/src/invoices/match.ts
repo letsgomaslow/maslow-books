@@ -17,7 +17,7 @@ import { uncategorizedLedger } from "../import/uncategorized.ts";
 import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { type CompanyState, loadWritableCompany } from "../ledger/company-state.ts";
 import { recategorizeEntry, type Split } from "../ledger/edit.ts";
-import { assertDateOpen } from "../ledger/entry-validation.ts";
+import { assertDateOpen, assertLedgersExist } from "../ledger/entry-validation.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
 import { loadInvoice, orderedLines, sharedDepositSql } from "./detail.ts";
@@ -98,9 +98,11 @@ async function assertRevenueLedger(tx: Tx, companyId: string, ledgerId: string):
 
 /**
  * The deposit's new category lines (zero shares dropped, ruling G14), and the ledger picked for unmapped lines. A
- * ledger is needed only when a line with no ledger gets a share: one nothing is booked to asks for none.
+ * ledger is needed only when a line with no ledger gets a share: one nothing is booked to asks for none. A picked one
+ * must be the company's all the same (UNKNOWN_LEDGER).
  */
 async function splitsFor(tx: Tx, companyId: string, invoice: StoredInvoice, amount: Cents, picked: string | undefined) {
+  if (picked !== undefined) await assertLedgersExist(tx, companyId, [picked]);
   const stored = await orderedLines(tx, invoice.id);
   const plan = planSplit(stored, invoice.grossCents, amount);
   if (plan.needsLedger && picked === undefined) {
@@ -236,9 +238,9 @@ export async function ownerDecidedEntries(db: DbOrTx, companyId: string, entryId
  * (the full amounts, or pro rata for a partial payment), marked `matched`; the application goes on its bank line with
  * the lines it replaced; the invoice owes less (`paid` at 0). A ledger picked for unmapped lines is kept on them.
  * Refuses, in order: READ_ONLY_COMPANY, NOT_FOUND, INVOICE_NOT_OPEN, CLOSED_PERIOD, NOT_A_DEPOSIT, ALREADY_MATCHED,
- * AMOUNT_EXCEEDS_REMAINING, PARTIAL_NEEDS_POSITIVE_LINES, LINE_NEEDS_LEDGER (only when a line with no ledger gets a
- * share). An `auto` match also refuses a deposit the owner decided about (`OwnerDecidedError`). Audited
- * `invoice.match`.
+ * AMOUNT_EXCEEDS_REMAINING, UNKNOWN_LEDGER (a picked ledger that isn't the company's), PARTIAL_NEEDS_POSITIVE_LINES,
+ * LINE_NEEDS_LEDGER (only when a line with no ledger gets a share). An `auto` match also refuses a deposit the owner
+ * decided about (`OwnerDecidedError`). Audited `invoice.match`.
  */
 export async function matchInvoicePayment(
   db: BooksDb,

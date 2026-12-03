@@ -13,6 +13,7 @@ import {
   refreshMercuryAccounts,
   saveMercuryToken,
   schema,
+  setCloseDate,
   updateAiSettings,
 } from "@maslow/books-core";
 import { and, eq } from "drizzle-orm";
@@ -27,7 +28,8 @@ import {
 } from "../../../../packages/books-core/test/support/mercury-sync-fixture.ts";
 import { type MercuryMock, startMercuryMock } from "../../../../packages/books-core/test/support/mock-server.ts";
 import { type MercuryScheduler, schedulerEnabled, startMercuryScheduler } from "../mercury-scheduler.ts";
-import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
+import { mercuryRoutes } from "../routes/mercury.ts";
+import { call, callAs, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 const HOUR = 3_600_000;
 const { mercuryAccounts, mercurySyncRuns } = schema;
@@ -272,5 +274,19 @@ describe("sync routes", () => {
     const again = await call<ErrorBody>(h, "POST", w("/mercury/changes/m-1/apply"));
     expect(again.status).toBe(409);
     expect(again.body.error.code).toBe("NO_MERCURY_CHANGE");
+  });
+
+  it("a change that would post into a later month is 403 for a bookkeeper, and an accountant may apply it", async () => {
+    world.txns.push(sent("m-1", CHECKING, "2026-03-03", -12));
+    await call(h, "POST", w("/mercury/sync"));
+    world.txns = [{ ...sent("m-1", CHECKING, "2026-03-03", -12), status: "reversed" }];
+    await call(h, "POST", w("/mercury/sync"));
+    await setCloseDate(h.db, h.workingId, "2026-03-04", "test");
+    const sync = { runNow: () => Promise.reject(new Error("not used")), idle: async () => {} };
+    const routes = mercuryRoutes(h.db, { secrets, baseUrl: mock.baseUrl, sync });
+    const path = w("/mercury/changes/m-1/apply");
+    const refused = await callAs<ErrorBody>("bookkeeper", routes, "POST", path);
+    expect([refused.status, refused.body.error.code]).toEqual([403, "PRIOR_PERIOD_NOT_ALLOWED"]);
+    expect(await callAs("accountant", routes, "POST", path)).toEqual({ status: 200, body: { applied: true } });
   });
 });

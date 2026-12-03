@@ -17,6 +17,7 @@ import { type Tx, writeAudit } from "../ledger/audit.ts";
 import { assertWorking, type CompanyState, loadWritableCompany, lockCompany } from "../ledger/company-state.ts";
 import { assertNoInvoicePayment } from "../ledger/edit.ts";
 import { isLocked } from "../ledger/entry-validation.ts";
+import { assertPriorPeriodAllowed, type PriorPeriodOptions } from "../members/roles.ts";
 import { releaseEntryReceipts } from "../receipts/release.ts";
 import { addRuleHits } from "../rules/rules.ts";
 import { type BatchRecord, loadBatch, loadStagedBatch } from "./batch-data.ts";
@@ -25,21 +26,19 @@ import type { BatchEffects } from "./post.ts";
 import { reanalyzeOtherBatches } from "./stage.ts";
 import { assertNoLaterMatches, assertRepointsOpen, reverseRepoints } from "./transfer-post.ts";
 import { assertNoDuplicateDependents } from "./undo-deps.ts";
-import { correctionsOf, resyncMercuryRows } from "./undo-mercury.ts";
+import { correctionsOf, resyncMercuryRows, UNDONE_ENTRY, type UndoneEntry } from "./undo-mercury.ts";
 
 /** Entries the batch posted (its bank-feed rows and held-row corrections). */
 async function batchEntries(tx: Tx, batchId: string) {
-  return tx
-    .select({ id: journalEntries.id, date: journalEntries.entryDate })
-    .from(journalEntries)
-    .where(eq(journalEntries.importBatchId, batchId));
+  return tx.select(UNDONE_ENTRY).from(journalEntries).where(eq(journalEntries.importBatchId, batchId));
 }
 
 async function assertUndoable(
   tx: Tx,
   company: CompanyState,
   batch: BatchRecord,
-  entries: { id: string; date: string }[],
+  entries: UndoneEntry[],
+  opts: PriorPeriodOptions,
 ) {
   const { closeDate } = company;
   assertWorking(company, batch.companyId);
@@ -56,6 +55,7 @@ async function assertUndoable(
   await assertRepointsOpen(tx, effectsOf(batch).repoints, closeDate);
   await assertNoLaterMatches(tx, batch.id);
   await assertNoDuplicateDependents(tx, batch.id);
+  if (entries.some((e) => e.priorPeriodCorrection)) assertPriorPeriodAllowed(opts);
 }
 
 /** MATCHED_TO_INVOICE when a deposit among the entries pays an invoice (unmatch it first). */
@@ -106,13 +106,15 @@ async function takeOut(tx: Tx, companyId: string, batch: BatchRecord, actor: str
  * Takes a posted batch back out of the books: its entries, lines and bank transactions go, and what posting changed
  * elsewhere (`effects`) is reversed. A sync batch's transactions go back to the sync, and Mercury reversals of its
  * entries leave with them. `UNDO_LOCKED` once any of it is on or before the close date; refused while a later batch
- * or the sync depends on it. Audited `import.undo`; the cleanup detectors run afterwards.
+ * or the sync depends on it, and, without `allowPriorPeriod`, when a prior-period correction would go with it
+ * (`PRIOR_PERIOD_NOT_ALLOWED`). Audited `import.undo`; the cleanup detectors run afterwards.
  */
 export async function undoBatch(
   db: BooksDb,
   companyId: string,
   batchId: string,
   actor: string,
+  opts: PriorPeriodOptions = {},
 ): Promise<{ removed: number }> {
   return db.transaction(async (tx) => {
     const company = await lockCompany(tx, companyId);
@@ -123,7 +125,7 @@ export async function undoBatch(
       batch,
       entries.map((e) => e.id),
     );
-    await assertUndoable(tx, company, batch, [...entries, ...reversals]);
+    await assertUndoable(tx, company, batch, [...entries, ...reversals], opts);
     await tx.delete(transferMatches).where(eq(transferMatches.batchId, batch.id));
     await removeEntries(
       tx,
