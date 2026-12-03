@@ -109,7 +109,42 @@ async function seedMultiLineInvoice(db: ReturnType<typeof drizzle>): Promise<voi
     ('il-w', 'w', 'i1', 'l-sales', 'Additional work', 5000)`);
 }
 
+/** Every row of the tables 0033 changes or that hold the entries, as JSON, in id order. */
+async function booksRows(db: ReturnType<typeof drizzle>): Promise<Record<string, Record<string, unknown>[]>> {
+  const out: Record<string, Record<string, unknown>[]> = {};
+  for (const table of ["companies", "audit_log", "ledgers", "source_accounts", "journal_entries", "journal_lines"]) {
+    const rows = await db.execute<{ row: Record<string, unknown> }>(
+      sql`select to_jsonb(t) as row from ${sql.identifier(table)} t order by t.id`,
+    );
+    out[table] = rows.rows.map((r) => r.row);
+  }
+  return out;
+}
+
 describe("migrations upgrade a database that already holds books", () => {
+  it("members: 0033 leaves a business, its entries and its audit rows as they were, and gives nobody access", async () => {
+    let before: Awaited<ReturnType<typeof booksRows>> = {};
+    const { db, close } = await upgradeFrom(33, async (old) => {
+      await seedPlan2Books(old);
+      await old.execute(sql`insert into audit_log (company_id, actor, action, entity_type, entity_id, "after") values
+        ('w', 'local-user', 'entry.post', 'journal_entry', 'e1', '{"description": "Card payment"}'),
+        ('w', null, 'company.create', 'company', 'w', null)`);
+      before = await booksRows(old);
+    });
+    try {
+      expect(before).toMatchObject({ companies: [{ id: "m" }, { id: "o" }, { id: "w" }], audit_log: [{}, {}] });
+      expect(await booksRows(db)).toEqual({
+        ...before,
+        companies: before.companies?.map((r) => ({ ...r, clerk_org_id: null })),
+        audit_log: before.audit_log?.map((r) => ({ ...r, actor_role: null })),
+      });
+      expect((await db.execute(sql`select 1 from company_members`)).rows).toEqual([]);
+      expect((await db.execute(sql`select 1 from approved_creators`)).rows).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
   it("business_profile_duns: 0031 applies over 0030 with a profile row", async () => {
     const { db, close } = await upgradeFrom(31, async (old) => {
       await seedExportedInvoice(old);

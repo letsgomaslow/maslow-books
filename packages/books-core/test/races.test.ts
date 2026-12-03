@@ -1,4 +1,4 @@
-import { and, asc, eq, lte } from "drizzle-orm";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { describeDbError } from "../src/db/postgres.ts";
@@ -20,20 +20,26 @@ import {
   tasks,
 } from "../src/db/schema.ts";
 import {
+  activeMember,
   applyRuleToExisting,
   applySuggestedCategory,
   attachReceipt,
   autoMarkReady,
+  bindInvites,
   booksStartDateStatus,
   categorizeWaiting,
+  changeRole,
   closeChecklist,
   confirmMapping,
+  createCompany,
   createFileStore,
   createMemorySecretStore,
   deleteManualEntry,
   detachReceipt,
   detectCleanupTasks,
   getAiSettings,
+  inviteMember,
+  listMembers,
   listSourceAccounts,
   loadNewStatements,
   markReconciled,
@@ -41,10 +47,12 @@ import {
   needsYou,
   postBatch,
   postEntry,
+  type Role,
   recategorizeEntry,
   recordCardPaid,
   refreshMercuryAccounts,
   resetDemo,
+  revokeMember,
   saveMercuryToken,
   saveRule,
   seedStartingBalances,
@@ -474,6 +482,92 @@ describe.skipIf(!realPostgres)("two writers in one business", () => {
     expect([failure(first), failure(second)]).toEqual([null, null]);
     expect(await db.$count(companies)).toBe(0);
     expect(waited).toBe(true);
+  });
+});
+
+describe.skipIf(!realPostgres)("two changes to the people in one business", () => {
+  let db: BooksDb;
+  let companyId: string;
+  const ann = { userId: "user_ann", email: "ann@example.com", displayName: "Ann" };
+  const pat = { userId: "user_pat", verifiedEmails: ["pat@example.com", "pat@work.example"], displayName: "Pat" };
+
+  beforeEach(async () => {
+    db = await newTestDb({ max: 4 });
+    companyId = (await createCompany(db, { name: "Acme", booksStartDate: "2026-01-01", owner: ann })).id;
+  });
+
+  const invite = (email: string, role: Role) => inviteMember(db, companyId, { email, role }, ann.userId);
+  const memberOf = async (userId: string) => (await activeMember(db, companyId, userId))?.id ?? "";
+
+  it("two owners demote each other: the second is refused, and one owner is left", async () => {
+    await invite("pat@example.com", "owner");
+    await bindInvites(db, pat);
+    const [annId, patId] = [await memberOf(ann.userId), await memberOf(pat.userId)];
+    const { first, second, waited } = await race(
+      db,
+      (tx) => changeRole(tx, companyId, patId, "viewer", ann.userId),
+      () => changeRole(db, companyId, annId, "viewer", pat.userId),
+    );
+    expect([failure(first), failure(second)]).toEqual([null, "LAST_OWNER"]);
+    const owners = (await listMembers(db, companyId)).filter((m) => m.role === "owner");
+    expect(owners).toMatchObject([{ userId: ann.userId, status: "active" }]);
+    expect(waited).toBe(true);
+  });
+
+  it("an invite withdrawn while it is being accepted stays withdrawn and unbound", async () => {
+    const { id } = await invite("pat@example.com", "accountant");
+    const { first, second, waited } = await race(
+      db,
+      (tx) => revokeMember(tx, companyId, id, ann.userId),
+      () => bindInvites(db, pat),
+    );
+    expect(failure(first)).toBeNull();
+    expect(second).toEqual({ status: "fulfilled", value: 0 });
+    const row = (await listMembers(db, companyId)).find((m) => m.id === id);
+    expect(row).toMatchObject({ status: "revoked", userId: null, joinedAt: null });
+    expect(await activeMember(db, companyId, pat.userId)).toBeNull();
+    expect(waited).toBe(true);
+  });
+
+  it("one address invited twice at once: the second is ALREADY_MEMBER", async () => {
+    const input = { email: "pat@example.com", role: "viewer" as const };
+    const { first, second, waited } = await race(
+      db,
+      (tx) => inviteMember(tx, companyId, input, ann.userId),
+      () => inviteMember(db, companyId, { ...input, role: "owner" }, ann.userId),
+    );
+    expect([failure(first), failure(second)]).toEqual([null, "ALREADY_MEMBER"]);
+    expect((await listMembers(db, companyId)).map((m) => m.role)).toEqual(["owner", "viewer"]);
+    expect(waited).toBe(true);
+  });
+
+  it("one person's two requests accept their invites together: one row binds, once", async () => {
+    await invite("pat@example.com", "viewer");
+    await invite("pat@work.example", "bookkeeper");
+    const { first, second, waited } = await race(
+      db,
+      (tx) => bindInvites(tx, pat),
+      () => bindInvites(db, pat),
+    );
+    expect([first, second]).toEqual([
+      { status: "fulfilled", value: 1 },
+      { status: "fulfilled", value: 0 },
+    ]);
+    expect(await activeMember(db, companyId, pat.userId)).toMatchObject({ role: "bookkeeper" });
+    expect(waited).toBe(true);
+  });
+
+  it("a removal that began before an invite but landed after it still shuts that invite out", async () => {
+    await invite("pat@example.com", "bookkeeper");
+    await bindInvites(db, pat);
+    const patId = await memberOf(pat.userId);
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select now()`); // the removal's transaction has its time now
+      await invite("pat@work.example", "owner");
+      await revokeMember(tx, companyId, patId, ann.userId);
+    });
+    expect(await bindInvites(db, pat)).toBe(0);
+    expect(await activeMember(db, companyId, pat.userId)).toBeNull();
   });
 });
 

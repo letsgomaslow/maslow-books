@@ -17,6 +17,8 @@ import {
   type InvoiceMatchCode,
   InvoiceMatchError,
   LedgerEditError,
+  MemberError,
+  type MemberErrorCode,
   MercuryApiError,
   MercuryError,
   type MercuryErrorCode,
@@ -120,6 +122,9 @@ function aiTaskBody(e: AiTaskError): ErrorBody {
   if (AI_REFUSALS.has(e.code)) return { status: 409, error: { code: e.code, message: e.message } };
   return { status: 502, error: { code: "AI_FAILED", message: e.message, details: { code: e.code } } };
 }
+
+/** The people in a business: a refused change is the members' state (409); someone who isn't there is 404. */
+const MEMBER_STATUS: Record<MemberErrorCode, number> = { ALREADY_MEMBER: 409, LAST_OWNER: 409, NOT_FOUND: 404 };
 
 const RECEIPT_STATUS: Record<ReceiptErrorCode, number> = {
   RECEIPT_INVALID: 422,
@@ -285,6 +290,7 @@ const ERROR_RULES: ErrorRule[] = [
   on(LedgerEditError, (e) => plain(409, e)),
   on(ImportGateError, (e) => ({ status: 409, error: { code: e.code, message: e.message, details: e.details } })),
   on(ImportBatchError, (e) => plain(409, e)),
+  on(MemberError, (e) => plain(MEMBER_STATUS[e.code], e)),
   on(RoleError, (e) => plain(403, e)),
   on(RuleError, (e) => plain(422, e)),
   on(TaxError, (e) => plain(TAX_STATUS[e.code], e)),

@@ -27,6 +27,8 @@ import {
   InvoiceMatchError,
   type LedgerEditCode,
   LedgerEditError,
+  MemberError,
+  type MemberErrorCode,
   MercuryApiError,
   type MercuryApiErrorCode,
   MercuryError,
@@ -192,6 +194,7 @@ const MERCURY: Record<MercuryErrorCode, number> = {
   MERCURY_CHANGE_UNSUPPORTED: 409,
   MERCURY_LEDGER_MISSING: 409,
 };
+const MEMBER: Record<MemberErrorCode, number> = { ALREADY_MEMBER: 409, LAST_OWNER: 409, NOT_FOUND: 404 };
 const ROLE: Record<RoleErrorCode, number> = { ROLE_NOT_ALLOWED: 403, PRIOR_PERIOD_NOT_ALLOWED: 403 };
 const AI_SETTINGS: Record<AiSettingsErrorCode, number> = { NO_BUSINESS: 409 };
 const SECRET_STORE: Record<SecretStoreCode, number> = {
@@ -330,6 +333,7 @@ function codedCases(): Case[] {
     ...perCode("InvoiceMatchError", INVOICE_MATCH, (c) => new InvoiceMatchError(c, RAW)),
     ...perCode("MercuryError", MERCURY, (c) => new MercuryError(c, RAW)),
     ...perCode("AiSettingsError", AI_SETTINGS, (c) => new AiSettingsError(c, RAW)),
+    ...perCode("MemberError", MEMBER, (c) => new MemberError(c, RAW)),
     ...perCode("RoleError", ROLE, (c) => new RoleError(c, RAW)),
     ...perCode("SecretStoreError", SECRET_STORE, (c) => new SecretStoreError(c, RAW)),
   ];

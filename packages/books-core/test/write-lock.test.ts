@@ -60,6 +60,7 @@ const BARE_WRITES: Record<string, string> = {
   "cli.ts#findMercuryCompany":
     "the local command line, alone with the database: it gives an old business its role once",
   "files/store.ts#createFileStore": "the unique (business, sha256) key settles a double upload",
+  "members/creators.ts#approveCreator": "app-wide, no business: one statement, and the address is the key",
   "mercury/sync.ts#run": "append-only: the run's own row",
 };
 

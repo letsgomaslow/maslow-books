@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { isIsoDate, lastMonthEnd, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { reconciliations } from "../db/schema.ts";
-import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
+import { actorId, type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { loadWritableCompany } from "../ledger/company-state.ts";
 import type { Cents } from "../money.ts";
 import { bankMatch } from "./bank-match.ts";
@@ -204,7 +204,7 @@ export async function markReconciled(
     };
     await upsertRow(tx, companyId, input, {
       reconciledAt: new Date(),
-      reconciledBy: actor,
+      reconciledBy: actorId(actor),
       reconciledLedgerCents: ledgerCents,
       reconciledStatementCents: statement.endingCents,
       reconciledSource: statement.source,

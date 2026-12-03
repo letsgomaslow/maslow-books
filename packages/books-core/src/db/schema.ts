@@ -20,6 +20,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { TaxCategory } from "../chart/tax-categories.ts";
+import type { Role } from "../members/roles.ts";
 import type { LegalStructure, TaxClassification, UsState } from "../profile/fields.ts";
 import type { TaxForm } from "../tax/catalog/types.ts";
 import type { EntityType, TinType } from "../tax/tin.ts";
@@ -44,6 +45,8 @@ export const companies = pgTable("companies", {
   onboardedAt: timestamp("onboarded_at", { withTimezone: true }),
   /** Which Mercury company this is for the CLI (`working` | `mirror`), so a rename never loses it. */
   mercuryRole: text("mercury_role", { enum: ["working", "mirror"] }),
+  /** The business's organization in Clerk (hosted only), which its invitations are sent from. It grants nothing. */
+  clerkOrgId: text("clerk_org_id").unique(),
 });
 
 const id = () =>
@@ -57,6 +60,48 @@ const companyId = () =>
     .references(() => companies.id);
 
 const cents = (name: string) => bigint(name, { mode: "bigint" });
+
+/**
+ * Who belongs to a business. Only an active row (`clerk_user_id` set, `revoked_at` null) gives access. A row starts as
+ * an invite, unbound and with an expiry, or as the owner who created the business. Removing someone keeps the row, for
+ * the names in History. Written only by `members/members.ts` and `createCompany`.
+ */
+export const companyMembers = pgTable(
+  "company_members",
+  {
+    id: id(),
+    companyId: companyId(),
+    clerkUserId: text("clerk_user_id"),
+    /** Trimmed, lower case (`normalizeEmail`). */
+    email: text("email").notNull(),
+    displayName: text("display_name"),
+    role: text("role").$type<Role>().notNull(),
+    invitedBy: text("invited_by"),
+    /** When the invite was made, or last renewed. */
+    invitedAt: timestamp("invited_at", { withTimezone: true }).notNull().defaultNow(),
+    /** An unbound row without one never binds. */
+    inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
+    inviteSentAt: timestamp("invite_sent_at", { withTimezone: true }),
+    clerkInvitationId: text("clerk_invitation_id"),
+    joinedAt: timestamp("joined_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedBy: text("revoked_by"),
+  },
+  (t) => [
+    uniqueIndex("company_members_company_email_uq").on(t.companyId, t.email).where(sql`${t.revokedAt} is null`),
+    uniqueIndex("company_members_company_user_uq").on(t.companyId, t.clerkUserId).where(sql`${t.revokedAt} is null`),
+    index("company_members_user_idx").on(t.clerkUserId),
+    check("company_members_role", sql`${t.role} in ('viewer', 'bookkeeper', 'accountant', 'owner')`),
+  ],
+);
+
+/** Addresses that may create a business (hosted only). App-wide: no business owns these rows. */
+export const approvedCreators = pgTable("approved_creators", {
+  /** Trimmed, lower case (`normalizeEmail`). */
+  email: text("email").primaryKey(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }).notNull().defaultNow(),
+  note: text("note"),
+});
 
 export const ledgers = pgTable(
   "ledgers",
@@ -461,6 +506,8 @@ export const auditLog = pgTable("audit_log", {
   companyId: companyId(),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   actor: text("actor"),
+  /** The actor's role in the business at the time; null for the local app, the sync and the system. */
+  actorRole: text("actor_role"),
   action: text("action").notNull(),
   entityType: text("entity_type"),
   entityId: text("entity_id"),

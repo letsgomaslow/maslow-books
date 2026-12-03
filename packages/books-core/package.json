@@ -16,6 +16,7 @@
     "test:pg": "BOOKS_TEST_DRIVER=pg vitest run",
     "test:races": "BOOKS_REQUIRE_REAL_PG=1 vitest run test/races.test.ts test/migrate.test.ts test/invariants.test.ts",
     "typecheck": "tsc -p tsconfig.json",
+    "approve": "node scripts/approve-creator.ts",
     "db:migrate": "node scripts/migrate.ts",
     "db:generate": "drizzle-kit generate"
   },

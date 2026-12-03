@@ -48,8 +48,8 @@ describe("hosted Postgres migrations", () => {
     await stop();
   });
 
-  it("applies all 33 migrations to an empty database, then nothing", async () => {
-    expect((await safe(() => migratePostgres({ url, log: () => {} }))).applied).toHaveLength(33);
+  it("applies all 34 migrations to an empty database, then nothing", async () => {
+    expect((await safe(() => migratePostgres({ url, log: () => {} }))).applied).toHaveLength(34);
     expect((await safe(() => migratePostgres({ url, log: () => {} }))).applied).toEqual([]);
   });
 
@@ -62,7 +62,7 @@ describe("hosted Postgres migrations", () => {
       const { rows } = await safe(() =>
         db.execute<{ n: number }>(sql`select count(*)::int as n from drizzle.__drizzle_migrations`),
       );
-      expect(rows[0]?.n).toBe(33);
+      expect(rows[0]?.n).toBe(34);
     } finally {
       await closeDatabase(db);
     }
@@ -79,12 +79,12 @@ describe("hosted Postgres migrations", () => {
     }
   });
 
-  it("pendingMigrations reads a node-postgres client: 33 applied, none pending", async () => {
+  it("pendingMigrations reads a node-postgres client: 34 applied, none pending", async () => {
     await safe(() => migratePostgres({ url, log: () => {} }));
     const client = new pg.Client({ connectionString: url });
     await safe(() => client.connect());
     try {
-      expect(await safe(() => pendingMigrations(client, migrationsFolder))).toEqual({ applied: 33, pending: [] });
+      expect(await safe(() => pendingMigrations(client, migrationsFolder))).toEqual({ applied: 34, pending: [] });
     } finally {
       await client.end();
     }
@@ -148,7 +148,7 @@ describe("a connection dropped while in use", () => {
     const proxy = await cutOnce(server.url, "to_regclass");
     await expect(migratePostgres({ url: proxy.url, log: () => {} })).rejects.toThrow();
     expect(proxy.cuts()).toBe(1);
-    expect((await migratePostgres({ url: proxy.url, log: () => {} })).applied).toHaveLength(33);
+    expect((await migratePostgres({ url: proxy.url, log: () => {} })).applied).toHaveLength(34);
     await proxy.stop();
   });
 });

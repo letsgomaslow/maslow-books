@@ -4,7 +4,7 @@ import { formatLongDate, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { mercurySyncState, shadowDecisions } from "../db/schema.ts";
 import { lockedThrough } from "../import/held.ts";
-import { type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
+import { actorId, type DbOrTx, type Tx, writeAudit } from "../ledger/audit.ts";
 import { recategorizeEntry } from "../ledger/edit.ts";
 import { NotFoundError } from "../ledger/errors.ts";
 import type { Cents } from "../money.ts";
@@ -246,7 +246,7 @@ export async function shadowComparison(
 }
 
 async function decide(tx: Tx, companyId: string, entryId: string, decision: ShadowDecision, actor: string) {
-  const values = { decision, actor, decidedAt: new Date() };
+  const values = { decision, actor: actorId(actor), decidedAt: new Date() };
   await tx
     .insert(shadowDecisions)
     .values({ companyId, entryId, ...values })

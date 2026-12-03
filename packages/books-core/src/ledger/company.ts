@@ -1,8 +1,10 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { STARTER_CHART } from "../chart/starter.ts";
 import type { BooksDb } from "../db/client.ts";
-import { companies, ledgers } from "../db/schema.ts";
-import { type DbOrTx, type Tx, writeAudit } from "./audit.ts";
+import { companies, companyMembers, ledgers } from "../db/schema.ts";
+import { normalizeEmail } from "../members/email.ts";
+import type { Role } from "../members/roles.ts";
+import { type DbOrTx, type Tx, withRole, writeAudit } from "./audit.ts";
 import { loadWritableCompany } from "./company-state.ts";
 import { NotFoundError } from "./errors.ts";
 
@@ -24,6 +26,25 @@ export interface CreateCompanyInput {
   isDemo?: boolean;
   /** Set by the CLI on the companies it imports Mercury exports into, so it finds them after a rename. */
   mercuryRole?: "working" | "mirror";
+  /** The signed-in person who creates it (hosted only): its first owner. The local app has no members. */
+  owner?: { userId: string; email: string; displayName: string | null };
+}
+
+type Owner = NonNullable<CreateCompanyInput["owner"]>;
+
+/** The new business's owner, who has joined already; audited `member.join`. */
+async function insertOwner(tx: Tx, companyId: string, { userId, displayName, ...owner }: Owner): Promise<void> {
+  const id = crypto.randomUUID();
+  const email = normalizeEmail(owner.email);
+  const joined = { clerkUserId: userId, joinedAt: sql`now()` };
+  await tx.insert(companyMembers).values({ id, companyId, email, displayName, role: "owner", ...joined });
+  await writeAudit(tx, companyId, {
+    actor: withRole(userId, "owner"),
+    action: "member.join",
+    entityType: "member",
+    entityId: id,
+    after: { email, role: "owner" },
+  });
 }
 
 async function seedSystemChart(tx: Tx, companyId: string): Promise<void> {
@@ -64,7 +85,8 @@ async function seedStarterChart(tx: Tx, companyId: string): Promise<void> {
 /**
  * Create a company and seed its chart in one transaction, audited `company.create` by `actor`. The default
  * `system` chart holds only the retained-earnings and current-year-earnings ledgers (the balance sheet throws
- * without them; the importer adopts these instead of adding duplicates); `starter` seeds `STARTER_CHART`.
+ * without them; the importer adopts these instead of adding duplicates); `starter` seeds `STARTER_CHART`. With an
+ * `owner`, their member row is written with it, so a hosted business never exists without one.
  */
 export async function createCompany(db: BooksDb, input: CreateCompanyInput, actor = "system"): Promise<{ id: string }> {
   const id = crypto.randomUUID();
@@ -89,6 +111,7 @@ export async function createCompany(db: BooksDb, input: CreateCompanyInput, acto
       entityId: id,
       after: { name: input.name, booksStartDate: input.booksStartDate, kind, chart, isDemo: input.isDemo ?? false },
     });
+    if (input.owner) await insertOwner(tx, id, input.owner);
   });
   return { id };
 }
@@ -118,16 +141,29 @@ const SUMMARY = {
   onboardedAt: companies.onboardedAt,
 };
 
-/** Every company: real (non-demo) working books first, then demos, then the mirror; then by name. */
+/** Real (non-demo) working books first, then demos, then the mirror; then by name. */
+const LIST_ORDER = [
+  sql`case when ${companies.kind} = 'mirror' then 2 when ${companies.isDemo} then 1 else 0 end`,
+  asc(companies.name),
+  asc(companies.id),
+];
+
+/** Every company, whoever asks: the local app's list. The hosted app's is `listCompaniesFor`. */
 export async function listCompanies(db: DbOrTx): Promise<CompanySummary[]> {
   return db
     .select(SUMMARY)
     .from(companies)
-    .orderBy(
-      sql`case when ${companies.kind} = 'mirror' then 2 when ${companies.isDemo} then 1 else 0 end`,
-      asc(companies.name),
-      asc(companies.id),
-    );
+    .orderBy(...LIST_ORDER);
+}
+
+/** The businesses the person is an active member of, each with their role, in the same order. */
+export async function listCompaniesFor(db: DbOrTx, userId: string): Promise<(CompanySummary & { role: Role })[]> {
+  return db
+    .select({ ...SUMMARY, role: companyMembers.role })
+    .from(companyMembers)
+    .innerJoin(companies, eq(companies.id, companyMembers.companyId))
+    .where(and(eq(companyMembers.clerkUserId, userId), isNull(companyMembers.revokedAt)))
+    .orderBy(...LIST_ORDER);
 }
 
 async function companySummary(db: DbOrTx, companyId: string): Promise<CompanySummary> {

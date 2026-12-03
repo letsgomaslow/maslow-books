@@ -19,7 +19,7 @@ export class DemoError extends Error {
 
 /**
  * Every company-scoped table, children before parents (ruling G-1): a reset deletes the demo's rows from each, in this
- * order, and nothing else. App-level tables (`app_settings`, `ai_provider_keys`) have no `company_id` and are never
+ * order, and nothing else. App-level tables (such as `app_settings`) have no `company_id` and are never
  * listed. A test checks this list against every table with a `company_id` column, so a new table can't be missed.
  */
 export const DEMO_COMPANY_TABLES = [
@@ -62,6 +62,7 @@ export const DEMO_COMPANY_TABLES = [
   "payees",
   "business_profiles",
   "files",
+  "company_members",
   "audit_log",
 ] as const;
 
