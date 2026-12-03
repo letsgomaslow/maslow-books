@@ -19,7 +19,7 @@ const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
  * sanitized; the URL, password and host are never printed.
  */
 async function freshDatabase(): Promise<{ url: string; stop(): Promise<void> }> {
-  if (directUrl === undefined) return startPgServer();
+  if (!directUrl) return startPgServer(); // unset or empty, as in newTestDb
   const adminUrl = directUrl;
   const name = `books_test_${process.pid}_${Date.now()}_${counter++}`;
   const url = await safe(async () => {
@@ -86,6 +86,26 @@ describe("hosted Postgres migrations", () => {
       expect(await safe(() => pendingMigrations(client, migrationsFolder))).toEqual({ applied: 33, pending: [] });
     } finally {
       await client.end();
+    }
+  });
+});
+
+describe("a connection dropped while in use", () => {
+  it("rejects the transaction instead of crashing the process", async () => {
+    const server = await startPgServer();
+    const db = await openPostgres({ url: server.url, max: 1 });
+    try {
+      // Without a listener on the checked-out client, pg's "error" event is unhandled and vitest fails the run.
+      await expect(
+        db.transaction(async (tx) => {
+          await tx.execute(sql`select 1`);
+          await server.stop();
+          await new Promise((resolve) => setTimeout(resolve, 50)); // the drop arrives between two queries
+          await tx.execute(sql`select 1`);
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await closeDatabase(db);
     }
   });
 });

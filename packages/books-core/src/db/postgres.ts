@@ -32,16 +32,26 @@ function installTypeParsers(): void {
   parsersInstalled = true;
 }
 
-/** Open a hosted Postgres database through a node-postgres pool. Does not migrate; `closeDatabase` ends the pool. */
-export async function openPostgres(opts: { url: string; max?: number }): Promise<BooksDb> {
-  installTypeParsers();
-  const pool = new pg.Pool({ connectionString: opts.url, max: opts.max ?? 5 });
-  // An idle connection the server drops (a restart, a hosted idle timeout) emits "error" on the pool; unheard, it
-  // would crash the process. The pool replaces the connection on the next query. Only the code is printed: a network
-  // error's message can name the host.
+/**
+ * A pool whose dropped connections never crash the process. node-postgres emits "error" on a client whose connection
+ * drops, and an unheard "error" ends Node. The pool listens only while a client is idle, so each client also gets its
+ * own listener for when it is in use; there the query or transaction rejects, which is how callers learn of it.
+ */
+function createPool(url: string, max: number): pg.Pool {
+  const pool = new pg.Pool({ connectionString: url, max });
+  pool.on("connect", (client) => client.on("error", () => {}));
+  // An idle connection the server drops (a restart, a hosted idle timeout). The pool replaces it on the next query.
+  // Only the code is printed: a network error's message can name the host.
   pool.on("error", (e: Error & { code?: string }) =>
     console.error(`books: a database connection dropped (${e.code ?? "unknown error"})`),
   );
+  return pool;
+}
+
+/** Open a hosted Postgres database through a node-postgres pool. Does not migrate; `closeDatabase` ends the pool. */
+export async function openPostgres(opts: { url: string; max?: number }): Promise<BooksDb> {
+  installTypeParsers();
+  const pool = createPool(opts.url, opts.max ?? 5);
   const db: BooksDb = drizzle({ client: pool, schema });
   registerCloser(db, () => pool.end());
   return db;
@@ -74,7 +84,7 @@ export async function migratePostgres(opts: {
 }): Promise<{ applied: string[] }> {
   const { url, migrationsFolder = defaultMigrationsFolder, log = console.log } = opts;
   installTypeParsers();
-  const pool = new pg.Pool({ connectionString: url, max: 1 });
+  const pool = createPool(url, 1);
   try {
     const client = await pool.connect();
     try {
