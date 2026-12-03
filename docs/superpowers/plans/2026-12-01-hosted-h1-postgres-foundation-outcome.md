@@ -18,6 +18,8 @@ hosted yet, and the local app works as before.
 | 4. The core suite on the hosted driver | `npm run test:pg`, driver-parity tests, the `core-pg` CI job. | `e82ccb6`, `f0ca01d`, `9d8a1da`, `4b62621`, `9ea2e2a` |
 | 5. Neon spike | The suite on a real Neon branch, three test-setup fixes, and the report. | `04731a7`, `cd49807`, `769f456` |
 
+| Final review | Three reviewers, nothing critical or important. One bug fixed: a hosted connection that dropped in the middle of a transaction or a migration crashed the whole process; now only that work fails. Empty test variables now count as unset everywhere. | the two commits after `f8c9912` |
+
 No migration was added. The engine's bookkeeping code did not change.
 
 ## Root causes found by running on another driver
@@ -56,8 +58,20 @@ npm run test:pg -w @maslow/books-core
 
 The Neon commands are in the spike report. The owner's own terminal holds the connection strings.
 
+## Rulings
+
+- **One branch and one PR** for all of H1, instead of a separate PR for CI and `CLAUDE.md`.
+- **No raw-PGlite helper** (`pgliteOf`): no test needed it.
+- **The commit-error parity test** reads `cause` when there is one and the message otherwise, because PGlite doesn't wrap
+  the error.
+- **The template refuses connections** instead of retrying the copy.
+- **Leftover test databases are closed in one setup file**, not in 29 test files.
+- **No second full Neon run** after run 5. Later changes are a time limit, comments, documents and the dropped-connection
+  fix, which is tested locally.
+
 ## Owner steps
 
+- After merging and pulling, run `npm install` before `npm start`: the app now needs the `pg` package to start.
 - Fix the GitHub billing lock, then re-run CI on PR #2 before merging.
 - Reset the `neondb_owner` password on the `spike` and `production` branches. `neonctl branches create` printed it in a
   terminal that the agent then read.
@@ -74,5 +88,9 @@ The Neon commands are in the spike report. The owner's own terminal holds the co
 - The end-of-file half of `test/open-dbs.ts` has no test of its own; the end-of-run sweep backs it up.
 - Dropping a Neon test database could fail if one of Neon's own sessions is connected to it. Not seen. Add a retry if it is.
 - Runs that share one Neon branch collide. Add a per-run name if CI ever uses Neon.
+- `describeDbError` has no depth limit if an error is its own `cause`.
+- An int8 array column would come back as strings on `node-postgres`.
+- The `core-pg` job's 30 s hook limit is untested on GitHub's runners, and `ci.yml` has no `permissions` or `concurrency`
+  block.
 - A database error's message can include the database or user name (never the host or password).
 - `pglite-socket` brings seven extra dev-only `pglite-*` packages.
