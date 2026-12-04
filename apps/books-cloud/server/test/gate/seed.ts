@@ -3,6 +3,7 @@
 // one the app could have written. Both have the same shape, and every name of B's says "bravo", so any trace of B in an
 // answer to someone in A can be seen.
 import {
+  addDays,
   applyMapping,
   attachReceipt,
   type BooksDb,
@@ -32,6 +33,7 @@ import {
   matchInvoicePayment,
   postBatch,
   postEntry,
+  postPriorPeriodCorrection,
   recategorizeEntry,
   refreshMercuryAccounts,
   revokeMember,
@@ -43,12 +45,14 @@ import {
   setInstallmentPaid,
   setLedgerTaxLine,
   setReviewStatus,
+  setTaskStatus,
   setTransfer,
   setTypedStatementBalance,
   stageStatement,
   syncMercury,
   updateAiSettings,
   updateBusinessProfile,
+  updateReceipt,
   updateTaxMoneySettings,
   uploadReceipt,
   upsertLedgers,
@@ -89,6 +93,10 @@ export interface More {
   attachedReceipt: string;
   /** The posted transaction on the other side of `row`'s transfer. */
   transferSide: string;
+  /** A receipt whose figures the owner typed. */
+  typedReceipt: string;
+  /** An account whose two statements are off from the books by the same amount. */
+  gapAccount: string;
   /** The card that `task` paid. */
   card: string;
   /** A category like `ledger`, with nothing in it. */
@@ -148,23 +156,29 @@ export const CSV_MAPPING: CsvMapping = {
 /** Two months in which nothing happened, whose typed balance matches the books. The second is marked reconciled. */
 export const MATCHING_END = "2026-06-30";
 export const MARKED_END = "2026-07-31";
+/** What A's checking account comes to once `LATER` is in, so the statement confirms how Mercury signs amounts. */
+const LATEST_BALANCE = 1_763.5;
 export const TAX_LINE = "s.otherDeductions";
 
 /** Both businesses connected one Mercury login, so they share this account and most of its transactions. */
 export const CHECKING = "mx-checking";
+/** Mercury changed this transaction after both had posted it. Only B's owner has answered. */
+export const SHARED_CHANGE = "mx-txn-both";
+/** In both from the mini export (E9), for 250.00. Mercury says another amount. */
+const EXPORTED = "273adccf-a80b-4cf2-a09a-83f733f12125";
 const savingsId = (side: Side) => `mx-savings-${side}`;
 const changedId = (side: Side) => `mx-txn-changed-${side}`;
 
 function arInvoice(side: Side, name: string, amount: number): MockArInvoice {
   return {
-    id: `ar-${name}-${side}`,
+    id: `ar-${name}`,
     invoiceNumber: `INV-${name}-${side}`,
     invoiceDate: "2026-04-01",
     dueDate: "2026-05-01",
     amount,
     currencyCode: "USD",
     status: "Unpaid",
-    customerId: `ar-customer-${side}`,
+    customerId: "ar-customer",
     createdAt: "2026-04-01T10:00:00Z",
     updatedAt: "2026-04-01T10:00:00Z",
     canceledAt: null,
@@ -173,19 +187,22 @@ function arInvoice(side: Side, name: string, amount: number): MockArInvoice {
   };
 }
 
-/** What Mercury holds for one business. */
-export function worldOf(side: Side): MercuryWorld {
+/** What Mercury held for one business when the seed synced it. `worldNow` is what it holds when the gate asks. */
+function worldOf(side: Side): MercuryWorld {
   const txn = (name: string, date: string, amount: number, id = `mx-txn-${name}`) =>
     sent(id, CHECKING, date, amount, { counterpartyName: `${name} ${side}` });
-  const customer = { id: `ar-customer-${side}`, name: `Customer ${side}`, email: `${side}@example.com`, address: null };
+  const customer = { id: "ar-customer", name: `Customer ${side}`, email: `${side}@example.com`, address: null };
   return {
     depository: [
       { id: CHECKING, name: `Mercury Checking ${side}`, kind: "checking" },
       { id: savingsId(side), name: `Mercury Savings ${side}`, kind: "savings" },
+      { id: "mx-spare", name: "Spare", kind: "savings" },
+      { id: "mx-gone", name: "Gone", kind: "savings" },
     ],
     credit: [],
     txns: [
       txn("changed", "2026-03-20", -15, changedId(side)),
+      txn("both", "2026-03-21", -18, SHARED_CHANGE),
       txn("wire", "2026-04-03", 400),
       txn("paid", "2026-04-10", 300),
       txn("cardpay", "2026-04-15", -80),
@@ -205,6 +222,39 @@ export function worldOf(side: Side): MercuryWorld {
     },
   };
 }
+
+/** B has synced these two already; to A they are new. */
+const LATER = [
+  sent("mx-txn-late", CHECKING, "2026-05-05", -22, { counterpartyName: "Late Charge" }),
+  sent(EXPORTED, CHECKING, "2026-05-06", -99, { counterpartyName: "Booked By The Export" }),
+];
+
+export const SYNCED_LATER = LATER.map((t) => t.id);
+
+/** Mercury since A last synced: two transactions, a statement, one account less, and changed invoices. */
+export function worldNow(): MercuryWorld {
+  const world = worldOf("alpha");
+  // The sync reads only the last 89 days' statements, so this one is dated by the clock. Nothing happened since May.
+  const [startDate, endDate] = [addDays(localToday(), -30), addDays(localToday(), -1)];
+  const latest = { id: "mx-st-latest", startDate, endDate, endingBalance: LATEST_BALANCE };
+  return {
+    ...world,
+    depository: world.depository?.filter((d) => d.id !== "mx-gone"),
+    txns: [...world.txns, ...LATER],
+    statements: { [CHECKING]: [...(world.statements[CHECKING] ?? []), latest] },
+    ar: {
+      customers: (world.ar?.customers ?? []).map((c) => ({ ...c, name: "Customer renamed" })),
+      invoices: (world.ar?.invoices ?? []).map((i) => ({
+        ...i,
+        dueDate: "2026-05-15",
+        updatedAt: "2026-05-02T10:00:00Z",
+      })),
+    },
+  };
+}
+
+/** Organizations, which the gate serves to each token. */
+export const organizationOf = (side: Side) => worldOf(side).organization;
 
 /** One of the businesses while its books are made. */
 interface Making {
@@ -238,6 +288,21 @@ export function statementCsv(month: string, year: string, side: string, more: [s
   });
   return new TextEncoder().encode(`${["Posting Date,Description,Amount,Balance", ...lines].join("\n")}\n`);
 }
+
+/** What the gate's requests add to A. B has all of it already (`seedSameNames`). */
+export const NEW = {
+  ledgerCode: "57100",
+  tagGroup: "New group",
+  tag: "New tag",
+  payee: "New Payee",
+  alias: "new payee",
+  email: "new.person@example.com",
+  statement: statementCsv("08", "2026", "new"),
+  receipt: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+};
 
 async function stage(m: Making, sourceAccountId: string, month: string, year: string, more?: [string, number][]) {
   const bytes = statementCsv(month, year, m.side, more);
@@ -307,6 +372,8 @@ async function seedStatements(m: Making) {
   const { groups } = await getBatchReview(m.db, m.id, batch);
   return {
     sourceAccount: everyday,
+    reserve,
+    gapAccount: await account("Cash Box", "checking"),
     card: await account("Travel Card", "creditCard"),
     postedBatch,
     batch,
@@ -319,13 +386,17 @@ async function seedStatements(m: Making) {
   };
 }
 
-async function seedReconciliation(m: Making, sourceAccountId: string): Promise<void> {
+async function seedReconciliation(m: Making, sourceAccountId: string, gapAccount: string): Promise<void> {
   const account = (await listSourceAccounts(m.db, m.id)).find((a) => a.id === sourceAccountId);
   const endingCents = account?.balanceCents ?? 0n;
   for (const endDate of [MATCHING_END, MARKED_END]) {
     await setTypedStatementBalance(m.db, m.id, { sourceAccountId, endDate, endingCents }, ACTOR);
   }
   await markReconciled(m.db, m.id, { sourceAccountId, endDate: MARKED_END }, ACTOR);
+  for (const endDate of [MATCHING_END, MARKED_END]) {
+    const typed = { sourceAccountId: gapAccount, endDate, endingCents: m.side === "alpha" ? 12_300n : 45_600n };
+    await setTypedStatementBalance(m.db, m.id, typed, ACTOR);
+  }
 }
 
 /** Maps Mercury's checking account to the export's, with its sign confirmed as a check against the books would. */
@@ -341,12 +412,16 @@ async function mapChecking(m: Making): Promise<void> {
     .where(and(eq(t.companyId, m.id), eq(t.mercuryAccountId, CHECKING)));
 }
 
-/** Mercury connected and synced twice: in between, Mercury changes the amount of a transaction that was posted. */
+/**
+ * Mercury connected and synced twice: in between, Mercury changes the amounts of two posted transactions. B syncs once
+ * more, for `LATER`.
+ */
 async function seedMercury(m: Making): Promise<void> {
   const { db, id, store, side } = m;
   const mock = await startMercuryMock();
   try {
     const world = worldOf(side);
+    const { txns } = world;
     serveWorld(mock, world);
     // The gate gives every case a secret store of its own, with both tokens in it; this one is for the connection's row.
     await saveMercuryToken(db, createMemorySecretStore(), id, tokenOf(side), ACTOR);
@@ -354,8 +429,10 @@ async function seedMercury(m: Making): Promise<void> {
     const client = createMercuryClient(opts);
     await refreshMercuryAccounts(db, client, id);
     await mapChecking(m);
-    for (const amount of [-12, -15]) {
-      world.txns = world.txns.map((t) => (t.id === changedId(side) ? { ...t, amount } : t));
+    const changes = new Set([changedId(side), SHARED_CHANGE]);
+    const first = txns.map((t) => (changes.has(t.id) ? { ...t, amount: t.amount + 3 } : t));
+    for (const held of [first, txns, ...(side === "bravo" ? [[...txns, ...LATER]] : [])]) {
+      world.txns = held;
       const result = await syncMercury(db, { client, store }, id, { today: localToday() });
       if (!result.ok) throw new Error(`the seed's sync failed: ${result.errorCode}`);
     }
@@ -409,7 +486,9 @@ async function seedReceipts(m: Making, entryId: string, suggestedCategory: strin
   const waiting = await upload("Waiting", createAiRegistry([]));
   const attached = await upload("Attached", createAiRegistry([createFakeAiProvider({ answers })]));
   await attachReceipt(db, id, attached.id, entryId, ACTOR);
-  return { receipt: waiting.id, file: waiting.fileId, attachedReceipt: attached.id };
+  const typed = await upload("Typed", createAiRegistry([]));
+  await updateReceipt(db, id, typed.id, { merchant: named(m, "Typed"), totalCents: 98_765n }, ACTOR);
+  return { receipt: waiting.id, file: waiting.fileId, attachedReceipt: attached.id, typedReceipt: typed.id };
 }
 
 async function seedLabels(m: Making, entryId: string) {
@@ -455,6 +534,50 @@ async function seedManualEntry(m: Making, debit: string, credit: string): Promis
   return (await postEntry(m.db, m.id, entry, ACTOR)).id;
 }
 
+/** A correction of an entry in the locked year, dated the first open day. */
+async function seedCorrection(m: Making, debit: string, credit: string): Promise<string> {
+  const lines = [
+    { ledgerId: debit, amountCents: 700n },
+    { ledgerId: credit, amountCents: -700n },
+  ];
+  const correctsEntryId = (await transactionOf(m, "E2")).entryId;
+  return (await postPriorPeriodCorrection(m.db, m.id, { correctsEntryId, note: m.side, lines }, ACTOR)).id;
+}
+
+/**
+ * What only B has, under the codes, names and contents that the gate's requests in A use: a lookup by one of those that
+ * forgets the business finds B's.
+ */
+async function seedSameNames(m: Making, sourceAccountId: string): Promise<void> {
+  const { db, id, store } = m;
+  const expense = { type: "expense", subType: "operatingExpenses", normalSide: "debit" } as const;
+  await upsertLedgers(db, id, [{ sortCode: NEW.ledgerCode, name: "Also new", ...expense }], ACTOR);
+  const groupId = (await createTagGroup(db, id, { name: NEW.tagGroup }, ACTOR)).id;
+  for (const group of [groupId, null]) await createTag(db, id, { name: NEW.tag, groupId: group }, ACTOR);
+  await savePayee(db, id, { name: NEW.payee, is1099: false, aliasKeys: [NEW.alias] }, ACTOR);
+  await inviteMember(db, id, { email: NEW.email, role: "viewer" }, ACTOR);
+  const png = { fileName: "same.png", mediaType: "image/png", bytes: NEW.receipt };
+  await uploadReceipt(db, store, createAiRegistry([]), id, png, ACTOR);
+  const csv = { fileName: "same.csv", mediaType: "text/csv", bytes: NEW.statement };
+  const input = { sourceAccountId, statementKind: "bank" as const, ...csv };
+  await stageStatement(db, store, id, input, csvExtractor(db, id, sourceAccountId), ACTOR);
+}
+
+/** B's owner answered the shared change, which no sync has seen yet, and B has an open task of a kind that is retired. */
+async function seedUnsettled(m: Making, ledgerId: string): Promise<void> {
+  const { entryId } = await transactionOf(m, named(m, "both"));
+  const { tasks } = schema;
+  const open = await m.db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.companyId, m.id), eq(tasks.journalEntryId, entryId)));
+  const change = open.find((t) => t.kind === "mercuryChangedAfterPost");
+  if (!change) throw new Error("the shared change raised no task");
+  await setTaskStatus(m.db, m.id, change.id, "resolved", ACTOR);
+  const retired = { kind: "uncategorizedBalance", title: "From an older version", ledgerId };
+  await m.db.insert(tasks).values({ companyId: m.id, ...retired });
+}
+
 /** Everything in a business but its people. */
 async function seedBooks(m: Making) {
   const { db, id, side } = m;
@@ -468,7 +591,7 @@ async function seedBooks(m: Making) {
   ];
   await upsertLedgers(db, id, charted, ACTOR);
   const [ledger, otherLedger] = [await ledgerIdOf(db, id, ledgerCode), await ledgerIdOf(db, id, `8-${side}`)];
-  const { sourceAccount, batch, row, ...statements } = await seedStatements(m);
+  const { sourceAccount, reserve, batch, row, ...statements } = await seedStatements(m);
   await seedMercury(m);
   const { entryId: entry, amountCents } = await transactionOf(m, named(m, "Old Mill Hardware"), statements.postedBatch);
   await recategorizeEntry(db, id, entry, [{ ledgerId: ledger, amountCents: -amountCents }], ACTOR);
@@ -479,19 +602,21 @@ async function seedBooks(m: Making) {
   }
   const { usedTag, ...labels } = await seedLabels(m, entry);
   const { paidInvoice, ...invoices } = await seedInvoices(m);
-  const { attachedReceipt, ...receipts } = await seedReceipts(m, entry, costs);
+  const { attachedReceipt, typedReceipt, ...receipts } = await seedReceipts(m, entry, costs);
   const { otherRule, rule } = await seedRules(m, ledger, sourceAccount);
-  await seedTaxes(m, ledger, sourceAccount);
-  await seedReconciliation(m, sourceAccount);
+  await seedTaxes(m, ledger, reserve);
+  await seedReconciliation(m, sourceAccount, statements.gapAccount);
   const ids = { entry, ledger, ledgerCode, sourceAccount, batch, row, rule, ...labels, ...invoices, ...receipts };
   const lockedEntry = (await transactionOf(m, "E3")).entryId;
   const mercuryEntry = (await transactionOf(m, named(m, "wire"))).entryId;
+  const meals = await ledgerIdOf(db, id, "55500");
   // January is ready to lock, so closing it works.
-  await setReviewStatus(db, id, [(await transactionOf(m, "E6")).entryId], "reviewed", ACTOR);
+  const january = [(await transactionOf(m, "E6")).entryId, await seedCorrection(m, ledger, meals)];
+  await setReviewStatus(db, id, january, "reviewed", ACTOR);
   return {
     ids: {
       ...ids,
-      journalEntry: await seedManualEntry(m, ledger, await ledgerIdOf(db, id, "55500")),
+      journalEntry: await seedManualEntry(m, ledger, meals),
       task: await seedTask(m),
       mercuryAccount: savingsId(side),
       mercuryTransaction: changedId(side),
@@ -503,6 +628,7 @@ async function seedBooks(m: Making) {
       mercuryEntry,
       paidInvoice,
       attachedReceipt,
+      typedReceipt,
       otherLedger,
       otherRule,
       usedTag,
@@ -534,6 +660,8 @@ export async function seedTwoBusinesses(db: BooksDb, store: FileStore): Promise<
   await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake" }, ACTOR);
   const [booksB, booksA] = [await seedBooks(b), await seedBooks(a)];
   await updateAiSettings(db, { enabled: [], defaultProvider: null }, ACTOR);
+  await seedSameNames(b, booksB.ids.sourceAccount);
+  await seedUnsettled(b, booksB.ids.ledger);
   const memberA = await joins(db, a.id, USERS.bookkeeperA, "bookkeeper");
   await joins(db, a.id, USERS.accountantA, "accountant");
   await joins(db, a.id, USERS.viewerA, "viewer");

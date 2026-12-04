@@ -21,7 +21,16 @@ import { type MercuryMock, startMercuryMock } from "../../../../../packages/book
 import { createHostedApp } from "../../hosted-app.ts";
 import { type ErrorBody, fakeIdentity, fakeInviter, ORIGIN, person, type Reply, send } from "../helpers.ts";
 import { type Request, urlOf } from "./cases.ts";
-import { B_MARK, type Ids, type Seeded, type SeededIds, seedTwoBusinesses, tokenOf, worldOf } from "./seed.ts";
+import {
+  B_MARK,
+  type Ids,
+  organizationOf,
+  type Seeded,
+  type SeededIds,
+  seedTwoBusinesses,
+  tokenOf,
+  worldNow,
+} from "./seed.ts";
 
 /** The app for one case, and what it can touch. */
 export interface Running {
@@ -69,12 +78,18 @@ interface TableRow extends Record<string, unknown> {
   keys: [string, string, string][][] | null;
 }
 
+interface DumpQuery {
+  of(companyId: string): string;
+  /** The tables whose rows belong to a business, by `company_id` or through another table. */
+  scoped: string[];
+}
+
 /**
  * One query for all the rows of a business, from the database's own catalog: a new table is in it by itself. A table's
  * rows are found by `company_id`, or through the table they point to; those of a table with neither are all listed, as
  * no business may change them.
  */
-export async function dumpQuery(db: BooksDb): Promise<(companyId: string) => string> {
+export async function dumpQuery(db: BooksDb): Promise<DumpQuery> {
   const { rows } = await db.execute<TableRow>(`
     select c.relname as name,
       exists (select 1 from pg_attribute where attrelid = c.oid and attname = 'company_id' and not attisdropped)
@@ -104,7 +119,10 @@ export async function dumpQuery(db: BooksDb): Promise<(companyId: string) => str
     return `select '${name} ' || to_jsonb(t)::text as row from "${name}" t where ${where}`;
   });
   const query = `${selects.join(" union all ")} order by 1`;
-  return (companyId) => query.replaceAll("$id", `'${companyId}'`);
+  return {
+    of: (companyId) => query.replaceAll("$id", `'${companyId}'`),
+    scoped: rows.map((t) => t.name).filter((name) => whereOf(name) !== null),
+  };
 }
 
 /** Each stored file of a business, by its path and a hash of what is in it. */
@@ -125,10 +143,9 @@ const sideOf = (authorization = ""): string => {
 
 /** Mercury as A's token sees it. The one thing that B's token ever asks for is B's own organization. */
 function serveMercury(mock: MercuryMock): void {
-  const [a, b] = [worldOf("alpha"), worldOf("bravo")];
-  serveWorld(mock, a);
+  serveWorld(mock, worldNow());
   mock.on("GET", "/organization", (req) => ({
-    body: { organization: (sideOf(req.authorization) === "B" ? b : a).organization },
+    body: { organization: organizationOf(sideOf(req.authorization) === "B" ? "bravo" : "alpha") },
   }));
   mock.on("GET", "/transaction/:id", { attachments: [] });
 }
@@ -184,7 +201,7 @@ export async function startGate(): Promise<Gate> {
   const served = await serve(express().use((req, res) => current?.(req, res)));
 
   const dumpOf = async (from: BooksDb, companyId: string) =>
-    (await from.execute<{ row: string }>(rowsOf(companyId))).rows.map((r) => r.row);
+    (await from.execute<{ row: string }>(rowsOf.of(companyId))).rows.map((r) => r.row);
 
   async function running(tx: BooksDb): Promise<Running> {
     const [secrets, inviter] = [await secretsOf(seeded), fakeInviter()];

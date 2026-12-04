@@ -1,14 +1,16 @@
 // A valid request for every route of a business: what the gate's suites send, as whoever they like, with A's ids or with
 // one of B's in place of one of A's. A route whose path, query and body need nothing has no entry. One that needs
 // something and has no entry fails, as does an entry no route has.
+import { type BooksDb, schema } from "@maslow/books-core";
 import {
   type ForeignCase,
   type IdKind,
   ROUTE_RULES,
   type RouteRule,
 } from "@maslow/books-local/server/test/route-rules.ts";
+import { eq } from "drizzle-orm";
 import { HOSTED_ROUTE_RULES } from "../route-rules.ts";
-import { CSV_MAPPING, type Ids, MARKED_END, MATCHING_END, type More, statementCsv, TAX_LINE } from "./seed.ts";
+import { CSV_MAPPING, type Ids, MARKED_END, MATCHING_END, type More, NEW, TAX_LINE } from "./seed.ts";
 
 export const RULES: Record<string, RouteRule> = { ...ROUTE_RULES, ...HOSTED_ROUTE_RULES };
 
@@ -30,6 +32,8 @@ interface Case {
   query?: (i: Ids) => Record<string, string>;
   body?: (i: Ids) => unknown;
   headers?: Record<string, string>;
+  /** What the books need first, so that a write has something to do. */
+  before?: (db: BooksDb, i: Ids) => Promise<unknown>;
 }
 
 const YEAR = { start: "2026-01-01", end: "2026-12-31" };
@@ -63,11 +67,7 @@ const rule = (i: Ids) => ({
 });
 const cardPaid = (i: Ids) => ({ taskIds: [i.task], cardSourceAccountId: i.sourceAccount });
 const card: Case["use"] = (m) => ({ sourceAccount: m.card });
-const payee = { name: "New Payee", is1099: false, aliasKeys: ["new payee"] };
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-);
+const payee = { name: NEW.payee, is1099: false, aliasKeys: [NEW.alias] };
 
 /** By method and path below the business. */
 const CASES: Record<string, Case> = {
@@ -93,7 +93,7 @@ const CASES: Record<string, Case> = {
   },
   "POST /ledgers": {
     body: (i) => ({
-      sortCode: "57100",
+      sortCode: NEW.ledgerCode,
       name: "New",
       type: "expense",
       subType: "operatingExpenses",
@@ -111,7 +111,11 @@ const CASES: Record<string, Case> = {
   "GET /reports/cash-flow": report,
   "GET /reports/trial-balance": { query: () => ({ asOf: YEAR.end }) },
   "GET /dashboard": { query: () => RANGE },
-  "POST /tasks/refresh": nothing,
+  // Any other write looks for tasks too, so without this there are none to find.
+  "POST /tasks/refresh": {
+    before: (db, i) => db.delete(schema.tasks).where(eq(schema.tasks.companyId, i.more.company)),
+    body: () => ({}),
+  },
   "PATCH /tasks/:id": { body: () => ({ status: "dismissed" }) },
   "POST /card-payments/preview": { use: card, body: cardPaid },
   "POST /card-payments/paid": { use: card, body: cardPaid },
@@ -126,10 +130,10 @@ const CASES: Record<string, Case> = {
   },
   "DELETE /invoices/:invoiceId/payments/:applicationId": { use: (m) => ({ invoice: m.paidInvoice }) },
   "POST /invoices/sync": nothing,
-  "POST /tag-groups": { body: () => ({ name: "New group" }) },
-  "PATCH /tag-groups/:groupId": { body: () => ({ name: "Renamed" }) },
-  "POST /tags": { body: (i) => ({ name: "New tag", groupId: i.tagGroup }) },
-  "PATCH /tags/:tagId": { body: (i) => ({ name: "Renamed", groupId: i.tagGroup }) },
+  "POST /tag-groups": { body: () => ({ name: NEW.tagGroup }) },
+  "PATCH /tag-groups/:groupId": { body: () => ({ name: NEW.tagGroup }) },
+  "POST /tags": { body: (i) => ({ name: NEW.tag, groupId: i.tagGroup }) },
+  "PATCH /tags/:tagId": { body: (i) => ({ name: NEW.tag, groupId: i.tagGroup }) },
   "POST /entries/tags": {
     body: (i) => ({ entryIds: [i.journalEntry, i.entry], add: [i.tag], remove: [i.more.usedTag] }),
   },
@@ -140,6 +144,7 @@ const CASES: Record<string, Case> = {
   "POST /rules/:id/apply": nothing,
   "PUT /business-profile": { body: () => ({ taxClassification: "partnership_1065" }) },
   "PUT /books-start-date": { body: () => ({ date: "2025-01-01" }) },
+  "GET /source-accounts/:id/starting-balance-fix": { use: (m) => ({ sourceAccount: m.gapAccount }) },
   "POST /source-accounts": { body: () => ({ name: "New account", kind: "checking" }) },
   "PUT /source-accounts/:id": { body: () => ({ name: "Renamed" }) },
   "GET /tax/catalog": taxForm,
@@ -150,8 +155,19 @@ const CASES: Record<string, Case> = {
   "GET /tax/summary": taxYear,
   "GET /tax/summary.csv": taxYear,
   "GET /tax/year-end": taxYear,
-  "PUT /tax/money/settings": { body: (i) => ({ taxYear: 2026, taxAccountId: i.sourceAccount }) },
-  "PUT /tax/money/paid": { body: () => ({ taxYear: 2026, installment: 2, paidOn: "2026-06-15" }) },
+  "PUT /tax/money/settings": {
+    body: (i) => ({
+      taxYear: 2026,
+      taxAccountId: i.sourceAccount,
+      rateBasisPoints: 3_000,
+      amounts: [
+        { installment: 1, amountCents: null },
+        { installment: 2, amountCents: "7000" },
+      ],
+    }),
+  },
+  // Both businesses have this mark.
+  "PUT /tax/money/paid": { body: () => ({ taxYear: 2026, installment: 1, paidOn: null }) },
   "GET /payees/candidates": taxYear,
   "POST /payees": { body: () => payee },
   "PUT /payees/:id": { body: () => payee },
@@ -165,7 +181,7 @@ const CASES: Record<string, Case> = {
   "DELETE /reconciliation/:sourceAccountId/reconciled": end(MARKED_END),
   "POST /imports": {
     query: (i) => ({ sourceAccountId: i.sourceAccount, kind: "bank" }),
-    body: () => statementCsv("08", "2026", "new"),
+    body: () => NEW.statement,
     headers: { "content-type": "text/csv", "x-file-name": "august.csv" },
   },
   "GET /imports": { query: (i) => ({ sourceAccountId: i.sourceAccount }) },
@@ -193,9 +209,10 @@ const CASES: Record<string, Case> = {
   "POST /imports/:batchId/post": nothing,
   "POST /imports/:batchId/discard": nothing,
   "POST /imports/:batchId/undo": { use: (m) => ({ batch: m.postedBatch }) },
-  "POST /receipts": { body: () => PNG, headers: { "content-type": "image/png", "x-file-name": "new.png" } },
+  "POST /receipts": { body: () => NEW.receipt, headers: { "content-type": "image/png", "x-file-name": "new.png" } },
   "PUT /receipts/:id": { body: () => ({ merchant: "Typed in", date: "2026-05-21", totalCents: "4321" }) },
-  "POST /receipts/:id/extract": nothing,
+  // Reading it again without an AI says that there is none.
+  "POST /receipts/:id/extract": { use: (m) => ({ receipt: m.typedReceipt }) },
   "POST /receipts/:id/attach": { body: (i) => ({ entryId: i.entry }) },
   "POST /receipts/:id/detach": { use: attached },
   "POST /receipts/:id/apply-category": { use: attached },
@@ -213,7 +230,7 @@ const CASES: Record<string, Case> = {
   "POST /mercury/changes/:mercuryId/apply": nothing,
   "POST /mercury/statements/load": nothing,
   "GET /entries/:entryId/mercury-attachments": { use: (m) => ({ entry: m.mercuryEntry }) },
-  "POST /people/invites": { body: () => ({ email: "new.person@example.com", role: "viewer" }) },
+  "POST /people/invites": { body: () => ({ email: NEW.email, role: "viewer" }) },
   "POST /people/:memberId/resend": { use: (m) => ({ member: m.invited }) },
   "PUT /people/:memberId/role": { body: () => ({ role: "accountant" }) },
 };
@@ -233,6 +250,9 @@ export const idsFor = (key: string, ids: Ids): Ids => ({ ...ids, ...caseOf(key).
 
 /** A valid body for the route; undefined when it needs none. */
 export const bodyFor = (key: string, ids: Ids): unknown => caseOf(key).body?.(idsFor(key, ids));
+
+/** Makes the books ready for the route's request, when it needs that. */
+export const prepare = async (key: string, db: BooksDb, ids: Ids): Promise<unknown> => caseOf(key).before?.(db, ids);
 
 export interface Request {
   method: string;

@@ -82,7 +82,8 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
   one that doesn't; its `EXEMPT` list holds the exceptions and why.
 - **A new API route** needs a rule, with a foreign case for every id it takes, in `ROUTE_RULES` or `HOSTED_ROUTE_RULES`,
   and a valid request in `apps/books-cloud/server/test/gate/cases.ts`. The gate there calls it as every role, as people
-  from outside and with another business's ids, and fails without them.
+  from outside and with another business's ids, and fails without them. It can't see a new optional id field on a route
+  that is there already: add the field to that route's request and its foreign case yourself.
 - **Lint (CI runs the same command):**
   `npx biome check packages apps scripts biome.json package.json`. Plain `npm run lint` can also trip on other
   `biome.json` files nested under the repo, such as worktrees inside it; keep worktrees outside the clone.

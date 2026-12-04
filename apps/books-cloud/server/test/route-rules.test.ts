@@ -25,7 +25,8 @@ const webhook: RequestHandler[] = [(_req, res) => void res.status(200).end()];
 const mercury = { baseUrl: "http://127.0.0.1:1" };
 const full = appOf({ webhook, mercury, groups: new Set(["core", "files", "mercury"]) });
 const all = walkRoutes(full);
-const shipped = walkRoutes(appOf({ webhook }));
+const asShipped = appOf({ webhook });
+const shipped = walkRoutes(asShipped);
 await closeDatabase(db);
 
 const RULES: Record<string, RouteRule> = { ...ROUTE_RULES, ...HOSTED_ROUTE_RULES };
@@ -44,8 +45,11 @@ describe("every hosted route says who may call it", () => {
     expect(shipped.map((r) => r.key).sort()).toEqual(keysOf("core"));
   });
 
-  it("no other handler could answer: these are all there are", () => {
-    expect(walkMiddleware(full)).toEqual([
+  it.each([
+    ["with every group on", full],
+    ["as it ships", asShipped],
+  ])("no other handler could answer, %s: these are all there are", (_name, app) => {
+    expect(walkMiddleware(app)).toEqual([
       "/ (unnamed)", // `hostedGuard`
       "/ (unnamed)", // `signIn`
       "/ jsonParser",

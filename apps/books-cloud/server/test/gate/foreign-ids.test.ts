@@ -1,6 +1,6 @@
 // Someone in A, at A's own address, sends ids of B's: each gets the answer pinned in the route rules, which is the one for
 // an id that nobody has, and nothing of B's changes.
-import { type BooksDb, schema } from "@maslow/books-core";
+import { schema } from "@maslow/books-core";
 import type { ForeignCase, IdKind } from "@maslow/books-local/server/test/route-rules.ts";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -134,17 +134,13 @@ describe("the comparison of B before and after", () => {
   const LOCAL_ONLY = ["mercury_books_categorizations", "shadow_decisions"];
 
   const tablesOf = (rows: string[]) => new Set(rows.map((r) => r.slice(0, r.indexOf(" "))));
-  const scopedTables = async (db: BooksDb) => {
-    const { rows } = await db.execute<{ table_name: string }>(
-      "select table_name from information_schema.columns where table_schema = 'public' and column_name = 'company_id'",
-    );
-    return rows.map((r) => r.table_name);
-  };
 
   it("has rows of every table with a business's rows, its files and its token", async () => {
     await g.fresh(async (app) => {
       const seen = tablesOf(await app.dump(app.b));
-      const missing = [...(await scopedTables(app.db)), "companies", "file", "token"].filter((t) => !seen.has(t));
+      const { scoped } = await dumpQuery(app.db);
+      expect(scoped).toContain("companies");
+      const missing = [...scoped, "file", "token"].filter((t) => !seen.has(t));
       expect(missing.sort()).toEqual(LOCAL_ONLY);
     });
   });
@@ -162,7 +158,9 @@ describe("the comparison of B before and after", () => {
         await app.db.execute(`insert into gate_own values ('${ids.more.company}', 'own')`);
         await app.db.execute(`insert into gate_child values ('${ids.more.postedBatch}', 'child')`);
       }
-      const { rows } = await app.db.execute<{ row: string }>((await dumpQuery(app.db))(company));
+      const query = await dumpQuery(app.db);
+      expect(query.scoped).toEqual(expect.arrayContaining(["gate_child", "gate_own"]));
+      const { rows } = await app.db.execute<{ row: string }>(query.of(company));
       const added = rows.map((r) => r.row).filter((r) => r.startsWith("gate_"));
       expect(added).toHaveLength(2);
       expect(added[0]).toContain(postedBatch);
