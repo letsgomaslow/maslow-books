@@ -6,6 +6,7 @@ import type { BooksDb } from "../db/client.ts";
 import { companyMembers } from "../db/schema.ts";
 import { actorId, type DbOrTx, type Tx, withRole, writeAudit } from "../ledger/audit.ts";
 import { lockCompany } from "../ledger/company-state.ts";
+import { NotFoundError } from "../ledger/errors.ts";
 import { normalizeEmail, normalizeEmails } from "./email.ts";
 import type { Role } from "./roles.ts";
 
@@ -282,7 +283,8 @@ export async function revokeMember(
 
 /**
  * Gives a signed-in person the rows their waiting invites promised, in every business; returns how many. The addresses
- * must be verified. Each business is its own transaction, as one locks at most one business.
+ * must be verified. Each business is its own transaction, as one locks at most one business, and one that fails doesn't
+ * stop the rest: one that is gone counts as nothing bound, and the first other failure is thrown at the end.
  */
 export async function bindInvites(
   db: BooksDb,
@@ -297,23 +299,33 @@ export async function bindInvites(
     .where(and(isOpen, inArray(companyMembers.email, emails)))
     .orderBy(companyMembers.companyId);
   let bound = 0;
+  const failures: unknown[] = [];
   for (const { companyId } of waiting) {
-    if (await bindInBusiness(db, companyId, { userId, emails, displayName })) bound += 1;
+    try {
+      if (await bindInBusiness(db, companyId, { userId, emails, displayName })) bound += 1;
+    } catch (e) {
+      if (!(e instanceof NotFoundError)) failures.push(e);
+    }
   }
+  if (failures.length > 0) throw failures[0];
   return bound;
 }
 
 /**
- * When the person was last removed from the business, or had an invite withdrawn; null if never. A row is theirs by its
- * user or by its address, so a new account with the same address doesn't start afresh.
+ * The person's invites made up to this time no longer bind; null when none are shut out. A removal shuts out every
+ * invite from before it. An invite that was revoked before anyone joined through it shuts out only itself and older
+ * ones, so withdrawing one leaves the newer one that replaced it. A row is theirs by its user or by its address, so a
+ * new account with the same address doesn't start afresh.
  */
-async function lastRevokedAt(tx: Tx, companyId: string, userId: string, emails: string[]): Promise<Date | null> {
-  const theirs = or(eq(companyMembers.clerkUserId, userId), inArray(companyMembers.email, emails));
+async function inviteCutoff(tx: Tx, companyId: string, userId: string, emails: string[]): Promise<Date | null> {
+  const { clerkUserId, email, invitedAt, revokedAt } = companyMembers;
+  const theirs = or(eq(clerkUserId, userId), inArray(email, emails));
+  const cutoff = sql`case when ${clerkUserId} is not null then ${revokedAt} else ${invitedAt} end`;
   const [row] = await tx
-    .select({ at: companyMembers.revokedAt })
+    .select({ at: cutoff.mapWith(invitedAt) })
     .from(companyMembers)
-    .where(inBusiness(companyId, and(theirs, isNotNull(companyMembers.revokedAt))))
-    .orderBy(desc(companyMembers.revokedAt))
+    .where(inBusiness(companyId, and(theirs, isNotNull(revokedAt))))
+    .orderBy(desc(cutoff))
     .limit(1);
   return row?.at ?? null;
 }
@@ -321,7 +333,8 @@ async function lastRevokedAt(tx: Tx, companyId: string, userId: string, emails: 
 /**
  * Binds at most one of the person's open invites in this business: the newest, or only `memberId` when given. `emails`
  * must be verified. It revokes, as `system`: their other open invites once they are in; every open one when they were in
- * already (their role stays); and any from before they were last removed. Audited `member.join` and `member.revoke`.
+ * already (their role stays); and any from before they were last removed, or older than an invite of theirs that was
+ * withdrawn (`inviteCutoff`). Audited `member.join` and `member.revoke`.
  */
 export async function bindInBusiness(
   db: BooksDb,
@@ -339,8 +352,8 @@ export async function bindInBusiness(
       .where(inBusiness(companyId, and(isOpen, inArray(companyMembers.email, emails))))
       .orderBy(desc(companyMembers.invitedAt), desc(companyMembers.id));
     if (open.length === 0) return false;
-    const revokedAt = await lastRevokedAt(tx, companyId, userId, emails);
-    const isStale = (invite: MemberView) => revokedAt !== null && invite.invitedAt <= revokedAt;
+    const cutoff = await inviteCutoff(tx, companyId, userId, emails);
+    const isStale = (invite: MemberView) => cutoff !== null && invite.invitedAt <= cutoff;
     const already = await activeMember(tx, companyId, userId);
     const chosen = already ? undefined : open.find((i) => !isStale(i) && (memberId === undefined || i.id === memberId));
     const isIn = already !== null || chosen !== undefined;

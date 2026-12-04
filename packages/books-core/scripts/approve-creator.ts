@@ -14,7 +14,8 @@ if (url === undefined || url === "") {
 
 const [given = "", ...rest] = process.argv.slice(2);
 const email = normalizeEmail(given);
-if (rest.length > 0 || !/^[^\s@]+@[^\s@]+$/.test(email)) {
+// No `:` or `/`, so a connection string pasted by mistake isn't stored, and the message never repeats what was given.
+if (rest.length > 0 || !/^[^\s@:/]+@[^\s@:/]+$/.test(email)) {
   console.error("books: give one email address: npm run approve -w @maslow/books-core -- <email>");
   process.exit(1);
 }

@@ -316,6 +316,35 @@ describe("someone with two addresses", () => {
     expect(await member(theirs.id)).toMatchObject({ status: "invited" });
   });
 
+  it("the older withdrawn: the newer, meant to replace it, binds with its own role", async () => {
+    const older = await invite(home, "owner");
+    const newer = await invite(work, "viewer");
+    await revokeMember(db, companyId, older.id, OWNER);
+    expect(await bindInvites(db, pat(home, work))).toBe(1);
+    expect(await activeMember(db, companyId, "user_pat")).toEqual({ id: newer.id, role: "viewer" });
+  });
+
+  it.each<[Role, Role]>([
+    ["viewer", "bookkeeper"],
+    ["owner", "viewer"],
+  ])("the newer withdrawn: the older doesn't come back (%s, then %s)", async (olderRole, newerRole) => {
+    const older = await invite(home, olderRole);
+    const newer = await invite(work, newerRole);
+    await revokeMember(db, companyId, newer.id, OWNER);
+    expect(await bindInvites(db, pat(home, work))).toBe(0);
+    expect(await activeMember(db, companyId, "user_pat")).toBeNull();
+    expect(await member(older.id)).toMatchObject({ status: "revoked", userId: null });
+  });
+
+  it("the newer withdrawn, then the older renewed: it binds", async () => {
+    const older = await invite(home, "accountant");
+    const newer = await invite(work, "viewer");
+    await revokeMember(db, companyId, newer.id, OWNER);
+    await renewInvite(db, companyId, older.id, OWNER);
+    expect(await bindInvites(db, pat(home, work))).toBe(1);
+    expect(await activeMember(db, companyId, "user_pat")).toEqual({ id: older.id, role: "accountant" });
+  });
+
   it("removed while an invite to the other waited: they don't get back in, until invited or renewed again", async () => {
     const joined = await joins("user_pat", home, "bookkeeper");
     const waiting = await invite(work, "owner");
@@ -357,6 +386,42 @@ describe("someone with two addresses", () => {
     expect(await member(spare.id)).toMatchObject({ status: "revoked", userId: null });
     const [stored] = await db.select().from(companyMembers).where(eq(companyMembers.id, spare.id));
     expect(stored?.revokedBy).toBe("system");
+  });
+});
+
+describe("binding in several businesses when one of them fails", () => {
+  /** Three businesses with an invite for Pat, in the order `bindInvites` takes them. */
+  const invitedToThree = async () => {
+    const ids = [companyId, await newBusiness("Beta"), await newBusiness("Gamma")].sort();
+    for (const id of ids) await invite("pat@example.com", "viewer", id);
+    return ids;
+  };
+  const joinedTo = async () => (await listCompaniesFor(db, "user_pat")).map((c) => c.id).sort();
+
+  it("a business that is gone counts as nothing bound, and the others bind", async () => {
+    const ids = await invitedToThree();
+    // As if it were deleted between finding the invite and locking the business. "0" comes first.
+    await db.execute(sql`alter table company_members drop constraint company_members_company_id_companies_id_fk`);
+    const inviteExpiresAt = new Date(Date.now() + DAY_MS);
+    await db
+      .insert(companyMembers)
+      .values({ companyId: "0", email: "pat@example.com", role: "viewer", inviteExpiresAt });
+    expect(await bindInvites(db, pat("pat@example.com"))).toBe(3);
+    expect(await joinedTo()).toEqual(ids);
+  });
+
+  it("any other failure is thrown once the others have bound, the first if there are several", async () => {
+    const [first = "", second = "", third = ""] = await invitedToThree();
+    await db.execute(sql`create function refuse() returns trigger language plpgsql as
+      $$ begin raise exception 'refused %', new.company_id; end $$`);
+    await db.execute(
+      sql.raw(`create trigger refuse before update on company_members for each row
+        when (new.company_id in ('${first}', '${second}')) execute function refuse()`),
+    );
+    await expect(bindInvites(db, pat("pat@example.com"))).rejects.toMatchObject({
+      cause: { message: `refused ${first}` },
+    });
+    expect(await joinedTo()).toEqual([third]);
   });
 });
 
