@@ -1,3 +1,5 @@
+import { schema } from "@maslow/books-core";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
@@ -81,5 +83,19 @@ describe("companies", () => {
     const list = await call<CompanyJson[]>(h, "GET", "/api/companies");
     const row = list.body.find((c) => c.id === created.body.id);
     expect(row?.onboardedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("POST /:id/onboarding/complete for an unknown business is 404, and the mirror is refused", async () => {
+    const onboarded = async () => {
+      const { body } = await call<CompanyJson[]>(h, "GET", "/api/companies");
+      return body.map((c) => [c.id, c.onboardedAt]);
+    };
+    await h.db.update(schema.companies).set({ onboardedAt: null }).where(eq(schema.companies.id, h.mirrorId));
+    const before = await onboarded();
+    const unknown = await call<ErrorBody>(h, "POST", "/api/companies/nope/onboarding/complete");
+    expect(unknown).toMatchObject({ status: 404, body: { error: { code: "NOT_FOUND" } } });
+    const mirror = await call<ErrorBody>(h, "POST", `/api/companies/${h.mirrorId}/onboarding/complete`);
+    expect(mirror).toMatchObject({ status: 409, body: { error: { code: "READ_ONLY_COMPANY" } } });
+    expect(await onboarded()).toEqual(before);
   });
 });

@@ -76,9 +76,19 @@ export interface Call {
   headers?: Record<string, string | undefined>;
 }
 
+const contentOf = (body: unknown): string | Uint8Array | undefined =>
+  typeof body === "string" || body instanceof Uint8Array || body === undefined ? body : JSON.stringify(body);
+
+/** The value when it is JSON, the bytes of a zip, else the text; null when there is none. */
+function readBody(bytes: Buffer, contentType: string): unknown {
+  if (bytes.length === 0) return null;
+  if (contentType.startsWith("application/zip")) return bytes;
+  return contentType.startsWith("application/json") ? JSON.parse(bytes.toString()) : bytes.toString();
+}
+
 /**
- * A raw request, as `fetch` won't set `Origin` or `Cookie`. A body given as a string goes out as it is. The answer's is
- * the value when it is JSON, the text when it isn't, and null when there is none.
+ * A raw request, as `fetch` won't set `Origin` or `Cookie`. A body given as a string or bytes goes out as it is. The
+ * answer's is as `readBody` says.
  */
 export function send<T>(base: string, method: string, path: string, c: Call = {}): Promise<Reply<T>> {
   const wanted = {
@@ -94,17 +104,16 @@ export function send<T>(base: string, method: string, path: string, c: Call = {}
       res.on("data", (d: Buffer) => chunks.push(d));
       res.on("error", reject); // cut off half way
       res.on("end", () => {
-        const text = Buffer.concat(chunks).toString();
-        const isJson = text !== "" && (res.headers["content-type"] ?? "").startsWith("application/json");
         try {
-          resolve({ status: res.statusCode ?? 0, body: (isJson ? JSON.parse(text) : text || null) as T });
+          const body = readBody(Buffer.concat(chunks), res.headers["content-type"] ?? "") as T;
+          resolve({ status: res.statusCode ?? 0, body });
         } catch (e) {
           reject(e);
         }
       });
     });
     req.on("error", reject);
-    req.end(typeof c.body === "string" || c.body === undefined ? c.body : JSON.stringify(c.body));
+    req.end(contentOf(c.body));
   });
 }
 

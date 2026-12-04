@@ -516,23 +516,54 @@ function pathOf(layer: Layer): string {
   return layer.rawPath === "/" ? "" : layer.rawPath;
 }
 
-function walk(stack: Layer[], prefix: string): { key: string; first: unknown }[] {
-  return stack.flatMap((layer) => {
+/**
+ * A `router.param` handler runs before a route's marker and could answer by itself, so none is allowed. Express keeps
+ * them on the router, with no public way to ask.
+ */
+function refuseParamHandlers(router: object, at: string): void {
+  if (!("params" in router) || typeof router.params !== "object" || router.params === null) {
+    throw new Error("An Express router has no params object: fix walkRoutes");
+  }
+  const names = Object.keys(router.params);
+  if (names.length > 0) throw new Error(`router.param("${names[0]}") under "${at}" would run before a route's marker`);
+}
+
+interface Walked {
+  /** One per method, with the handler that runs first for it (`router.all` has no method: key "ALL …"). */
+  routes: { key: string; first: unknown }[];
+  /** Every other handler, in order: `<where it was mounted> <its function's name>`. */
+  middleware: string[];
+}
+
+function walk(router: object, prefix: string): Walked {
+  refuseParamHandlers(router, prefix);
+  const walked: Walked = { routes: [], middleware: [] };
+  for (const layer of stackOf(router) ?? []) {
+    const path = prefix + pathOf(layer);
     if (layer.route) {
-      const path = prefix + pathOf(layer);
-      // One entry per method, with the handler that runs first for it (`router.all` has no method: key "ALL …").
       const first = new Map<string, unknown>();
       for (const { method = "all", handle } of layer.route.stack) {
         if (!first.has(method)) first.set(method, handle);
       }
-      return [...first].map(([method, handle]) => ({ key: `${method.toUpperCase()} ${path}`, first: handle }));
+      walked.routes.push(
+        ...[...first].map(([method, handle]) => ({ key: `${method.toUpperCase()} ${path}`, first: handle })),
+      );
+    } else if (stackOf(layer.handle)) {
+      const inner = walk(layer.handle as object, path);
+      walked.routes.push(...inner.routes);
+      walked.middleware.push(...inner.middleware);
+    } else {
+      walked.middleware.push(`${path || "/"} ${(layer.handle as { name?: string }).name || "(unnamed)"}`);
     }
-    const inner = stackOf(layer.handle);
-    return inner ? walk(inner, prefix + pathOf(layer)) : [];
-  });
+  }
+  return walked;
 }
 
 /** Every route the app serves, with its first handler: the marker, or the test fails. */
-export function walkRoutes(app: Express): { key: string; first: unknown }[] {
-  return walk(stackOf(app.router) ?? [], "");
-}
+export const walkRoutes = (app: Express): Walked["routes"] => walk(app.router, "").routes;
+
+/**
+ * Every handler that isn't a route's. One of these answers without a rule (`app.use("/api/…", handler)`), so each app's
+ * test lists the ones it may have: a new one fails it.
+ */
+export const walkMiddleware = (app: Express): string[] => walk(app.router, "").middleware;

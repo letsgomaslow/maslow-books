@@ -50,6 +50,10 @@ again from the source and re-ran the same scripts, with the same answers. It add
 and compares), split the routers below and changed three answers: `parentKey`, a rule's `match.sourceAccountId` and
 `ledgerForUnmapped`. Their rows and notes show the new answers.
 
+**Since H2a Task 6** the gate (`apps/books-cloud/server/test/gate/`) proves this table on every run: each role on every
+route, and each foreign answer with a real id of B's of the right kind, the `einToken` and `mercuryId` ones included. It
+changed none of them. Each is also the answer for an id that nobody has, so it doesn't say whether B's exists.
+
 ## Tally
 
 | Access | core | files | mercury | none | Total | of which write |
@@ -436,7 +440,9 @@ The table above follows the decisions as given. These are the ones I would chang
     must hide Settings' AI section, and shouldn't ask for the settings at all when hosted.
 
 [^aitest]: `companyId` comes from the body and is only checked to exist, so it writes an `ai_runs` row in B. Read in
-    `ai.ts`, not run (the probe had no provider).
+    `ai.ts`, not run (the probe had no provider). It has no foreign case in `ROUTE_RULES`, on purpose: the id names the
+    business to work in, as `:companyId` does elsewhere, and it is local only, where the one person owns every business.
+    The gate's `absent.test.ts` checks that the hosted app never has it. A hosted version must be a route of a business.
 
 [^webhook]: Signed by Clerk, not called by a person, so it runs before the sign-in check and reads its own body. Mounted
     only when the app is given its handlers (Task 8).
