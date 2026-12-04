@@ -7,9 +7,23 @@ import { after, afterEach, beforeEach, test } from "node:test";
 // Clerk keeps its own reference to fetch when it loads, so the block goes in before anything imports it.
 const realFetch = globalThis.fetch;
 const outbound = [];
+// The one outside address with a made-up answer: Clerk's public settings for the application.
+const FRONTEND_API = "fake-app.clerk.accounts.dev";
+let environment;
+let devBrowser;
+let selfReachable;
+const devToken = `dvb_${randomBytes(16).toString("hex")}`;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
-  if (url.hostname === "127.0.0.1") return realFetch(input, init);
+  if (url.hostname === "127.0.0.1" && selfReachable) return realFetch(input, init);
+  if (url.hostname === "127.0.0.1") throw new Error("can't call itself");
+  if (url.hostname === FRONTEND_API && url.pathname === "/v1/dev_browser" && init.method === "POST")
+    return devBrowser();
+  if (url.hostname === FRONTEND_API && url.pathname === "/v1/environment" && init.method === "GET") {
+    // As Clerk's API description says: a Development instance refuses everything without the token.
+    if (url.searchParams.get("__clerk_db_jwt") === devToken) return environment();
+    return Response.json({ errors: [{ code: "dev_browser_unauthenticated" }] }, { status: 401 });
+  }
   outbound.push(url.hostname);
   throw new Error("the network is blocked in this test");
 };
@@ -30,10 +44,10 @@ const pem = ours.publicKey.export({ type: "spki", format: "pem" });
 const secretKey = `sk_${"test"}_${randomBytes(24).toString("hex")}`;
 const webhookSecret = `whsec_${randomBytes(24).toString("base64")}`;
 const b64 = (value) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
-const publishableKey = `pk_${"test"}_${Buffer.from("fake-app.clerk.accounts.dev$").toString("base64")}`;
+const publishableKey = `pk_${"test"}_${Buffer.from(`${FRONTEND_API}$`).toString("base64")}`;
 const OWNER = "user_owner";
 const NEW_EMAIL = "new.person@example.com";
-const secrets = [secretKey, webhookSecret, webhookSecret.slice(6), NEW_EMAIL, "someone.else@example.com"];
+const secrets = [devToken, secretKey, webhookSecret, webhookSecret.slice(6), NEW_EMAIL, "someone.else@example.com"];
 
 let handler;
 const server = createServer((req, res) => handler(req, res));
@@ -118,6 +132,7 @@ function fakeClerk() {
     getUser: record("getUser", (id) => ({
       id,
       createdAt: 2000,
+      createOrganizationEnabled: false,
       emailAddresses: [{ emailAddress: "New.Person@example.com", verification: { status: "verified" } }],
     })),
   };
@@ -155,8 +170,21 @@ function signedWebhook(body, secret = webhookSecret) {
   return { "svix-id": id, "svix-timestamp": at, "svix-signature": `v1,${signature}` };
 }
 
+const settingsAnswer = (mode, createOrganization) => () =>
+  Response.json({ user_settings: { sign_up: { mode }, actions: { create_organization: createOrganization } } });
+const GOOD_SETTINGS = {
+  ok: true,
+  signUpMode: "restricted",
+  peopleCanCreate: false,
+  youCanCreate: false,
+  clerkStatus: 200,
+};
+
 let clerk;
 beforeEach(() => {
+  environment = settingsAnswer("restricted", false);
+  devBrowser = () => Response.json({ id: devToken });
+  selfReachable = true;
   clerk = fakeClerk();
   handler = createApp({ env, clerkApi: clerk });
 });
@@ -307,6 +335,14 @@ test("the self-check calls the app's own address and reports four statuses", asy
   });
 });
 
+test("the self-check says UNREACHABLE on each line when the app can't call itself", async () => {
+  selfReachable = false;
+  const { status, json } = await call("/api/self-check", { method: "POST", auth: token(), body: {} });
+  assert.equal(status, 200);
+  for (const line of Object.values(json)) assert.deepEqual(line, { status: null, code: "UNREACHABLE" });
+  assert.equal(Object.keys(json).length, 4);
+});
+
 const ACTIONS = ["create", "invite", "report", "join", "copy", "delete"];
 
 test("every organization action refuses without a token and from another origin", async () => {
@@ -330,14 +366,55 @@ test("every organization action refuses one the spike didn't make, or that someo
       assert.deepEqual([res.status, res.code], [403, "NOT_A_SPIKE_ORG"], `${action} ${orgId}`);
     }
   }
-  assert.deepEqual([...new Set(clerk.calls.map(([name]) => name))], ["getOrganization"]);
+  assert.deepEqual([...new Set(clerk.calls.map(([name]) => name))].sort(), ["getOrganization", "getUser"]);
 });
 
 const act = (action, body = {}) => call(`/api/orgs/${action}`, { method: "POST", auth: token(), body });
 
+test("the settings are read from Clerk by the server, and only for someone signed in", async () => {
+  assert.equal((await call("/api/settings")).status, 401);
+  assert.deepEqual((await call("/api/settings", { auth: token() })).json, GOOD_SETTINGS);
+});
+
+test("nothing is created, invited or added unless Clerk itself says both switches are right", async () => {
+  const { orgId } = (await act("create")).json;
+  const broken = () => {
+    throw new Error("down");
+  };
+  const wrong = {
+    "open to everyone": settingsAnswer("public", false),
+    waitlist: settingsAnswer("waitlist", false),
+    "people can create organizations": settingsAnswer("restricted", true),
+    "mode missing": settingsAnswer(undefined, false),
+    "creation missing": settingsAnswer("restricted", undefined),
+    "not the shape we know": () => Response.json([]),
+    "not JSON": () => new Response("<html>"),
+    refused: () => Response.json({ errors: [] }, { status: 401 }),
+    "no answer": broken,
+  };
+  for (const [name, answer] of Object.entries(wrong)) {
+    environment = answer;
+    clerk.calls.length = 0;
+    assert.equal((await call("/api/settings", { auth: token() })).json.ok, false, name);
+    for (const action of ["create", "invite", "join", "copy"]) {
+      // Whatever the page claims makes no difference.
+      const res = await act(action, { orgId, email: NEW_EMAIL, settings: GOOD_SETTINGS, ok: true });
+      assert.deepEqual([res.status, res.code], [409, "WRONG_SETTINGS"], `${action}: ${name}`);
+    }
+    assert.deepEqual([...new Set(clerk.calls.map(([call]) => call))], ["getUser"], name);
+    assert.equal((await act("report", { orgId })).json.settings.ok, false, name);
+  }
+  environment = settingsAnswer("restricted", false);
+  for (const answer of [() => Response.json({}), () => Response.json({}, { status: 400 }), broken]) {
+    devBrowser = answer;
+    assert.equal((await act("create")).code, "WRONG_SETTINGS", "no token from Clerk");
+  }
+  assert.equal((await act("delete", { orgId })).status, 200, "cleaning up still works");
+});
+
 test("checks 9 and 8: create with no creator, invite with no inviter, then report who joined", async () => {
   const { orgId } = (await act("create")).json;
-  const [, created] = clerk.calls[0];
+  const [, created] = clerk.calls.find(([name]) => name === "createOrganization");
   assert.equal("createdBy" in created, false);
   assert.match(created.name, /^Maslow spike /);
 
@@ -349,11 +426,17 @@ test("checks 9 and 8: create with no creator, invite with no inviter, then repor
     role: "org:member",
     redirectUrl: `${origin}/index.html`,
   });
-  assert.deepEqual((await act("report", { orgId })).json, { roles: [], invitations: ["pending"], joined: [] });
+  assert.deepEqual((await act("report", { orgId })).json, {
+    settings: GOOD_SETTINGS,
+    roles: [],
+    invitations: ["pending"],
+    joined: [],
+  });
 
   clerk.invitations[0].status = "accepted";
   clerk.members.get(orgId).push({ userId: "user_new", role: "org:member" });
   assert.deepEqual((await act("report", { orgId })).json, {
+    settings: GOOD_SETTINGS,
     roles: ["org:member"],
     invitations: ["accepted"],
     joined: [{ newAccount: true, addressVerified: true }],
@@ -385,6 +468,7 @@ test("the report reads Clerk's real reply shapes, through Clerk's own client", a
     "/v1/organizations/org_1": org,
     "/v1/organizations/org_1/invitations": { data: [invitation], total_count: 1 },
     "/v1/organizations/org_1/memberships": { data: [membership], total_count: 1 },
+    [`/v1/users/${OWNER}`]: { object: "user", id: OWNER, create_organization_enabled: false },
     "/v1/users/user_new": { object: "user", id: "user_new", created_at: 2000, email_addresses: [address] },
   };
   const missing = { errors: [{ code: "resource_not_found", message: "not found" }] };
@@ -399,6 +483,7 @@ test("the report reads Clerk's real reply shapes, through Clerk's own client", a
     res.writeHead(reply ? 200 : 404, { "content-type": "application/json" }).end(JSON.stringify(reply ?? missing));
   };
   assert.deepEqual((await act("report", { orgId: "org_1" })).json, {
+    settings: GOOD_SETTINGS,
     roles: ["org:member"],
     invitations: ["accepted"],
     joined: [{ newAccount: true, addressVerified: true }],

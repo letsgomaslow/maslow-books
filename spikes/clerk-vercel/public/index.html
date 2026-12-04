@@ -85,8 +85,17 @@
       const act = async (action, body = {}) =>
         ask(`/api/orgs/${action}`, { method: "POST", token: await freshToken(), body });
 
+      const yesNo = (value) => ({ true: "yes", false: "no" })[value] ?? "couldn't be read";
+      const sayMode = ({ signUpMode, peopleCanCreate, youCanCreate, clerkStatus }) =>
+        [
+          `sign-up mode: ${signUpMode} (expected restricted)`,
+          `people can create organizations: ${yesNo(peopleCanCreate)} (expected no)`,
+          `this account can: ${yesNo(youCanCreate)}`,
+          `Clerk answered ${clerkStatus ?? "nothing"}`,
+        ].join(", ");
       const say = ({ status, code, reason, error, ours }) => {
         if (ours === false) return `${status || "a redirect"}, and the answer wasn't from our app`;
+        if (code === "WRONG_SETTINGS") return `refused. ${sayMode(error.settings)}`;
         if (code === "CLERK_ERROR") return `Clerk said ${error.clerkStatus}, code ${error.clerkCode}`;
         return [status, code, reason].filter(Boolean).join(" ");
       };
@@ -120,10 +129,12 @@
       // ---- The order of webhook events, read from pasted log lines. Only names and times are kept. ------------------
       function readEvents(text) {
         const found = [...text.matchAll(/webhook event=([\w.]+) id=(\w+) received=([\d:.TZ-]+) happened=([\w:.-]+)/g)];
+        return found.map(([, name, id, got, was]) => ({ name, id, at: Date.parse(got), was: Date.parse(was) }));
+      }
+      function markRepeats(events) {
         const seen = new Set();
-        return found
-          .map(([, name, id, got, was]) => ({ name, id, at: Date.parse(got), was: Date.parse(was) }))
-          .sort((a, b) => a.at - b.at)
+        return events
+          .toSorted((a, b) => a.at - b.at)
           .map((event) => {
             const again = seen.has(event.id);
             seen.add(event.id);
@@ -136,16 +147,56 @@
         const inside = events.filter(({ at, was }) => (was || at) >= from - slack && (was || at) < to - slack);
         const after = (time) => (Number.isFinite(time) ? `${((time - from) / 1000).toFixed(2)}s` : "unknown");
         return inside.length === 0
-          ? ["no events found"]
+          ? ["none seen yet"]
           : inside.map(
               ({ name, at, was, again }, i) =>
                 `${i + 1}. ${name} (happened ${after(was)}, arrived ${after(at)}${again ? ", sent again" : ""})`,
             );
       }
 
+      // Readings add up, so a later or shorter paste never loses an event.
+      async function readOrder(boxId, minutes) {
+        const [org, user] = [remembered("orgDeletedAt"), remembered("userDeletedAt")];
+        const waited = ((await ask("/api/health")).json.now - user) / 60_000;
+        const left = Math.ceil(minutes - waited);
+        if (left > 0) throw new Error(`Too early. Wait ${left} more minutes, then copy the lines again.`);
+        const all = [...(remembered("events") ?? []), ...readEvents($(boxId).value)];
+        $(boxId).value = "";
+        const events = [...new Map(all.map((event) => [`${event.id} ${event.at}`, event])).values()];
+        if (events.length === 0) throw new Error("No webhook lines in there. Wait a minute and copy them again.");
+        remember("events", events);
+        const ordered = markRepeats(events);
+        const end = remembered("cleanedAt") ?? Number.POSITIVE_INFINITY;
+        return {
+          verdict: "RECORD",
+          note: [
+            `read ${waited.toFixed(0)} minutes after deleting the person`,
+            "after deleting the organization with two members:",
+            ...eventLines(ordered, org, user),
+            "after deleting the person, who was still in the other organization:",
+            ...eventLines(ordered, user, end),
+            "Compare with Message Attempts in Clerk before trusting this.",
+          ].join("\n"),
+        };
+      }
+
       // ---- The checks, in the order to do them ---------------------------------------------------------------------
       const emailBox = (id, label) => `<label for="${id}">${label}</label><input type="email" id="${id}" />`;
+      // `after` names a check that must have passed first. `once` keeps the first good result and runs nothing again.
       const CHECKS = [
+        {
+          id: "0",
+          needsSignIn: true,
+          title: "Clerk's two most important switches are right",
+          text: "Expected: sign-up mode restricted (Invite-only), and people can't create organizations.",
+          run: {
+            Check: async () => {
+              const got = await ask("/api/settings", { token: await freshToken() });
+              if (got.status !== 200) return failed(got);
+              return { verdict: got.json.ok ? "PASS" : "FAIL", note: sayMode(got.json) };
+            },
+          },
+        },
         {
           id: "1",
           title: "The app is running",
@@ -240,7 +291,7 @@
           id: "6",
           title: "The same app at its other address",
           text: "This one is done on the other address. Open it, sign in there, and follow that page.",
-          link: () => APP.config.otherOrigin,
+          link: () => APP.config.otherOrigin && `${APP.config.otherOrigin}/index.html`,
         },
         {
           id: "7b",
@@ -270,21 +321,24 @@
         },
         {
           id: "9",
+          after: "0",
+          once: true,
           needsSignIn: true,
           title: "The app makes an organization with no creator",
           text: "Expected: it works, although people aren't allowed to create organizations themselves.",
           run: {
             "Create the test organization": async () => {
-              if (remembered("org")) throw new Error("You already have one. Carry on with check 8.");
               const got = await act("create");
               if (got.status !== 200) return failed(got);
               remember("org", got.json.orgId);
-              return { verdict: "PASS", note: "created with no createdBy" };
+              return { verdict: "PASS", note: "created with no createdBy, while people can't create them" };
             },
           },
         },
         {
           id: "8 invitation",
+          after: "9",
+          once: () => results["8 membership"]?.verdict !== "FAIL",
           needsSignIn: true,
           title: "The app invites a new person",
           text: "Sends one email. Use an address that has never been used in this Clerk application.",
@@ -302,25 +356,28 @@
         },
         {
           id: "8 membership",
+          after: "8 invitation",
+          once: true,
           needsSignIn: true,
           title: "The new person signs up and becomes a member",
           text: `Open the email's link in a private window and sign up there. Then come back here and press the button.
-            PASS means: the invitation was accepted, the account was made after it, and the person is a member.`,
+            PASS means: the application is Invite-only, the invitation was accepted, the account was made after it, and
+            the person is a member.`,
           run: {
             "Did they get in?": async () => {
               const got = await act("report", { orgId: firstOrg() });
               if (got.status !== 200) return failed(got);
-              const { roles, invitations, joined } = got.json;
+              const { settings, roles, invitations, joined } = got.json;
               const good = joined.some(({ newAccount, addressVerified }) => newAccount && addressVerified);
               const list = (items) => items.join(", ") || "none";
-              const yes = (value) => (value ? "yes" : "no");
               return {
-                verdict: good && roles.every((role) => role === "org:member") ? "PASS" : "FAIL",
+                verdict: settings.ok && good && roles.every((role) => role === "org:member") ? "PASS" : "FAIL",
                 note: [
+                  sayMode(settings),
                   `invitations: ${list(invitations)}`,
                   `members' roles: ${list(roles)}`,
                   ...joined.map(
-                    (j) => `new account: ${yes(j.newAccount)}, address verified: ${yes(j.addressVerified)}`,
+                    (j) => `new account: ${yesNo(j.newAccount)}, address verified: ${yesNo(j.addressVerified)}`,
                   ),
                 ].join("\n"),
               };
@@ -330,6 +387,8 @@
         },
         {
           id: "11",
+          after: "8 membership",
+          once: true,
           needsSignIn: true,
           title: "Inviting the same person twice",
           text: "Sends one or two emails. Use a second new address, and don't accept this invitation.",
@@ -351,12 +410,13 @@
         },
         {
           id: "10 setup",
+          after: "8 membership",
+          once: true,
           needsSignIn: true,
           title: "Get ready for the deletions",
           text: "Adds you to the test organization and makes a second one like it. Then wait a minute.",
           run: {
             "Get ready": async () => {
-              if (remembered("org2")) throw new Error("This is already done. Carry on with the next one.");
               const joined = await act("join", { orgId: firstOrg() });
               if (joined.status !== 200) return { verdict: "FAIL", note: `adding you: ${say(joined)}` };
               const copy = await act("copy", { orgId: firstOrg() });
@@ -372,12 +432,13 @@
         },
         {
           id: "10 organization",
+          after: "10 setup",
+          once: true,
           needsSignIn: true,
           title: "Delete an organization that has two members",
           text: "Deletes the first test organization. Then wait two minutes before the next one.",
           run: {
             "Delete the first test organization": async () => {
-              if (!remembered("org2")) throw new Error("Press Get ready first.");
               const got = await act("delete", { orgId: remembered("org") });
               if (got.status !== 200) return failed(got);
               remember("orgDeletedAt", got.json.at);
@@ -387,44 +448,42 @@
         },
         {
           id: "10 person",
+          after: "10 organization",
+          once: true,
           title: "Delete the new person",
           text: `Press the button first. Then, in Clerk: Users, open the NEW person (not you) and delete them.
             Wait two minutes before the next one.`,
           run: {
             "I'm about to delete them": async () => {
-              if (!remembered("orgDeletedAt")) throw new Error("Delete the first test organization first.");
               remember("userDeletedAt", (await ask("/api/health")).json.now);
               return { verdict: "RECORD", note: "the time is noted. Now delete the new person in Clerk" };
             },
           },
         },
         {
-          id: "10 order",
+          id: "10 first reading",
+          after: "10 person",
           title: "Which events arrived, and in what order",
           text: "Paste the log lines here (the steps have the command). Only event names and times are kept.",
           html: '<label for="log">Log lines</label><textarea id="log" rows="4"></textarea>',
           run: {
-            "Read the order": async () => {
-              const [org, user] = [remembered("orgDeletedAt"), remembered("userDeletedAt")];
-              if (!org || !user) throw new Error("Do the two deletions first.");
-              const events = readEvents($("log").value);
-              $("log").value = "";
-              if (events.length === 0) throw new Error("No webhook lines in there. Wait a minute and copy them again.");
-              const end = remembered("cleanedAt") ?? Number.POSITIVE_INFINITY;
-              return {
-                verdict: "RECORD",
-                note: [
-                  "after deleting the organization with two members:",
-                  ...eventLines(events, org, user),
-                  "after deleting the person, who was still in the other organization:",
-                  ...eventLines(events, user, end),
-                ].join("\n"),
-              };
-            },
+            "Read the order": () => readOrder("log", 0),
+          },
+        },
+        {
+          id: "10 second reading",
+          after: "10 first reading",
+          title: "The same again, at least 8 minutes after deleting the person",
+          text: "Clerk tries a failed message again after about 5 minutes, so the first reading can miss some.",
+          html: '<label for="log2">Log lines, copied again</label><textarea id="log2" rows="4"></textarea>',
+          run: {
+            "Read the order again": () => readOrder("log2", 8),
           },
         },
         {
           id: "cleanup",
+          after: "10 second reading",
+          once: true,
           needsSignIn: true,
           title: "Clean up",
           text: "Deletes the second test organization. Do this last.",
@@ -482,6 +541,17 @@
           button.textContent = label;
           button.disabled = Boolean(check.needsSignIn && !APP.clerk?.isSignedIn);
           button.addEventListener("click", async () => {
+            const earlier = results[check.id];
+            const keep = typeof check.once === "function" ? check.once() : check.once;
+            if (keep && earlier && earlier.verdict !== "FAIL") {
+              showResult(box, { ...earlier, note: `${earlier.note}\nAlready done. The first result is kept.` });
+              return;
+            }
+            if (check.after && !["PASS", "RECORD"].includes(results[check.after]?.verdict)) {
+              box.className = "result";
+              box.textContent = `Not yet. "${check.after}" has to be done first, without a FAIL.`;
+              return;
+            }
             button.disabled = true;
             box.className = "result";
             box.textContent = "Working…";

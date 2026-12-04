@@ -17,6 +17,11 @@ const isOrigin = (value) => {
     return false;
   }
 };
+// Clerk's own address for this application is written into the publishable key.
+const clerkAddress = (publishableKey) =>
+  Buffer.from(publishableKey.split("_")[2] ?? "", "base64")
+    .toString()
+    .replace(/\$$/, "");
 const isPublicKey = (value) => {
   const der = Buffer.from(value.replace(/-----(BEGIN|END) PUBLIC KEY-----/g, "").replace(/\\n|\s/g, ""), "base64");
   try {
@@ -34,7 +39,7 @@ const listOf = (value) =>
 // Each variable and the shape it must have. The shape stops a secret pasted in the wrong box from being published.
 const VARIABLES = {
   APP_ORIGINS: (value) => listOf(value).every(isOrigin),
-  CLERK_PUBLISHABLE_KEY: (value) => /^pk_test_[\w=+/-]+$/.test(value),
+  CLERK_PUBLISHABLE_KEY: (value) => /^pk_test_/.test(value) && /^[a-z0-9.-]+\.accounts\.dev$/.test(clerkAddress(value)),
   CLERK_SECRET_KEY: (value) => /^sk_test_\w+$/.test(value),
   CLERK_JWT_KEY: isPublicKey,
   CLERK_WEBHOOK_SIGNING_SECRET: (value) => /^whsec_[\w=+/-]+$/.test(value),
@@ -89,9 +94,13 @@ function signedIn(req, res, next) {
 // can sign a webhook body with odd spacing.
 function selfCheckRoute(appOrigin, signingSecret) {
   const ask = async (path, init) => {
-    const res = await fetch(appOrigin + path, { redirect: "manual", ...init });
-    const json = await res.json().catch(() => ({ error: { code: "NOT_OUR_JSON" } }));
-    return { status: res.status, code: json.error?.code ?? null };
+    try {
+      const res = await fetch(appOrigin + path, { redirect: "manual", signal: AbortSignal.timeout(10_000), ...init });
+      const json = await res.json().catch(() => ({ error: { code: "NOT_OUR_JSON" } }));
+      return { status: res.status, code: json.error?.code ?? null };
+    } catch {
+      return { status: null, code: "UNREACHABLE" };
+    }
   };
   return async (req, res) => {
     const me = (origin) => ask("/api/me", { headers: { origin, authorization: req.headers.authorization } });
@@ -107,7 +116,41 @@ function selfCheckRoute(appOrigin, signingSecret) {
   };
 }
 
-function orgRoutes({ organizations, users }, appOrigin) {
+// Two switches in Clerk decide what checks 8 and 9 mean, and keep strangers out of this public app. The server reads
+// them from Clerk itself each time, the way Clerk's own browser code does: a Development instance first hands out a
+// token to anyone who asks, and then answers. Anything unreadable counts as wrong. `youCanCreate` is only for the
+// record: it can be an exception made for one person.
+function settingsReader(publishableKey, users) {
+  const ask = (path, method) =>
+    fetch(`https://${clerkAddress(publishableKey)}/v1/${path}__clerk_api_version=2025-11-10`, {
+      method,
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+  return async (userId) => {
+    let clerkStatus = null;
+    let found;
+    try {
+      const browser = await ask("dev_browser?", "POST");
+      clerkStatus = browser.status;
+      const { id } = browser.ok ? await browser.json() : {};
+      if (id) {
+        const res = await ask(`environment?__clerk_db_jwt=${encodeURIComponent(id)}&`, "GET");
+        clerkStatus = res.status;
+        found = res.ok ? (await res.json()).user_settings : undefined;
+      }
+    } catch {
+      // Left unread, so it is refused below.
+    }
+    const signUpMode = plain(found?.sign_up?.mode, /^\w{1,20}$/);
+    const peopleCanCreate = found?.actions?.create_organization ?? "unknown";
+    const youCanCreate = (await users.getUser(userId)).createOrganizationEnabled ?? "unknown";
+    const ok = signUpMode === "restricted" && peopleCanCreate === false;
+    return { ok, signUpMode, peopleCanCreate, youCanCreate, clerkStatus };
+  };
+}
+
+function orgRoutes({ organizations, users }, appOrigin, readSettings) {
   const router = express.Router();
   const create = (userId) =>
     organizations.createOrganization({
@@ -116,6 +159,13 @@ function orgRoutes({ organizations, users }, appOrigin) {
     });
   const membersOf = async (organizationId) =>
     (await organizations.getOrganizationMembershipList({ organizationId, limit: 20 })).data;
+
+  // Nothing is made and nobody is invited or added while either switch is wrong. Deleting stays possible.
+  router.use(["/create", "/invite", "/join", "/copy"], async (req, res, next) => {
+    const settings = await readSettings(req.userId);
+    if (!settings.ok) return deny(res, 409, "WRONG_SETTINGS", { settings });
+    next();
+  });
 
   router.post("/create", async (req, res) => {
     const org = await create(req.userId);
@@ -168,7 +218,12 @@ function orgRoutes({ organizations, users }, appOrigin) {
         });
       }
     }
-    res.json({ roles: members.map(({ role }) => role), invitations: invitations.map(({ status }) => status), joined });
+    res.json({
+      settings: await readSettings(req.userId),
+      roles: members.map(({ role }) => role),
+      invitations: invitations.map(({ status }) => status),
+      joined,
+    });
   });
 
   router.post("/join", async (req, res) => {
@@ -257,7 +312,10 @@ export function createApp({ env = process.env, clerkApi } = {}) {
 
   app.all("/api/me", (req, res) => res.json({ ok: true, method: req.method, body: req.body ?? null }));
   app.post("/api/self-check", selfCheckRoute(origins[0], signingSecret));
-  app.use("/api/orgs", orgRoutes(clerkApi ?? clerkClient, origins[0]));
+  const clerk = clerkApi ?? clerkClient;
+  const readSettings = settingsReader(keys.publishableKey, clerk.users);
+  app.get("/api/settings", async (req, res) => res.json(await readSettings(req.userId)));
+  app.use("/api/orgs", orgRoutes(clerk, origins[0], readSettings));
   app.use((_req, res) => deny(res, 404, "NOT_FOUND"));
   app.use(onError);
   return app;
