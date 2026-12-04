@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Sign-in test</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; color: #14213d; }
+      body { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+      section { border: 1px solid #ccd3dd; border-radius: 10px; padding: 1rem; margin: 1rem 0; }
+      h1 { font-size: 1.5rem; } h2 { font-size: 1.05rem; margin: 0 0 0.25rem; } p { margin: 0.25rem 0 0.5rem; }
+      button { font: inherit; padding: 0.4rem 0.9rem; margin: 0.25rem 0.4rem 0.25rem 0; border-radius: 8px;
+        border: 1px solid #14213d; background: #14213d; color: #fff; cursor: pointer; }
+      button:disabled { opacity: 0.45; cursor: default; }
+      input[type="email"], textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 0.4rem; }
+      .result { margin-top: 0.4rem; font-weight: 600; white-space: pre-line; }
+      .PASS { color: #0b6b3a; } .FAIL { color: #b3261e; } .RECORD { color: #7a5200; }
+      .warn { background: #fff4d6; padding: 0.6rem; border-radius: 8px; }
+      pre { white-space: pre-wrap; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <h1>Sign-in test</h1>
+    <p id="status" role="status">Starting…</p>
+
+    <section id="signin" hidden>
+      <h2>Sign in</h2>
+      <p>Use the account you made from your invitation.</p>
+      <div id="clerk-box"></div>
+    </section>
+
+    <section id="landing" hidden>
+      <h2>You've been invited</h2>
+      <p id="landing-text"></p>
+      <div id="landing-box"></div>
+    </section>
+
+    <div id="checks" hidden></div>
+
+    <section id="copy" hidden>
+      <h2>Send back the results</h2>
+      <p>Only check numbers, statuses, error codes and event names are copied. No addresses, keys or links.</p>
+      <button id="copy-button">Copy results</button>
+      <button id="clear-button">Clear results and start again</button>
+      <pre id="copied"></pre>
+    </section>
+
+    <script type="module">
+      const $ = (id) => document.getElementById(id);
+      const APP = { clerk: null, config: null };
+      const remembered = (key) => JSON.parse(localStorage.getItem(`spike-${key}`) ?? "null");
+      const remember = (key, value) => localStorage.setItem(`spike-${key}`, JSON.stringify(value));
+      const results = remembered("results") ?? {};
+
+      // ---- Asking the server -------------------------------------------------------------------------------------
+      async function ask(path, { method = "GET", body, token, headers = {} } = {}) {
+        const res = await fetch(path, {
+          method,
+          redirect: "manual",
+          headers: {
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+            ...headers,
+          },
+          body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+        });
+        const json = await res.json().catch(() => null);
+        const error = json?.error ?? {};
+        const { code = null, reason } = error;
+        return { status: res.status, ours: json !== null, json, code, reason, error };
+      }
+      const freshToken = async () => {
+        const token = await APP.clerk?.session?.getToken();
+        if (!token) throw new Error("Sign in first, then press this again.");
+        return token;
+      };
+      const firstOrg = () => {
+        const id = remembered("org");
+        if (!id) throw new Error("Do check 9 first.");
+        return id;
+      };
+      const act = async (action, body = {}) =>
+        ask(`/api/orgs/${action}`, { method: "POST", token: await freshToken(), body });
+
+      const say = ({ status, code, reason, error, ours }) => {
+        if (ours === false) return `${status || "a redirect"}, and the answer wasn't from our app`;
+        if (code === "CLERK_ERROR") return `Clerk said ${error.clerkStatus}, code ${error.clerkCode}`;
+        return [status, code, reason].filter(Boolean).join(" ");
+      };
+      const expect = (label, got, status, code = null, reason) => ({
+        ok: got.ours !== false && got.status === status && got.code === code && (!reason || got.reason === reason),
+        line: `${label}: ${say(got)} (expected ${[status, code, reason].filter(Boolean).join(" ")})`,
+      });
+      const judge = (parts) => ({
+        verdict: parts.every(({ ok }) => ok) ? "PASS" : "FAIL",
+        note: parts.map(({ line }) => line).join("\n"),
+      });
+      const failed = (got) => ({ verdict: "FAIL", note: say(got) });
+
+      // ---- A well-formed token signed with a key made here and now. No real token is involved. ----------------------
+      async function tokenFromAnotherKey() {
+        const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+        const size = { modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) };
+        const pair = await crypto.subtle.generateKey({ ...algorithm, ...size }, false, ["sign", "verify"]);
+        const b64url = (bytes) =>
+          btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+        const part = (value) => b64url(new TextEncoder().encode(JSON.stringify(value)));
+        const now = Math.floor(Date.now() / 1000);
+        const times = { iat: now, nbf: now - 5, exp: now + 60 };
+        const who = { sub: "user_made_up", sid: "sess_made_up", azp: location.origin, iss: "https://made-up.example" };
+        const header = { alg: "RS256", typ: "JWT", kid: "made_up", cat: "cl_B7d4PD111AAA" };
+        const unsigned = `${part(header)}.${part({ ...who, ...times, v: 2, sts: "active" })}`;
+        const signature = await crypto.subtle.sign(algorithm, pair.privateKey, new TextEncoder().encode(unsigned));
+        return `${unsigned}.${b64url(new Uint8Array(signature))}`;
+      }
+
+      // ---- The order of webhook events, read from pasted log lines. Only names and times are kept. ------------------
+      function readEvents(text) {
+        const found = [...text.matchAll(/webhook event=([\w.]+) id=(\w+) received=([\d:.TZ-]+) happened=([\w:.-]+)/g)];
+        const seen = new Set();
+        return found
+          .map(([, name, id, got, was]) => ({ name, id, at: Date.parse(got), was: Date.parse(was) }))
+          .sort((a, b) => a.at - b.at)
+          .map((event) => {
+            const again = seen.has(event.id);
+            seen.add(event.id);
+            return { ...event, again };
+          });
+      }
+      function eventLines(events, from, to) {
+        const slack = 1000;
+        // Grouped by when it happened, because a late message would otherwise count for the wrong deletion.
+        const inside = events.filter(({ at, was }) => (was || at) >= from - slack && (was || at) < to - slack);
+        const after = (time) => (Number.isFinite(time) ? `${((time - from) / 1000).toFixed(2)}s` : "unknown");
+        return inside.length === 0
+          ? ["no events found"]
+          : inside.map(
+              ({ name, at, was, again }, i) =>
+                `${i + 1}. ${name} (happened ${after(was)}, arrived ${after(at)}${again ? ", sent again" : ""})`,
+            );
+      }
+
+      // ---- The checks, in the order to do them ---------------------------------------------------------------------
+      const emailBox = (id, label) => `<label for="${id}">${label}</label><input type="email" id="${id}" />`;
+      const CHECKS = [
+        {
+          id: "1",
+          title: "The app is running",
+          text: "Expected: Node 24, in the iad1 region.",
+          run: {
+            Check: async () => {
+              const got = await ask("/api/health");
+              remember("health", { node: got.json?.node, region: got.json?.region });
+              const fine = got.status === 200 && got.json.node.startsWith("v24.") && got.json.region === "iad1";
+              return {
+                verdict: fine ? "PASS" : "FAIL",
+                note: `${got.status}, Node ${got.json?.node}, region ${got.json?.region ?? "none"}`,
+              };
+            },
+          },
+        },
+        {
+          id: "2",
+          title: "Nobody gets in without a real token",
+          text: "Expected: refused with 401 each time.",
+          run: {
+            Check: async () =>
+              judge([
+                expect("no token", await ask("/api/me"), 401, "NO_TOKEN"),
+                expect("garbage token", await ask("/api/me", { token: "aaaa.bbbb.cccc" }), 401, "BAD_TOKEN"),
+                expect(
+                  "token signed with another key",
+                  await ask("/api/me", { token: await tokenFromAnotherKey() }),
+                  401,
+                  "BAD_TOKEN",
+                  "token-invalid-signature",
+                ),
+              ]),
+          },
+        },
+        {
+          id: "3 and 7a",
+          needsSignIn: true,
+          title: "Other websites are refused, and Clerk's messages arrive unchanged",
+          text: "The app calls itself over the internet. Expected: 200, 403, 200 and 400.",
+          run: {
+            Check: async () => {
+              const got = await ask("/api/self-check", { method: "POST", token: await freshToken(), body: {} });
+              if (got.status !== 200) return failed(got);
+              const { listedOrigin, unlistedOrigin, oddSpacing, changedByte } = got.json;
+              return judge([
+                expect("3 listed origin", listedOrigin, 200),
+                expect("3 unlisted origin", unlistedOrigin, 403, "FORBIDDEN_ORIGIN"),
+                expect("7a signed, odd spacing", oddSpacing, 200),
+                expect("7a signed, one byte changed", changedByte, 400, "BAD_SIGNATURE"),
+              ]);
+            },
+          },
+        },
+        {
+          id: "4",
+          needsSignIn: true,
+          title: "You get in when you're signed in",
+          text: "Expected: 200 for reading and for sending, and what was sent comes back the same.",
+          run: {
+            Check: async () => {
+              const body = { amount: "12.50", list: [1, { two: "três" }] };
+              const get = await ask("/api/me", { token: await freshToken() });
+              const post = await ask("/api/me", { method: "POST", token: await freshToken(), body });
+              const same = JSON.stringify(post.json?.body) === JSON.stringify(body);
+              return judge([
+                expect("GET", get, 200),
+                expect("POST", post, 200),
+                { ok: same, line: `the same JSON came back: ${same ? "yes" : "no"}` },
+              ]);
+            },
+          },
+        },
+        {
+          id: "5",
+          needsSignIn: true,
+          title: "The sign-in cookie alone isn't enough",
+          text: "Expected: 401, while the cookie is there.",
+          run: {
+            Check: async () => {
+              await freshToken();
+              const cookie = /(^|; )__session/.test(document.cookie);
+              return judge([
+                { ok: cookie, line: `the cookie is there: ${cookie ? "yes" : "no"}` },
+                expect("GET, cookie only", await ask("/api/me"), 401, "NO_TOKEN"),
+                expect("POST, cookie only", await ask("/api/me", { method: "POST", body: {} }), 401, "NO_TOKEN"),
+              ]);
+            },
+          },
+        },
+        {
+          id: "6",
+          title: "The same app at its other address",
+          text: "This one is done on the other address. Open it, sign in there, and follow that page.",
+          link: () => APP.config.otherOrigin,
+        },
+        {
+          id: "7b",
+          title: "A false message from Clerk is refused",
+          text: "Expected: 400.",
+          run: {
+            Check: async () => {
+              const headers = {
+                "svix-id": "msg_made_up",
+                "svix-timestamp": String(Math.floor(Date.now() / 1000)),
+                "svix-signature": `v1,${btoa("made up, not a signature, 32 byt")}`,
+              };
+              const body = '{"type":"user.created"}';
+              const got = await ask("/api/webhooks/clerk", { method: "POST", body, headers });
+              return judge([expect("bad signature", got, 400, "BAD_SIGNATURE")]);
+            },
+          },
+        },
+        {
+          id: "7c",
+          title: "Clerk's own test message is accepted",
+          text: "In Clerk: Webhooks, your endpoint, Testing tab, user.created, Send Example. What did it say?",
+          run: {
+            Succeeded: async () => ({ verdict: "PASS", note: "Clerk showed Succeeded" }),
+            Failed: async () => ({ verdict: "FAIL", note: "Clerk showed Failed" }),
+          },
+        },
+        {
+          id: "9",
+          needsSignIn: true,
+          title: "The app makes an organization with no creator",
+          text: "Expected: it works, although people aren't allowed to create organizations themselves.",
+          run: {
+            "Create the test organization": async () => {
+              if (remembered("org")) throw new Error("You already have one. Carry on with check 8.");
+              const got = await act("create");
+              if (got.status !== 200) return failed(got);
+              remember("org", got.json.orgId);
+              return { verdict: "PASS", note: "created with no createdBy" };
+            },
+          },
+        },
+        {
+          id: "8 invitation",
+          needsSignIn: true,
+          title: "The app invites a new person",
+          text: "Sends one email. Use an address that has never been used in this Clerk application.",
+          html: `${emailBox("email-8", "New address")}
+            <p><label><input type="checkbox" id="hosted" /> Second try only: use Clerk's own sign-up page</label></p>`,
+          run: {
+            "Send the invitation": async () => {
+              const hosted = $("hosted").checked;
+              const got = await act("invite", { orgId: firstOrg(), email: $("email-8").value.trim(), hosted });
+              if (got.status !== 200) return failed(got);
+              const page = hosted ? "Clerk's page" : "our page";
+              return { verdict: "PASS", note: `sent as org:member with no inviter, to ${page}, ${got.json.status}` };
+            },
+          },
+        },
+        {
+          id: "8 membership",
+          needsSignIn: true,
+          title: "The new person signs up and becomes a member",
+          text: `Open the email's link in a private window and sign up there. Then come back here and press the button.
+            PASS means: the invitation was accepted, the account was made after it, and the person is a member.`,
+          run: {
+            "Did they get in?": async () => {
+              const got = await act("report", { orgId: firstOrg() });
+              if (got.status !== 200) return failed(got);
+              const { roles, invitations, joined } = got.json;
+              const good = joined.some(({ newAccount, addressVerified }) => newAccount && addressVerified);
+              const list = (items) => items.join(", ") || "none";
+              const yes = (value) => (value ? "yes" : "no");
+              return {
+                verdict: good && roles.every((role) => role === "org:member") ? "PASS" : "FAIL",
+                note: [
+                  `invitations: ${list(invitations)}`,
+                  `members' roles: ${list(roles)}`,
+                  ...joined.map(
+                    (j) => `new account: ${yes(j.newAccount)}, address verified: ${yes(j.addressVerified)}`,
+                  ),
+                ].join("\n"),
+              };
+            },
+            "Sign-up was refused": async () => ({ verdict: "FAIL", note: "the sign-up page refused the new person" }),
+          },
+        },
+        {
+          id: "11",
+          needsSignIn: true,
+          title: "Inviting the same person twice",
+          text: "Sends one or two emails. Use a second new address, and don't accept this invitation.",
+          html: emailBox("email-11", "Second new address"),
+          run: {
+            "Invite twice": async () => {
+              const body = { orgId: firstOrg(), email: $("email-11").value.trim() };
+              const first = await act("invite", body);
+              if (first.status !== 200) return { verdict: "FAIL", note: `first: ${say(first)}` };
+              const second = await act("invite", body);
+              const after = await act("report", { orgId: body.orgId });
+              const now = after.status === 200 ? after.json.invitations.join(", ") : say(after);
+              return {
+                verdict: "RECORD",
+                note: `first: ${say(first)}\nsecond, while the first waits: ${say(second)}\ninvitations now: ${now}`,
+              };
+            },
+          },
+        },
+        {
+          id: "10 setup",
+          needsSignIn: true,
+          title: "Get ready for the deletions",
+          text: "Adds you to the test organization and makes a second one like it. Then wait a minute.",
+          run: {
+            "Get ready": async () => {
+              if (remembered("org2")) throw new Error("This is already done. Carry on with the next one.");
+              const joined = await act("join", { orgId: firstOrg() });
+              if (joined.status !== 200) return { verdict: "FAIL", note: `adding you: ${say(joined)}` };
+              const copy = await act("copy", { orgId: firstOrg() });
+              if (copy.status !== 200) return { verdict: "FAIL", note: `the second organization: ${say(copy)}` };
+              remember("org2", copy.json.orgId);
+              const counts = [joined.json.members, copy.json.members];
+              return {
+                verdict: counts.every((count) => count === 2) ? "PASS" : "FAIL",
+                note: `members: ${counts.join(" and ")} (expected 2 and 2)`,
+              };
+            },
+          },
+        },
+        {
+          id: "10 organization",
+          needsSignIn: true,
+          title: "Delete an organization that has two members",
+          text: "Deletes the first test organization. Then wait two minutes before the next one.",
+          run: {
+            "Delete the first test organization": async () => {
+              if (!remembered("org2")) throw new Error("Press Get ready first.");
+              const got = await act("delete", { orgId: remembered("org") });
+              if (got.status !== 200) return failed(got);
+              remember("orgDeletedAt", got.json.at);
+              return { verdict: "RECORD", note: "deleted" };
+            },
+          },
+        },
+        {
+          id: "10 person",
+          title: "Delete the new person",
+          text: `Press the button first. Then, in Clerk: Users, open the NEW person (not you) and delete them.
+            Wait two minutes before the next one.`,
+          run: {
+            "I'm about to delete them": async () => {
+              if (!remembered("orgDeletedAt")) throw new Error("Delete the first test organization first.");
+              remember("userDeletedAt", (await ask("/api/health")).json.now);
+              return { verdict: "RECORD", note: "the time is noted. Now delete the new person in Clerk" };
+            },
+          },
+        },
+        {
+          id: "10 order",
+          title: "Which events arrived, and in what order",
+          text: "Paste the log lines here (the steps have the command). Only event names and times are kept.",
+          html: '<label for="log">Log lines</label><textarea id="log" rows="4"></textarea>',
+          run: {
+            "Read the order": async () => {
+              const [org, user] = [remembered("orgDeletedAt"), remembered("userDeletedAt")];
+              if (!org || !user) throw new Error("Do the two deletions first.");
+              const events = readEvents($("log").value);
+              $("log").value = "";
+              if (events.length === 0) throw new Error("No webhook lines in there. Wait a minute and copy them again.");
+              const end = remembered("cleanedAt") ?? Number.POSITIVE_INFINITY;
+              return {
+                verdict: "RECORD",
+                note: [
+                  "after deleting the organization with two members:",
+                  ...eventLines(events, org, user),
+                  "after deleting the person, who was still in the other organization:",
+                  ...eventLines(events, user, end),
+                ].join("\n"),
+              };
+            },
+          },
+        },
+        {
+          id: "cleanup",
+          needsSignIn: true,
+          title: "Clean up",
+          text: "Deletes the second test organization. Do this last.",
+          run: {
+            "Delete the second test organization": async () => {
+              const got = await act("delete", { orgId: remembered("org2") });
+              if (got.status !== 200) return failed(got);
+              remember("cleanedAt", got.json.at);
+              return { verdict: "RECORD", note: "deleted" };
+            },
+          },
+        },
+      ];
+
+      const OTHER_ADDRESS_CHECK = {
+        id: "6",
+        needsSignIn: true,
+        title: "Signed in here, at an address that isn't on the list",
+        text: "Expected: 401, because the token was made for this address.",
+        run: {
+          Check: async () =>
+            judge([
+              expect(
+                "GET with a real token",
+                await ask("/api/me", { token: await freshToken() }),
+                401,
+                "BAD_TOKEN",
+                "token-invalid-authorized-parties",
+              ),
+            ]),
+        },
+      };
+
+      // ---- Showing it ----------------------------------------------------------------------------------------------
+      function showResult(box, { verdict, note }) {
+        box.className = `result ${verdict}`;
+        box.textContent = `${verdict === "RECORD" ? "RECORDED" : verdict}. ${note}`;
+      }
+      function drawCheck(check) {
+        const section = document.createElement("section");
+        section.innerHTML = `<h2></h2><p></p>${check.html ?? ""}<div class="buttons"></div><div class="result"></div>`;
+        section.querySelector("h2").textContent = `${check.id}. ${check.title}`;
+        section.querySelector("p").textContent = check.text;
+        const box = section.querySelector(".result");
+        if (results[check.id]) showResult(box, results[check.id]);
+        const url = check.link?.();
+        if (check.link) {
+          const link = document.createElement("a");
+          Object.assign(link, { href: url ?? "#", target: "_blank", rel: "noreferrer" });
+          link.textContent = url ? "Open the other address" : "Find the other address in Vercel (see the steps)";
+          section.querySelector(".buttons").append(link);
+        }
+        for (const [label, run] of Object.entries(check.run ?? {})) {
+          const button = document.createElement("button");
+          button.textContent = label;
+          button.disabled = Boolean(check.needsSignIn && !APP.clerk?.isSignedIn);
+          button.addEventListener("click", async () => {
+            button.disabled = true;
+            box.className = "result";
+            box.textContent = "Working…";
+            try {
+              results[check.id] = await run();
+              remember("results", results);
+              showResult(box, results[check.id]);
+            } catch (err) {
+              box.textContent = err.message; // shown here only, never copied
+            }
+            button.disabled = false;
+          });
+          section.querySelector(".buttons").append(button);
+        }
+        $("checks").append(section);
+      }
+      function drawChecks() {
+        const here = location.origin === APP.config.appOrigin ? CHECKS : [OTHER_ADDRESS_CHECK];
+        $("checks").replaceChildren();
+        for (const check of here) drawCheck(check);
+        $("checks").hidden = false;
+        $("copy").hidden = false;
+      }
+
+      $("copy-button").addEventListener("click", async () => {
+        const health = remembered("health") ?? {};
+        const where = location.origin === APP.config?.appOrigin ? "main address" : "other address";
+        const { node = "not checked", region = "not checked" } = health;
+        const text = [
+          `Sign-in test results, ${where}`,
+          `Node ${node}, region ${region}, clerk-js ${APP.clerk?.version}`,
+          ...CHECKS.filter(({ id }) => results[id]).map(
+            ({ id }) => `[${id}] ${results[id].verdict}\n${results[id].note}`,
+          ),
+        ].join("\n");
+        $("copied").textContent = text;
+        await navigator.clipboard.writeText(text).catch(() => {});
+        $("copy-button").textContent = "Copied";
+      });
+      $("clear-button").addEventListener("click", () => {
+        if (!confirm("Forget every result on this page? Test organizations stay in Clerk.")) return;
+        for (const key of Object.keys(localStorage)) if (key.startsWith("spike-")) localStorage.removeItem(key);
+        location.reload();
+      });
+
+      // ---- Clerk ---------------------------------------------------------------------------------------------------
+      const addScript = (src, attributes = {}) =>
+        new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          Object.assign(script, { src, async: true, crossOrigin: "anonymous", onload: resolve });
+          script.onerror = () => reject(new Error("Clerk's sign-in code didn't load."));
+          for (const [name, value] of Object.entries(attributes)) script.setAttribute(name, value);
+          document.head.append(script);
+        });
+      async function loadClerk(publishableKey) {
+        const domain = atob(publishableKey.split("_")[2]).slice(0, -1);
+        await addScript(`https://${domain}/npm/@clerk/ui@1/dist/ui.browser.js`);
+        await addScript(`https://${domain}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, {
+          "data-clerk-publishable-key": publishableKey,
+        });
+        await window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
+        return window.Clerk;
+      }
+
+      // Where an organization invitation's link lands. Clerk's own forms read the ticket from the address bar.
+      function showLanding(outcome) {
+        $("landing").hidden = false;
+        $("status").textContent = "";
+        const box = $("landing-box");
+        const options = { routing: "hash", forceRedirectUrl: `${location.origin}/index.html?joined=1` };
+        if (outcome === "complete") {
+          $("landing-text").textContent = "Done. Close this window and go back to your main one.";
+        } else if (APP.clerk.isSignedIn) {
+          $("landing-text").textContent =
+            "You're already signed in here, so this link can't make a new account. Open it in a private window.";
+        } else if (outcome === "sign_in") {
+          $("landing-text").textContent =
+            "This address already has an account, so this isn't the test we need. Use a new one.";
+          APP.clerk.mountSignIn(box, options);
+        } else {
+          $("landing-text").textContent = "Make an account for the new person:";
+          APP.clerk.mountSignUp(box, options);
+        }
+      }
+
+      async function start() {
+        const health = await ask("/api/health");
+        if (!health.ours) throw new Error("The app isn't answering. Check the deployment in Vercel.");
+        const { missing, malformed, mainAddress } = health.json;
+        if (missing.length + malformed.length > 0) {
+          $("status").className = "warn";
+          $("status").textContent = [
+            "The app is running but isn't set up yet.",
+            missing.length > 0 ? `Not set: ${missing.join(", ")}.` : "",
+            malformed.length > 0 ? `Set, but not in the right form: ${malformed.join(", ")}.` : "",
+            mainAddress && [...missing, ...malformed].includes("APP_ORIGINS")
+              ? `APP_ORIGINS must be exactly ${mainAddress}`
+              : "",
+            "Change them in Vercel, then deploy again.",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return;
+        }
+        APP.config = (await ask("/api/config")).json;
+        APP.clerk = await loadClerk(APP.config.publishableKey);
+        const params = new URLSearchParams(location.search);
+        if (params.has("__clerk_ticket")) return showLanding(params.get("__clerk_status"));
+        if (params.has("joined")) return showLanding("complete");
+
+        const draw = () => {
+          const signedIn = APP.clerk.isSignedIn;
+          if (signedIn === APP.drawn) return;
+          APP.drawn = signedIn;
+          const main = location.origin === APP.config.appOrigin;
+          $("status").textContent = [
+            main ? "Do the checks from top to bottom." : "This is the other address. Only check 6 is done here.",
+            signedIn ? "You're signed in." : "You're signed out. Sign in to use every button.",
+          ].join(" ");
+          $("signin").hidden = signedIn;
+          if (signedIn) APP.clerk.unmountSignIn($("clerk-box"));
+          else {
+            const forceRedirectUrl = `${location.origin}/index.html`;
+            APP.clerk.mountSignIn($("clerk-box"), { routing: "hash", forceRedirectUrl });
+          }
+          drawChecks();
+        };
+        draw();
+        APP.clerk.addListener(draw);
+      }
+      start().catch((err) => {
+        $("status").className = "warn";
+        $("status").textContent = err.message;
+      });
+    </script>
+  </body>
+</html>
