@@ -323,11 +323,23 @@ export function toErrorBody(e: unknown): ErrorBody {
   return { status: 500, error: { code: "INTERNAL_ERROR", message: "Internal server error" } };
 }
 
-export const errorHandler: ErrorRequestHandler = (e: unknown, _req, res: Response, _next) => {
-  const { status, error } = toErrorBody(e);
-  if (status === 500) console.error(e);
-  sendJson(res, { error }, status);
+/** Logs an error the server didn't expect, for this request. A string it returns is the request id to answer with. */
+export type LogError = (e: unknown, req?: Request) => string | undefined;
+
+const logToConsole: LogError = (e) => {
+  console.error(e);
+  return undefined;
 };
+
+export const createErrorHandler =
+  (logError: LogError = logToConsole): ErrorRequestHandler =>
+  (e: unknown, req, res: Response, _next) => {
+    const { status, error } = toErrorBody(e);
+    const requestId = status === 500 ? logError(e, req) : undefined;
+    sendJson(res, { error: requestId === undefined ? error : { ...error, details: { requestId } } }, status);
+  };
+
+export const errorHandler = createErrorHandler();
 
 export const notFoundHandler: RequestHandler = (req, res) => {
   sendJson(res, { error: { code: "NOT_FOUND", message: `No route for ${req.method} ${req.path}` } }, 404);

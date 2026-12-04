@@ -18,6 +18,7 @@ import {
   changeRole,
   createCompany,
   hasOpenInvites,
+  invitationIdOf,
   inviteMember,
   isApprovedCreator,
   keepOurs,
@@ -167,11 +168,15 @@ describe("an invite", () => {
     expect((await member(id))?.inviteSentAt).toBeInstanceOf(Date);
     const [stored] = await db.select().from(companyMembers).where(eq(companyMembers.id, id));
     expect(stored).toMatchObject({ clerkInvitationId: "orginv_1", clerkUserId: null, joinedAt: null });
+    expect(await invitationIdOf(db, companyId, id)).toBe("orginv_1");
+    expect(await invitationIdOf(db, await newBusiness("Other"), id)).toBeNull();
     // Renewed and not yet sent again.
     expect((await renewInvite(db, companyId, id, OWNER)).inviteSentAt).toBeNull();
     await revokeMember(db, companyId, id, OWNER);
     await markInviteSent(db, companyId, id, "orginv_2"); // withdrawn while it was being sent
     expect(await member(id)).toMatchObject({ status: "revoked" });
+    expect(await invitationIdOf(db, companyId, id)).toBe("orginv_2"); // still there to withdraw
+    expect(await invitationIdOf(db, companyId, (await invite("pat@example.com")).id)).toBeNull();
   });
 });
 

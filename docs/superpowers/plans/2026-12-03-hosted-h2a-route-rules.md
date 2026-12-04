@@ -299,6 +299,22 @@ In `receipts.ts`, only the upload and `extract` do.
 | GET | `/api/data-location` | read | localOnly | none | – | – |
 | POST | `/api/data-location/reveal` | read | localOnly | none | – | – |
 
+### Hosted only (`apps/books-cloud`, H2a Task 5)
+
+Not among the 156: the local app doesn't have these. Their test table is `HOSTED_ROUTE_RULES`
+(`apps/books-cloud/server/test/route-rules.ts`). The hosted app also has its own handlers for `GET` and `POST
+/api/companies`, whose rows are above: the list holds only the caller's businesses, with their role.
+
+| Method | Path | Kind | Access | Group | Foreign ids | A's URL, B's ids |
+|---|---|---|---|---|---|---|
+| GET | `/api/me` | read | signedIn | core | – | – |
+| POST | `/api/webhooks/clerk`[^webhook] | write | webhook | core | – | – |
+| GET | `C/people`[^people] | read | viewer | core | – | – |
+| POST | `C/people/invites`[^sent] | write | owner | core | – | – |
+| POST | `C/people/:memberId/resend`[^sent] | write | owner | core | p `memberId` | 404 |
+| PUT | `C/people/:memberId/role` | write | owner | core | p `memberId` | 404 |
+| DELETE | `C/people/:memberId`[^lastowner] | write | owner | core | p `memberId` | 404 |
+
 ## Rules I think are wrong, or need a second look
 
 The table above follows the decisions as given. These are the ones I would change, most important first.
@@ -323,8 +339,6 @@ The table above follows the decisions as given. These are the ones I would chang
 
 - **No route exists for the time zone.** H2 adds one; it is owner, like the name and the start date.
 - **No route deletes a business.** It is owner when it comes (H5).
-- People, invitations and the Clerk webhook are new in H2a. Each gets a row here when it is added. The webhook needs an
-  access value of its own, because it is signed by Clerk, not called by a person.
 - Closed-month editing and "propose taxes filed" are H2c.
 
 ## Notes
@@ -423,3 +437,12 @@ The table above follows the decisions as given. These are the ones I would chang
 
 [^aitest]: `companyId` comes from the body and is only checked to exist, so it writes an `ai_runs` row in B. Read in
     `ai.ts`, not run (the probe had no provider).
+
+[^webhook]: Signed by Clerk, not called by a person, so it runs before the sign-in check and reads its own body. Mounted
+    only when the app is given its handlers (Task 8).
+
+[^people]: Includes people who were removed, because History needs their names.
+
+[^sent]: The invite is stored first, then sent. When sending fails the answer is still a success, with `sent: false`.
+
+[^lastowner]: An owner may remove themselves or lower their own role, unless they are the last one (409 `LAST_OWNER`).

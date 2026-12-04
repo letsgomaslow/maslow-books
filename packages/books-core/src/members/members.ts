@@ -233,6 +233,15 @@ export async function markInviteSent(
   });
 }
 
+/** Clerk's id for the invitation that last went out, to withdraw it; null when none did. For a revoked row too. */
+export async function invitationIdOf(db: DbOrTx, companyId: string, memberId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ invitationId: companyMembers.clerkInvitationId })
+    .from(companyMembers)
+    .where(inBusiness(companyId, eq(companyMembers.id, memberId)));
+  return row?.invitationId ?? null;
+}
+
 /** LAST_OWNER when `member` is the only owner who has joined: one who was only invited doesn't count. */
 async function assertNotLastOwner(tx: Tx, companyId: string, member: MemberView): Promise<void> {
   if (member.role !== "owner" || member.status !== "active") return;

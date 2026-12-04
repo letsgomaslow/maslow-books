@@ -22,7 +22,7 @@ import {
   type SecretStore,
 } from "@maslow/books-core";
 import express from "express";
-import { errorHandler, notFoundHandler } from "./errors.ts";
+import { createErrorHandler, type LogError, notFoundHandler } from "./errors.ts";
 import { loopbackOnly } from "./host-guard.ts";
 import { createMercurySync, type MercurySchedulerDeps, type MercurySyncRunner } from "./mercury-scheduler.ts";
 import { aiRoutes } from "./routes/ai.ts";
@@ -54,6 +54,11 @@ import { taxRoutes } from "./routes/tax.ts";
 import { transactionRoutes } from "./routes/transactions.ts";
 import { companyScope, localCaller } from "./scope.ts";
 
+/** The routes a server mounts, by what they need; `local` only makes sense on the owner's own machine. */
+export type RouteGroup = "core" | "files" | "mercury" | "local";
+
+const ALL_GROUPS: ReadonlySet<RouteGroup> = new Set<RouteGroup>(["core", "files", "mercury", "local"]);
+
 export interface AppOptions {
   /** Built client (`apps/books-local/dist`). Served with an SPA fallback only when the directory exists. */
   staticDir?: string;
@@ -75,6 +80,25 @@ export interface AppOptions {
   dataDir?: string;
   /** Shows a path in Finder (`main.ts` passes `open -R`); absent, "Show in Finder" is refused and nothing runs. */
   reveal?: (path: string) => Promise<void>;
+
+  // What the hosted app (`apps/books-cloud`) puts in place of the local app's own parts.
+
+  /** Who may reach the server at all, before any body is read; default only this machine. */
+  guard?: express.RequestHandler[];
+  /** Routes that read their own raw body, mounted before the guard and the JSON parser. */
+  beforeBody?: (app: express.Express) => void;
+  /** Sets the business and the caller for `/api/companies/:companyId`; default `companyScope` (every business, as owner). */
+  scope?: (db: BooksDb) => express.RequestHandler;
+  /** The routes outside any business; default the local app's: every business, the demo, AI and the data location. */
+  unscoped?: (db: BooksDb) => [path: string, router: express.Router][];
+  /** More routes of a business. */
+  scopedExtras?: (db: BooksDb) => express.Router[];
+  /** Where files are kept, instead of `filesDir`: the disk store is then never built. */
+  store?: FileStore;
+  /** The groups of a business's routes to mount; default all. */
+  groups?: ReadonlySet<RouteGroup>;
+  /** Logs an unexpected error; default `console.error`. A string it returns is the request id the answer carries. */
+  logError?: LogError;
 }
 
 /**
@@ -103,6 +127,9 @@ export function apiKeyProviders(secrets: SecretStore, fetch?: typeof globalThis.
   ];
 }
 
+const fileStoreOf = (db: BooksDb, opts: AppOptions): FileStore =>
+  opts.store ?? createFileStore(opts.filesDir ?? defaultFilesDir(), db);
+
 /** What the sync runner and the daily schedule need: the token's client, the file store, the AI registry, the clock. */
 export function mercurySyncDeps(db: BooksDb, opts: AppOptions): MercurySchedulerDeps {
   const secrets = opts.secrets ?? createMemorySecretStore();
@@ -111,7 +138,7 @@ export function mercurySyncDeps(db: BooksDb, opts: AppOptions): MercuryScheduler
     db,
     secrets,
     clientFactory: (companyId) => mercuryClientFor(secrets, companyId, { baseUrl, fetch: opts.mercury?.fetch }),
-    store: createFileStore(opts.filesDir ?? defaultFilesDir(), db),
+    store: fileStoreOf(db, opts),
     registry: opts.ai?.registry ?? null,
     now: () => new Date(),
   };
@@ -129,10 +156,11 @@ function mercuryDeps(db: BooksDb, opts: AppOptions): MercuryDeps {
   };
 }
 
-/** What the business routes share: the one file store and the one AI registry of this server. */
+/** What the routes share: the one file store, AI registry and secret store of this server. */
 interface Shared {
   store: FileStore;
   registry: AiRegistry;
+  secrets: SecretStore;
 }
 
 /** A business's routes that need only the database. */
@@ -178,13 +206,26 @@ const filesRoutes = (db: BooksDb, shared: Shared): express.Router[] => [
  */
 function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Router {
   const router = express.Router({ mergeParams: true });
-  router.use(companyScope(db));
+  const groups = opts.groups ?? ALL_GROUPS;
+  router.use((opts.scope ?? companyScope)(db));
   const mercury = mercuryDeps(db, opts);
-  router.use(...coreRoutes(db, mercury));
-  router.use(...filesRoutes(db, shared));
-  router.use(mercuryRoutes(db, mercury));
-  router.use(mercuryLocalRoutes(db, mercury));
+  if (groups.has("core")) router.use(...coreRoutes(db, mercury));
+  if (groups.has("files")) router.use(...filesRoutes(db, shared));
+  if (groups.has("mercury")) router.use(mercuryRoutes(db, mercury));
+  if (groups.has("local")) router.use(mercuryLocalRoutes(db, mercury));
+  for (const extra of opts.scopedExtras?.(db) ?? []) router.use(extra);
   return router;
+}
+
+/** The local app's routes outside any business. Whoever uses it is the owner. */
+function localUnscoped(db: BooksDb, opts: AppOptions, shared: Shared): [path: string, router: express.Router][] {
+  const location = { dataDir: opts.dataDir, filesDir: opts.filesDir ?? defaultFilesDir(), reveal: opts.reveal };
+  const asOwner = (...routers: express.Router[]) => express.Router().use(localCaller, ...routers);
+  return [
+    ["/api/companies", asOwner(companyRoutes(db), demoRoutes(db, shared.store))],
+    ["/api/ai", asOwner(aiRoutes(db, shared))],
+    ["/api/data-location", asOwner(dataLocationRoutes(location))],
+  ];
 }
 
 function serveClient(app: express.Express, dir: string): void {
@@ -195,7 +236,7 @@ function serveClient(app: express.Express, dir: string): void {
   });
 }
 
-/** The local JSON API over books-core; listens nowhere until the caller does. */
+/** The JSON API over books-core: the local app, unless `options` says otherwise. Listens nowhere until the caller does. */
 export function createApp(db: BooksDb, options: AppOptions = {}): express.Express {
   // One store for every route: a key or token saved here is the one the providers and the sync read.
   const secrets = options.secrets ?? createMemorySecretStore();
@@ -203,20 +244,18 @@ export function createApp(db: BooksDb, options: AppOptions = {}): express.Expres
   const providers = options.ai?.providers ?? [];
   const registry = options.ai?.registry ?? createAiRegistry(providers);
   const opts: AppOptions = { ...options, secrets, ai: { providers, registry } };
-  const shared: Shared = { store: createFileStore(opts.filesDir ?? defaultFilesDir(), db), registry };
+  const shared: Shared = { store: fileStoreOf(db, opts), registry, secrets };
   const app = express();
   app.disable("x-powered-by");
-  app.use(loopbackOnly);
+  app.locals.logError = opts.logError;
+  opts.beforeBody?.(app);
+  app.use(...(opts.guard ?? [loopbackOnly]));
   app.use(express.json({ limit: "1mb" }));
   // Before the scope, which would otherwise take "demo" for a business's id.
-  app.use("/api/companies", localCaller, companyRoutes(db), demoRoutes(db, shared.store));
+  for (const [path, router] of opts.unscoped?.(db) ?? localUnscoped(db, opts, shared)) app.use(path, router);
   app.use("/api/companies/:companyId", scopedRoutes(db, opts, shared));
-  app.use("/api/ai", localCaller, aiRoutes(db, { registry, secrets }));
-  const filesDir = opts.filesDir ?? defaultFilesDir();
-  const location = dataLocationRoutes({ dataDir: opts.dataDir, filesDir, reveal: opts.reveal });
-  app.use("/api/data-location", localCaller, location);
   app.use("/api", notFoundHandler);
   if (opts.staticDir && existsSync(opts.staticDir)) serveClient(app, opts.staticDir);
-  app.use(errorHandler);
+  app.use(createErrorHandler(opts.logError));
   return app;
 }

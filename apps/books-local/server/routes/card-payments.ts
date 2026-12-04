@@ -10,7 +10,7 @@ import {
 import { Router } from "express";
 import { ApiError } from "../errors.ts";
 import { sendJson } from "../json.ts";
-import { redetect } from "../redetect.ts";
+import { logErrorOf, redetect } from "../redetect.ts";
 import { cardPaidBody, cardPaymentsQuery, parse } from "../schemas.ts";
 import { actorOf, companyOf, priorPeriodOption, requireRole } from "../scope.ts";
 
@@ -73,7 +73,7 @@ export function cardPaymentRoutes(db: BooksDb): Router {
     const result = await plainNotFound(() =>
       recordCardPaid(db, companyId, input, actorOf(res), priorPeriodOption(res)),
     );
-    await redetect(db, companyId);
+    await redetect(db, companyId, logErrorOf(req));
     sendJson(res, result);
   });
   return router;
