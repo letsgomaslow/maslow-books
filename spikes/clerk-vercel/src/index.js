@@ -116,37 +116,74 @@ function selfCheckRoute(appOrigin, signingSecret) {
   };
 }
 
+// One request to Clerk, described in words that are safe to show: the status and Clerk's error code, or how it failed.
+async function askClerk(url, method, waitMs) {
+  let status;
+  let text;
+  try {
+    const res = await fetch(url, { method, redirect: "manual", signal: AbortSignal.timeout(waitMs) });
+    status = res.status;
+    text = await res.text();
+  } catch (err) {
+    const how = err?.name === "TimeoutError" ? "timed out" : "no answer";
+    return { answer: status ? `${status}, then ${how}` : how };
+  }
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // Left undefined, and reported by readField.
+  }
+  if (status === 200) return { answer: "200", ok: true, json };
+  const code = plain(json?.errors?.[0]?.code, /^[a-z_]{1,60}$/);
+  return { answer: code === "unknown" ? String(status) : `${status} ${code}` };
+}
+
+// A field from a reply, or a problem that names the field and never repeats what was in it.
+function readField(reply, json, path, type) {
+  if (json === undefined) return { problem: `${reply}: not JSON` };
+  let value = json;
+  let soFar = "";
+  for (const key of path.split(".")) {
+    value = value?.[key];
+    soFar += soFar ? `.${key}` : key;
+    if (value === undefined) return { problem: `${reply}: ${soFar} is missing` };
+    if (value === null) return { problem: `${reply}: ${soFar} is null` };
+    if (value === "") return { problem: `${reply}: ${soFar} is empty` };
+  }
+  const found = Array.isArray(value) ? "list" : typeof value;
+  return found === type ? { value } : { problem: `${reply}: ${path} is a ${found}, not a ${type}` };
+}
+
 // Two switches in Clerk decide what checks 8 and 9 mean, and keep strangers out of this public app. The server reads
 // them from Clerk itself each time, the way Clerk's own browser code does: a Development instance first hands out a
 // token to anyone who asks, and then answers. Anything unreadable counts as wrong. `youCanCreate` is only for the
 // record: it can be an exception made for one person.
-function settingsReader(publishableKey, users) {
-  const ask = (path, method) =>
-    fetch(`https://${clerkAddress(publishableKey)}/v1/${path}__clerk_api_version=2025-11-10`, {
-      method,
-      redirect: "manual",
-      signal: AbortSignal.timeout(10_000),
-    });
+function settingsReader(publishableKey, users, waitMs) {
+  const base = `https://${clerkAddress(publishableKey)}/v1`;
+  const version = "__clerk_api_version=2026-11-18"; // what the installed @clerk/shared uses
   return async (userId) => {
-    let clerkStatus = null;
-    let found;
-    try {
-      const browser = await ask("dev_browser?", "POST");
-      clerkStatus = browser.status;
-      const { id } = browser.ok ? await browser.json() : {};
-      if (id) {
-        const res = await ask(`environment?__clerk_db_jwt=${encodeURIComponent(id)}&`, "GET");
-        clerkStatus = res.status;
-        found = res.ok ? (await res.json()).user_settings : undefined;
-      }
-    } catch {
-      // Left unread, so it is refused below.
+    const tokenReply = await askClerk(`${base}/dev_browser?${version}`, "POST", waitMs);
+    const id = tokenReply.ok ? readField("token reply", tokenReply.json, "id", "string") : {};
+    const url = `${base}/environment?${version}&__clerk_db_jwt=${encodeURIComponent(id.value)}`;
+    const reply = id.value ? await askClerk(url, "GET", waitMs) : { answer: "not sent" };
+    const field = (path, type) =>
+      reply.ok ? readField("settings reply", reply.json, `user_settings.${path}`, type) : {};
+    const mode = field("sign_up.mode", "string");
+    if (mode.value && !["public", "restricted", "waitlist"].includes(mode.value)) {
+      mode.problem = "settings reply: user_settings.sign_up.mode has a value we don't know";
+      mode.value = undefined;
     }
-    const signUpMode = plain(found?.sign_up?.mode, /^\w{1,20}$/);
-    const peopleCanCreate = found?.actions?.create_organization ?? "unknown";
-    const youCanCreate = (await users.getUser(userId)).createOrganizationEnabled ?? "unknown";
-    const ok = signUpMode === "restricted" && peopleCanCreate === false;
-    return { ok, signUpMode, peopleCanCreate, youCanCreate, clerkStatus };
+    const creation = field("actions.create_organization", "boolean");
+    return {
+      ok: mode.value === "restricted" && creation.value === false,
+      signUpMode: mode.value ?? "unknown",
+      peopleCanCreate: creation.value ?? "unknown",
+      youCanCreate: (await users.getUser(userId)).createOrganizationEnabled ?? "unknown",
+      tokenRequest: tokenReply.answer,
+      settingsRequest: reply.answer,
+      problems: [...new Set([id, mode, creation].map(({ problem }) => problem).filter(Boolean))],
+    };
   };
 }
 
@@ -273,7 +310,7 @@ function onError(err, _req, res, _next) {
   deny(res, 500, "UNEXPECTED");
 }
 
-export function createApp({ env = process.env, clerkApi } = {}) {
+export function createApp({ env = process.env, clerkApi, clerkWaitMs = 10_000 } = {}) {
   const app = express();
   app.disable("x-powered-by");
   const names = Object.keys(VARIABLES);
@@ -313,7 +350,7 @@ export function createApp({ env = process.env, clerkApi } = {}) {
   app.all("/api/me", (req, res) => res.json({ ok: true, method: req.method, body: req.body ?? null }));
   app.post("/api/self-check", selfCheckRoute(origins[0], signingSecret));
   const clerk = clerkApi ?? clerkClient;
-  const readSettings = settingsReader(keys.publishableKey, clerk.users);
+  const readSettings = settingsReader(keys.publishableKey, clerk.users, clerkWaitMs);
   app.get("/api/settings", async (req, res) => res.json(await readSettings(req.userId)));
   app.use("/api/orgs", orgRoutes(clerk, origins[0], readSettings));
   app.use((_req, res) => deny(res, 404, "NOT_FOUND"));

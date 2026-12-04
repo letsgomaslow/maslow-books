@@ -86,12 +86,14 @@
         ask(`/api/orgs/${action}`, { method: "POST", token: await freshToken(), body });
 
       const yesNo = (value) => ({ true: "yes", false: "no" })[value] ?? "couldn't be read";
-      const sayMode = ({ signUpMode, peopleCanCreate, youCanCreate, clerkStatus }) =>
+      const sayMode = ({ signUpMode, peopleCanCreate, youCanCreate, tokenRequest, settingsRequest, problems }) =>
         [
-          `sign-up mode: ${signUpMode} (expected restricted)`,
+          `sign-up mode: ${signUpMode === "unknown" ? "couldn't be read" : signUpMode} (expected restricted)`,
           `people can create organizations: ${yesNo(peopleCanCreate)} (expected no)`,
           `this account can: ${yesNo(youCanCreate)}`,
-          `Clerk answered ${clerkStatus ?? "nothing"}`,
+          `request to Clerk for a token: ${tokenRequest}`,
+          `request to Clerk for the settings: ${settingsRequest}`,
+          ...problems,
         ].join(", ");
       const say = ({ status, code, reason, error, ours }) => {
         if (ours === false) return `${status || "a redirect"}, and the answer wasn't from our app`;
@@ -160,10 +162,12 @@
         const waited = ((await ask("/api/health")).json.now - user) / 60_000;
         const left = Math.ceil(minutes - waited);
         if (left > 0) throw new Error(`Too early. Wait ${left} more minutes, then copy the lines again.`);
-        const all = [...(remembered("events") ?? []), ...readEvents($(boxId).value)];
+        const pasted = readEvents($(boxId).value);
         $(boxId).value = "";
+        // Asked of this paste alone, so an empty one can't count as a reading because of what an earlier one had.
+        if (pasted.length === 0) throw new Error("No webhook lines in there. Wait a minute and copy them again.");
+        const all = [...(remembered("events") ?? []), ...pasted];
         const events = [...new Map(all.map((event) => [`${event.id} ${event.at}`, event])).values()];
-        if (events.length === 0) throw new Error("No webhook lines in there. Wait a minute and copy them again.");
         remember("events", events);
         const ordered = markRepeats(events);
         const end = remembered("cleanedAt") ?? Number.POSITIVE_INFINITY;

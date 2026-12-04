@@ -12,16 +12,19 @@ const FRONTEND_API = "fake-app.clerk.accounts.dev";
 let environment;
 let devBrowser;
 let selfReachable;
+const versions = [];
 const devToken = `dvb_${randomBytes(16).toString("hex")}`;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   if (url.hostname === "127.0.0.1" && selfReachable) return realFetch(input, init);
   if (url.hostname === "127.0.0.1") throw new Error("can't call itself");
-  if (url.hostname === FRONTEND_API && url.pathname === "/v1/dev_browser" && init.method === "POST")
-    return devBrowser();
+  if (url.hostname === FRONTEND_API) versions.push(url.searchParams.get("__clerk_api_version"));
+  if (url.hostname === FRONTEND_API && url.pathname === "/v1/dev_browser" && init.method === "POST") {
+    return devBrowser(init);
+  }
   if (url.hostname === FRONTEND_API && url.pathname === "/v1/environment" && init.method === "GET") {
     // As Clerk's API description says: a Development instance refuses everything without the token.
-    if (url.searchParams.get("__clerk_db_jwt") === devToken) return environment();
+    if (url.searchParams.get("__clerk_db_jwt") === devToken) return environment(init);
     return Response.json({ errors: [{ code: "dev_browser_unauthenticated" }] }, { status: 401 });
   }
   outbound.push(url.hostname);
@@ -29,6 +32,7 @@ globalThis.fetch = async (input, init) => {
 };
 const { createClerkClient } = await import("@clerk/express");
 const { ClerkAPIResponseError } = await import("@clerk/shared/error");
+const { SUPPORTED_FAPI_VERSION } = await import("@clerk/shared/internal/clerk-js/constants");
 const { createApp, MARK } = await import("./src/index.js");
 
 // Everything printed is kept, so the last test can look for secrets in it.
@@ -177,7 +181,9 @@ const GOOD_SETTINGS = {
   signUpMode: "restricted",
   peopleCanCreate: false,
   youCanCreate: false,
-  clerkStatus: 200,
+  tokenRequest: "200",
+  settingsRequest: "200",
+  problems: [],
 };
 
 let clerk;
@@ -410,6 +416,102 @@ test("nothing is created, invited or added unless Clerk itself says both switche
     assert.equal((await act("create")).code, "WRONG_SETTINGS", "no token from Clerk");
   }
   assert.equal((await act("delete", { orgId })).status, 200, "cleaning up still works");
+});
+
+// What check 0 shows has to be enough to find the fault, without anything from Clerk's reply in it.
+// A reply that repeats the token and an address everywhere it can.
+const loud = { code: devToken, message: devToken, long_message: NEW_EMAIL };
+const refusal = (status, code) => () => Response.json({ errors: [{ ...loud, code }] }, { status });
+const good = settingsAnswer("restricted", false);
+const token200 = () => Response.json({ id: devToken });
+// Really waits for the app's own time limit, which is short in this test.
+const hang = ({ signal }) =>
+  new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+const hangHalfway = ({ signal }) =>
+  new Response(new ReadableStream({ start: (s) => signal.addEventListener("abort", () => s.error(signal.reason)) }));
+const down = () => {
+  throw new TypeError(`fetch failed ${devToken}`);
+};
+const body = (value) => () => Response.json(value);
+const settings = (value) => body({ user_settings: value, note: NEW_EMAIL });
+const actions = { create_organization: false };
+const sign_up = { mode: "restricted" };
+const FAILED_READS = [
+  ["first refused", refusal(400, "hostname_invalid"), good, "400 hostname_invalid", "not sent", []],
+  ["first refused, odd code", refusal(403, devToken), good, "403", "not sent", []],
+  ["first times out", hang, good, "timed out", "not sent", []],
+  ["first no answer", down, good, "no answer", "not sent", []],
+  ["first without a token", body({ token: devToken }), good, "200", "not sent", ["token reply: id is missing"]],
+  ["first with an empty token", body({ id: "" }), good, "200", "not sent", ["token reply: id is empty"]],
+  ["first with a number", body({ id: 7 }), good, "200", "not sent", ["token reply: id is a number, not a string"]],
+  [
+    "second refused",
+    token200,
+    refusal(401, "dev_browser_unauthenticated"),
+    "200",
+    "401 dev_browser_unauthenticated",
+    [],
+  ],
+  ["second times out", token200, hang, "200", "timed out", []],
+  ["second stops halfway", token200, hangHalfway, "200", "200, then timed out", []],
+  ["second no answer", token200, down, "200", "no answer", []],
+  ["second not JSON", token200, () => new Response(`<p>${devToken}`), "200", "200", ["settings reply: not JSON"]],
+  ["all settings missing", token200, body([]), "200", "200", ["settings reply: user_settings is missing"]],
+  [
+    "mode missing",
+    token200,
+    settings({ sign_up: {}, actions }),
+    "200",
+    "200",
+    ["settings reply: user_settings.sign_up.mode is missing"],
+  ],
+  [
+    "mode not one we know",
+    token200,
+    settings({ sign_up: { mode: devToken }, actions }),
+    "200",
+    "200",
+    ["settings reply: user_settings.sign_up.mode has a value we don't know"],
+  ],
+  [
+    "creation is text, mode is a list",
+    token200,
+    settings({ sign_up: { mode: ["restricted"] }, actions: { create_organization: "false" } }),
+    "200",
+    "200",
+    [
+      "settings reply: user_settings.sign_up.mode is a list, not a string",
+      "settings reply: user_settings.actions.create_organization is a string, not a boolean",
+    ],
+  ],
+  [
+    "actions null",
+    token200,
+    settings({ sign_up, actions: null }),
+    "200",
+    "200",
+    ["settings reply: user_settings.actions is null"],
+  ],
+];
+for (const [name, first, second, tokenRequest, settingsRequest, problems] of FAILED_READS) {
+  test(`settings read fails: ${name}`, async () => {
+    handler = createApp({ env, clerkApi: clerk, clerkWaitMs: 50 });
+    devBrowser = first;
+    environment = second;
+    const { json } = await call("/api/settings", { auth: token() });
+    assert.deepEqual(
+      [json.tokenRequest, json.settingsRequest, json.problems],
+      [tokenRequest, settingsRequest, problems],
+    );
+    assert.equal(json.ok, false);
+    assert.deepEqual((await act("create")).json.error, { code: "WRONG_SETTINGS", settings: json });
+  });
+}
+
+test("Clerk is asked with the API version of the installed package", async () => {
+  versions.length = 0;
+  await call("/api/settings", { auth: token() });
+  assert.deepEqual(versions, [SUPPORTED_FAPI_VERSION, SUPPORTED_FAPI_VERSION]);
 });
 
 test("checks 9 and 8: create with no creator, invite with no inviter, then report who joined", async () => {
