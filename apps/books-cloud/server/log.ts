@@ -30,8 +30,8 @@ function headersOf(e: Error): string[] {
   return e.message === "" ? [...starts, ...full] : full;
 }
 
-/** `file:///…`, `/…` or `node:…`, then the line and the column, at the end of a frame. */
-const LOCATION = /^\s+at (?:.* \()?((?:file:\/\/|\/|node:).*?)(:\d{1,7}:\d{1,7})\)?$/;
+/** `file:///…`, `/…` or `node:…`, then the line and the column, at the end of a frame. After `async`, a function with no name has no brackets. */
+const LOCATION = /^\s+at (?:async |.* \()?((?:file:\/\/|\/|node:).*?)(:\d{1,7}:\d{1,7})\)?$/;
 
 /** Where a frame points, if that is a module of Node's or a file that exists; null for anything else. */
 function placeOf(frame: string): string | null {

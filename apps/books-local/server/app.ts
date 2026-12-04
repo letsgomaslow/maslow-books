@@ -228,16 +228,23 @@ function localUnscoped(db: BooksDb, opts: AppOptions, shared: Shared): [path: st
   ];
 }
 
+/**
+ * What the file server refuses because of the request (a range or a version that the file doesn't have, or a file that is
+ * gone) is answered as a request that can't be read. Anything else, a file that can't be opened for one, is our failure.
+ */
+const clientFileError: express.ErrorRequestHandler = (e: { status?: number }, _req, _res, next) =>
+  next((e.status ?? 500) < 500 ? unreadableRequest() : e);
+
+/** The built client. In a router of its own, so `clientFileError` sees only errors of these files, never the API's. */
 function serveClient(app: express.Express, dir: string): void {
-  app.use(express.static(dir));
-  app.use((req, res, next) => {
+  const client = express.Router();
+  client.use(express.static(dir));
+  client.use((req, res, next) => {
     if (req.method !== "GET" || req.path.startsWith("/api/")) return next();
-    res.sendFile(join(dir, "index.html"), (e?: Error & { status?: number; code?: string; syscall?: string }) => {
-      if (!e || e.code === "ECONNABORTED" || e.syscall === "write") return; // sent, or the browser went away
-      // A range or a version the page doesn't have, or no page: the request's fault, not the server's.
-      next((e.status ?? 500) < 500 ? unreadableRequest() : e);
-    });
+    res.sendFile(join(dir, "index.html"));
   });
+  client.use(clientFileError);
+  app.use(client);
 }
 
 /** The JSON API over books-core: the local app, unless `options` says otherwise. Listens nowhere until the caller does. */

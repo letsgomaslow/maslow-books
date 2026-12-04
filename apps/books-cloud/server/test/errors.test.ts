@@ -181,6 +181,10 @@ describe("a sign-in service that refuses us", () => {
     };
     h.profile.mockRejectedValueOnce(refused);
     await unknown(h, "POST");
+    const { r, text, line } = await answerTo(refused); // from the webhook
+    expect([r.status, r.body.error.details]).toEqual([500, { requestId: line.requestId }]);
+    expect(text).not.toContain(SECRET);
+    vi.restoreAllMocks();
     const middleware: RequestHandler[] = [(_req, _res, next) => next(refused)];
     const other = await startHosted([person("olive")], {}, middleware);
     await unknown(other, "GET");
@@ -189,6 +193,16 @@ describe("a sign-in service that refuses us", () => {
 });
 
 describe("the frames of an ordinary error", () => {
+  it("include the ones of async functions with no name, as our routes are", async () => {
+    // As Node writes them: vitest writes its own stacks, without `async`.
+    const here = import.meta.url;
+    const error = new Error("x");
+    error.stack = `Error: x\n    at later (${here}:4:28)\n    at async ${here}:5:3\n    at async ${import.meta.filename}:6:3\n    at async file:///${SECRET}.ts:7:3`;
+    const { line, text } = await answerTo(error);
+    expect(line.frames).toEqual(["4:28", "5:3", "6:3"].map((at) => `${import.meta.filename}:${at}`));
+    expect(text).not.toContain(SECRET);
+  });
+
   it("are logged, whenever its name was set", async () => {
     class Named extends Error {
       override name = "Named";
