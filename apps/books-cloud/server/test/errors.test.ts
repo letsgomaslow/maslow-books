@@ -1,5 +1,6 @@
 // What the hosted app says about an error it didn't expect: enough to find it, and nothing of the books. Database errors
 // quote values, so the tests use a number that must never be printed.
+import { readFile } from "node:fs/promises";
 import { inspect } from "node:util";
 import { approveCreator, listJournalEntries, schema } from "@maslow/books-core";
 import type { RequestHandler } from "express";
@@ -106,13 +107,37 @@ describe("an unknown error", () => {
     const asFrame = new Error(`one\n    at ${SECRET} (/a.ts:1:1)\n    at two (/b.ts:2:2)`);
     const changed = new Error(`first ${SECRET}\n    at ${SECRET} (/a.ts:1:1)`);
     changed.message = "second";
+    /** An error whose message was changed after its stack was read. */
+    const retold = (from: string, to: string) => {
+      const error = new Error(from);
+      expect(error.stack).toContain(SECRET);
+      error.message = to;
+      return error;
+    };
+    const fake = `at ${SECRET} (/a:1:1)`;
+    const cut = [
+      retold(`first\n    ${fake}`, "first"),
+      retold(`first\n    ${fake}`, ""),
+      retold(`\n    ${fake}`, ""),
+      retold(`first\n    at one (/${SECRET}.ts:1:1)`, "first"),
+      retold(`first\n    at one (/${SECRET}.ts:1:1)`, ""),
+      retold(`first\n    at ${SECRET} (${import.meta.filename}:1:1)`, "first"),
+    ];
     const coded = Object.assign(new Error("x"), {
       code: SECRET,
       cause: { code: "123456789", cause: { code: "ECONNRESET" } },
     });
     const loop: Error & { cause?: unknown } = new Error(SECRET);
     loop.cause = loop;
-    for (const error of [asFrame, changed, coded, loop, SECRET, { message: SECRET, stack: `E\n    at ${SECRET}` }]) {
+    for (const error of [
+      ...cut,
+      asFrame,
+      changed,
+      coded,
+      loop,
+      SECRET,
+      { message: SECRET, stack: `E\n    at ${SECRET}` },
+    ]) {
       const { r, text } = await answerTo(error);
       expect(r.status).toBe(500);
       expect(JSON.stringify(r.body)).not.toContain(SECRET);
@@ -121,6 +146,8 @@ describe("an unknown error", () => {
       vi.restoreAllMocks();
     }
     expect((await answerTo(coded)).line.code).toBe("ECONNRESET");
+    vi.restoreAllMocks();
+    expect((await answerTo(retold(`first ${SECRET}`, "second"))).line.frames).toEqual([]);
   });
 
   it("gets its own id each time", async () => {
@@ -137,6 +164,51 @@ describe("an unknown error", () => {
     expect(lineIn(printed())).toMatchObject({ method: "PUT", route: "/name", code: "P0001" });
     for (const no of [SECRET, a, "olive"]) expect(printed()).not.toContain(no);
     await h.db.execute("drop trigger refuse on companies");
+  });
+});
+
+describe("a sign-in service that refuses us", () => {
+  it.each([401, 429])("with %i is our failure, not the caller's", async (status) => {
+    const refused = Object.assign(new Error(`key ${SECRET}`), { status });
+    const unknown = async (hosted: Hosted, method: string) => {
+      const printed = captureConsole();
+      const r = await hosted.call<ErrorBody>(method, "/api/companies", { as: "olive", body: {} });
+      const { requestId } = lineIn(printed());
+      const error = { code: "INTERNAL_ERROR", message: "Internal server error", details: { requestId } };
+      expect(r).toEqual({ status: 500, body: { error } });
+      expect(printed()).not.toContain(SECRET);
+      vi.restoreAllMocks();
+    };
+    h.profile.mockRejectedValueOnce(refused);
+    await unknown(h, "POST");
+    const middleware: RequestHandler[] = [(_req, _res, next) => next(refused)];
+    const other = await startHosted([person("olive")], {}, middleware);
+    await unknown(other, "GET");
+    await other.close();
+  });
+});
+
+describe("the frames of an ordinary error", () => {
+  it("are logged, whenever its name was set", async () => {
+    class Named extends Error {
+      override name = "Named";
+    }
+    class Late extends Error {
+      constructor(message: string) {
+        super(message);
+        this.name = "Late";
+      }
+    }
+    const ours = [new Named("x"), new Late("two\nlines"), new Error(""), new Error("x", { cause: 1 })];
+    const coded = await readFile("/no/such/file", { encoding: "nope" as BufferEncoding }).catch((e: Error) => e);
+    for (const error of [...ours, await failedQuery()]) {
+      const { line } = await answerTo(error);
+      expect(line.frames.join("\n"), line.error).toMatch(/\.ts:\d+:\d+/);
+      vi.restoreAllMocks();
+    }
+    const { line } = await answerTo(coded);
+    expect(line).toMatchObject({ error: "TypeError", code: "ERR_INVALID_ARG_VALUE" });
+    expect(line.frames[0]).toMatch(/^node:/);
   });
 });
 

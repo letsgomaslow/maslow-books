@@ -13,6 +13,7 @@ import {
   withRole,
 } from "@maslow/books-core";
 import { type ErrorBody, type Reply, serve } from "@maslow/books-local/server/test/helpers.ts";
+import type { RequestHandler } from "express";
 import { vi } from "vitest";
 import { createHostedApp, type HostedOptions } from "../hosted-app.ts";
 import type { IdentitySource, Inviter, Profile } from "../identity.ts";
@@ -75,7 +76,10 @@ export interface Call {
   headers?: Record<string, string | undefined>;
 }
 
-/** A raw request, as `fetch` won't set `Origin` or `Cookie`. A body given as a string goes out as it is. */
+/**
+ * A raw request, as `fetch` won't set `Origin` or `Cookie`. A body given as a string goes out as it is. The answer's is
+ * the value when it is JSON, the text when it isn't, and null when there is none.
+ */
 export function send<T>(base: string, method: string, path: string, c: Call = {}): Promise<Reply<T>> {
   const wanted = {
     origin: ORIGIN,
@@ -88,9 +92,15 @@ export function send<T>(base: string, method: string, path: string, c: Call = {}
     const req = request(`${base}${path}`, { method, headers }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (d: Buffer) => chunks.push(d));
+      res.on("error", reject); // cut off half way
       res.on("end", () => {
         const text = Buffer.concat(chunks).toString();
-        resolve({ status: res.statusCode ?? 0, body: (text ? JSON.parse(text) : null) as T });
+        const isJson = text !== "" && (res.headers["content-type"] ?? "").startsWith("application/json");
+        try {
+          resolve({ status: res.statusCode ?? 0, body: (isJson ? JSON.parse(text) : text || null) as T });
+        } catch (e) {
+          reject(e);
+        }
       });
     });
     req.on("error", reject);
@@ -112,12 +122,15 @@ export interface Hosted {
 export async function startHosted(
   people: [string, Profile][],
   opts: Partial<Omit<HostedOptions, "identity" | "inviter">> = {},
+  middleware: RequestHandler[] = [],
 ): Promise<Hosted> {
   const db = await openDatabase();
   const known: People = new Map(people);
   const { identity, profile } = fakeIdentity(known);
   const inviter = fakeInviter();
-  const served = await serve(createHostedApp(db, { origins: [ORIGIN], identity, inviter, ...opts }));
+  const served = await serve(
+    createHostedApp(db, { origins: [ORIGIN], identity: { ...identity, middleware }, inviter, ...opts }),
+  );
   return {
     db,
     base: served.base,

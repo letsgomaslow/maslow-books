@@ -22,7 +22,7 @@ import {
   type SecretStore,
 } from "@maslow/books-core";
 import express from "express";
-import { createErrorHandler, type LogError, notFoundHandler } from "./errors.ts";
+import { createErrorHandler, type LogError, notFoundHandler, unreadableRequest } from "./errors.ts";
 import { loopbackOnly } from "./host-guard.ts";
 import { createMercurySync, type MercurySchedulerDeps, type MercurySyncRunner } from "./mercury-scheduler.ts";
 import { aiRoutes } from "./routes/ai.ts";
@@ -232,7 +232,11 @@ function serveClient(app: express.Express, dir: string): void {
   app.use(express.static(dir));
   app.use((req, res, next) => {
     if (req.method !== "GET" || req.path.startsWith("/api/")) return next();
-    res.sendFile(join(dir, "index.html"));
+    res.sendFile(join(dir, "index.html"), (e?: Error & { status?: number; code?: string; syscall?: string }) => {
+      if (!e || e.code === "ECONNABORTED" || e.syscall === "write") return; // sent, or the browser went away
+      // A range or a version the page doesn't have, or no page: the request's fault, not the server's.
+      next((e.status ?? 500) < 500 ? unreadableRequest() : e);
+    });
   });
 }
 

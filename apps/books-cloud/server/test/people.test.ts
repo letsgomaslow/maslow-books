@@ -74,6 +74,24 @@ describe("inviting", () => {
     expect(h.inviter.send).toHaveBeenCalledTimes(3);
   });
 
+  it("removed while it is being sent is withdrawn, and the answer says it wasn't sent", async () => {
+    const removed = async ({ memberId }: { memberId: string }) => {
+      await revokeMember(h.db, a, memberId, "olive#owner");
+      return { invitationId: "inv_late" };
+    };
+    h.inviter.send.mockImplementationOnce(removed);
+    const r = await invite();
+    expect(r).toMatchObject({ status: 201, body: { status: "revoked", sent: false } });
+    expect(h.inviter.withdraw.mock.calls).toEqual([[{ companyId: a, invitationId: "inv_late" }]]);
+
+    const printed = captureConsole();
+    h.inviter.send.mockImplementationOnce(removed);
+    h.inviter.withdraw.mockRejectedValueOnce(new Error("token-123"));
+    expect(await invite()).toMatchObject({ status: 201, body: { status: "revoked", sent: false } });
+    expect(printed()).toContain("/people/invites");
+    expect(printed()).not.toContain("token-123");
+  });
+
   it.each([
     [{ email: "pat", role: "viewer" }, "email"],
     [{ email: "pat@example.com, eve@example.com", role: "viewer" }, "email"],

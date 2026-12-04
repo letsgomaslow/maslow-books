@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { LogError } from "@maslow/books-local/server/errors.ts";
 import type { Request } from "express";
 
@@ -16,13 +18,48 @@ function codeOf(e: unknown): string | null {
   return null;
 }
 
-/** The stack's frames. A stack starts with the message, so what comes before the message's end is cut, not filtered. */
+/**
+ * How the stack begins if it still belongs to this name and message. The name in it may be the class's own or the one it
+ * inherits (a subclass that sets `name` in its constructor), and Node adds its own errors' code.
+ */
+function headersOf(e: Error): string[] {
+  const names = [e.name, (Object.getPrototypeOf(e) as Error).name];
+  const { code } = e as { code?: unknown };
+  const starts = names.flatMap((name) => [name, `${name} [${String(code)}]`]);
+  const full = starts.map((start) => `${start}: ${e.message}`);
+  return e.message === "" ? [...starts, ...full] : full;
+}
+
+/** `file:///…`, `/…` or `node:…`, then the line and the column, at the end of a frame. */
+const LOCATION = /^\s+at (?:.* \()?((?:file:\/\/|\/|node:).*?)(:\d{1,7}:\d{1,7})\)?$/;
+
+/** Where a frame points, if that is a module of Node's or a file that exists; null for anything else. */
+function placeOf(frame: string): string | null {
+  const [, file = "", position = ""] = LOCATION.exec(frame) ?? [];
+  if (/^node:[a-z_/]+$/.test(file)) return file + position;
+  if (file === "") return null;
+  try {
+    const path = file.startsWith("file:") ? fileURLToPath(file) : file;
+    return existsSync(path) ? path + position : null;
+  } catch {
+    return null; // not a file address after all
+  }
+}
+
+/**
+ * Where the stack's frames point, and no other text of them. A stack holds the message as it was when the stack was made,
+ * and a line of that message can look like a frame. So a stack that doesn't begin with the name and the message as they
+ * are now gives none, and a frame counts only if its place is real: if the message was cut short since, what is left of
+ * the old one may follow.
+ */
 function framesOf(e: unknown): string[] {
   if (!(e instanceof Error) || typeof e.stack !== "string") return [];
-  const at = e.stack.indexOf(e.message);
-  if (at < 0) return []; // the message was changed after the stack was made, so there is no telling where it ends
-  const lines = e.stack.slice(at + e.message.length).split("\n");
-  return lines.filter((l) => /^\s+at /.test(l)).map((l) => l.trim());
+  const { stack } = e;
+  const header = headersOf(e).find((h) => stack.startsWith(`${h}\n`));
+  if (header === undefined) return [];
+  const lines = stack.slice(header.length + 1).split("\n");
+  if (!lines.every((l) => /^\s+at /.test(l))) return [];
+  return lines.map(placeOf).filter((place) => place !== null);
 }
 
 /** The route as it was declared. `url`, `path` and `baseUrl` hold the ids that were asked for. */

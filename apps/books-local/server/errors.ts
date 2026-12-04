@@ -233,10 +233,33 @@ export interface ErrorBody {
   error: { code: string; message: string; details?: unknown };
 }
 
-function bodyParserStatus(e: unknown): number | undefined {
-  if (typeof e !== "object" || e === null || !("status" in e) || typeof e.status !== "number") return undefined;
-  return e.status >= 400 && e.status < 500 ? e.status : undefined;
+/** The `type` body-parser and raw-body give the errors that the caller's request caused. */
+const UNREADABLE_TYPES = new Set<unknown>([
+  "charset.unsupported",
+  "encoding.unsupported",
+  "entity.parse.failed",
+  "entity.too.large",
+  "request.aborted",
+  "request.size.invalid",
+]);
+/** Node's codes for a body that isn't what its `Content-Encoding` says: gzip and deflate, brotli, zstd. */
+const BAD_COMPRESSION = /^(?:Z_|ERR__ERROR_|ZSTD_)/;
+
+/**
+ * Whether Express couldn't read the request: its body, or an address with a malformed `%`. A 4xx `status` alone says
+ * nothing, as errors from other services carry the one that service answered us with.
+ */
+function isUnreadableRequest(e: unknown): boolean {
+  if (typeof e !== "object" || e === null) return false;
+  const { status, type, code } = e as { status?: unknown; type?: unknown; code?: unknown };
+  if (e instanceof URIError) return status === 400;
+  // body-parser gives a decompression error a status, but no type.
+  return UNREADABLE_TYPES.has(type) || (status === 400 && typeof code === "string" && BAD_COMPRESSION.test(code));
 }
+
+/** The answer to a request that can't be read. */
+export const unreadableRequest = (): ApiError =>
+  new ApiError(400, "VALIDATION_ERROR", "Request body could not be read");
 
 /** A core refusal passed through with its own code and words. */
 const plain = (status: number, e: { code: string; message: string }): ErrorBody => ({
@@ -317,9 +340,7 @@ export function toErrorBody(e: unknown): ErrorBody {
     if (body) return body;
   }
   if (dbConflict(e)) return plain(409, busyError());
-  if (bodyParserStatus(e) !== undefined) {
-    return { status: 400, error: { code: "VALIDATION_ERROR", message: "Request body could not be read" } };
-  }
+  if (isUnreadableRequest(e)) return plain(400, unreadableRequest());
   return { status: 500, error: { code: "INTERNAL_ERROR", message: "Internal server error" } };
 }
 

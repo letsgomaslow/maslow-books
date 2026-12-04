@@ -364,9 +364,17 @@ describe("toErrorBody", () => {
     });
   });
 
-  it("a body the parser refused (4xx) is 400; anything else is a 500 that says nothing more", () => {
+  it("a request that can't be read is 400; anything else is a 500 that says nothing more", () => {
     const read = { status: 400, error: { code: "VALIDATION_ERROR", message: "Request body could not be read" } };
-    expect(toErrorBody(Object.assign(new Error("too large"), { status: 413 }))).toEqual(read);
+    const tooLarge = { status: 413, statusCode: 413, expose: true, type: "entity.too.large" };
+    expect(toErrorBody(Object.assign(new Error("too large"), tooLarge))).toEqual(read);
+    expect(toErrorBody(Object.assign(new URIError("bad address"), { status: 400 }))).toEqual(read);
+    // The status another service answered us with says nothing about the caller's request.
+    for (const status of [400, 401, 404, 422, 429]) {
+      expect(toErrorBody(Object.assign(new Error("a service refused"), { status }))).toEqual(INTERNAL);
+      const typed = { status, statusCode: status, expose: true, type: "authentication_error", code: "ERR_SERVICE" };
+      expect(toErrorBody(Object.assign(new Error("a service refused"), typed))).toEqual(INTERNAL);
+    }
     expect(toErrorBody(Object.assign(new Error("boom"), { status: 500 }))).toEqual(INTERNAL);
     expect(toErrorBody(new Error("boom"))).toEqual(INTERNAL);
     expect(toErrorBody("boom")).toEqual(INTERNAL);

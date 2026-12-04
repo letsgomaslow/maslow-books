@@ -25,6 +25,15 @@ const roleBody = z.object({ role });
 /** An invite, and whether the invitation went out. When it didn't, it can be sent again. */
 export type InviteBody = MemberView & { sent: boolean };
 
+/** Tells the sign-in service what was already decided here. Its failure changes nothing: the member row gives access. */
+async function tell(req: Request, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } catch (e) {
+    logFailure(e, req);
+  }
+}
+
 /** Sends the invitation for a stored invite. A failure is an answer, not an error: the invite stays. */
 async function sendInvitation(
   db: BooksDb,
@@ -38,19 +47,15 @@ async function sendInvitation(
     const { invitationId } = await inviter.send({ companyId, memberId: id, email, role: invite.role });
     await markInviteSent(db, companyId, id, invitationId);
     const now = (await listMembers(db, companyId)).find((m) => m.id === id);
+    // Removed while it was being sent, so the removal had no invitation to take back yet.
+    if (now?.status === "revoked") {
+      if (invitationId !== null) await tell(req, () => inviter.withdraw({ companyId, invitationId }));
+      return { ...now, sent: false };
+    }
     return { ...(now ?? invite), sent: true };
   } catch (e) {
     logFailure(e, req);
     return { ...invite, sent: false };
-  }
-}
-
-/** Tells the sign-in service what was already decided here. Its failure changes nothing: the member row gives access. */
-async function tell(req: Request, work: () => Promise<void>): Promise<void> {
-  try {
-    await work();
-  } catch (e) {
-    logFailure(e, req);
   }
 }
 
