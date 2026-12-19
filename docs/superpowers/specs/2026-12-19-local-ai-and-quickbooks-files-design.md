@@ -1,7 +1,17 @@
 # Local AI models and QuickBooks files: gap analysis and draft design
 
-Status: **DRAFT, waiting on the owner's answers** (section 6). Written 2026-12-19 on branch
-`docs/local-ai-and-quickbooks`. No code yet.
+Status: **DIRECTION CHOSEN 2026-12-19.** Written 2026-12-19 on branch `docs/local-ai-and-quickbooks`. No code yet.
+
+**Owner decision (2026-12-19):** "Both, import first". Build all three, in the order of section 8. The bank-file
+import (section 4) is planned first, in `docs/superpowers/plans/2026-12-19-bank-file-import-ofx.md`.
+
+**Defaults taken for the other questions** (reversible; the owner can change them before each plan):
+
+- Q2, QuickBooks Online or Desktop: **build both files** (IIF and the journal-entry CSV), about one task more.
+  Revisit when the accountant answers.
+- Q3, Ollama or LM Studio: **support both** through the two address presets. The models are the owner's choice in
+  Settings; the live check (section 7) uses whatever the owner has installed.
+- Q4, order: **build now, alongside the hosted work**, on branches from `main`, keeping off H2a's files.
 
 ## 1. What the owner asked
 
