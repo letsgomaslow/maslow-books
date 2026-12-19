@@ -91,15 +91,19 @@ interface RowsRead {
   mustAcknowledge: string[];
 }
 
-/** The amount, or an unreadable file naming the transaction. */
-function amountOf(t: OfxElement, n: number): Cents | null {
-  const raw = leaf(t, "TRNAMT");
+/**
+ * The amount (null when missing or blank, R13), or an unreadable file naming the transaction. A held row (a correction
+ * or another currency) only needs its amount for the owner's note, so a bad one there reads as no amount.
+ */
+function amountOf(t: OfxElement, n: number, held: boolean): Cents | null {
+  const raw = text(t, "TRNAMT");
   if (raw === null) return null;
   try {
     return ofxAmount(raw);
   } catch (e) {
-    if (e instanceof OfxAmountError) throw new OfxReadError(words.unreadableAmount(n, e.message));
-    throw e;
+    if (!(e instanceof OfxAmountError)) throw e;
+    if (held) return null;
+    throw new OfxReadError(words.unreadableAmount(n, e.message));
   }
 }
 
@@ -110,9 +114,9 @@ function readRows(list: OfxElement | undefined): RowsRead {
     const posted = text(t, "DTPOSTED");
     const date = posted === null ? null : ofxDate(posted);
     if (posted === null || date === null) throw new OfxReadError(words.unreadableDate(i + 1));
-    const amountCents = amountOf(t, i + 1);
     const currency = child(t, "CURRENCY");
     const correction = text(t, "CORRECTACTION") ?? (text(t, "CORRECTFITID") === null ? null : "CORRECTION");
+    const amountCents = amountOf(t, i + 1, correction !== null || currency !== undefined);
     if (correction !== null) {
       out.mustAcknowledge.push(words.correctionHeld(correction.toUpperCase(), date, amountCents));
     } else if (currency !== undefined) {
@@ -154,18 +158,19 @@ const MONEY_OUT: Record<StatementKind, ReadonlySet<string>> = {
 };
 const PAYMENT_TEXT = /payment|thank you/i;
 
-/** R10: warn, never flip, when the signs look wrong. */
+/** R10: a card file whose charges read as money in and whose payments read as money out. */
+function cardReversed(rows: ReadRow[]): boolean {
+  const positive = rows.filter((r) => r.row.amountCents > 0n).length;
+  const payments = rows.filter((r) => r.type === "PAYMENT" || PAYMENT_TEXT.test(r.row.description));
+  const paymentsOut = payments.length > 0 && payments.every((r) => r.row.amountCents < 0n);
+  return most(positive, rows.length) && paymentsOut;
+}
+
+/** R10: warn, never flip, when the signs look wrong. A reversed card file gets the card's warning only. */
 function signWarnings(kind: StatementKind, rows: ReadRow[]): string[] {
-  const out: string[] = [];
+  if (kind === "card" && cardReversed(rows)) return [words.CARD_SIGNS_REVERSED];
   const typedOut = rows.filter((r) => MONEY_OUT[kind].has(r.type));
-  if (most(typedOut.filter((r) => r.row.amountCents > 0n).length, typedOut.length)) out.push(words.SIGNS_LOOK_WRONG);
-  if (kind === "card") {
-    const positive = rows.filter((r) => r.row.amountCents > 0n).length;
-    const payments = rows.filter((r) => r.type === "PAYMENT" || PAYMENT_TEXT.test(r.row.description));
-    const paymentsOut = payments.length > 0 && payments.every((r) => r.row.amountCents < 0n);
-    if (most(positive, rows.length) && paymentsOut) out.push(words.CARD_SIGNS_REVERSED);
-  }
-  return out;
+  return most(typedOut.filter((r) => r.row.amountCents > 0n).length, typedOut.length) ? [words.SIGNS_LOOK_WRONG] : [];
 }
 
 /** The bank's balance in statement terms: a card's negative balance is the amount owed (R10). */
@@ -219,7 +224,9 @@ function balancesOf(kind: StatementKind, stmt: OfxElement, rows: ReadRow[], warn
   if (fit === "fits") {
     balances.endingCents = statementTerms(kind, amount, warnings);
     balances.source = "file";
-  } else if (asOfDay !== null) {
+  } else if (asOfDay === null) {
+    warnings.push(words.UNREADABLE_BALANCE_DATE);
+  } else {
     warnings.push(fit === "after" ? words.balanceAfterStatement(asOfDay) : words.balanceBeforeLastRow(asOfDay));
   }
   return { balances, startsMidDay: false, asOfDay };

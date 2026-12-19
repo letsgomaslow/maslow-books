@@ -128,6 +128,26 @@ describe("readOfx: rows left out (R13)", () => {
     expect(block.warnings[0]).toContain("Jan 11, 2026");
   });
 
+  for (const style of ["sgml", "xml"] as const) {
+    it(`skips a blank amount like a missing one (${style})`, () => {
+      const block = one({ txns: [...THREE, { posted: "20260113", amount: "  ", name: "Blank" }] }, { style });
+      expect(block.rows).toHaveLength(3);
+      expect(block.warnings).toEqual([words.noAmountSkipped("2026-01-13")]);
+    });
+  }
+
+  it("holds a correction whose amount can't be read, instead of refusing the file", () => {
+    const correction: TxnSpec = {
+      posted: "20260115",
+      amount: "1,234.56",
+      name: "Fix",
+      extra: "<CORRECTFITID>A1\n<CORRECTACTION>REPLACE",
+    };
+    const block = one({ txns: [...THREE, correction] });
+    expect(block.rows).toHaveLength(3);
+    expect(block.mustAcknowledge).toEqual([words.correctionHeld("REPLACE", "2026-01-15", null)]);
+  });
+
   it("holds a correction for the owner", () => {
     const correction: TxnSpec = {
       posted: "20260115",
@@ -264,6 +284,17 @@ describe("readOfx: card files (R10)", () => {
     expect(block.warnings).toEqual([words.CARD_SIGNS_REVERSED]);
   });
 
+  it("gives a reversed card file with DEBIT charges the card's warning only", () => {
+    const block = card([
+      { posted: "20260105", amount: "25.00", name: "Bookshop", type: "DEBIT" },
+      { posted: "20260106", amount: "30.00", name: "Grocer", type: "DEBIT" },
+      { posted: "20260107", amount: "12.00", name: "Cafe", type: "DEBIT" },
+      { posted: "20260110", amount: "-100.00", name: "Payment thank you", type: "PAYMENT" },
+    ]);
+    expect(block.rows.map((r) => r.amountCents)).toEqual([2500n, 3000n, 1200n, -10000n]);
+    expect(block.warnings).toEqual([words.CARD_SIGNS_REVERSED]);
+  });
+
   it("keeps a positive card balance, with a warning, either way", () => {
     const rows: TxnSpec[] = [{ posted: "20260105", amount: "-25.00", name: "Bookshop" }];
     const owed = card(rows, { amount: "512.34", asOf: "20260131" });
@@ -309,6 +340,12 @@ describe("readOfx: balances (R3, R4)", () => {
     const block = one({ txns: THREE, ledgerBal: { amount: "100.00", asOf: "20260119" } });
     expect(block.balances.endingCents).toBeNull();
     expect(block.warnings).toEqual([words.balanceBeforeLastRow("2026-01-19")]);
+  });
+
+  it("says why when the balance date can't be read", () => {
+    const block = one({ txns: THREE, ledgerBal: { amount: "100.00", asOf: "garbage" } });
+    expect(block.balances.endingCents).toBeNull();
+    expect(block.warnings).toEqual([words.UNREADABLE_BALANCE_DATE]);
   });
 
   it("reads the balance of a statement with no rows", () => {
