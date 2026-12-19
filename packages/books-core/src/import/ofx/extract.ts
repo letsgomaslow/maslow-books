@@ -1,11 +1,12 @@
 /**
  * The bank-file (OFX) extractor for one account: reads the file, picks the statement block for the chosen account
- * (ruling R5), and says which account the block belongs to. It writes nothing: `createBatch` remembers the account,
- * inside its own transaction (R6).
+ * (ruling R5), says which account the block belongs to, and takes the beginning balance from the books (R4). It
+ * writes nothing: `createBatch` remembers the account, inside its own transaction (R6).
  */
 import type { DbOrTx } from "../../ledger/audit.ts";
 import { type ImportAccount, loadImportAccount } from "../batch-data.ts";
-import type { Extract as ExtractFn, ExtractResult, StatementKind } from "../types.ts";
+import { ledgerBalanceBefore } from "../gate.ts";
+import type { Extract as ExtractFn, ExtractResult, StatementBalances, StatementKind } from "../types.ts";
 import { confirmedAccountOf, ofxAcctKey } from "./accounts.ts";
 import * as words from "./messages.ts";
 import { type OfxBlock, readOfx } from "./read.ts";
@@ -81,18 +82,45 @@ async function pickBlock(
   return pickFrom(db, companyId, account, same);
 }
 
-/** The picked block as statement rows (`beginningCents` stays null here). */
-function rowsResult(candidate: Candidate, account: ImportAccount): ExtractResult {
+/** The calendar day before `date` (`YYYY-MM-DD`). */
+const dayBefore = (date: string): string =>
+  new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * R4: the block's balances with the beginning taken from the books (statement terms, every line dated before
+ * `periodStart`), only when the bank's ending is usable and the block doesn't start mid-day (the reader leaves the
+ * ending null in every other case). Never `ending ∓ Σ rows`, so a file missing a row comes out "Off by".
+ */
+async function balancesOf(db: DbOrTx, companyId: string, account: ImportAccount, block: OfxBlock) {
+  const balances: StatementBalances = { ...block.balances };
+  const warnings = [...block.warnings];
+  const { periodStart, endingCents } = balances;
+  if (endingCents === null || periodStart === null || block.startsMidDay) {
+    return { balances: { ...balances, beginningCents: null, endingCents: null }, warnings };
+  }
+  balances.beginningCents = await ledgerBalanceBefore(db, companyId, account.ledgerId, periodStart, block.kind);
+  warnings.push(words.beginningFromBooks(dayBefore(periodStart)));
+  return { balances, warnings };
+}
+
+/** The picked block as statement rows, with the beginning balance from the books (R4). */
+async function rowsResult(
+  db: DbOrTx,
+  companyId: string,
+  candidate: Candidate,
+  account: ImportAccount,
+): Promise<ExtractResult> {
   const { block, key, confirmedFor } = candidate;
   if (block.currency !== "USD") return { kind: "unrecognized", reason: words.notDollars(block.currency) };
   const check = confirmedFor === account.id ? [] : [words.checkAccount(block.last4 ?? "", account.name)];
+  const { balances, warnings } = await balancesOf(db, companyId, account, block);
   return {
     kind: "rows",
     extractor: "ofx",
     ofxAccount: { key, last4: block.last4, acctType: block.acctType },
     rows: block.rows,
-    balances: { ...block.balances },
-    warnings: [...block.warnings],
+    balances,
+    warnings,
     mustAcknowledge: [...check, ...block.mustAcknowledge],
   };
 }
@@ -107,6 +135,6 @@ export function ofxExtractor(db: DbOrTx, companyId: string, sourceAccountId: str
     if (file.kind !== "ok") return file;
     const account = await loadImportAccount(db, companyId, sourceAccountId);
     const picked = await pickBlock(db, companyId, account, file.blocks, ctx.statementKind);
-    return "refusal" in picked ? picked.refusal : rowsResult(picked.candidate, account);
+    return "refusal" in picked ? picked.refusal : rowsResult(db, companyId, picked.candidate, account);
   };
 }

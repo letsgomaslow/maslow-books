@@ -13,6 +13,7 @@ import {
   type Extract as ExtractFn,
   type ExtractResult,
   findProfile,
+  getBatchReview,
   guessMapping,
   headerSignature,
   ofxExtractor,
@@ -374,5 +375,181 @@ describe("ofxExtractor: failures leave no account memory", () => {
     await expect(stageRows(db, mirror, input, "test")).rejects.toMatchObject({ code: "READ_ONLY_COMPANY" });
     expect(await db.$count(importProfiles, and(eq(importProfiles.companyId, mirror)))).toBe(0);
     expect(await ofxAuditCount()).toBe(0);
+  });
+});
+
+// Task 7b: the beginning balance comes from the books the day before the statement starts, never from the ending and
+// the rows, so a file missing a row comes out "Off by" (ruling R4; Review Focus 4). Card signs per R10.
+describe("beginning balance", () => {
+  /** Puts `cents` (statement terms: money in for a bank, the amount owed for a card) in the books on 2025-12-15. */
+  async function booksAt(accountId: string, cents: bigint, kind: StatementKind = "bank"): Promise<void> {
+    const amount = kind === "bank" ? cents : -cents;
+    const batchId = await books.stage(accountId, [row("2025-12-15", "Earlier activity", amount)], { kind });
+    await postBatch(db, books.companyId, batchId, "test");
+  }
+
+  async function reviewOf(accountId: string, bytes: Uint8Array, kind: StatementKind = "bank") {
+    const { batchId } = await upload(accountId, bytes, kind);
+    return { batchId, review: await getBatchReview(db, books.companyId, batchId) };
+  }
+
+  const ROWS: TxnSpec[] = [
+    { posted: "20260105", amount: "-42.17", name: "Old Mill Hardware", fitid: "B1" },
+    { posted: "20260110", amount: "300.00", name: "Client deposit", fitid: "B2" },
+    { posted: "20260120", amount: "-48.08", name: "Corner Bistro", fitid: "B3" },
+  ];
+  const ENDING = { amount: "1209.75", asOf: "20260131" };
+  const fromBooks = words.beginningFromBooks("2025-12-31");
+
+  it("takes the beginning from the books and ties out a complete file", async () => {
+    const checking = await books.account("Checking", "checking");
+    await booksAt(checking.id, 100000n);
+    const bytes = file([jan({ txns: ROWS, ledgerBal: ENDING })]);
+    const read = rowsOf(await extract(checking.id, bytes));
+    expect(read.balances).toMatchObject({ beginningCents: 100000n, endingCents: 120975n, source: "file" });
+    expect(read.warnings).toContain(fromBooks);
+    const { review } = await reviewOf(checking.id, bytes);
+    expect(review.tieOut.status).toBe("tiesOut");
+    expect(review.warnings).toContain(fromBooks);
+  });
+
+  it("comes out Off by when the file is missing a row, never tied out by construction", async () => {
+    const checking = await books.account("Checking", "checking");
+    await booksAt(checking.id, 100000n);
+    const missing = file([jan({ txns: ROWS.slice(0, 2), ledgerBal: ENDING })]);
+    expect(rowsOf(await extract(checking.id, missing)).balances.beginningCents).toBe(100000n);
+    const { review } = await reviewOf(checking.id, missing);
+    expect(review.tieOut.status).toBe("difference");
+    expect(review.blockers).toContain("NOT_TIED_OUT");
+  });
+
+  const CHARGES: TxnSpec[] = [
+    { posted: "20260105", amount: "-150.00", name: "Paper Goods", fitid: "C1" },
+    { posted: "20260112", amount: "-59.75", name: "Corner Bistro", fitid: "C2" },
+  ];
+  const card = (amount: string, txns: TxnSpec[] = CHARGES): Uint8Array =>
+    file([jan({ kind: "card", txns, ledgerBal: { amount, asOf: "20260131" } })]);
+
+  it("takes a card's beginning as the amount owed and ties out", async () => {
+    const account = await books.account("Card", "creditCard");
+    await booksAt(account.id, 100000n, "card");
+    const read = rowsOf(await extract(account.id, card("-1209.75"), "card"));
+    expect(read.balances).toMatchObject({ beginningCents: 100000n, endingCents: 120975n });
+    expect(read.warnings).not.toContain(words.CARD_BALANCE_POSITIVE);
+    expect((await reviewOf(account.id, card("-1209.75"), "card")).review.tieOut.status).toBe("tiesOut");
+  });
+
+  it("ties out a card balance written as a positive amount owed, with the warning (R10)", async () => {
+    const account = await books.account("Card", "creditCard");
+    await booksAt(account.id, 100000n, "card");
+    const { review } = await reviewOf(account.id, card("1209.75"), "card");
+    expect(review.tieOut.status).toBe("tiesOut");
+    expect(review.warnings).toContain(words.CARD_BALANCE_POSITIVE);
+  });
+
+  it("shows a card in credit as Off by, with the same warning (R10)", async () => {
+    const account = await books.account("Card", "creditCard");
+    await booksAt(account.id, -5000n, "card");
+    const read = rowsOf(await extract(account.id, card("50.00", []), "card"));
+    expect(read.balances).toMatchObject({ beginningCents: -5000n, endingCents: 5000n });
+    const { review } = await reviewOf(account.id, card("50.00", []), "card");
+    expect(review.tieOut.status).toBe("difference");
+    expect(review.warnings).toContain(words.CARD_BALANCE_POSITIVE);
+  });
+
+  it("uses the books for a file that stamps every date at noon GMT (R3)", async () => {
+    const checking = await books.account("Checking", "checking");
+    await booksAt(checking.id, 100000n);
+    const noon = (d: string): string => `${d}120000[0:GMT]`;
+    const bytes = file([
+      jan({
+        dtStart: noon("20260101"),
+        dtEnd: noon("20260131"),
+        txns: ROWS.map((t) => ({ ...t, posted: noon(t.posted) })),
+        ledgerBal: { amount: ENDING.amount, asOf: noon("20260125") },
+      }),
+    ]);
+    const read = rowsOf(await extract(checking.id, bytes));
+    expect(read.balances).toMatchObject({ beginningCents: 100000n, endingCents: 120975n });
+    expect(read.warnings).toContain(fromBooks);
+    expect(read.warnings).not.toContain(words.startsPartWay("2026-01-01"));
+    expect((await reviewOf(checking.id, bytes)).review.tieOut.status).toBe("tiesOut");
+  });
+
+  it("leaves both balances to the owner when the bank's balance can't be used", async () => {
+    const checking = await books.account("Checking", "checking");
+    await booksAt(checking.id, 100000n);
+    const late = file([jan({ txns: ROWS, ledgerBal: { amount: ENDING.amount, asOf: "20260301" } })]);
+    const read = rowsOf(await extract(checking.id, late));
+    expect(read.balances).toMatchObject({ beginningCents: null, endingCents: null });
+    expect(read.warnings).not.toContain(fromBooks);
+    expect((await reviewOf(checking.id, late)).review.blockers).toContain("NEEDS_BALANCES");
+  });
+
+  it("never uses the books for a statement that starts part-way through a day (R4)", async () => {
+    const checking = await books.account("Checking", "checking");
+    await booksAt(checking.id, 100000n);
+    const morning = await books.stage(checking.id, [row("2026-01-15", "Morning coffee", -450n)]);
+    await postBatch(db, books.companyId, morning, "test");
+    const bytes = file([
+      jan({
+        dtStart: "20260115103000",
+        txns: [{ posted: "20260120", amount: "-48.08", name: "Corner Bistro", fitid: "P1" }],
+        ledgerBal: { amount: "947.47", asOf: "20260131" },
+      }),
+    ]);
+    const read = rowsOf(await extract(checking.id, bytes));
+    expect(read.balances).toMatchObject({ beginningCents: null, endingCents: null });
+    expect(read.warnings).toContain(words.startsPartWay("2026-01-15"));
+    expect(read.warnings).not.toContain(words.beginningFromBooks("2026-01-14"));
+    const { review } = await reviewOf(checking.id, bytes);
+    expect(review.tieOut.status).toBe("needsBalances");
+    expect(review.blockers).toContain("NEEDS_BALANCES");
+  });
+
+  it("leaves both balances to the owner for local midnight written in GMT (R20)", async () => {
+    const checking = await books.account("Checking", "checking");
+    await booksAt(checking.id, 100000n);
+    const bytes = file([
+      jan({
+        dtStart: "20260101050000[0:GMT]",
+        dtEnd: "20260201050000[0:GMT]",
+        txns: ROWS.map((t) => ({ ...t, posted: `${t.posted}000000` })),
+        ledgerBal: { amount: ENDING.amount, asOf: "20260201050000[0:GMT]" },
+      }),
+    ]);
+    const read = rowsOf(await extract(checking.id, bytes));
+    expect(read.balances).toMatchObject({ beginningCents: null, endingCents: null });
+    expect((await reviewOf(checking.id, bytes)).review.blockers).toContain("NEEDS_BALANCES");
+  });
+
+  it("ties out and adds a file with no activity whose balance matches the books", async () => {
+    const checking = await books.account("Checking", "checking");
+    await booksAt(checking.id, 100000n);
+    const quiet = file([jan({ txns: [], ledgerBal: { amount: "1000.00", asOf: "20260131" } })]);
+    const read = rowsOf(await extract(checking.id, quiet));
+    expect(read.balances).toMatchObject({ beginningCents: 100000n, endingCents: 100000n });
+    const { batchId, review } = await reviewOf(checking.id, quiet);
+    expect(review.tieOut.status).toBe("tiesOut");
+    await acknowledgeSkipped(db, books.companyId, batchId, "test");
+    await postBatch(db, books.companyId, batchId, "test");
+    expect((await batchOf(batchId)).status).toBe("posted");
+  });
+
+  it("needs balances for a file with no activity and no dates, or with no transaction list", async () => {
+    const checking = await books.account("Checking", "checking");
+    await booksAt(checking.id, 100000n);
+    const variants = [
+      file([jan({ txns: [], dtStart: null, dtEnd: null, ledgerBal: { amount: "1000.00", asOf: "20260131" } })]),
+      file([jan({ noTranList: true, ledgerBal: { amount: "1000.00", asOf: "20260131" } })]),
+      file([jan({ noTranList: true, ledgerBal: null })]),
+    ];
+    for (const bytes of variants) {
+      const read = rowsOf(await extract(checking.id, bytes));
+      expect(read.balances).toMatchObject({ beginningCents: null, endingCents: null });
+      const { batchId, review } = await reviewOf(checking.id, bytes);
+      expect(review.blockers).toContain("NEEDS_BALANCES");
+      await discardBatch(db, books.companyId, batchId, "test");
+    }
   });
 });

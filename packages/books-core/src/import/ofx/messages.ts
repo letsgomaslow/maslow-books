@@ -60,6 +60,10 @@ export const balanceBeforeLastRow = (day: string): string =>
 export const UNREADABLE_BALANCE_DATE =
   "Your bank's file gives a balance date that can't be read. Type the ending balance from your statement.";
 
+/** R4: the beginning balance is the books' balance at the end of `day`, the day before the statement starts. */
+export const beginningFromBooks = (day: string): string =>
+  `The bank's file gives only the ending balance. The beginning balance is your books' balance on ${formatLongDate(day)}.`;
+
 /** R4: a statement that starts part-way through a day can't be checked against the books. */
 export const startsPartWay = (day: string): string =>
   `Your bank's file starts part-way through ${formatLongDate(day)}, so its balances can't be checked against your books. Type the beginning and ending balances from your statement.`;
