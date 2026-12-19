@@ -5,6 +5,7 @@ import { LEDGERLINE } from "../../../../packages/books-core/src/synth/banks.ts";
 import { generateActivity } from "../../../../packages/books-core/src/synth/ledger.ts";
 import { renderOfx } from "../../../../packages/books-core/src/synth/ofx.ts";
 import { renderPdf } from "../../../../packages/books-core/src/synth/pdf.ts";
+import { findRetiredWords } from "../../../../packages/books-ui/src/help/retired.ts";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 /** A bank export with running balances from $1,000.00 that ties out; `tag` makes the bytes unique (files dedupe). */
@@ -585,5 +586,20 @@ describe("a bank's QuickBooks or Quicken file (OFX)", () => {
     expect(png.body.error.message).toBe(
       "Statements are brought in from your bank's QuickBooks or Quicken file (.qbo, .qfx, .ofx), a CSV or a PDF",
     );
+  });
+
+  it("every 415 the upload gives is in plain words, with no bare OFX outside brackets", async () => {
+    const page = "<!DOCTYPE html>\n<html><body>Please sign in</body></html>\n";
+    const refusals = await Promise.all([
+      upload(uploadTo(checkingId), page, { fileName: "statement.qbo" }),
+      upload(uploadTo(checkingId), PNG, { fileName: "photo.png", type: "image/png" }),
+      upload(uploadTo(checkingId), bankCsv("plainqfx"), { fileName: "jan.qfx" }),
+      upload(uploadTo(checkingId), bankCsv("plainpdf"), { fileName: "jan.pdf" }),
+    ]);
+    expect(refusals.map((r) => r.status)).toEqual([415, 415, 415, 415]);
+    const messages = refusals.map((r) => r.body.error.message);
+    expect(new Set(messages).size).toBe(4);
+    expect(messages.flatMap(findRetiredWords)).toEqual([]);
+    expect(messages.filter((m) => /\bOFX\b/i.test(m.replace(/\([^)]*\)/g, "")))).toEqual([]);
   });
 });
