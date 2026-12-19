@@ -92,3 +92,27 @@ export const ANY_TRANSACTION = "Bank transaction";
 /** R11: a check (or reference) number goes first. */
 export const checkNumbered = (num: string, rest: string): string =>
   rest === "" ? `Check ${num}` : `Check ${num} · ${rest}`;
+
+/** R5: the owner's first-time check that the file's account is the one they chose. */
+export const checkAccount = (last4: string, accountName: string): string =>
+  `This file is for the account ending ${last4}. Check it is ${accountName} before adding.`;
+
+/** R5: every block of the chosen kind was already added to another account. */
+export const fileIsFor = (accountName: string, last4: string): string =>
+  `This file is for ${accountName} ••${last4}. Discard this try, then choose that account, or undo its earlier import first.`;
+
+/** R5: several accounts, none matching the chosen one; each entry is like "••5678 (checking)". */
+export const holdsAccounts = (accounts: readonly string[]): string =>
+  `This file holds ${accounts.length} accounts: ${accounts.join(", ")}. Discard this try, add the last 4 digits to each account, then bring the file in once for each.`;
+
+/** R5: one account split into two statements in one file. */
+export const sameAccountTwice = (last4: string): string =>
+  `This file holds the account ending ${last4} twice. Download one date range at a time.`;
+
+/** R5: the file holds only the other kind of statement. */
+export const CARD_FILE = "This is a credit card file. Choose Credit card statement and the card.";
+export const BANK_FILE = "This is a bank account file. Choose Bank account statement and the account.";
+
+/** R15: a statement in another currency is never converted. */
+export const notDollars = (code: string): string =>
+  `This statement is in ${code}, not US dollars. Only dollar statements can be brought in.`;

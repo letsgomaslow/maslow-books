@@ -1,0 +1,112 @@
+/**
+ * The bank-file (OFX) extractor for one account: reads the file, picks the statement block for the chosen account
+ * (ruling R5), and says which account the block belongs to. It writes nothing: `createBatch` remembers the account,
+ * inside its own transaction (R6).
+ */
+import type { DbOrTx } from "../../ledger/audit.ts";
+import { type ImportAccount, loadImportAccount } from "../batch-data.ts";
+import type { Extract as ExtractFn, ExtractResult, StatementKind } from "../types.ts";
+import { confirmedAccountOf, ofxAcctKey } from "./accounts.ts";
+import * as words from "./messages.ts";
+import { type OfxBlock, readOfx } from "./read.ts";
+
+/** A block with an account number, its key, and the account the key is confirmed for (if any). */
+interface Candidate {
+  block: OfxBlock & { acctId: string };
+  key: string;
+  confirmedFor: string | null;
+}
+
+type Refusal = Extract<ExtractResult, { kind: "unrecognized" | "unreadable" }>;
+type Picked = { candidate: Candidate } | { refusal: Refusal };
+
+const refuse = (reason: string): { refusal: Refusal } => ({ refusal: { kind: "unrecognized", reason } });
+
+const hasAccount = (b: OfxBlock): b is OfxBlock & { acctId: string } => b.acctId !== null;
+
+/** "••5678 (checking)": how a block is listed when the file holds several accounts. */
+function listed(c: Candidate): string {
+  const type = c.block.acctType?.toLowerCase() ?? (c.block.kind === "card" ? "credit card" : "bank account");
+  return `••${c.block.last4 ?? ""} (${type})`;
+}
+
+/** R14 and R5: no usable block of the chosen kind — the bank's error, or a file of the other kind. */
+function noneOfKind(blocks: OfxBlock[], kind: StatementKind): Refusal {
+  const error = blocks.find((b) => b.kind === kind && b.error !== null)?.error;
+  if (error) return { kind: "unreadable", reason: error };
+  return { kind: "unrecognized", reason: kind === "bank" ? words.CARD_FILE : words.BANK_FILE };
+}
+
+async function candidatesOf(db: DbOrTx, companyId: string, blocks: OfxBlock[]): Promise<Candidate[]> {
+  const out: Candidate[] = [];
+  for (const block of blocks.filter(hasAccount)) {
+    const key = ofxAcctKey(block.kind, block.acctId);
+    out.push({ block, key, confirmedFor: await confirmedAccountOf(db, companyId, key) });
+  }
+  return out;
+}
+
+/** R5 steps 3–5: pick from the blocks not confirmed for another account. */
+async function pickFrom(db: DbOrTx, companyId: string, account: ImportAccount, same: Candidate[]): Promise<Picked> {
+  const remaining = same.filter((c) => c.confirmedFor === null || c.confirmedFor === account.id);
+  const elsewhere = same.find((c) => c.confirmedFor !== null && c.confirmedFor !== account.id);
+  if (remaining.length === 0 && elsewhere?.confirmedFor) {
+    const other = await loadImportAccount(db, companyId, elsewhere.confirmedFor);
+    return refuse(words.fileIsFor(other.name, elsewhere.block.last4 ?? ""));
+  }
+  const own = remaining.find((c) => c.confirmedFor === account.id);
+  if (own) return { candidate: own };
+  const last4 = account.last4?.trim().toUpperCase() ?? "";
+  const matching = last4 === "" ? [] : remaining.filter((c) => c.block.acctId.endsWith(last4));
+  const [match] = matching;
+  if (matching.length === 1 && match) return { candidate: match };
+  const [only] = remaining;
+  if (remaining.length === 1 && only) return { candidate: only };
+  return refuse(words.holdsAccounts(remaining.map(listed)));
+}
+
+/** R5: the block for the chosen account, or why the file can't be brought into it. */
+async function pickBlock(
+  db: DbOrTx,
+  companyId: string,
+  account: ImportAccount,
+  blocks: OfxBlock[],
+  kind: StatementKind,
+) {
+  const usable = await candidatesOf(db, companyId, blocks);
+  const same = usable.filter((c) => c.block.kind === kind);
+  if (same.length === 0) return { refusal: noneOfKind(blocks, kind) };
+  const twice = same.find((c, i) => same.findIndex((d) => d.key === c.key) !== i);
+  if (twice) return refuse(words.sameAccountTwice(twice.block.last4 ?? ""));
+  return pickFrom(db, companyId, account, same);
+}
+
+/** The picked block as statement rows (`beginningCents` stays null here). */
+function rowsResult(candidate: Candidate, account: ImportAccount): ExtractResult {
+  const { block, key, confirmedFor } = candidate;
+  if (block.currency !== "USD") return { kind: "unrecognized", reason: words.notDollars(block.currency) };
+  const check = confirmedFor === account.id ? [] : [words.checkAccount(block.last4 ?? "", account.name)];
+  return {
+    kind: "rows",
+    extractor: "ofx",
+    ofxAccount: { key, last4: block.last4, acctType: block.acctType },
+    rows: block.rows,
+    balances: { ...block.balances },
+    warnings: [...block.warnings],
+    mustAcknowledge: [...check, ...block.mustAcknowledge],
+  };
+}
+
+/**
+ * Same shape as csvExtractor(db, companyId, sourceAccountId) (CORE/import/csv/profiles.ts): no actor, it writes
+ * nothing; createBatch writes the profile and its audit row with its own actor (R6).
+ */
+export function ofxExtractor(db: DbOrTx, companyId: string, sourceAccountId: string): ExtractFn {
+  return async (bytes, ctx): Promise<ExtractResult> => {
+    const file = readOfx(bytes);
+    if (file.kind !== "ok") return file;
+    const account = await loadImportAccount(db, companyId, sourceAccountId);
+    const picked = await pickBlock(db, companyId, account, file.blocks, ctx.statementKind);
+    return "refusal" in picked ? picked.refusal : rowsResult(picked.candidate, account);
+  };
+}

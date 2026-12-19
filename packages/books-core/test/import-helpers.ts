@@ -62,7 +62,8 @@ export interface Books {
   store: FileStore;
   /** Ledger id by sort code. */
   ledger(code: string): Promise<string>;
-  account(name: string, kind: SourceAccountKind): Promise<{ id: string; ledgerId: string }>;
+  /** A new account; `last4` is optional (OFX files are matched by it, ruling R5). */
+  account(name: string, kind: SourceAccountKind, opts?: { last4?: string }): Promise<{ id: string; ledgerId: string }>;
   /** Stages `rows` (tied out) for `accountId` through `stageRows` (no file). */
   stage(
     accountId: string,
@@ -99,8 +100,8 @@ export async function booksFor(db: BooksDb, companyId: string): Promise<Books> {
     companyId,
     store,
     ledger: (code) => ledgerByCode(db, companyId, code),
-    async account(name, kind) {
-      const view = await createSourceAccount(db, companyId, { name, kind }, "test");
+    async account(name, kind, opts = {}) {
+      const view = await createSourceAccount(db, companyId, { name, kind, ...opts }, "test");
       return { id: view.id, ledgerId: view.ledgerId ?? "" };
     },
     async stage(accountId, rows, opts = {}) {

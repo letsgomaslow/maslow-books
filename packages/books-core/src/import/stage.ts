@@ -8,6 +8,7 @@ import { validateDate } from "../ledger/entry-validation.ts";
 import { analyzeBatch } from "./analyses.ts";
 import { assertKindMatches, type BatchRecord, loadImportAccount, loadRows } from "./batch-data.ts";
 import { ImportBatchError } from "./errors.ts";
+import { rememberOfxAccount } from "./ofx/accounts.ts";
 import {
   type CsvPreview,
   chosenByUser,
@@ -193,6 +194,10 @@ async function createBatch(
 ): Promise<BatchRecord> {
   await loadWritableCompany(tx, companyId);
   assertKindMatches(await loadImportAccount(tx, companyId, input.sourceAccountId), input.statementKind);
+  // R6: a bank file's account is remembered here, inside this transaction, so a batch that fails to stage leaves none.
+  const profileId = input.ofxAccount
+    ? await rememberOfxAccount(tx, companyId, input.sourceAccountId, input.ofxAccount, actor)
+    : null;
   for (const r of input.rows) validateDate(r.date);
   const [batch] = await tx
     .insert(importBatches)
@@ -209,6 +214,7 @@ async function createBatch(
       endingCents: input.balances.endingCents,
       balanceSource: input.balances.source,
       csvMapping: failure?.csv ? { preview: failure.csv } : null,
+      profileId,
       parseReason: failure?.reason ?? null,
       parseMessage: failure?.message ?? null,
       warnings: input.warnings ?? [],
