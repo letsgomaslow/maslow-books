@@ -28,6 +28,8 @@ export interface QuickBooksFilesOptions {
 interface Bundle {
   files: PackageFile[];
   entryCount: number;
+  /** The business name as a file-name slug, for the zip's name. */
+  slug: string;
 }
 
 interface ReadmeInput {
@@ -87,8 +89,8 @@ function importLines(iifPath: string): string[] {
   ];
 }
 
-/** R4: journal numbers, the duplicate warning, and the entry-number list. */
-function journalNumberLines(entries: QbEntry[]): string[] {
+/** R4: journal numbers, the duplicate warning, and the entry-number list. Exported for its test. */
+export function journalNumberLines(entries: QbEntry[]): string[] {
   const lines = [
     "Each entry has a journal number, MB + year and month + a sequence (MB2601-0007). entry-numbers.csv maps each number to its date, description and Maslow Books entry id.",
     'Importing the same file twice makes duplicate entries: turn on "Warn if duplicate journal number is used" in QuickBooks Online (Settings > Account and settings > Advanced), and import each range once.',
@@ -106,8 +108,8 @@ function nameLines(r: ReadmeInput): string[] {
   const byId = new Map(r.ledgers.map((l) => [l.id, l]));
   const parentOf = (a: QbAccount) => byId.get(byId.get(a.ledgerId)?.parentId ?? "");
   return [
-    "Shortened names",
-    "QuickBooks Desktop allows 31 characters in an account name and no colon inside one, so these names differ from the books. Both files use the same names.",
+    "Names that differ from the books",
+    "QuickBooks Desktop allows 31 characters in an account name and no colon inside one, and each name must be unique, so these names differ from the books. Both files use the same names.",
     ...(shortened.length === 0
       ? ["  None."]
       : shortened.map((a) => `  ${a.fullName} (was ${a.sortCode} ${a.shortenedFrom})`)),
@@ -147,33 +149,23 @@ function entryNumbersCsv(entries: QbEntry[]): string {
   return `${csvLine(["Journal No.", "Date", "Description", "Entry ID"])}${rows.join("")}`;
 }
 
-async function bundle(
-  db: BooksDb,
-  companyId: string,
-  range: QuickBooksRange,
-  opts: QuickBooksFilesOptions,
-): Promise<Bundle> {
-  const entries = await loadQuickBooksEntries(db, companyId, range);
-  const business = await loadBusiness(db, companyId);
-  const ledgers = await loadLedgers(db, companyId);
-  const accounts = quickBooksAccounts(ledgers, new Set(entries.flatMap((e) => e.lines.map((l) => l.ledgerId))));
-  const iifPath = `desktop/${slugOf(business.name)}-${range.from}-to-${range.to}.iif`;
-  const today = opts.today ?? localToday();
-  const input = { name: business.name, range, today, iifPath, entries, accounts, ledgers };
+/** The folder's files in order: README, Desktop IIF, Online chart, Online journal CSVs by month, entry numbers. */
+function folderFiles(input: ReadmeInput, maxRows: number | undefined): PackageFile[] {
+  const { accounts, entries, range } = input;
   const dates = `dated ${formatLongDate(range.from)} to ${formatLongDate(range.to)}`;
-  const online = onlineJournalFiles(accounts, entries, { maxRows: opts.maxRows }).map((f) => ({
+  const online = onlineJournalFiles(accounts, entries, { maxRows }).map((f) => ({
     path: f.path,
     about: `Journal entries for QuickBooks Online, ${f.path.slice("online/journal-entries-".length, -4)}`,
     bytes: text(f.text),
   }));
-  const files: PackageFile[] = [
+  return [
     {
       path: "README.txt",
       about: "How to import the files for QuickBooks, and what they leave out",
       bytes: text(readme(input)),
     },
     {
-      path: iifPath,
+      path: input.iifPath,
       about: `Every journal entry ${dates}, for QuickBooks Desktop (IIF)`,
       bytes: text(iifFile(accounts, entries)),
     },
@@ -189,7 +181,23 @@ async function bundle(
       bytes: text(entryNumbersCsv(entries)),
     },
   ];
-  return { files, entryCount: entries.length };
+}
+
+async function bundle(
+  db: BooksDb,
+  companyId: string,
+  range: QuickBooksRange,
+  opts: QuickBooksFilesOptions,
+): Promise<Bundle> {
+  const entries = await loadQuickBooksEntries(db, companyId, range);
+  const business = await loadBusiness(db, companyId);
+  const ledgers = await loadLedgers(db, companyId);
+  const accounts = quickBooksAccounts(ledgers, new Set(entries.flatMap((e) => e.lines.map((l) => l.ledgerId))));
+  const slug = slugOf(business.name);
+  const iifPath = `desktop/${slug}-${range.from}-to-${range.to}.iif`;
+  const today = opts.today ?? localToday();
+  const input = { name: business.name, range, today, iifPath, entries, accounts, ledgers };
+  return { files: folderFiles(input, opts.maxRows), entryCount: entries.length, slug };
 }
 
 /**
@@ -214,8 +222,7 @@ export async function buildQuickBooksZip(
   opts: QuickBooksFilesOptions = {},
 ): Promise<{ fileName: string; bytes: Uint8Array }> {
   const today = opts.today ?? localToday();
-  const { files, entryCount } = await bundle(db, companyId, range, { ...opts, today });
-  const business = await loadBusiness(db, companyId);
+  const { files, entryCount, slug } = await bundle(db, companyId, range, { ...opts, today });
   await db.transaction(async (tx) => {
     const after = { from: range.from, to: range.to, entryCount, fileCount: files.length };
     await writeAudit(tx, companyId, {
@@ -228,7 +235,7 @@ export async function buildQuickBooksZip(
   });
   const folder = files.map((f) => ({ ...f, path: `quickbooks/${f.path}` }));
   return {
-    fileName: `${slugOf(business.name)}-${range.from}-to-${range.to}-quickbooks.zip`,
+    fileName: `${slug}-${range.from}-to-${range.to}-quickbooks.zip`,
     bytes: zip(folder, today),
   };
 }

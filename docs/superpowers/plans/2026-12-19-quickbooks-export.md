@@ -773,7 +773,7 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     - the R6 balances line with the dates;
     - "entries are not reviewed yet" with the demo's unreviewed count (the demo leaves its last month unreviewed,
       `E2E/taxes.spec.ts:11-12`);
-    - the "Shortened names" section listing `Owner, Partner, or Member Contributions` when that ledger is used. If
+    - the "Names that differ from the books" section listing `Owner, Partner, or Member Contributions` when that ledger is used. If
       the demo doesn't use it, assert on a hand-built company that does.
   - `it("entry-numbers.csv maps every journal number to its entry")`: one row per entry,
     `Journal No.,Date,Description,Entry ID`.

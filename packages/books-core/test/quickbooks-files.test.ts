@@ -8,8 +8,11 @@ import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog } from "../src/db/schema.ts";
 import { createDemoBusiness } from "../src/demo/seed.ts";
 import { loadQuickBooksEntries } from "../src/export/quickbooks/entries.ts";
+import { journalNumberLines } from "../src/export/quickbooks/files.ts";
 import { buildQuickBooksZip, quickBooksFiles } from "../src/export/quickbooks/index.ts";
+import type { QbEntry } from "../src/export/quickbooks/types.ts";
 import { createFileStore } from "../src/files/store.ts";
+import { upsertLedgers } from "../src/ledger/chart.ts";
 import { createLedger } from "../src/ledger/chart-edit.ts";
 import { createCompany } from "../src/ledger/company.ts";
 import { postEntry } from "../src/ledger/post.ts";
@@ -120,9 +123,65 @@ describe("the files for QuickBooks", () => {
       "t",
     );
     const readme = byPath(await quickBooksFiles(db, id, YEAR, { today: TODAY })).get("README.txt") ?? "";
-    expect(readme).toContain("Shortened names");
+    expect(readme).toContain("Names that differ from the books");
     expect(readme).toMatch(/Owner, Partner, or Member Cont.*32200 Owner, Partner, or Member Contributions/);
   }, 120_000);
+
+  it("the README lists opening balances left out and accounts listed without their parent", async () => {
+    const { id } = await createCompany(db, { name: "Flat Co", booksStartDate: "2026-01-01", chart: "starter" }, "t");
+    const ids = await upsertLedgers(
+      db,
+      id,
+      [
+        { sortCode: "17000", name: "Holding Accounts", type: "asset", normalSide: "debit" },
+        {
+          sortCode: "17010",
+          name: "Spare Checking",
+          type: "asset",
+          normalSide: "debit",
+          financialAccountType: "bankAccount",
+          parentKey: "17000",
+          openingBalanceCents: 12_345n,
+        },
+        {
+          sortCode: "17020",
+          name: "Deposit Float",
+          type: "asset",
+          subType: "currentAssets",
+          normalSide: "debit",
+          parentKey: "17000",
+        },
+      ],
+      "t",
+    );
+    const lines = [
+      { ledgerId: ids.get("17010") ?? "", amountCents: 5_000n },
+      { ledgerId: ids.get("17020") ?? "", amountCents: -5_000n },
+    ];
+    await postEntry(db, id, { date: "2026-03-01", description: "Move float", creationSource: "manual", lines }, "t");
+    const readme = byPath(await quickBooksFiles(db, id, YEAR, { today: TODAY })).get("README.txt") ?? "";
+    expect(readme).toContain(
+      "These accounts also carry an opening balance in Maslow Books that is not an entry, so it is not in these files:\n  17010 Spare Checking\n",
+    );
+    expect(readme).toContain(
+      "Accounts listed without their parent\nQuickBooks needs a sub-account to have its parent's type, so these are listed at the top level.\n  Spare Checking (17010; parent in the books: Holding Accounts)\n  Deposit Float (17020; parent in the books: Holding Accounts)",
+    );
+    expect(readme).not.toContain("parent in the books: none");
+  }, 120_000);
+
+  it("the README notes a 5-digit sequence only when a month needs one", () => {
+    const entry = (journalNo: string): QbEntry => ({
+      entryId: "e",
+      date: "2026-01-02",
+      description: "",
+      journalNo,
+      reviewed: true,
+      lines: [],
+    });
+    const note = "A month has more than 9,999 entries, so its journal numbers use a 5-digit sequence.";
+    expect(journalNumberLines([entry("MB2601-9999")])).not.toContain(note);
+    expect(journalNumberLines([entry("MB2601-9999"), entry("MB2601-10000")])).toContain(note);
+  });
 
   it("entry-numbers.csv maps every journal number to its entry", async () => {
     const entries = await loadQuickBooksEntries(db, demo, YEAR);
