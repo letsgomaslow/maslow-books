@@ -219,6 +219,36 @@ describe("readOfx: other currencies (R13, R15)", () => {
     expect(block.mustAcknowledge).toEqual([]);
   });
 
+  it("reads a row whose CURRENCY is the statement's own currency as a normal row", () => {
+    const usd = (cursym: string): TxnSpec => ({
+      posted: "20260112",
+      amount: "-40.00",
+      name: "Hotel",
+      extra: `<CURRENCY><CURRATE>1.0<CURSYM>${cursym}</CURRENCY>`,
+    });
+    const block = one({ txns: [usd(" usd ")] });
+    expect(block.rows.map((r) => r.amountCents)).toEqual([-4000n]);
+    expect(block.mustAcknowledge).toEqual([]);
+    const euros = one({ txns: [usd("EUR"), usd("USD")], curdef: "EUR" });
+    expect(euros.rows).toHaveLength(1);
+    expect(euros.mustAcknowledge).toEqual([words.otherCurrencyHeld("2026-01-12", "USD")]);
+  });
+
+  it("never puts a long or odd currency code from the file in a sentence", () => {
+    const odd: TxnSpec = {
+      posted: "20260112",
+      amount: "-40.00",
+      extra: `<CURRENCY><CURRATE>1.0<CURSYM>${"X".repeat(4096)}</CURRENCY>`,
+    };
+    const [held] = one({ txns: [odd] }).mustAcknowledge;
+    expect(held).toBe(words.otherCurrencyHeld("2026-01-12", "?"));
+    expect(held).toContain("in another currency. Add it by hand in dollars.");
+    expect(held).not.toContain("XXXX");
+    expect(words.notDollars("Z".repeat(4096))).toBe(
+      "This statement is in another currency, not US dollars. Only dollar statements can be brought in.",
+    );
+  });
+
   it("reads CURDEF, defaulting to USD", () => {
     expect(one({ txns: THREE, curdef: " eur " }).currency).toBe("EUR");
     expect(one({ txns: THREE, curdef: null }).currency).toBe("USD");
@@ -325,6 +355,15 @@ describe("readOfx: unsigned bank files (R10)", () => {
 
   it("needs at least 3 typed rows", () => {
     expect(one({ txns: unsigned(2) }).warnings).toEqual([]);
+  });
+
+  it("'most' is strictly more than half: 2 positive of 4 money-out rows don't warn", () => {
+    const half = [
+      ...unsigned(2),
+      { posted: "20260116", amount: "-20.00", name: "Shop 8", type: "DEBIT" },
+      { posted: "20260117", amount: "-21.00", name: "Shop 9", type: "DEBIT" },
+    ];
+    expect(one({ txns: half }).warnings).toEqual([]);
   });
 });
 
@@ -475,6 +514,18 @@ describe("readOfx: STATUS (R14)", () => {
       readOfx(ofxFile({ statements: [{ kind: "card", noStmt: true, status: { code: "2000", severity: "ERROR" } }] })),
     );
     expect(cardError.map((b) => [b.kind, b.error])).toEqual([["card", words.bankError("2000")]]);
+  });
+
+  it("cuts a long message from the bank short", () => {
+    const message = "M".repeat(4096);
+    const file = readOfx(ofxFile({ signOn: { code: "15500", severity: "ERROR", message }, statements: [] }));
+    if (file.kind === "ok") throw new Error("expected a refusal");
+    expect(file.reason.length).toBeLessThan(240);
+    expect(file.reason).toBe(`Your bank's file says: ${"M".repeat(199)}…`);
+  });
+
+  it("cuts a long account type short, so a list of accounts stays short", () => {
+    expect(one({ txns: THREE, acctType: "a".repeat(4096) }).acctType).toBe("A".repeat(12));
   });
 
   it("refuses a file whose sign-on failed, with the bank's words", () => {

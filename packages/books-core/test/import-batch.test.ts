@@ -198,6 +198,18 @@ describe("ofx batches: the same id with another amount (R8)", () => {
     expect((await warningsOf(second)).some((w) => w.includes("same id"))).toBe(false);
   });
 
+  it("an exact repeat of one earlier file never warns because another earlier file reused the id", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    await postBatch(db, books.companyId, first, "test");
+    const second = await books.stage(checking.id, [withId("2026-03-05", "PAPER GOODS", -475n, "A1")], ofx);
+    await postBatch(db, books.companyId, second, "test");
+    const third = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    const review = await getBatchReview(db, books.companyId, third);
+    expect(review.rows.map((r) => r.status)).toEqual(["duplicate"]);
+    expect(review.warnings).not.toContain(DIFFERS);
+    expect(await warningsOf(second)).toContain(DIFFERS);
+  });
+
   it("only bank files warn: a CSV with the same reference doesn't", async () => {
     const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
     await postBatch(db, books.companyId, first, "test");

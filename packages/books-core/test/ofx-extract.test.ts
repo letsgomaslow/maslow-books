@@ -6,6 +6,7 @@ import type { BooksDb } from "../src/db/client.ts";
 import { auditLog, importBatches, importProfiles, importRows } from "../src/db/schema.ts";
 import { ofxAcctKey } from "../src/import/ofx/accounts.ts";
 import * as words from "../src/import/ofx/messages.ts";
+import { MAX_BLOCKS } from "../src/import/ofx/read.ts";
 import {
   acknowledgeSkipped,
   createCompany,
@@ -255,6 +256,36 @@ describe("ofxExtractor: a file with two accounts", () => {
     const read = rowsOf(await extract(a.id, file([jan(), error])));
     expect(read.ofxAccount?.key).toBe(ofxAcctKey("bank", A_ID));
     expect(rowsOf(await extract(a.id, file([error, jan()]))).rows).toHaveLength(2);
+  });
+
+  it("picks the block confirmed for this account over another block ending in its last 4 (R5 step 4)", async () => {
+    const a = await books.account("Checking A", "checking");
+    await uploadAndPost(a.id, file([jan()]));
+    await updateSourceAccount(db, books.companyId, a.id, { last4: "9012" }, "test");
+    const read = rowsOf(await extract(a.id, twoAccounts()));
+    expect(read.ofxAccount?.key).toBe(ofxAcctKey("bank", A_ID));
+    expect(read.mustAcknowledge).toEqual([]);
+  });
+
+  it("refuses two blocks that both end in the account's last 4, listing both (R5 step 5)", async () => {
+    const a = await books.account("Checking A", "checking", { last4: "5678" });
+    const bytes = file([jan({ acctId: "000011115678" }), jan({ acctId: "000022225678", acctType: "SAVINGS" })]);
+    expect(refusalOf(await extract(a.id, bytes))).toBe(words.holdsAccounts(["••5678 (checking)", "••5678 (savings)"]));
+  });
+
+  it("says a statement of the chosen kind has no account number, never that it is the other kind", async () => {
+    const a = await books.account("Checking A", "checking");
+    expect(refusalOf(await extract(a.id, file([jan({ acctId: null })])))).toBe(words.NO_ACCOUNT_NUMBER);
+    const withCard = file([jan({ acctId: null }), jan({ kind: "card", acctId: "XXXXXXXXXXXX4321" })]);
+    expect(refusalOf(await extract(a.id, withCard))).toBe(words.NO_ACCOUNT_NUMBER);
+  });
+
+  it("refuses a file with more statements than any bank file holds, before looking any up", async () => {
+    const a = await books.account("Checking A", "checking");
+    const many = Array.from({ length: MAX_BLOCKS + 1 }, (_, i) => jan({ acctId: `0000${String(i).padStart(8, "0")}` }));
+    expect(refusalOf(await extract(a.id, file(many)), "unreadable")).toBe(words.TOO_MANY_ACCOUNTS);
+    const most = many.slice(0, MAX_BLOCKS);
+    expect(refusalOf(await extract(a.id, file(most)))).toContain(`This file holds ${MAX_BLOCKS} accounts`);
   });
 
   it("gives the bank's message when the only bank block is an error (R14)", async () => {

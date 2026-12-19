@@ -241,25 +241,45 @@ async function earlierFitids(db: DbOrTx, batch: BatchRecord, rows: RowRecord[]):
  * posted earlier row wins over a staged one. Keyed by row id: one ref can hit rows in several earlier batches.
  */
 async function fitidMatches(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<Map<string, BankIdHit>> {
-  const earlier = await earlierFitids(tx, batch, rows);
+  const earlier = byRef(await earlierFitids(tx, batch, rows));
   const out = new Map<string, BankIdHit>();
   for (const r of rows) {
-    const same = earlier.filter((e) => e.ref === r.bankRef && e.date === r.date && e.amountCents === r.amountCents);
+    const same = sameDay(earlier, r).filter((e) => e.amountCents === r.amountCents);
     const hit = same.find((e) => e.posted) ?? same[0];
     if (hit) out.set(r.id, { key: hit.key, bankTransactionId: hit.bankTransactionId, importRowId: hit.importRowId });
   }
   return out;
 }
 
+/** Earlier bank-file rows grouped by bank ref, so each row looks up only its own id's hits (linear, not rows × hits). */
+function byRef(earlier: EarlierFitid[]): Map<string, EarlierFitid[]> {
+  const out = new Map<string, EarlierFitid[]>();
+  for (const e of earlier) {
+    const list = out.get(e.ref);
+    if (list) list.push(e);
+    else out.set(e.ref, [e]);
+  }
+  return out;
+}
+
+/** The earlier rows carrying this row's bank ref on this row's date (R8 then compares the amount). */
+const sameDay = (earlier: Map<string, EarlierFitid[]>, r: RowRecord): EarlierFitid[] =>
+  (r.bankRef === null ? [] : (earlier.get(r.bankRef) ?? [])).filter((e) => e.date === r.date);
+
 /**
  * For an "ofx" batch: one R8 warning per live row whose bank ref matches an earlier bank-file row of the same account
- * on the same date with a different amount. Computed live by the review; writes nothing. Empty for any other format.
+ * on the same date with a different amount, unless an earlier row also has the same amount (then the row is that
+ * row's duplicate; another batch reusing the id, as per-file numbering does, is no conflict). Computed live by the
+ * review; writes nothing. Empty for any other format.
  */
 export async function fitidAmountWarnings(db: DbOrTx, batch: BatchRecord, rows: RowRecord[]): Promise<string[]> {
   const live = rows.filter((r) => !r.excluded && r.bankRef !== null);
-  const earlier = await earlierFitids(db, batch, live);
+  const earlier = byRef(await earlierFitids(db, batch, live));
   return live
-    .filter((r) => earlier.some((e) => e.ref === r.bankRef && e.date === r.date && e.amountCents !== r.amountCents))
+    .filter((r) => {
+      const same = sameDay(earlier, r);
+      return same.length > 0 && same.every((e) => e.amountCents !== r.amountCents);
+    })
     .map((r) => sameIdOtherAmount(r.date));
 }
 

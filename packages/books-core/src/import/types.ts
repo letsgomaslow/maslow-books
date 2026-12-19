@@ -7,8 +7,9 @@ export type StatementKind = "bank" | "card";
 export type ImportFormat = "csv" | "pdf" | "mercuryApi" | "ofx";
 export type Extractor = "csv" | "pdfLocal" | "ai" | "mercuryApi" | "ofx";
 
-/** The account a bank QuickBooks/Quicken file's chosen block belongs to: a hash of its kind and number, never the
- * number itself (only its last 4). */
+/** The account a bank QuickBooks/Quicken file's chosen block belongs to: an unkeyed sha256 of its kind and number,
+ * with the last 4. The number isn't written out, but the hash is not a secret: with the last 4 beside it, a short
+ * account number can be recovered by guessing (accepted for now; see the outcome doc's backlog). */
 export interface OfxAccount {
   key: string;
   last4: string | null;

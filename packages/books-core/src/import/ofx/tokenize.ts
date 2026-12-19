@@ -5,6 +5,7 @@
  * Untrusted input stays cheap: one pass over the body, nesting capped at 32 aggregates, at most 200,000 elements, and
  * a leaf's text cut at 4,096 characters.
  */
+import * as words from "./messages.ts";
 
 export interface OfxElement {
   name: string;
@@ -125,7 +126,7 @@ class Tokenizer {
       else this.open(tag.name);
     }
     const root = this.stack[0]?.el.children.find((el) => el.name === "OFX");
-    if (!root) throw new OfxSyntaxError("This file has no statement in it.");
+    if (!root) throw new OfxSyntaxError(words.NO_STATEMENT_IN_FILE);
     return root;
   }
 
@@ -190,7 +191,7 @@ class Tokenizer {
     }
     const el: OfxElement = { name, text: null, children: [] };
     if (AGGREGATES.has(name)) {
-      if (this.stack.length > MAX_DEPTH) throw new OfxSyntaxError("This file is nested too deeply to read.");
+      if (this.stack.length > MAX_DEPTH) throw new OfxSyntaxError(words.NESTED_TOO_DEEPLY);
       this.add(el);
       this.stack.push({ el, tentative: new Map(), childHeight: 0 });
       return;
@@ -255,7 +256,7 @@ class Tokenizer {
       if (frame.tentative.get(m.name) === m) frame.tentative.delete(m.name);
     }
     if (this.stack.length - 1 + height > MAX_DEPTH) {
-      throw new OfxSyntaxError("This file is nested too deeply to read.");
+      throw new OfxSyntaxError(words.NESTED_TOO_DEEPLY);
     }
     el.text = null;
     el.children = moved;
@@ -278,13 +279,13 @@ class Tokenizer {
 
   private add(el: OfxElement): void {
     this.count += 1;
-    if (this.count > MAX_ELEMENTS) throw new OfxSyntaxError("This file is too large to read.");
+    if (this.count > MAX_ELEMENTS) throw new OfxSyntaxError(words.TOO_LARGE);
     this.top().el.children.push(el);
   }
 
   private top(): Frame {
     const frame = this.stack[this.stack.length - 1];
-    if (!frame) throw new OfxSyntaxError("This file can't be read.");
+    if (!frame) throw new OfxSyntaxError(words.CANT_BE_READ);
     return frame;
   }
 }

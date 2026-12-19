@@ -107,20 +107,31 @@ function amountOf(t: OfxElement, n: number, held: boolean): Cents | null {
   }
 }
 
+/**
+ * R13: the row's currency code when it carries a `CURRENCY` aggregate in a currency other than the statement's own
+ * (`curdef`); null when it has none, or names the statement's own currency (its amount is then already in it).
+ */
+function foreignCurrency(t: OfxElement, curdef: string): string | null {
+  const currency = child(t, "CURRENCY");
+  if (currency === undefined) return null;
+  const code = text(currency, "CURSYM")?.toUpperCase() ?? "?";
+  return code === curdef ? null : code;
+}
+
 /** Every `STMTTRN` in the list (pending `STMTTRNP` and `BANKTRANLISTP` are never read, R13). */
-function readRows(list: OfxElement | undefined): RowsRead {
+function readRows(list: OfxElement | undefined, curdef: string): RowsRead {
   const out: RowsRead = { rows: [], warnings: [], mustAcknowledge: [] };
   for (const [i, t] of (list === undefined ? [] : children(list, "STMTTRN")).entries()) {
     const posted = text(t, "DTPOSTED");
     const date = posted === null ? null : ofxDate(posted);
     if (posted === null || date === null) throw new OfxReadError(words.unreadableDate(i + 1));
-    const currency = child(t, "CURRENCY");
+    const currency = foreignCurrency(t, curdef);
     const correction = text(t, "CORRECTACTION") ?? (text(t, "CORRECTFITID") === null ? null : "CORRECTION");
-    const amountCents = amountOf(t, i + 1, correction !== null || currency !== undefined);
+    const amountCents = amountOf(t, i + 1, correction !== null || currency !== null);
     if (correction !== null) {
       out.mustAcknowledge.push(words.correctionHeld(correction.toUpperCase(), date, amountCents));
-    } else if (currency !== undefined) {
-      out.mustAcknowledge.push(words.otherCurrencyHeld(date, text(currency, "CURSYM")?.toUpperCase() ?? "?"));
+    } else if (currency !== null) {
+      out.mustAcknowledge.push(words.otherCurrencyHeld(date, currency));
     } else if (amountCents === null || amountCents === 0n) {
       out.warnings.push(words.noAmountSkipped(date));
     } else {
@@ -232,6 +243,9 @@ function balancesOf(kind: StatementKind, stmt: OfxElement, rows: ReadRow[], warn
   return { balances, startsMidDay: false, asOfDay };
 }
 
+/** ACCTTYPE is short (CHECKING, MONEYMRKT, CREDITLINE); a longer one is cut so a file can't fill a sentence. */
+const MAX_ACCT_TYPE = 12;
+
 /** The account a statement is for: `BANKACCTFROM` (bank) or `CCACCTFROM` (card). */
 function accountOf(kind: StatementKind, stmt: OfxElement) {
   const from = child(stmt, kind === "bank" ? "BANKACCTFROM" : "CCACCTFROM");
@@ -239,7 +253,7 @@ function accountOf(kind: StatementKind, stmt: OfxElement) {
   return {
     acctId,
     last4: acctId === null ? null : acctId.slice(-4),
-    acctType: text(from, "ACCTTYPE")?.toUpperCase() ?? null,
+    acctType: text(from, "ACCTTYPE")?.toUpperCase().slice(0, MAX_ACCT_TYPE) ?? null,
     bankId: kind === "bank" ? text(from, "BANKID") : null,
   };
 }
@@ -268,7 +282,8 @@ function readBlock(kind: StatementKind, response: OfxElement, sonrs: OfxElement 
     };
   }
   const account = accountOf(kind, stmt);
-  const read = readRows(child(stmt, "BANKTRANLIST"));
+  const currency = text(stmt, "CURDEF")?.toUpperCase() ?? "USD";
+  const read = readRows(child(stmt, "BANKTRANLIST"), currency);
   const warnings = [...read.warnings];
   applyFitids(read.rows, warnings);
   warnings.push(...signWarnings(kind, read.rows));
@@ -286,7 +301,7 @@ function readBlock(kind: StatementKind, response: OfxElement, sonrs: OfxElement 
     mustAcknowledge: read.mustAcknowledge,
     ledgerBalAsOf: asOfDay,
     startsMidDay,
-    currency: text(stmt, "CURDEF")?.toUpperCase() ?? "USD",
+    currency,
   };
 }
 
@@ -295,18 +310,20 @@ const MESSAGE_SETS: Record<string, { kind: StatementKind; response: string }> = 
   CREDITCARDMSGSRSV1: { kind: "card", response: "CCSTMTTRNRS" },
 };
 
+/**
+ * Untrusted input stays cheap: a real bank file holds a handful of statements, so a file with more than this many is
+ * refused before any block is read (the extractor looks each block's account up, one query each).
+ */
+export const MAX_BLOCKS = 50;
+
 /** Every bank and card block, in file order. */
 function blocksOf(root: OfxElement, sonrs: OfxElement | undefined): OfxBlock[] {
-  const blocks: OfxBlock[] = [];
-  for (const set of root.children) {
+  const responses = root.children.flatMap((set) => {
     const known = MESSAGE_SETS[set.name];
-    if (known === undefined) continue;
-    for (const response of children(set, known.response)) {
-      const block = readBlock(known.kind, response, sonrs);
-      if (block !== null) blocks.push(block);
-    }
-  }
-  return blocks;
+    return known === undefined ? [] : children(set, known.response).map((r) => ({ kind: known.kind, response: r }));
+  });
+  if (responses.length > MAX_BLOCKS) throw new OfxReadError(words.TOO_MANY_ACCOUNTS);
+  return responses.flatMap(({ kind, response }) => readBlock(kind, response, sonrs) ?? []);
 }
 
 /** The element tree, or the reason the file can't be read. */

@@ -31,19 +31,40 @@ function listed(c: Candidate): string {
   return `••${c.block.last4 ?? ""} (${type})`;
 }
 
-/** R14 and R5: no usable block of the chosen kind — the bank's error, or a file of the other kind. */
+/**
+ * R14 and R5: no usable block of the chosen kind — the bank's error, a statement of that kind that doesn't say which
+ * account it is for, or a file of the other kind only.
+ */
 function noneOfKind(blocks: OfxBlock[], kind: StatementKind): Refusal {
-  const error = blocks.find((b) => b.kind === kind && b.error !== null)?.error;
+  const ofKind = blocks.filter((b) => b.kind === kind);
+  const error = ofKind.find((b) => b.error !== null)?.error;
   if (error) return { kind: "unreadable", reason: error };
+  if (ofKind.length > 0) return { kind: "unrecognized", reason: words.NO_ACCOUNT_NUMBER };
   return { kind: "unrecognized", reason: kind === "bank" ? words.CARD_FILE : words.BANK_FILE };
 }
 
-async function candidatesOf(db: DbOrTx, companyId: string, blocks: OfxBlock[]): Promise<Candidate[]> {
-  const out: Candidate[] = [];
-  for (const block of blocks.filter(hasAccount)) {
-    const key = ofxAcctKey(block.kind, block.acctId);
-    out.push({ block, key, confirmedFor: await confirmedAccountOf(db, companyId, key) });
+/** The first account that appears twice among `same` (R5 step 0), by key; one pass. */
+function repeated(same: Candidate[]): Candidate | undefined {
+  const seen = new Set<string>();
+  for (const c of same) {
+    if (seen.has(c.key)) return c;
+    seen.add(c.key);
   }
+  return undefined;
+}
+
+/** The blocks of the chosen kind with an account number, keyed (R7); nothing is looked up yet. */
+function keyedOfKind(blocks: OfxBlock[], kind: StatementKind): Candidate[] {
+  return blocks
+    .filter((b) => b.kind === kind)
+    .filter(hasAccount)
+    .map((block) => ({ block, key: ofxAcctKey(block.kind, block.acctId), confirmedFor: null }));
+}
+
+/** Each candidate with the account its key is confirmed for (the reader caps the blocks, so this stays small). */
+async function confirmed(db: DbOrTx, companyId: string, same: Candidate[]): Promise<Candidate[]> {
+  const out: Candidate[] = [];
+  for (const c of same) out.push({ ...c, confirmedFor: await confirmedAccountOf(db, companyId, c.key) });
   return out;
 }
 
@@ -74,12 +95,11 @@ async function pickBlock(
   blocks: OfxBlock[],
   kind: StatementKind,
 ) {
-  const usable = await candidatesOf(db, companyId, blocks);
-  const same = usable.filter((c) => c.block.kind === kind);
+  const same = keyedOfKind(blocks, kind);
   if (same.length === 0) return { refusal: noneOfKind(blocks, kind) };
-  const twice = same.find((c, i) => same.findIndex((d) => d.key === c.key) !== i);
+  const twice = repeated(same);
   if (twice) return refuse(words.sameAccountTwice(twice.block.last4 ?? ""));
-  return pickFrom(db, companyId, account, same);
+  return pickFrom(db, companyId, account, await confirmed(db, companyId, same));
 }
 
 /** The calendar day before `date` (`YYYY-MM-DD`). */

@@ -83,6 +83,15 @@ describe("periodOf (R3)", () => {
     });
   });
 
+  it("never ends before it starts: a midnight DTEND on DTSTART's day gives a one-day window", () => {
+    const p = periodOf("20260115", "20260115", [], null);
+    expect(p).toEqual({ periodStart: "2026-01-15", periodEnd: "2026-01-15", startsMidDay: false });
+    const window = { periodStart: "2026-01-15", periodEnd: "2026-01-15" };
+    expect(asOfFits("20260115", "20260115", window, null)).toBe("fits");
+    expect(asOfFits("20260115120000", "20260115", window, null)).toBe("after");
+    expect(asOfFits("20260114", "20260115", window, null)).toBe("before");
+  });
+
   it("keeps a DTEND with a time on its own day", () => {
     expect(periodOf("20260101", "20260131235959", ["20260105"], null).periodEnd).toBe("2026-01-31");
   });

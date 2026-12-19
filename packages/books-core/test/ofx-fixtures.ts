@@ -169,7 +169,8 @@ export interface StatusSpec {
 /** One made-up statement response (`STMTTRNRS` or `CCSTMTTRNRS`). */
 export interface StmtSpec {
   kind?: "bank" | "card";
-  acctId?: string;
+  /** `null` leaves ACCTID out. Default `000012345678`. */
+  acctId?: string | null;
   acctType?: string;
   /** Bank blocks only; `null` leaves it out. Default `999999999`. */
   bankId?: string | null;
@@ -247,7 +248,7 @@ function stmtResponseOf(w: Leaf, s: StmtSpec): string {
   if (!s.noStmt) {
     out.push(card ? "<CCSTMTRS>" : "<STMTRS>");
     if (s.curdef !== null) out.push(w("CURDEF", s.curdef ?? "USD"));
-    const acct = w("ACCTID", s.acctId ?? "000012345678");
+    const acct = s.acctId === null ? "" : w("ACCTID", s.acctId ?? "000012345678");
     if (card) out.push(`<CCACCTFROM>${acct}</CCACCTFROM>`);
     else {
       const bankId = s.bankId === null ? "" : w("BANKID", s.bankId ?? "999999999");

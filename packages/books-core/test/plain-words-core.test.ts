@@ -17,7 +17,7 @@ import {
 } from "../src/db/schema.ts";
 import { NO_STATEMENT_MESSAGE } from "../src/import/ofx/decode.ts";
 import * as ofxWords from "../src/import/ofx/messages.ts";
-import { readOfx } from "../src/import/ofx/read.ts";
+import { MAX_BLOCKS, readOfx } from "../src/import/ofx/read.ts";
 import {
   CloseBlockedError,
   closeChecklist,
@@ -65,6 +65,12 @@ const bareOfx = (texts: string[]): string[] => texts.filter((t) => /\bOFX\b/i.te
 const OFX_BUILDERS: Record<keyof typeof ofxWords, string[]> = {
   bankSays: [ofxWords.bankSays("General error")],
   bankError: [ofxWords.bankError("2000")],
+  NO_STATEMENT_IN_FILE: [ofxWords.NO_STATEMENT_IN_FILE],
+  NESTED_TOO_DEEPLY: [ofxWords.NESTED_TOO_DEEPLY],
+  TOO_LARGE: [ofxWords.TOO_LARGE],
+  CANT_BE_READ: [ofxWords.CANT_BE_READ],
+  TOO_MANY_ACCOUNTS: [ofxWords.TOO_MANY_ACCOUNTS],
+  NO_ACCOUNT_NUMBER: [ofxWords.NO_ACCOUNT_NUMBER],
   INVESTMENT_FILE: [ofxWords.INVESTMENT_FILE],
   NO_STATEMENTS: [ofxWords.NO_STATEMENTS],
   unreadableDate: [ofxWords.unreadableDate(2)],
@@ -155,6 +161,7 @@ function ofxQuirkFiles(): Uint8Array[] {
     }),
     ofxFile({ statements: [{ txns: [{ posted: "20260105", amount: "1,234.56" }] }] }),
     ofxFile({ statements: [] }),
+    ofxFile({ statements: Array.from({ length: MAX_BLOCKS + 1 }, () => ({ txns: QUIRK_ROWS })) }),
     utf8Bytes(sgml1x({ body: "this is not a statement at all" })),
   ];
 }
@@ -388,8 +395,37 @@ describe("words core writes for the owner", () => {
   it("the bank-file reader's words are plain (ofx)", () => {
     expect(Object.keys(OFX_BUILDERS).sort()).toEqual(Object.keys(ofxWords).sort());
     const read = ofxReaderTexts();
-    // Every kind of reader message turned up, so the quirk files reach each path.
-    expect(Object.values(read).every((texts) => texts.length > 0)).toBe(true);
+    // Each quirk file reaches the path it was written for, so the guard below scans the reader's real output.
+    expect(read.warnings).toEqual(
+      expect.arrayContaining([
+        ofxWords.noAmountSkipped("2026-01-11"),
+        ofxWords.REUSED_IDS,
+        ofxWords.balanceAfterStatement("2026-03-13"),
+        ofxWords.balanceBeforeLastRow("2026-01-19"),
+        ofxWords.UNREADABLE_BALANCE_DATE,
+        ofxWords.startsPartWay("2026-01-15"),
+        ofxWords.SIGNS_LOOK_WRONG,
+        ofxWords.CARD_SIGNS_REVERSED,
+        ofxWords.CARD_BALANCE_POSITIVE,
+      ]),
+    );
+    expect(read.mustAcknowledge).toEqual([
+      ofxWords.correctionHeld("DELETE", "2026-01-15", -2000n),
+      ofxWords.correctionHeld("REPLACE", "2026-01-16", null),
+      ofxWords.otherCurrencyHeld("2026-01-12", "EUR"),
+    ]);
+    expect(read.errors).toEqual([ofxWords.bankSays("Bad")]);
+    expect(read.reasons).toEqual(
+      expect.arrayContaining([
+        ofxWords.bankSays("Signon invalid"),
+        ofxWords.bankError("abc"),
+        ofxWords.INVESTMENT_FILE,
+        ofxWords.unreadableDate(2),
+        ofxWords.NO_STATEMENTS,
+        ofxWords.TOO_MANY_ACCOUNTS,
+      ]),
+    );
+    expect(read.reasons.some((r) => r.startsWith("Transaction 1: "))).toBe(true);
     const texts = [...Object.values(OFX_BUILDERS).flat(), NO_STATEMENT_MESSAGE, ...Object.values(read).flat()];
     expectPlain("ofx", texts);
     expect(bareOfx(["Your OFX file", "your bank's file (.qbo, .ofx)"])).toEqual(["Your OFX file"]);

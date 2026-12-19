@@ -1,6 +1,9 @@
 /**
  * Which account a bank's file (OFX) belongs to, remembered in `import_profiles` under an `ofx:`-prefixed signature
- * (ruling R6). Only a hash of the statement kind and account number is stored, with the last 4; never the number.
+ * (ruling R6). Only a hash of the statement kind and account number is stored, with the last 4; the number itself is
+ * not written out. The hash is plain sha256 with no key, so it is a lookup key, not a protection: with the last 4
+ * beside it, anyone with a copy of the books can recover a 10–12 digit number by guessing. Keying it (an HMAC with a
+ * per-install or per-company secret) is backlog.
  */
 import { createHash } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";

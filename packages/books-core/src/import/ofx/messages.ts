@@ -12,10 +12,29 @@ const dollars = (cents: Cents): string => {
   return text.startsWith("-") ? `-$${text.slice(1)}` : `$${text}`;
 };
 
-/** R14: the sign-on or the chosen statement says it failed. */
-export const bankSays = (message: string): string => `Your bank's file says: ${message}`;
+/** The file's own text in a sentence: at most `max` characters, with an ellipsis when cut. */
+const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+/** A currency code from the file, only when it looks like one (three letters); null otherwise. */
+const currencyCode = (code: string): string | null => (/^[A-Z]{3}$/.test(code) ? code : null);
+
+/** R14: the sign-on or the chosen statement says it failed (the bank's own words, cut short). */
+export const bankSays = (message: string): string => `Your bank's file says: ${clip(message, 200)}`;
 export const bankError = (code: string): string =>
-  `Your bank's file reports an error (code ${code}). Download it again.`;
+  `Your bank's file reports an error (code ${clip(code, 12)}). Download it again.`;
+
+/** The tokenizer's refusals: a file it can't read as a whole. */
+export const NO_STATEMENT_IN_FILE = "This file has no statement in it.";
+export const NESTED_TOO_DEEPLY = "This file is nested too deeply to read.";
+export const TOO_LARGE = "This file is too large to read.";
+export const CANT_BE_READ = "This file can't be read.";
+
+/** More statement blocks than any real bank file holds (the reader's cap keeps an upload cheap). */
+export const TOO_MANY_ACCOUNTS =
+  "This file holds more accounts than can be brought in at once. Download one account at a time.";
+
+/** A statement of the chosen kind that doesn't say which account it is for. */
+export const NO_ACCOUNT_NUMBER = "Your bank's file doesn't say which account it is for. Download it again.";
 
 /** R15: an investment account's file. */
 export const INVESTMENT_FILE =
@@ -37,13 +56,15 @@ export const noAmountSkipped = (day: string): string =>
 
 /** R13: a correction of an earlier transaction is left out until the owner checks it. */
 export const correctionHeld = (action: string, day: string, amountCents: Cents | null): string =>
-  `The bank's file corrects an earlier transaction (${action}, ${formatLongDate(day)}, ${
+  `The bank's file corrects an earlier transaction (${clip(action, 12)}, ${formatLongDate(day)}, ${
     amountCents === null ? "no amount" : dollars(amountCents)
   }). Check it by hand.`;
 
 /** R13: a transaction in another currency is never converted. */
-export const otherCurrencyHeld = (day: string, code: string): string =>
-  `Your bank's file has a transaction on ${formatLongDate(day)} in another currency (${code}). Add it by hand in dollars.`;
+export const otherCurrencyHeld = (day: string, code: string): string => {
+  const shown = currencyCode(code);
+  return `Your bank's file has a transaction on ${formatLongDate(day)} in another currency${shown === null ? "" : ` (${shown})`}. Add it by hand in dollars.`;
+};
 
 /** R8: a transaction id brought in earlier on the same day, but with another amount (computed live by the review). */
 export const sameIdOtherAmount = (day: string): string =>
@@ -122,5 +143,7 @@ export const CARD_FILE = "This is a credit card file. Choose Credit card stateme
 export const BANK_FILE = "This is a bank account file. Choose Bank account statement and the account.";
 
 /** R15: a statement in another currency is never converted. */
-export const notDollars = (code: string): string =>
-  `This statement is in ${code}, not US dollars. Only dollar statements can be brought in.`;
+export const notDollars = (code: string): string => {
+  const shown = currencyCode(code);
+  return `This statement is in ${shown ?? "another currency"}, not US dollars. Only dollar statements can be brought in.`;
+};
