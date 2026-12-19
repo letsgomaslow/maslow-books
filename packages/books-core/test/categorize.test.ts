@@ -1,5 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findRetiredWords } from "../../books-ui/src/help/retired.ts";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import {
   aiRuns,
@@ -16,22 +17,28 @@ import {
   type AiRegistry,
   type AiRequest,
   type AiRunResult,
+  aiErrorMessage,
   aiFailure,
   autoCategorizePrompt,
   categorizeWaiting,
   createAiRegistry,
   createFakeAiProvider,
+  createLocalModelProvider,
+  createMemorySecretStore,
   getAiSettings,
+  loadLocalModelSettings,
   postBatch,
   postEntry,
   recategorizeEntry,
   setCloseDate,
   setReviewStatus,
   updateAiSettings,
+  updateLocalModelSettings,
   waitingUncategorized,
 } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
+import { closedLocalPort } from "./support/mock-server.ts";
 
 let db: BooksDb;
 let books: Books;
@@ -460,6 +467,25 @@ describe("AI", () => {
     });
     expect(groupsPerCall).toEqual([100, 50]);
     expect(await aiRunCount()).toBe(2);
+  });
+
+  it("the sync's categorize step with the local model not running says so and records nothing", async () => {
+    const [figma] = await post([["2026-03-04", "FIGMA MONTHLY", -1500n]]);
+    const registry = createAiRegistry([
+      createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: globalThis.fetch }),
+    ]);
+    await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
+    await updateLocalModelSettings(db, { address: await closedLocalPort(), textModel: "qwen2.5:7b" }, "test");
+    await loadLocalModelSettings(db, registry);
+    expect(await categorizeWaiting(db, registry, companyId, { today }, "sync")).toEqual({
+      status: "aiFailed",
+      code: "SERVER_NOT_RUNNING",
+      sameAsLast: 0,
+      left: 1,
+    });
+    expect(await aiRunCount()).toBe(0);
+    expect(await methodOf(figma as string)).toBeNull();
+    expect(findRetiredWords(aiErrorMessage("SERVER_NOT_RUNNING"))).toEqual([]);
   });
 });
 

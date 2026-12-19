@@ -3,7 +3,9 @@
 // every business that isn't the mirror (ruling R5).
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isLocalModelProvider } from "../ai/api/local-openai.ts";
 import { LOCAL_PRESETS, type LocalPreset, parseLocalAddress } from "../ai/local-address.ts";
+import type { AiRegistry } from "../ai/registry.ts";
 import { appSettings } from "../db/schema.ts";
 import type { DbOrTx } from "../ledger/audit.ts";
 import { auditCompanies, auditEach } from "./app-settings.ts";
@@ -121,4 +123,14 @@ export async function updateLocalModelSettings(
     await auditEach(tx, ids, "settings.ai_local", LOCAL_KEY, { actor, before, after });
     return after;
   });
+}
+
+/**
+ * Gives the registry's local provider the saved settings (ruling R5): at start, after `openDatabase`, and after every
+ * save. A registry with no local provider (fake mode) is left alone.
+ */
+export async function loadLocalModelSettings(db: DbOrTx, registry: AiRegistry): Promise<void> {
+  const provider = registry.get("local");
+  if (provider === undefined || !isLocalModelProvider(provider)) return;
+  provider.configure(await getLocalModelSettings(db));
 }
