@@ -733,6 +733,31 @@ describe("Statement review", () => {
       await waitFor(() => expect(writes(calls).map((c) => c.path)).toEqual([`${B}/acknowledge`]));
     });
 
+    test("the same point or warning twice (two rows on one day) is listed twice, with no key clash", async () => {
+      const held = "Your bank's file has a transaction on January 12, 2026 in another currency (EUR). Add it by hand.";
+      const warning = "Your bank's file has a transaction on January 11, 2026 with no amount. It was left out.";
+      const errors: unknown[] = [];
+      const original = console.error;
+      console.error = (...args: unknown[]) => errors.push(args);
+      try {
+        renderReview(
+          review({
+            batch: ofxBatch,
+            warnings: [warning, warning],
+            acknowledge: { items: [held, held], acknowledgedAt: null },
+            canPost: false,
+            blockers: ["UNACKNOWLEDGED_SKIPS"],
+          }),
+        );
+        const panel = await screen.findByRole("region", { name: "Check this file" });
+        expect(within(panel).getAllByText(held)).toHaveLength(2);
+        expect(screen.getAllByText(warning)).toHaveLength(2);
+        expect(errors.filter((e) => String(e).includes("same key"))).toEqual([]);
+      } finally {
+        console.error = original;
+      }
+    });
+
     test("a file it can't use shows the reader's own words, never 'PDF'", async () => {
       const message = "This is a credit card file. Choose Credit card statement and the card.";
       renderReview(

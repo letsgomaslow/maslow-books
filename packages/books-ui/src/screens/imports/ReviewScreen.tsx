@@ -47,6 +47,19 @@ const blockerText = (review: BatchReview, b: ImportBlocker): string =>
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * Messages with a React key each. The same sentence can come twice (two rows on one day held for the same reason), so
+ * the key is the text plus how many times it has come so far.
+ */
+export function keyedTexts(texts: readonly string[]): { key: string; text: string }[] {
+  const seen = new Map<string, number>();
+  return texts.map((text) => {
+    const n = (seen.get(text) ?? 0) + 1;
+    seen.set(text, n);
+    return { key: `${n}:${text}`, text };
+  });
+}
+
 function Panel(props: { title: string; children: ReactNode }) {
   const id = useId();
   return (
@@ -96,8 +109,8 @@ function SkippedLines({ review, editable }: { review: BatchReview; editable: boo
           : "These lines weren't read as transactions. Check that none is a missing transaction (add it as a row if one is)."}
       </p>
       <ul>
-        {items.map((item) => (
-          <li key={item}>{item}</li>
+        {keyedTexts(items).map((item) => (
+          <li key={item.key}>{item.text}</li>
         ))}
       </ul>
       {acknowledgedAt ? (
@@ -130,9 +143,9 @@ function PostedSummary({ result, batchId }: { result: ImportPostResult; batchId:
       <p>
         <strong>{postSummary(result)}</strong>
       </p>
-      {result.warnings.map((w) => (
-        <p key={w} className="mb-report__warning">
-          {w}
+      {keyedTexts(result.warnings).map((w) => (
+        <p key={w.key} className="mb-report__warning">
+          {w.text}
         </p>
       ))}
       <p>
@@ -234,13 +247,11 @@ function ReviewBody({ review, onPosted }: { review: BatchReview; onPosted: (r: I
       <TieOutPanel review={review} editable={editable} />
       <ReadProblem review={review} editable={editable} />
       {review.aiAttempt ? <p role="status" className="mb-report__note">{`Note: ${review.aiAttempt.message}`}</p> : null}
-      {review.warnings
-        .filter((w) => !review.acknowledge.items.includes(w))
-        .map((w) => (
-          <p key={w} className="mb-report__warning">
-            {w}
-          </p>
-        ))}
+      {keyedTexts(review.warnings.filter((w) => !review.acknowledge.items.includes(w))).map((w) => (
+        <p key={w.key} className="mb-report__warning">
+          {w.text}
+        </p>
+      ))}
       <SkippedLines review={review} editable={editable} />
       <DecisionsPanel review={review} editable={editable} />
       <GroupsPanel review={review} ledgers={nodes} editable={editable} />
