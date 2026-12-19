@@ -11,7 +11,10 @@ import (section 4) is planned first, in `docs/superpowers/plans/2026-12-19-bank-
   Revisit when the accountant answers.
 - Q3, Ollama or LM Studio: **support both** through the two address presets. The models are the owner's choice in
   Settings; the live check (section 7) uses whatever the owner has installed.
-- Q4, order: **build now, alongside the hosted work**, on branches from `main`, keeping off H2a's files.
+- Q4, order: **open; the owner answers before the build starts.** Build now, alongside the hosted work. The import
+  can't keep off H2a's files (`createBatch`, `schema.ts`, `imports.ts` and others), so the owner picks which branch
+  merges first and the other rebases. See the plan's "Owner questions", Q4. The plan cuts `feature/ofx-import`
+  from `docs/local-ai-and-quickbooks`, so the spec and plan travel with it.
 
 ## 1. What the owner asked
 
