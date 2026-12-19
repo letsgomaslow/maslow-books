@@ -10,11 +10,13 @@ import {
   csvPreviewForBatch,
   discardBatch,
   dismissHeldRow,
+  type Extract,
   editRow,
   type FileStore,
   getBatchReview,
   listImportBatches,
   localPdfExtract,
+  ofxExtractor,
   postBatch,
   postHeldRowAsCorrection,
   reextractWithAi,
@@ -39,7 +41,7 @@ import {
   transferBody,
 } from "../schemas.ts";
 import { ACTOR, companyOf } from "../scope.ts";
-import { rawUpload, sniffMediaType, uploadedBytes, uploadFileName } from "../upload.ts";
+import { rawUpload, type SniffedType, sniffMediaType, uploadedBytes, uploadFileName } from "../upload.ts";
 
 export interface ImportDeps {
   /** Where uploaded statements are kept (`BOOKS_FILES_DIR`). */
@@ -51,18 +53,63 @@ export interface ImportDeps {
 /** The company and batch a batch route acts on. */
 const target = (req: Request, res: Response) => ({ c: companyOf(res).id, batchId: String(req.params.batchId) });
 
-/** The file as uploaded: CSV or PDF by its bytes (an image or anything else is 415), and its cleaned-up name. */
+/** The kinds of statement file the import reads, by their sniffed type. */
+type StatementType = "application/pdf" | "text/csv" | "application/x-ofx";
+
+const isStatementType = (t: SniffedType): t is StatementType =>
+  t === "application/pdf" || t === "text/csv" || t === "application/x-ofx";
+
+const BANK_FILE_NAME = /\.(qbo|qfx|ofx)$/i;
+
+/**
+ * The file as uploaded: a PDF, a CSV or a bank's QuickBooks/Quicken (OFX) file by its bytes, and its cleaned-up name.
+ * A web page, an image or anything else is 415; so is text that isn't a bank's file but is named like one (R2).
+ */
 function statementFile(req: Request) {
   const bytes = uploadedBytes(req);
   const mediaType = sniffMediaType(bytes);
-  if (mediaType !== "application/pdf" && mediaType !== "text/csv") {
-    throw new ApiError(415, "UNSUPPORTED_FILE", "Statements are imported from CSV or PDF files");
+  if (mediaType === "text/html") {
+    throw new ApiError(
+      415,
+      "UNSUPPORTED_FILE",
+      "This is a web page, not your bank's file. Download it again from your bank.",
+    );
+  }
+  if (!isStatementType(mediaType)) {
+    throw new ApiError(
+      415,
+      "UNSUPPORTED_FILE",
+      "Statements are brought in from your bank's QuickBooks or Quicken file (.qbo, .qfx, .ofx), a CSV or a PDF",
+    );
   }
   const fileName = uploadFileName(req, mediaType);
+  if (mediaType === "text/csv" && BANK_FILE_NAME.test(fileName)) {
+    throw new ApiError(
+      415,
+      "UNSUPPORTED_FILE",
+      "This file is named like your bank's QuickBooks file but isn't one. Download it again, or choose the CSV.",
+    );
+  }
   if (mediaType === "text/csv" && /\.pdf$/i.test(fileName)) {
     throw new ApiError(415, "UNSUPPORTED_FILE", "This file is named .pdf but isn't a PDF");
   }
   return { bytes, mediaType, fileName };
+}
+
+/** The reader for a statement file's type. The extractors write nothing; staging records what they return (R6). */
+function statementReader(db: BooksDb, companyId: string, sourceAccountId: string, mediaType: StatementType): Extract {
+  switch (mediaType) {
+    case "application/pdf":
+      return localPdfExtract;
+    case "application/x-ofx":
+      return ofxExtractor(db, companyId, sourceAccountId);
+    case "text/csv":
+      return csvExtractor(db, companyId, sourceAccountId);
+    default: {
+      const never: never = mediaType;
+      throw new Error(`Unknown statement type ${String(never)}`);
+    }
+  }
 }
 
 function uploadRoutes(router: Router, db: BooksDb, deps: ImportDeps): void {
@@ -70,7 +117,7 @@ function uploadRoutes(router: Router, db: BooksDb, deps: ImportDeps): void {
     const file = statementFile(req);
     const { sourceAccountId, kind } = parse(importUploadQuery, req.query);
     const c = companyOf(res).id;
-    const extract = file.mediaType === "application/pdf" ? localPdfExtract : csvExtractor(db, c, sourceAccountId);
+    const extract = statementReader(db, c, sourceAccountId, file.mediaType);
     const input = { sourceAccountId, statementKind: kind, ...file };
     const staged = await stageStatement(db, deps.store, c, input, extract, ACTOR);
     sendJson(res, staged, staged.sameFile ? 200 : 201);

@@ -1,3 +1,4 @@
+import { sniffStatementText } from "@maslow/books-core";
 import express, { type Request, type RequestHandler } from "express";
 import { ApiError } from "./errors.ts";
 
@@ -6,6 +7,9 @@ const UPLOAD_TYPES = [
   "text/csv",
   "text/plain",
   "application/pdf",
+  "application/x-ofx",
+  "application/vnd.intu.qbo",
+  "application/vnd.intu.qfx",
   "application/vnd.ms-excel",
   "application/octet-stream",
   "image/png",
@@ -40,6 +44,8 @@ export type SniffedType =
   | "image/jpeg"
   | "image/gif"
   | "image/webp"
+  | "application/x-ofx"
+  | "text/html"
   | "text/csv"
   | "application/octet-stream";
 
@@ -54,13 +60,19 @@ const utf16Bom = (bytes: Uint8Array): boolean => startsWith(bytes, [0xff, 0xfe])
 /** A NUL in the first 8 KB means binary (a spreadsheet, an archive …), unless a UTF-16 byte-order mark says text. */
 const looksBinary = (bytes: Uint8Array): boolean => !utf16Bom(bytes) && bytes.subarray(0, 8192).includes(0);
 
-/** The file's type by its first bytes (never the name or the request's Content-Type): PDF, an image, or text. */
+/**
+ * The file's type by its first bytes (never the name or the request's Content-Type): PDF, an image, a bank's OFX
+ * file, a web page, or text.
+ */
 export function sniffMediaType(bytes: Uint8Array): SniffedType {
   if (startsWith(bytes, ascii("%PDF-"))) return "application/pdf";
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
   if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "image/jpeg";
   if (startsWith(bytes, ascii("GIF87a")) || startsWith(bytes, ascii("GIF89a"))) return "image/gif";
   if (startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("WEBP"), 8)) return "image/webp";
+  const text = sniffStatementText(bytes);
+  if (text === "ofx1" || text === "ofx2") return "application/x-ofx";
+  if (text === "html") return "text/html";
   return looksBinary(bytes) ? "application/octet-stream" : "text/csv";
 }
 
@@ -71,6 +83,8 @@ const EXTENSIONS: Record<SniffedType, string> = {
   "image/jpeg": "jpg",
   "image/gif": "gif",
   "image/webp": "webp",
+  "application/x-ofx": "ofx",
+  "text/html": "html",
   "text/csv": "csv",
   "application/octet-stream": "bin",
 };
@@ -107,7 +121,7 @@ export function uploadFileName(req: Request, type: SniffedType): string {
 /** The uploaded bytes (415 `UNSUPPORTED_FILE` when the body wasn't a file this route reads). */
 export function uploadedBytes(req: Request): Uint8Array {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
-    throw new ApiError(415, "UNSUPPORTED_FILE", "Send the file itself, as a CSV or PDF");
+    throw new ApiError(415, "UNSUPPORTED_FILE", "Send the file itself");
   }
   return new Uint8Array(req.body.buffer, req.body.byteOffset, req.body.length);
 }
