@@ -40,6 +40,11 @@ export function sgmlBankBody(memo = "Old Mill Hardware"): string {
   ].join("\n");
 }
 
+/** The SGML checking statement with its one `<STMTTRN>` replaced by the given raw transactions. */
+export function sgmlTransactionBody(transactions: string[]): string {
+  return sgmlBankBody().replace(/<STMTTRN>[\s\S]*<\/STMTTRN>/, transactions.join("\n"));
+}
+
 /** The same statement as XML (every element closed). */
 export function xmlBankBody(memo = "Old Mill Hardware"): string {
   return [
