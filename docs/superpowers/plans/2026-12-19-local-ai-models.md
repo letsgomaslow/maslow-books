@@ -20,7 +20,7 @@ photos, and the words "Files stay on this computer".
 - **Loopback only.** The address must be `localhost`, `127.0.0.1` or `[::1]`. It is checked when saved and again before
   every request, and every request uses `redirect: "error"` (ruling R2).
 - **PDFs as text.** The local provider can't take a PDF. When a statement or receipt PDF comes in, the adapter reads its
-  text on this computer (`readPdfText` → `toLines`, `CORE/import/pdf/extract.ts:44, 84`), refuses a scan
+  text on this computer (`readPdfText` → `toLines`, `CORE/import/pdf/extract.ts:38, 85`), refuses a scan
   (`isImageOnly`, `CORE/import/pdf/image-only.ts:7`) and sends the text in the prompt. A new capability flag,
   `pdfText`, tells `run.ts`, the import review and Settings that this provider takes PDFs this way (ruling R6).
 - **Receipt photos go to a photo model.** `/v1/models` lists ids only, with no flag for images, so the owner picks the
@@ -31,8 +31,9 @@ photos, and the words "Files stay on this computer".
 - **No migration.** `ai_runs.provider_id` and `ai_provider_keys.provider_id` are plain text; the AI settings and the new
   `ai.local` row are JSON in `app_settings` (ruling R1).
 - **Hosted: never registered.** `books-cloud` is not on this branch. On `feature/hosted-h2a-identity` it registers no
-  AI provider (`apps/books-cloud/server/hosted-app.ts:42-43`). This plan adds the rule to the hosted design (H4) and a
-  rebase note; it doesn't build anything hosted (ruling R13).
+  AI provider (`apps/books-cloud/server/hosted-app.ts:42-43`). This plan adds the rule to the hosted design (H4), a
+  guard test that fails if anything under `apps/books-cloud` ever uses the local provider (Task 4), and a mandatory
+  rebase step; it doesn't build anything hosted (ruling R13).
 
 **Tech Stack:** TypeScript (Node ≥ 24.2, ESM, `.ts` imports), PGlite + Drizzle, Express 5, React 19 + React Router 7
 + TanStack Query, zod 4.6 (`z.toJSONSchema` through `CORE/ai/schema.ts`), Vitest + Testing Library, Playwright, Biome.
@@ -178,7 +179,8 @@ a new kind, state, error code and capability touch core, server and UI copies to
 
 1. **Nothing leaves this computer.**
    - An address that isn't `localhost`, `127.0.0.1` or `[::1]` is refused when saved and again before each request.
-   - A URL with userinfo (`http://a:b@127.0.0.1`), a query or a fragment is refused.
+   - A URL with userinfo (`http://a:b@127.0.0.1`), a query or a fragment is refused. An empty `?` or `#` is dropped:
+     the saved address is built from its parts, never from `url.href` (R2).
    - A `302` from the local server to another host fails (`redirect: "error"`) and is never followed.
    - `0.0.0.0`, `::ffff:127.0.0.1`, `localhost.evil.test` and `192.168.x.x` are all refused. `127.1` and
      `0x7f000001` are loopback: the URL parser turns them into `127.0.0.1` (checked with Node on 2026-12-19), so they
@@ -191,7 +193,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
 3. **Every task can choose local.**
    - `inputRefusal` (`CORE/ai/run.ts:40-50`) lets a PDF through when `pdfText` is set.
    - `aiOfferFor` (`CORE/import/review.ts:463-478`) offers "Read with Local model …" for a text PDF and says why not
-     for a scan.
+     for a scan (after an earlier failed AI reading of a scan, the offer is made and refused cleanly, R18).
    - `TASKS` (`UI/screens/settings/ai/TaskChoices.tsx:12-21`) enables local for statements and receipts.
 
    Pinned in Tasks 1, 6 and 8.
@@ -220,6 +222,9 @@ a new kind, state, error code and capability touch core, server and UI copies to
     password, no query and no fragment.
   - The path is normalized: a trailing `/` is dropped, and an empty path or `/` becomes `/v1`, so
     `http://localhost:11434` is saved as `http://localhost:11434/v1`. Any other path is kept as typed.
+  - The saved address is built from its parts, `${url.protocol}//${url.host}${path}`, never from `url.href`. So an
+    empty query or fragment (`http://localhost:11434/v1?` or `…/v1#`, where `url.search` and `url.hash` are `""` but
+    `href` keeps the `?` or `#`) is accepted and saved without it.
   - It is checked when saved (the route answers 422 with a plain message) and again by the adapter before every
     request, so a value edited in the database by hand can't send a file elsewhere.
   - Every request uses `redirect: "error"`.
@@ -241,18 +246,34 @@ a new kind, state, error code and capability touch core, server and UI copies to
 - **R5: The local settings live in their own row, held in memory by the provider.**
   - `ai.local` = `{ preset: "ollama" | "lmStudio" | "custom", address: string, textModel: string | null,
     photoModel: string | null }`. With no row, the default is the Ollama preset and no models.
+  - `textModel` and `photoModel` are `z.string().trim().min(1).max(200).nullable()`, the same length rule as the
+    existing `models` field (`CORE/settings/app-settings.ts:27`).
   - `getLocalModelSettings(db)` reads it (falling back to the default when the row doesn't parse);
     `updateLocalModelSettings(db, patch, actor)` validates (R2), saves and audits `settings.ai_local` in every
     non-mirror business, like `updateAiSettings` (`CORE/settings/app-settings.ts:90-105`).
-  - Why not a field in `AiSettings`: its schema is strict, and a build from before this branch reading a saved
-    `local` field would fall back to "nothing on" for every provider. A separate key is invisible to it.
+  - It reuses `auditCompanies` and `auditEach` from `app-settings.ts` (exported). `auditEach` hard-codes
+    `entityId: AI_KEY` (`:73-77`), so it gains an `entityId` parameter: `updateAiSettings` passes `"ai"`, the local
+    settings pass `"ai.local"`. With no business, `auditCompanies` throws the existing
+    `AiSettingsError("NO_BUSINESS", …)`, which the routes already map (409). `LocalModelSettingsError` has one code,
+    `NOT_LOCAL`.
+  - Why a separate row and not a field in `AiSettings`: it keeps the strict `ai` schema small and its patch simple,
+    and the local settings (address, preset, two models) belong to one provider. It does not protect a downgrade:
+    once `"local"` is saved in `enabled`, `defaultProvider` or `overrides`, a build from before this branch fails its
+    strict enum and reads the AI choices as "nothing on". That is harmless (walkthroughs run on a copy, and the owner
+    can turn providers on again) and is noted in the outcome doc.
   - The provider is `LocalModelProvider = AiProvider & { configure(s: LocalModelSettings): void }`. A books-core
     helper `loadLocalModelSettings(db, registry)` reads the row and calls `configure` on the registry's local provider
     if there is one. `SRV/main.ts` calls it after `openDatabase`, before `listen`; the save route calls it after
     saving. So the descriptor, which is read synchronously (`inputRefusal`, `aiOfferFor`, Settings), is always
     current, and no provider method takes the database.
-  - The text model is `descriptor.defaultModel`. The generic `settings.models.local` is never written: the local
-    controls don't show the generic model select. `runOnProvider` (`CORE/ai/run.ts:111`) then passes the text model.
+  - The text model is `descriptor.defaultModel`. The generic `settings.models.local` is never written, and that is
+    enforced twice, because `runOnProvider` picks `req.model ?? settings.models[id] ?? defaultModel`
+    (`CORE/ai/run.ts:111`) and a stray `models.local` would override the chosen text model and survive an address
+    change:
+    - `aiSettingsPatchSchema` refuses a `local` key in `models` (`PUT /api/ai/settings` answers 400), with a test;
+    - the local adapter ignores `req.model` and always runs text and PDF-text requests on its own `textModel` (and
+      images on `photoModel`), and returns that model as the run's model, with a test where `models.local` is set in
+      the stored row and the run still uses `textModel`.
 - **R6: PDFs go as text, read on this computer.**
   - Capability `pdfText: true` on the local provider (`pdf: false`). `inputRefusal` lets a PDF through when
     `pdf || pdfText`.
@@ -273,8 +294,12 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - The OpenAI-style `/v1/models` gives ids only (Ollama and LM Studio both), with nothing saying a model reads images.
   - Settings has a second select, "Model for receipt photos (optional)". `capabilities.image` is
     `photoModel !== null`.
-  - An image request runs on `photoModel`; text and PDF-text requests run on the text model (`req.model`, R5). The
-    run's recorded model is the one used.
+  - An image request runs on `photoModel`; text and PDF-text requests run on `textModel` (never `req.model`, R5).
+    The run's recorded model is the one used.
+  - A photo receipt with local chosen and no photo model: `inputRefusal` (`CORE/ai/run.ts:40-50`) answers first,
+    because `image` is false. For a provider with `pdfText` and no `image` it says "Choose a model for receipt photos
+    in Settings → AI providers, or another provider for receipts." instead of "can't read images", which would send
+    the owner to the wrong fix (Task 5).
   - Help text suggests `qwen2.5vl` or `gemma3` for photos and `llama3.1` or `qwen2.5` for text (owner decision); the
     app never picks one.
   - Whether a photo model follows the schema with an image is unproven (spec §3); it is the owner's live check
@@ -288,6 +313,12 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - So `RUN_TIMEOUT_MS = 240_000` (`req.timeoutMs` still wins), through `AbortSignal.timeout`. A status probe uses 5 s.
   - No retries, so one run never takes longer than 4 minutes.
   - Settings says "This can take a few minutes on a local model."
+  - **The sync's categorize step can take several runs.** `categorizeByAi` sends one run per 100 groups, one after
+    another (`CORE/categorize/categorize.ts:31, 207-224`), inside the sync's single-flight lock
+    (`CORE/mercury/sync.ts:263-274`). With a slow local model each run may take up to 4 minutes, so one sync can hold
+    the lock for many minutes; a second sync waits or is refused as today. Accepted for this version (no change to
+    `categorize.ts`, Scope); the owner's live check (Task 11 Step 4) records how long the categorize step took, and a
+    backlog line covers moving categorizing out of the lock if it hurts.
 - **R9: "Not running" is a state and a refusal.**
   - `ProviderState` gains `serverNotRunning` (`CORE/ai/types.ts:37-43`).
   - `AiErrorCode` gains `SERVER_NOT_RUNNING`. Its message is "The local model isn't running. Start Ollama or LM
@@ -328,9 +359,13 @@ a new kind, state, error code and capability touch core, server and UI copies to
     - `404`: `PROVIDER_ERROR`, phrase "Local model: that model isn't on this computer";
     - `429`/`503`: `RATE_LIMITED`;
     - other non-2xx: `PROVIDER_ERROR`.
-  - A refused connection (`fetch` throws with a cause code `ECONNREFUSED`): `SERVER_NOT_RUNNING`. The abort from the
-    timeout: `TIMEOUT`.
-  - A body over 2 MB: `PROVIDER_ERROR`.
+  - A refused connection (`fetch` throws with a cause code `ECONNREFUSED`): `SERVER_NOT_RUNNING`. For `localhost`
+    Node tries `::1` and `127.0.0.1`, and the cause is an `AggregateError` with `code: "ECONNREFUSED"` and an
+    `errors[]` list (checked with Node v26.8.1). The check walks `cause`, and on an `AggregateError` looks at its
+    `.code` and at each entry of `errors[]`. The abort from the timeout: `TIMEOUT`.
+  - **The body is read as a stream with a byte counter** and reading stops at 2 MB, for chat completions and for
+    `/models` alike. A `content-length` over 2 MB is refused before reading; a chunked body with no length is cut
+    off at 2 MB. Over the limit: `PROVIDER_ERROR` (on `/models`, the status's "Couldn't list the models" problem).
   - Messages are fixed text; nothing from the server's body reaches a message, a log or `ai_runs`.
 - **R13: Hosted never registers it.**
   - `books-cloud` isn't on this branch. On H2a it registers no AI provider at all
@@ -338,8 +373,12 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - Task 10 adds to the hosted design's H4 line: "The local-model provider (`local`) is never registered in
     books-cloud: a server can't reach the owner's computer, and a user-set address on a server is a request-forgery
     hole."
-  - Task 11's rebase note asks, once H2a has landed, for a `books-cloud` test that its registry has no provider of
-    kind `"local"`, if by then books-cloud builds one.
+  - Task 4 adds a guard test, `CORE-T/ai-local-hosted.test.ts`: no file under `apps/books-cloud` mentions
+    `createLocalModelProvider`, `isLocalModelProvider`, `loadLocalModelSettings` or `kind: "local"`. It passes
+    trivially today (the folder isn't on this branch) and starts checking the moment H2a lands.
+  - Task 11 Step 6's rebase step is **mandatory**: after H2a lands, re-run the guard over the real `books-cloud`
+    folder, and if books-cloud builds a registry by then, add a test there that it holds no provider of kind
+    `"local"`.
 - **R14: Registration.**
   - Real mode (`BOOKS_AI_PROVIDERS` unset): the local provider comes after the API-key providers
     (`SRV/app.ts:94-104`). It contacts nobody until the owner turns it on or clicks "Check again" (ruling P17,
@@ -348,13 +387,19 @@ a new kind, state, error code and capability touch core, server and UI copies to
     provider. Only e2e sets it, with the mock's address typed in Settings. `aiProvidersFromEnv` gains an optional
     `fetch` for its own test (it stays guarded under Vitest).
   - Any other `BOOKS_AI_LOCAL` value than `on` or unset throws, as `BOOKS_AI_PROVIDERS` does (`SRV/app.ts:91-93`).
+  - A server spawned by a Vitest test (`SRV-T/main.test.ts:11-20` passes `...process.env`, so the child inherits
+    `VITEST`) **dies before it listens** with `BOOKS_AI_LOCAL=on`: `createLocalModelProvider` calls `apiFetch` when
+    it is built, and `apiFetch` throws with no injected fetch under Vitest (as `anthropic.ts:130` and `openai.ts:136`
+    do). So no Vitest test spawns the server with `BOOKS_AI_LOCAL=on`; `loadLocalModelSettings` is tested in core
+    (Task 4). e2e is not under Vitest, so its spawned server builds the provider normally.
 - **R15: Status.**
   - Without `probe`: `connected` with detail "Not checked yet", which shows "Not checked yet"
     (`UI/screens/settings/ai/ProviderRow.tsx:16-21`). Nobody is contacted.
   - With `probe`: `GET {address}/models` (5 s). A refused connection gives `serverNotRunning`; `401`/`403` gives
     `keyInvalid`; any other failure gives `connected` with the problem "Couldn't list the models right now. Check
     again." (as `checkKey`, `CORE/ai/api/openai.ts:124-127`).
-  - On success it remembers the sorted ids for `descriptor.models`.
+  - On success it remembers the sorted ids for `descriptor.models`. The list is untrusted: only string ids of 1–200
+    characters are kept (the same rule as `textModel`), duplicates dropped, at most 500 models.
   - With no text model chosen, the status is `connected` with the problem "Choose a model below." The UI keeps "Use"
     off until a text model is chosen.
   - A run with no text model is refused before sending: `UNSUPPORTED_INPUT`, "Choose a model for the local model in
@@ -379,6 +424,17 @@ a new kind, state, error code and capability touch core, server and UI copies to
     never shortens it or moves it into the schema.
   - Task 4 pins it: the recorded body's text contains every category name from the prompt.
   - No task schema gains an enum of category names in this plan.
+- **R18: After a failed AI reading of a scan, the local model is still offered, and refused cleanly.**
+  - `aiOfferFor` (`CORE/import/review.ts:463-478`) sees only the batch's parse reason. A failed AI reading of a
+    batch with no usable reading sets it to `aiFailed` (`failedReading`, `CORE/import/ai/statement.ts:167-171`), so
+    the original `imageOnly` is lost. If the owner then switches statements to the local model, the review offers
+    "Read with Local model" for that scan.
+  - Clicking it is safe: the adapter refuses the scan before sending (`UNSUPPORTED_INPUT`, the scan message, R6),
+    `readOutcome` rethrows a refusal (`statement.ts:189-196`), so `reextractWithAi` changes nothing and writes no
+    audit row, and the route answers 409 with the scan message.
+  - Accepted rather than fixed: knowing it is a scan would mean reading the stored PDF while building every review,
+    or editing `statement.ts` (Scope keeps it unchanged). Pinned by a test in Task 6. Backlog: keep the original
+    `imageOnly` when an AI reading fails, so the review can say why first.
 
 ---
 
@@ -460,43 +516,66 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - `localModelSettingsSchema` (strict, with `.default`s), `localModelPatchSchema` (partial, strict);
   - `getLocalModelSettings(db)`;
   - `updateLocalModelSettings(db, patch, actor)`. It refuses an address `parseLocalAddress` rejects with a new
-    `LocalModelSettingsError("NOT_LOCAL", message)`. A preset in the patch sets the address from `LOCAL_PRESETS`; a
-    typed address sets the preset to `custom` unless it equals a preset's. A change of address clears both models
-    (they came from the other server's list). It audits `settings.ai_local` before and after in every non-mirror
-    business (reuse `auditCompanies` and `auditEach` from `app-settings.ts`, exporting them if needed) and refuses with
-    `NO_BUSINESS` like `updateAiSettings`. A patch that changes nothing writes nothing.
-- Modify: `CORE/index.ts`: export the two new modules' public names.
-- Test: `CORE-T/ai-local-address.test.ts`, `CORE-T/ai-local-settings.test.ts`.
+    `LocalModelSettingsError("NOT_LOCAL", message)` (its only code). A preset in the patch sets the address from
+    `LOCAL_PRESETS`; a typed address sets the preset to `custom` unless it equals a preset's. A change of address
+    clears both models (they came from the other server's list). It audits `settings.ai_local` before and after in
+    every non-mirror business with `entityId: "ai.local"`. With no business it throws the existing
+    `AiSettingsError("NO_BUSINESS", …)` from `auditCompanies` (R5). A patch that changes nothing writes nothing.
+  - `textModel` and `photoModel`: `z.string().trim().min(1).max(200).nullable()` (R5).
+- Modify: `CORE/settings/app-settings.ts`:
+  - export `auditCompanies`; `auditEach` gains an `entityId` parameter (`updateAiSettings` passes `AI_KEY`) and is
+    exported;
+  - `aiSettingsPatchSchema` refuses a `local` key in `models` (R5); the read schema is unchanged.
+- Modify: `CORE/index.ts`: export the two new modules' public names, including `LocalModelSettingsError`.
+- Modify: `SRV/errors.ts`: map `LocalModelSettingsError` (`NOT_LOCAL` is a 422 with its message), in this task, because
+  `SRV-T/errors.test.ts:360-375` fails for any exported `Error` class with no case.
+- Test: `CORE-T/ai-local-address.test.ts`, `CORE-T/ai-local-settings.test.ts`, `SRV-T/errors.test.ts` (a
+  `LocalModelSettingsError` entry in `codedCases()`, as `AiSettingsError` has at `:328`, with
+  `{ NOT_LOCAL: 422 }`).
 
 - [ ] **Step 1: Write the failing tests.**
   - Address, accepted: `http://localhost:11434/v1`; `http://127.0.0.1:1234/v1`; `http://[::1]:11434/v1`;
     `http://localhost:11434` → `http://localhost:11434/v1`; `http://localhost:11434/` → `…/v1`;
     `HTTP://LOCALHOST:11434/v1/` → `http://localhost:11434/v1`; `http://127.1:11434/v1` and
-    `http://0x7f000001:11434/v1` → `http://127.0.0.1:11434/v1` (the URL parser normalizes them; they are loopback).
+    `http://0x7f000001:11434/v1` → `http://127.0.0.1:11434/v1` (the URL parser normalizes them; they are loopback);
+    `http://localhost:11434/v1?` and `http://localhost:11434/v1#` → `http://localhost:11434/v1` (empty query and
+    fragment dropped, R2).
   - Address, refused: `http://0.0.0.0:11434/v1`; `http://[::ffff:127.0.0.1]/v1` (its hostname reads
     `[::ffff:7f00:1]`); `http://192.168.1.5:11434/v1`;
     `http://localhost.evil.test/v1`; `http://user:pw@localhost:11434/v1`; `http://localhost:11434/v1?x=1`;
     `http://localhost:11434/v1#a`; `ftp://localhost/v1`; `file:///tmp/x`; `""`; `"localhost:11434"`.
   - Settings:
     - `it("reads the default with no row")`;
-    - `it("saving a preset sets its address and audits settings.ai_local")`;
+    - `it("saving a preset sets its address and audits settings.ai_local")`: the audit row's `entity_id` is
+      `"ai.local"`; a `settings.ai` audit from `updateAiSettings` still has `entity_id` `"ai"`;
     - `it("a typed address that isn't on this computer is refused and nothing is saved")`;
+    - `it("with no business, it refuses with AiSettingsError NO_BUSINESS")`;
+    - `it("a model name over 200 characters is refused")`;
     - `it("changing the address clears the models")`;
     - `it("a patch that changes nothing writes no audit row")`;
+    - `it("the AI settings patch refuses models.local")`: `updateAiSettings(db, { models: { local: "x" } }, …)`
+      throws a zod error and saves nothing; `models.anthropic` still saves;
     - `it("the saved AI settings still read: today's shape, and one that names local")`: insert the `ai` row exactly
       as `updateAiSettings` writes it today (`{ enabled: ["anthropic"], defaultProvider: "anthropic", overrides: {},
       models: {}, autoCategorize: false }`) and expect `getAiSettings` to return it unchanged. Then one with
       `enabled: ["local"]` reads too (Review Focus 7).
+  - `SRV-T/errors.test.ts`: `LocalModelSettingsError("NOT_LOCAL", …)` maps to 422 with its message, and the
+    "every error class books-core exports is mapped" test stays green.
 - [ ] **Step 2: Run and see them fail.** Run:
   `npm test -w @maslow/books-core -- test/ai-local-address.test.ts test/ai-local-settings.test.ts`. Expected: FAIL
   (modules missing).
 - [ ] **Step 3: Implement.** Use `new URL(text.trim())` inside `try`. Compare `url.hostname` against the three
-  names, and require `url.username === "" && url.password === "" && url.search === "" && url.hash === ""`.
+  names, and require `url.username === "" && url.password === "" && url.search === "" && url.hash === ""`. Build
+  the saved address as `${url.protocol}//${url.host}${path}` (path without its trailing `/`, or `/v1`), never from
+  `url.href`. In `SRV/errors.ts` add `on(LocalModelSettingsError, (e) => plain(422, e))` beside the
+  `AiSettingsError` line (`:295`).
 - [ ] **Step 4: Confirm no migration.** Run `git status --porcelain packages/books-core/drizzle packages/books-core/src/db/schema.ts`.
   Expected: nothing printed (R1).
-- [ ] **Step 5: Run** the two files and `npm run typecheck`. Expected: PASS.
+- [ ] **Step 5: Run** `npm test -w @maslow/books-core -- test/ai-local-address.test.ts test/ai-local-settings.test.ts
+  test/ai-framework.test.ts && npm test -w @maslow/books-local -- server/test/errors.test.ts server/test/ai.test.ts
+  && npm run typecheck`. Expected: PASS.
 - [ ] **Step 6: Commit.**
-  `git add packages/books-core/src/ai/local-address.ts packages/books-core/src/settings/local-model.ts packages/books-core/src/settings/app-settings.ts packages/books-core/src/index.ts packages/books-core/test/ai-local-address.test.ts packages/books-core/test/ai-local-settings.test.ts`
+  `git add packages/books-core/src/ai/local-address.ts packages/books-core/src/settings/local-model.ts packages/books-core/src/settings/app-settings.ts packages/books-core/src/index.ts packages/books-core/test/ai-local-address.test.ts packages/books-core/test/ai-local-settings.test.ts apps/books-local/server/errors.ts apps/books-local/server/test/errors.test.ts`
 
   ```
   feat(core): keep a local model's address on this computer
@@ -511,8 +590,10 @@ a new kind, state, error code and capability touch core, server and UI copies to
   types or its replies (the Mercury tests and `E2E/fixtures.ts:8` import it):
   - `startOpenAiStyleMock(): Promise<OpenAiStyleMock>` on `127.0.0.1` and port 0, prefix `/v1`;
   - `OpenAiStyleMock`: `{ baseUrl; requests: { method; path; authorization; body: string }[]; on(method, path,
-    reply); reset(); close() }`, where a reply is `{ status?, body?, delayMs?, redirectTo? }` or a function of the
-    request returning one. The server reads each request body (capped at 25 MB) before answering;
+    reply); reset(); close() }`, where a reply is `{ status?, body?, delayMs?, redirectTo?, chunked? }` or a function
+    of the request returning one. With `chunked: true` the body is written in several `res.write` calls with no
+    `content-length` (Node then sends it chunked), for R12's stream cap. The server reads each request body (capped
+    at 25 MB) before answering;
   - helpers: `chatAnswer(content: string, opts?: { finishReason?: string; refusal?: string; usage?: { prompt_tokens:
     number; completion_tokens: number } })` (an OpenAI-style `chat.completion` body), and
     `modelList(ids: string[])` (`{ object: "list", data: [{ id, object: "model", owned_by: "library" }] }`);
@@ -523,7 +604,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
 - [ ] **Step 1: Write the failing test.** `it("answers, records the body, delays and redirects")`. Use
   `globalThis.fetch` against the mock: a `POST /v1/chat/completions` with a JSON body is recorded with that body; a
   `delayMs: 200` route answers after at least 200 ms; a `redirectTo` route answers `302` with `location`; an unknown
-  route is `404`. `closedLocalPort()`'s address refuses a connection.
+  route is `404`. A `chunked: true` route answers with no `content-length` header and the full body. `closedLocalPort()`'s address refuses a connection.
 - [ ] **Step 2: Run and see it fail.** Run: `npm test -w @maslow/books-core -- test/openai-style-mock.test.ts`.
   Expected: FAIL.
 - [ ] **Step 3: Implement.** Close with `server.closeAllConnections()` as the Mercury mock does
@@ -558,7 +639,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - Keep each function under about 50 lines: `request()`, `readAnswer()`, `fromHttpStatus()`, `fromThrown()`.
 - Modify: `CORE/ai/registry.ts`: export `loadLocalModelSettings(db, registry)` (R5) here or in
   `CORE/settings/local-model.ts`, whichever avoids an import cycle; `CORE/index.ts` exports it and the factory.
-- Test: `CORE-T/ai-local.test.ts`.
+- Test: `CORE-T/ai-local.test.ts`; `CORE-T/ai-local-hosted.test.ts` (R13's guard).
 
 - [ ] **Step 1: Write the failing tests.** Every test starts `startOpenAiStyleMock()`, builds the provider with
   `fetch: globalThis.fetch` and a memory secret store, and `configure`s it with `address: mock.baseUrl`.
@@ -568,6 +649,14 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - `it("with probe, lists the models and remembers them")`: `GET /v1/models` answers `modelList(["qwen2.5:7b",
     "llama3.1:8b"])` → `connected`; `descriptor.models` is sorted.
   - `it("a refused connection is serverNotRunning")`: address `await closedLocalPort()`.
+  - `it("a refused connection on localhost is serverNotRunning too")`: the same closed port with the host swapped to
+    `localhost` (`http://localhost:<port>/v1`, as both presets use). Node tries `::1` and `127.0.0.1` and throws an
+    `AggregateError` cause (R12). Expect `serverNotRunning` from `status({ probe: true })` and
+    `SERVER_NOT_RUNNING` from `run`.
+  - `it("the model list keeps only sane ids")`: `/v1/models` answers ids including a 201-character id, a number and a
+    duplicate; `descriptor.models` holds only the valid, unique, sorted string ids (R15).
+  - `it("a /models answer over 2 MB is cut off")`: a chunked 3 MB body with no `content-length` → `connected` with
+    the "Couldn't list the models right now" problem; `descriptor.models` unchanged.
   - `it("401 is keyInvalid; a saved key is sent as a bearer token; none is sent without one")`.
   - `it("no text model: connected, with 'Choose a model below.'")`.
   - `it("a text run sends chat completions with a strict json_schema and parses the content")`: answer
@@ -578,8 +667,17 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - `it("unwraps a fenced json answer")`: content "```json\n{\"ok\":true}\n```".
   - `it.each` over the answer cases of R12: broken JSON → `INVALID_OUTPUT`; schema mismatch → `INVALID_OUTPUT`;
     empty content → `NO_STRUCTURED_OUTPUT`; `finish_reason: "length"` → `NO_STRUCTURED_OUTPUT`; a `refusal` →
-    `REFUSED`; `404` → `PROVIDER_ERROR`; `429` and `503` → `RATE_LIMITED`; `500` → `PROVIDER_ERROR`; a 3 MB body →
+    `REFUSED`; `404` → `PROVIDER_ERROR`; `429` and `503` → `RATE_LIMITED`; `500` → `PROVIDER_ERROR`; a 3 MB body
+    with a `content-length` → `PROVIDER_ERROR`; a 3 MB **chunked** body with no `content-length` →
     `PROVIDER_ERROR`. For each, the message contains none of the server's body text.
+  - `it("runs on its own text model, whatever req.model or models.local say")`: `run({ …, model: "other" })` sends
+    `model` = the configured text model and returns it as the run's model. Through `runAiTask`, with an `ai` row
+    written directly with `models: { local: "stray" }`, the recorded request and the `ai_runs` row use the text
+    model (R5).
+  - `it("loadLocalModelSettings configures the registry's local provider")`: save `ai.local` with
+    `updateLocalModelSettings`, call `loadLocalModelSettings(db, registry)`, and `descriptor.defaultModel` is the
+    saved text model; with a registry that holds no local provider it does nothing and doesn't throw. (This replaces
+    a start-up test in `SRV-T/main.test.ts`, R14.)
   - `it("a slow answer times out")`: a `delayMs: 500` route and `req.timeoutMs: 100` → `TIMEOUT`.
   - `it("a redirect is never followed")`: `redirectTo: "http://127.0.0.1:9/v1/chat/completions"` → a failure, and
     the mock saw exactly one request.
@@ -598,14 +696,23 @@ a new kind, state, error code and capability touch core, server and UI copies to
     `await closedLocalPort()`, one waiting group. `categorizeWaiting` (`CORE/categorize/categorize.ts:238`) gives
     `aiFailed` with code `SERVER_NOT_RUNNING`, no `ai_runs` row, and the entries stay in Uncategorized. If the outcome
     turns into owner text (a Needs-you note), `findRetiredWords` over it is `[]`.
+  - `CORE-T/ai-local-hosted.test.ts`: `it("books-cloud never uses the local provider")`. Walk every `.ts`/`.tsx`
+    file under `apps/books-cloud` (resolved from the test file; a missing folder means no files) and expect none to
+    contain `createLocalModelProvider`, `isLocalModelProvider`, `loadLocalModelSettings` or `kind: "local"`. It
+    passes trivially on this branch (R13).
 - [ ] **Step 2: Run and see them fail.** Run: `npm test -w @maslow/books-core -- test/ai-local.test.ts`. Expected:
   FAIL (module missing).
-- [ ] **Step 3: Implement.** Read the response with `await res.text()` after checking `content-length` and the
-  length of the text against 2 MB. Find the refused-connection cause by walking `error.cause` for `code ===
-  "ECONNREFUSED"`. An abort from `AbortSignal.timeout` throws a `DOMException` named `TimeoutError`.
-- [ ] **Step 4: Run** `npm test -w @maslow/books-core -- test/ai-local.test.ts test/ai-framework.test.ts
-  test/categorize.test.ts && npm run typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit.** `git add packages/books-core/src/ai/api/local-openai.ts packages/books-core/src/ai/registry.ts packages/books-core/src/index.ts packages/books-core/test/ai-local.test.ts packages/books-core/test/categorize.test.ts`
+- [ ] **Step 3: Implement.**
+  - Read every response body (chat completions and `/models`) through one helper that refuses a `content-length`
+    over 2 MB, then reads `res.body` with a reader and a byte counter, cancels the reader and fails as soon as the
+    count passes 2 MB, and decodes with `TextDecoder` at the end. Never `res.text()` or `res.json()` on its own.
+  - Find the refused-connection cause by walking `error.cause`; on each step check `.code === "ECONNREFUSED"`, and
+    on an `AggregateError` also each entry of `.errors` (R12).
+  - An abort from `AbortSignal.timeout` throws a `DOMException` named `TimeoutError`.
+  - The run's `model` is always the held `textModel` (or `photoModel` for an image), never `req.model` (R5).
+- [ ] **Step 4: Run** `npm test -w @maslow/books-core -- test/ai-local.test.ts test/ai-local-hosted.test.ts
+  test/ai-framework.test.ts test/categorize.test.ts && npm run typecheck`. Expected: PASS.
+- [ ] **Step 5: Commit.** `git add packages/books-core/src/ai/api/local-openai.ts packages/books-core/src/ai/registry.ts packages/books-core/src/index.ts packages/books-core/test/ai-local.test.ts packages/books-core/test/ai-local-hosted.test.ts packages/books-core/test/categorize.test.ts`
   (plus `packages/books-core/src/settings/local-model.ts` if `loadLocalModelSettings` went there)
 
   ```
@@ -619,13 +726,16 @@ a new kind, state, error code and capability touch core, server and UI copies to
 **Files:**
 - Modify: `CORE/ai/api/local-openai.ts`:
   - `pdfAsText(path): Promise<{ ok: true; text: string } | { ok: false; message: string }>` (R6), using
-    `readPdfText`, `toLines` (`CORE/import/pdf/extract.ts:44, 84`), `isImageOnly`
+    `readPdfText`, `toLines` (`CORE/import/pdf/extract.ts:38, 85`), `isImageOnly`
     (`CORE/import/pdf/image-only.ts:7`) and `PdfLimitError`;
   - an image (`image/png|jpeg|webp|gif`) becomes `{ type: "image_url", image_url: { url: "data:<type>;base64,…" } }`
     through `encodedFile` (`CORE/ai/api/http-errors.ts:41-45`), and the request's `model` is `photoModel` (R7). With no
     photo model, `UNSUPPORTED_INPUT`, "Choose a model for receipt photos in Settings → AI providers."
     (`inputRefusal` normally stops this first, because `image` is false then);
   - any other media type: `UNSUPPORTED_INPUT`.
+- Modify: `CORE/ai/run.ts`, `inputRefusal` (`:40-50`): for an image and a provider with `pdfText` but not `image`,
+  return "Choose a model for receipt photos in Settings → AI providers, or another provider for receipts." (R7). Every
+  other refusal text is unchanged.
 - Test: `CORE-T/ai-local.test.ts` (new `describe("files")`), `CORE-T/ai-statement.test.ts`,
   `CORE-T/receipts.test.ts`.
 
@@ -643,8 +753,9 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - `it("a photo goes to the photo model as a data URL")`: a PNG receipt; the body's `model` is the photo model and
     has one `image_url` part starting `data:image/png;base64,`.
   - `it("with no photo model, a photo receipt is refused before sending")`: through `runAiTask`, task `receipt`, a PNG
-    → `UNSUPPORTED_INPUT` from `inputRefusal`, which names receipts ("can't read images. Choose another provider for
-    receipts …", `CORE/ai/run.ts:48-49`); no request.
+    → `UNSUPPORTED_INPUT` from `inputRefusal` with the message "Choose a model for receipt photos in Settings → AI
+    providers, or another provider for receipts." (R7); no request; `findRetiredWords` over the message is `[]`. A
+    provider with neither `image` nor `pdfText` still gets today's "can't read images" text.
   - In `CORE-T/ai-statement.test.ts`: `it("Read with the local model reads a text PDF statement and it ties out")`.
     Stage a PDF batch whose layout the local reader doesn't know, or reuse the file's existing "difference" setup,
     with the local provider as the statement provider and the mock answering `statementJson(truth)`
@@ -657,8 +768,9 @@ a new kind, state, error code and capability touch core, server and UI copies to
   `npm test -w @maslow/books-core -- test/ai-local.test.ts test/ai-statement.test.ts test/receipts.test.ts`.
   Expected: FAIL.
 - [ ] **Step 3: Implement.** Keep `receipts.ts`, `statement.ts`, `categorize.ts` and `suggest.ts` unchanged (Scope).
-- [ ] **Step 4: Run** the three files and `npm run typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit.** `git add packages/books-core/src/ai/api/local-openai.ts packages/books-core/test/ai-local.test.ts packages/books-core/test/ai-statement.test.ts packages/books-core/test/receipts.test.ts`
+- [ ] **Step 4: Run** the three files, `test/ai-framework.test.ts` (it holds today's `inputRefusal` tests) and
+  `npm run typecheck`. Expected: PASS.
+- [ ] **Step 5: Commit.** `git add packages/books-core/src/ai/api/local-openai.ts packages/books-core/src/ai/run.ts packages/books-core/test/ai-local.test.ts packages/books-core/test/ai-statement.test.ts packages/books-core/test/receipts.test.ts`
 
   ```
   feat(core): read statements and receipts with a local model
@@ -671,7 +783,8 @@ a new kind, state, error code and capability touch core, server and UI copies to
 **Files:**
 - Modify: `CORE/import/review.ts`, `aiOfferFor` (`:463-478`):
   - offer `{ providerId, label }` when the chosen statement provider is on and either `capabilities.pdf`, or
-    `capabilities.pdfText` and the batch's reading did not fail as `imageOnly`;
+    `capabilities.pdfText` and the batch's reading did not fail as `imageOnly` (a scan already marked `aiFailed` is
+    still offered, R18);
   - for a scan with a `pdfText`-only provider, return `{ reason: LOCAL_SCAN_HINT }`, a new export next to
     `TURN_ON_AI_HINT` (`:453`): "A local model can't read a scan. Choose another provider for statements in Settings →
     AI providers, or type the rows yourself.";
@@ -685,6 +798,11 @@ a new kind, state, error code and capability touch core, server and UI copies to
     `difference`): `aiOffer.label === "Local model (Ollama or LM Studio)"`.
   - `it("for a scan, says a local model can't read it")`: `imageOnly` → `{ reason: LOCAL_SCAN_HINT }`.
   - `it("a cloud provider is still offered for a scan")`: the fake provider (pdf: true) → offered, unchanged.
+  - `it("after a failed AI reading of a scan, local is offered and refused cleanly")` (R18): stage a scan, make the
+    fake's reading fail (the batch's parse reason becomes `aiFailed`), switch statements to the local provider. The
+    review offers "Read with Local model"; `reextractWithAi` throws `AiTaskError` `UNSUPPORTED_INPUT` with the scan
+    message; the batch (parse reason, message, rows) is unchanged, no `import.reextract` audit row is written and the
+    mock saw no `POST /v1/chat/completions`.
   - `it("the new words speak plainly")`: `findRetiredWords` (`../../books-ui/src/help/retired.ts`, as
     `CORE-T/plain-words-core.test.ts:7` imports it) over `LOCAL_SCAN_HINT`, `aiErrorMessage("SERVER_NOT_RUNNING")`
     and the adapter's refusal messages (export them from `local-openai.ts`) is `[]` for each.
@@ -708,19 +826,22 @@ a new kind, state, error code and capability touch core, server and UI copies to
 - Modify: `SRV/app.ts`:
   - `aiProvidersFromEnv(env, secrets, fetch?)` (`:85-95`): real mode appends `createLocalModelProvider({ secrets,
     fetch })` after `apiKeyProviders`; fake mode adds it only with `BOOKS_AI_LOCAL=on` (R14).
-- Modify: `SRV/main.ts`: in `main()` (`:136-160`), after `openDatabase` and before `listen`, `await
-  loadLocalModelSettings(db, opts.ai.registry)`. A failure is logged as `local-model settings: <code>` and is not
-  fatal (as `backfillOwnerPicks`, `:102-112`).
+- Modify: `SRV/main.ts`: in `main()` (`:136-160`), after `openDatabase` and before `listen`, one awaited
+  `loadLocalModelSettings(db, opts.ai.registry)`. A failure is logged as `local-model settings: <code>` and is not
+  fatal (as `backfillOwnerPicks`, `:102-112`). Nothing else changes there; the loading itself is tested in core
+  (Task 4), not by spawning the server (R14).
 - Modify: `SRV/routes/ai.ts`:
   - `GET /api/ai/local` → `getLocalModelSettings(db)` plus `presets: LOCAL_PRESETS`;
   - `PUT /api/ai/local` → `updateLocalModelSettings(db, parse(localModelPatchSchema, req.body), ACTOR)`, then
     `loadLocalModelSettings(db, deps.registry)` and `deps.registry.forgetCheck("local")`. `LocalModelSettingsError`
-    `NOT_LOCAL` is a 422 with its message; `NO_BUSINESS` as for `/settings`;
+    `NOT_LOCAL` is a 422 with its message (mapped in Task 2); no business is the existing `AiSettingsError`
+    `NO_BUSINESS`, a 409 as for `/settings`;
   - `providerOf`'s `takesKey` accepts kind `"api"` or `"local"` (R4).
-- Modify: `SRV/errors.ts`: map `LocalModelSettingsError` (422).
 - Modify: `apps/books-local/contract/api-contract.ts` and `UI/api/types.ts`: the `GET/PUT /ai/local` body types
   (`LocalModelSettings`, `LocalModelPatch`, `presets`).
-- Test: `SRV-T/ai.test.ts`, `SRV-T/main.test.ts`.
+- Test: `SRV-T/ai.test.ts`. `SRV-T/main.test.ts` is **not** edited, and no test spawns the server with
+  `BOOKS_AI_LOCAL=on` (the child inherits `VITEST` and dies building the provider, R14); it is run once to show the
+  `main.ts` change didn't break start-up.
 
 - [ ] **Step 1: Write the failing tests.**
   - `ai.test.ts`:
@@ -735,15 +856,13 @@ a new kind, state, error code and capability touch core, server and UI copies to
     - `it("PUT and DELETE /api/ai/providers/local/key work; a CLI's still 404")`.
     - `it("Test a run works on the local provider")`: `POST /api/ai/providers/local/test` with the mock answering
       `{"ok":true}` → `{ ok: true }`.
-  - `main.test.ts`: `it("loads the saved local settings at start")`. Save `ai.local` in the test database, start as
-    the file's other tests do (with `BOOKS_AI_PROVIDERS: "fake"` and `BOOKS_AI_LOCAL: "on"`), and the listing shows
-    the saved text model. If `main.test.ts` can't inject a fetch into the spawned server, test
-    `loadLocalModelSettings` directly in core instead and say so in the report.
+    - `it("PUT /api/ai/settings refuses models.local")`: 400 `VALIDATION_ERROR`, nothing saved (R5).
 - [ ] **Step 2: Run and see them fail.** Run:
-  `npm test -w @maslow/books-local -- server/test/ai.test.ts server/test/main.test.ts`. Expected: FAIL.
+  `npm test -w @maslow/books-local -- server/test/ai.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the two files and `npm run typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit.** `git add apps/books-local/server/app.ts apps/books-local/server/main.ts apps/books-local/server/routes/ai.ts apps/books-local/server/errors.ts apps/books-local/server/test/ai.test.ts apps/books-local/server/test/main.test.ts apps/books-local/contract/api-contract.ts packages/books-ui/src/api/types.ts`
+- [ ] **Step 4: Run** `npm test -w @maslow/books-local -- server/test/ai.test.ts server/test/errors.test.ts
+  server/test/main.test.ts && npm run typecheck`. Expected: PASS (`main.test.ts` unchanged).
+- [ ] **Step 5: Commit.** `git add apps/books-local/server/app.ts apps/books-local/server/main.ts apps/books-local/server/routes/ai.ts apps/books-local/server/test/ai.test.ts apps/books-local/contract/api-contract.ts packages/books-ui/src/api/types.ts`
 
   ```
   feat(local): serve the local model's settings and register it
@@ -759,7 +878,10 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - an "Address" field with "Save address", showing a 422's message;
   - after a check, "Model for text" (required) and "Model for receipt photos (optional)" selects from
     `descriptor.models`;
-  - the optional key, reusing `KeyDialog` (`UI/screens/settings/ai/KeyDialog.tsx`);
+  - the optional key, reusing `KeyDialog` (`UI/screens/settings/ai/KeyDialog.tsx`). Its title is built from
+    `apiName` (`ProviderRow.tsx:35`, `${vendor} API`), which would read "Add Local API key". For kind `"local"`,
+    `KeyDialog` titles itself "Add a key for the local model (only if LM Studio asks for one)" (or "Replace the key
+    for the local model"), and the row's button says "Add key (optional)";
   - help text, in this order:
     - "Runs on this Mac with Ollama or LM Studio. Files stay on this computer.";
     - "For text, try llama3.1 or qwen2.5. For receipt photos, try qwen2.5vl or gemma3.";
@@ -779,8 +901,13 @@ a new kind, state, error code and capability touch core, server and UI copies to
     - suggestions: `structuredJson`.
     A local provider with no photo model is selectable for receipts, labelled "Local model (Ollama or LM Studio) —
     PDF receipts only until you choose a photo model";
-  - `UI/api/client.ts` and `UI/api/hooks.ts`: `ai.local()` and `ai.updateLocal(patch)`, the hook invalidating the
-    providers query;
+  - `UI/api/client.ts` and `UI/api/hooks.ts`, in the existing flat style (`aiSettings`, `updateAiSettings`,
+    `client.ts:432-445`; `useUpdateAiSettings = useAiWrite(…)`, `hooks.ts:818`):
+    - `localModelSettings(signal?)` (`GET /ai/local`) and `updateLocalModelSettings(patch)` (`PUT /ai/local`) in
+      `client.ts`, appended after `testAiProvider`;
+    - `useLocalModelSettings()` (a query under `queryKeys.ai("local")`) and `useUpdateLocalModelSettings()` (via
+      `useAiWrite`, whose `queryKeys.ai()` invalidation, `hooks.ts:811`, refreshes the providers listing and the
+      local settings together) in `hooks.ts`;
   - `UI/help/glossary.ts`: **append** one entry at the end of `GLOSSARY`: `{ id: "local-model", term: "Local model",
     meaning: "An AI that runs on this Mac (Ollama or LM Studio), so your files stay on this computer", cpaWord: "local
     LLM" }`.
@@ -795,6 +922,9 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - `it("choosing models saves textModel and photoModel")`.
   - `it("Use stays off until a text model is chosen")`.
   - `it("Not running says how to start it")`: state `serverNotRunning` shows "Not running" and the sign-in hint.
+  - `it("the local key dialog doesn't call it an API key")`: opening the key dialog on the local row shows the title
+    "Add a key for the local model (only if LM Studio asks for one)"; no text on the local row contains "Local API".
+    An API provider's dialog still reads "Add OpenAI API key".
   - `it("local can be chosen for statements, receipts and suggestions")`: with `local` on, each of the three task
     selects has an enabled option "Local model (Ollama or LM Studio)…", and with no photo model the receipts option
     says "PDF receipts only until you choose a photo model".
@@ -882,13 +1012,18 @@ a new kind, state, error code and capability touch core, server and UI copies to
     "Corrected by the plan `2026-12-19-local-ai-models.md`, rulings R4, R7, R8 and R10; the plan wins where they
     differ."
 - Create: `docs/superpowers/specs/2026-12-19-local-ai-models-outcome.md` as a placeholder with `## What shipped`,
-  `## Rulings` (R1–R17 copied from this plan, plus any added during the build as R18+), `## Owner steps`,
+  `## Rulings` (R1–R18 copied from this plan, plus any added during the build as R19+), `## Owner steps`,
   `## How to walk through it on a copy`, `## Backlog` and `## Test counts`. Seed the backlog with:
   - reading scanned PDFs locally (OCR, or a vision model on page images);
   - detecting a photo model from Ollama's `/api/show` or LM Studio's `/api/v0/models`, instead of asking;
   - a per-model context-length setting;
   - streaming progress for long local runs;
-  - an address on another computer on the owner's network (refused by R2), if the owner ever asks.
+  - an address on another computer on the owner's network (refused by R2), if the owner ever asks;
+  - keep a batch's original `imageOnly` when an AI reading fails, so the review says why before offering the local
+    model (R18);
+  - move the sync's AI categorize step out of the sync's single-flight lock if slow local runs hold it too long (R8);
+  - note for owners: going back to a build from before this branch after choosing the local model resets the AI
+    choices to "nothing on" (R5).
 
 - [ ] **Step 1:** Make the edits.
 - [ ] **Step 2:** Run `npx biome check packages apps scripts biome.json package.json` (docs aren't linted, but the
@@ -923,15 +1058,15 @@ a new kind, state, error code and capability touch core, server and UI copies to
      example `qwen2.5vl`).
   2. On the copy from Step 3, the owner turns on the local model and chooses it for all three tasks.
   3. The owner runs "Test a run", reads one text-PDF statement with "Read with Local model", one receipt photo, one PDF
-     receipt and one Sync categorize.
+     receipt and one Sync categorize (noting how long the categorize step took, R8).
   4. The owner pastes back, per task: the model, whether it worked, the time taken, and the code of any failure.
      Never the file, the answer or any figure.
   5. The agent records the results in the outcome doc. A photo model that doesn't follow the schema, or a context
-     limit that cut a statement, goes in as a ruling (R18+) or a backlog line.
+     limit that cut a statement, goes in as a ruling (R19+) or a backlog line.
 - [ ] **Step 5: Outcome doc.**
   - Fill in `docs/superpowers/specs/2026-12-19-local-ai-models-outcome.md`:
     - what shipped;
-    - every ruling (R1–R17 plus R18+ from the build, each with why);
+    - every ruling (R1–R18 plus R19+ from the build, each with why);
     - the owner-step results;
     - the walkthrough recipe;
     - the backlog;
@@ -954,17 +1089,66 @@ a new kind, state, error code and capability touch core, server and UI copies to
       in H2a's `write-lock.test.ts` style;
     - `SRV/app.ts`, `SRV/errors.ts`, `SRV/routes/ai.ts` (H2a reshapes all three; keep H2a's shape and re-add the
       local registration, the 422 mapping, `SERVER_NOT_RUNNING` in `AI_REFUSALS`, and the `/local` routes);
-    - `SRV-T/ai.test.ts`, `SRV-T/errors.test.ts`, `SRV-T/main.test.ts`, `SRV-T/helpers.ts`;
+    - `SRV-T/ai.test.ts`, `SRV-T/errors.test.ts`, `SRV-T/helpers.ts` (`SRV/main.ts` too, for the one
+      `loadLocalModelSettings` call);
     - `CORE-T/receipts.test.ts`: H2a rewrites `CORE/receipts/receipts.ts` (a company lock and `stillOurs` around the
       read); Task 5's two local-receipt tests must still pass on its shape;
     - `E2E/fixtures.ts` if H2a changed it (this branch makes its ports configurable, Task 9);
-    - books-cloud: confirm it still registers no AI provider. If it now builds a registry, add a test that it holds no
-      provider of kind `"local"` (R13).
+    - `docs/superpowers/specs/2026-12-01-hosted-multi-business-design.md` (H2a may edit it; Task 10 appends R13's
+      sentence next to the bring-your-own-key lines; keep both sides);
+    - **books-cloud (mandatory, R13):** run `CORE-T/ai-local-hosted.test.ts` again and confirm it now scans real
+      files under `apps/books-cloud` (it must find at least one file, or say why). Confirm books-cloud still
+      registers no AI provider; if it now builds a registry, add a books-cloud test that it holds no provider of kind
+      `"local"`. Record the result in the outcome doc.
   - **After the OFX import lands**, expect conflicts in:
     - `CORE/import/review.ts` (OFX edits next to `aiOfferFor`, `:470`);
     - `CORE/import/ai/statement.ts` (OFX's format check at `:178`; this branch doesn't edit the file, so it should
       apply cleanly);
+    - `CORE/index.ts` (both branches append exports), `UI/api/client.ts` (both append methods), and, if OFX touched
+      them, `UI/api/types.ts` and `apps/books-local/contract/api-contract.ts`. Keep both sides' appended lines;
     - `UI/help/glossary.ts`, `README.md`, `docs/project-history.md`. Keep both sides' appended entries, OFX's first.
       (This branch doesn't edit either shared plain-words guard file.)
   - **Whichever lands last re-takes the count baselines from `main`** before writing counts into the outcome doc,
     project history and CLAUDE.md.
+
+## Review notes (2026-12-19, plan review; each finding checked against the code)
+
+Fixed:
+- **`LocalModelSettingsError` and `SRV-T/errors.test.ts:360-375`.** Confirmed: the test fails for any exported
+  `Error` class with no case. The mapping (422) and its `codedCases()` entry moved into Task 2, with the server test in
+  its run and commit; Task 7 no longer touches `SRV/errors.ts`.
+- **`main.test.ts` with `BOOKS_AI_LOCAL=on`.** Confirmed: `start()` spawns with `...process.env`, so the child
+  inherits `VITEST` and `apiFetch` throws while the provider is built. The case is dropped; `loadLocalModelSettings`
+  is tested in core (Task 4); `main.test.ts` is run unchanged (R14, Task 7). Two findings said the same; both fixed.
+- **`auditEach` hard-codes `entityId: AI_KEY`, and `auditCompanies` throws `AiSettingsError`.** Confirmed
+  (`app-settings.ts:65-77`). `auditEach` gains an `entityId`; the audit row's `"ai.local"` is tested; no business is
+  the existing `AiSettingsError("NO_BUSINESS")` (R5, Task 2).
+- **A scan after a failed AI reading.** Confirmed (`failedReading`, `statement.ts:167-171`). Accepted and pinned:
+  ruling R18, a Task 6 test, and a backlog line. `readOutcome` rethrows refusals (`statement.ts:189-196`), so the
+  batch is unchanged. Two findings said the same.
+- **Empty `?` or `#` in the address.** The saved address is built from its parts; both cases are pinned (R2, Task 2).
+- **Client and hook names.** Confirmed: `client.ts` is a flat object and hooks use `useAiWrite`. Renamed to
+  `localModelSettings` / `updateLocalModelSettings` and `useLocalModelSettings` / `useUpdateLocalModelSettings`
+  (Task 8).
+- **"Add Local API key".** Confirmed (`apiName`, `ProviderRow.tsx:35`; `KeyDialog.tsx:55`). Task 8 gives the local
+  dialog its own title and pins it.
+- **Line references.** `readPdfText` is `extract.ts:38` and `toLines` `:85`; fixed in the Architecture and Task 5.
+- **A stray `models.local`.** Confirmed (`run.ts:111`; `models` keyed by every provider id). Enforced twice: the
+  patch schema refuses it, and the adapter always runs on its own models (R5, Tasks 2, 4, 7).
+- **Unbounded reads and untrusted model ids.** The body is read as a stream with a byte counter for chat completions
+  and `/models`; ids are filtered to 1–200 characters, at most 500; `textModel`/`photoModel` get `.max(200)`
+  (R5, R12, R15, Tasks 2–4).
+- **`localhost` and `AggregateError`.** Added the `localhost` closed-port case and the `errors[]` walk (R12, Task 4).
+- **The photo-receipt message with no photo model.** Confirmed (`inputRefusal` answers first). `inputRefusal` now
+  points to the photo model for a `pdfText` provider without `image` (R7, Task 5).
+- **Hosted guard only optional.** A guard test now runs on this branch (Task 4) and the rebase step is mandatory
+  (R13, Task 11 Step 6).
+- **Rebase lists.** Added `CORE/index.ts`, `UI/api/client.ts` (and `UI/api/types.ts`, the contract) to the OFX list,
+  and the hosted design spec to the H2a list.
+- **The sync's categorize step under the lock.** Recorded in R8, the owner's live check and the backlog.
+- **R5's rationale.** Rephrased: the separate row keeps the `ai` schema small; a downgrade after choosing local resets
+  AI choices to "nothing on", which is harmless and noted.
+
+Rejected:
+- **`STALE_READ_MS` at `receipts.ts:36`.** It is at `:35` (`const STALE_READ_MS = 5 * 60_000;`), as the plan says;
+  the reference is kept.
