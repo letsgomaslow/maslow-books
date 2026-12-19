@@ -148,6 +148,64 @@ describe("ofx batches", () => {
   });
 });
 
+describe("ofx batches: the same id with another amount (R8)", () => {
+  const ofx = { format: "ofx" as const };
+  const withId = (date: string, description: string, cents: bigint, id: string) =>
+    row(date, description, cents, { bankRef: `ofx:${id}` });
+  const DIFFERS =
+    "Your bank's file has a transaction on Mar 5, 2026 with the same id as one brought in earlier, but a different amount. Check which is right.";
+  const warningsOf = async (batchId: string) => (await getBatchReview(db, books.companyId, batchId)).warnings;
+  const storedWarnings = async (batchId: string) =>
+    (await db.select().from(importBatches).where(eq(importBatches.id, batchId)))[0]?.warnings;
+
+  it("warns once, live: gone when the earlier file is undone, and never stored", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    await postBatch(db, books.companyId, first, "test");
+    const second = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -475n, "A1")], ofx);
+    const stored = await storedWarnings(second);
+    expect((await warningsOf(second)).filter((w) => w === DIFFERS)).toHaveLength(1);
+    await undoBatch(db, books.companyId, first, "test");
+    expect(await warningsOf(second)).not.toContain(DIFFERS);
+    expect(await storedWarnings(second)).toEqual(stored);
+    expect(stored).not.toContain(DIFFERS);
+  });
+
+  it("an earlier file never warns about a later one", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    await postBatch(db, books.companyId, first, "test");
+    const second = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -475n, "A1")], ofx);
+    expect(await warningsOf(second)).toContain(DIFFERS);
+    expect(await warningsOf(first)).not.toContain(DIFFERS);
+  });
+
+  it("shifted ids with other amounts raise no warning", async () => {
+    const first = await books.stage(
+      checking.id,
+      [
+        withId("2026-03-05", "A", -100n, "1"),
+        withId("2026-03-06", "B", -200n, "2"),
+        withId("2026-03-07", "C", -300n, "3"),
+      ],
+      ofx,
+    );
+    await postBatch(db, books.companyId, first, "test");
+    const shifted = [
+      withId("2026-03-05", "D", -150n, "2"),
+      withId("2026-03-06", "E", -250n, "3"),
+      withId("2026-03-07", "F", -350n, "4"),
+    ];
+    const second = await books.stage(checking.id, shifted, ofx);
+    expect((await warningsOf(second)).some((w) => w.includes("same id"))).toBe(false);
+  });
+
+  it("only bank files warn: a CSV with the same reference doesn't", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    await postBatch(db, books.companyId, first, "test");
+    const csv = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -475n, "A1")]);
+    expect(await warningsOf(csv)).not.toContain(DIFFERS);
+  });
+});
+
 describe("post", () => {
   it("rows the owner categorized in import review post reviewed; rule rows post unreviewed", async () => {
     const batchId = await books.stage(checking.id, [

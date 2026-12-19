@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BooksDb } from "../src/db/client.ts";
 import { bankTransactions, importBatches, mercuryTransactions, sourceAccounts } from "../src/db/schema.ts";
+import { readOfx } from "../src/import/ofx/read.ts";
 import {
   createCompany,
   discardBatch,
@@ -9,6 +10,7 @@ import {
   fingerprint,
   getBatchReview,
   importMercuryExport,
+  type NormalizedRow,
   normalizeDescription,
   postBatch,
   similarity,
@@ -17,6 +19,7 @@ import {
 } from "../src/index.ts";
 import { MINI_EXPORT, newTestDb } from "./helpers.ts";
 import { type Books, booksFor, extractRows, row, starterBooks } from "./import-helpers.ts";
+import { ofxFile, type TxnSpec } from "./ofx-fixtures.ts";
 
 let db: BooksDb;
 let books: Books;
@@ -335,5 +338,141 @@ describe("Mercury-export rows are candidates", () => {
     } finally {
       await working.close();
     }
+  });
+});
+
+describe("bank file ids (OFX)", () => {
+  type StageOpts = Parameters<Books["stage"]>[2];
+  const ofx: StageOpts = { format: "ofx" };
+  const withId = (date: string, description: string, cents: bigint, id: string) =>
+    row(date, description, cents, { bankRef: `ofx:${id}` });
+  const posted = async (accountId: string, rows: NormalizedRow[], opts: StageOpts = ofx) => {
+    const id = await books.stage(accountId, rows, opts);
+    await postBatch(db, books.companyId, id, "test");
+    return id;
+  };
+  /** One row read from a made-up bank file by the real reader (dates as R9 reads them). */
+  const readRow = (kind: "bank" | "card", txn: TxnSpec): NormalizedRow => {
+    const file = readOfx(ofxFile({ statements: [{ kind, txns: [txn] }] }));
+    if (file.kind !== "ok") throw new Error(file.reason);
+    const [only] = file.blocks[0]?.rows ?? [];
+    if (!only) throw new Error("no row");
+    return only;
+  };
+
+  it("a real repeat under other words is a duplicate by its id, and skips", async () => {
+    await posted(checking.id, [
+      withId("2026-03-02", "Amazon Marketplace", -2599n, "A1"),
+      withId("2026-03-04", "Amazon Marketplace", -1250n, "A2"),
+      withId("2026-03-06", "Northwind Cloud", -12000n, "A3"),
+    ]);
+    const again = [withId("2026-03-04", "AMZN MKTP", -1250n, "A2"), withId("2026-03-06", "NW CLD SVCS", -12000n, "A3")];
+    const r = await review(await books.stage(checking.id, again, ofx));
+    expect(r.rows.map((x) => [x.status, x.decision])).toEqual([
+      ["duplicate", "skip"],
+      ["duplicate", "skip"],
+    ]);
+  });
+
+  it("per-file numbering on recurring charges never skips the new charge (R8)", async () => {
+    await posted(checking.id, [
+      withId("2026-01-28", "COFFEE CLUB", -500n, "1"),
+      withId("2026-01-29", "COFFEE CLUB", -500n, "2"),
+    ]);
+    const next = [withId("2026-01-29", "COFFEE CLUB", -500n, "1"), withId("2026-01-30", "COFFEE CLUB", -500n, "2")];
+    const [jan29, jan30] = (await review(await books.stage(checking.id, next, ofx))).rows;
+    expect(jan29).toMatchObject({ status: "duplicate", decision: "skip", duplicateOf: { date: "2026-01-29" } });
+    // FITID 2 is Jan 29 in the first file, so there is no id match. The fingerprint matcher still calls the Jan 30
+    // charge probable (Jan 28's $5.00, two days back, same words): the owner decides; it is never a skipped duplicate.
+    expect(jan30).toMatchObject({ status: "probableDuplicate", decision: null, duplicateOf: { date: "2026-01-28" } });
+  });
+
+  it("the same id on the same date with another amount is not a duplicate", async () => {
+    await posted(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")]);
+    const r = await review(await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -475n, "A1")], ofx));
+    expect(r.rows[0]).toMatchObject({ status: "new", duplicateOf: null });
+  });
+
+  it("one posted transaction is claimed by one row only", async () => {
+    const first = await posted(checking.id, [withId("2026-03-02", "VENDOR A", -700n, "A1")]);
+    const two = [withId("2026-03-02", "Something else", -700n, "A1"), row("2026-03-02", "VENDOR A", -700n)];
+    const r = await review(await books.stage(checking.id, two, ofx));
+    const dupes = r.rows.filter((x) => x.status === "duplicate");
+    expect(dupes).toHaveLength(1);
+    expect(dupes[0]?.duplicateOf?.batchId).toBe(first);
+    expect(r.rows.find((x) => x.status !== "duplicate")?.decision).not.toBe("skip");
+  });
+
+  it("the same id far apart, or a day apart, is not an id match", async () => {
+    await posted(checking.id, [withId("2026-03-05", "VENDOR A", -450n, "A1")]);
+    const far = await review(await books.stage(checking.id, [withId("2026-03-15", "Other words", -450n, "A1")], ofx));
+    expect(far.rows[0]).toMatchObject({ status: "new", duplicateOf: null });
+    const near = await review(await books.stage(checking.id, [withId("2026-03-06", "Other words", -450n, "A1")], ofx));
+    expect(near.rows[0]?.status).toBe("probableDuplicate");
+  });
+
+  it("a real GMT time near a month end lands on the next day and is only a probable repeat (R9)", async () => {
+    await posted(checking.id, [row("2026-01-31", "COFFEE", -4200n)], { format: "csv" });
+    const gmt = readRow("bank", { posted: "20260201033000[0:GMT]", amount: "-42.00", name: "COFFEE", fitid: "G1" });
+    expect(gmt.date).toBe("2026-02-01");
+    const r = await review(await books.stage(checking.id, [gmt], ofx));
+    expect(r.rows[0]?.status).toBe("probableDuplicate");
+  });
+
+  it("DTUSER is ignored: a card's file dates by DTPOSTED (R9)", async () => {
+    const card = await books.account("Card", "creditCard");
+    await posted(card.id, [row("2026-01-14", "BOOKSHOP", -3000n)], { kind: "card", format: "csv" });
+    const txn = { posted: "20260115", amount: "-30.00", name: "BOOKSHOP", fitid: "C1", extra: "<DTUSER>20260114" };
+    const ofxRow = readRow("card", txn);
+    expect(ofxRow.date).toBe("2026-01-15");
+    const r = await review(await books.stage(card.id, [ofxRow], { kind: "card", format: "ofx" }));
+    expect(r.rows[0]?.status).toBe("probableDuplicate");
+  });
+
+  it("several earlier files share an id: the one on the same date and amount is the match", async () => {
+    await posted(checking.id, [withId("2026-03-05", "VENDOR A", -100n, "1")]);
+    const second = await posted(checking.id, [withId("2026-03-12", "VENDOR B", -200n, "1")]);
+    const r = await review(await books.stage(checking.id, [withId("2026-03-12", "Other words", -200n, "1")], ofx));
+    expect(r.rows[0]).toMatchObject({ status: "duplicate", duplicateOf: { batchId: second } });
+  });
+
+  it("only the same account's earlier bank files count", async () => {
+    const savings = await books.account("Savings", "savings");
+    await posted(savings.id, [withId("2026-03-05", "VENDOR A", -450n, "A1")]);
+    const other = await review(await books.stage(checking.id, [withId("2026-03-05", "Other words", -450n, "A1")], ofx));
+    expect(other.rows[0]).toMatchObject({ status: "new", duplicateOf: null });
+  });
+
+  it("a CSV row carrying the same reference is never an id match", async () => {
+    await posted(checking.id, [withId("2026-03-05", "VENDOR A", -450n, "A1")], { format: "csv" });
+    const r = await review(await books.stage(checking.id, [withId("2026-03-05", "Other words", -450n, "A1")], ofx));
+    expect(r.rows[0]?.status).toBe("probableDuplicate");
+  });
+
+  it("a staged earlier bank file still matches, as rows that may still be added", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "VENDOR A", -450n, "A1")], ofx);
+    const r = await review(await books.stage(checking.id, [withId("2026-03-05", "Other words", -450n, "A1")], ofx));
+    expect(r.rows[0]).toMatchObject({ status: "duplicate", decision: "skip", duplicateOf: { batchId: first } });
+    expect(r.rows[0]?.duplicateOf?.importRowId).toBeTruthy();
+  });
+
+  it("Citi-style renumbering is caught by fingerprint, so re-importing adds nothing", async () => {
+    const three = (ids: string[]) => [
+      withId("2026-03-05", "RENT", -100000n, ids[0] ?? ""),
+      withId("2026-03-06", "CLIENT A", 50000n, ids[1] ?? ""),
+      withId("2026-03-07", "FEE", -500n, ids[2] ?? ""),
+    ];
+    await posted(checking.id, three(["1", "2", "3"]));
+    const again = await books.stage(checking.id, three(["2", "3", "4"]), ofx);
+    expect(await statuses(again)).toEqual(["duplicate", "duplicate", "duplicate"]);
+    expect(await postBatch(db, books.companyId, again, "test")).toMatchObject({ posted: 0, skipped: 3 });
+  });
+
+  it("after the earlier file is undone, its rows no longer match", async () => {
+    const first = await posted(checking.id, [withId("2026-03-05", "VENDOR A", -450n, "A1")]);
+    const copy = await books.stage(checking.id, [withId("2026-03-05", "Other words", -450n, "A1")], ofx);
+    expect(await statuses(copy)).toEqual(["duplicate"]);
+    await undoBatch(db, books.companyId, first, "test");
+    expect((await review(copy)).rows[0]).toMatchObject({ status: "new", decision: "post", duplicateOf: null });
   });
 });

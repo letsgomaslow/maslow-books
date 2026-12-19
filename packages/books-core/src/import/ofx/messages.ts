@@ -45,6 +45,10 @@ export const correctionHeld = (action: string, day: string, amountCents: Cents |
 export const otherCurrencyHeld = (day: string, code: string): string =>
   `Your bank's file has a transaction on ${formatLongDate(day)} in another currency (${code}). Add it by hand in dollars.`;
 
+/** R8: a transaction id brought in earlier on the same day, but with another amount (computed live by the review). */
+export const sameIdOtherAmount = (day: string): string =>
+  `Your bank's file has a transaction on ${formatLongDate(day)} with the same id as one brought in earlier, but a different amount. Check which is right.`;
+
 /** R8: the same transaction id twice in one statement. */
 export const REUSED_IDS = "Your bank reuses its transaction ids, so matching uses date, amount and description.";
 
