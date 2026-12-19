@@ -143,7 +143,8 @@ is `packages/books-ui/src`.
     (`CORE/import/csv/profiles.ts:59`) can't return it, and Task 7a pins that.
   - `mapping = { kind: "ofx", last4, acctType }`.
   - `source_account_id` is the chosen account.
-  - The full account number is never stored, only the hash and the last 4.
+  - The full account number is never stored, only the hash and the last 4. The hash is unkeyed sha256, so it is a
+    lookup key, not a protection: with the last 4 beside it, the number can be recovered by guessing (backlog).
   - Written at stage time, **inside `createBatch`'s transaction** (after its `loadWritableCompany`), never by the
     extractor. The extractor only returns the block's `{key, last4, acctType}` as `ofxAccount` on its rows result. So
     a file that fails to stage (a bad date, a read-only company, or H2a's in-transaction "same file again" re-check)
@@ -294,6 +295,21 @@ is `packages/books-ui/src`.
   decision. The owner chooses **Post anyway** or **Skip**; the charge is never a skipped duplicate, which is the
   guarantee R8 asked for. Pinned in `packages/books-core/test/dedupe.test.ts` ("per-file numbering on recurring
   charges never skips the new charge (R8)"). Cost: one question for the owner on such a file.
+- **R22 (whole-branch review): a `CURRENCY` row in the statement's own currency reads normally.** R13 read literally
+  held every row with a `CURRENCY` aggregate, so a USD statement row with `<CURSYM>USD` told the owner it was "in
+  another currency (USD)". A row is now held only when its `CURSYM` (trimmed, upper-cased) differs from the block's
+  `CURDEF` (USD when missing); a `CURRENCY` with no `CURSYM` is still held. Pinned in `ofx-read.test.ts`.
+- **R23 (whole-branch review): at most 50 statement blocks per file.** Nothing else limited the blocks, and the
+  extractor looks each one's account up, so a 3.5 MB file of 50,000 tiny blocks froze the app. `readOfx` now refuses
+  a file with more than `MAX_BLOCKS` (50) statement responses before reading any: "This file holds more accounts
+  than can be brought in at once. Download one account at a time." The extractor looks up only blocks of the chosen
+  kind, finds a repeated account in one pass, and FITID dedupe groups the earlier rows by id. A statement of the
+  chosen kind with no `ACCTID` is refused with its own words ("doesn't say which account it is for"), never as the
+  other kind of file.
+- **R24 (whole-branch review): the file's own text is cut short in sentences.** The bank's `MESSAGE` is cut to 200
+  characters, `CODE` and `CORRECTACTION` to 12, `ACCTTYPE` to 12 when read, and a currency code is shown only when it
+  is three letters (else "another currency"). The same sentence can come twice (two rows on one day held for the same
+  reason); the review keys its lists by text and occurrence, so both lines show.
 
 ## Owner steps
 
@@ -319,6 +335,9 @@ To be filled in by Task 15. Agents never copy `.data`; the owner makes the copy,
 - **An owner-confirmed "The signs are reversed: flip them" action** for card files (R10; today the owner discards the
   file and uses the CSV).
 - **Letting a refused bank file be read again** without "Discard this try" (R5).
+- **Key the account hash** (R6): an HMAC with a per-install secret (local) or a per-company secret (hosted H5), so a
+  copy of the books (a backup, or the hosted database) can't be used to recover account numbers from the hash and the
+  last 4. Accepted for now: the local books already hold the owner's full statements.
 - **Nested same-name unknown wrappers** such as `<X><A>1</A><X><B>2</B></X></X>` are misread by the tokenizer (found
   in the Task 3 review; documented in the tokenizer, no real bank file known to do it).
 - **The tokenizer's timing tests** (long whitespace runs, wrapper promotion; Task 3 fix 99ca403) could flake under

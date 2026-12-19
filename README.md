@@ -63,8 +63,8 @@ its own import and waits in a review; nothing reaches the books until you press 
 - **Formats:** CSV (columns detected; a mapping step asks when it isn't sure, such as DD/MM against MM/DD dates or a
   card file's signs, and remembers the answer for that account) and PDF statements with a text layer, read on this
   Mac. A scanned PDF says it is a scan and offers **Read with** your AI provider when one is on. Your bank's
-  QuickBooks or Quicken file (.qbo, .qfx, .ofx), read on this Mac, with the bank's own ids so a second download is
-  matched against the first. The file's ending balance is used when its date matches the statement's end, and the
+  QuickBooks or Quicken file (.qbo, .qfx, .ofx) is read on this Mac too, with the bank's own ids, so a second download
+  is matched against the first. The file's ending balance is used when its date matches the statement's end, and the
   beginning balance then comes from your books; otherwise you type both, as for a CSV without balances. The first
   time a bank file is brought into an account, the review asks you to check it is that account; a file already
   added to another account is refused.
