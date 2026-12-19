@@ -73,14 +73,25 @@ function decodeEntities(text: string): string {
 }
 
 const TAG_NAME = /[A-Za-z_][\w.:-]*/y;
-const TAG_END = /\s*(\/?)\s*>/y;
+/** One greedy run of whitespace. Alone it never backtracks, so skipping by hand stays linear on long runs. */
+const SPACE = /\s*/y;
 const CLOSE_TAG = /<\/\s*([A-Za-z_][\w.:-]*)\s*>/y;
+
+function skipSpace(src: string, at: number): number {
+  SPACE.lastIndex = at;
+  SPACE.exec(src);
+  return SPACE.lastIndex;
+}
 
 type Tag = { kind: "open" | "self" | "close"; name: string };
 
 interface Frame {
   el: OfxElement;
-  /** The latest tentative empty leaf of each name, still among this aggregate's children. */
+  /**
+   * The latest tentative empty leaf of each name, still among this aggregate's children. Known limit: an unknown
+   * wrapper nested in another of the same name (`<X><A>1</A><X><B>2</B></X></X>`) is misread, since the inner `<X>`
+   * replaces the outer one here.
+   */
   tentative: Map<string, OfxElement>;
   /** The greatest height among this aggregate's children (a leaf is 0). */
   childHeight: number;
@@ -139,7 +150,7 @@ class Tokenizer {
     const src = this.src;
     const closing = src[this.pos + 1] === "/";
     let at = this.pos + (closing ? 2 : 1);
-    while (closing && (src[at] === " " || src[at] === "\t" || src[at] === "\n")) at++;
+    if (closing) at = skipSpace(src, at);
     TAG_NAME.lastIndex = at;
     const name = TAG_NAME.exec(src)?.[0];
     if (name === undefined) {
@@ -147,11 +158,13 @@ class Tokenizer {
       return null;
     }
     at += name.length;
-    TAG_END.lastIndex = at;
-    const end = TAG_END.exec(src);
-    if (end) {
-      this.pos = TAG_END.lastIndex;
-      const kind = closing ? "close" : end[1] === "/" ? "self" : "open";
+    // `>` or `/>`, with whitespace allowed around the slash.
+    let end = skipSpace(src, at);
+    const slash = src[end] === "/";
+    if (slash) end = skipSpace(src, end + 1);
+    if (src[end] === ">") {
+      this.pos = end + 1;
+      const kind = closing ? "close" : slash ? "self" : "open";
       return { kind, name: name.toUpperCase() };
     }
     // Something else before `>` (an attribute, say): accept the tag only if its `>` comes before the next `<`.
@@ -276,7 +289,10 @@ class Tokenizer {
   }
 }
 
-/** Tag names upper-cased. Leaves have `text` (possibly ""), aggregates have children. Throws OfxSyntaxError on caps. */
+/**
+ * Tag names upper-cased. Leaves have `text` (possibly ""), aggregates have children. Throws OfxSyntaxError on caps
+ * (depth, element count) and when the body has no `<OFX>` element.
+ */
 export function parseOfxBody(body: string): OfxElement {
   return new Tokenizer(body).run();
 }

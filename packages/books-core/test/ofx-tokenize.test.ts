@@ -235,6 +235,42 @@ describe("parseOfxBody: caps", () => {
     expect(trn?.children).toHaveLength(100_001);
     expect(leaf(trn ?? root, "FITID")).toBe("1");
   });
+
+  it("promotes one wrapper over a long sibling run in linear time", () => {
+    const n = 99_000;
+    const tags = Array.from({ length: n }, (_, i) => `<X${i}><A>1`).join("");
+    const started = performance.now();
+    const root = parse(`<STMTTRN>${tags}</X0></STMTTRN>`);
+    expect(performance.now() - started).toBeLessThan(2000);
+    const x0 = child(child(root, "STMTTRN") ?? root, "X0");
+    expect(x0?.text).toBeNull();
+    // X0 holds its own A, then every later X and A.
+    expect(x0?.children).toHaveLength(2 * n - 1);
+  });
+
+  it("promotes many small wrappers in linear time", () => {
+    const started = performance.now();
+    const root = parse(`<STMTTRN>${"<X><A>1</X>".repeat(60_000)}</STMTTRN>`);
+    expect(performance.now() - started).toBeLessThan(2000);
+    const xs = children(child(root, "STMTTRN") ?? root, "X");
+    expect(xs).toHaveLength(60_000);
+    expect(xs[0]).toEqual(A("X", L("A", "1")));
+  });
+
+  it("reads a tag name followed by a huge whitespace run in linear time", () => {
+    const spaces = " ".repeat(1_000_000);
+    for (const body of [`<OFX><A${spaces}</OFX>`, `<OFX><A></A${spaces}</OFX>`, `<OFX><A/${spaces}</OFX>`]) {
+      const started = performance.now();
+      expect(parseOfxBody(body).name).toBe("OFX");
+      expect(performance.now() - started).toBeLessThan(2000);
+    }
+  });
+
+  it("reads whitespace, including carriage returns, inside tags", () => {
+    expect(parse("<STMTTRN><FITID \r\n>1</\r\n FITID\r\n><MEMO\r\n/\r\n></STMTTRN \r>")).toEqual(
+      A("OFX", A("STMTTRN", L("FITID", "1"), L("MEMO", ""))),
+    );
+  });
 });
 
 describe("child, children and leaf", () => {
