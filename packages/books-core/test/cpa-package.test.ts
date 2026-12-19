@@ -6,6 +6,7 @@ import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, entryAttachments, ledgers } from "../src/db/schema.ts";
+import { loadQuickBooksEntries } from "../src/export/quickbooks/entries.ts";
 import {
   buildCpaPackage,
   centsToDecimal,
@@ -85,6 +86,9 @@ describe("the CPA package", () => {
     expect(fileName).toBe("riverbend-studio-2026-cpa-package.zip");
     const files = await unzipped();
     const paths = [...files.keys()];
+    const entries = await loadQuickBooksEntries(db, demo, { from: "2026-01-01", to: "2026-12-31" });
+    const months = [...new Set(entries.map((e) => e.date.slice(0, 7)))];
+    expect(months.length).toBeGreaterThan(0);
     expect(paths.filter((p) => !/^receipts\/.+\.(png|pdf)$/.test(p))).toEqual([
       "README.txt",
       "business-details.txt",
@@ -95,8 +99,16 @@ describe("the CPA package", () => {
       "ledger/general-ledger-2026.csv",
       "1099/contractors-2026.csv",
       "corrections/prior-period-corrections.csv",
+      "quickbooks/README.txt",
+      "quickbooks/desktop/riverbend-studio-2026-01-01-to-2026-12-31.iif",
+      "quickbooks/online/chart-of-accounts.csv",
+      ...months.map((m) => `quickbooks/online/journal-entries-${m}.csv`),
+      "quickbooks/entry-numbers.csv",
       "receipts/index.csv",
     ]);
+    // The folder's README carries the package's own day, so the bytes never depend on the wall clock.
+    expect(files.get("quickbooks/README.txt")).toContain("Jan 15, 2027");
+    expect(files.get("README.txt")).toContain("quickbooks/README.txt: ");
     const receipts = paths.filter((p) => /^receipts\/.+\.(png|pdf)$/.test(p));
     expect(receipts).toHaveLength(4);
     for (const r of receipts) expect(r).toMatch(/^receipts\/2026-\d\d-\d\d_[a-z0-9-]+_\d+\.\d\d\.(png|pdf)$/);
@@ -258,7 +270,9 @@ describe("the CPA package", () => {
     expect(readme).toMatch(/\nSalary and distributions in 2026: \$[\d,]+\.\d\d \/ \$[\d,]+\.\d\d\.\n/);
     expect(readme).toContain("- Is there anything you need from me about salary and distributions for 2026?");
     expect(readme).toContain("- What retirement contributions make sense for 2026?");
-    expect([...files.keys()].filter((p) => !p.startsWith("receipts/"))).toHaveLength(9);
+    const books = [...files.keys()].filter((p) => !p.startsWith("receipts/") && !p.startsWith("quickbooks/"));
+    expect(books).toHaveLength(9);
+    expect(files.has("quickbooks/README.txt")).toBe(true);
   }, 120_000);
 
   it("a receipt whose stored file is missing is skipped and marked; the package still builds", async () => {

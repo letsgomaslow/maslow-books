@@ -49,6 +49,13 @@ export { MIGRATE_LOCK_KEY, migratePostgres, openPostgres } from "./db/postgres.t
 export * as schema from "./db/schema.ts";
 export { DEMO_COMPANY_TABLES, DemoError, type DemoErrorCode, findDemoCompany, resetDemo } from "./demo/reset.ts";
 export { createDemoBusiness, DEMO_NAME, type DemoOptions } from "./demo/seed.ts";
+export {
+  buildQuickBooksZip,
+  QuickBooksExportError,
+  type QuickBooksFilesOptions,
+  type QuickBooksRange,
+  quickBooksFiles,
+} from "./export/quickbooks/index.ts";
 export { createFileStore, defaultFilesDir, type FileStore, type StoredFile } from "./files/store.ts";
 export * from "./import/ai/statement.ts";
 export * from "./import/ai/suggest.ts";
