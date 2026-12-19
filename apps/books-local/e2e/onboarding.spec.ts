@@ -52,7 +52,7 @@ const tieOut = (page: Page): Locator => page.getByRole("region", { name: "Matche
 /** The checking CSV: ties out; its card payment waits on Credit Card Payments in Transit for the card's side. */
 async function importChecking(page: Page, files: StatementFiles): Promise<void> {
   await page.getByRole("link", { name: "Upload a bank statement" }).click();
-  await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.checkingCsv);
+  await page.getByLabel("Choose statement files (QuickBooks file, CSV or PDF)").setInputFiles(files.checkingCsv);
   await expect(tieOut(page)).toContainText("✓ Matches your statement");
   // "Payment to Summit Rewards Card" groups past its bank prefix words (A4).
   const category = page.getByRole("combobox", { name: "Category for Summit Rewards" });
@@ -72,7 +72,7 @@ async function importChecking(page: Page, files: StatementFiles): Promise<void> 
 /** The card PDF (layout 3): ties out, and its payment pairs with the checking side already posted. */
 async function importCard(page: Page, files: StatementFiles): Promise<void> {
   await page.getByRole("link", { name: "Upload a card statement" }).click();
-  await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.cardPdf);
+  await page.getByLabel("Choose statement files (QuickBooks file, CSV or PDF)").setInputFiles(files.cardPdf);
   await expect(tieOut(page)).toContainText("✓ Matches your statement");
   await expect(reviewRows(page).filter({ hasText: "PAYMENT - THANK YOU" })).toContainText(
     `Transfer ↔ ${CHECKING_NAME}`,

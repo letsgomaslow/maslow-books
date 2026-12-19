@@ -12,8 +12,12 @@ import { continueText } from "../home/needsYouText";
 import { UploadStep } from "./UploadStep";
 
 const CHOICES: { kind: ImportStatementKind; title: string; line: string }[] = [
-  { kind: "bank", title: "Bank account statement", line: " — checking, savings or cash (CSV or PDF)" },
-  { kind: "card", title: "Credit card statement", line: " (CSV or PDF)" },
+  {
+    kind: "bank",
+    title: "Bank account statement",
+    line: " — checking, savings or cash (your bank's QuickBooks file, CSV or PDF)",
+  },
+  { kind: "card", title: "Credit card statement", line: " (your card's QuickBooks file, CSV or PDF)" },
 ];
 
 function KindChoices(props: { value: ImportStatementKind | null; onChoose: (k: ImportStatementKind) => void }) {

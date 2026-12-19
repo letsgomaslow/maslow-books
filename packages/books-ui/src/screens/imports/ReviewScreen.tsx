@@ -37,6 +37,14 @@ const BLOCKER_TEXT: Record<ImportBlocker, string> = {
   UNACKNOWLEDGED_SKIPS: "Acknowledge the skipped lines.",
 };
 
+/** A bank's QuickBooks file: its acknowledge lines are points to check (the account, corrections), not skipped lines. */
+const isBankFile = (review: BatchReview): boolean => review.batch.format === "ofx";
+
+const blockerText = (review: BatchReview, b: ImportBlocker): string =>
+  b === "UNACKNOWLEDGED_SKIPS" && isBankFile(review)
+    ? "Check the points about this file, then acknowledge them."
+    : BLOCKER_TEXT[b];
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function Panel(props: { title: string; children: ReactNode }) {
@@ -55,8 +63,10 @@ function Panel(props: { title: string; children: ReactNode }) {
 function ReadProblem({ review, editable }: { review: BatchReview; editable: boolean }) {
   const { parse } = review;
   if (parse.ok || parse.reason === "needsMapping") return null;
-  const why =
-    parse.reason === "imageOnly"
+  // A bank's QuickBooks file: the reader's own plain message says what is wrong; it is never "this PDF".
+  const why = isBankFile(review)
+    ? parse.message
+    : parse.reason === "imageOnly"
       ? "This PDF looks like a scan: it has no text this computer can read."
       : parse.reason === "unrecognized"
         ? `This computer couldn't find the transactions in this PDF. ${parse.message}`
@@ -69,15 +79,21 @@ function ReadProblem({ review, editable }: { review: BatchReview; editable: bool
   );
 }
 
-/** Skipped lines that may be transactions (ruling D-2): listed, and acknowledged with one click. */
+/**
+ * Skipped lines that may be transactions (ruling D-2): listed, and acknowledged with one click. A bank's QuickBooks
+ * file lists points to check instead (the account it is for, corrections, other currencies) under "Check this file".
+ */
 function SkippedLines({ review, editable }: { review: BatchReview; editable: boolean }) {
   const ack = useAcknowledgeImportSkips();
   const { items, acknowledgedAt } = review.acknowledge;
   if (items.length === 0) return null;
+  const bankFile = isBankFile(review);
   return (
-    <Panel title="Skipped lines">
+    <Panel title={bankFile ? "Check this file" : "Skipped lines"}>
       <p className="mb-muted">
-        These lines weren't read as transactions. Check that none is a missing transaction (add it as a row if one is).
+        {bankFile
+          ? "Your bank's file needs a look before it is added. Check each point below."
+          : "These lines weren't read as transactions. Check that none is a missing transaction (add it as a row if one is)."}
       </p>
       <ul>
         {items.map((item) => (
@@ -144,7 +160,7 @@ function Footer({ review, onPosted }: { review: BatchReview; onPosted: (r: Impor
   const [discarding, setDiscarding] = useState(false);
   const reasonId = useId();
   const { counts } = review;
-  const why = review.blockers.map((b) => BLOCKER_TEXT[b]).join(" ");
+  const why = review.blockers.map((b) => blockerText(review, b)).join(" ");
   // The promise, not a per-call `onSuccess`: posting refetches the review, which unmounts this footer first.
   const run = () => post.mutateAsync({ batchId: review.batch.id }).then(onPosted, () => {});
   return (

@@ -2,6 +2,7 @@ import { type ChangeEvent, type DragEvent, useId, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useCompany } from "../../api/provider";
 import type { ImportStatementKind } from "../../api/types";
+import { HelpTerm } from "../../components/HelpTerm";
 import { ACCEPTED, type UploadItem, useUpload } from "./useUpload";
 
 const STATE_TEXT: Record<UploadItem["state"], string> = {
@@ -77,11 +78,13 @@ export function UploadStep({ kind, sourceAccountId }: { kind: ImportStatementKin
         onDrop={onDrop}
       >
         <label htmlFor={inputId} className="mb-field__label">
-          Choose statement files (CSV or PDF)
+          Choose statement files (QuickBooks file, CSV or PDF)
         </label>
         <input id={inputId} type="file" accept={ACCEPTED} multiple disabled={busy || readOnly} onChange={onChange} />
         <p className="mb-field__hint">
-          A CSV from your bank or card works best. PDF statements can be read too, but check them more carefully.
+          Your bank's QuickBooks or Quicken download (.qbo, .qfx, .ofx) <HelpTerm id="bank-file" /> works best: it
+          carries the bank's own id for each transaction, so a second download is matched against the first. A CSV works
+          too. PDF statements can be read, but check them more carefully.
         </p>
         <p className="mb-field__hint">Or drop them here. Each file becomes its own import, uploaded in turn.</p>
       </div>

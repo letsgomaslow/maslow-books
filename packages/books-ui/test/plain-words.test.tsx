@@ -105,6 +105,9 @@ const EXEMPT_STORED_TEXT = ["/cleanup-tasks?status=resolved", "/cleanup-tasks?st
  */
 const STILL_TO_FIX: Record<string, string[]> = {};
 
+/** A bare "OFX" once bracketed text ("(.qbo, .qfx, .ofx)") is removed (Task 11 Step 3b's rule). */
+const bareOfx = (text: string): boolean => /\bOFX\b/i.test(text.replace(/\([^)]*\)/g, ""));
+
 /** Skipped: the CPA's own words (`data-cpa-word`), hidden parts, and the test harness's location readout. */
 const SKIP = "[data-cpa-word], [hidden], [data-testid='location']";
 const ATTRIBUTES = ["aria-label", "title", "placeholder"];
@@ -165,7 +168,11 @@ describe.each(OWNER_PAGES)("$path speaks plainly", (page) => {
     // Every read the page made had an answer: a missing route shows an error, not the page.
     const keys = Object.keys(routes).map((k) => k.split("?")[0]);
     const unanswered = calls.filter((c) => c.method === "GET" && !keys.includes(`GET ${c.path}`));
-    const found = new Set(visibleWords(document.body).flatMap(findRetiredWords));
+    const words = visibleWords(document.body);
+    const found = new Set(words.flatMap(findRetiredWords));
+    // The import pages never say "OFX" on its own; only in brackets after the plain words. Help is not checked: the
+    // glossary's accountant word "OFX / Web Connect file" is meant to say it.
+    if (page.path.startsWith("/import")) expect(words.filter(bareOfx)).toEqual([]);
     const allowed = STILL_TO_FIX[page.path] ?? [];
     const retired = [...found].filter((w) => !allowed.includes(w)).sort();
     // A word fixed but left on the allowlist fails too, so the list only ever shrinks to what is still there.

@@ -673,6 +673,57 @@ const importReview: OwnerPage = {
   ready: "CLIENT PAYMENT",
 };
 
+/** The review of a bank's QuickBooks file (`format: "ofx"`) at `/import/{id}`, showing `ready` once loaded. */
+const ofxReview = (id: string, over: Partial<BatchReview>, ready: string): OwnerPage => ({
+  path: `/import/${id}`,
+  screens: IMPORT_SCREENS,
+  routes: () => ({
+    ...shellRoutes(),
+    ...NO_AI_ROUTES,
+    [`GET ${co}/source-accounts`]: IMPORT_ACCOUNTS,
+    [`GET ${co}/ledgers`]: [ledgerNode("l-chk", "10100", "Checking", "asset")],
+    [`GET ${co}/imports/${id}`]: {
+      ...BATCH_REVIEW,
+      batch: { ...BATCH_REVIEW.batch, id, format: "ofx", extractor: "ofx", fileName: "january.qbo" },
+      ...over,
+    },
+  }),
+  ready,
+});
+
+/** A bank's file with one point to check: the "Check this file" panel and its reason for not adding yet. */
+const importReviewBankFile = ofxReview(
+  "b-ofx",
+  {
+    acknowledge: {
+      items: ["This file is for the account ending 5678. Check it is Checking before adding."],
+      acknowledgedAt: null,
+    },
+    canPost: false,
+    blockers: ["UNACKNOWLEDGED_SKIPS"],
+  },
+  "Check this file",
+);
+
+/** A bank's file the reader refused: the reader's own words under "Can't read it". */
+const importReviewBankFileRefused = ofxReview(
+  "b-ofx-refused",
+  {
+    parse: {
+      ok: false,
+      reason: "unrecognized",
+      message: "This is a credit card file. Choose Credit card statement and the card.",
+    },
+    rows: [],
+    counts: { total: 0, toPost: 0, duplicates: 0, probable: 0, held: 0, transfers: 0, undecided: 0 },
+    balances: { periodStart: null, periodEnd: null, beginningCents: null, endingCents: null, source: null },
+    tieOut: { status: "needsBalances", expectedEndingCents: null, differenceCents: null, firstBreak: null },
+    canPost: false,
+    blockers: ["PARSE_FAILED", "NEEDS_BALANCES"],
+  },
+  "This is a credit card file",
+);
+
 // ---- Receipts (receipts.test.tsx) ----
 
 const RECEIPT: Receipt = {
@@ -1389,6 +1440,8 @@ export const OWNER_PAGES: OwnerPage[] = [
   reconciliation,
   importChooser,
   importReview,
+  importReviewBankFile,
+  importReviewBankFileRefused,
   receipts,
   receiptUpload,
   tasks,
