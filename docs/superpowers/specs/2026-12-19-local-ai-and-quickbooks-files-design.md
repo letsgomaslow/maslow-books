@@ -121,6 +121,9 @@ docs. No migration expected (to be confirmed in the plan).
 
 ## 4. Gap 2: importing the bank's QuickBooks file (`.qbo`, `.qfx`, `.ofx`)
 
+Corrected by the plan `2026-12-19-bank-file-import-ofx.md`, rulings R4, R5, R8, R10 and R17; the plan wins where they
+differ.
+
 ### Facts this rests on
 
 - **`.qbo` (QuickBooks Web Connect), `.qfx` (Quicken) and `.ofx` are one format: OFX.** It is either OFX 1.x (SGML,

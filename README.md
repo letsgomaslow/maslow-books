@@ -62,15 +62,22 @@ its own import and waits in a review; nothing reaches the books until you press 
 
 - **Formats:** CSV (columns detected; a mapping step asks when it isn't sure, such as DD/MM against MM/DD dates or a
   card file's signs, and remembers the answer for that account) and PDF statements with a text layer, read on this
-  Mac. A scanned PDF says it is a scan and offers **Read with** your AI provider when one is on. OFX/QFX
-  are not supported yet.
+  Mac. A scanned PDF says it is a scan and offers **Read with** your AI provider when one is on. Your bank's
+  QuickBooks or Quicken file (.qbo, .qfx, .ofx), read on this Mac, with the bank's own ids so a second download is
+  matched against the first. The file's ending balance is used when its date matches the statement's end, and the
+  beginning balance then comes from your books; otherwise you type both, as for a CSV without balances. The first
+  time a bank file is brought into an account, the review asks you to check it is that account; a file already
+  added to another account is refused.
 - **The tie-out rule:** a statement posts only when beginning balance + its transactions = ending balance (a card:
   amounts owed). The review shows the equation, or "Off by …" with the first row where the running balance breaks.
   A file without balances asks you to type them from the statement. Lines the reader skipped that may be
   transactions must be acknowledged before posting.
 - **Dedupe:** the same file again says "You uploaded this file on …" and every row shows "Duplicate — skipped". A
   transaction already in the books (same account, date, amount and description, or the same Mercury banking id) is
-  skipped; a near match asks **Post anyway** or **Skip**. Two genuine identical rows on one day stay two rows.
+  skipped; a near match asks **Post anyway** or **Skip**. Two genuine identical rows on one day stay two rows. A
+  bank's QuickBooks file is also matched by the bank's own transaction id against earlier bank files for the same
+  account, only when the date and amount are the same too; otherwise the usual match above applies, so a bank that
+  renumbers its ids per download never has a new charge skipped.
 - **Transfers:** a card payment found on both statements is paired and nets to zero on Credit Card Payments in
   Transit; the review shows `Transfer ↔ <account>`. A checking payment posted first waits on that ledger (book
   it there in the review) until the card statement brings its other side.

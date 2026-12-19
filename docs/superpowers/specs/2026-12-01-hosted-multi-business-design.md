@@ -23,7 +23,8 @@ The audience and the plain-words Coach interface stay the same: owners who don't
 4. **Phase 1:** something friends can use now:
    - several businesses per person;
    - email invites and roles;
-   - file import (CSV, PDF, the Mercury export, and a new OFX/QFX importer);
+   - file import (CSV, PDF, the Mercury export, and the OFX importer (`.qbo`, `.qfx`, `.ofx`), built in `books-core`
+     by the local plan);
    - **live Mercury sync** for friends who bank there;
    - Coach screens;
    - the CPA package export.
@@ -205,7 +206,7 @@ Not yet verified: exact Plaid per-Item prices beyond the Trial, and whether `@cl
    - FileStore on Blob, the encrypted secret store, per-business time zone.
    - Cron + leases.
    - Owner-only features hidden.
-   - An OFX/QFX importer.
+   - The OFX importer (`.qbo`, `.qfx`, `.ofx`), built in `books-core` by the local plan.
    - Live Mercury sync per business (pasted read-only token, encrypted).
    - Invite-only sign-up.
    - A per-business bring-your-own AI key screen.
