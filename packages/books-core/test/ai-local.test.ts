@@ -80,6 +80,16 @@ const chatBodies = () =>
     .filter((r) => r.method === "POST" && r.path === "/v1/chat/completions")
     .map((r) => JSON.parse(r.body) as Record<string, unknown>);
 
+/** A fetch that records each address and contacts nobody (it always fails), for "no request was made". */
+function countingFetch(): { fetch: typeof globalThis.fetch; calls: string[] } {
+  const calls: string[] = [];
+  const fetch: typeof globalThis.fetch = async (input) => {
+    calls.push(String(input));
+    throw new TypeError("fetch failed");
+  };
+  return { fetch, calls };
+}
+
 type Message = { role: string; content: { type: string; text?: string }[] };
 
 /** The first message of a recorded chat completions body. */
@@ -91,9 +101,12 @@ const localhostOf = (address: string) => address.replace("127.0.0.1", "localhost
 describe("status", () => {
   it("without probe, contacts nobody", async () => {
     expect(await localOn().status()).toMatchObject({ state: "connected", detail: "Not checked yet" });
-    const unconfigured = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: globalThis.fetch });
+    // With no `configure`, the Ollama preset's address is held: a counting fetch proves it is never contacted.
+    const spy = countingFetch();
+    const unconfigured = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: spy.fetch });
     expect(await unconfigured.status()).toMatchObject({ state: "connected", detail: "Not checked yet" });
     expect(unconfigured.descriptor.defaultModel).toBeNull();
+    expect(spy.calls).toEqual([]);
     expect(mock.requests).toEqual([]);
   });
 
@@ -282,16 +295,19 @@ describe("text runs", () => {
   });
 
   it("a redirect is never followed", async () => {
-    mock.on("POST", "/v1/chat/completions", { redirectTo: "http://127.0.0.1:9/v1/chat/completions" });
+    // The target is the mock itself, so a followed redirect would show as a second recorded request.
+    mock.on("POST", "/v1/chat/completions", { redirectTo: `${mock.baseUrl}/elsewhere` });
     expect((await localOn().run(textRequest())).ok).toBe(false);
     expect(mock.requests).toHaveLength(1);
   });
 
   it("an address edited to another machine is refused before any request", async () => {
-    const p = localOn({ address: "http://192.168.1.5:11434/v1" });
+    const spy = countingFetch();
+    const p = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: spy.fetch });
+    p.configure({ preset: "custom", address: "http://192.168.1.5:11434/v1", textModel: TEXT_MODEL, photoModel: null });
     expect(await p.run(textRequest())).toMatchObject({ ok: false, code: "UNSUPPORTED_INPUT" });
     expect((await p.status({ probe: true })).state).toBe("serverNotRunning");
-    expect(mock.requests).toEqual([]);
+    expect(spy.calls).toEqual([]);
   });
 
   it("refuses to exist under tests without an injected fetch", () => {
