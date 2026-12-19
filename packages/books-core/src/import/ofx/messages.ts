@@ -1,0 +1,90 @@
+/**
+ * Every owner-facing sentence the bank-file (OFX) reader writes, as functions. Plain words first: "your bank's file",
+ * "ending balance", "added"; never the accounting words the plain-words guards retire (Task 11 scans this module).
+ */
+import { formatLongDate } from "../../dates.ts";
+import type { Cents } from "../../money.ts";
+import { formatCents } from "../../money.ts";
+
+/** Dollars as the owner reads them: `$1,234.50`, `-$25.00`. */
+const dollars = (cents: Cents): string => {
+  const text = formatCents(cents);
+  return text.startsWith("-") ? `-$${text.slice(1)}` : `$${text}`;
+};
+
+/** R14: the sign-on or the chosen statement says it failed. */
+export const bankSays = (message: string): string => `Your bank's file says: ${message}`;
+export const bankError = (code: string): string =>
+  `Your bank's file reports an error (code ${code}). Download it again.`;
+
+/** R15: an investment account's file. */
+export const INVESTMENT_FILE =
+  "This file is from an investment account. Only bank and credit card files can be brought in.";
+
+/** The file has an `<OFX>` element but no bank or credit card statement in it. */
+export const NO_STATEMENTS = "This file has no bank or credit card statement in it. Download it again from your bank.";
+
+/** R9: a transaction whose date can't be read makes the whole file unreadable. */
+export const unreadableDate = (row: number): string =>
+  `Transaction ${row} in your bank's file has a date that can't be read. Download the file again from your bank.`;
+
+/** R9: an amount that can't be read, named by its transaction. */
+export const unreadableAmount = (row: number, reason: string): string => `Transaction ${row}: ${reason}`;
+
+/** R13: zero and empty amounts are left out, and named. */
+export const noAmountSkipped = (day: string): string =>
+  `Your bank's file has a transaction on ${formatLongDate(day)} with no amount. It was left out.`;
+
+/** R13: a correction of an earlier transaction is left out until the owner checks it. */
+export const correctionHeld = (action: string, day: string, amountCents: Cents | null): string =>
+  `The bank's file corrects an earlier transaction (${action}, ${formatLongDate(day)}, ${
+    amountCents === null ? "no amount" : dollars(amountCents)
+  }). Check it by hand.`;
+
+/** R13: a transaction in another currency is never converted. */
+export const otherCurrencyHeld = (day: string, code: string): string =>
+  `Your bank's file has a transaction on ${formatLongDate(day)} in another currency (${code}). Add it by hand in dollars.`;
+
+/** R8: the same transaction id twice in one statement. */
+export const REUSED_IDS = "Your bank reuses its transaction ids, so matching uses date, amount and description.";
+
+/** R4: the bank's balance is dated after the statement ends. */
+export const balanceAfterStatement = (day: string): string =>
+  `Your bank's file gives its balance on ${formatLongDate(day)}, after this statement ends. Type the ending balance from your statement.`;
+
+/** R4: the bank's balance is dated before its last transaction. */
+export const balanceBeforeLastRow = (day: string): string =>
+  `Your bank's file gives its balance on ${formatLongDate(day)}, before its last transaction. Type the ending balance from your statement.`;
+
+/** R4: a statement that starts part-way through a day can't be checked against the books. */
+export const startsPartWay = (day: string): string =>
+  `Your bank's file starts part-way through ${formatLongDate(day)}, so its balances can't be checked against your books. Type the beginning and ending balances from your statement.`;
+
+/** R10: an unsigned file whose money-out rows read as money in. */
+export const SIGNS_LOOK_WRONG =
+  "The signs in your bank's file look wrong: money out shows as money in. Discard this file and bring in your bank's CSV instead.";
+
+/** R10: a card file whose charges read as money in. */
+export const CARD_SIGNS_REVERSED =
+  "The signs in this card file look reversed: charges show as money in. Discard this file and bring in your card's CSV instead.";
+
+/** R10: a card balance written as a positive number may be the amount owed, or the card in credit. */
+export const CARD_BALANCE_POSITIVE =
+  "Your card's file gives its balance as a positive number. Check the ending balance against your statement.";
+
+/** R11: a transaction with no name, memo or number is described by its type. */
+export const TYPE_WORDS: Readonly<Record<string, string>> = {
+  CHECK: "Check",
+  INT: "Interest",
+  FEE: "Bank fee",
+  SRVCHG: "Bank fee",
+  DEP: "Deposit",
+  DIRECTDEP: "Deposit",
+  ATM: "Cash machine",
+  XFER: "Transfer",
+};
+export const ANY_TRANSACTION = "Bank transaction";
+
+/** R11: a check (or reference) number goes first. */
+export const checkNumbered = (num: string, rest: string): string =>
+  rest === "" ? `Check ${num}` : `Check ${num} · ${rest}`;

@@ -144,6 +144,155 @@ export function xml2x(opts: Xml2xOptions = {}): string {
   return `${prolog}\n${opts.body ?? xmlBankBody()}\n`;
 }
 
+/** One made-up transaction for `ofxStatementBody`. A string is written into the list as it is. */
+export interface TxnSpec {
+  type?: string;
+  posted: string;
+  amount: string;
+  /** `null` leaves FITID out; default `T` + a running number. */
+  fitid?: string | null;
+  name?: string;
+  memo?: string;
+  extdName?: string;
+  payeeName?: string;
+  checkNum?: string;
+  /** Raw OFX put at the end of the transaction (for example a `<CURRENCY>` aggregate). */
+  extra?: string;
+}
+
+export interface StatusSpec {
+  code: string;
+  severity?: string;
+  message?: string;
+}
+
+/** One made-up statement response (`STMTTRNRS` or `CCSTMTTRNRS`). */
+export interface StmtSpec {
+  kind?: "bank" | "card";
+  acctId?: string;
+  acctType?: string;
+  /** Bank blocks only; `null` leaves it out. Default `999999999`. */
+  bankId?: string | null;
+  /** `null` leaves CURDEF out. Default `USD`. */
+  curdef?: string | null;
+  dtStart?: string | null;
+  dtEnd?: string | null;
+  txns?: (TxnSpec | string)[];
+  /** Pending transactions, in a `BANKTRANLISTP`. */
+  pending?: TxnSpec[];
+  /** Leave the `BANKTRANLIST` out entirely. */
+  noTranList?: boolean;
+  /** `null` leaves LEDGERBAL out. */
+  ledgerBal?: { amount: string; asOf: string } | null;
+  status?: StatusSpec;
+  /** An error response: no `STMTRS`/`CCSTMTRS` at all. */
+  noStmt?: boolean;
+}
+
+export interface OfxBodySpec {
+  style?: "sgml" | "xml";
+  signOn?: StatusSpec;
+  intuBid?: string;
+  fi?: { org?: string; fid?: string };
+  statements: StmtSpec[];
+  /** Raw message sets put after the statements (for example an investment one). */
+  extraSets?: string;
+}
+
+type Leaf = (name: string, value: string) => string;
+
+const leafWriter =
+  (style: "sgml" | "xml"): Leaf =>
+  (name, value) =>
+    style === "sgml" ? `<${name}>${value}` : `<${name}>${value}</${name}>`;
+
+function statusOf(w: Leaf, s: StatusSpec = { code: "0", severity: "INFO" }): string {
+  const parts = [w("CODE", s.code)];
+  if (s.severity !== undefined) parts.push(w("SEVERITY", s.severity));
+  if (s.message !== undefined) parts.push(w("MESSAGE", s.message));
+  return `<STATUS>${parts.join("")}</STATUS>`;
+}
+
+function txnOf(w: Leaf, t: TxnSpec | string, n: number, tag = "STMTTRN"): string {
+  if (typeof t === "string") return t;
+  const lines = [`<${tag}>`, w("TRNTYPE", t.type ?? (t.amount.startsWith("-") ? "DEBIT" : "CREDIT"))];
+  lines.push(w("DTPOSTED", t.posted), w("TRNAMT", t.amount));
+  const fitid = t.fitid === undefined ? `T${n}` : t.fitid;
+  if (fitid !== null) lines.push(w("FITID", fitid));
+  if (t.checkNum !== undefined) lines.push(w("CHECKNUM", t.checkNum));
+  if (t.name !== undefined) lines.push(w("NAME", t.name));
+  if (t.payeeName !== undefined) lines.push(`<PAYEE>${w("NAME", t.payeeName)}</PAYEE>`);
+  if (t.extdName !== undefined) lines.push(w("EXTDNAME", t.extdName));
+  if (t.memo !== undefined) lines.push(w("MEMO", t.memo));
+  if (t.extra !== undefined) lines.push(t.extra);
+  lines.push(`</${tag}>`);
+  return lines.join("\n");
+}
+
+function tranListOf(w: Leaf, s: StmtSpec): string[] {
+  if (s.noTranList) return [];
+  const out = ["<BANKTRANLIST>"];
+  if (s.dtStart !== null) out.push(w("DTSTART", s.dtStart ?? "20260101"));
+  if (s.dtEnd !== null) out.push(w("DTEND", s.dtEnd ?? "20260201"));
+  out.push(...(s.txns ?? []).map((t, i) => txnOf(w, t, i + 1)), "</BANKTRANLIST>");
+  if (s.pending !== undefined) {
+    out.push("<BANKTRANLISTP>", ...s.pending.map((t, i) => txnOf(w, t, 900 + i, "STMTTRNP")), "</BANKTRANLISTP>");
+  }
+  return out;
+}
+
+function stmtResponseOf(w: Leaf, s: StmtSpec): string {
+  const card = s.kind === "card";
+  const out = [card ? "<CCSTMTTRNRS>" : "<STMTTRNRS>", w("TRNUID", "1"), statusOf(w, s.status)];
+  if (!s.noStmt) {
+    out.push(card ? "<CCSTMTRS>" : "<STMTRS>");
+    if (s.curdef !== null) out.push(w("CURDEF", s.curdef ?? "USD"));
+    const acct = w("ACCTID", s.acctId ?? "000012345678");
+    if (card) out.push(`<CCACCTFROM>${acct}</CCACCTFROM>`);
+    else {
+      const bankId = s.bankId === null ? "" : w("BANKID", s.bankId ?? "999999999");
+      out.push(`<BANKACCTFROM>${bankId}${acct}${w("ACCTTYPE", s.acctType ?? "CHECKING")}</BANKACCTFROM>`);
+    }
+    out.push(...tranListOf(w, s));
+    if (s.ledgerBal !== null && s.ledgerBal !== undefined) {
+      out.push(`<LEDGERBAL>${w("BALAMT", s.ledgerBal.amount)}${w("DTASOF", s.ledgerBal.asOf)}</LEDGERBAL>`);
+    }
+    out.push(card ? "</CCSTMTRS>" : "</STMTRS>");
+  }
+  out.push(card ? "</CCSTMTTRNRS>" : "</STMTTRNRS>");
+  return out.join("\n");
+}
+
+/** A whole made-up `<OFX>` body: sign-on, then the bank statements, then the card statements. */
+export function ofxStatementBody(spec: OfxBodySpec): string {
+  const w = leafWriter(spec.style ?? "sgml");
+  const fi =
+    spec.fi === undefined
+      ? ""
+      : `<FI>${spec.fi.org === undefined ? "" : w("ORG", spec.fi.org)}${spec.fi.fid === undefined ? "" : w("FID", spec.fi.fid)}</FI>`;
+  const signOn = [
+    "<SIGNONMSGSRSV1><SONRS>",
+    statusOf(w, spec.signOn),
+    w("DTSERVER", "20260201120000[0:GMT]"),
+    w("LANGUAGE", "ENG"),
+    fi,
+    spec.intuBid === undefined ? "" : w("INTU.BID", spec.intuBid),
+    "</SONRS></SIGNONMSGSRSV1>",
+  ];
+  const set = (kind: "bank" | "card", tag: string): string[] => {
+    const own = spec.statements.filter((s) => (s.kind ?? "bank") === kind);
+    return own.length === 0 ? [] : [`<${tag}>`, ...own.map((s) => stmtResponseOf(w, s)), `</${tag}>`];
+  };
+  const sets = [...set("bank", "BANKMSGSRSV1"), ...set("card", "CREDITCARDMSGSRSV1"), spec.extraSets ?? ""];
+  return ["<OFX>", ...signOn, ...sets, "</OFX>"].filter((l) => l !== "").join("\n");
+}
+
+/** A whole made-up bank file as bytes: 1.x SGML by default, 2.x XML with `style: "xml"`. */
+export function ofxFile(spec: OfxBodySpec): Uint8Array {
+  const body = ofxStatementBody(spec);
+  return utf8Bytes(spec.style === "xml" ? xml2x({ body }) : sgml1x({ body }));
+}
+
 /** `\n` line ends as `\r\n`. */
 export const crlf = (text: string): string => text.replace(/\n/g, "\r\n");
 
