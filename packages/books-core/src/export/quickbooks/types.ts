@@ -52,6 +52,9 @@ export interface QbEntry {
   lines: QbLine[];
 }
 
+/** `2026-01-05` → `01/05/2026`, the date both QuickBooks files use (R8, R9). */
+export const usDate = (iso: string): string => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
+
 export type QuickBooksExportErrorCode = "ENTRY_TOO_LONG" | "BAD_RANGE";
 
 /** An export the files can't hold. The message reaches the owner's screen, so it uses plain words (R9). */
