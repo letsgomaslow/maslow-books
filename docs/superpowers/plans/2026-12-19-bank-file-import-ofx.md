@@ -141,7 +141,8 @@ the beginning balance and the sniff all need real work that §4 assumed was alre
 - **2026-12-19, spec §6 Q1: "Both, import first."** This plan is the first of three builds: (1) OFX import, (2) local
   models, (3) the QuickBooks export.
 - **Spec §4.4:** build once in `books-core`, so hosted H5 points at it.
-- **Q4, merge order (confirmed before Step 0):** _to be recorded: "OFX first" or "H2a first", with the date._
+- **Q4, merge order (2026-12-19): "H2a first".** `feature/hosted-h2a-identity` merges into `main` first;
+  `feature/ofx-import` rebases onto `main` after that and takes the `createBatch` conflict (Task 15 Step 6).
 - **Standing:**
   - Plain words for owners, with the accounting term underneath (CLAUDE.md, "Words and design rules").
   - The owner walks through every change on a copy before "merge".
