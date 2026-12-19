@@ -133,6 +133,17 @@ describe("local model settings", () => {
     expect(await audits("settings.ai_local")).toHaveLength(count);
   });
 
+  it("sending back the current address, as typed or normalized, writes no audit row", async () => {
+    await updateLocalModelSettings(db, { textModel: "llama3.1" }, "test");
+    const count = (await audits("settings.ai_local")).length;
+    const same = await updateLocalModelSettings(db, { address: "http://localhost:11434/v1" }, "test");
+    expect(same).toEqual({ ...DEFAULT_LOCAL_MODEL_SETTINGS, textModel: "llama3.1" });
+    const bare = await updateLocalModelSettings(db, { address: "http://localhost:11434" }, "test");
+    expect(bare).toEqual(same);
+    await updateLocalModelSettings(db, { address: "http://localhost:11434/v1", textModel: "llama3.1" }, "test");
+    expect(await audits("settings.ai_local")).toHaveLength(count);
+  });
+
   it("the AI settings patch refuses models.local", async () => {
     const patch = { models: { local: "x" } } as unknown as Parameters<typeof updateAiSettings>[1];
     await expect(updateAiSettings(db, patch, "test")).rejects.toBeInstanceOf(ZodError);

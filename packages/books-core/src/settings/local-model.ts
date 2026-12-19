@@ -85,6 +85,13 @@ function placeOf(patch: LocalModelPatch, before: LocalModelSettings): Pick<Local
   return { preset: patch.preset, address: LOCAL_PRESETS[patch.preset] };
 }
 
+/** Field by field, so the key order of the stored row and the patched one doesn't matter. */
+function sameSettings(a: LocalModelSettings, b: LocalModelSettings): boolean {
+  return (
+    a.preset === b.preset && a.address === b.address && a.textModel === b.textModel && a.photoModel === b.photoModel
+  );
+}
+
 /**
  * Applies the patch and audits it as `settings.ai_local`, before and after, in every non-mirror business. An address
  * not on this computer is refused (`NOT_LOCAL`). A new address clears the models the patch doesn't set, because they
@@ -106,7 +113,7 @@ export async function updateLocalModelSettings(
       textModel: parsed.textModel === undefined ? kept.textModel : parsed.textModel,
       photoModel: parsed.photoModel === undefined ? kept.photoModel : parsed.photoModel,
     };
-    if (JSON.stringify(after) === JSON.stringify(before)) return before;
+    if (sameSettings(before, after)) return before;
     await tx
       .insert(appSettings)
       .values({ key: LOCAL_KEY, value: after })

@@ -88,6 +88,12 @@ describe("AI routes", () => {
     expect(bad.body.error.code).toBe("VALIDATION_ERROR");
   });
 
+  it("PUT /api/ai/settings refuses models.local: the local model's settings live under /api/ai/local", async () => {
+    const r = await call<ErrorBody>(h, "PUT", "/api/ai/settings", { models: { local: "x" } });
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
   it("GET /api/ai/settings answers the owner's choices without contacting any provider", async () => {
     const status = vi.spyOn(fake, "status");
     const r = await call(h, "GET", "/api/ai/settings");
