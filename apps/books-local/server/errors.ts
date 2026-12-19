@@ -111,6 +111,7 @@ const AI_REFUSALS = new Set<AiErrorCode>([
   "NOT_INSTALLED",
   "NOT_SIGNED_IN",
   "KEY_MISSING",
+  "SERVER_NOT_RUNNING",
 ]);
 
 /** An AI run's failure: a refusal is 409; anything the provider did (or failed to do) is 502 `AI_FAILED`. */

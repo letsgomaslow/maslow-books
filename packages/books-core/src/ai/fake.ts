@@ -62,6 +62,7 @@ export function createFakeAiProvider(opts: FakeAiProviderOptions): AiProvider {
       signInHint: "Nothing to sign in to",
       capabilities: {
         pdf: true,
+        pdfText: false,
         image: true,
         structuredJson: true,
         reportsUsage: true,

@@ -14,6 +14,7 @@ import {
   CONNECTION_TEST,
   type ProviderId,
   type ProviderState,
+  refusedBeforeSending,
 } from "./types.ts";
 
 export type AiRunContext = { db: DbOrTx; registry: AiRegistry; companyId: string; fileId: string | null };
@@ -33,6 +34,7 @@ const STATE_CODES: Record<Exclude<ProviderState, "connected">, AiErrorCode> = {
   installedNotSignedIn: "NOT_SIGNED_IN",
   keyMissing: "KEY_MISSING",
   keyInvalid: "AUTH_FAILED",
+  serverNotRunning: "SERVER_NOT_RUNNING",
   unsupported: "UNSUPPORTED_INPUT",
 };
 
@@ -43,7 +45,7 @@ function inputRefusal(provider: AiProvider, req: AiRequest<unknown>): string | n
   const type = req.file.mediaType.toLowerCase();
   const kind = type === "application/pdf" ? "pdf" : IMAGE_TYPES.has(type) ? "image" : null;
   if (kind === null) return `${label} can't read this kind of file.`;
-  if (capabilities[kind]) return null;
+  if (kind === "pdf" ? capabilities.pdf || capabilities.pdfText : capabilities.image) return null;
   const what = kind === "pdf" ? "PDFs" : "images";
   return `${label} can't read ${what}. Choose another provider for ${TASK_NOUNS[req.task]} in Settings → AI providers.`;
 }
@@ -114,6 +116,8 @@ async function runOnProvider<T>(
   const started = performance.now();
   const result = await safeRun(provider, { ...req, model });
   const durationMs = Math.round(performance.now() - started);
+  // A refusal the provider made before sending anything (a scan, no model chosen) ran nothing: nothing to record (R9).
+  if (!result.ok && refusedBeforeSending(result.code)) return result;
   await recordRun(ctx, { providerId: id, task: req.task, durationMs }, result);
   return result;
 }

@@ -9,6 +9,7 @@ const STATE_TEXT: Record<AiProviderState, string> = {
   notInstalled: "Not installed",
   keyMissing: "Key needed",
   keyInvalid: "Key rejected",
+  serverNotRunning: "Not running",
   unsupported: "Detected — not supported yet",
 };
 

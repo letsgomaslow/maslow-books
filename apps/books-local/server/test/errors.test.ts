@@ -230,6 +230,7 @@ const AI_TASK: Record<AiErrorCode, "refused" | "failed"> = {
   NOT_INSTALLED: "refused",
   NOT_SIGNED_IN: "refused",
   KEY_MISSING: "refused",
+  SERVER_NOT_RUNNING: "refused",
   AUTH_FAILED: "failed",
   RATE_LIMITED: "failed",
   TIMEOUT: "failed",

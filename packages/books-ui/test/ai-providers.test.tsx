@@ -14,7 +14,7 @@ import {
 import { type Call, MIRROR, renderInShell, requestedUrls, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
-const ALL = { pdf: true, image: true, structuredJson: true, reportsUsage: true, reportsCost: true };
+const ALL = { pdf: true, pdfText: false, image: true, structuredJson: true, reportsUsage: true, reportsCost: true };
 
 const DESCRIPTORS: Record<string, AiProviderDescriptor> = {
   "claude-code": {
@@ -48,7 +48,14 @@ const DESCRIPTORS: Record<string, AiProviderDescriptor> = {
     vendor: "Google",
     dataNote: "Files are sent to Google",
     signInHint: "Not supported yet",
-    capabilities: { pdf: false, image: false, structuredJson: false, reportsUsage: false, reportsCost: false },
+    capabilities: {
+      pdf: false,
+      pdfText: false,
+      image: false,
+      structuredJson: false,
+      reportsUsage: false,
+      reportsCost: false,
+    },
     models: null,
     defaultModel: null,
     personalUseOnly: true,

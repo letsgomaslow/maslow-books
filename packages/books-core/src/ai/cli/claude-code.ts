@@ -63,7 +63,7 @@ const DESCRIPTOR: ProviderDescriptor = {
   vendor: "Anthropic",
   dataNote: "Files are sent to Anthropic",
   signInHint: "Run `claude` once in Terminal and sign in",
-  capabilities: { pdf: true, image: true, structuredJson: true, reportsUsage: true, reportsCost: true },
+  capabilities: { pdf: true, pdfText: false, image: true, structuredJson: true, reportsUsage: true, reportsCost: true },
   models: null,
   defaultModel: null,
   personalUseOnly: true,

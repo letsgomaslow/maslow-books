@@ -212,7 +212,14 @@ describe("Gemini status and descriptor", () => {
       vendor: "Google",
       dataNote: "Files are sent to Google",
       signInHint: "Create a key in Google AI Studio, then paste it here",
-      capabilities: { pdf: true, image: true, structuredJson: true, reportsUsage: true, reportsCost: false },
+      capabilities: {
+        pdf: true,
+        pdfText: false,
+        image: true,
+        structuredJson: true,
+        reportsUsage: true,
+        reportsCost: false,
+      },
       defaultModel: "gemini-4-hydrogen",
       personalUseOnly: false,
     });

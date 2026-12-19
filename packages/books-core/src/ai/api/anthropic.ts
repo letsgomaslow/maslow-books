@@ -52,7 +52,7 @@ const DESCRIPTOR: ProviderDescriptor = {
   vendor: "Anthropic",
   dataNote: "Files are sent to Anthropic",
   signInHint: "Create a key at console.anthropic.com → API keys, then paste it here",
-  capabilities: { pdf: true, image: true, structuredJson: true, reportsUsage: true, reportsCost: true },
+  capabilities: { pdf: true, pdfText: false, image: true, structuredJson: true, reportsUsage: true, reportsCost: true },
   models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
   defaultModel: DEFAULT_MODEL,
   personalUseOnly: false,

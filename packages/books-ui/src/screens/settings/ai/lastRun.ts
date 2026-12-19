@@ -12,6 +12,7 @@ const AI_ERROR_TEXT: Record<AiErrorCode, string> = {
   NOT_INSTALLED: "This AI provider isn't installed on this computer.",
   NOT_SIGNED_IN: "This AI provider isn't signed in.",
   KEY_MISSING: "This AI provider needs an API key. Add one in Settings → AI providers.",
+  SERVER_NOT_RUNNING: "The local model isn't running. Start Ollama or LM Studio, then try again.",
   AUTH_FAILED: "The AI provider didn't accept the sign-in or key.",
   RATE_LIMITED: "The AI provider is busy or over its limit. Try again in a few minutes.",
   TIMEOUT: "The AI provider took too long to answer.",

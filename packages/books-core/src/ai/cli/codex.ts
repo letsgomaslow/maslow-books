@@ -33,7 +33,14 @@ const DESCRIPTOR: ProviderDescriptor = {
   dataNote: "Files are sent to OpenAI",
   signInHint: "Run `codex login` in Terminal",
   // No documented PDF input.
-  capabilities: { pdf: false, image: true, structuredJson: true, reportsUsage: true, reportsCost: false },
+  capabilities: {
+    pdf: false,
+    pdfText: false,
+    image: true,
+    structuredJson: true,
+    reportsUsage: true,
+    reportsCost: false,
+  },
   models: null,
   defaultModel: null,
   personalUseOnly: true,
