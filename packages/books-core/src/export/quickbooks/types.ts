@@ -1,4 +1,5 @@
 import { formatLongDate } from "../../dates.ts";
+import type { Cents } from "../../money.ts";
 
 /** A QuickBooks account type; the IIF `ACCNTTYPE` is the same word. No A/R or A/P type exists here (R7, R9). */
 export type QbType =
@@ -31,6 +32,24 @@ export interface QbAccount {
   shortenedFrom: string | null;
   /** Exported without its parent prefix because its siblings' types (or its parent's) differ (R7). */
   flat: boolean;
+}
+
+/** One line of an exported entry, debit-positive like `journal_lines.amount_cents`. */
+export interface QbLine {
+  ledgerId: string;
+  amountCents: Cents;
+  memo: string | null;
+}
+
+/** One journal entry in the range, in R4 order, with its journal number (`MB2601-0007`). */
+export interface QbEntry {
+  entryId: string;
+  date: string;
+  /** The entry's description as stored (`""` when none); the writers clean it. */
+  description: string;
+  journalNo: string;
+  reviewed: boolean;
+  lines: QbLine[];
 }
 
 export type QuickBooksExportErrorCode = "ENTRY_TOO_LONG" | "BAD_RANGE";
