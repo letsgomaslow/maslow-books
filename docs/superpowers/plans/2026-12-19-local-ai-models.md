@@ -160,7 +160,8 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - Never "company" (retired, `UI/help/glossary.ts:190`), never "ledger", "posted", "reconcile".
   - "Model", "address" and "server" are allowed; prefer "address" and "app" over "server" in owner text.
   - The retired-word guards (UI `UI-T/plain-words.test.tsx`; core `CORE-T/plain-words-core.test.ts`) must stay green.
-    Task 8 adds a check over the new Settings text inside `UI-T/ai-providers.test.tsx`, not in the shared guard file.
+    Tasks 6 and 8 check the new text with `findRetiredWords` inside `CORE-T/ai-statement.test.ts` and
+    `UI-T/ai-providers.test.tsx`; neither shared guard file is edited.
 - **Shared files other branches also change:** `UI/help/glossary.ts`, `UI-T/plain-words.test.tsx`,
   `CORE-T/plain-words-core.test.ts`, `README.md`, `docs/project-history.md`. Append your own entries at the end of
   the relevant list or section; never reorder or reformat existing lines.
@@ -179,7 +180,9 @@ a new kind, state, error code and capability touch core, server and UI copies to
    - An address that isn't `localhost`, `127.0.0.1` or `[::1]` is refused when saved and again before each request.
    - A URL with userinfo (`http://a:b@127.0.0.1`), a query or a fragment is refused.
    - A `302` from the local server to another host fails (`redirect: "error"`) and is never followed.
-   - `0.0.0.0`, `127.1`, `::ffff:127.0.0.1`, `localhost.evil.test` are all refused.
+   - `0.0.0.0`, `::ffff:127.0.0.1`, `localhost.evil.test` and `192.168.x.x` are all refused. `127.1` and
+     `0x7f000001` are loopback: the URL parser turns them into `127.0.0.1` (checked with Node on 2026-12-19), so they
+     are accepted and saved as `127.0.0.1`.
 
    Pinned in Tasks 2 and 4.
 2. **No real server in tests.** Every adapter test injects `fetch` and points at `startOpenAiStyleMock`. The presets
@@ -194,8 +197,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
    Pinned in Tasks 1, 6 and 8.
 4. **A scan is refused before anything is sent, and not recorded as a run** (R6, R9). A reextract with local on a scan
    throws a refusal and changes nothing (`refusedBeforeSending`, `CORE/ai/types.ts:139-151`).
-5. **Time limits.** A run stops at 4 minutes with `TIMEOUT`, under Node's 300 s `requestTimeout` and under receipts'
-   5-minute stale-read limit (`CORE/receipts/receipts.ts:35`). No retries: one run never takes longer than one limit
+5. **Time limits.** A run stops at 4 minutes with `TIMEOUT`, under receipts' 5-minute stale-read limit (`CORE/receipts/receipts.ts:35`). No retries: one run never takes longer than one limit
    (R8).
 6. **Model answers that aren't clean JSON.** A string in `choices[0].message.content` is parsed and checked. A fenced
    ```json block is unwrapped. Empty content, `finish_reason: "length"` and a `refusal` each give their own code.
@@ -278,9 +280,11 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - Whether a photo model follows the schema with an image is unproven (spec §3); it is the owner's live check
     (Task 11 Step 4).
 - **R8: Four minutes, no retries.**
-  - The spec proposed 5 minutes. Node's HTTP server cuts a request at 300 s (`requestTimeout`'s default), and the
-    receipt upload and "Read with …" wait for the run inside the request. Receipts also treat a read older than 5
-    minutes as stuck (`STALE_READ_MS`, `CORE/receipts/receipts.ts:35`).
+  - The spec proposed 5 minutes. Receipts treat a read older than 5 minutes as stuck (`STALE_READ_MS`,
+    `CORE/receipts/receipts.ts:35`, whose comment assumes a 2-minute AI limit): a re-upload of the same receipt during
+    a 5-minute read would release it as interrupted. 4 minutes stays under that without editing `receipts.ts` (which
+    H2a rewrites). The receipt upload and "Read with …" wait for the run inside the HTTP request, so the owner's
+    screen waits up to 4 minutes; Node's `requestTimeout` limits only receiving the request, not answering it.
   - So `RUN_TIMEOUT_MS = 240_000` (`req.timeoutMs` still wins), through `AbortSignal.timeout`. A status probe uses 5 s.
   - No retries, so one run never takes longer than 4 minutes.
   - Settings says "This can take a few minutes on a local model."
@@ -300,6 +304,8 @@ a new kind, state, error code and capability touch core, server and UI copies to
     `run()` after `status()` except `NOT_INSTALLED` and `KEY_MISSING` races. Those then stop being recorded too, which
     matches "nothing ran, nothing to record" (`CORE/ai/types.ts:148`). Task 1 lists any existing test that asserted
     otherwise.
+  - Note that `runOnProvider` probes `status()` before `run()`, so a refusal made inside `run()` (a scan, R6) comes
+    after a `GET /models`. "Nothing sent" means no file or text was sent, not that the server was never contacted.
 - **R10: The cost is zero, and reported.**
   - The adapter returns usage `{ inputTokens: usage.prompt_tokens ?? null, outputTokens: usage.completion_tokens ??
     null, costMicroUsd: 0n, costSource: "provider" }`, and `capabilities.reportsCost: true`.
@@ -355,8 +361,24 @@ a new kind, state, error code and capability touch core, server and UI copies to
     Settings → AI providers."
 - **R16: The e2e port.**
   - `E2E/fixtures.ts:15` hard-codes `BASE_PORT = 5199`. Task 9 makes it read `BOOKS_E2E_BASE_PORT` (default 5199),
-    so this branch's e2e runs on 5210–5213 beside other builds' e2e.
-  - The shared servers stay `BASE_PORT + 100`. The mock local server takes a random port on `127.0.0.1`.
+    so this branch's e2e can run beside other builds' e2e.
+  - The shared servers (`SHARED_BASE_PORT`, `E2E/fixtures.ts:167`, used by `coach-tour.spec.ts`) read
+    `BOOKS_E2E_SHARED_BASE_PORT`, default `BASE_PORT + 100`.
+  - This branch runs with `BOOKS_E2E_BASE_PORT=5210 BOOKS_E2E_SHARED_BASE_PORT=5215`: 4 workers on 5210–5213 and the
+    shared servers on 5215–5218, all inside 5210–5219. Either value equal to 5180, or a worker range reaching 5180,
+    throws.
+  - The mock local server takes a random port on `127.0.0.1`.
+- **R17: The choices and instructions go in the prompt text, never in the schema alone.**
+  - A live check outside the test suite (orchestrator note, 2026-12-19: Ollama with `qwen2.5:1.5b` and `:3b` on
+    `/v1/chat/completions` with `json_schema`) found the schema followed. But with the categories given only as an
+    enum in the schema, both models picked the first option every time. With the options listed in the prompt they
+    were right 4 of 4.
+  - Today's task prompts already list the choices in their text: `receiptPrompt` lists the expense categories
+    (`CORE/receipts/extract.ts:26-36`), `autoCategorizePrompt` lists the groups and categories
+    (`CORE/categorize/categorize.ts:47-60`). The adapter sends `req.prompt` whole, as the user message's text, and
+    never shortens it or moves it into the schema.
+  - Task 4 pins it: the recorded body's text contains every category name from the prompt.
+  - No task schema gains an enum of category names in this plan.
 
 ---
 
@@ -407,8 +429,12 @@ a new kind, state, error code and capability touch core, server and UI copies to
   Expected: FAIL (typecheck errors on `pdfText` and the new code; a PDF refused).
 - [ ] **Step 3: Implement** the edits above. Then run `npm run typecheck` and fix every `Record` the compiler names. The
   contract (`apps/books-local/contract/api-contract.ts`) fails on drift between the core and UI types, so both change
-  in this task. List in the task report every existing test that asserted an `ai_runs` row for a refusal returned from
-  `run()` (expected: none). If one exists, update it and say why (R9).
+  in this task. The compiler can't see comparisons on `kind`, so also run
+  `git grep -nE "descriptor\.kind|\.kind (===|!==) \"(api|cli)\"" packages apps` and check each hit for `"local"`
+  (expected: `SRV/routes/ai.ts` `providerOf`, Task 7; `AiProvidersSection.tsx:116-121` and `ProviderRow.tsx`, Task 8);
+  list them in the report. Core and server test stubs that build a full `ProviderCapabilities` also gain
+  `pdfText: false` and go into this commit by path. List in the task report every existing test that asserted an
+  `ai_runs` row for a refusal returned from `run()` (expected: none). If one exists, update it and say why (R9).
 - [ ] **Step 4: Run** `npm test -w @maslow/books-core -- test/ai-framework.test.ts test/ai-fake.test.ts &&
   npm test -w @maslow/books-local -- server/test/errors.test.ts server/test/ai.test.ts &&
   npm test -w @maslow/books-ui -- test/ai-providers.test.tsx && npm run typecheck`. Expected: PASS.
@@ -445,9 +471,10 @@ a new kind, state, error code and capability touch core, server and UI copies to
 - [ ] **Step 1: Write the failing tests.**
   - Address, accepted: `http://localhost:11434/v1`; `http://127.0.0.1:1234/v1`; `http://[::1]:11434/v1`;
     `http://localhost:11434` → `http://localhost:11434/v1`; `http://localhost:11434/` → `…/v1`;
-    `HTTP://LOCALHOST:11434/v1/` → `http://localhost:11434/v1`.
-  - Address, refused: `http://0.0.0.0:11434/v1`; `http://127.1:11434/v1` (check what `URL` normalizes it to and pin
-    it refused either way); `http://[::ffff:127.0.0.1]/v1`; `http://192.168.1.5:11434/v1`;
+    `HTTP://LOCALHOST:11434/v1/` → `http://localhost:11434/v1`; `http://127.1:11434/v1` and
+    `http://0x7f000001:11434/v1` → `http://127.0.0.1:11434/v1` (the URL parser normalizes them; they are loopback).
+  - Address, refused: `http://0.0.0.0:11434/v1`; `http://[::ffff:127.0.0.1]/v1` (its hostname reads
+    `[::ffff:7f00:1]`); `http://192.168.1.5:11434/v1`;
     `http://localhost.evil.test/v1`; `http://user:pw@localhost:11434/v1`; `http://localhost:11434/v1?x=1`;
     `http://localhost:11434/v1#a`; `ftp://localhost/v1`; `file:///tmp/x`; `""`; `"localhost:11434"`.
   - Settings:
@@ -564,15 +591,21 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - Through `runAiTask`: `it("a category suggestion runs on the local provider")`. Register it in a registry, save
     settings with `enabled: ["local"], defaultProvider: "local"`, call `loadLocalModelSettings(db, registry)` after
     `updateLocalModelSettings` with the mock's address and a text model. Expect one `ai_runs` row with
-    `provider_id = 'local'`, `ok = true`, cost 0.
+    `provider_id = 'local'`, `ok = true`, cost 0. The recorded request's text contains every category name the
+    prompt listed (R17), and its `response_format` schema has no `enum` of those names.
+  - The unattended path, in `CORE-T/categorize.test.ts`: `it("the sync's categorize step with the local model not
+    running says so and records nothing")`. Local on as the category-suggestion provider, address
+    `await closedLocalPort()`, one waiting group. `categorizeWaiting` (`CORE/categorize/categorize.ts:238`) gives
+    `aiFailed` with code `SERVER_NOT_RUNNING`, no `ai_runs` row, and the entries stay in Uncategorized. If the outcome
+    turns into owner text (a Needs-you note), `findRetiredWords` over it is `[]`.
 - [ ] **Step 2: Run and see them fail.** Run: `npm test -w @maslow/books-core -- test/ai-local.test.ts`. Expected:
   FAIL (module missing).
 - [ ] **Step 3: Implement.** Read the response with `await res.text()` after checking `content-length` and the
   length of the text against 2 MB. Find the refused-connection cause by walking `error.cause` for `code ===
   "ECONNREFUSED"`. An abort from `AbortSignal.timeout` throws a `DOMException` named `TimeoutError`.
-- [ ] **Step 4: Run** `npm test -w @maslow/books-core -- test/ai-local.test.ts test/ai-framework.test.ts && npm run
-  typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit.** `git add packages/books-core/src/ai/api/local-openai.ts packages/books-core/src/ai/registry.ts packages/books-core/src/index.ts packages/books-core/test/ai-local.test.ts`
+- [ ] **Step 4: Run** `npm test -w @maslow/books-core -- test/ai-local.test.ts test/ai-framework.test.ts
+  test/categorize.test.ts && npm run typecheck`. Expected: PASS.
+- [ ] **Step 5: Commit.** `git add packages/books-core/src/ai/api/local-openai.ts packages/books-core/src/ai/registry.ts packages/books-core/src/index.ts packages/books-core/test/ai-local.test.ts packages/books-core/test/categorize.test.ts`
   (plus `packages/books-core/src/settings/local-model.ts` if `loadLocalModelSettings` went there)
 
   ```
@@ -604,7 +637,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
     the statement.
   - `it("a scan is refused before anything is sent, and not recorded")`: a scanned PDF (the `SCANNED` layout,
     `E2E/synth-files.ts:76-79`) through `runAiTask` → `UNSUPPORTED_INPUT` with the scan message; the mock saw no
-    request; no `ai_runs` row (R9).
+    `POST /v1/chat/completions` (the status probe's `GET /v1/models` comes first, R9); no `ai_runs` row (R9).
   - `it("too much text is refused")`: stub the text with 200,001 characters through a small test seam (export
     `MAX_PDF_TEXT_CHARS` and a pure `pagesAsText(pages)` and test that the limit refuses), so no huge PDF is built.
   - `it("a photo goes to the photo model as a data URL")`: a PNG receipt; the body's `model` is the photo model and
@@ -643,21 +676,25 @@ a new kind, state, error code and capability touch core, server and UI copies to
     `TURN_ON_AI_HINT` (`:453`): "A local model can't read a scan. Choose another provider for statements in Settings →
     AI providers, or type the rows yourself.";
   - everything else unchanged.
-- Modify: `CORE-T/plain-words-core.test.ts`: append `LOCAL_SCAN_HINT` and the `SERVER_NOT_RUNNING` message to the
-  strings it checks (at the end of the relevant list; don't reorder).
 - Test: `CORE-T/ai-statement.test.ts` (it holds today's `aiOffer` tests), a new `describe("local model offer")`.
+  The shared `CORE-T/plain-words-core.test.ts` is **not** edited: it checks text by running core code, and widening it
+  widens the rebase. The new strings are checked with `findRetiredWords` here instead.
 
 - [ ] **Step 1: Write the failing tests.**
   - `it("offers Read with Local model for a PDF the local reader couldn't read")` (`unrecognized`, and a tie-out
     `difference`): `aiOffer.label === "Local model (Ollama or LM Studio)"`.
   - `it("for a scan, says a local model can't read it")`: `imageOnly` → `{ reason: LOCAL_SCAN_HINT }`.
   - `it("a cloud provider is still offered for a scan")`: the fake provider (pdf: true) → offered, unchanged.
-  - The core words guard passes over the two new strings.
+  - `it("the new words speak plainly")`: `findRetiredWords` (`../../books-ui/src/help/retired.ts`, as
+    `CORE-T/plain-words-core.test.ts:7` imports it) over `LOCAL_SCAN_HINT`, `aiErrorMessage("SERVER_NOT_RUNNING")`
+    and the adapter's refusal messages (export them from `local-openai.ts`) is `[]` for each.
 - [ ] **Step 2: Run and see them fail.** Run:
-  `npm test -w @maslow/books-core -- test/ai-statement.test.ts test/plain-words-core.test.ts`. Expected: FAIL.
+  `npm test -w @maslow/books-core -- test/ai-statement.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the two files. Expected: PASS.
-- [ ] **Step 5: Commit.** `git add packages/books-core/src/import/review.ts packages/books-core/test/ai-statement.test.ts packages/books-core/test/plain-words-core.test.ts`
+- [ ] **Step 4: Run** `npm test -w @maslow/books-core -- test/ai-statement.test.ts test/plain-words-core.test.ts`.
+  Expected: PASS (the shared guard unchanged and still green).
+- [ ] **Step 5: Commit.** `git add packages/books-core/src/import/review.ts packages/books-core/test/ai-statement.test.ts`
+  (plus `packages/books-core/src/ai/api/local-openai.ts` if its messages were exported here)
 
   ```
   feat(core): offer the local model on the import review
@@ -781,7 +818,9 @@ a new kind, state, error code and capability touch core, server and UI copies to
 
 **Files:**
 - Modify: `E2E/fixtures.ts`:
-  - `BASE_PORT` (`:15`) reads `BOOKS_E2E_BASE_PORT` (an integer 1024–65000 other than 5180), default 5199 (R16);
+  - `BASE_PORT` (`:15`) reads `BOOKS_E2E_BASE_PORT`, default 5199, and `SHARED_BASE_PORT` (`:167`) reads
+    `BOOKS_E2E_SHARED_BASE_PORT`, default `BASE_PORT + 100` (R16). Each must be an integer 1024–65000; a range
+    (base … base + 3) that includes 5180 throws before any server starts;
   - a new option `localAi: boolean` (default false). When true, the fixture starts `startOpenAiStyleMock()` from
     `../../../packages/books-core/test/support/mock-server.ts` before the server, sets `BOOKS_AI_LOCAL: "on"` beside
     `BOOKS_AI_PROVIDERS: "fake"` (`:60-62`), exposes the mock as a `localAiMock` fixture, and closes it after the test.
@@ -808,10 +847,11 @@ a new kind, state, error code and capability touch core, server and UI copies to
 
   ```sh
   rsync -a --delete --exclude .data --exclude .env --exclude '.env.*' /Users/kesh/Documents/maslow-books-wt/local-ai/ $HOME/local-ai-e2e/
-  cd $HOME/local-ai-e2e && (test -d node_modules || npm ci) && BOOKS_E2E_BASE_PORT=5210 npm run e2e -- local-ai.spec.ts
+  cd $HOME/local-ai-e2e && (test -d node_modules || npm ci) && BOOKS_E2E_BASE_PORT=5210 BOOKS_E2E_SHARED_BASE_PORT=5215 npm run e2e -- local-ai.spec.ts
   ```
 
-  Expected: PASS on ports 5210+. Then run the whole suite there: `BOOKS_E2E_BASE_PORT=5210 npm run e2e`. Expected:
+  Expected: PASS on ports 5210–5213. Then run the whole suite there:
+  `BOOKS_E2E_BASE_PORT=5210 BOOKS_E2E_SHARED_BASE_PORT=5215 npm run e2e` (shared servers on 5215–5218). Expected:
   about 127 + 1 (re-take the baseline after a rebase). A timeout counts only if it also fails when re-run alone.
   Delete `$HOME/local-ai-e2e` afterwards. Never point rsync at a worktree as its destination.
 - [ ] **Step 3: Commit** (from the worktree). `git add apps/books-local/e2e/fixtures.ts apps/books-local/e2e/local-ai.spec.ts`
@@ -842,7 +882,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
     "Corrected by the plan `2026-12-19-local-ai-models.md`, rulings R4, R7, R8 and R10; the plan wins where they
     differ."
 - Create: `docs/superpowers/specs/2026-12-19-local-ai-models-outcome.md` as a placeholder with `## What shipped`,
-  `## Rulings` (R1–R16 copied from this plan, plus any added during the build as R17+), `## Owner steps`,
+  `## Rulings` (R1–R17 copied from this plan, plus any added during the build as R18+), `## Owner steps`,
   `## How to walk through it on a copy`, `## Backlog` and `## Test counts`. Seed the backlog with:
   - reading scanned PDFs locally (OCR, or a vision model on page images);
   - detecting a photo model from Ollama's `/api/show` or LM Studio's `/api/v0/models`, instead of asking;
@@ -887,11 +927,11 @@ a new kind, state, error code and capability touch core, server and UI copies to
   4. The owner pastes back, per task: the model, whether it worked, the time taken, and the code of any failure.
      Never the file, the answer or any figure.
   5. The agent records the results in the outcome doc. A photo model that doesn't follow the schema, or a context
-     limit that cut a statement, goes in as a ruling (R17+) or a backlog line.
+     limit that cut a statement, goes in as a ruling (R18+) or a backlog line.
 - [ ] **Step 5: Outcome doc.**
   - Fill in `docs/superpowers/specs/2026-12-19-local-ai-models-outcome.md`:
     - what shipped;
-    - every ruling (R1–R16 plus R17+ from the build, each with why);
+    - every ruling (R1–R17 plus R18+ from the build, each with why);
     - the owner-step results;
     - the walkthrough recipe;
     - the backlog;
@@ -915,13 +955,16 @@ a new kind, state, error code and capability touch core, server and UI copies to
     - `SRV/app.ts`, `SRV/errors.ts`, `SRV/routes/ai.ts` (H2a reshapes all three; keep H2a's shape and re-add the
       local registration, the 422 mapping, `SERVER_NOT_RUNNING` in `AI_REFUSALS`, and the `/local` routes);
     - `SRV-T/ai.test.ts`, `SRV-T/errors.test.ts`, `SRV-T/main.test.ts`, `SRV-T/helpers.ts`;
+    - `CORE-T/receipts.test.ts`: H2a rewrites `CORE/receipts/receipts.ts` (a company lock and `stillOurs` around the
+      read); Task 5's two local-receipt tests must still pass on its shape;
+    - `E2E/fixtures.ts` if H2a changed it (this branch makes its ports configurable, Task 9);
     - books-cloud: confirm it still registers no AI provider. If it now builds a registry, add a test that it holds no
       provider of kind `"local"` (R13).
   - **After the OFX import lands**, expect conflicts in:
     - `CORE/import/review.ts` (OFX edits next to `aiOfferFor`, `:470`);
     - `CORE/import/ai/statement.ts` (OFX's format check at `:178`; this branch doesn't edit the file, so it should
       apply cleanly);
-    - `UI/help/glossary.ts`, `README.md`, `docs/project-history.md`, `CORE-T/plain-words-core.test.ts`. Keep both
-      sides' appended entries, OFX's first.
+    - `UI/help/glossary.ts`, `README.md`, `docs/project-history.md`. Keep both sides' appended entries, OFX's first.
+      (This branch doesn't edit either shared plain-words guard file.)
   - **Whichever lands last re-takes the count baselines from `main`** before writing counts into the outcome doc,
     project history and CLAUDE.md.
