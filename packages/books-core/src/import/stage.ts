@@ -16,6 +16,7 @@ import {
   type ExtractResult,
   type ImportFormat,
   type NormalizedRow,
+  type OfxAccount,
   type ParseFailureReason,
   type StatementBalances,
   type StatementKind,
@@ -34,6 +35,8 @@ export interface StageRowsInput {
   /** The stored original; null for rows that come without a file (the Mercury sync). */
   fileId?: string | null;
   aiProviderId?: string | null;
+  /** Bank QuickBooks/Quicken files only: the account the file's block belongs to. */
+  ofxAccount?: OfxAccount;
 }
 
 export interface StageStatementInput {
@@ -266,8 +269,34 @@ function failureOf(result: Exclude<ExtractResult, { kind: "rows" }>): ParseFailu
   }
 }
 
-const formatOf = (input: StageStatementInput): "csv" | "pdf" =>
-  input.mediaType === "application/pdf" || input.fileName.toLowerCase().endsWith(".pdf") ? "pdf" : "csv";
+type UploadFormat = "csv" | "pdf" | "ofx";
+
+const BANK_FILE_NAME = /\.(qbo|qfx|ofx)$/;
+
+/** The sniffed type decides first; the name only when the type is generic (ruling R2). */
+function formatOf(input: StageStatementInput): UploadFormat {
+  if (input.mediaType === "application/pdf") return "pdf";
+  if (input.mediaType === "application/x-ofx") return "ofx";
+  const name = input.fileName.toLowerCase();
+  if (name.endsWith(".pdf")) return "pdf";
+  return BANK_FILE_NAME.test(name) ? "ofx" : "csv";
+}
+
+/** The extractor a file that couldn't be read is recorded under. */
+function failedExtractor(format: UploadFormat): Extractor {
+  switch (format) {
+    case "pdf":
+      return "pdfLocal";
+    case "csv":
+      return "csv";
+    case "ofx":
+      return "ofx";
+    default: {
+      const never: never = format;
+      throw new Error(`Unknown upload format ${String(never)}`);
+    }
+  }
+}
 
 /** What a re-upload of a known file meets: its earlier batch was added ("posted") or is still waiting. */
 export type SameFile = "posted" | "waiting";
@@ -333,10 +362,11 @@ export async function stageStatement(
           balances: result.balances,
           warnings: result.warnings,
           mustAcknowledge: result.mustAcknowledge ?? [],
+          ...(result.ofxAccount ? { ofxAccount: result.ofxAccount } : {}),
         }
       : {
           ...base,
-          extractor: format === "pdf" ? ("pdfLocal" as const) : ("csv" as const),
+          extractor: failedExtractor(format),
           rows: [],
           balances: NO_BALANCES,
         };

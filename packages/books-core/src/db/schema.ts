@@ -496,8 +496,8 @@ export const importBatches = pgTable(
       .notNull()
       .references(() => sourceAccounts.id),
     statementKind: text("statement_kind", { enum: ["bank", "card"] }).notNull(),
-    format: text("format", { enum: ["csv", "pdf", "mercuryApi"] }).notNull(),
-    extractor: text("extractor", { enum: ["csv", "pdfLocal", "ai", "mercuryApi"] }).notNull(),
+    format: text("format", { enum: ["csv", "pdf", "mercuryApi", "ofx"] }).notNull(),
+    extractor: text("extractor", { enum: ["csv", "pdfLocal", "ai", "mercuryApi", "ofx"] }).notNull(),
     /** Null for rows staged without a file (the Mercury sync). */
     fileId: text("file_id").references(() => files.id),
     status: text("status", { enum: ["staged", "posted", "discarded", "undone"] })

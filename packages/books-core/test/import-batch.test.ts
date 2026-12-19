@@ -7,6 +7,7 @@ import {
   createCompany,
   createSourceAccount,
   dismissHeldRow,
+  type Extract,
   editRow,
   getBatchReview,
   postBatch,
@@ -95,6 +96,57 @@ describe("stage", () => {
 });
 
 const emptyBalances = { periodStart: null, periodEnd: null, beginningCents: null, endingCents: null, source: null };
+
+describe("ofx batches", () => {
+  const ofxRows: Extract = async () => ({
+    kind: "rows",
+    extractor: "ofx",
+    rows: [row("2026-01-05", "Coffee", -450n)],
+    balances: {
+      periodStart: "2026-01-05",
+      periodEnd: "2026-01-05",
+      beginningCents: 0n,
+      endingCents: -450n,
+      source: "file",
+    },
+    warnings: [],
+  });
+
+  async function upload(fileName: string, mediaType: string, extract: Extract = ofxRows, bytes = fileName) {
+    const input = {
+      sourceAccountId: checking.id,
+      statementKind: "bank" as const,
+      fileName,
+      mediaType,
+      bytes: new TextEncoder().encode(bytes),
+    };
+    const { batchId } = await stageStatement(db, books.store, books.companyId, input, extract, "test");
+    const [batch] = await db.select().from(importBatches).where(eq(importBatches.id, batchId));
+    if (!batch) throw new Error("no batch");
+    return batch;
+  }
+
+  it("records an OFX upload as format ofx", async () => {
+    const batch = await upload("jan.qbo", "application/x-ofx");
+    expect(batch.format).toBe("ofx");
+    expect(batch.extractor).toBe("ofx");
+  });
+
+  it("the sniffed type decides the format before the name", async () => {
+    expect((await upload("statement.pdf", "application/x-ofx")).format).toBe("ofx");
+    expect((await upload("jan.qbo", "application/pdf")).format).toBe("pdf");
+    expect((await upload("jan.QBO", "text/csv")).format).toBe("ofx");
+    expect((await upload("jan.qfx", "text/csv")).format).toBe("ofx");
+    expect((await upload("jan.ofx", "application/octet-stream")).format).toBe("ofx");
+    expect((await upload("jan.csv", "text/csv")).format).toBe("csv");
+  });
+
+  it("a failed OFX read keeps extractor ofx", async () => {
+    const unreadable: Extract = async () => ({ kind: "unreadable", reason: "x" });
+    const batch = await upload("jan.qbo", "application/x-ofx", unreadable);
+    expect(batch).toMatchObject({ format: "ofx", extractor: "ofx", parseReason: "unreadable" });
+  });
+});
 
 describe("post", () => {
   it("rows the owner categorized in import review post reviewed; rule rows post unreviewed", async () => {

@@ -67,7 +67,13 @@ export interface Books {
   stage(
     accountId: string,
     rows: NormalizedRow[],
-    opts?: { kind?: StatementKind; format?: "csv" | "pdf" | "mercuryApi"; beginningCents?: bigint },
+    opts?: {
+      kind?: StatementKind;
+      format?: "csv" | "pdf" | "mercuryApi" | "ofx";
+      beginningCents?: bigint;
+      /** Replaces the tied-out balances, so a batch can stage without them. */
+      balances?: StatementBalances;
+    },
   ): Promise<string>;
   /** Stages `rows` as a file of `bytes` through `stageStatement`. */
   upload(accountId: string, bytes: string, rows: NormalizedRow[], kind?: StatementKind): Promise<string>;
@@ -99,7 +105,9 @@ export async function booksFor(db: BooksDb, companyId: string): Promise<Books> {
     },
     async stage(accountId, rows, opts = {}) {
       const kind = opts.kind ?? "bank";
-      const { rows: numbered, balances } = tiedOut(rows, kind, opts.beginningCents ?? 0n);
+      const tied = tiedOut(rows, kind, opts.beginningCents ?? 0n);
+      const numbered = tied.rows;
+      const balances = opts.balances ?? tied.balances;
       const format = opts.format ?? "csv";
       const extractor: Extractor = format === "pdf" ? "pdfLocal" : format;
       const input = { sourceAccountId: accountId, statementKind: kind, format, extractor, rows: numbered, balances };

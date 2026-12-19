@@ -4,8 +4,8 @@ import type { AiProviderId, CentsString, IsoDate, IsoTimestamp, StartingBalanceF
 
 /** What the user said the file is (the import chooser): a bank account or a credit card statement. */
 export type ImportStatementKind = "bank" | "card";
-export type ImportFormat = "csv" | "pdf" | "mercuryApi";
-export type ImportExtractor = "csv" | "pdfLocal" | "ai" | "mercuryApi";
+export type ImportFormat = "csv" | "pdf" | "mercuryApi" | "ofx";
+export type ImportExtractor = "csv" | "pdfLocal" | "ai" | "mercuryApi" | "ofx";
 export type ImportBatchStatus = "staged" | "posted" | "discarded" | "undone";
 export type ParseFailureReason = "imageOnly" | "unrecognized" | "unreadable" | "needsMapping" | "aiFailed";
 export type ImportRowStatus = "new" | "duplicate" | "probableDuplicate" | "held";
