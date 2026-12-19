@@ -139,8 +139,9 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
 
 ## Owner questions (defaults in force; the build goes ahead on them)
 
-1. **Balances before the range** (R6). Default: none. The README says so, and the "From your books start" year gives
-   a complete set.
+1. **Balances before the range** (R6). Default: none. The README says so: books that span several years need one
+   download per tax year, imported oldest first. (A single "from your books start" download is not offered; the fold
+   picks tax years only, and a custom range is backlog, R11.)
    - The alternative is a "Balances on {day before}" entry. It would double the balances in a QuickBooks company that
      already holds the earlier years, so it would have to be an explicit choice.
 2. **Account numbers** (R5). Default:
@@ -170,7 +171,12 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
   QuickBooks file and no real account names are committed.
 - **Deterministic bytes.** The same books and range give the same bytes:
   - entries are ordered by content (R4), never by UUID alone;
-  - zip times are fixed, as in `CORE/tax/package.ts:331-336`.
+  - zip times are fixed, as in `CORE/tax/package.ts:331-336`;
+  - every date printed in a file comes from the caller's `today` seam, never the wall clock when `today` is given
+    (the CPA package passes its own `today` through, Task 5).
+- **Internal helpers stay internal.** `ledgerActivity`, `loadLedgers` and `LedgerRecord` are imported from
+  `CORE/reports/activity.ts` (in tests too). Never add them to `CORE/index.ts`: `CORE-T/api.test.ts:9-11` pins them
+  as not exported.
 - **Types:**
   - no `any`;
   - every switch over a QuickBooks type union ends in an exhaustive `never` check;
@@ -208,25 +214,32 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
    - Per-account sums over all files equal `ledgerActivity(…, "activity")` for the range.
    - For a range starting at or before the first entry, they also equal `trialBalance({asOf: to})`.
    - Tested on the demo **and** on a range that starts mid-books, where the two differ (Task 2).
-2. **A colon is not a parent.** `41250 "Services Revenue: Refunds"` (`CORE/chart/starter.ts:84`) must not import as
+2. **A colon is not a parent.** `41250 "Services Revenue: Refunds"` (`CORE/chart/starter.ts:90`) must not import as
    a sub-account of "Services Revenue". Pinned in Task 1.
 3. **Parent and child types agree.** QuickBooks requires a sub-account to have its parent's type. Bank ledgers sit
    under `10000 Cash and Cash Equivalents`, cards under `21000 Credit Cards Payable`, and loans under `27050`
    (`CORE/accounts/source-accounts.ts:32-60`, `:187-199`). Pinned in Task 1.
-4. **Desktop's 31-character name limit.** Every IIF name segment is ≤ 31 characters and unique among its siblings.
+4. **Desktop's 31-character name limit, and one name per account.** Every IIF name segment is ≤ 31 characters.
    "Owner, Partner, or Member Contributions" (39) and "Opening Balance Retained Earnings" (33) are among the
-   starter names that overflow. Pinned in Task 1.
+   starter names that overflow. Every exported `fullName` is unique **case-insensitively across the whole list**
+   (QuickBooks matches names case-insensitively and would merge two ledgers silently; Maslow Books only keeps sort
+   codes unique, `CORE/ledger/chart-edit.ts:25-26`). Tie-outs are done by `ledgerId` through a one-to-one
+   `fullName → ledgerId` map, never by summing per name. Pinned in Task 1.
 5. **One entry is never split across files,** and no Online file has 1,000 or more data rows. Pinned in Task 4 with a
    small `maxRows`.
 6. **Stable bytes.** Entries with the same date are ordered by content, so two runs give identical files. Pinned in
    Task 2 (two orders of insertion, same bytes).
 7. **Text safety.**
    - IIF fields carry no tab, CR, LF or `"`.
-   - Every file is ASCII after cleaning (`—` → `-`, `é` → `e`).
-   - In the Online CSVs, `formulaSafe` is applied to descriptions only, never to account names, numbers or dates. A
-     leading `'` breaks QuickBooks' account matching.
+   - Every file is ASCII after cleaning (`—` → `-`, `é` → `e`): account names through `cleanSegment`, memos and
+     descriptions through `cleanText` (R5).
+   - **No spreadsheet formulas.** Accountants open these files in Excel before importing, and descriptions and names
+     can come from bank data an outsider controls. Account names lose any leading `=`, `+`, `-`, `@` in cleaning
+     (R5), so the same name stays matchable in every file with no leading `'`. Memos and descriptions go through
+     `formulaSafe` in the IIF, the Online CSVs and `entry-numbers.csv`. No field in any file starts with `=`, `+`,
+     `-` or `@`, except a negative IIF `AMOUNT`.
 
-   Pinned in Tasks 1, 3 and 4.
+   Pinned in Tasks 1, 3, 4 and 5.
 8. **No tax ID leaks.** The demo with a fictional EIN and a contractor TIN: no file in `quickbooks/` holds either
    (Task 5; the e2e leak scan in `E2E/taxes.spec.ts:282-302` covers the CPA package's new folder for free).
 9. **No A/R or A/P type is ever written,** so the Online import never demands a Name (R9). Pinned in Task 1.
@@ -249,6 +262,12 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     [{startDate: from, endDate: to}], "activity")`. That equals `trialBalance(to)` minus `trialBalance(from − 1 day)`.
   - When the range starts on or before the first entry (the demo's tax year), it equals `trialBalance(to)` itself.
     The test asserts both, and a mid-books range shows the difference.
+  - **Zero balances.** `trialBalance` drops every ledger whose balance is `0n` (`CORE/reports/trial-balance.ts:26-27`),
+    while `ledgerActivity` and `accountTotals` keep a ledger that had lines netting to `0n` (the demo's clearing
+    ledger `19300`, where matched card payments meet, clears to zero by year end). So the comparison reads a missing trial-balance row as
+    `0n`: for every key of `accountTotals`, `(tb.get(id) ?? 0n) === total`; and every trial-balance row has a total.
+    The equality with `ledgerActivity(…, "activity")` stays exact, zeros included. The export never drops a
+    zero-total ledger or its lines (R10).
 - **R4: Order and journal numbers.**
   - Entries are ordered by:
     1. `entry_date`;
@@ -279,15 +298,23 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     4. tab, CR and LF become a space;
     5. **a colon, with the spaces around it, becomes ` - `**;
     6. runs of spaces collapse, and the segment is trimmed;
-    7. an empty result becomes `Account {sortCode}`.
+    7. **leading `=`, `+`, `-` and `@` characters, and the spaces after them, are stripped** (formula safety, Review
+       Focus 7), then the segment is trimmed again;
+    8. an empty result becomes `Account {sortCode}`.
 
-    So `Services Revenue: Refunds` becomes `Services Revenue - Refunds`.
+    So `Services Revenue: Refunds` becomes `Services Revenue - Refunds`, and `- Misc` becomes `Misc`.
+  - **Memos and descriptions** go through `cleanText`: steps 1–4 and 6 only (no colon rule, no leading-character
+    strip, no empty fallback; `null` becomes `""`). The writers then apply `formulaSafe` (`CORE/tax/csv.ts:22`) to
+    them. So bank text like `Café — “Main”` reaches every file as `Cafe - 'Main'`.
   - **Length:**
     - IIF segments are cut to 31 characters (QuickBooks Desktop's account-name limit) and trimmed of trailing spaces
       and punctuation;
     - Online names are cut the same way at 100 (QuickBooks Online's account-name limit).
-    - When two siblings collide after cutting, the later one in sort-code order is cut to leave room for ` (2)`,
-      ` (3)`… and gets that suffix.
+    - **Collisions** are resolved after cutting **and after flattening** (R7), on each account's final parent, and
+      compared **case-insensitively**. When two accounts under the same final parent (or two at the root, including
+      a flattened child next to a root ledger) would share a name, the later one in sort-code order is cut to leave
+      room for ` (2)`, ` (3)`… and gets that suffix. This also covers two ledgers with identical names, since names
+      are not unique in Maslow Books. The result: every `fullName` is unique case-insensitively across the list.
   - **Same names everywhere.** Both formats use the Desktop-safe names (31 per segment), so the IIF and the CSVs name
     every account the same way. The README lists every shortened name next to its full name.
   - **Account numbers:**
@@ -300,12 +327,15 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     earlier years, and the books' retained earnings are computed, not posted (`CORE/reports/balance-sheet.ts:55-70`).
   - The README says: "These files hold the entries dated {from} to {to}. Balances from before {from} are not
     included: import the earlier years first, or enter opening balances in QuickBooks."
-  - `ledgers.opening_balance_cents` (set only by the Mercury-export loader, `CORE/import/mercury-export/load.ts:328`)
-    is not a journal line. `trialBalance` leaves it out too, so the tie-out holds; the README notes it when any
-    exported account has one.
+  - `ledgers.opening_balance_cents` (written by the Mercury-export loader, `CORE/import/mercury-export/load.ts:328`,
+    and by chart upserts, `CORE/ledger/upsert.ts:34`) is not a journal line. `trialBalance` leaves it out too, so the
+    tie-out holds. `QbAccount` doesn't carry it: `files.ts` reads `openingBalanceCents` from the loaded
+    `LedgerRecord`s, and the README notes it when any exported account's is non-zero.
   - Backlog: an opt-in "Start with balances on {day}" entry.
 - **R7: QuickBooks types.** Each ledger gets one `QbType`, chosen in this order:
-  1. `financial_account_type`: `bankAccount` → `BANK`, `creditCard` → `CCARD`, `loan` → `LTLIAB`;
+  1. `financial_account_type`: `bankAccount` and `treasury` → `BANK` (the mirror has Treasury ledgers,
+     `CORE/import/mercury-export/load.ts:80`), `creditCard` → `CCARD`, `loan` → `LTLIAB`; any other value falls
+     through;
   2. the starter code's own type, for the few codes whose section is too broad: `16900` (Security Deposits) →
      `OASSET`;
   3. `sub_type`:
@@ -320,7 +350,8 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
      - `operatingExpenses` → `EXP`;
      - `otherExpenses` → `EXEXP`;
   4. `type` as the last fallback: asset → `OCASSET`, liability → `OCLIAB`, equity → `EQUITY`, revenue → `INC`,
-     expense → `EXP`.
+     expense → `EXP`. The mirror's `sub_type` is free text from Mercury's export, so any sub-type not in step 3's
+     list lands here. No step ever yields an A/R or A/P type.
 
   **The parent rule:** a ledger that has exported children takes their type when they all share one, so `10000` with
   bank children becomes `BANK` and `21000` becomes `CCARD`. When its children's types differ, the children are
@@ -363,7 +394,7 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
      - `AMOUNT` is debit-positive with two decimals and no separators, which is the books' own sign.
      - `NAME` is empty.
      - `DOCNUM` is the journal number (R4).
-     - `MEMO` is the line's memo, else the entry's description.
+     - `MEMO` is the line's memo, else the entry's description, through `cleanText` (R5) and then `formulaSafe`.
 
   An entry's amounts sum to zero (Review Focus 1). One file for the whole range: Desktop has no row limit.
 - **R9: The Online journal-entry CSV.**
@@ -372,20 +403,30 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
   - One row per line, in entry order, with an entry's lines contiguous.
   - `Journal Date` is `MM/DD/YYYY`.
   - A debit goes in `Debits` and a credit in `Credits`, as positive decimals; the other cell is empty.
-  - `Description` is the line's memo, else the entry's description, through `formulaSafe` (`CORE/tax/csv.ts:22`).
+  - `Description` is the line's memo, else the entry's description, through `cleanText` (R5) and then `formulaSafe`
+    (`CORE/tax/csv.ts:22`).
   - `Name` is always empty, and no A/R or A/P type is ever written (R7), so Online never requires a Name.
   - **Splitting:**
     - one file per month: `quickbooks/online/journal-entries-YYYY-MM.csv`;
     - a month over `maxRows` (default **999** data rows, plus the header) is split at entry boundaries into
       `journal-entries-YYYY-MM-part-1.csv`, `-part-2.csv`, …;
-    - an entry with more lines than `maxRows` is refused with `QuickBooksExportError("ENTRY_TOO_LONG")`, naming its
-      date and description. This is not expected in real books.
+    - an entry with more lines than `maxRows` is refused with `QuickBooksExportError("ENTRY_TOO_LONG")`. This is not
+      expected in real books.
+  - **Error messages reach the owner's screen** ("Could not download the files: {message}"), so they use plain words
+    (no "journal entry", "ledger", "debit"/"credit"):
+    - `ENTRY_TOO_LONG`: "The transaction on {Mon D, YYYY} ({description}) has more than {maxRows} lines, too many for
+      one QuickBooks file.";
+    - `BAD_RANGE`: "The start date {from} is after the end date {to}." (and, from the route's schema, "The dates are
+      more than 5 years apart.").
+
+    A test runs `findRetiredWords` (`UI/help/retired.ts`) over each message (Task 6).
   - **Chart of accounts:** `quickbooks/online/chart-of-accounts.csv` with `Account Name,Type,Detail Type`, parents
     first.
   - Lines end CRLF, through `csvLine` (`CORE/tax/csv.ts:25`).
 - **R10: Which accounts are listed.** Every ledger with a line in the range, plus its ancestors (so `Parent:Child`
   resolves), archived ones included. A ledger with no line in the range is not listed, so the accountant's chart
-  doesn't fill with unused rows.
+  doesn't fill with unused rows. A ledger whose lines in the range **net to zero** (a clearing ledger such as `19300`)
+  has lines, so it **is** listed and its lines are exported (R3).
 - **R11: The range.**
   - The route takes `from` and `to` (ISO dates, `from ≤ to`, at most 5 years apart; otherwise a 400 naming the
     field).
@@ -418,7 +459,8 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     QuickBooks bank feeds."
 - **R15: No `.qbo` bank file** (spec §5, "Not proposed").
 - **R16: The e2e port.**
-  - `BASE_PORT = 5199` is hard-coded (`E2E/fixtures.ts:15`), and the OFX build's e2e uses the same ports.
+  - `BASE_PORT = 5199` is hard-coded (`E2E/fixtures.ts:15`, checked 2026-12-19), and the OFX build's e2e uses the
+    same ports.
   - Task 8 adds a one-line override: `const BASE_PORT = Number(process.env.BOOKS_E2E_BASE_PORT ?? 5199)`. The
     shared-app base follows it (`:167`).
   - This build runs e2e with `BOOKS_E2E_BASE_PORT=5220`, so workers use 5220–5223 and the shared app 5320+.
@@ -438,11 +480,13 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     "EXINC" | "COGS" | "EXP" | "EXEXP"`;
   - `interface QbAccount { ledgerId: string; sortCode: string; fullName: string; segments: string[]; qbType: QbType;
     onlineType: string; onlineDetail: string; shortenedFrom: string | null; flat: boolean }`;
-  - `class QuickBooksExportError extends Error { code: "ENTRY_TOO_LONG" | "BAD_RANGE" }`.
+  - `class QuickBooksExportError extends Error { code: "ENTRY_TOO_LONG" | "BAD_RANGE" }`, with the plain-word messages
+    of R9.
 - `QB/names.ts`:
-  - `cleanSegment(name: string, sortCode: string): string` (R5, steps 1–7);
+  - `cleanSegment(name: string, sortCode: string): string` (R5, steps 1–8);
+  - `cleanText(s: string | null): string` (R5, steps 1–4 and 6; used by Tasks 3–5 for memos and descriptions);
   - `qbTypeOf(l: Pick<LedgerRecord, "sortCode" | "type" | "subType" | "financialAccountType">): QbType` (R7, steps
-    1–4). `LedgerRecord` comes from `CORE/reports/activity.ts:8`.
+    1–4). `LedgerRecord` comes from `CORE/reports/activity.ts:8` (imported from there, never from `CORE/index.ts`).
   - `onlineTypeOf(t: QbType, l: Pick<LedgerRecord, "sortCode" | "requiredPurpose">): { type: string; detail: string }`
     (the R7 table, with an exhaustive `never` check);
   - `quickBooksAccounts(all: LedgerRecord[], usedIds: Set<string>): QbAccount[]` (R5, R7 parent rule, R10). Ordered
@@ -454,11 +498,19 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
   - `it("a colon in a name is not a parent")`: `cleanSegment("Services Revenue: Refunds", "41250")` is
     `"Services Revenue - Refunds"`. That ledger's `fullName` has no `:`.
   - `it("cleans text QuickBooks can't take")`: `"Café — “Main” \tSt…"` becomes `"Cafe - 'Main' St..."`;
-    `"   "` becomes `"Account 55500"`.
-  - `it("every IIF segment is at most 31 characters and unique among siblings")`: over the whole starter chart plus
-    two banks and a card. Pin `"Owner, Partner, or Member Contributions"` → `"Owner, Partner, or Member Contr"`, and
-    check `shortenedFrom` is set for it.
+    `"   "` becomes `"Account 55500"`; `cleanText(null)` is `""` and `cleanText("a: b")` keeps its colon.
+  - `it("a name can't start like a formula")`: `"- Misc"` → `"Misc"`, `"=SUM(A1) Fees"` → `"SUM(A1) Fees"`,
+    `"@home"` → `"home"`, `"+ - x"` → `"x"`, `"="` → `"Account 55500"`.
+  - `it("every IIF segment is at most 31 characters and every full name is unique")`: over the whole starter chart
+    plus two banks and a card. Pin `"Owner, Partner, or Member Contributions"` → `"Owner, Partner, or Member Contr"`,
+    and check `shortenedFrom` is set for it. Assert
+    `new Set(accounts.map((a) => a.fullName.toLowerCase())).size === accounts.length`.
   - `it("two names that collide after cutting get (2)")`: two siblings whose first 31 characters match.
+  - `it("identical names and names that differ only in case get (2)")`: two sibling ledgers both named `Meals`, and
+    two named `Software` and `SOFTWARE`; the later sort code gets ` (2)` in each pair.
+  - `it("a flattened child that matches a root name gets (2)")`: a mixed-type child of `10000` named
+    `Other Current Assets`, next to the root `15000 Other Current Assets`; after flattening, the later sort code gets
+    ` (2)`.
   - `it("banks sit under a Bank parent, cards under a Credit Card parent")`: `10000` and a bank child (`1101`) are both
     `BANK`, with fullName `"Cash and Cash Equivalents:Everyday Checking"`; `21000` and a card are both `CCARD`.
   - `it("children of mixed types are exported flat")`: give `10000` a bank child and an `OCASSET` child. Both come
@@ -466,6 +518,9 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
   - `it("maps every starter sub-type, and never writes A/R or A/P")`: every starter ledger's `qbType` is in the
     table; no `onlineType` is `"Accounts receivable (A/R)"` or `"Accounts payable (A/P)"`. Pin `16900` → `OASSET`,
     `80200` → Detail Type `"Retained Earnings"`, `16645` → Detail Type `"Accumulated Depreciation"`.
+  - `it("mirror-shaped ledgers fall back safely")`: a `treasury` ledger is `BANK`; a ledger with an unknown
+    `financialAccountType` and an unknown `subType` (say `"somethingNew"`) takes its type from `type` for each of the
+    five types (asset → `OCASSET`, …); none of them is ever an A/R or A/P type.
   - `it("lists only used ledgers and their parents")`: `usedIds` = one bank child; the list is `10000` then the
     child.
 - [ ] **Step 2: Run and see them fail.** Run: `npm test -w @maslow/books-core -- test/quickbooks-names.test.ts`.
@@ -474,7 +529,7 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
   - `cleanSegment` is a pure string pipeline: `normalize("NFKD")`, strip `\p{M}`, a small map for punctuation, then
     `/[^\x20-\x7E]/g` → space.
   - Cut at 31 with `slice(0, 31).replace(/[\s,.;:-]+$/, "")`.
-  - Resolve collisions per parent, in sort-code order.
+  - Resolve collisions after flattening, per final parent, case-insensitively, in sort-code order (R5).
   - Build the tree from `parentId`, as `ledgerTree` does (`CORE/ledger/chart.ts:51-60`), restricted to used ledgers
     and their ancestors.
 - [ ] **Step 4: Verify.** Run: `npm test -w @maslow/books-core -- test/quickbooks-names.test.ts && npm run typecheck`.
@@ -509,24 +564,34 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     `createDemoBusiness(db, store, { today: "2027-01-15" }, "t")` (as `CORE-T/cpa-package.test.ts` does), so the demo
     months fall in 2026.
   - `it("every demo entry balances")`: for each entry, the line cents sum to `0n`, and there are at least 2 lines.
+  - Import `ledgerActivity` and `loadLedgers` from `../src/reports/activity.ts`, not from `../src/index.ts`.
   - `it("totals per account equal the year's activity and the trial balance")`: with range `2026-01-01..2026-12-31`,
     - `accountTotals` equals `ledgerActivity(db, demo, [{startDate, endDate}], "activity")` mapped to the first
-      column (`CORE/reports/activity.ts:38-54`);
-    - each ledger's total equals `debitCents − creditCents` of its `trialBalance({asOf: "2026-12-31"})` row, and a
-      ledger absent from the trial balance has no total.
+      column (`CORE/reports/activity.ts:38-54`), exactly, zeros included;
+    - with `tb` = ledgerId → `debitCents − creditCents` of `trialBalance({asOf: "2026-12-31"})`: for every key of
+      `accountTotals`, `(tb.get(id) ?? 0n) === total`, and every `tb` key is a key of `accountTotals` (R3);
+    - `19300 Credit Card Payments in Transit` (where the demo's matched card payments meet,
+      `CORE/demo/statements.ts:105-110`, `CORE/import/transfers.ts:53-63`) is present in `accountTotals` with a total
+      of `0n` and absent from `tb`, so the zero rule is exercised. If the demo's 19300 doesn't net to zero for the
+      year, pin any ledger that does, found by query, and say which in the test.
   - `it("a range that starts mid-books ties to activity, not to the balance from inception")`: from the first day of
     the demo's second month to the year end. `accountTotals` equals `ledgerActivity(…"activity")`, and
-    `trialBalance(to) − trialBalance(from − 1)` per ledger. Assert that for at least one ledger it is **not** equal to
+    `trialBalance(to) − trialBalance(from − 1)` per ledger, reading a missing row as `0n` on either side. Assert that for at least one ledger it is **not** equal to
     `trialBalance(to)`, so the test can tell the two apart.
   - `it("journal numbers are MBYYMM-NNNN, unique and in order")`: every `journalNo` matches `/^MB\d{4}-\d{4}$/` and
     is unique, and the sequence restarts at `0001` each month.
   - `it("the same books give the same order whatever the insertion order")`:
     - two fresh companies (`createCompany(db, {…, chart: "starter"})`, `CORE/ledger/company.ts:69`) get the same three
       same-day entries through `postEntry` (`CORE/ledger/post.ts:26`), inserted in opposite orders;
-    - the `QbEntry[]` without `entryId` are deep-equal.
+    - each company's `QbEntry[]` is mapped to a comparable shape: drop `entryId`, and replace each line's `ledgerId`
+      with that company's ledger `sortCode` (ledger ids are random per company, so the raw arrays can never be
+      equal);
+    - the mapped arrays are deep-equal, and the journal numbers match position by position.
   - `it("unreviewed and opening entries are included")`: one entry posted with `reviewStatus: "unreviewed"` and one
     with `isOpeningBalance: true`, both inside the range, are both present.
-  - `it("refuses from after to")`: expect `QuickBooksExportError` with code `BAD_RANGE`.
+  - `it("refuses from after to, in plain words")`: expect `QuickBooksExportError` with code `BAD_RANGE` and the R9
+    message; `findRetiredWords(message)` (imported from `../../books-ui/src/help/retired.ts`, as
+    `CORE-T/plain-words-core.test.ts:7` does) is `[]`.
 - [ ] **Step 2: Run and see them fail.** Run: `npm test -w @maslow/books-core -- test/quickbooks-entries.test.ts`.
   Expected: FAIL.
 - [ ] **Step 3: Implement** per R2 and R4. The canonical line text for ordering is
@@ -550,7 +615,8 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
 
 **Interfaces:**
 - `iifFile(accounts: QbAccount[], entries: QbEntry[]): string`, per R8.
-- `iifField(s: string): string` replaces tab, CR, LF and `"`; the text is already ASCII from cleaning.
+- `iifField(s: string): string` replaces tab, CR, LF and `"`. It is a last guard: names arrive cleaned by
+  `cleanSegment`, and `MEMO` text is built as `formulaSafe(cleanText(memo ?? description))` (R8), so it is ASCII.
 - `usDate("2026-01-05")` → `"01/05/2026"` (shared with Task 4; put it in `QB/types.ts` or a small `QB/format.ts`).
 
 - [ ] **Step 1: Write the failing tests.** They are pure: build `QbAccount[]` with `quickBooksAccounts` (Task 1) and
@@ -562,7 +628,7 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
 
     Use two entries:
     - a coffee: Dr Meals 4.50, Cr bank 4.50, memo `Tab\there "quoted"`;
-    - a refund across three lines.
+    - a refund across three lines, one line with memo `Café — “Main”` and one with memo `=HYPERLINK("x")`.
 
     Compare against an inline expected string, built with `\t` and `\r\n`. It contains:
     - `!ACCNT…` headers;
@@ -571,14 +637,18 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     - `TRNS\t\tGENERAL JOURNAL\t01/05/2026\tMeals\t\t4.50\tMB2601-0001\tCoffee`;
     - `SPL\t\tGENERAL JOURNAL\t01/05/2026\tCash and Cash Equivalents:Everyday Checking\t\t-4.50\tMB2601-0001\tTab
       here 'quoted'`;
+    - the refund's memos as `Cafe - 'Main'` and `'=HYPERLINK('x')`;
     - `ENDTRNS`;
     - a final CRLF.
   - `it("every TRNS block sums to zero")`: parse the output back (split on CRLF and tab) and sum `AMOUNT`
     (string-to-cents with the same rule `centsOf` uses in `E2E/taxes.spec.ts:24-30`) per block.
   - `it("is ASCII with no stray tabs inside fields")`: every line's field count equals its header's, and every byte
     is < 0x80.
-  - `it("the demo's year ties out in the file")`, using the Task 2 demo setup in `beforeAll`: the per-`ACCNT` sums of
-    the parsed IIF equal `accountTotals`, mapped by full name.
+  - `it("no field starts like a formula")`: over the golden output and the demo's file, no tab-separated field
+    starts with `=`, `+`, `-` or `@`, except the `AMOUNT` field of a `TRNS`/`SPL` row matching `/^-\d+\.\d{2}$/`.
+  - `it("the demo's year ties out in the file")`, using the Task 2 demo setup in `beforeAll`: build a
+    `fullName → ledgerId` map from the `QbAccount[]` and assert it is one-to-one; the per-`ACCNT` sums of the parsed
+    IIF, mapped to `ledgerId` through it, equal `accountTotals`.
 - [ ] **Step 2: Run and see them fail.** Run: `npm test -w @maslow/books-core -- test/quickbooks-iif.test.ts`.
   Expected: FAIL.
 - [ ] **Step 3: Implement** per R8. Amounts use `centsToDecimal` (`CORE/tax/csv.ts:10`), which keeps the sign and
@@ -603,7 +673,7 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
 - `onlineJournalFiles(accounts: QbAccount[], entries: QbEntry[], opts?: { maxRows?: number }): { path: string;
   text: string; rows: number }[]`. Paths are relative to the `quickbooks/` folder: `online/journal-entries-2026-01.csv`
   or `online/journal-entries-2026-01-part-2.csv` (R9).
-- Reuses `csvLine` and `formulaSafe` from `CORE/tax/csv.ts:22-25` and `usDate` from Task 3.
+- Reuses `csvLine` and `formulaSafe` from `CORE/tax/csv.ts:22-25`, `usDate` from Task 3 and `cleanText` from Task 1.
 
 - [ ] **Step 1: Write the failing tests.**
   - `it("writes Intuit's US columns, one row per line")`: the golden test for the Task 3 company. The exact text,
@@ -615,14 +685,19 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
   - `it("splits a month at entry boundaries under maxRows")`: with `maxRows: 5` and four 2-line entries in one month,
     the files are `-part-1` (2 entries, 4 rows) and `-part-2` (2 entries, 4 rows). No journal number appears in two
     files.
-  - `it("refuses an entry longer than maxRows")`: one 6-line entry with `maxRows: 5` throws `QuickBooksExportError`
-    `ENTRY_TOO_LONG`.
+  - `it("refuses an entry longer than maxRows, in plain words")`: one 6-line entry with `maxRows: 5` throws
+    `QuickBooksExportError` `ENTRY_TOO_LONG` with the R9 message (its date as `Jan 5, 2026` and its description);
+    `findRetiredWords(message)` is `[]` (imported as in Task 2).
   - `it("the default stays under 1,000 rows")`: 1,200 two-line entries in one month give files of at most 999 data
     rows each, and the row count over all files is 2,400.
-  - `it("a formula-like description is made safe, an account name never is")`: description `=SUM(A1)` becomes
-    `'=SUM(A1)`. The account `- Misc` (after cleaning) stays as it is in both files.
+  - `it("no cell starts like a formula")`: description `=SUM(A1)` becomes `'=SUM(A1)`; a ledger named `- Misc`
+    appears as `Misc` in both the chart CSV and the journal CSV, with no leading `'`. Over the golden output and the
+    demo's files, no cell of any row starts with `=`, `+`, `-` or `@`.
+  - `it("non-ASCII text is cleaned")`: a memo `Café — “Main”` is written `Cafe - 'Main'`, and every byte of every
+    file is < 0x80.
   - `it("debits equal credits per journal number, and the demo ties out")`: parse all of the demo year's files. Per
-    `Journal No.` the debits equal the credits; per account the totals equal `accountTotals` (Task 2).
+    `Journal No.` the debits equal the credits; per account, mapped to `ledgerId` through the one-to-one
+    `fullName → ledgerId` map (as in Task 3), the totals equal `accountTotals` (Task 2).
   - `it("the chart lists parents first, with Type and Detail Type from the table")`: the Task 1 list's rows, with
     `Cash and Cash Equivalents` before `Cash and Cash Equivalents:Everyday Checking`, both `Bank,Checking`.
 - [ ] **Step 2: Run and see them fail.** Run: `npm test -w @maslow/books-core -- test/quickbooks-online.test.ts`.
@@ -642,16 +717,32 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
 ### Task 5: The bundle, its README, and the CPA package's `quickbooks/` folder
 
 **Files:**
-- Create: `QB/files.ts`, `QB/index.ts` (re-exports), `CORE-T/quickbooks-files.test.ts`.
+- Create:
+  - `QB/files.ts`, `QB/index.ts` (re-exports), `CORE-T/quickbooks-files.test.ts`;
+  - `CORE/tax/package-files.ts`: a small shared module holding `PackageFile` (`CORE/tax/package.ts:31-35`, now
+    exported), `text`, `slugOf` (`:40-48`), `loadBusiness` with its `Business` type (`:50-67`) and `zip`
+    (`:332-336`), moved there unchanged. Both `CORE/tax/package.ts` and `QB/files.ts` import from it, so the two
+    never import each other (no import cycle). `package.ts` re-exports `slugOf` so existing importers keep working.
 - Modify:
   - `CORE/index.ts`: export `quickBooksFiles`, `buildQuickBooksZip`, `QuickBooksExportError` and the
-    `QuickBooksRange` type, next to `buildCpaPackage` (`:268`).
+    `QuickBooksRange` type, next to `buildCpaPackage` (`:268`). **Do not** export `ledgerActivity`, `loadLedgers` or
+    `LedgerRecord` (`CORE-T/api.test.ts:9-11`).
   - `CORE/tax/package.ts`:
-    - in `buildCpaPackage` (`:349-383`), add `quickBooksFiles(db, companyId, {from: \`${taxYear}-01-01\`, to:
-      \`${taxYear}-12-31\`})`, each path prefixed with `quickbooks/`, after `detailFiles` and before the receipts;
-    - each file's `about` is set, so the package README lists it (`readme`, `:296-317`);
-    - export the `PackageFile` interface (`:31-35`) so `files.ts` can return it. That is a one-word change.
-  - `CORE-T/cpa-package.test.ts:88-99`: add the new paths to the pinned file list, in order.
+    - move the helpers above into `package-files.ts` and import them from there;
+    - in `buildCpaPackage` (`:349-383`), add
+      `quickBooksFiles(db, companyId, { from: \`${taxYear}-01-01\`, to: \`${taxYear}-12-31\` }, { today })`, passing
+      the package's own `today` (`:356`) so the folder's README carries the package's date and the bytes don't
+      depend on the wall clock. Each path is prefixed with `quickbooks/`, after `detailFiles` and before the
+      receipts;
+    - each file's `about` is set, so the package README lists it (`readme`, `:296-317`).
+  - `CORE-T/cpa-package.test.ts`:
+    - `:88-99`: add the new paths to the pinned file list, in order;
+    - `:253-261` ("…the file list is unchanged"): the count `toHaveLength(9)` becomes 9 plus the number of
+      `quickbooks/` files for that company's year. Prefer filtering: `filter((p) => !p.startsWith("receipts/") &&
+      !p.startsWith("quickbooks/"))` keeps `toHaveLength(9)`, and a separate assertion checks that
+      `quickbooks/README.txt` is present. Keep the test's title;
+    - add an assertion that the demo package's `quickbooks/README.txt` contains "Jan 15, 2027" (the package's
+      `TODAY`).
 
 **Interfaces:**
 - `QuickBooksRange = { from: string; to: string }`.
@@ -663,11 +754,12 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
   4. `online/journal-entries-*.csv`;
   5. `entry-numbers.csv`.
 
-  `slug` is `slugOf` (`CORE/tax/package.ts:40-48`) of the business name from `loadBusiness` (`:59-67`); export it or
-  repeat the three lines.
+  `slug` is `slugOf` of the business name from `loadBusiness`, both from `CORE/tax/package-files.ts`.
+  - `today` defaults to `localToday()` only when the caller gives none; the CPA package always gives its own.
+  - The README's opening-balance note reads `openingBalanceCents` from the loaded `LedgerRecord`s (R6).
+  - `entry-numbers.csv`'s Description goes through `cleanText` and `formulaSafe`.
 - `buildQuickBooksZip(db, companyId, range, actor, opts?): Promise<{ fileName: string; bytes: Uint8Array }>`.
-  - Zips the files under a `quickbooks/` folder, with fixed times as in `zip` (`CORE/tax/package.ts:331-336`; export
-    that helper rather than copying it).
+  - Zips the files under a `quickbooks/` folder, with fixed times through `zip` from `CORE/tax/package-files.ts`.
   - Writes the R13 audit row.
   - The file name is `{slug}-{from}-to-{to}-quickbooks.zip`.
 
@@ -692,6 +784,9 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
   - `it("the zip is audited without values")`: one `quickbooks_files.download` row whose `after` is
     `{from, to, entryCount, fileCount}`.
   - `it("the same books give the same zip bytes")`: two calls with the same `today` are byte-equal.
+  - `it("no field in any file starts like a formula")`: a hand-built company with a ledger named `=Fees` and an entry
+    whose description is `@Vendor` and memo `+1 refund`; across the IIF, the chart CSV, every journal CSV and
+    `entry-numbers.csv`, no field starts with `=`, `+`, `-` or `@` (negative IIF amounts excepted, as in Task 3).
   - `it("works on an empty range")`: a year with no entries gives the README (saying "No entries in this range"), an
     IIF with only the `!` headers, and a chart CSV with only its header. There are no journal-entry CSVs.
   - In `CORE-T/cpa-package.test.ts`: the pinned list gains, after `corrections/prior-period-corrections.csv`:
@@ -707,9 +802,11 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
 - [ ] **Step 3: Implement** per R13 and R14. Keep `readme` text building in its own function, under 50 lines,
   reusing `formatLongDate` (`CORE/dates.ts:20`).
 - [ ] **Step 4: Confirm no migration.** Run: `git status --porcelain packages/books-core/drizzle`. Expected: nothing.
-  Then run: `npm test -w @maslow/books-core && npm run typecheck`. Expected: PASS, at about the baseline core count
-  (1400 +2 skipped on `main` today) plus this branch's new tests.
-- [ ] **Step 5: Commit.** `git add packages/books-core/src/export/quickbooks/files.ts packages/books-core/src/export/quickbooks/index.ts packages/books-core/src/index.ts packages/books-core/src/tax/package.ts packages/books-core/test/quickbooks-files.test.ts packages/books-core/test/cpa-package.test.ts`
+  Then run: `npm test -w @maslow/books-core && npm run typecheck`. Expected: PASS, at the baseline core count plus
+  this branch's new tests. Take the baseline by running the core suite once before Task 1 and recording it in the
+  progress ledger. The repo CLAUDE.md's figure (1381 +1 skipped, 2026-11-30) predates later merges, so don't use it
+  as the baseline.
+- [ ] **Step 5: Commit.** `git add packages/books-core/src/export/quickbooks/files.ts packages/books-core/src/export/quickbooks/index.ts packages/books-core/src/index.ts packages/books-core/src/tax/package.ts packages/books-core/src/tax/package-files.ts packages/books-core/test/quickbooks-files.test.ts packages/books-core/test/cpa-package.test.ts`
 
   ```
   feat(core): bundle the QuickBooks files with a README and add them to the CPA package
@@ -760,6 +857,13 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
     - a range of more than 5 years gives 400.
   - `it("refuses a tax-ID option")`: `?includeTaxIds=true` gets the same refusal as the CPA package
     (`refuseTaxIds`).
+  - `it("the route is behind the loopback guard")`: with the raw `request` helper from `SRV-T/host-guard.test.ts`,
+    `GET` the route's path with `Host: evil.example:5180` gives 403 `FORBIDDEN_HOST`, and with
+    `Origin: http://evil.example` gives 403 `FORBIDDEN_ORIGIN` (`SRV/host-guard.ts:33-40`, mounted at
+    `SRV/app.ts:191`). This pins the guard on this route, so a later remount can't drop it unnoticed.
+  - `it("refuses a bad range in plain words")`: each 400 message from the route's schema (from after to; more than
+    5 years) passes `findRetiredWords` with `[]`, imported by relative path as `CORE-T/plain-words-core.test.ts:7`
+    does (`../../../../packages/books-ui/src/help/retired.ts` from `SRV-T`; adjust to the real depth).
 - [ ] **Step 2: Run and see them fail.** Run: `npm test -w @maslow/books-local -- server/test/quickbooks-files.test.ts`.
   Expected: FAIL (404).
 - [ ] **Step 3: Implement.**
@@ -809,13 +913,23 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
 
 - [ ] **Step 1: Write the failing tests** in `UI-T/quickbooks-files.test.tsx`, with the `mockFetch` and
   `TestProviders` helpers that `UI-T/money-overview.test.tsx` uses.
+  - **Pinning the clock and the books start.** `QuickBooksFiles` takes an optional `today?: IsoDate` prop and passes
+    it to `useTaxYear(today)` (`UI/screens/taxes/TaxYearPicker.tsx:24`), as `YearEndScreen` takes `today`
+    (`UI-T/package-dialog.test.tsx:24`). `ForYourAccountant` renders it without the prop. The tests render it with
+    `today="2026-12-19"`. The helpers' `WORKING` company has `booksStartDate: "2025-01-01"` (`UI-T/helpers.tsx:14`),
+    so each test overrides `GET /api/companies` in `mockFetch` with a copy of `WORKING` whose `booksStartDate` is
+    the one the test names.
   - `it("downloads the default tax year")`: with today `2026-12-19` and books start `2026-09-01`, a click requests
     `/quickbooks-files?from=2026-01-01&to=2026-12-31` and saves the server's file name. Stub the save as
     `UI-T/package-dialog.test.tsx:31-36` does: `URL.createObjectURL` and a spy on `HTMLAnchorElement.prototype.click`
     that records `this.download`.
   - `it("a chosen year changes the range")`: pick 2025 (books start `2025-03-01`); the request is
     `from=2025-01-01&to=2025-12-31`.
-  - `it("shows the error in plain words")`: a 422 gives "Could not download the files: …".
+  - `it("shows the error in plain words")`: a 422 whose message is the R9 `ENTRY_TOO_LONG` text gives "Could not
+    download the files: The transaction on …", and `findRetiredWords` over the alert's text is `[]`.
+  - In `UI-T/money-overview.test.tsx`'s new fifth-fold test, the fold renders through `ForYourAccountant` with no
+    `today`; assert only that the picker and the button are there, not which year is chosen, so the test doesn't
+    depend on the run date.
   - `it("speaks plainly")`: render the fold. `findRetiredWords` (`UI/help/retired.ts`) over every visible text node
     except the `Term` badge returns `[]`, and the text contains neither "IIF" nor "journal". This is the explicit
     check, because the page is outside `OWNER_PAGES`.
@@ -928,8 +1042,9 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
 
 - [ ] **Step 1: Full checks.** Run: `npm test && npm run typecheck && npx biome check packages apps scripts biome.json
   package.json && npm run test:pg -w @maslow/books-core`.
-  - Record the counts per suite (core, ui, local) against the baseline: core 1400 (+2 skipped), ui 1101, local 431,
-    on `main` today. Re-take the baseline from `main` if H2a or the OFX import landed first.
+  - Record the counts per suite (core, ui, local) against the baseline taken before Task 1 on this branch's base
+    (Task 5 Step 4), not the older figures in the repo CLAUDE.md (core 1381 +1 skipped, ui 1101, local 431,
+    2026-11-30). Re-take the baseline from `main` if H2a or the OFX import landed first.
   - Run e2e from a copy as in Task 8 and record its count.
 - [ ] **Step 2: Final whole-branch review.** A reviewer subagent goes over
   `git diff docs/local-ai-and-quickbooks...feature/quickbooks-export`, focused on the Review Focus list. Fix its
@@ -987,3 +1102,39 @@ and the shared bundle with its README (Task 5); the survey showed both are neede
       check covers it (the CPA package's route is the model).
     - Re-take the count baselines from `main` before writing counts anywhere.
   - **Pushing and the PR wait for the owner's OK**, after the walkthrough. Agents never merge.
+
+## Review notes (2026-12-19)
+
+Each finding of the plan review was checked against the code on this branch. Accepted findings are folded into the
+rulings and tasks above; the rest are noted here with why.
+
+**Accepted:**
+1. The trial balance drops zero rows (`CORE/reports/trial-balance.ts:26-27`), while `ledgerActivity` keeps lines that
+   net to zero. R3 now reads a missing row as `0n`, R10 lists zero-net ledgers, and Task 2 pins `19300` (raised
+   twice).
+2. The insertion-order test compared each company's random ledger ids. Task 2 now compares by sort code.
+3. `CORE-T/cpa-package.test.ts:261` (`toHaveLength(9)`) is added to Task 5's changes.
+4. The CPA package passes its `today` to `quickBooksFiles`, with a "Jan 15, 2027" assertion (raised twice).
+5. `ledgerActivity`, `loadLedgers` and `LedgerRecord` stay out of `CORE/index.ts` (`CORE-T/api.test.ts:9-11`). The
+   Global Constraints and Tasks 1, 2 and 5 say so.
+6. Import cycle: the shared helpers move to `CORE/tax/package-files.ts` (Task 5).
+7. Error messages reach the owner's screen. R9 gives plain wording, and Tasks 2, 4, 6 and 7 run `findRetiredWords`
+   (raised twice).
+8. The UI default-year test depended on the real clock and on `WORKING`'s books start. `QuickBooksFiles` takes a
+   `today` prop, and the tests override the company (raised twice). The prop was chosen over fake timers because
+   `YearEndScreen` already works that way.
+9. R6 now names both writers of `opening_balance_cents`, and `files.ts` reads it from the `LedgerRecord`s.
+10. Mirror ledgers: `treasury` → `BANK`, and unknown sub-types fall back by `type`. Task 1 pins both.
+11. Formula injection: account names lose a leading `=`, `+`, `-` or `@` (R5 step 7), and memos and descriptions go
+    through `formulaSafe` in every file. Tasks 3–5 scan every field. The Task 4 `- Misc` pin now expects `Misc`.
+12. Name collisions are resolved after flattening and case-insensitively, so every `fullName` is unique. Tie-outs go
+    through a one-to-one `fullName → ledgerId` map.
+13. Memos and descriptions had no ASCII cleaner. `cleanText` is added (R5), with non-ASCII golden cases.
+14. Owner question 1 promised a "from your books start" download that the fold doesn't offer. It is reworded.
+15. A Task 6 test pins the route's loopback guard (`Host` and `Origin`).
+16. `41250` is at `CORE/chart/starter.ts:90`; corrected. The core baseline is re-taken from the branch base instead
+    of either older figure.
+
+**Rejected:**
+- "`BASE_PORT` is at `E2E/fixtures.ts:14`, not :15": on this branch `const BASE_PORT = 5199;` is line 15, so the
+  plan's reference stands.
