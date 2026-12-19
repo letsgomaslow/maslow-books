@@ -210,3 +210,37 @@ test('4. a first statement into an account with no starting balance: one press o
   const sheet = page.getByRole("table", { name: "Balance sheet" });
   await expect(sheet.getByRole("row").filter({ hasText: CHECKING_NAME })).toContainText(money(endingCents));
 });
+
+test("5. a bank's QuickBooks file (.qbo) is brought in once", async ({ page }) => {
+  const files = await statementFiles();
+  const { beginningCents, rows } = files.truth.checking;
+  // No starting balance and no January import: the file's rows are all new, and the books start at 0.00.
+  const books = await createBooks(page.request, null);
+  const account = `/api/companies/${books.companyId}/source-accounts/${books.checkingId}`;
+  expect((await page.request.put(account, { data: { last4: "5678" } })).ok()).toBe(true);
+  await page.goto("/");
+  await chooseStatement(page, "bank", CHECKING_NAME, files.checkingQbo);
+  await expect(page.getByRole("heading", { level: 1, name: "Review import" })).toBeVisible();
+
+  const check = page.getByRole("region", { name: "Check this file" });
+  await expect(check).toContainText(`This file is for the account ending 5678. Check it is ${CHECKING_NAME}`);
+  await check.getByRole("button", { name: "Acknowledge" }).click();
+  await expect(check).toContainText("Acknowledged");
+
+  // The beginning comes from the books (0.00), so the bank's ending doesn't match until the real beginning is typed.
+  const region = tieOut(page);
+  await expect(region).toContainText("✗ Off by");
+  await region.getByLabel("Statement beginning balance").fill(money(beginningCents));
+  await region.getByRole("button", { name: "Save balances" }).click();
+  await expect(region).toContainText("✓ Matches your statement");
+  await postImport(page, rows.length);
+
+  await chooseStatement(page, "bank", CHECKING_NAME, files.checkingQbo);
+  await expect(
+    page.getByText(/^Already added on [A-Z][a-z]{2} \d{1,2}, \d{4}\. Nothing new in this file\./),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Add \d+ transactions?$/ })).toHaveCount(0);
+
+  await page.goto("/help");
+  await expect(page.getByRole("main")).toContainText("Bank's QuickBooks file");
+});

@@ -7,6 +7,7 @@ import { formatCents } from "../../../packages/books-core/src/money.ts";
 import { SCANNED, SUMMIT } from "../../../packages/books-core/src/synth/banks.ts";
 import { renderCsv } from "../../../packages/books-core/src/synth/csv.ts";
 import { generateActivity, type SynthStatement } from "../../../packages/books-core/src/synth/ledger.ts";
+import { renderOfx } from "../../../packages/books-core/src/synth/ofx.ts";
 import { renderPdf } from "../../../packages/books-core/src/synth/pdf.ts";
 import { renderReceipt, type SynthReceipt } from "../../../packages/books-core/src/synth/receipts.ts";
 import { fakeAiResponses } from "../../../packages/books-core/src/synth/variants.ts";
@@ -47,6 +48,8 @@ const coffeeCents = (s: SynthStatement): bigint =>
 export interface StatementFiles {
   /** January checking, CSV layout `chase-like`. */
   checkingCsv: UploadFile;
+  /** The same January checking as the bank's QuickBooks file (1.x, CRLF line ends), account id ending 5678. */
+  checkingQbo: UploadFile;
   /** January card statement, PDF layout 3 (Summit Rewards Card). */
   cardPdf: UploadFile;
   /** February checking as a scan (no text layer); the fake AI provider reads it from `aiDir`. */
@@ -68,6 +71,11 @@ export async function statementFiles(): Promise<StatementFiles> {
       name: "everyday-checking-2026-01.csv",
       mimeType: "text/csv",
       buffer: buffer(renderCsv(jan, "chase-like")),
+    },
+    checkingQbo: {
+      name: "everyday-checking-2026-01.qbo",
+      mimeType: "application/vnd.intu.qbo",
+      buffer: buffer(renderOfx(jan, { version: "1", crlf: true, acctId: "000012345678" })),
     },
     cardPdf: {
       name: "summit-card-2026-01.pdf",
