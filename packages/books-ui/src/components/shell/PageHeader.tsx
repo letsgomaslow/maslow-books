@@ -4,6 +4,7 @@ import { useLocation } from "react-router";
 import { useOptionalCompany } from "../../api/provider";
 import { Term } from "../coach/Term";
 import { AreaNav } from "./AreaNav";
+import { classicShowsPeriod } from "./classicNav";
 import { showsPeriod } from "./nav";
 import { PeriodPicker } from "./PeriodPicker";
 import { useAccountingFirst, useBooksStyle } from "./style";
@@ -42,7 +43,7 @@ export interface PageHeaderProps {
 
 /**
  * The area's pills, then the period picker where the page covers a range (spec §5.2, §6.4; ruling R12). Classic has
- * no pills (its sidebar lists every page) but keeps the period picker.
+ * no pills (its sidebar lists every page) but keeps the period picker, on Home too (`classicShowsPeriod`, F4).
  */
 function AreaParts() {
   const { pathname } = useLocation();
@@ -51,7 +52,7 @@ function AreaParts() {
   return (
     <>
       {classic ? null : <AreaNav />}
-      {company && showsPeriod(pathname) ? (
+      {company && (classic ? classicShowsPeriod(pathname) : showsPeriod(pathname)) ? (
         <div className="mb-page-header__period">
           <PeriodPicker booksStartDate={company.booksStartDate} />
         </div>

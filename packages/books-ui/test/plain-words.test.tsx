@@ -164,8 +164,9 @@ describe("the guard and Classic (R7)", () => {
     if (!page) throw new Error("no Home page in OWNER_PAGES");
     const { queryClient } = renderInShell(page.path, page.routes(), page.screens);
     await screen.findByRole("navigation", { name: "Books" });
-    await screen.findAllByText(page.ready, { exact: false }, { timeout: 5000 });
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 5000 });
+    // Classic Home is the 2026-11-27 dashboard (D3, F4), not Coach's letter: wait for its Cash card.
+    await screen.findByRole("region", { name: "Cash" }, { timeout: 4000 });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 4000 });
     const found = visibleWords(document.body).flatMap(findRetiredWords);
     expect(found).toContain("chart of accounts");
     expect(found).toContain("journal entries");

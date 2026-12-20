@@ -5,10 +5,9 @@ import { Icon } from "../icons";
 import { MaslowLogo } from "../MaslowLogo";
 import { useNavConditions } from "./AreaNav";
 import { CompanySwitcher } from "./CompanySwitcher";
-import { activeClassicLink, CLASSIC_FOOTER_HELP, classicNav } from "./classicNav";
+import { activeClassicLink, CLASSIC_FOOTER_HELP, classicNav, classicShowsPeriod } from "./classicNav";
 import { MenuPanel } from "./MenuPanel";
 import { NavEntry, NavList } from "./NavGroup";
-import { showsPeriod } from "./nav";
 import { PeriodPicker } from "./PeriodPicker";
 import { SyncButton } from "./SyncButton";
 import { switchStyle } from "./style";
@@ -122,7 +121,7 @@ export function ClassicTopBar({ narrow, menu, brand, pageName, titleSlot }: Clas
 export function ClassicPeriodBar() {
   const { pathname } = useLocation();
   const company = useOptionalCompany()?.company;
-  if (!company || !showsPeriod(pathname)) return null;
+  if (!company || !classicShowsPeriod(pathname)) return null;
   return (
     <div className="mb-period-bar">
       <PeriodPicker booksStartDate={company.booksStartDate} />

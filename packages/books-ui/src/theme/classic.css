@@ -607,11 +607,203 @@
   background: var(--coach-navy);
 }
 
+/*
+ * Home (F4): the 2026-11-27 dashboard. Getting started and Needs you span the page, then the Cash, Expenses and
+ * Revenue cards side by side, then the estimated tax dates. Square hairline cards; figures in tabular numbers; a
+ * change always carries its sign and words, never colour alone.
+ */
+.mb-app--classic .mb-classic-home {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.mb-app--classic .mb-home__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.mb-app--classic .mb-home-card {
+  padding: 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 0;
+  background: var(--surface-page);
+  box-shadow: none;
+}
+
+.mb-app--classic .mb-home-card__title {
+  font: 700 16px / 24px var(--font-primary);
+  color: var(--text-body);
+}
+
+.mb-app--classic .mb-home-card__subtitle {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+  font: 700 13px / 18px var(--font-primary);
+  color: var(--text-body);
+}
+
+.mb-app--classic .mb-home-headline,
+.mb-app--classic .mb-home-facts {
+  margin: 0;
+}
+
+.mb-app--classic .mb-home-headline dt,
+.mb-app--classic .mb-home-facts dt {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-app--classic .mb-home-headline dd,
+.mb-app--classic .mb-home-facts dd {
+  margin: 0;
+}
+
+.mb-app--classic .mb-home__figure {
+  font: 700 24px / 32px var(--font-primary);
+  color: var(--text-body);
+  text-align: left;
+}
+
+.mb-app--classic .mb-home__change,
+.mb-app--classic .mb-home__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-app--classic .mb-home-facts__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-app--classic .mb-home-facts__row dd {
+  color: var(--text-body);
+  font-weight: 600;
+}
+
+/* Top categories: name, amount and share on one line, the share bar under them; each a link to the general ledger. */
+.mb-app--classic .mb-home-shares {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-app--classic .mb-home-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 48px;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px;
+  color: var(--text-body);
+  text-decoration: none;
+  border-radius: 2px;
+}
+
+.mb-app--classic .mb-home-share:hover {
+  background: var(--app-hover);
+  color: var(--coach-teal-deep);
+}
+
+.mb-app--classic .mb-home-share__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-app--classic .mb-home-share__pct {
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.mb-app--classic .mb-home-share__bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: var(--border-hairline);
+}
+
+.mb-app--classic .mb-home-share__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--coach-navy);
+}
+
+/* The weekly lines: one navy series on a hairline baseline, the latest week marked. */
+.mb-app--classic .mb-chart__axis {
+  stroke: var(--border-hairline);
+}
+
+.mb-app--classic .mb-chart__line {
+  stroke: var(--coach-navy);
+}
+
+.mb-app--classic .mb-chart__point {
+  fill: var(--coach-navy);
+}
+
+/* Estimated tax dates: one row per due date; the next one is marked in words ("Next: …") and in weight. */
+.mb-app--classic .mb-home-dates {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-app--classic .mb-home-dates__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-app--classic .mb-home-dates__due {
+  color: var(--text-body);
+  font-weight: 600;
+}
+
+.mb-app--classic .mb-home-dates__row--next .mb-home-dates__due {
+  font-weight: 700;
+}
+
+.mb-app--classic .mb-home-dates__period {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-app--classic .mb-home-dates__amount {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+.mb-app--classic .mb-home-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mb-app--classic .mb-home-progress p {
+  margin: 0;
+}
+
 /* Hover colours ease in only for people who haven't asked for less motion. */
 @media (prefers-reduced-motion: no-preference) {
   .mb-app--classic .mb-nav__link,
   .mb-app--classic .mb-sidebar__style,
-  .mb-app--classic .mb-menu-button {
+  .mb-app--classic .mb-menu-button,
+  .mb-app--classic .mb-home-share {
     transition:
       background-color var(--coach-ease),
       color var(--coach-ease);

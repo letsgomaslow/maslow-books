@@ -9,10 +9,12 @@ import { FigureTile } from "../../components/coach/FigureTile";
 import { Panel } from "../../components/coach/Panel";
 import { MiniBars } from "../../components/MiniBars";
 import { usePageTitle } from "../../components/shell/PageHeader";
+import { useBooksStyle } from "../../components/shell/style";
 import { useQuestionsSummary } from "../../components/shell/useQuestionsCount";
 import { todayIso } from "../../format/date";
 import { GettingStartedCard } from "../onboarding/GettingStartedCard";
 import { CashCard } from "./CashCard";
+import { ClassicHome } from "./ClassicHome";
 import { ComingUp } from "./ComingUp";
 import { Letter, monthToDate } from "./Letter";
 import {
@@ -199,8 +201,7 @@ function QuestionsCard({ readOnly }: { readOnly: boolean }) {
  * It reads only data the app already has and offers no write: every button goes somewhere. A `from`/`to` in the URL
  * (old Home links) is ignored.
  */
-export function HomeScreen({ today: todayProp }: { today?: IsoDate }) {
-  const today = todayProp ?? todayIso();
+function CoachHome({ today }: { today: IsoDate }) {
   const { readOnly } = useCompany();
   usePageTitle("Home");
   return (
@@ -213,4 +214,13 @@ export function HomeScreen({ today: todayProp }: { today?: IsoDate }) {
       <ComingUp today={today} readOnly={readOnly} />
     </div>
   );
+}
+
+/**
+ * Home (`/`): the style picks the page (D3, F4). Coach gets its letter, unchanged; Classic gets the 2026-11-27
+ * dashboard (`ClassicHome`).
+ */
+export function HomeScreen({ today: todayProp }: { today?: IsoDate }) {
+  const today = todayProp ?? todayIso();
+  return useBooksStyle() === "classic" ? <ClassicHome today={today} /> : <CoachHome today={today} />;
 }

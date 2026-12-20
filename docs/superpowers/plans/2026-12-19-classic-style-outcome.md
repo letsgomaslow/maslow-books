@@ -120,7 +120,7 @@ bold text on white (the original's pink bar is teal). Focus rings are Coach's.
   the frame and need nothing.
 - **Coach unchanged.** Ten Coach pages shot at 1440x900 before and after are byte-identical; Coach's overlay classes
   are exactly as before (tested).
-- **Left to other steps (structure, not look).** Classic Home is still Coach's letter until the Classic Home dashboard lands. Reports keep R4's accounting term with
+- **Left to other steps (structure, not look).** Classic Home became the dashboard in F4 (below). Reports keep R4's accounting term with
   plain words under it. The sidebar shows the Maslow wordmark, not the original's square and "Maslow Books".
 
 ## F3: the page header and period bar like the original (2026-12-20)
@@ -145,11 +145,55 @@ outside the page's scroller, as in `91804db`.
 - **The note.** In Classic (wide), `CompanySwitcher` shows the original's words: "No closed periods", or "Closed
   through Mar 31, 2026". "Closed period(s)" is retired in Coach; the guard checks Coach only (R7). Coach keeps
   "Locked through …" once there is a lock date, and the compact switcher is unchanged.
-- **Home's period.** Home (`/`) is not a `showsPeriod` page, so it has no period bar yet; the Classic Home dashboard
-  step adds it if the dashboard covers a range.
+- **Home's period.** Home (`/`) is not a `showsPeriod` page; F4 (below) gives Classic Home its period bar.
 - **Tests.** `classic-shell.test.tsx` "Classic page header and period bar…" (8 tests): the h1, meta and buttons in the
   banner, the comparison meta, nothing left on a title-only page, the note both ways, one period bar outside `main`
   and the banner, none on Settings, narrow Classic and Coach keep the header and period in `main`.
+
+## F4: Classic Home, the original dashboard (2026-12-20)
+
+In Classic, Home (`/`) is the 2026-11-27 Home (`91804db`'s `HomeScreen.tsx`); Coach keeps its letter.
+
+- **The switch.** `HomeScreen` (the Home route's screen, exported as before) reads `useBooksStyle()`: Coach renders
+  the letter Home, unchanged (now the private `CoachHome`); Classic renders `ClassicHome`
+  (`src/screens/home/ClassicHome.tsx`). Every caller of `HomeScreen` (the route, the hosted app, tests) follows the
+  style with no route change.
+- **What it shows, in order.** The h1 "Home" with "Nov 1, 2026 – Nov 30, 2026, compared with Oct 1, 2026 – Oct 31,
+  2026" as its meta (in the top bar, F3); **Getting started** (if not dismissed); **Needs you** (today's
+  `NeedsYouList`, the month to lock kept as a line as on 2026-11-27; not on the read-only mirror); then the **Cash**,
+  **Expenses** and **Revenue** cards side by side; then **Estimated tax dates**.
+  - Cash: net cash flow (signed) with its change, money in, money out, cash coverage ("Not burning" or months),
+    monthly build, the weekly net cash flow line, cash by account and total cash.
+  - Expenses: total with its change, net margin, expense ratio, the top 5 categories with share bars.
+  - Revenue: total with its change, the weekly revenue line, the top 5 categories.
+  - Each category opens the general ledger for that category and period (`withPeriod`, now exported from
+    `PeriodFigures.tsx`). Figures are in the original's plain numbers (`formatCents`, no `$`).
+- **Reused, not copied.** The dashboard API (`useDashboard`), `LineChart` (`charts.tsx`), `Card` (`HomeCard.tsx`),
+  `NeedsYouList`, `GettingStartedCard`, `periodText.ts` (`formatChange`, `comparedWith`, `isWholeMonth`) and the tax
+  pieces (`estimatedTax.ts`, `accountantWords`, `personalTaxNote`, `ARITHMETIC_ONLY`). New words live in the pure
+  `classicHomeText.ts`.
+- **Ruling F4-1: the comparison is Money › Overview's.** A whole month compares the same days of the month before
+  (`compare: "sameDays"`) and a change reads "+5.8% vs October" (`formatChange` with `comparedWith`), not the
+  original's equal-length prior and "vs prior", so `/` and `/money` never show different percentages for the same
+  period. Other ranges compare the equal-length period before.
+- **Period.** Default last month, written into the address (`useUrlPeriod`). `classicShowsPeriod` (in
+  `classicNav.ts`) is Coach's `showsPeriod` plus `/`; `ClassicPeriodBar` and narrow Classic's `PageHeader` use it.
+  Coach's `showsPeriod("/")` stays false (its test is unchanged).
+- **Estimated tax dates** (`ClassicTaxDates.tsx`; `EstimatedTaxCard.tsx` is gone). The year's due dates with their
+  periods; under each, "Paid Apr 14" (with the amount when there is one), "$1,200.00 from Priya (you entered it May
+  2, 2026)", or a **No amount entered** link to Tax money. The next date reads "Next: …" and is bold. Then the plain
+  arithmetic against the tax account (or that it is archived), the rate line, the 1040-ES note (owners), the core's
+  note, Tax money's standing line and "Due dates from irs.gov". Not tracked (more than one owner): dates only, and
+  why. A failed load keeps the card with a line and **Try again**.
+- **Look.** `classic.css` ports the original's dashboard rules (grid of 300px-min columns, square hairline cards, 24px
+  figures, hairline fact rows, share bars, date rows), scoped under `.mb-app--classic`. The share bars and chart lines
+  are navy; a hovered category turns deep teal (the original's was pink). Its hover colour eases in only under
+  `prefers-reduced-motion: no-preference`.
+- **Tests.** `classic-home-text.test.ts` (9: coverage, margin, meta, each tax date line, progress, rate) and
+  `classic-home.test.tsx` (18: order of the cards, each card's figures and links, the default period and the period
+  bar, the reads' `compare`, a failed dashboard, the mirror, every tax-dates case, Coach Home still the letter with no
+  period, and `classicShowsPeriod`). `plain-words.test.tsx`'s one Classic test (R7) waited for the letter's text on
+  Classic Home; it now waits for the Cash card. The guard's Coach scan is unchanged.
 
 ## Verification (at `f1b02a6`, 2026-12-19)
 
@@ -221,6 +265,9 @@ uses **5193** (any free port from 5191 up works) and its own folders.
      waiting count. Mercury comparison and Invoices appear only when they apply.
    - **Accounting names first:** Profit & loss, Balance sheet, Cash flow and the report switch; Chart of accounts and
      Reconciliation headings (since D3, each page's heading is its sidebar word); the figure tiles on Money › Overview. Tables are denser.
+   - **Classic Home (F4):** the 2026-11-27 dashboard: Getting started, Needs you, Cash / Expenses / Revenue for last
+     month with the period bar above, then Estimated tax dates. Pick another month: the cards and the "compared with"
+     dates follow. A category opens the general ledger for that period.
    - **Phone width:** the sidebar folds into **Open menu**; the panel shows the same groups and **Coach view**; a link
      closes it.
    - **Coach view** in the sidebar footer takes you back; Coach looks exactly as before.
@@ -239,5 +286,5 @@ uses **5193** (any free port from 5191 up works) and its own folders.
 
 - Add **Accountant › Files for QuickBooks** when that branch and Classic meet (see Known gap).
 - A second Playwright project that runs every spec in both styles (out of scope by the spec).
-- Per-business or per-user choice (needs logins); a Classic Home dashboard; a Classic glossary.
+- Per-business or per-user choice (needs logins); a Classic glossary.
 - New screens must work in both shells: give an accountant page a `term` or `classicTitle` when it is added.

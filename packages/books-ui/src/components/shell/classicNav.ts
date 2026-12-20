@@ -1,5 +1,5 @@
 import type { IconName } from "../icons";
-import { activeNavItem } from "./nav";
+import { activeNavItem, showsPeriod } from "./nav";
 
 /** The conditions a Classic link can hang on; the same ones Coach's Money pills use (`useNavConditions`). */
 export type ClassicNavConditions = { mercuryComparison: boolean; invoices: boolean };
@@ -103,3 +103,9 @@ export function classicLinks(entries: ClassicNavEntry[]): ClassicNavLink[] {
 export function activeClassicLink(entries: ClassicNavEntry[], pathname: string): ClassicNavLink | undefined {
   return activeNavItem(classicLinks(entries), pathname);
 }
+
+/**
+ * Whether a Classic page shows the period picker: Coach's pages (`showsPeriod`), and Home, whose 2026-11-27 dashboard
+ * covers a range (D3, F4). Coach's Home is a letter with no range, so Coach's own rule stays as it is.
+ */
+export const classicShowsPeriod = (pathname: string): boolean => pathname === "/" || showsPeriod(pathname);

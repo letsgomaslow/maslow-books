@@ -76,9 +76,9 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
   entries, …) are unchanged. Coach is unchanged.
 - **R5. Dense tables in Classic.** `DataGrid`'s `density` defaults to `"dense"` in Classic and `"owner"` in Coach; an
   explicit `density` prop always wins.
-- **R6. Coach-only pages** (Home letter, Questions, Money overview, Tax money) stay reachable in Classic: Questions
-  and Tax money from the sidebar (R3), Money overview by its address `/money` (Classic Home becomes the dashboard,
-  D3). No redesign.
+- **R6. Coach-only pages** (Questions, Money overview, Tax money) stay reachable in Classic: Questions and Tax money
+  from the sidebar (R3), Money overview by its address `/money`. No redesign. *Since D3 (F4):* the Home letter is
+  Coach's alone; Classic Home (`/`) is the 2026-11-27 dashboard (§3.7).
 - **R7. The plain-words guard** (`test/plain-words.test.tsx`) keeps checking Coach exactly as today. It is scoped to
   Coach (it sets Coach before each page and asserts it), not loosened. Classic's labels ("Chart of accounts",
   "Journal entries") are retired words in Coach and are allowed only in Classic.
@@ -194,6 +194,20 @@ All paths under `packages/books-ui/` unless noted.
   guard's page loop. No word lists change.
 - `apps/books-local/e2e/classic-style.spec.ts` (new): see R9. The worktree path has no dot-folder, so try running
   e2e straight from it; if `res.sendFile` refuses, use the rsync copy from `CLAUDE.md`.
+
+### 3.7 Classic Home (D3, F4, 2026-12-20)
+
+- `src/screens/home/HomeScreen.tsx`: `HomeScreen` switches on `useBooksStyle()`: Coach's letter (`CoachHome`,
+  unchanged) or `ClassicHome`.
+- `src/screens/home/ClassicHome.tsx` (new): the 2026-11-27 Home: `PageHeader` "Home" with the compared dates as
+  `meta`, `GettingStartedCard`, `NeedsYouList` (not on the mirror), then the Cash, Expenses and Revenue cards over
+  `useDashboard` for the URL period (default last month; a whole month compares the same days of the month before,
+  as Money › Overview does), with `LineChart` and `Card`.
+- `src/screens/home/ClassicTaxDates.tsx` (new): the estimated tax dates card over `useTaxMoney`, using
+  `estimatedTax.ts`; `src/screens/home/classicHomeText.ts` (new): its pure words and the cards'.
+- `src/components/shell/classicNav.ts`: `classicShowsPeriod` = `showsPeriod` plus `/`, used by `ClassicPeriodBar` and
+  Classic's `PageHeader`. Coach's `showsPeriod` is unchanged.
+- `src/theme/classic.css`: the original's dashboard rules, scoped under `.mb-app--classic`.
 
 ## 4. Known gap
 
