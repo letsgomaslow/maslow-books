@@ -1,6 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { routes as appRoutes } from "../../../apps/books-local/src/routes";
 import {
   readStoredStyle,
   STYLE_STORAGE_KEY,
@@ -10,7 +11,7 @@ import {
   useAccountingFirst,
   useBooksStyle,
 } from "../src/components/shell/style";
-import { LocationProbe } from "./helpers";
+import { LocationProbe, mockFetch } from "./helpers";
 
 function StyleProbe() {
   const style = useBooksStyle();
@@ -117,5 +118,20 @@ describe("StyleFromUrl", () => {
     renderAt("/transactions?from=2026-01-01");
     expect(await screen.findByTestId("location")).toHaveTextContent(/^\/transactions\?from=2026-01-01$/);
     expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe("StyleFromUrl in the app's Root (outside the shell)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("/welcome?style=classic stores Classic and leaves the address clean", async () => {
+    vi.stubGlobal("fetch", mockFetch({ "GET /api/companies": [] }).fetch);
+    const router = createMemoryRouter(appRoutes, { initialEntries: ["/welcome?style=classic"] });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBe("classic"));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    expect(router.state.location.pathname).toBe("/welcome");
   });
 });

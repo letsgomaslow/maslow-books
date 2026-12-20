@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { readStoredStyle, STYLE_STORAGE_KEY } from "../src/components/shell/style";
+import { STYLE_STORAGE_KEY } from "../src/components/shell/style";
 import { GLOSSARY, glossaryEntry } from "../src/help/glossary";
 import { findRetiredWords } from "../src/help/retired";
 import { OWNER_PAGES } from "./fixtures/owner-pages";
@@ -176,12 +176,15 @@ describe.each(OWNER_PAGES)("$path speaks plainly", (page) => {
   // The guard checks Coach (R7): Classic shows accounting names first on purpose.
   beforeEach(() => localStorage.setItem(STYLE_STORAGE_KEY, "coach"));
   it("shows no retired word beyond its allowlist, and every word on it", async () => {
-    expect(readStoredStyle()).toBe("coach");
     const routes = page.routes();
     const { calls, queryClient } = renderInShell(page.path, routes, page.screens);
     // A whole page mounts with its shell: allow for a busy machine running the suite in parallel.
     await screen.findAllByText(page.ready, { exact: false }, { timeout: 5000 });
     await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 5000 });
+    // The chrome scanned is Coach's: no Classic frame and no Books sidebar (onboarding has no tabs to look for).
+    expect(document.querySelector(".mb-app")).not.toBeNull();
+    expect(document.querySelector(".mb-app--classic")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Books" })).toBeNull();
     // Every read the page made had an answer: a missing route shows an error, not the page.
     const keys = Object.keys(routes).map((k) => k.split("?")[0]);
     const unanswered = calls.filter((c) => c.method === "GET" && !keys.includes(`GET ${c.path}`));
