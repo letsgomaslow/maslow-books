@@ -37,6 +37,7 @@ and plan files are in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 | 11-30 | **Coach Phase 2 + 2b**: the Coach look everywhere, then polish (logo, Home charts, motion) | d756115 | `coach-phase-2-outcome.md` |
 | 11-30 | **Coach Phase 3**: Tax money in the Coach look, your accountant's name | 22e8b69 | `coach-phase-3-outcome.md` |
 | 11-30 | Owner's Tax money calls | 8dc02b0 | `coach-phase-3-outcome.md` › Owner calls |
+| 12-19 | **Files for QuickBooks**: Desktop IIF and Online journal-entry CSVs, also in the CPA package | (not merged yet) | `quickbooks-export-outcome.md` |
 
 ## What each milestone gave the owner
 
@@ -102,6 +103,12 @@ dated list with **Mark paid**, and the set-aside plan. Every page opens at its t
 on each date's row instead. Past dates with no amount no longer say "Needs you". A paid day outside this year shows
 its year. Reference text stays generic.
 
+**Files for QuickBooks (12-19).** Money › For your accountant offers "Files for QuickBooks" for a tax year, and the
+CPA package carries the same files in `quickbooks/`: a QuickBooks Desktop IIF file and QuickBooks Online
+journal-entry CSVs (one per month, under 1,000 rows each) with a chart-of-accounts CSV, an entry-number list and a
+README with the import order. The accountant gets the categories already done, as balanced entries whose totals match
+the trial balance. Tax IDs are never written. Rulings R1–R16.
+
 ## Test suite growth
 
 | After | core | ui | local | e2e |
@@ -114,6 +121,7 @@ its year. Reference text stays generic.
 | Coach 2 + 2b | 1373 | 1054 | 429 | 126 |
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
+| QuickBooks files | core | ui | local | e2e |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 

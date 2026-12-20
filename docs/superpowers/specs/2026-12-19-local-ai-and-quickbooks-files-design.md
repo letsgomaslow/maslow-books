@@ -165,6 +165,9 @@ About 5–6 tasks. Likely no migration: the format is stored as text. To be conf
 
 ## 5. Gap 3: a file the accountant can import into QuickBooks
 
+Planned in `docs/superpowers/plans/2026-12-19-quickbooks-export.md`. Its rulings R4–R7 add the account-name, type and
+journal-number rules this section leaves open; the plan wins where they differ.
+
 The accountant's books and the owner's books must agree. A file of **raw bank rows** would make him categorize
 everything again. The useful file carries **the categories already done in Maslow Books**, as **journal entries**.
 Which file depends on the QuickBooks he uses:
