@@ -1,13 +1,52 @@
 # Files for QuickBooks (IIF and journal-entry CSV): outcome
 
-Placeholder written in Task 9 of `docs/superpowers/plans/2026-12-19-quickbooks-export.md`. Task 10 fills in every
-section below after the full checks and the walkthrough on a copy. Spec: section 5 of
-`docs/superpowers/specs/2026-12-19-local-ai-and-quickbooks-files-design.md`. Branch: `feature/quickbooks-export`
-(not merged; merge order: `feature/hosted-h2a-identity`, then the OFX import, then this branch).
+Plan: `docs/superpowers/plans/2026-12-19-quickbooks-export.md` (Tasks 1–10). Spec: section 5 of
+`docs/superpowers/specs/2026-12-19-local-ai-and-quickbooks-files-design.md`, approved as written by the owner on
+2026-12-19. Branch: `feature/quickbooks-export` (not merged; merge order: `feature/hosted-h2a-identity`, then the OFX
+import, then this branch). Not pushed; no PR yet. The two owner steps below are still open.
 
 ## What shipped
 
-To be written in Task 10.
+The accountant can take a year of Maslow Books into QuickBooks as balanced journal entries, with the categories
+already done. Both QuickBooks Desktop and QuickBooks Online are covered. There is no `.qbo` bank file (spec §5, "Not
+proposed"; R15).
+
+- **Core** (`packages/books-core/src/export/quickbooks/`):
+  - `names.ts`, `types.ts`: one QuickBooks name and type per ledger, worked out over the whole chart (R5, R7, R18).
+    Names are the accounting names, as `Parent:Child`, cleaned to ASCII, cut to 31 characters a segment and made
+    unique case-insensitively.
+  - `entries.ts`: the range's entries in a stable order with journal numbers `MBYYMM-nnnn` (R2, R4).
+  - `iif.ts`: the Desktop file, `!ACCNT` account list then `TRNS`/`SPL`/`ENDTRNS` general journal entries (R8).
+  - `qbo-csv.ts`: Online journal-entry CSVs with Intuit's US sample columns, one per month, split at entry
+    boundaries under 1,000 lines a file, plus `chart-of-accounts.csv` (R9).
+  - `files.ts`: the bundle `quickBooksFiles` (README, IIF, Online CSVs, `entry-numbers.csv`) and its zip; the README
+    gives the import order for both products, the balances note, renamed names and flat children (R14).
+  - `tax/package.ts`, `tax/package-files.ts`: the CPA package zip now carries the same files in `quickbooks/` (R19 for
+    the one way it can fail).
+- **Server** (`apps/books-local/server/routes/quickbooks-files.ts`): `GET /quickbooks-files?from=&to=` returns the zip,
+  writes the `quickbooks_files.download` audit row (R13), and maps `QuickBooksExportError` to plain-words 4xx answers.
+- **UI** (`packages/books-ui/src/screens/accountant/QuickBooksFiles.tsx`): **Money › For your accountant › Files for
+  QuickBooks**, a fold with a tax-year picker (default: the tax year, R11) and a download button, with a glossary
+  entry for the accounting words.
+- **e2e** (`apps/books-local/e2e/quickbooks-files.spec.ts`): downloads the demo business's year and checks every IIF
+  entry sums to zero, every Online journal number balances, every Online file is under 1,000 lines and the README
+  holds the import order. `BOOKS_E2E_BASE_PORT` lets parallel builds pick their ports (R16).
+- **Golden tests from the demo business** (`packages/books-core/test/quickbooks-files.test.ts` and the writer tests):
+  every entry balances, and each account's total over the files equals the trial balance for the same dates (R3).
+  Tax IDs never appear (R12).
+- **Docs:** a README bullet and the CPA package's file list, a project-history row, and the spec's pointer here.
+
+**What the demo business gives** (tax year 2026, built with `today = 2027-01-15`, checked at Close):
+
+- 136 entries and 272 lines, 17 of them not reviewed yet; the README says so.
+- Files: `README.txt`, `desktop/riverbend-studio-2026-01-01-to-2026-12-31.iif`, `online/chart-of-accounts.csv`,
+  `online/journal-entries-2026-08.csv` … `-2026-12.csv` (the demo starts with its opening entries on Aug 31) and
+  `entry-numbers.csv`.
+- 19 accounts. The bank and card parents keep their types: `Cash and Cash Equivalents:Everyday Checking` is Bank,
+  and `Credit Cards Payable:Summit Rewards Card` is Credit Card. No children go flat, because the demo never posts to
+  `10000` or `21000` directly (this was Task 1's open question about R7).
+- One shortened name: `80100 Opening Balance Retained Earnings` becomes `Opening Balance Retained Earnin` (31
+  characters, R5), which the README lists.
 
 ## Rulings
 
@@ -270,13 +309,91 @@ Rulings added during the build:
   the P&L, balance sheet, general ledger and tax summary. The standalone download still refuses with the message
   (a 422). `CpaPackageOptions.quickBooksMaxRows` is the test seam.
 
+Choices made during the build that needed no new ruling, listed for the reviewer:
+
+- **Task 1:**
+  - `shortenedFrom` is set whenever the final segment differs from the raw `ledgers.name` (a cut, a ` (n)` suffix,
+    or cleaning such as the colon rule). So the README lists every renamed account, not only the cut ones.
+  - Sort-code order is plain string order, so a 4-digit bank or card code sorts before a 5-digit code ("1102" <
+    "15000"). This decides which of two same-named accounts gets ` (2)`.
+  - The two Online Detail Type overrides apply only to the matching type ("Accumulated Depreciation" only with
+    FIXASSET, "Retained Earnings" only with EQUITY), so Type and Detail Type never disagree.
+  - Trailing punctuation is trimmed only when a name is actually cut; short names keep a trailing `...` or `Inc.`.
+- **Task 2:** `entry_at` is read as UTC text (`to_char(… at time zone 'UTC', …)`), so the order doesn't depend on
+  the session time zone. The mid-books test works out its start date from the data.
+- **Task 3:** a range with no entries still gets the IIF's four header lines and its account list.
+- **Task 4:** a zero-amount line, if one ever appears, is written as `0.00` under Debits. The `ENTRY_TOO_LONG`
+  description goes through `cleanText`. A missing account name throws a plain `Error`, as in `iif.ts`.
+- **Task 6:** `apps/books-local/server/test/errors.test.ts` gained a `QUICKBOOKS_EXPORT` table (the export of
+  `QuickBooksExportError` from core had turned its "every error class is mapped" test red). It was committed with
+  the task though the plan's list didn't name it. The status tables use `QuickBooksExportError["code"]`, so core
+  exports nothing more. `BAD_RANGE` is a fallback for direct callers; the route's schema refuses a reversed range
+  first.
+- **Task 7:** the fold's status line is named "Files for QuickBooks download", like the package button's, so tests
+  can find it among several status lines. No CSS was added (see the backlog).
+- **Task 8:** Playwright's browser cache was empty, so the build ran `npx playwright install --only-shell chromium`
+  (Playwright 1.62.1's headless shell, in the shared cache). The new test is numbered "12."; `workflows.spec.ts`
+  already had duplicate numbers before this branch.
+
 ## Owner steps
 
-To be written in Task 10.
+Both are still open. Nothing else on this branch needs the owner.
+
+1. **Walkthrough** (plan Task 10 Step 3). The demo-business recipe below needs no copy of the real books. To try it on
+   the owner's own books, the owner copies the data folder as in the recipe's step 3; agents never copy `.data`.
+   - Result: not done yet.
+2. **The accountant imports into a TEST QuickBooks company** (plan Task 10 Step 4; spec §7; needs the owner's and the
+   accountant's consent; agents never log in to QuickBooks). One month's files from the demo business are enough.
+   - Online: turn off account numbers, import `chart-of-accounts.csv`, then one `journal-entries-*.csv`.
+   - Desktop: import the `.iif`.
+   - Unconfirmed until then: the Online Detail Type words (R7), Desktop's 31-character name limit (R5), the
+     11-character entry numbers (R4), the MM/DD/YYYY date format, and whether QuickBooks' trial balance for the month
+     matches Maslow Books'.
+   - Result: not done yet. The agent records it here and fixes any refused table entry with a test.
 
 ## How to walk through it on a copy
 
-To be written in Task 10.
+On the demo business; no `.data` and no `.env` are involved. Never use port 5180. The OFX walkthrough may hold 5191,
+so this one uses **5192** and its own folders.
+
+1. **Copy the code** (the destination is a new folder in `$HOME`, never a worktree):
+
+   ```sh
+   rsync -a --exclude .data --exclude .env --exclude '.env.*' \
+     /Users/kesh/Documents/maslow-books-wt/qb-export/ "$HOME/qb-walkthrough-copy/"
+   mkdir -p "$HOME/qb-walkthrough-data"
+   ```
+
+2. **Start it on its own empty data folder** (fake AI, no Mercury, no keychain), as one command, and note the server's
+   PID:
+
+   ```sh
+   cd "$HOME/qb-walkthrough-copy"
+   export BOOKS_PORT=5192 \
+     BOOKS_DATA_DIR="$HOME/qb-walkthrough-data/books.db" \
+     BOOKS_FILES_DIR="$HOME/qb-walkthrough-data/files" \
+     BOOKS_SECRET_STORE=memory BOOKS_MERCURY_SCHEDULER=off \
+     BOOKS_MERCURY_ENV_FILE="$HOME/qb-walkthrough-data/no-env-file.env" \
+     BOOKS_MERCURY_BASE_URL=http://127.0.0.1:9/api/v1 BOOKS_AI_PROVIDERS=fake
+   [ "$BOOKS_PORT" = 5192 ] && [ "$BOOKS_DATA_DIR" != "${BOOKS_DATA_DIR#$HOME/qb-walkthrough-data/}" ] && [ "$BOOKS_FILES_DIR" != "${BOOKS_FILES_DIR#$HOME/qb-walkthrough-data/}" ] || { echo "refusing: set BOOKS_PORT=5192, BOOKS_DATA_DIR and BOOKS_FILES_DIR to the copy"; exit 1; }
+   npm install && npm start
+   ```
+
+   Never drop the guard to "fix" a refusal; fix the exports. It builds the client, then listens at
+   `http://127.0.0.1:5192`.
+
+3. **Open `http://127.0.0.1:5192`** and choose **Explore the demo business**. (For the owner's own books instead: stop
+   the copy, copy the data folder into `$HOME/qb-walkthrough-data/` yourself as `books.db` and `files`, and start it
+   again with the same command.)
+4. **Things to look at:**
+   - **Money › For your accountant › Files for QuickBooks:** the year defaults to the tax year. Pick the demo's year
+     and download. The status line says "Downloaded".
+   - In the zip: `README.txt` (import order, the 17 unreviewed entries, the shortened name), the `.iif` in
+     `desktop/`, and in `online/` the chart and one CSV per month from August.
+   - Open a month's CSV in a spreadsheet: Debits and Credits per journal number are equal.
+   - **Taxes › Send to your accountant**, then the package's Download: the zip has a `quickbooks/` folder with the same files.
+   - The words on the fold, in a 390px-wide window too.
+5. **Stop the server by its PID**, then delete `$HOME/qb-walkthrough-copy` and `$HOME/qb-walkthrough-data`.
 
 ## Backlog
 
@@ -289,7 +406,43 @@ To be written in Task 10.
 - QuickBooks Online's other regional column sets (the spec's "columns vary by region"); today the files follow the US
   sample.
 - A QuickBooks Online API connection instead of files.
+- Cut long names at a word boundary (`Opening Balance Retained Earnin` reads badly); today the cut is at 31
+  characters, then trailing spaces and punctuation are trimmed (R5).
+- Styles for the fold's container `mb-accountant__quickbooks` in `theme/money.css`, if the walkthrough finds the
+  spacing tight (Task 7).
+- Rebase onto `main` after H2a and the OFX import merge (this branch lands third). Expect small conflicts only in:
+  - `packages/books-core/src/index.ts` (export lines);
+  - `apps/books-local/server/app.ts` (route mounts), `server/errors.ts`, `server/schemas.ts`,
+    `server/test/errors.test.ts`;
+  - `packages/books-ui/src/api/client.ts`, `api/hooks.ts`, `api/types.ts`,
+    `apps/books-local/contract/api-contract.ts`;
+  - `packages/books-ui/src/screens/accountant/ForYourAccountant.tsx`;
+  - `packages/books-ui/src/help/glossary.ts` (appended entries at the end);
+  - `apps/books-local/e2e/fixtures.ts` (`BOOKS_E2E_BASE_PORT`, shared with the OFX branch; keep this branch's
+    checked version, R16);
+  - `README.md`, `docs/project-history.md`.
+
+  Keep both sides' appended entries. On H2a, check that `books-cloud` mounts the new route in its read-only group and
+  that the per-business access check covers it (the CPA package's route is the model). Re-take the count baselines
+  from `main` before writing counts anywhere, including `CLAUDE.md`'s counts line, which this branch leaves alone.
+  Pushing and the PR wait for the owner's OK, after the walkthrough. Agents never merge.
 
 ## Test counts
 
-To be written in Task 10.
+Run at Close (2026-12-19) on `0d11c98`, from the worktree. All green.
+
+| Suite | Baseline (branch base `b4fe580`) | Now | Added |
+|---|---|---|---|
+| core (`npm test`) | 1400 (+2 skipped) | 1454 (+2 skipped) | +54 |
+| core on Postgres (`npm run test:pg -w @maslow/books-core`, no server needed) | | 1454 (+2 skipped) | |
+| ui | 1101 | 1107 | +6 |
+| local | 431 | 441 | +10 |
+| e2e (from a copy, `BOOKS_E2E_BASE_PORT=5220`) | 127 | 128 | +1 |
+
+- The core baseline was worked out from the per-file counts (Task 5), not run at `b4fe580`. The two skips were
+  there before this branch: `parity.real.test.ts` (needs a real Mercury export) and `migrate.test.ts`'s "two
+  concurrent migrations" (needs a direct Postgres URL).
+- e2e ran at `a7188a7`. The one later commit, `0d11c98`, changed a core test and one README sentence in `files.ts`;
+  the e2e checks a different README line ("Turn off account numbers"), so it was not re-run under the machine's load.
+- `npm run typecheck` and `npx biome check packages apps scripts biome.json package.json` are clean.
+- The retired-word guard is green (part of ui).
