@@ -60,12 +60,17 @@ Open <http://127.0.0.1:5191>.
 ## 4. Walk through it
 
 1. **Make the demo business.** On the first screen, choose **Explore the demo business**.
-2. **Pick the model.** Settings › AI: the "On this computer" row should say Connected. Choose your model, select
-   **Use**, and make it the default.
-3. **Add a bank file.** Money › Transactions › Add transactions. Choose Everyday Checking and upload
-   `docs/demo/samples/sample-bank-checking-dec-2026.qbo`. The review should say **Matches your statement**. Then select
-   **Add 16 transactions**. The app then suggests categories ("Suggesting categories…"); they wait for your OK in
-   Questions. Do the same for Summit Rewards Card with `sample-bank-card-dec-2026.qfx`.
+2. **Pick the model.** Settings › Connections › AI providers, then under **On this computer**:
+   1. Select **Use Ollama**, then **Save address**.
+   2. Select **Check again**. The row should say **Connected**. If it doesn't, check that Ollama is running.
+   3. Under **Model for text**, choose your model (for example `qwen2.5:14b`), then tick **Use**.
+   4. Under **Which provider does what**, set **Default provider** to **Local model (Ollama or LM Studio)**.
+3. **Add a bank file.** Money › Transactions › Add transactions (in Classic: **Import** in the sidebar). Choose
+   **Bank account statement**, then **Everyday Checking**, and upload
+   `docs/demo/samples/sample-bank-checking-dec-2026.qbo`. The review should say **Matches your statement**. Under
+   **Check this file**, select **Acknowledge** (the file's account number ends in 1111, like Everyday Checking). Then
+   select **Add 16 transactions**. The app then suggests categories ("Suggesting categories…"); they wait for your OK in
+   Questions. Do the same for the card: **Credit card statement**, **Summit Rewards Card**, `sample-bank-card-dec-2026.qfx`.
    - The `.ofx` copies have the same rows. Uploading a second copy shows that each row is added only once.
 4. **Approve the suggestions.** Questions shows them as "waiting for your OK". **Suggest categories** there runs the
    same step again for anything still uncategorized.
