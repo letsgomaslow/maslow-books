@@ -26,6 +26,7 @@ import {
   ReviewScreen,
   RulesScreen,
   SettingsScreen,
+  StyleFromUrl,
   TasksScreen,
   TaxMappingScreen,
   TaxMoneyScreen,
@@ -40,6 +41,7 @@ import { createBrowserRouter, Navigate, Outlet, type RouteObject, useLocation } 
 function Root() {
   return (
     <BooksApiProvider baseUrl="/api">
+      <StyleFromUrl />
       <Outlet />
     </BooksApiProvider>
   );
