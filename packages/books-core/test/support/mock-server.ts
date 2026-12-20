@@ -114,6 +114,8 @@ export interface OpenAiStyleReply {
   redirectTo?: string;
   /** Write the body in several pieces with no `content-length` (sent chunked). */
   chunked?: boolean;
+  /** Drop the connection without answering (the client sees a reset socket). */
+  destroy?: boolean;
 }
 
 export type OpenAiStyleRoute = OpenAiStyleReply | ((req: OpenAiStyleRequest) => OpenAiStyleReply);
@@ -146,6 +148,10 @@ function readBody(req: IncomingMessage): Promise<string | null> {
 
 function sendOpenAiStyle(res: ServerResponse, reply: OpenAiStyleReply): void {
   if (res.destroyed) return;
+  if (reply.destroy) {
+    res.socket?.destroy();
+    return;
+  }
   if (reply.redirectTo !== undefined) {
     res.writeHead(reply.status ?? 302, { location: reply.redirectTo });
     res.end();
@@ -250,4 +256,30 @@ export async function closedLocalPort(): Promise<string> {
   const { port } = server.address() as AddressInfo;
   await new Promise<void>((resolve) => server.close(() => resolve()));
   return `http://127.0.0.1:${port}/v1`;
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+/** Ollama's and LM Studio's own ports: the presets a test must never reach. */
+const PRESET_PORTS = new Set(["11434", "1234"]);
+
+/** A `fetch` for the local model under tests, with the addresses it refused. */
+export type GuardedFetch = typeof globalThis.fetch & { strays: string[] };
+
+/**
+ * A `fetch` that reaches only this computer's test servers (the mock, a closed port). An address off this computer,
+ * or on Ollama's or LM Studio's own port, is refused and recorded in `strays`, so a stray probe of a preset never
+ * reaches a real model server. The adapter turns any throw into a failed reply, so a refusal alone could pass unseen:
+ * assert `strays` is empty after each test.
+ */
+export function guardedFetch(): GuardedFetch {
+  const strays: string[] = [];
+  const guarded = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (!LOOPBACK_HOSTS.has(url.hostname) || PRESET_PORTS.has(url.port)) {
+      strays.push(url.href);
+      throw new TypeError(`tests never reach ${url.origin}`);
+    }
+    return globalThis.fetch(input, init);
+  };
+  return Object.assign(guarded, { strays });
 }

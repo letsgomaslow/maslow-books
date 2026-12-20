@@ -38,7 +38,12 @@ const MODELS_MAX = 500;
 const NO_TEXT_MODEL = "Choose a model for the local model in Settings → AI providers.";
 const CHOOSE_MODEL = "Choose a model below.";
 const NO_LIST = "Couldn't list the models right now. Check again.";
+const NO_MODELS =
+  "No models on this computer yet. Download one in Ollama or LM Studio (for example llama3.1), then Check again.";
 const NOT_RUNNING_DETAIL = "Not running. Start Ollama or LM Studio, then Check again";
+const NOT_ANSWERING_DETAIL = "Not answering. Check that Ollama or LM Studio is running, then Check again";
+const NOT_A_MODEL_SERVER_DETAIL =
+  "No model server answers at this address. Check the address (it usually ends in /v1), then Check again";
 const MISSING_MODEL = "Local model: that model isn't on this computer";
 
 /** A PDF with no text: a local model reads only the text of a PDF (R6). */
@@ -79,9 +84,10 @@ const UNCONFIGURED: LocalModelSettings = {
 export const isLocalModelProvider = (p: AiProvider): p is LocalModelProvider =>
   p.descriptor.kind === "local" && typeof (p as Partial<LocalModelProvider>).configure === "function";
 
-/** A request's outcome: the body text of a 2xx answer, an HTTP status, or a failure code. */
+/** A request's outcome: the body text of a 2xx answer, a 2xx answer over the cap, an HTTP status, or a failure code. */
 type Reply =
   | { kind: "answer"; text: string }
+  | { kind: "tooBig" }
   | { kind: "http"; status: number }
   | { kind: "failed"; code: AiErrorCode };
 
@@ -154,7 +160,7 @@ async function request(fetch: typeof globalThis.fetch, url: string, o: RequestOp
       return { kind: "http", status: res.status };
     }
     const text = await readCapped(res);
-    return text === null ? { kind: "failed", code: "PROVIDER_ERROR" } : { kind: "answer", text };
+    return text === null ? { kind: "tooBig" } : { kind: "answer", text };
   } catch (e) {
     return { kind: "failed", code: fromThrown(e) };
   }
@@ -237,24 +243,37 @@ const state = (s: ProviderStatus["state"], detail: string, problems: string[] = 
   problems,
 });
 
-/** "Check again" (R15): `GET {address}/models`; remembers the listed models on success. */
+/** What "Check again" makes of an answer that isn't a model list (R15, review fix): never "Running". */
+function notAModelServer(reply: Exclude<Reply, { kind: "answer" | "tooBig" }> | null): ProviderStatus {
+  if (reply?.kind === "failed" && reply.code === "SERVER_NOT_RUNNING")
+    return state("serverNotRunning", NOT_RUNNING_DETAIL);
+  if (reply?.kind === "failed" && reply.code === "TIMEOUT") return state("serverNotRunning", NOT_ANSWERING_DETAIL);
+  return state("serverNotRunning", NOT_A_MODEL_SERVER_DETAIL);
+}
+
+/**
+ * "Check again" (R15): `GET {address}/models`; remembers the listed models on success. Only a model list (or one too
+ * big to read, or a server error from a server that is there) counts as running: a refused connection, a timeout, a
+ * 404, a redirect or an answer that isn't a model list is not running, so a run is refused at once instead of waiting
+ * out its own time limit. 5xx stays "Running" with a problem: the server answered, and a run fails fast there too.
+ */
 async function probe(
   fetch: typeof globalThis.fetch,
   address: string,
   key: string | null,
-  found: (ids: string[]) => void,
-): Promise<ProviderStatus> {
-  const reply = await request(fetch, `${address}/models`, { method: "GET", key, timeoutMs: STATUS_TIMEOUT_MS });
-  if (reply.kind === "failed" && reply.code === "SERVER_NOT_RUNNING")
-    return state("serverNotRunning", NOT_RUNNING_DETAIL);
+  timeoutMs: number,
+): Promise<{ status: ProviderStatus; ids?: string[] }> {
+  const reply = await request(fetch, `${address}/models`, { method: "GET", key, timeoutMs });
+  if (reply.kind === "tooBig") return { status: state("connected", "Running", [NO_LIST]) };
   if (reply.kind === "http" && (reply.status === 401 || reply.status === 403)) {
-    return state("keyInvalid", "Ollama or LM Studio didn't accept the key");
+    return { status: state("keyInvalid", "Ollama or LM Studio didn't accept the key") };
   }
-  const body = reply.kind === "answer" ? parseJson(reply.text) : null;
-  const ids = body?.ok ? saneIds(body.value) : null;
-  if (ids === null) return state("connected", "Running", [NO_LIST]);
-  found(ids);
-  return state("connected", "Running");
+  if (reply.kind === "http" && reply.status >= 500) return { status: state("connected", "Running", [NO_LIST]) };
+  if (reply.kind !== "answer") return { status: notAModelServer(reply) };
+  const body = parseJson(reply.text);
+  const ids = body.ok ? saneIds(body.value) : null;
+  if (ids === null) return { status: notAModelServer(null) };
+  return { status: state("connected", "Running", ids.length === 0 ? [NO_MODELS] : []), ids };
 }
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
@@ -320,13 +339,22 @@ function chatBody<T>(req: AiRequest<T>, model: string, content: Part[]) {
 }
 
 /** Ollama or LM Studio on this computer. Under tests it refuses to exist unless a fake `fetch` is injected. */
-export function createLocalModelProvider(opts: { secrets: SecretStore; fetch?: typeof fetch }): LocalModelProvider {
+export function createLocalModelProvider(opts: {
+  secrets: SecretStore;
+  fetch?: typeof fetch;
+  /** "Check again"'s time limit; tests shorten it. */
+  statusTimeoutMs?: number;
+}): LocalModelProvider {
   const fetch = apiFetch(opts.fetch, "local");
   const key = () => opts.secrets.get(aiKeyAccount("local"));
+  const statusTimeoutMs = opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
   let held: LocalModelSettings = { ...UNCONFIGURED };
   let models: string[] | null = null;
+  // "Choose a model below" only when there is one to choose: an empty list already says to download one.
   const withModelProblem = (s: ProviderStatus): ProviderStatus =>
-    s.state === "connected" && held.textModel === null ? { ...s, problems: [...s.problems, CHOOSE_MODEL] } : s;
+    s.state === "connected" && held.textModel === null && !s.problems.includes(NO_MODELS)
+      ? { ...s, problems: [...s.problems, CHOOSE_MODEL] }
+      : s;
   return {
     get descriptor(): ProviderDescriptor {
       const capabilities = {
@@ -347,10 +375,9 @@ export function createLocalModelProvider(opts: { secrets: SecretStore; fetch?: t
       if (!o.probe) return withModelProblem(state("connected", "Not checked yet"));
       const address = parseLocalAddress(held.address);
       if (!address.ok) return state("serverNotRunning", address.message);
-      const found = (ids: string[]) => {
-        models = ids;
-      };
-      return withModelProblem(await probe(fetch, address.address, await key(), found));
+      const checked = await probe(fetch, address.address, await key(), statusTimeoutMs);
+      if (checked.ids) models = checked.ids;
+      return withModelProblem(checked.status);
     },
     async run<T>(req: AiRequest<T>): Promise<AiRunResult<T>> {
       const address = parseLocalAddress(held.address);
@@ -366,6 +393,7 @@ export function createLocalModelProvider(opts: { secrets: SecretStore; fetch?: t
         key: await key(),
         timeoutMs: req.timeoutMs ?? RUN_TIMEOUT_MS,
       });
+      if (reply.kind === "tooBig") return aiFailure("PROVIDER_ERROR", { phrase: LABEL, model });
       if (reply.kind === "failed") return aiFailure(reply.code, { phrase: LABEL, model });
       if (reply.kind === "http") return fromHttpStatus(reply.status, model);
       return readAnswer(reply.text, req, model);

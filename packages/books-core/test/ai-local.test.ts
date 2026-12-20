@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { findRetiredWords } from "../../books-ui/src/help/retired.ts";
 import {
@@ -43,6 +43,7 @@ import { newTestDb } from "./helpers.ts";
 import {
   chatAnswer,
   closedLocalPort,
+  guardedFetch,
   modelList,
   type OpenAiStyleMock,
   type OpenAiStyleReply,
@@ -69,10 +70,19 @@ beforeEach(async () => {
   await db.execute(sql`delete from app_settings where key in ('ai', 'ai.local')`);
   await db.delete(aiRuns);
 });
+/** Every provider here uses `net`: nothing may have tried Ollama's or LM Studio's own port, or another machine. */
+const net = guardedFetch();
+afterEach(() => {
+  expect(net.strays).toEqual([]);
+});
 
 /** The provider on the mock's address with a text model, unless `settings` says otherwise. */
-function localOn(settings: Partial<LocalModelSettings> = {}, secrets: SecretStore = createMemorySecretStore()) {
-  const p = createLocalModelProvider({ secrets, fetch: globalThis.fetch });
+function localOn(
+  settings: Partial<LocalModelSettings> = {},
+  secrets: SecretStore = createMemorySecretStore(),
+  statusTimeoutMs?: number,
+) {
+  const p = createLocalModelProvider({ secrets, fetch: net, statusTimeoutMs });
   p.configure({
     ...DEFAULT_LOCAL_MODEL_SETTINGS,
     preset: "custom",
@@ -230,6 +240,92 @@ describe("status", () => {
     });
     expect(chatBodies()).toEqual([]);
   });
+
+  const NOT_A_MODEL_SERVER =
+    "No model server answers at this address. Check the address (it usually ends in /v1), then Check again";
+  const NOT_ANSWERING = "Not answering. Check that Ollama or LM Studio is running, then Check again";
+  const NO_LIST = "Couldn't list the models right now. Check again.";
+  const probeCases: [string, OpenAiStyleReply, { state: string; detail: string; problems: string[] }][] = [
+    [
+      "a timeout",
+      { body: modelList([TEXT_MODEL]), delayMs: 4_000 },
+      { state: "serverNotRunning", detail: NOT_ANSWERING, problems: [] },
+    ],
+    [
+      "a 404",
+      { status: 404, body: { error: { message: "leaky" } } },
+      { state: "serverNotRunning", detail: NOT_A_MODEL_SERVER, problems: [] },
+    ],
+    [
+      "a redirect",
+      { redirectTo: "http://127.0.0.1:9/v1/models" },
+      { state: "serverNotRunning", detail: NOT_A_MODEL_SERVER, problems: [] },
+    ],
+    [
+      "a page that isn't JSON",
+      { body: "<html>leaky</html>" },
+      { state: "serverNotRunning", detail: NOT_A_MODEL_SERVER, problems: [] },
+    ],
+    [
+      "JSON that isn't a model list",
+      { body: { leaky: true } },
+      { state: "serverNotRunning", detail: NOT_A_MODEL_SERVER, problems: [] },
+    ],
+    [
+      "a dropped connection",
+      { destroy: true },
+      { state: "serverNotRunning", detail: NOT_A_MODEL_SERVER, problems: [] },
+    ],
+    [
+      "403",
+      { status: 403, body: { error: { message: "leaky" } } },
+      { state: "keyInvalid", detail: "Ollama or LM Studio didn't accept the key", problems: [] },
+    ],
+    [
+      "500",
+      { status: 500, body: { error: { message: "leaky" } } },
+      { state: "connected", detail: "Running", problems: [NO_LIST] },
+    ],
+  ];
+  it.each(probeCases)("Check again on %s: never counted as running unless it is", async (_name, reply, expected) => {
+    mock.on("GET", "/v1/models", reply);
+    // A short time limit (not the 5 s one) keeps the timeout case quick; the delay is well past it even under load.
+    const status = await localOn({}, createMemorySecretStore(), 1_500).status({ probe: true });
+    expect(status).toEqual({ version: null, ...expected });
+    expect(JSON.stringify(status)).not.toContain("leaky");
+    // One request: a redirect is never followed, and nothing is retried.
+    expect(mock.requests).toHaveLength(1);
+    expect(findRetiredWords(`${status.detail} ${status.problems.join(" ")}`)).toEqual([]);
+  });
+
+  it("a run is refused at once when Check again finds no model server, not after its own time limit", async () => {
+    mock.on("GET", "/v1/models", { status: 404, body: {} });
+    await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
+    const ctx = { db, registry: createAiRegistry([localOn()]), companyId, fileId: null };
+    expect(await runAiTask(ctx, textRequest())).toMatchObject({ ok: false, code: "SERVER_NOT_RUNNING" });
+    expect(chatBodies()).toEqual([]);
+  });
+
+  it("an empty model list: connected, told to download a model, not to choose one below", async () => {
+    mock.on("GET", "/v1/models", { body: modelList([]) });
+    const p = localOn({ textModel: null });
+    const status = await p.status({ probe: true });
+    expect(status).toMatchObject({
+      state: "connected",
+      problems: [
+        "No models on this computer yet. Download one in Ollama or LM Studio (for example llama3.1), then Check again.",
+      ],
+    });
+    expect(p.descriptor.models).toEqual([]);
+    expect(findRetiredWords(status.problems.join(" "))).toEqual([]);
+  });
+
+  it("the test fetch refuses Ollama's own port and records it", async () => {
+    const unconfigured = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
+    expect((await unconfigured.status({ probe: true })).state).toBe("serverNotRunning");
+    expect(net.strays).toEqual(["http://localhost:11434/v1/models"]);
+    net.strays.length = 0;
+  });
 });
 
 describe("text runs", () => {
@@ -259,6 +355,8 @@ describe("text runs", () => {
   it("unwraps a fenced json answer", async () => {
     mock.on("POST", "/v1/chat/completions", { body: chatAnswer('```json\n{"ok":true}\n```') });
     expect(await localOn().run(textRequest())).toMatchObject({ ok: true, value: { ok: true } });
+    mock.on("POST", "/v1/chat/completions", { body: chatAnswer('```\n{"ok":true}\n```') });
+    expect(await localOn().run(textRequest())).toMatchObject({ ok: true, value: { ok: true } });
   });
 
   const BIG = `leaky ${"x".repeat(3 * 1024 * 1024)}`;
@@ -275,6 +373,8 @@ describe("text runs", () => {
     ["a 3 MB body with a content-length", { body: BIG }, "PROVIDER_ERROR"],
     ["a 3 MB chunked body", { body: BIG, chunked: true }, "PROVIDER_ERROR"],
     ["an answer with no choices", { body: { leaky: true } }, "PROVIDER_ERROR"],
+    ["403", { status: 403, body: { error: { message: "leaky forbidden" } } }, "AUTH_FAILED"],
+    ["a dropped connection", { destroy: true }, "PROVIDER_ERROR"],
   ];
   it.each(cases)("%s → its code, with none of the server's words", async (_name, reply, code) => {
     mock.on("POST", "/v1/chat/completions", reply);
@@ -314,8 +414,11 @@ describe("text runs", () => {
 
   it("a redirect is never followed", async () => {
     // The target is the mock itself, so a followed redirect would show as a second recorded request.
-    mock.on("POST", "/v1/chat/completions", { redirectTo: `${mock.baseUrl}/elsewhere` });
-    expect((await localOn().run(textRequest())).ok).toBe(false);
+    mock.on("POST", "/v1/chat/completions", { redirectTo: `${mock.baseUrl}/elsewhere?leaky=1` });
+    const r = await localOn().run(textRequest());
+    expect(r).toMatchObject({ ok: false, code: "PROVIDER_ERROR", model: TEXT_MODEL });
+    expect(r.ok ? "" : r.message).not.toContain("leaky");
+    expect(r.ok ? "" : r.message).not.toContain("elsewhere");
     expect(mock.requests).toHaveLength(1);
   });
 
@@ -335,10 +438,7 @@ describe("text runs", () => {
 
 describe("loading the settings and running a task", () => {
   it("loadLocalModelSettings configures the registry's local provider", async () => {
-    const p: LocalModelProvider = createLocalModelProvider({
-      secrets: createMemorySecretStore(),
-      fetch: globalThis.fetch,
-    });
+    const p: LocalModelProvider = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
     await updateLocalModelSettings(db, { address: mock.baseUrl, textModel: "llama3.1:8b" }, "test");
     await loadLocalModelSettings(db, createAiRegistry([p]));
     expect(p.descriptor.defaultModel).toBe("llama3.1:8b");
@@ -347,7 +447,7 @@ describe("loading the settings and running a task", () => {
   });
 
   it("a category suggestion runs on the local provider", async () => {
-    const p = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: globalThis.fetch });
+    const p = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
     const registry = createAiRegistry([p]);
     await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
     await updateLocalModelSettings(db, { address: mock.baseUrl, textModel: TEXT_MODEL }, "test");
@@ -497,6 +597,22 @@ describe("files", () => {
     expect(images).toHaveLength(1);
     expect(images[0]?.image_url?.url.startsWith("data:image/png;base64,")).toBe(true);
     expect(partsOf(body).at(-1)).toEqual({ type: "text", text: "Read the attached file." });
+  });
+
+  it("media types are read in any case: IMAGE/PNG goes to the photo model, Application/PDF as its text", async () => {
+    mock.on("POST", "/v1/chat/completions", { body: chatAnswer('{"ok":true}') });
+    const png = await fileOf("upper.png", await renderReceipt(RECEIPT, "png"), "IMAGE/PNG");
+    expect(await localOn({ photoModel: "qwen2.5vl:7b" }).run(fileRequest(png, "receipt"))).toMatchObject({
+      ok: true,
+      model: "qwen2.5vl:7b",
+    });
+    const image = partsOf(chatBodies()[0]).find((p) => p.type === "image_url");
+    expect(image?.image_url?.url.startsWith("data:image/png;base64,")).toBe(true);
+    const pdf = await fileOf("upper.pdf", await renderPdf(statement, LEDGERLINE), "Application/PDF");
+    expect(await localOn().run(fileRequest(pdf))).toMatchObject({ ok: true, model: TEXT_MODEL });
+    const sent = partsOf(chatBodies()[1]);
+    expect(sent.every((p) => p.type === "text")).toBe(true);
+    expect(sent.map((p) => p.text ?? "").join("\n")).toContain("Page 1");
   });
 
   it("with no photo model, the adapter refuses a photo; another kind of file is refused too", async () => {
