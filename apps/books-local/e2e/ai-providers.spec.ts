@@ -26,12 +26,15 @@ test("4. a scanned statement is read with the test provider, ties out, posts, an
   await problem.getByRole("button", { name: "Read with Test provider" }).click();
   await expect(page.getByRole("region", { name: "Matches your statement" })).toContainText("✓ Matches your statement");
   await postImport(page, scanned.rows.length);
+  // Adding the file runs "Categorize for you", a second AI run; wait for it to finish.
+  await expect(page.getByText("Suggesting categories…")).toHaveCount(0);
 
   const aiAgain = await openAiSettings(page);
   await aiAgain.getByText("Usage details").click();
   const usage = aiAgain.getByRole("table", { name: "AI usage, last 30 days" });
   const row = usage.getByRole("row").filter({ hasText: "Test provider" });
-  // Provider, Runs, Failures, …: one run, no failures.
-  await expect(row.getByRole("cell").nth(0)).toHaveText("1");
-  await expect(row.getByRole("cell").nth(1)).toHaveText("0");
+  // Provider, Runs, Failures, …: reading the scan, then categorizing after adding it. The test provider has no
+  // category answers written for this file, so that second run counts as a failure (the rows simply stay waiting).
+  await expect(row.getByRole("cell").nth(0)).toHaveText("2");
+  await expect(row.getByRole("cell").nth(1)).toHaveText("1");
 });

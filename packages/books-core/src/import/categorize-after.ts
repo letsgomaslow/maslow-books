@@ -7,8 +7,9 @@ import { detectCleanupTasks } from "../cleanup/detectors.ts";
 import type { BooksDb } from "../db/client.ts";
 
 /**
- * Categorizes the company's waiting rows and runs the cleanup detectors again. It never throws: adding a file already
- * succeeded, so an unexpected failure reads as `aiFailed` (`PROVIDER_ERROR`) with the counts it had, or zero.
+ * Categorizes the company's waiting rows (the demo business's included) and runs the cleanup detectors again. It never
+ * throws: adding a file already succeeded, so an unexpected failure reads as `aiFailed` (`PROVIDER_ERROR`) with the
+ * counts it had, or zero.
  */
 export async function categorizeWaitingRows(
   db: BooksDb,
@@ -19,7 +20,8 @@ export async function categorizeWaitingRows(
 ): Promise<CategorizeOutcome> {
   let outcome: CategorizeOutcome | null = null;
   try {
-    outcome = await categorizeWaiting(db, registry, companyId, opts, actor);
+    // The owner asked (a file they added, or "Suggest categories"), so the demo business takes part too.
+    outcome = await categorizeWaiting(db, registry, companyId, { ...opts, includeDemo: true }, actor);
     await detectCleanupTasks(db, companyId, { asOf: opts.today });
     return outcome;
   } catch {

@@ -596,6 +596,23 @@ describe("after a file is added (categorizeWaitingRows)", () => {
     expect(await methodOf(waiting as string)).toBe("payee");
   });
 
+  it("includes the demo business, which the sync's step leaves alone", async () => {
+    const [figmaId] = await post([["2026-03-02", "FIGMA MONTHLY", -1500n]]);
+    await db.update(companies).set({ isDemo: true }).where(eq(companies.id, companyId));
+    const registry = await aiWith(() => [
+      { group: "FIGMA MONTHLY (out)", ledgerName: "Software and Subscriptions", sure: true, why: "Design tool" },
+    ]);
+    expect((await categorizeWaiting(db, registry, companyId, { today }, "sync")).status).toBe("done");
+    expect(await methodOf(figmaId as string)).not.toBe("auto-ai");
+    expect(await categorizeWaitingRows(db, registry, companyId, { today }, "import")).toEqual({
+      status: "done",
+      sameAsLast: 0,
+      ai: 1,
+      left: 0,
+    });
+    expect(await lineOf(figmaId as string)).toMatchObject({ ledgerId: software, method: "auto-ai" });
+  });
+
   it("never throws: an unexpected failure reads as aiFailed", async () => {
     await post([["2026-03-02", "FIGMA MONTHLY", -1500n]]);
     const broken = { ...db, execute: () => Promise.reject(new Error("boom")) } as unknown as BooksDb;
