@@ -24,7 +24,7 @@ const matchLength = (item: NavItem, pathname: string): number =>
   [item.to, ...(item.matches ?? [])].reduce((best, p) => (isUnder(pathname, p) ? Math.max(best, p.length) : best), -1);
 
 /** The most specific nav item whose path (or one of its `matches`) is `pathname` or a parent of it. */
-export function activeNavItem(items: NavItem[], pathname: string): NavItem | undefined {
+export function activeNavItem<T extends NavItem>(items: T[], pathname: string): T | undefined {
   const hits = items.map((item) => ({ item, len: matchLength(item, pathname) })).filter((h) => h.len >= 0);
   return hits.sort((a, b) => b.len - a.len)[0]?.item;
 }
