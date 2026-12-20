@@ -410,4 +410,18 @@ describe("For your accountant", () => {
       expect(link.getAttribute("href")).toBe(`${path}${period}`);
     }
   });
+
+  test("a fifth fold offers the files for QuickBooks, with the tax year", async () => {
+    const { fetch } = mockFetch(defaultRoutes());
+    render(
+      <TestProviders fetch={fetch} initialPath="/for-your-accountant">
+        <ForYourAccountant />
+      </TestProviders>,
+    );
+    const title = await screen.findByText("Files for QuickBooks", { selector: ".mb-fold__title" });
+    const fold = title.closest("details") as HTMLElement;
+    expect(within(fold).getByText("IIF and journal-entry CSV")).toBeTruthy();
+    expect(within(fold).getByLabelText("Tax year")).toBeTruthy();
+    expect(within(fold).getByRole("button", { name: "Download files for QuickBooks", hidden: true })).toBeTruthy();
+  });
 });

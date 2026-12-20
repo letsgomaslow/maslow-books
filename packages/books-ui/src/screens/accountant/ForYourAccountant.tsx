@@ -3,6 +3,7 @@ import { Fold } from "../../components/coach/Fold";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { usePeriodSearch } from "../../components/shell/period";
 import { glossaryEntry } from "../../help/glossary";
+import { QuickBooksFiles } from "./QuickBooksFiles";
 
 const plainMeaning = (id: string): string => {
   const { meaning } = glossaryEntry(id);
@@ -39,7 +40,7 @@ const FOLDS = [
 
 /**
  * For your accountant: the accounting pages, each behind a fold with a plain line and a link that keeps the period.
- * Read-only.
+ * Read-only. The last fold downloads the year's files for QuickBooks.
  */
 export function ForYourAccountant() {
   const search = usePeriodSearch();
@@ -53,6 +54,9 @@ export function ForYourAccountant() {
             <Link to={{ pathname: f.to, search }}>{`Open ${f.name}`}</Link>
           </Fold>
         ))}
+        <Fold title="Files for QuickBooks" term="IIF and journal-entry CSV">
+          <QuickBooksFiles />
+        </Fold>
       </div>
     </div>
   );

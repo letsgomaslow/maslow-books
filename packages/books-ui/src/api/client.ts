@@ -85,6 +85,7 @@ import type {
   PayeeCandidate,
   PayeeInput,
   PriorPeriodCorrection,
+  QuickBooksFilesQuery,
   Receipt,
   ReceiptFieldsInput,
   ReceiptStatus,
@@ -572,6 +573,8 @@ function packageCalls(
       `${base}${co(c, `/reports/prior-period-corrections.csv${toQuery(range)}`)}`,
     cpaPackage: (c: string, q: CpaPackageQuery) =>
       download(co(c, `/cpa-package?year=${q.year}&includeReceipts=${q.includeReceipts}`)),
+    quickBooksFiles: (c: string, q: QuickBooksFilesQuery) =>
+      download(co(c, `/quickbooks-files?from=${q.from}&to=${q.to}`)),
   };
 }
 

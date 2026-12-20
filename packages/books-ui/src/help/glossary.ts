@@ -224,6 +224,13 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     retired: ["send to my cpa"],
     seeAlso: ["package-for-your-cpa"],
   },
+  {
+    id: "files-for-quickbooks",
+    term: "Files for QuickBooks",
+    meaning: "Your categorized transactions as files your accountant can bring into QuickBooks",
+    cpaWord: "IIF and journal-entry CSV",
+    seeAlso: ["package-for-your-cpa"],
+  },
 ];
 
 /** The glossary entry `id`; throws on an unknown id (a typo in a ? popover). */
