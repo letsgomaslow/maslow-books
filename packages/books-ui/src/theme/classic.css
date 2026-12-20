@@ -131,6 +131,13 @@
   font-size: 13px;
 }
 
+/* The To review count: amber, for what needs you; it stays visible on the soft background of a current link. */
+.mb-app--classic .mb-nav__link .mb-badge {
+  color: var(--coach-amber-ink);
+  background: var(--coach-amber-bg);
+  box-shadow: inset 0 0 0 1px var(--coach-amber-line);
+}
+
 .mb-app--classic .mb-nav__label {
   flex: 1;
   min-width: 0;
@@ -235,6 +242,12 @@
 
 .mb-app--classic .mb-navmenu__panel:focus {
   outline: none;
+}
+
+/* On a phone the panel's links and its Coach view button are 44px touch targets; the wide sidebar keeps dense rows. */
+.mb-app--classic .mb-navmenu .mb-nav__link,
+.mb-app--classic .mb-navmenu .mb-sidebar__style {
+  min-height: 44px;
 }
 
 /* Hover colours ease in only for people who haven't asked for less motion. */

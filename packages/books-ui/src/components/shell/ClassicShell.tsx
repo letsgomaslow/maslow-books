@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { Icon } from "../icons";
 import { MaslowLogo } from "../MaslowLogo";
@@ -8,7 +8,7 @@ import { activeClassicLink, CLASSIC_FOOTER_HELP, classicNav } from "./classicNav
 import { MenuPanel } from "./MenuPanel";
 import { NavEntry, NavList } from "./NavGroup";
 import { SyncButton } from "./SyncButton";
-import { setBooksStyle } from "./style";
+import { switchStyle } from "./style";
 
 /**
  * The Classic sidebar's body, shared by the sidebar and the narrow Menu panel: the grouped links (spec R3), then the
@@ -25,7 +25,7 @@ export function ClassicNavBody() {
       </nav>
       <div className="mb-sidebar__footer">
         <NavEntry link={CLASSIC_FOOTER_HELP} current={current === CLASSIC_FOOTER_HELP} />
-        <button type="button" className="mb-sidebar__style" onClick={() => setBooksStyle("coach")}>
+        <button type="button" className="mb-sidebar__style" onClick={() => switchStyle("coach")}>
           Coach view
         </button>
       </div>
@@ -48,6 +48,7 @@ export function ClassicSidebar() {
 /** Below 800px: the top bar's Menu button, and the nav panel it opens over the page. */
 function MenuButton() {
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   return (
     <>
       <button
@@ -55,13 +56,14 @@ function MenuButton() {
         className="mb-menu-button"
         aria-label="Open menu"
         aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((o) => !o)}
       >
         <Icon name="menu" />
         Menu
       </button>
       {open ? (
-        <MenuPanel onClose={() => setOpen(false)}>
+        <MenuPanel id={panelId} onClose={() => setOpen(false)}>
           <ClassicNavBody />
         </MenuPanel>
       ) : null}
@@ -74,23 +76,23 @@ export interface ClassicTopBarProps {
   narrow: boolean;
   /** Onboarding: no Menu, so setup has one way forward. */
   menu: boolean;
+  /** No sidebar beside the page (narrow, or onboarding): the bar carries the logo (the mark when narrow). */
+  brand: boolean;
   /** The open page's title, shown beside the mark when narrow. */
   pageName: string;
 }
 
-/** Classic's top bar over the page: the Menu (narrow), then the business switcher, Sync and `?` (Help). */
-export function ClassicTopBar({ narrow, menu, pageName }: ClassicTopBarProps) {
+/** Classic's top bar over the page: the Menu (narrow), the logo, then the business switcher, Sync and `?` (Help). */
+export function ClassicTopBar({ narrow, menu, brand, pageName }: ClassicTopBarProps) {
   return (
     <header className={`mb-header mb-header--classic${narrow ? " mb-header--narrow" : ""}`}>
       {narrow && menu ? <MenuButton /> : null}
-      {narrow ? (
-        <>
-          <span className="mb-brand">
-            <MaslowLogo variant="mark" />
-          </span>
-          <span className="mb-header__page">{pageName}</span>
-        </>
+      {brand ? (
+        <span className="mb-brand">
+          <MaslowLogo variant={narrow ? "mark" : "full"} />
+        </span>
       ) : null}
+      {narrow ? <span className="mb-header__page">{pageName}</span> : null}
       <div className="mb-header__tools">
         <CompanySwitcher compact={narrow} />
         <SyncButton compact={narrow} />

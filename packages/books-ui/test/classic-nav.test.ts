@@ -131,7 +131,7 @@ describe("Classic nav table", () => {
       "invoice",
       "settings",
     ]);
-    expect(CLASSIC_FOOTER_HELP).toMatchObject({ label: "Help", to: "/help" });
+    expect(CLASSIC_FOOTER_HELP).toEqual({ label: "Help", to: "/help", icon: "help" });
   });
 
   test.each([...classicLinks(CLASSIC_NAV), CLASSIC_FOOTER_HELP].map((l) => [l.label, l.to]))(

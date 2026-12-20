@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router";
 import { useCompany } from "../../api/provider";
 import { Icon } from "../icons";
@@ -10,7 +10,7 @@ import { CoachHeader } from "./CoachHeader";
 import { DemoBanner } from "./DemoBanner";
 import { PageNameContext } from "./PageHeader";
 import { PageSettle } from "./PageSettle";
-import { StyleFromUrl, useBooksStyle } from "./style";
+import { StyleFromUrl, takeSwitchFocus, useBooksStyle } from "./style";
 import { UnreachableBanner } from "./UnreachableBanner";
 import { useNarrow } from "./useNarrow";
 
@@ -39,6 +39,23 @@ function useTopOnNewPage(main: RefObject<HTMLElement | null>, pathname: string):
     last.current = pathname;
     if (main.current) main.current.scrollTop = 0;
   }, [main, pathname]);
+}
+
+/**
+ * After a switch button changed the style, focus goes to the new shell's switch button ("Coach view" in Classic's
+ * sidebar, "Classic view" in Coach's wide header), so keyboard and screen-reader users keep their place. Where the new
+ * shell shows none (Coach below 800px) it goes to the page. A style change from elsewhere (Settings, a link, another
+ * tab) leaves focus alone.
+ */
+function useFocusAfterSwitch(classic: boolean): void {
+  const last = useRef(classic);
+  useEffect(() => {
+    if (last.current === classic) return;
+    last.current = classic;
+    if (!takeSwitchFocus()) return;
+    const button = document.querySelector<HTMLElement>(classic ? ".mb-sidebar__style" : ".mb-header__style");
+    (button ?? document.getElementById("main"))?.focus();
+  }, [classic]);
 }
 
 /** The banners over the page in both styles: the server can't be reached, the read-only mirror, the demo. */
@@ -94,6 +111,7 @@ export function AppShell({ children }: AppShellProps) {
   const sidebar = classic && !narrow && !bare;
   const main = useRef<HTMLElement>(null);
   useTopOnNewPage(main, pathname);
+  useFocusAfterSwitch(classic);
   if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return <Navigate to="/welcome" replace />;
   }
@@ -105,7 +123,7 @@ export function AppShell({ children }: AppShellProps) {
         {sidebar ? <ClassicSidebar /> : null}
         <Banners mirror={company?.kind === "mirror"} demo={company?.isDemo === true} />
         {classic ? (
-          <ClassicTopBar narrow={narrow} menu={!bare} pageName={pageName} />
+          <ClassicTopBar narrow={narrow} menu={!bare} brand={!sidebar} pageName={pageName} />
         ) : (
           <CoachHeader narrow={narrow} tabs={!bare} pageName={pageName} />
         )}

@@ -5,19 +5,30 @@ import { useFocusTrap } from "../focus";
 export interface MenuPanelProps {
   /** The panel's content: the same body the Classic sidebar shows (`ClassicNavBody`). */
   children: ReactNode;
+  /** The panel's id, for the Menu button's `aria-controls`. */
+  id: string;
   onClose: () => void;
 }
 
 /**
  * The Classic nav as a panel over the page, for narrow windows. Focus moves to its first link and stays inside; Esc
  * (heard on the panel only, so a dialog's Esc is the dialog's), a click on the scrim, a click on a link, or any
- * navigation closes it. Closing hands focus back to the Menu button.
+ * navigation closes it. Closing hands focus back to the Menu button. It is a modal dialog named "Menu", and the page
+ * under it is inert while it is open, so a screen reader stays inside it too.
  */
-export function MenuPanel({ children, onClose }: MenuPanelProps) {
+export function MenuPanel({ children, id, onClose }: MenuPanelProps) {
   const ref = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
   const opened = useRef(pathname);
   useFocusTrap(ref, true, onClose);
+  useEffect(() => {
+    const main = document.getElementById("main");
+    if (!main) return;
+    main.inert = true;
+    return () => {
+      main.inert = false;
+    };
+  }, []);
   useEffect(() => {
     if (pathname !== opened.current) onClose();
   });
@@ -43,7 +54,15 @@ export function MenuPanel({ children, onClose }: MenuPanelProps) {
   return (
     <div className="mb-navmenu">
       <div className="mb-navmenu__scrim" onClick={onClose} aria-hidden="true" />
-      <div ref={ref} className="mb-navmenu__panel" tabIndex={-1}>
+      <div
+        ref={ref}
+        id={id}
+        className="mb-navmenu__panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu"
+        tabIndex={-1}
+      >
         {children}
       </div>
     </div>

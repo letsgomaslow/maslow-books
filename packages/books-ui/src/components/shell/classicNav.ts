@@ -96,7 +96,7 @@ export const CLASSIC_NAV: ClassicNavEntry[] = [
 ];
 
 /** The sidebar footer's Help link (not a group, and not in `CLASSIC_NAV`). */
-export const CLASSIC_FOOTER_HELP: ClassicNavLink = { label: "Help", to: "/help" };
+export const CLASSIC_FOOTER_HELP: ClassicNavLink = { label: "Help", to: "/help", icon: "help" };
 
 const shows = (link: ClassicNavLink, ctx: ClassicNavConditions): boolean => link.when === undefined || ctx[link.when];
 

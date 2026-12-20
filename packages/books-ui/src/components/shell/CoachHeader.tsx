@@ -9,7 +9,7 @@ import { CompanySwitcher } from "./CompanySwitcher";
 import { activeArea, COACH_AREAS } from "./nav";
 import { usePeriodSearch } from "./period";
 import { SyncButton } from "./SyncButton";
-import { setBooksStyle } from "./style";
+import { switchStyle } from "./style";
 import { useQuestionsCount } from "./useQuestionsCount";
 
 export interface CoachHeaderProps {
@@ -71,7 +71,7 @@ export function CoachHeader({ narrow, tabs, pageName }: CoachHeaderProps) {
       {tabs && !narrow ? <MainTabs placement="header" /> : null}
       <div className="mb-header__tools">
         {tabs && !narrow ? (
-          <Button variant="ghost" size="sm" className="mb-header__style" onClick={() => setBooksStyle("classic")}>
+          <Button variant="ghost" size="sm" className="mb-header__style" onClick={() => switchStyle("classic")}>
             Classic view
           </Button>
         ) : null}

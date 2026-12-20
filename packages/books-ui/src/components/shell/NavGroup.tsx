@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Link } from "react-router";
 import { Badge } from "../Badge";
 import { Icon } from "../icons";
@@ -27,16 +28,17 @@ export function NavList({ entries, current }: { entries: ClassicNavEntry[]; curr
   );
 }
 
-/** A group: its label is a plain label, not a link, and the group never folds. */
+/** A group: its label is a plain label, not a link, that also names its list; the group never folds. */
 function NavGroup({ group, current }: { group: ClassicNavGroup; current: ClassicNavLink | undefined }) {
   const holdsCurrent = current !== undefined && group.children.includes(current);
+  const labelId = useId();
   return (
     <li className="mb-nav__group" data-current={holdsCurrent ? "true" : undefined}>
-      <span className="mb-nav__group-label">
+      <span className="mb-nav__group-label" id={labelId}>
         <Icon name={group.icon} />
         {group.label}
       </span>
-      <ul className="mb-nav__sublist">
+      <ul className="mb-nav__sublist" aria-labelledby={labelId}>
         {group.children.map((child) => (
           <li key={child.to}>
             <NavEntry link={child} current={child === current} nested />

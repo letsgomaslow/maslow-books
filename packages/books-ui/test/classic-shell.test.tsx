@@ -92,6 +92,19 @@ describe("Coach (the default)", () => {
     expect(screen.getByRole("textbox", { name: "Draft" })).toHaveValue("draft");
   });
 
+  test("below 800px there is no Classic view button (phones switch in Settings › Look)", async () => {
+    stubPhone();
+    renderInShell("/", defaultRoutes(), SCREENS);
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Classic view" })).toBeNull();
+  });
+
+  test("onboarding has no Classic view button", async () => {
+    renderInShell("/onboarding", defaultRoutes(), SCREENS);
+    expect(await screen.findByRole("heading", { level: 1, name: "Page onboarding" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Classic view" })).toBeNull();
+  });
+
   test("the new words are plain", () => {
     expect(findRetiredWords("Classic view Coach view Open menu Menu")).toEqual([]);
   });
@@ -201,12 +214,41 @@ describe("Classic", () => {
     expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBe("classic");
   });
 
-  test("onboarding has no sidebar and no menu", async () => {
+  test("onboarding has no sidebar and no menu, and the top bar carries the full logo", async () => {
     classic();
     renderInShell("/onboarding", defaultRoutes(), SCREENS);
     expect(await screen.findByRole("heading", { level: 1, name: "Page onboarding" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Books" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+    expect(within(banner()).getByText("Maslow Books")).toBeInTheDocument();
+    expect(banner().querySelector(".mb-brand .mb-logo__word")).not.toBeNull();
+  });
+
+  test("beside the sidebar the top bar has no second logo", async () => {
+    classic();
+    renderInShell("/", defaultRoutes(), SCREENS);
+    await screen.findByRole("navigation", { name: "Books" });
+    expect(banner().querySelector(".mb-brand")).toBeNull();
+    expect(document.querySelector(".mb-sidebar__brand")).not.toBeNull();
+  });
+
+  test("each group's list is named by its label", async () => {
+    classic();
+    renderInShell("/", defaultRoutes(), SCREENS);
+    const accountant = await within(books()).findByRole("list", { name: "Accountant" });
+    expect(within(accountant).getByRole("link", { name: "General ledger" })).toBeInTheDocument();
+    for (const group of ["Transactions", "Month end", "Reports", "Taxes", "Setup"]) {
+      expect(within(books()).getByRole("list", { name: group })).toBeInTheDocument();
+    }
+  });
+
+  test("the footer Help link has its icon, like the other top-level links", async () => {
+    classic();
+    renderInShell("/", defaultRoutes(), SCREENS);
+    await screen.findByRole("navigation", { name: "Books" });
+    const footer = document.querySelector(".mb-sidebar__footer") as HTMLElement;
+    const help = within(footer).getByRole("link", { name: "Help" });
+    expect(help.querySelector(".mb-icon")).not.toBeNull();
   });
 });
 
@@ -229,12 +271,60 @@ describe("Classic below 800px", () => {
     expect(within(banner()).getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
   });
 
+  test("the panel is a modal dialog named Menu that the button controls, and the page under it is inert", async () => {
+    stubPhone();
+    classic();
+    renderInShell("/", defaultRoutes(), SCREENS);
+    const open = await within(banner()).findByRole("button", { name: "Open menu" });
+    expect(open).not.toHaveAttribute("aria-controls");
+    await userEvent.click(open);
+    const dialog = screen.getByRole("dialog", { name: "Menu" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(open).toHaveAttribute("aria-controls", dialog.id);
+    expect(within(dialog).getByRole("navigation", { name: "Books" })).toBeInTheDocument();
+    expect(document.getElementById("main")?.inert).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+    expect(document.getElementById("main")?.inert).toBe(false);
+  });
+
+  test("Coach view in the panel switches to Coach and puts focus on the page", async () => {
+    stubPhone();
+    classic();
+    renderInShell("/", defaultRoutes(), SCREENS);
+    await userEvent.click(await within(banner()).findByRole("button", { name: "Open menu" }));
+    await userEvent.click(screen.getByRole("button", { name: "Coach view" }));
+    await screen.findByRole("navigation", { name: "Main" });
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("main")));
+  });
+
   test("onboarding has no Menu button", async () => {
     stubPhone();
     classic();
     renderInShell("/onboarding", defaultRoutes(), SCREENS);
     await screen.findByRole("heading", { level: 1, name: "Page onboarding" });
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+  });
+});
+
+describe("switching style keeps keyboard focus", () => {
+  test("Classic view moves focus to the sidebar's Coach view, and Coach view back to Classic view", async () => {
+    renderInShell("/", defaultRoutes(), SCREENS);
+    await userEvent.click(await within(banner()).findByRole("button", { name: "Classic view" }));
+    await screen.findByRole("navigation", { name: "Books" });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Coach view" })));
+    await userEvent.keyboard("{Enter}");
+    await screen.findByRole("navigation", { name: "Main" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(banner()).getByRole("button", { name: "Classic view" })),
+    );
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  test("a style change from Settings or a link leaves focus alone", async () => {
+    renderInShell("/settings?style=classic", defaultRoutes(), SCREENS);
+    await screen.findByRole("navigation", { name: "Books" });
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "Coach view" }));
   });
 });
 

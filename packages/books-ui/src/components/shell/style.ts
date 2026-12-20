@@ -42,6 +42,26 @@ export function setBooksStyle(style: BooksStyle): void {
   notify();
 }
 
+let focusAfterSwitch = false;
+
+/**
+ * For the shells' switch buttons ("Classic view", "Coach view"): stores `style` like `setBooksStyle`, and asks the
+ * new shell to move focus to its own switch button once it renders (see `takeSwitchFocus`), since the button that had
+ * focus is gone with the old shell. Settings › Look uses `setBooksStyle`: its radio stays, so focus stays on it.
+ */
+export function switchStyle(style: BooksStyle): void {
+  if (style === readStoredStyle()) return;
+  focusAfterSwitch = true;
+  setBooksStyle(style);
+}
+
+/** True once after `switchStyle` changed the style (then false until the next switch). */
+export function takeSwitchFocus(): boolean {
+  const take = focusAfterSwitch;
+  focusAfterSwitch = false;
+  return take;
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   // Another tab changing the style: follow it. A `null` key means that tab cleared all storage.
