@@ -145,7 +145,7 @@ describe("Classic", () => {
     expect(link("Transactions")).not.toHaveAttribute("aria-current");
   });
 
-  test("Mercury comparison doesn't light All transactions", async () => {
+  test("Mercury comparison doesn't light Transactions", async () => {
     classic();
     renderInShell("/transactions/mercury-comparison", connectedRoutes(), SCREENS);
     expect(await within(books()).findByRole("link", { name: "Mercury comparison" })).toHaveAttribute(
@@ -153,6 +153,7 @@ describe("Classic", () => {
       "page",
     );
     expect(current()).toEqual(["Mercury comparison"]);
+    expect(link("Transactions")).not.toHaveAttribute("aria-current");
   });
 
   test("Invoices and Mercury comparison hide until their conditions hold", async () => {

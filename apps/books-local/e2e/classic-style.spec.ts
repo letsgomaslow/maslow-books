@@ -5,7 +5,7 @@ import { mainNav } from "./setup.ts";
 // The Classic style (spec R9): Settings › Look switches to the Classic sidebar, the choice survives a reload, the
 // sidebar's Coach view button switches back, and a `?style=classic` link sets the style and leaves the address.
 
-/** The Classic sidebar's grouped links. */
+/** The Classic sidebar: the 2026-11-27 flat list, with Reports and Taxes as always-open groups (D3). */
 const booksNav = (page: Page): Locator => page.getByRole("navigation", { name: "Books" });
 
 test.beforeEach(async ({ page }) => {

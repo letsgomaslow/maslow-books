@@ -12,6 +12,7 @@ import {
   LockMonthScreen,
   PageHeader,
   type ProfitAndLoss,
+  QuestionsScreen,
   ReconciliationScreen,
   ReportScreen,
   STYLE_STORAGE_KEY,
@@ -100,6 +101,7 @@ describe("Classic: the sidebar link's name heads the page it opens (R4, D3)", ()
     { path: "accounts", element: <AccountsScreen />, h1: "Accounts", plain: "Bank & card accounts" },
     { path: "cleanup-tasks", element: <TasksScreen />, h1: "Cleanup tasks", plain: "To fix" },
     { path: "taxes/year-end", element: <YearEndScreen />, h1: "Year end", plain: "Send to your accountant" },
+    { path: "questions", element: <QuestionsScreen />, h1: "To review", plain: "Questions" },
   ];
 
   const currentLink = () =>
