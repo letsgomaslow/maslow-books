@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RouteObject } from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { findRetiredWords } from "../src/help/retired";
-import { PageHeader, STYLE_STORAGE_KEY } from "../src/index";
+import { Dialog, PageHeader, SidePanel, STYLE_STORAGE_KEY } from "../src/index";
 import { defaultRoutes, NOT_CONNECTED, renderInShell, stubPhone, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -339,6 +339,27 @@ describe("switching style keeps keyboard focus", () => {
   });
 });
 
+describe("overlays portalled to <body> follow the style (D3)", () => {
+  const overlay = () => document.querySelector(".mb-overlay");
+
+  test("a dialog's overlay carries the Classic scope in Classic, so its controls are square and dense", () => {
+    classic();
+    render(<Dialog open onClose={() => {}} title="Add account" />);
+    expect(overlay()?.className).toBe("mb-overlay mb-app--classic");
+  });
+
+  test("a side panel's overlay carries the Classic scope in Classic", () => {
+    classic();
+    render(<SidePanel open onClose={() => {}} title="Transaction" />);
+    expect(overlay()?.className).toBe("mb-overlay mb-overlay--panel mb-app--classic");
+  });
+
+  test("in Coach the overlays' classes are exactly as before", () => {
+    render(<Dialog open onClose={() => {}} title="Add account" />);
+    expect(overlay()?.className).toBe("mb-overlay");
+  });
+});
+
 const themeDir = resolve(process.cwd(), "src/theme");
 const css = readFileSync(resolve(themeDir, "classic.css"), "utf8");
 
@@ -435,7 +456,9 @@ describe("classic.css", () => {
     expect(decl(root, "--coach-row")).toBe("36px");
     expect(decl(root, "--coach-shadow-1")).toBe("none");
     expect(decl(root, "--coach-shadow-2")).toBe("none");
-    expect(decl(root, "background")).toBe("var(--maslow-white)");
+    // The ground is painted on the frame only: the scope also sits on full-screen overlays, which must stay clear.
+    expect(decl(root, "background")).toBe("");
+    expect(decl(rule(".mb-app--classic.mb-app"), "background")).toBe("var(--maslow-white)");
     expect(decl(root, "--surface-page")).toBe("var(--maslow-white)");
     expect(decl(root, "--border-hairline")).toBe("var(--maslow-border-grey)");
     expect(decl(root, "font")).toBe("400 14px / 20px var(--font-primary)");

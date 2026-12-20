@@ -2,6 +2,7 @@ import { type ReactNode, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "./focus";
 import { Icon } from "./icons";
+import { useStyleScoped } from "./shell/style";
 
 export interface DialogProps {
   open: boolean;
@@ -26,6 +27,7 @@ export function Dialog(props: DialogProps) {
   const titleId = useId();
   const descriptionId = useId();
   useFocusTrap(ref, open, onClose);
+  const overlayClass = useStyleScoped("mb-overlay");
   if (!open) return null;
   const heading = (
     <h2 id={titleId} className="mb-dialog__title">
@@ -33,7 +35,7 @@ export function Dialog(props: DialogProps) {
     </h2>
   );
   return createPortal(
-    <div className="mb-overlay">
+    <div className={overlayClass}>
       <div className="mb-scrim" onClick={onClose} aria-hidden="true" />
       <div
         ref={ref}

@@ -82,6 +82,15 @@ export function useBooksStyle(): BooksStyle {
   return useSyncExternalStore(subscribe, readStoredStyle, serverStyle);
 }
 
+/**
+ * `base` plus Classic's scope class (`mb-app--classic`, theme/classic.css) in Classic, or `base` alone in Coach. For
+ * what is portalled to `<body>`, outside the app frame (dialogs, side panels, the category picker), so it takes the
+ * same look as the page under it.
+ */
+export function useStyleScoped(base: string): string {
+  return useBooksStyle() === "classic" ? `${base} mb-app--classic` : base;
+}
+
 /** True in Classic, where the accounting name comes first and the plain words go underneath. */
 export function useAccountingFirst(): boolean {
   return useBooksStyle() === "classic";

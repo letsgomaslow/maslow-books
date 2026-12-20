@@ -9,7 +9,7 @@
  */
 
 /*
- * The tokens. Coach's aliases (`--app-control-height: var(--coach-h-control)` and the like) are resolved on `:root`
+ * The tokens, on the frame and on overlays portalled out of it. Coach's aliases (`--app-control-height: var(--coach-h-control)` and the like) are resolved on `:root`
  * and inherited as finished values, so restating a `--coach-*` token here does not reach them: each alias is restated
  * too. The motion durations are left alone, so coach.css's reduced-motion block still zeroes them here.
  */
@@ -76,6 +76,13 @@
 
   font: 400 14px / 20px var(--font-primary);
   color: var(--text-body);
+}
+
+/*
+ * The white page is painted on the frame only: the scope class also sits on overlays portalled to <body> (dialogs,
+ * side panels, the category picker; useStyleScoped), and a full-screen overlay must keep its scrim see-through.
+ */
+.mb-app--classic.mb-app {
   background: var(--maslow-white);
 }
 
@@ -416,6 +423,19 @@
 .mb-app--classic .mb-grid--dense .mb-grid__header,
 .mb-app--classic .mb-grid--dense .mb-grid__cell {
   padding: 0 12px;
+}
+
+/* Transactions' filters keep the original's one row at 1440px; the category's "?" is centred on the 32px field. */
+.mb-app--classic .mb-tx-filters {
+  column-gap: 12px;
+}
+
+.mb-app--classic .mb-tx-category-filter {
+  width: 240px;
+}
+
+.mb-app--classic .mb-tx-category-filter > .mb-help-term {
+  margin-bottom: 6px;
 }
 
 /* The accountant's tables (journal, chart of accounts, entry lines, small tables): grey heads and 14px rows. */
