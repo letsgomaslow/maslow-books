@@ -11,6 +11,10 @@ owners who don't want to do bookkeeping. **Classic** is for accountants, CPA fir
 a grouped sidebar like the pre-Coach app (tag `classic-ui-2026-11-28`), accounting names first and denser tables.
 The choice is per browser. No screen was restored from the tag, no route changed and no migration was added.
 
+**Changed 2026-12-20 by owner decision D3:** Classic, for CPA firms, follows the Mercury-style original of 2026-11-27
+(commit `91804db`) instead. D3 replaces R3 (sidebar), R8 (look) and the spec's "no Classic Home dashboard". The
+sidebar below is the D3 one; the 2026-12-19 grouped sidebar is kept after it for the record.
+
 ## What is on the branch
 
 | Task | What you get | Commits |
@@ -26,9 +30,17 @@ The choice is per browser. No screen was restored from the tag, no route changed
 
 36 files changed, about 2,600 lines added, 48 removed.
 
-## Classic sidebar (R3)
+## Classic sidebar (R3 as changed by D3)
 
-Home · To review (with the waiting count) · **Transactions** (All transactions, Add transactions, Receipts, Mercury
+Home · To review (with the waiting count; also lit on Lock a month) · Transactions · Mercury comparison (when
+connected) · Accounts · Reconciliation · Import · Receipts ("N to match") · Cleanup tasks · Journal entries · Invoices
+(when used) · **Reports**, always open (Balance sheet, Profit & loss, Cash flow, General ledger, Trial balance,
+Prior-period corrections) · **Taxes**, always open (Tax money, Tax summary, Tax mapping, 1099 contractors, Year end) ·
+Chart of accounts · Rules · Settings. Footer: Help, then **Coach view**. Icons on top-level items as on 2026-11-27. Money
+overview is not listed (Classic Home becomes the dashboard); `/money` still works. Cleanup tasks has no "N open" badge
+(2026-11-27 had one): open tasks are already counted in To review's badge (`useQuestionsSummary`), so F1 left it out on purpose.
+
+Superseded 2026-12-19 version: Home · To review (with the waiting count) · **Transactions** (All transactions, Add transactions, Receipts, Mercury
 comparison when connected) · **Month end** (Check against the bank, To fix, Lock a month) · **Reports** (Overview,
 Profit & loss, Balance sheet, Cash flow) · **Accountant**, always open (Journal entries, General ledger, Trial balance,
 Prior-period corrections, Tax categories) · **Taxes** (Tax money, Send to your accountant, 1099 contractors, Tax
@@ -49,7 +61,7 @@ Rulings in the spec (delegated by the owner):
   saves a valid value and is removed from the address; an unknown value is removed without saving.
 - **R2.** Picked in **Settings › Look** (two radios, applied at once), plus one-click buttons: **Classic view** in
   Coach's header (wide only; phones switch in Settings), **Coach view** in the Classic sidebar and Menu panel.
-- **R3.** The sidebar above. `COACH_AREAS` is the source of truth for routes. The ruling's `/month-end` is not a
+- **R3.** *Replaced by D3 (2026-12-20); the D3 sidebar is above.* The sidebar above. `COACH_AREAS` is the source of truth for routes. The ruling's `/month-end` is not a
   route, so Lock a month links to `/month-end/lock`. `/for-your-accountant` is not in the sidebar: in Classic the
   Accountant group is that index (the address still works).
 - **R4.** Where a component already has a plain title and an accounting term, Classic shows the term first. The
@@ -60,7 +72,7 @@ Rulings in the spec (delegated by the owner):
 - **R7.** The plain-words guard checks Coach exactly as before; it is scoped to Coach, not loosened. Classic's labels
   ("Chart of accounts", "Journal entries") are retired words in Coach and are allowed only in Classic. A test shows
   the Classic sidebar would fail the scan.
-- **R8.** Coach tokens only (navy, teal; amber only for the "To review" count). New CSS in `theme/classic.css`,
+- **R8.** *The "Coach tokens only" part is replaced by D3 (2026-12-20).* Coach tokens only (navy, teal; amber only for the "To review" count). New CSS in `theme/classic.css`,
   scoped under `.mb-app--classic`, imported before `coach.css`. Reduced motion respected. The current link has
   `aria-current="page"`, a bar and bold weight, not colour alone.
 - **R9.** Unit tests for the store, the table, the shell, R4 and R5; one Playwright spec.
@@ -156,7 +168,7 @@ uses **5193** (any free port from 5191 up works) and its own folders.
    - **Sidebar:** every group and link; the current page is marked by a bar and bold text; To review shows the
      waiting count. Mercury comparison and Invoices appear only when they apply.
    - **Accounting names first:** Profit & loss, Balance sheet, Cash flow and the report switch; Chart of accounts and
-     Bank reconciliation headings; the figure tiles on Money › Overview. Tables are denser.
+     Reconciliation headings (since D3, each page's heading is its sidebar word); the figure tiles on Money › Overview. Tables are denser.
    - **Phone width:** the sidebar folds into **Open menu**; the panel shows the same groups and **Coach view**; a link
      closes it.
    - **Coach view** in the sidebar footer takes you back; Coach looks exactly as before.
@@ -166,7 +178,8 @@ uses **5193** (any free port from 5191 up works) and its own folders.
 
 ## Owner decisions for the walkthrough
 
-- Are the Classic labels right for an accountant (for example "To review", "Check against the bank", "To fix")?
+- Are the Classic labels right for an accountant? Since D3 they are the 2026-11-27 words; "To review" is the one
+  addition.
 - Should Welcome also offer the choice (the parked spec's idea), or is Settings › Look enough?
 - Should phones get a one-click switch too (today: Settings › Look only, by R2)?
 

@@ -66,8 +66,9 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
   (no `to`). Every Classic link is a route in `apps/books-local/src/routes.tsx` (a test checks it), and every page
   Coach links to is in the Classic sidebar except two, each still a working address: `/money` (Classic Home is the
   dashboard, D3) and `/for-your-accountant` (Coach's index of the accountant pages; Classic lists each of them). In
-  Classic each page's `h1` is its sidebar word (R4's `classicTitle`: Accounts, Reconciliation, Cleanup tasks, Year
-  end, Chart of accounts; Lock a month for `/month-end/lock`).
+  Classic each page's `h1` is its sidebar word (R4's `classicTitle`: To review, Accounts, Reconciliation, Cleanup
+  tasks, Year end, Chart of accounts; Lock a month for `/month-end/lock`). Cleanup tasks has no "N open" badge
+  (2026-11-27 had one): open tasks already count in To review's badge.
 - **R4. Accounting name first.** Where a component already carries a plain title plus accounting term
   (`PageHeader` `title`/`term`, `FigureTile` `label`/`term`, `Fold` `title`/`term`, and `ReportScreen` through
   `PageHeader` plus its report switch links), Classic shows the term as the heading and the plain words underneath
