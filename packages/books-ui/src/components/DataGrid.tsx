@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 import { Icon } from "./icons";
+import { useAccountingFirst } from "./shell/style";
 import { useNarrow } from "./shell/useNarrow";
 
 type SortValue = string | number | bigint | null | undefined;
@@ -74,8 +75,8 @@ export interface DataGridProps<T> {
   /** Height of the scroll container; default fills its parent. */
   height?: number | string;
   /**
-   * `owner` (default): 44px rows for the owner's tables. `dense`: 36px rows and 13px text for the accountant's
-   * ledgers (spec §8.10).
+   * `owner` (Coach's default): 44px rows for the owner's tables. `dense` (Classic's default): 36px rows and 13px
+   * text for the accountant's ledgers (spec §8.10).
    */
   density?: "owner" | "dense";
   /** Overrides the density's row height (px). */
@@ -184,7 +185,10 @@ const track = (w: number | string | undefined): string =>
  * in view (plus overscan) are in the DOM.
  */
 export function DataGrid<T>(props: DataGridProps<T>) {
-  const { ariaLabel, rows, columns, getRowId, height = "100%", density = "owner", selectable = false } = props;
+  const { ariaLabel, rows, columns, getRowId, height = "100%", selectable = false } = props;
+  // Classic defaults to dense rows (R5); an explicit density wins in either style.
+  const classic = useAccountingFirst();
+  const density = props.density ?? (classic ? "dense" : "owner");
   const layout = useNarrowLayout(columns);
   const rowHeight = layout ? (props.narrowRowHeight ?? NARROW_ROW_HEIGHT) : (props.rowHeight ?? ROW_HEIGHT[density]);
   const scrollRef = useRef<HTMLDivElement>(null);

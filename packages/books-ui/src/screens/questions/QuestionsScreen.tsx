@@ -112,7 +112,7 @@ export function QuestionsScreen({ today }: { today?: IsoDate }) {
   const { readOnly } = useCompany();
   return (
     <div className="mb-questions">
-      <PageHeader title="Questions" subtitle={PURPOSE} />
+      <PageHeader title="Questions" classicTitle="To review" subtitle={PURPOSE} />
       {readOnly ? (
         <Panel tone="mint">
           <p className="mb-questions__note">This is a read-only copy of the books. Nothing here needs you.</p>

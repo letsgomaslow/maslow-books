@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Link, useLocation } from "react-router";
 import { Badge } from "../Badge";
+import { Button } from "../Button";
 import { Icon } from "../icons";
 import { MaslowLogo } from "../MaslowLogo";
 import { markerStyle, useSlidingMarker } from "../useSlidingMarker";
@@ -8,6 +9,7 @@ import { CompanySwitcher } from "./CompanySwitcher";
 import { activeArea, COACH_AREAS } from "./nav";
 import { usePeriodSearch } from "./period";
 import { SyncButton } from "./SyncButton";
+import { switchStyle } from "./style";
 import { useQuestionsCount } from "./useQuestionsCount";
 
 export interface CoachHeaderProps {
@@ -55,7 +57,10 @@ export function MainTabs({ placement }: { placement: "header" | "bottom" }) {
   );
 }
 
-/** The sticky header (spec §6.2, §6.3): brand, tabs, then the business switcher, Sync and `?` (Help). */
+/**
+ * The sticky header (spec §6.2, §6.3): brand, tabs, then (wide only, not in onboarding) the Classic view switch, the
+ * business switcher, Sync and `?` (Help). Phones switch style in Settings › Look.
+ */
 export function CoachHeader({ narrow, tabs, pageName }: CoachHeaderProps) {
   return (
     <header className={`mb-header${narrow ? " mb-header--narrow" : ""}`}>
@@ -65,6 +70,11 @@ export function CoachHeader({ narrow, tabs, pageName }: CoachHeaderProps) {
       {narrow ? <span className="mb-header__page">{pageName}</span> : null}
       {tabs && !narrow ? <MainTabs placement="header" /> : null}
       <div className="mb-header__tools">
+        {tabs && !narrow ? (
+          <Button variant="ghost" size="sm" className="mb-header__style" onClick={() => switchStyle("classic")}>
+            Classic view
+          </Button>
+        ) : null}
         <CompanySwitcher compact={narrow} />
         <SyncButton compact={narrow} />
         <Link className="mb-header__help" to="/help" aria-label="Help">

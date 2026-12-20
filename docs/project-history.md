@@ -40,6 +40,7 @@ and plan files are in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 | 12-19 | **Bank-file import**: the bank's QuickBooks or Quicken file (`.qbo`, `.qfx`, `.ofx`) | (pending) | `bank-file-import-ofx-outcome.md` |
 | 12-19 | **Files for QuickBooks**: Desktop IIF and Online journal-entry CSVs, also in the CPA package | (not merged yet) | `quickbooks-export-outcome.md` |
 | 12-19 | **Local models**: every AI task on Ollama or LM Studio, on this Mac | not merged yet (`feature/local-ai-models`) | `2026-12-19-local-ai-models-outcome.md` |
+| 12-19 | **Classic style**: a second, user-chosen look (the 2026-11-27 Mercury-style original: flat sidebar, light dense look, dashboard Home) over the same screens; branch `feature/classic-style`, not merged yet | — | `classic-style-outcome.md` |
 
 ## What each milestone gave the owner
 
@@ -141,6 +142,7 @@ offers it. No migration. Rulings R1–R20 (see the outcome doc).
 | OFX import | 1652 (+2 skipped) | 1110 | 443 | 127 of 128 (workflows #8 also fails at the base) |
 | QuickBooks files | 1454 (+2 skipped: parity, migrate without a direct URL) | 1107 | 441 | 128 |
 | Local models | 1514 (2 skipped) | 1116 | 445 | 128 |
+| Classic style (branch) | 1400 | 1233 | 431 | 129 |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 
@@ -161,7 +163,13 @@ The core count always has one skip: the real-export parity test, which needs a f
 4. **The reasoning is kept** in the specs, plans and outcome docs listed above. The tokens spent produced code, tests
    and decisions that stay in the repository.
 
-### A second interface for accountant-style users (idea, not built)
+### A second interface for accountant-style users (built 2026-12-19 as Classic)
+
+**Built on `feature/classic-style`, 2026-12-19** (not merged yet): Approach A below, as the **Classic** style.
+Coach stays the default; Classic is picked per browser in Settings › Look, by the one-click switch in each shell, or
+with `?style=classic` in any address. Record:
+[`superpowers/plans/2026-12-19-classic-style-outcome.md`](superpowers/plans/2026-12-19-classic-style-outcome.md).
+The original idea, as parked:
 
 The owner's idea, 2026-11-30: keep **Coach** for entrepreneurs who don't want to do books, and offer a
 **Classic / accountant view** for users moving over from tools like QuickBooks, Xero or Mercury Books, and for
@@ -210,7 +218,7 @@ imports are in the app; user logins were never part of Maslow Books), the approa
 | Paper test with 5–8 owners before the letter and check-in engines | owner | before building them |
 | Forecasts ("Ahead", "Check a purchase") | build | later |
 | 2026 IRS catalogs | build | when the IRS publishes the forms |
-| Classic / accountant view | brainstorm | when the owner wants it |
+| Classic style: walkthrough and merge (`classic-style-outcome.md`) | owner | any time |
 | Backlogs in each outcome doc | build | as they come up |
 
 `backfillFromMirror` (due before 2026-12-28) appears done: a4f6495 on 2026-11-24 fills the Mercury comparison from

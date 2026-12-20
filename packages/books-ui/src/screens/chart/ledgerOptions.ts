@@ -20,6 +20,18 @@ export const PLAIN_TYPES: { type: LedgerType; label: string }[] = [
 
 export const typeLabel = (type: LedgerType): string => PLAIN_TYPES.find((t) => t.type === type)?.label ?? type;
 
+/** Classic's words for the five types (2026-11-27's, D3): the singular for a row, the plural for a tab. */
+export const ACCOUNTING_TYPES: { type: LedgerType; label: string; plural: string }[] = [
+  { type: "asset", label: "Asset", plural: "Assets" },
+  { type: "liability", label: "Liability", plural: "Liabilities" },
+  { type: "equity", label: "Equity", plural: "Equity" },
+  { type: "revenue", label: "Revenue", plural: "Revenue" },
+  { type: "expense", label: "Expense", plural: "Expenses" },
+];
+
+export const accountingTypeLabel = (type: LedgerType): string =>
+  ACCOUNTING_TYPES.find((t) => t.type === type)?.label ?? type;
+
 /** The five-digit code range each type's categories sit in (the starter list's: 1xxxx owned … 5xxxx expenses). */
 const CODE_RANGES: Record<LedgerType, [first: number, last: number]> = {
   asset: [10000, 19999],

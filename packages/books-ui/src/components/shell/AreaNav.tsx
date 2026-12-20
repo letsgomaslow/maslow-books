@@ -11,10 +11,10 @@ type Conditions = Parameters<typeof areaPages>[1];
 const NO_CONDITIONS: Conditions = { mercuryComparison: false, invoices: false };
 
 /**
- * Whether Money's conditional pills show: Mercury comparison once connected to Mercury or a comparison exists, and
- * Invoices with an invoice or a saved Mercury token.
+ * Whether the conditional nav links show, in both shells (Coach's Money pills and the Classic sidebar): Mercury
+ * comparison once connected to Mercury or a comparison exists, and Invoices with an invoice or a saved Mercury token.
  */
-function useMoneyConditions(): Conditions {
+export function useNavConditions(): Conditions {
   const { company } = useCompany();
   const working = company?.kind === "working" && !company.isDemo;
   const connection = useMercuryConnection(working).data;
@@ -56,7 +56,7 @@ function Pills({ area, pages, pathname }: { area: AreaId; pages: NavItem[]; path
 }
 
 function MoneyPills({ pathname }: { pathname: string }) {
-  return <Pills area="money" pages={areaPages("money", useMoneyConditions())} pathname={pathname} />;
+  return <Pills area="money" pages={areaPages("money", useNavConditions())} pathname={pathname} />;
 }
 
 /**

@@ -31,6 +31,7 @@ import { LedgerPicker } from "../../components/LedgerPicker";
 import { useSidePanelParam } from "../../components/SidePanel";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { usePeriod } from "../../components/shell/period";
+import { useStyleScoped } from "../../components/shell/style";
 import { useSavedUndoToast, useToast } from "../../components/Toast";
 import { formatDate } from "../../format/date";
 import { formatCents, toBigCents } from "../../format/money";
@@ -710,6 +711,7 @@ function DescriptionCell({ row }: { row: TransactionRow }) {
 /** The Category cell's picker, positioned at the cell but outside the grid (so its clicks stay its own). */
 function CategoryPopover({ target, ledgers, picker }: { target: PickerTarget; ledgers: LedgerNode[]; picker: Picker }) {
   const ref = useRef<HTMLDivElement>(null);
+  const popoverClass = useStyleScoped("mb-tx-popover");
   useEffect(() => ref.current?.querySelector("input")?.focus(), []);
   const rect = target.anchor.getBoundingClientRect();
   // Keep the picker's list (up to 320px) on screen for rows near the bottom.
@@ -718,7 +720,7 @@ function CategoryPopover({ target, ledgers, picker }: { target: PickerTarget; le
     // biome-ignore lint/a11y/noStaticElementInteractions: container of the combobox; Esc and focus-out close it
     <div
       ref={ref}
-      className="mb-tx-popover"
+      className={popoverClass}
       style={{ top, left: rect.left, width: Math.max(rect.width, 320) }}
       onKeyDownCapture={(e) => {
         if (e.key !== "Escape") return;

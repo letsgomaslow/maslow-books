@@ -1,0 +1,847 @@
+/*
+ * Classic style (spec §3.3; D3, 2026-12-20): the look of the Mercury-style original of 2026-11-27 (commit 91804db),
+ * for CPA firms. A pale grey sidebar with a hairline edge beside a white page; hairline borders, 2px corners, square
+ * flat cards, 36px rows, 32px controls, flat grey-bordered secondary buttons, navy (near-black) primary buttons and
+ * the original's Manrope 14/20 text. Every rule is scoped under `.mb-app--classic`, so Coach is untouched; imported
+ * after app.css and before coach.css, the scope makes these win. The current link shows by `aria-current`, a teal bar
+ * and bold weight, never by colour alone (no pink: pink lives only inside the logo). Below 800px the sidebar folds
+ * into the top bar's Menu button and its panel.
+ */
+
+/*
+ * The tokens, on the frame and on overlays portalled out of it. Coach's aliases (`--app-control-height: var(--coach-h-control)` and the like) are resolved on `:root`
+ * and inherited as finished values, so restating a `--coach-*` token here does not reach them: each alias is restated
+ * too. The motion durations are left alone, so coach.css's reduced-motion block still zeroes them here.
+ */
+.mb-app--classic {
+  --classic-sidebar-width: 232px;
+
+  /*
+   * Colour: a white page (below), hairlines, the original's #333 body text and #666 secondary text. --coach-page stays
+   * the pale grey #f6f7f9, the original's --surface-alt, so the grounds Coach paints with it (a report's computed rows,
+   * previews) read as the original's grey bands.
+   */
+  --coach-ink: var(--maslow-black);
+  --coach-muted: var(--maslow-text-grey);
+  --coach-line: var(--maslow-border-grey);
+  --coach-line-strong: var(--maslow-body-grey);
+  --coach-soft: var(--maslow-light-grey);
+
+  /* Type: the original's sizes (page title 20/28, card title 16/24, body 14/20, small 13/18). */
+  --coach-type-letter: 700 20px / 28px var(--font-primary);
+  --coach-type-letter-phone: 700 20px / 28px var(--font-primary);
+  --coach-track-letter: -0.3px;
+  --coach-type-page: 700 20px / 28px var(--font-primary);
+  --coach-type-page-phone: 700 20px / 28px var(--font-primary);
+  --coach-track-page: -0.3px;
+  --coach-type-figure: 700 24px / 30px var(--font-primary);
+  --coach-type-figure-hero: 700 28px / 34px var(--font-primary);
+  --coach-track-figure: -0.4px;
+  --coach-type-section: 700 16px / 24px var(--font-primary);
+  --coach-type-lead: 400 14px / 20px var(--font-primary);
+  --coach-type-lead-phone: 400 14px / 20px var(--font-primary);
+  --coach-type-body: 400 14px / 20px var(--font-primary);
+  --coach-type-small: 400 13px / 18px var(--font-primary);
+
+  /* Shape, space and size: square, dense, full width. */
+  --coach-radius-control: 2px;
+  --coach-radius-button: 2px;
+  --coach-radius-button-small: 2px;
+  --coach-radius-card: 0;
+  --coach-radius-panel: 0;
+  --coach-h-button: 32px;
+  --coach-h-button-small: 28px;
+  --coach-h-control: 32px;
+  --coach-row: 36px;
+  --coach-row-dense: 36px;
+  --coach-page-gap: 16px;
+  --coach-page-gap-phone: 16px;
+  --coach-card-pad: 16px;
+  --coach-card-pad-phone: 16px;
+  --coach-measure-table: 100%;
+  --coach-measure-header: 100%;
+  --coach-shadow-1: none;
+  --coach-shadow-2: none;
+
+  /* The aliases coach.css resolved on :root, restated with the values above. */
+  --app-control-radius: 2px;
+  --app-control-height: 32px;
+  --app-control-border: var(--maslow-body-grey);
+  --app-hover: var(--maslow-off-white);
+  --surface-page: var(--maslow-white);
+  --text-body: var(--maslow-black);
+  --text-secondary: var(--maslow-text-grey);
+  --text-meta: var(--maslow-text-grey);
+  --border-hairline: var(--maslow-border-grey);
+
+  font: 400 14px / 20px var(--font-primary);
+  color: var(--text-body);
+}
+
+/*
+ * The white page is painted on the frame only: the scope class also sits on overlays portalled to <body> (dialogs,
+ * side panels, the category picker; useStyleScoped), and a full-screen overlay must keep its scrim see-through.
+ */
+.mb-app--classic.mb-app {
+  background: var(--maslow-white);
+}
+
+/*
+ * Frame: Coach's one column (banners, the top bar, the page, which scrolls), moved right of a fixed sidebar. The
+ * sidebar sits outside the column's flow, so the page's `<main>` keeps its place when the style changes.
+ */
+
+.mb-app--classic.mb-app--sidebar {
+  padding-left: var(--classic-sidebar-width);
+}
+
+.mb-app--classic .mb-sidebar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  width: var(--classic-sidebar-width);
+  overflow-y: auto;
+  padding-top: env(safe-area-inset-top, 0px);
+  background: var(--maslow-off-white);
+  border-right: 1px solid var(--border-hairline);
+}
+
+.mb-app--classic .mb-sidebar__brand {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: var(--mb-header-height);
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+/* ---------- The nav: links, and groups whose labels are plain labels (never folded) ---------- */
+
+.mb-app--classic .mb-nav {
+  flex: 1 0 auto;
+  padding: 12px 0;
+}
+
+.mb-app--classic .mb-nav__list,
+.mb-app--classic .mb-nav__sublist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mb-app--classic .mb-nav__link,
+.mb-app--classic .mb-nav__group-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 16px 0 20px;
+  color: var(--text-body);
+  font-weight: 500;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.mb-app--classic .mb-nav__link:hover {
+  color: var(--coach-navy);
+  background: var(--coach-soft);
+}
+
+.mb-app--classic .mb-nav__link:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The current link sits on the page's white, like the original, with bold weight and the bar. */
+.mb-app--classic .mb-nav__link[aria-current="page"] {
+  color: var(--coach-navy);
+  font-weight: 700;
+  background: var(--surface-page);
+}
+
+/* The current link's bar marker (teal, where the original was pink), beside the bold weight and aria-current. */
+.mb-app--classic .mb-nav__link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  background: var(--coach-teal);
+}
+
+.mb-app--classic .mb-nav__link .mb-icon,
+.mb-app--classic .mb-nav__group-label .mb-icon {
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-nav__link[aria-current="page"] .mb-icon {
+  color: var(--coach-navy);
+}
+
+.mb-app--classic .mb-nav__group {
+  margin-top: 4px;
+}
+
+/*
+ * A group's label reads like the original's: a grey line with its icon, not a small-caps heading, and it stays grey
+ * while one of its pages is open (the link inside carries the bar and the bold weight).
+ */
+.mb-app--classic .mb-nav__group-label {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.mb-app--classic .mb-nav__link--nested {
+  min-height: 28px;
+  padding-left: 46px;
+  font-size: 13px;
+}
+
+/* The To review count: amber, for what needs you; it stays visible on the soft background of a current link. */
+.mb-app--classic .mb-nav__link .mb-badge {
+  color: var(--coach-amber-ink);
+  background: var(--coach-amber-bg);
+  box-shadow: inset 0 0 0 1px var(--coach-amber-line);
+}
+
+.mb-app--classic .mb-nav__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * ---------- Footer: Help, then the switch back to Coach, on one line ----------
+ * One line keeps the whole sidebar inside a 1440x900 window, as the original's was (it had no footer).
+ */
+
+.mb-app--classic .mb-sidebar__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.mb-app--classic .mb-sidebar__footer > .mb-nav__link {
+  flex: 1;
+}
+
+.mb-app--classic .mb-sidebar__style {
+  flex: none;
+  min-height: var(--coach-h-button-small);
+  margin: 0 16px 0 0;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--coach-navy);
+  background: var(--surface-page);
+  border: 1px solid var(--app-control-border);
+  border-radius: var(--app-control-radius);
+  cursor: pointer;
+}
+
+.mb-app--classic .mb-sidebar__style:hover {
+  background: var(--coach-soft);
+}
+
+/* ---------- Top bar: the tools sit right; below 800px the Menu, the mark and the page's name come first ---------- */
+
+.mb-app--classic .mb-header--classic {
+  min-height: var(--mb-header-height);
+}
+
+/*
+ * The Menu panel lives inside the sticky top bar, whose stacking level (5) would cap it under the page's popovers
+ * (30–45). While it is open the bar rises to the dialogs' level, so the panel covers the page; dialogs (portalled
+ * later in the document) and toasts still sit above it.
+ */
+.mb-app--classic .mb-header--classic:has(.mb-navmenu) {
+  z-index: 50;
+}
+
+.mb-app--classic .mb-menu-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--coach-navy);
+  background: var(--coach-card);
+  border: 1px solid var(--coach-control-border);
+  border-radius: var(--coach-radius-control);
+  cursor: pointer;
+}
+
+.mb-app--classic .mb-menu-button:hover {
+  background: var(--coach-soft);
+}
+
+/* ---------- The Menu panel over the page (narrow) ---------- */
+
+.mb-app--classic .mb-navmenu {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.mb-app--classic .mb-navmenu__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--app-scrim);
+}
+
+.mb-app--classic .mb-navmenu__panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(20rem, 85vw);
+  overflow-y: auto;
+  padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  background: var(--maslow-off-white);
+  border-right: 1px solid var(--border-hairline);
+  box-shadow: var(--app-shadow-popup);
+}
+
+.mb-app--classic .mb-navmenu__panel:focus {
+  outline: none;
+}
+
+/* On a phone the panel's links and its Coach view button are 44px touch targets; the wide sidebar keeps dense rows. */
+.mb-app--classic .mb-navmenu .mb-nav__link,
+.mb-app--classic .mb-navmenu .mb-sidebar__style {
+  min-height: 44px;
+}
+
+/* ---------- The page: the original's controls and surfaces, where a token does not reach ---------- */
+
+.mb-app--classic .mb-content {
+  padding-top: 20px;
+  padding-bottom: 24px;
+}
+
+.mb-app--classic .mb-page-header__subtitle {
+  font: var(--coach-type-small);
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-header__help {
+  width: 32px;
+  height: 32px;
+  border-color: var(--app-control-border);
+  border-radius: var(--app-control-radius);
+}
+
+/* Buttons: 13px semibold; secondary is flat white with a grey border, primary stays navy. */
+.mb-app--classic .mb-button {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mb-app--classic .mb-button--sm {
+  padding: 0 10px;
+}
+
+.mb-app--classic .mb-button--secondary {
+  color: var(--coach-navy);
+  border-color: var(--app-control-border);
+}
+
+/* A disabled button reads as the original's: faint on white, not a grey block. */
+.mb-app--classic .mb-button:disabled,
+.mb-app--classic .mb-button[aria-disabled="true"] {
+  color: var(--text-secondary);
+  background: var(--surface-page);
+  border-color: var(--border-hairline);
+}
+
+.mb-app--classic .mb-button--ghost:disabled,
+.mb-app--classic .mb-button--ghost[aria-disabled="true"] {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Chips (the period presets, filters): small and square with a hairline, navy when pressed. */
+.mb-app--classic .mb-chip {
+  min-height: 28px;
+  padding: 0 10px;
+  font: 500 13px / 20px var(--font-primary);
+  color: var(--text-body);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--app-control-radius);
+}
+
+.mb-app--classic .mb-chip:hover {
+  color: var(--text-body);
+  border-color: var(--app-control-border);
+}
+
+.mb-app--classic .mb-chip[aria-pressed="true"] {
+  color: var(--coach-card);
+  border-color: var(--coach-navy);
+}
+
+.mb-app--classic .mb-marker--chip {
+  border-radius: var(--app-control-radius);
+}
+
+.mb-app--classic .mb-field__label {
+  font: 600 12px / 16px var(--font-primary);
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-input,
+.mb-app--classic .mb-select {
+  padding-left: 10px;
+}
+
+/* Tables: a pale grey head with small grey labels over 14px rows. */
+.mb-app--classic .mb-grid__head {
+  background: var(--maslow-off-white);
+}
+
+.mb-app--classic .mb-grid--dense {
+  font-size: 14px;
+}
+
+.mb-app--classic .mb-grid__header {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-grid--dense .mb-grid__header,
+.mb-app--classic .mb-grid--dense .mb-grid__cell {
+  padding: 0 12px;
+}
+
+/* Transactions' filters keep the original's one row at 1440px; the category's "?" is centred on the 32px field. */
+.mb-app--classic .mb-tx-filters {
+  column-gap: 12px;
+}
+
+.mb-app--classic .mb-tx-category-filter {
+  width: 240px;
+}
+
+.mb-app--classic .mb-tx-category-filter > .mb-help-term {
+  margin-bottom: 6px;
+}
+
+/* The accountant's tables (journal, chart of accounts, entry lines, small tables): grey heads and 14px rows. */
+.mb-app--classic .mb-coa thead th,
+.mb-app--classic .mb-journal thead th,
+.mb-app--classic .mb-entry-lines thead th {
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--coach-page);
+}
+
+.mb-app--classic .mb-mini-table thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-journal {
+  font-size: 14px;
+}
+
+/* Reports: the switch between statements is a small square segmented row; cells are the original's 14px rows. */
+.mb-app--classic .mb-report-switch {
+  padding: 2px;
+  border-color: var(--border-hairline);
+}
+
+.mb-app--classic .mb-report-switch__link {
+  min-height: 28px;
+  padding: 0 10px;
+  font: 500 13px / 20px var(--font-primary);
+  color: var(--text-body);
+}
+
+.mb-app--classic .mb-report-switch__link[aria-current="page"] {
+  font-weight: 600;
+  color: var(--coach-card);
+}
+
+.mb-app--classic .mb-report-cell {
+  padding: 0 12px;
+}
+
+.mb-app--classic .mb-report-cell--head {
+  padding-block: 8px;
+  background: var(--coach-page);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.mb-app--classic .mb-report-table__row--summary > .mb-report-cell,
+.mb-app--classic .mb-report-table__row--computed > .mb-report-cell {
+  font-weight: 700;
+}
+
+/* Settings: the original's sections, a 16px heading over a navy rule on the white page, not cards. */
+.mb-app--classic .mb-settings--page > .mb-settings__section {
+  gap: 12px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.mb-app--classic .mb-settings--page .mb-settings__title {
+  padding-bottom: 8px;
+  font: 700 16px / 24px var(--font-primary);
+  border-bottom: 1px solid var(--border-structural);
+}
+
+.mb-app--classic .mb-settings--page .mb-settings__section .mb-settings__section .mb-settings__title {
+  padding-top: 8px;
+  font: 700 14px / 20px var(--font-primary);
+  border-top: 0;
+  border-bottom-color: var(--border-hairline);
+}
+
+/* In-page tabs: a navy underline and the label's colour, as in the original. */
+.mb-app--classic .mb-tabs__tab {
+  height: 36px;
+  border-bottom-width: 2px;
+}
+
+.mb-app--classic .mb-tabs__tab[aria-selected="true"] {
+  font-weight: 700;
+  border-bottom-color: var(--coach-navy);
+}
+
+/*
+ * ---------- The page header and period bar, as on 2026-11-27 (F3) ----------
+ * Beside the sidebar the top bar is the original's header row: the page's h1 with its dates inline in small grey
+ * text (the plain words under the h1, R4) and its buttons on the left; Sync, the business, its closed-periods note,
+ * Businesses and `?` on the right, over a hairline. The title takes the room and the tools wrap under it rather than
+ * squeeze it (N7). The period bar under it does not scroll with the page.
+ */
+.mb-app--classic .mb-header__title {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+/*
+ * The dates sit right after the h1 on its line; the plain words under the h1 (R4) take a line of their own below the
+ * row, so they never push the dates away. The row centres its items, as the original's did, so a page's buttons do
+ * not lift the h1 off the line it has on a page without them.
+ */
+.mb-app--classic .mb-header__title .mb-page-header {
+  align-items: center;
+  row-gap: 0;
+}
+
+.mb-app--classic .mb-header__title .mb-page-header__name {
+  display: contents;
+}
+
+.mb-app--classic .mb-header__title .mb-page-header__name > .mb-term {
+  flex: 1 1 100%;
+  order: 1;
+  font: var(--coach-type-small);
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-header__title .mb-page-header__meta {
+  font: 400 13px / 20px var(--font-primary);
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-header--classic .mb-company {
+  gap: 10px;
+}
+
+.mb-app--classic .mb-header--classic .mb-company__name {
+  font-weight: 500;
+  color: var(--text-body);
+}
+
+.mb-app--classic .mb-period-bar {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  padding: 8px 24px;
+  background: var(--surface-page);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+/* The presets, then the month strip taking the room, then the dates at the far right. */
+.mb-app--classic .mb-period-bar .mb-period__range {
+  margin-left: auto;
+  text-align: right;
+}
+
+/* The strip: the year above, the months on a hairline; the chosen month navy with white text, the range darker. */
+.mb-app--classic .mb-timeline__month {
+  font: 500 12px / 16px var(--font-primary);
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-timeline__month[data-in-range] {
+  color: var(--text-body);
+  border-bottom-color: var(--coach-navy);
+}
+
+.mb-app--classic .mb-timeline__month[aria-pressed="true"] {
+  color: var(--coach-card);
+  font-weight: 700;
+}
+
+.mb-app--classic .mb-marker--month {
+  background: var(--coach-navy);
+}
+
+/*
+ * Home (F4): the 2026-11-27 dashboard. Getting started and Needs you span the page, then the Cash, Expenses and
+ * Revenue cards side by side, then the estimated tax dates. Square hairline cards; figures in tabular numbers; a
+ * change always carries its sign and words, never colour alone.
+ */
+.mb-app--classic .mb-classic-home {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.mb-app--classic .mb-home__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.mb-app--classic .mb-home-card {
+  padding: 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 0;
+  background: var(--surface-page);
+  box-shadow: none;
+}
+
+.mb-app--classic .mb-home-card__title {
+  font: 700 16px / 24px var(--font-primary);
+  color: var(--text-body);
+}
+
+.mb-app--classic .mb-home-card__subtitle {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+  font: 700 13px / 18px var(--font-primary);
+  color: var(--text-body);
+}
+
+.mb-app--classic .mb-home-headline,
+.mb-app--classic .mb-home-facts {
+  margin: 0;
+}
+
+.mb-app--classic .mb-home-headline dt,
+.mb-app--classic .mb-home-facts dt {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-app--classic .mb-home-headline dd,
+.mb-app--classic .mb-home-facts dd {
+  margin: 0;
+}
+
+.mb-app--classic .mb-home__figure {
+  font: 700 24px / 32px var(--font-primary);
+  color: var(--text-body);
+  text-align: left;
+}
+
+.mb-app--classic .mb-home__change,
+.mb-app--classic .mb-home__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-app--classic .mb-home-facts__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-app--classic .mb-home-facts__row dd {
+  color: var(--text-body);
+  font-weight: 600;
+}
+
+/* Top categories: name, amount and share on one line, the share bar under them; each a link to the general ledger. */
+.mb-app--classic .mb-home-shares {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-app--classic .mb-home-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 48px;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px;
+  color: var(--text-body);
+  text-decoration: none;
+  border-radius: 2px;
+}
+
+.mb-app--classic .mb-home-share:hover {
+  background: var(--app-hover);
+  color: var(--coach-teal-deep);
+}
+
+.mb-app--classic .mb-home-share__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-app--classic .mb-home-share__pct {
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.mb-app--classic .mb-home-share__bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: var(--border-hairline);
+}
+
+.mb-app--classic .mb-home-share__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--coach-navy);
+}
+
+/* The weekly lines: one navy series on a hairline baseline, the latest week marked. */
+.mb-app--classic .mb-chart__axis {
+  stroke: var(--border-hairline);
+}
+
+.mb-app--classic .mb-chart__line {
+  stroke: var(--coach-navy);
+}
+
+.mb-app--classic .mb-chart__point {
+  fill: var(--coach-navy);
+}
+
+/* Estimated tax dates: one row per due date; the next one is marked in words ("Next: …") and in weight. */
+.mb-app--classic .mb-home-dates {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mb-app--classic .mb-home-dates__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.mb-app--classic .mb-home-dates__due {
+  color: var(--text-body);
+  font-weight: 600;
+}
+
+.mb-app--classic .mb-home-dates__row--next .mb-home-dates__due {
+  font-weight: 700;
+}
+
+.mb-app--classic .mb-home-dates__period {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.mb-app--classic .mb-home-dates__amount {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+.mb-app--classic .mb-home-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mb-app--classic .mb-home-progress p {
+  margin: 0;
+}
+
+/* Home's Needs you groups: the original's dense hairline rows (6px 8px), the payee semibold in the body colour. */
+.mb-app--classic .mb-classic-home .mb-needs-group {
+  padding: 6px 8px;
+  background: none;
+  border-color: var(--border-hairline);
+  border-radius: var(--app-control-radius);
+}
+
+.mb-app--classic .mb-classic-home .mb-needs-group__payee {
+  font-weight: 600;
+  color: var(--text-body);
+}
+
+/* Section titles in a page (Reconciliation's "Period ending …", captions): the original's 13px bold. */
+.mb-app--classic .mb-section-title,
+.mb-app--classic .mb-mini-table__caption {
+  font: 700 13px / 20px var(--font-primary);
+  color: var(--text-body);
+}
+
+/* Notes (Reconciliation's, the tax pages'): white with a hairline and a navy rule on the left, 13px, as on 2026-11-27. */
+.mb-app--classic .mb-tax-note {
+  padding: 8px 12px;
+  font-size: 13px;
+  background: none;
+  border: 1px solid var(--border-hairline);
+  border-radius: 0;
+  box-shadow: inset 3px 0 0 var(--coach-navy);
+}
+
+/* Hover colours ease in only for people who haven't asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .mb-app--classic .mb-nav__link,
+  .mb-app--classic .mb-sidebar__style,
+  .mb-app--classic .mb-menu-button,
+  .mb-app--classic .mb-home-share {
+    transition:
+      background-color var(--coach-ease),
+      color var(--coach-ease);
+  }
+}

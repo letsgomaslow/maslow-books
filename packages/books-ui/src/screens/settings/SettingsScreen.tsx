@@ -10,6 +10,7 @@ import { returnFiled } from "../../format/returnFiled";
 import { AccountantSection } from "./AccountantSection";
 import { AiProvidersSection } from "./ai/AiProvidersSection";
 import { BusinessSection } from "./BusinessSection";
+import { LookSection } from "./LookSection";
 import { MercurySection } from "./mercury/MercurySection";
 import { Section } from "./Section";
 import { TagsSection } from "./TagsSection";
@@ -25,12 +26,13 @@ interface SectionInfo {
   shown: (company: Company | null) => boolean;
 }
 
-/** Your business and Taxes need the company; Connections, Tags and Your data are app-wide and always there. */
+/** Your business and Taxes need the company; Look, Connections, Tags and Your data are app-wide and always there. */
 const needsCompany = (company: Company | null): boolean => company !== null;
 const always = (): boolean => true;
 
 const SECTIONS: SectionInfo[] = [
   { id: "your-business", title: "Your business", shown: needsCompany },
+  { id: "look", title: "Look", shown: always },
   { id: "connections", title: "Connections", shown: always },
   { id: "taxes", title: "Taxes", shown: needsCompany },
   { id: "your-accountant", title: "Your accountant", shown: needsCompany },
@@ -48,7 +50,7 @@ function HashTarget({ id }: { id: string }) {
 }
 
 /**
- * A contents list, then Your business (the owner's facts and Business details), Connections (Mercury for working
+ * A contents list, then Your business (the owner's facts and Business details), Look (Coach or Classic), Connections (Mercury for working
  * businesses, then the AI providers, which are app-wide), Taxes (the return filed), Your accountant (the name the app
  * uses for them), Tags and Your data (where the books and receipts live). Month lock and tax money have their own
  * pages (`/month-end/lock`, `/taxes/tax-money`). The mirror only views its own books.
@@ -69,6 +71,7 @@ export function SettingsScreen({ today }: { today?: IsoDate }) {
         <HashTarget key={s.id} id={s.id} />
       ))}
       {company ? <BusinessSection readOnly={readOnly} /> : <p className="mb-report__loading">Loading your business…</p>}
+      <LookSection />
       <Section title="Connections" id="connections">
         {company && !readOnly && !company.isDemo ? <MercurySection /> : null}
         <AiProvidersSection today={now} />

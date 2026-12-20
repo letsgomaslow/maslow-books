@@ -11,11 +11,14 @@ import { loadState } from "../../components/loadState";
 import { SidePanel, useSidePanelParam } from "../../components/SidePanel";
 import { StackBody, StackCell, StackHead, StackRow, StackTable, StackTh } from "../../components/StackTable";
 import { PageHeader } from "../../components/shell/PageHeader";
+import { useAccountingFirst } from "../../components/shell/style";
 import { Tabs } from "../../components/Tabs";
 import { formatCents } from "../../format/money";
 import { useAccountingDetails } from "./accountingDetails";
 import { LedgerForm } from "./LedgerForm";
 import {
+  ACCOUNTING_TYPES,
+  accountingTypeLabel,
   byTypeThenCode,
   filterByType,
   findLedger,
@@ -31,6 +34,11 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "all", label: "All" },
   ...PLAIN_TYPES.map((t) => ({ id: t.type, label: t.label })),
 ];
+/** Classic's tabs: the accounting plurals, as on 2026-11-27 (D3). */
+const CLASSIC_TABS: { id: TabId; label: string }[] = [
+  { id: "all", label: "All" },
+  ...ACCOUNTING_TYPES.map((t) => ({ id: t.type, label: t.plural })),
+];
 const NO_LEDGERS: LedgerNode[] = [];
 /** `?ledger=new` opens the add form; `?ledger=<id>` that category. */
 const NEW = "new";
@@ -39,13 +47,16 @@ const NEW = "new";
  * Categories (`/chart-of-accounts`): the tree by type tab with today's balances. Add category and a row open
  * `LedgerForm` in a side panel (`?ledger=`). The Code and Normal side columns, and the same two fields in the form,
  * are the accountant's: they sit behind "Show accounting details". The read-only mirror opens categories for viewing.
+ * Classic (D3) uses the 2026-11-27 words (Assets … Expenses, Asset, Add account) and shows the details by default.
  */
 export function ChartOfAccountsScreen() {
   const { readOnly } = useCompany();
   const ledgers = useLedgers();
   const [tab, setTab] = useState<TabId>("all");
   const panel = useSidePanelParam("ledger");
-  const [details, setDetails] = useAccountingDetails();
+  const classic = useAccountingFirst();
+  const [details, setDetails] = useAccountingDetails(classic);
+  const addLabel = classic ? "Add account" : "Add category";
   useFocusHeadingOnClose(panel.value);
   const all = ledgers.data ?? NO_LEDGERS;
   const roots = byTypeThenCode(tab === "all" ? all : filterByType(all, tab));
@@ -65,12 +76,13 @@ export function ChartOfAccountsScreen() {
       const clear = { label: "Clear filters", onClick: () => setTab("all") };
       return <EmptyState message="No categories match these filters." action={clear} />;
     }
-    return <ChartTable roots={roots} details={details} onOpen={panel.open} />;
+    return <ChartTable roots={roots} details={details} classic={classic} onOpen={panel.open} />;
   };
   return (
     <div className="mb-report">
       <PageHeader
         title="Categories"
+        classicTitle="Chart of accounts"
         subtitle="Your full list of categories. Your CPA sees these on your reports."
         actions={
           <>
@@ -80,7 +92,7 @@ export function ChartOfAccountsScreen() {
             </label>
             {readOnly ? null : (
               <Button variant="primary" size="lg" onClick={() => panel.open(NEW)}>
-                Add category
+                {addLabel}
               </Button>
             )}
           </>
@@ -90,7 +102,7 @@ export function ChartOfAccountsScreen() {
         label="Category type"
         value={tab}
         onChange={(id) => setTab(id as TabId)}
-        tabs={TABS.map((t) => ({ ...t, content: t.id === tab ? content() : null }))}
+        tabs={(classic ? CLASSIC_TABS : TABS).map((t) => ({ ...t, content: t.id === tab ? content() : null }))}
       />
       <LedgerPanel
         value={panel.value}
@@ -98,6 +110,7 @@ export function ChartOfAccountsScreen() {
         defaultType={tab === "all" ? "asset" : tab}
         readOnly={readOnly}
         details={details}
+        addLabel={addLabel}
         loaded={!ledgers.isPending}
         onClose={panel.close}
       />
@@ -111,16 +124,18 @@ interface LedgerPanelProps {
   defaultType: LedgerType;
   readOnly: boolean;
   details: boolean;
+  /** The add form's title: "Add category" (Coach) or "Add account" (Classic). */
+  addLabel: string;
   /** The categories have loaded: a new one's code is suggested from them. */
   loaded: boolean;
   onClose: () => void;
 }
 
-function LedgerPanel({ value, ledgers, defaultType, readOnly, details, loaded, onClose }: LedgerPanelProps) {
+function LedgerPanel({ value, ledgers, defaultType, readOnly, details, addLabel, loaded, onClose }: LedgerPanelProps) {
   const ledger = value && value !== NEW ? findLedger(ledgers, value) : undefined;
   const adding = value === NEW && !readOnly;
   const name = ledger && details ? `${ledger.sortCode} ${ledger.name}` : ledger?.name;
-  const title = adding ? "Add category" : (name ?? "Category");
+  const title = adding ? addLabel : (name ?? "Category");
   return (
     <SidePanel open={value !== null} onClose={onClose} title={title} width={480}>
       {(adding && loaded) || ledger ? (
@@ -153,10 +168,12 @@ const HEADERS = [
 interface TableProps {
   roots: LedgerNode[];
   details: boolean;
+  /** Classic: the accounting type names (Asset, Liability …). */
+  classic: boolean;
   onOpen: (id: string) => void;
 }
 
-function ChartTable({ roots, details, onOpen }: TableProps) {
+function ChartTable({ roots, details, classic, onOpen }: TableProps) {
   return (
     <StackTable className="mb-coa mb-stack" aria-label="Categories">
       <StackHead>
@@ -170,7 +187,7 @@ function ChartTable({ roots, details, onOpen }: TableProps) {
       </StackHead>
       <StackBody>
         {treeRows(roots).map(({ node, depth }) => (
-          <ChartRow key={node.id} node={node} depth={depth} details={details} onOpen={onOpen} />
+          <ChartRow key={node.id} node={node} depth={depth} details={details} classic={classic} onOpen={onOpen} />
         ))}
       </StackBody>
     </StackTable>
@@ -181,11 +198,13 @@ function ChartRow({
   node,
   depth,
   details,
+  classic,
   onOpen,
 }: {
   node: LedgerNode;
   depth: number;
   details: boolean;
+  classic: boolean;
   onOpen: (id: string) => void;
 }) {
   // A click anywhere on the row opens it too; the name button is the keyboard path and gets focus back on close.
@@ -212,7 +231,7 @@ function ChartRow({
         </button>
         {node.archived ? <Badge>Archived</Badge> : null}
       </StackTh>
-      <StackCell>{typeLabel(node.type)}</StackCell>
+      <StackCell>{classic ? accountingTypeLabel(node.type) : typeLabel(node.type)}</StackCell>
       <StackCell>{subTypeLabel(node.subType)}</StackCell>
       {details ? <StackCell data-cpa-word>{sideLabel(node.normalSide)}</StackCell> : null}
       <StackCell className="mb-num mb-stack__end">{formatCents(node.balanceCents)}</StackCell>

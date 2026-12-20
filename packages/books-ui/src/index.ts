@@ -73,6 +73,13 @@ export {
   usePeriodSearch,
   useUrlPeriod,
 } from "./components/shell/period";
+export {
+  type BooksStyle,
+  STYLE_STORAGE_KEY,
+  StyleFromUrl,
+  setBooksStyle,
+  useBooksStyle,
+} from "./components/shell/style";
 export { type QuestionsSummary, useQuestionsCount, useQuestionsSummary } from "./components/shell/useQuestionsCount";
 export { type TabItem, Tabs, type TabsProps } from "./components/Tabs";
 export { type ToastAction, ToastProvider, type ToastTone, useToast } from "./components/Toast";

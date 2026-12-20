@@ -8,6 +8,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { usePeriodSearch } from "../../components/shell/period";
+import { useAccountingFirst } from "../../components/shell/style";
 import { ExportXlsxButton } from "../../export/ExportXlsxButton";
 import { exportFileName, reportSheet } from "../../export/sheet";
 import { formatDate } from "../../format/date";
@@ -63,8 +64,11 @@ function Statement({ kind, today }: ReportScreenProps) {
   const report = useReportModel(kind, { start: range.from, end: range.to, period: frequency, asOf: range.asOf });
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const drill = useDrill();
-  // The accounting name: the table's name, exports and error text keep it; the page leads with the plain name.
+  // The accounting name: the table's name, exports and error text keep it; the page leads with the plain name
+  // in Coach and with this name in Classic (R4).
   const { name, term: title } = REPORT_NAMES[kind];
+  // Classic lists every report in its sidebar, as on 2026-11-27, so the switch between them is Coach's only.
+  const accountingFirst = useAccountingFirst();
   const model = report.model;
 
   const onToggle = useCallback(
@@ -84,7 +88,7 @@ function Statement({ kind, today }: ReportScreenProps) {
         subtitle={SUBTITLES[kind]}
         meta={`${formatDate(range.from, "long")} – ${formatDate(range.asOf ?? range.to, "long")}`}
       />
-      <ReportSwitch current={kind} />
+      {accountingFirst ? null : <ReportSwitch current={kind} />}
       <div className="mb-report__controls">
         <FrequencyPicker value={frequency} onChange={setFrequency} />
         <ExpandButtons
@@ -99,7 +103,10 @@ function Statement({ kind, today }: ReportScreenProps) {
   );
 }
 
-/** The three reports by their plain names; each keeps the period, so a switch compares the same dates (R16). */
+/**
+ * The three reports by their plain names (Coach only: Classic's sidebar lists them); each keeps the period, so a
+ * switch compares the same dates (R16).
+ */
 function ReportSwitch({ current }: { current: StatementKind }) {
   const search = usePeriodSearch();
   return (

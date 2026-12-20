@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, test } from "vitest";
-import { ChartOfAccountsScreen, COMPANY_STORAGE_KEY, type LedgerNode } from "../src/index";
+import { ChartOfAccountsScreen, COMPANY_STORAGE_KEY, type LedgerNode, STYLE_STORAGE_KEY } from "../src/index";
 import { apiError, type Call, ledgerNode, MIRROR, renderInShell, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -378,5 +378,42 @@ describe("Categories: empty states", () => {
     );
     expect(await screen.findByRole("table", { name: "Categories" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "All" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("Chart of accounts in Classic (D3: the 2026-11-27 words and columns)", () => {
+  const classic = () => localStorage.setItem(STYLE_STORAGE_KEY, "classic");
+
+  test("shows Code and Normal side by default, the accounting type names and Add account", async () => {
+    classic();
+    renderChart();
+    const table = await screen.findByRole("table", { name: "Categories" });
+    expect(screen.getByRole("checkbox", { name: DETAILS })).toBeChecked();
+    expect(within(table).getByRole("columnheader", { name: "Code" })).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "Normal side" })).toBeInTheDocument();
+    expect(within(await row("10000")).getByText("Asset")).toBeInTheDocument();
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs).toEqual(["All", "Assets", "Liabilities", "Equity", "Revenue", "Expenses"]);
+    await userEvent.click(screen.getByRole("button", { name: "Add account" }));
+    expect(await screen.findByRole("dialog", { name: "Add account" })).toBeInTheDocument();
+  });
+
+  test("turned off, the details stay off (remembered as off)", async () => {
+    classic();
+    renderChart();
+    await showDetails();
+    expect(localStorage.getItem("mb-chart-details")).toBe("0");
+    cleanup();
+    renderChart();
+    expect(await screen.findByRole("checkbox", { name: DETAILS })).not.toBeChecked();
+  });
+
+  test("Coach keeps the details off by default and its plain words", async () => {
+    renderChart();
+    const table = await screen.findByRole("table", { name: "Categories" });
+    expect(screen.getByRole("checkbox", { name: DETAILS })).not.toBeChecked();
+    expect(within(table).queryByRole("columnheader", { name: "Code" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "What you own" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add category" })).toBeInTheDocument();
   });
 });

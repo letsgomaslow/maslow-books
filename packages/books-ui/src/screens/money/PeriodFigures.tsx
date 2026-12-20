@@ -18,7 +18,7 @@ function monthsLeft(months: number | null): string {
 }
 
 /** `path?…extra&from=…&to=…`: a drill-down keeps the page's period. */
-function withPeriod(path: string, extra: Record<string, string>, period: Period): string {
+export function withPeriod(path: string, extra: Record<string, string>, period: Period): string {
   const params = new URLSearchParams(extra);
   params.set("from", period.from);
   params.set("to", period.to);

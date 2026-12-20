@@ -30,6 +30,7 @@ export function LockMonthScreen({ today }: { today?: IsoDate }) {
     <div className="mb-settings">
       <PageHeader
         title={month ? `Wrap up ${month}` : "Wrap up a month"}
+        classicTitle="Lock a month"
         meta={<HelpTerm id="lock" />}
         subtitle="Lock a finished month so nothing in it changes by accident. You can unlock it if you need to."
       />

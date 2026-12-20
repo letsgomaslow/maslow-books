@@ -1,6 +1,6 @@
 # Classic / accountant view: parked idea (2026-11-30)
 
-**Status: PARKED by the owner on 2026-11-30. Not designed or approved for building.** This file records the idea,
+**Status: Picked up 2026-12-19: see 2026-12-19-classic-style-design.md.** (Parked by the owner on 2026-11-30.) This file records the idea,
 what exists, what was checked and the questions still open, so the work can start again later without redoing the
 research. To pick it up, reopen a brainstorm with §8 and get a full spec approved before writing any code.
 

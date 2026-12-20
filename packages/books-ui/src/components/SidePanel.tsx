@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router";
 import { useFocusTrap } from "./focus";
 import { Icon } from "./icons";
 import { SHEET_MS, usePresence } from "./motion";
+import { useStyleScoped } from "./shell/style";
 
 export interface SidePanelProps {
   open: boolean;
@@ -37,6 +38,7 @@ export function SidePanel(props: SidePanelProps) {
   const presence = usePresence(open, SHEET_MS);
   const closing = presence.mounted && presence.state === "closing";
   useFocusTrap(ref, open, onClose);
+  const overlayClass = useStyleScoped("mb-overlay mb-overlay--panel");
   // With nothing to return to (a deep link), focus would sit in the leaving panel: let it go now, so the screen's
   // own close handling (useFocusHeadingOnClose, whose effect runs after this one) sees it free, as before the exit.
   useEffect(() => {
@@ -45,7 +47,7 @@ export function SidePanel(props: SidePanelProps) {
   }, [closing]);
   if (!presence.mounted) return null;
   return createPortal(
-    <div className="mb-overlay mb-overlay--panel" data-state={presence.state} inert={closing}>
+    <div className={overlayClass} data-state={presence.state} inert={closing}>
       <div className="mb-scrim mb-scrim--light" onClick={onClose} aria-hidden="true" />
       <aside
         ref={ref}

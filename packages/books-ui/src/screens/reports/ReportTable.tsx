@@ -2,6 +2,7 @@ import type { CentsString } from "../../api/types";
 import { Term } from "../../components/coach/Term";
 import { HelpTerm } from "../../components/HelpTerm";
 import { Icon } from "../../components/icons";
+import { useAccountingFirst } from "../../components/shell/style";
 import { formatCents, toBigCents } from "../../format/money";
 import { CHECK_ROW_KEY, type ModelColumn, type ModelRow, type ReportModel } from "./model";
 
@@ -53,6 +54,7 @@ function needsALook(footer: ModelRow | undefined): ModelRow | null {
  * ledger cells that drill down as buttons.
  */
 export function ReportTable({ label, model, collapsed, onToggle, onDrill }: ReportTableProps) {
+  const accounting = useAccountingFirst();
   const rows = visibleRows(model.rows, collapsed);
   const footer = needsALook(model.footer);
   return (
@@ -62,7 +64,7 @@ export function ReportTable({ label, model, collapsed, onToggle, onDrill }: Repo
         <thead>
           <tr>
             <th scope="col" className="mb-report-cell mb-report-cell--head mb-report-cell--name">
-              Category
+              {accounting ? "Account" : "Category"}
             </th>
             {model.columns.map((c) => (
               <th key={c.key} scope="col" className="mb-report-cell mb-report-cell--head mb-num">
@@ -82,12 +84,21 @@ export function ReportTable({ label, model, collapsed, onToggle, onDrill }: Repo
               expanded={!collapsed.has(row.key)}
               onToggle={onToggle}
               onDrill={onDrill}
+              accounting={accounting}
             />
           ))}
         </tbody>
         {footer ? (
           <tfoot>
-            <Row row={footer} depth={0} columns={model.columns} expanded onToggle={onToggle} onDrill={onDrill} />
+            <Row
+              row={footer}
+              depth={0}
+              columns={model.columns}
+              expanded
+              onToggle={onToggle}
+              onDrill={onDrill}
+              accounting={accounting}
+            />
           </tfoot>
         ) : null}
       </table>
@@ -102,17 +113,22 @@ interface RowProps {
   expanded: boolean;
   onToggle: (key: string) => void;
   onDrill: ReportTableProps["onDrill"];
+  /** Classic (R4, D3): the report's own row names (Asset, Net Income), with no plain heading, term or `?`. */
+  accounting: boolean;
 }
 
-function Row({ row, depth, columns, expanded, onToggle, onDrill }: RowProps) {
+function Row({ row, depth, columns, expanded, onToggle, onDrill, accounting }: RowProps) {
   const indent = { paddingInlineStart: 8 + depth * 16 };
+  const shown = accounting ? row.name : (row.heading ?? row.name);
+  const term = accounting ? undefined : row.term;
+  const help = accounting ? undefined : row.help;
   return (
     <tr
       className={`mb-report-table__row mb-report-table__row--${row.kind}${row.kept ? " mb-report-table__row--kept" : ""}`}
     >
       <th
         scope="row"
-        className={`mb-report-cell mb-report-cell--name${row.help ? " mb-report-cell--help" : ""}`}
+        className={`mb-report-cell mb-report-cell--name${help ? " mb-report-cell--help" : ""}`}
         style={indent}
         title={row.note}
       >
@@ -126,13 +142,13 @@ function Row({ row, depth, columns, expanded, onToggle, onDrill }: RowProps) {
             <span className="mb-report-table__chevron" data-expanded={expanded || undefined}>
               <Icon name="chevronDown" size={14} />
             </span>
-            {row.heading ?? row.name}
+            {shown}
           </button>
         ) : (
-          <span className="mb-report-table__leaf">{row.heading ?? row.name}</span>
+          <span className="mb-report-table__leaf">{shown}</span>
         )}
-        {row.term ? <Term>{row.term}</Term> : null}
-        {row.help ? <HelpTerm id={row.help} /> : null}
+        {term ? <Term>{term}</Term> : null}
+        {help ? <HelpTerm id={help} /> : null}
       </th>
       {row.values.map((value, i) => {
         const column = columns[i];

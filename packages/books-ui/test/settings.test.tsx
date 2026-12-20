@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
-import { type BusinessProfile, COMPANY_STORAGE_KEY, SettingsScreen } from "../src/index";
+import { findRetiredWords } from "../src/help/retired";
+import { type BusinessProfile, COMPANY_STORAGE_KEY, SettingsScreen, STYLE_STORAGE_KEY } from "../src/index";
 import {
   apiError,
   type Call,
@@ -115,13 +116,14 @@ describe("Settings", () => {
     await screen.findByRole("region", { name: "Your data" });
     await screen.findByRole("region", { name: "Taxes" });
     await screen.findByRole("region", { name: "Your business" });
-    const names = ["Your business", "Connections", "Taxes", "Your accountant", "Tags", "Your data"];
+    const names = ["Your business", "Look", "Connections", "Taxes", "Your accountant", "Tags", "Your data"];
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(names);
     const contents = screen.getByRole("navigation", { name: "On this page" });
     const links = within(contents).getAllByRole("link");
     expect(links.map((a) => a.textContent)).toEqual(names);
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
       "/settings#your-business",
+      "/settings#look",
       "/settings#connections",
       "/settings#taxes",
       "/settings#your-accountant",
@@ -183,10 +185,10 @@ describe("Settings", () => {
       within(early)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Connections", "Tags", "Your data"]);
+    ).toEqual(["Look", "Connections", "Tags", "Your data"]);
     await screen.findByRole("region", { name: "Taxes" });
     const links = within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("link");
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
   });
 
   test("shows the business facts, locked-through date and tags", async () => {
@@ -208,6 +210,56 @@ describe("Settings", () => {
     const sales = within(tags).getByText("Sales").closest("li") as HTMLElement;
     expect(sales).not.toHaveTextContent("Disabled");
     expect(sales).toHaveTextContent("In use");
+  });
+});
+
+const COACH_LINE = "Coach: plain words and guided steps, for business owners";
+const CLASSIC_LINE = "Classic: sidebar and accounting names, for accountants and CPA firms";
+
+describe("Settings: Look", () => {
+  test("its words are plain", () => {
+    for (const text of ["Look", "Coach", "Classic", COACH_LINE, CLASSIC_LINE])
+      expect(findRetiredWords(text)).toEqual([]);
+  });
+
+  test("offers Coach and Classic, each with its line, Coach checked by default", async () => {
+    renderSettings();
+    const look = await screen.findByRole("region", { name: "Look" });
+    const group = within(look).getByRole("group", { name: "Look" });
+    const coach = within(group).getByRole("radio", { name: "Coach" });
+    const classic = within(group).getByRole("radio", { name: "Classic" });
+    expect(coach).toHaveAccessibleDescription(COACH_LINE);
+    expect(classic).toHaveAccessibleDescription(CLASSIC_LINE);
+    expect(coach).toHaveAttribute("name", "books-style");
+    expect(classic).toHaveAttribute("name", "books-style");
+    expect(coach).toBeChecked();
+    expect(classic).not.toBeChecked();
+  });
+
+  test("choosing Classic stores it and shows the Books sidebar; choosing Coach brings the tabs back", async () => {
+    renderSettings();
+    const look = await screen.findByRole("region", { name: "Look" });
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    await userEvent.click(within(look).getByRole("radio", { name: "Classic" }));
+    expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBe("classic");
+    expect(await screen.findByRole("navigation", { name: "Books" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+    const again = await screen.findByRole("region", { name: "Look" });
+    expect(within(again).getByRole("radio", { name: "Classic" })).toBeChecked();
+    await userEvent.click(within(again).getByRole("radio", { name: "Coach" }));
+    expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBe("coach");
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Books" })).not.toBeInTheDocument();
+  });
+
+  test("is there for the mirror too", async () => {
+    localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
+    renderSettings();
+    // Wait for the mirror itself (Your business shows once it loads), then look for Look.
+    await screen.findByRole("region", { name: "Your business" });
+    const look = screen.getByRole("region", { name: "Look" });
+    expect(within(look).getByRole("radio", { name: "Coach" })).toBeChecked();
+    expect(within(look).getByRole("radio", { name: "Classic" })).toBeEnabled();
   });
 });
 
