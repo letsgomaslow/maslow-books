@@ -24,10 +24,8 @@ export function MenuPanel({ children, id, onClose }: MenuPanelProps) {
   useEffect(() => {
     const main = document.getElementById("main");
     if (!main) return;
-    main.inert = true;
-    return () => {
-      main.inert = false;
-    };
+    main.setAttribute("inert", "");
+    return () => main.removeAttribute("inert");
   }, []);
   useEffect(() => {
     if (pathname !== opened.current) onClose();

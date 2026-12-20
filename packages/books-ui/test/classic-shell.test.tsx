@@ -282,10 +282,10 @@ describe("Classic below 800px", () => {
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(open).toHaveAttribute("aria-controls", dialog.id);
     expect(within(dialog).getByRole("navigation", { name: "Books" })).toBeInTheDocument();
-    expect(document.getElementById("main")?.inert).toBe(true);
+    expect(document.getElementById("main")).toHaveAttribute("inert");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
-    expect(document.getElementById("main")?.inert).toBe(false);
+    expect(document.getElementById("main")).not.toHaveAttribute("inert");
   });
 
   test("Coach view in the panel switches to Coach and puts focus on the page", async () => {
