@@ -153,6 +153,23 @@ describe("Classic Home: the 2026-11-27 dashboard (D3, F4)", () => {
     expect(document.querySelector(".mb-letter")).toBeNull();
   });
 
+  test("Getting started, when not dismissed, comes first: before Needs you and the cards", async () => {
+    classic();
+    renderHome({
+      [`GET ${co}/business-profile`]: { legalName: null, ein: null, taxClassification: null, registeredStates: [] },
+      [`GET ${co}/transactions`]: { rows: [], total: 0 },
+      [`GET ${co}/rules`]: [],
+    });
+    const main = screen.getByRole("main");
+    await waitFor(() =>
+      expect(
+        within(main)
+          .getAllByRole("heading", { level: 2 })
+          .map((h) => h.textContent),
+      ).toEqual(["Getting started", "Needs you", "Cash", "Expenses", "Revenue", "Estimated tax dates"]),
+    );
+  });
+
   test("Needs you keeps the month to lock as a line, as the original did", async () => {
     classic();
     renderHome();
