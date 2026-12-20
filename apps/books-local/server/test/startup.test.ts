@@ -1,7 +1,19 @@
-import { type BooksDb, createCompany, importMercuryExport, listTasks, schema, setTaskStatus } from "@maslow/books-core";
-import { eq } from "drizzle-orm";
+import {
+  type BooksDb,
+  createAiRegistry,
+  createCompany,
+  createLocalModelProvider,
+  createMemorySecretStore,
+  importMercuryExport,
+  listTasks,
+  schema,
+  setTaskStatus,
+  updateLocalModelSettings,
+} from "@maslow/books-core";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { refreshOpenTaskTitles } from "../main.ts";
+import { guardedFetch } from "../../../../packages/books-core/test/support/mock-server.ts";
+import { loadLocalModel, refreshOpenTaskTitles } from "../main.ts";
 import { call, FIXTURE, type Harness, startHarness } from "./helpers.ts";
 
 /** Detection fails for the company named here (and only that one), so a failure can be told apart from the rest. */
@@ -90,5 +102,39 @@ describe("refreshOpenTaskTitles at start-up", () => {
     await refreshOpenTaskTitles(db);
     expect(await titleOf(task.id)).toBe(OLD_TITLE);
     expect((await taskOf(h.workingId, "dismissed")).id).toBe(task.id);
+  });
+});
+
+describe("loadLocalModel at start-up", () => {
+  afterEach(async () => {
+    await db.execute(sql`delete from app_settings where key = 'ai.local'`);
+  });
+
+  it("gives the local model its saved address and models before the server listens", async () => {
+    const net = guardedFetch();
+    const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
+    // Port 9 on this computer: never contacted here (loading the settings contacts nobody).
+    await updateLocalModelSettings(db, { address: "http://127.0.0.1:9/v1", textModel: "qwen2.5:7b" }, "test");
+    await updateLocalModelSettings(db, { photoModel: "qwen2.5vl:7b" }, "test");
+    expect(local.descriptor.defaultModel).toBeNull();
+    await loadLocalModel(db, createAiRegistry([local]));
+    expect(local.descriptor.defaultModel).toBe("qwen2.5:7b");
+    expect(local.descriptor.capabilities.image).toBe(true);
+    expect(net.strays).toEqual([]);
+    await expect(loadLocalModel(db, undefined)).resolves.toBeUndefined();
+  });
+
+  it("logs only the code of a failure, and never stops the start", async () => {
+    const broken = Object.assign(new Error("leaky details"), { code: "SETTINGS_BROKEN" });
+    const registry = {
+      ...createAiRegistry([]),
+      get: () => {
+        throw broken;
+      },
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(loadLocalModel(db, registry)).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith("local-model settings: SETTINGS_BROKEN");
   });
 });

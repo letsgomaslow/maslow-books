@@ -2,20 +2,23 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   aiKeyAccount,
+  type CommandRunner,
   closeDatabase,
   createAiRegistry,
   createFakeAiProvider,
   createLocalModelProvider,
   createMemorySecretStore,
+  DEFAULT_LOCAL_MODEL_SETTINGS,
   openDatabase,
   runAiTask,
   type SecretStore,
 } from "@maslow/books-core";
 import { sql } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   chatAnswer,
+  guardedFetch,
   modelList,
   type OpenAiStyleMock,
   startOpenAiStyleMock,
@@ -222,6 +225,21 @@ describe("AI routes", () => {
     expect(() => aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "real" }, secrets)).toThrow(/BOOKS_AI_PROVIDERS/);
   });
 
+  it("unset, the app the owner runs offers every real provider, the local model last", () => {
+    const never: typeof fetch = () => Promise.reject(new Error("no network in tests"));
+    const noCli: CommandRunner = () => Promise.reject(new Error("no CLI in tests"));
+    const providers = aiProvidersFromEnv({}, secrets, never, noCli);
+    expect(providers.map((p) => [p.descriptor.id, p.descriptor.kind])).toEqual([
+      ["claude-code", "cli"],
+      ["codex", "cli"],
+      ["gemini-cli", "cli"],
+      ["anthropic", "api"],
+      ["openai", "api"],
+      ["gemini", "api"],
+      ["local", "local"],
+    ]);
+  });
+
   it("BOOKS_AI_LOCAL=on adds the local provider to the fake; any other value throws", () => {
     const never: typeof fetch = () => Promise.reject(new Error("no network in tests"));
     const ids = (env: NodeJS.ProcessEnv) => aiProvidersFromEnv(env, secrets, never).map((p) => p.descriptor.id);
@@ -349,17 +367,27 @@ describe("The local model (Ollama, LM Studio), against the mock only", () => {
   const localOf = async () =>
     (await call<LocalListing>(l, "GET", "/api/ai/providers")).body.providers.find((p) => p.descriptor.id === "local");
 
+  /** Refuses (and records) Ollama's and LM Studio's own ports: the lmStudio preset is saved here for a moment. */
+  const net = guardedFetch();
+  const local = createLocalModelProvider({ secrets: localSecrets, fetch: net });
+
   beforeAll(async () => {
     mock = await startOpenAiStyleMock();
-    const local = createLocalModelProvider({ secrets: localSecrets, fetch: globalThis.fetch });
     l = await startHarness({ secrets: localSecrets, ai: { providers: [cli, local] } });
   });
   afterAll(async () => {
     await l.close();
     await mock.close();
   });
+  // Each test starts from no saved row, set straight on the provider: a PUT of the Ollama preset would make a real
+  // port the live address.
+  beforeEach(async () => {
+    await l.db.execute(sql`delete from app_settings where key = 'ai.local'`);
+    local.configure(DEFAULT_LOCAL_MODEL_SETTINGS);
+  });
   afterEach(() => {
     mock.reset();
+    expect(net.strays).toEqual([]);
   });
 
   it("GET /api/ai/local answers the Ollama preset, no models and both presets, contacting nobody", async () => {

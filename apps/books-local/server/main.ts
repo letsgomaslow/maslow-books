@@ -135,7 +135,7 @@ export async function refreshOpenTaskTitles(db: BooksDb): Promise<void> {
 }
 
 /** Gives the local model its saved address and models before the server listens; a failure is logged, never fatal. */
-async function loadLocalModel(db: BooksDb, registry: AiRegistry | undefined): Promise<void> {
+export async function loadLocalModel(db: BooksDb, registry: AiRegistry | undefined): Promise<void> {
   if (!registry) return;
   try {
     await loadLocalModelSettings(db, registry);

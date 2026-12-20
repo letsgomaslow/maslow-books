@@ -4,6 +4,7 @@ import {
   type AiProvider,
   type AiRegistry,
   type BooksDb,
+  type CommandRunner,
   createAiRegistry,
   createAnthropicProvider,
   createClaudeCodeProvider,
@@ -90,12 +91,14 @@ function localModelWanted(env: NodeJS.ProcessEnv): boolean {
  * The AI providers from env: `BOOKS_AI_PROVIDERS=fake` registers only the fake, answering from
  * `BOOKS_AI_FAKE_DIR/<sha256>.json` (e2e, and any run that must never reach a real provider), plus the local model
  * with `BOOKS_AI_LOCAL=on`. Unset: the real adapters, the local model last, which contact nobody until the owner turns
- * one on or clicks "Check again". API keys come from `secrets`; `fetch` is the local model's, for tests.
+ * one on or clicks "Check again". API keys come from `secrets`; `fetch` (the API providers' and the local model's) and
+ * `run` (the CLIs') are for tests.
  */
 export function aiProvidersFromEnv(
   env: NodeJS.ProcessEnv,
   secrets: SecretStore,
   fetch?: typeof globalThis.fetch,
+  run?: CommandRunner,
 ): AiProvider[] {
   const choice = env.BOOKS_AI_PROVIDERS;
   const withLocal = localModelWanted(env);
@@ -108,10 +111,10 @@ export function aiProvidersFromEnv(
     throw new Error(`BOOKS_AI_PROVIDERS must be "fake" or unset, got "${choice}"`);
   }
   return [
-    createClaudeCodeProvider(),
-    createCodexProvider(),
-    createGeminiCliProvider(),
-    ...apiKeyProviders(secrets),
+    createClaudeCodeProvider({ run }),
+    createCodexProvider({ run }),
+    createGeminiCliProvider({ run }),
+    ...apiKeyProviders(secrets, fetch),
     createLocalModelProvider({ secrets, fetch }),
   ];
 }
