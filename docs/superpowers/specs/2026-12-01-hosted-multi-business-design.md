@@ -164,6 +164,8 @@ Every accountant change inside a closed period is recorded in the audit log and 
   - Without a key, AI features are hidden and PDF import uses local extraction only.
   - AI usage is tracked per business. The CLI providers are never offered in the hosted app.
   - The privacy policy says transaction text goes to the provider whose key the business entered.
+  - The local-model provider (`local`) is never registered in books-cloud: a server can't reach the owner's computer,
+    and a user-set address on a server is a request-forgery hole.
 - **Accountant** posts adjusting entries in closed months and moves the close date, as in the §8 table. "Taxes filed through" still needs the owner to confirm.
 - **MFA is optional on Clerk's free plan in Phase 1.** Revisit before Plaid.
 
@@ -208,7 +210,9 @@ Not yet verified: exact Plaid per-Item prices beyond the Trial, and whether `@cl
    - An OFX/QFX importer.
    - Live Mercury sync per business (pasted read-only token, encrypted).
    - Invite-only sign-up.
-   - A per-business bring-your-own AI key screen.
+   - A per-business bring-your-own AI key screen. The local-model provider (`local`) is never registered in
+     books-cloud: a server can't reach the owner's computer, and a user-set address on a server is a request-forgery
+     hole.
    - The repo move: the clone becomes the place of record; `CLAUDE.md` updated; Vercel wired to `main`.
    - Backups and per-business export.
    - The privacy policy, terms and security program.

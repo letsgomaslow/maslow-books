@@ -1011,7 +1011,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
   - `docs/superpowers/specs/2026-12-19-local-ai-and-quickbooks-files-design.md`: one line under the §3 heading (`:66`):
     "Corrected by the plan `2026-12-19-local-ai-models.md`, rulings R4, R7, R8 and R10; the plan wins where they
     differ."
-- Create: `docs/superpowers/specs/2026-12-19-local-ai-models-outcome.md` as a placeholder with `## What shipped`,
+- Create: `docs/superpowers/plans/2026-12-19-local-ai-models-outcome.md` as a placeholder with `## What shipped`,
   `## Rulings` (R1–R18 copied from this plan, plus any added during the build as R19+), `## Owner steps`,
   `## How to walk through it on a copy`, `## Backlog` and `## Test counts`. Seed the backlog with:
   - reading scanned PDFs locally (OCR, or a vision model on page images);
@@ -1028,7 +1028,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
 - [ ] **Step 1:** Make the edits.
 - [ ] **Step 2:** Run `npx biome check packages apps scripts biome.json package.json` (docs aren't linted, but the
   task must leave it green).
-- [ ] **Step 3: Commit.** `git add README.md docs/project-history.md docs/superpowers/specs/2026-12-01-hosted-multi-business-design.md docs/superpowers/specs/2026-12-19-local-ai-and-quickbooks-files-design.md docs/superpowers/specs/2026-12-19-local-ai-models-outcome.md`
+- [ ] **Step 3: Commit.** `git add README.md docs/project-history.md docs/superpowers/specs/2026-12-01-hosted-multi-business-design.md docs/superpowers/specs/2026-12-19-local-ai-and-quickbooks-files-design.md docs/superpowers/plans/2026-12-19-local-ai-models-outcome.md`
 
   ```
   docs: record the local-model provider and keep it off hosted
@@ -1064,7 +1064,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
   5. The agent records the results in the outcome doc. A photo model that doesn't follow the schema, or a context
      limit that cut a statement, goes in as a ruling (R19+) or a backlog line.
 - [ ] **Step 5: Outcome doc.**
-  - Fill in `docs/superpowers/specs/2026-12-19-local-ai-models-outcome.md`:
+  - Fill in `docs/superpowers/plans/2026-12-19-local-ai-models-outcome.md`:
     - what shipped;
     - every ruling (R1–R18 plus R19+ from the build, each with why);
     - the owner-step results;
@@ -1072,7 +1072,7 @@ a new kind, state, error code and capability touch core, server and UI copies to
     - the backlog;
     - the test counts.
   - Fill in the project-history lines and the "Test suite growth" row with Step 1's counts.
-  - `git add docs/superpowers/specs/2026-12-19-local-ai-models-outcome.md docs/project-history.md`
+  - `git add docs/superpowers/plans/2026-12-19-local-ai-models-outcome.md docs/project-history.md`
 
     ```
     docs: outcome of the local-model provider

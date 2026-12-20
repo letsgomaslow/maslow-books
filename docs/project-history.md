@@ -37,6 +37,7 @@ and plan files are in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 | 11-30 | **Coach Phase 2 + 2b**: the Coach look everywhere, then polish (logo, Home charts, motion) | d756115 | `coach-phase-2-outcome.md` |
 | 11-30 | **Coach Phase 3**: Tax money in the Coach look, your accountant's name | 22e8b69 | `coach-phase-3-outcome.md` |
 | 11-30 | Owner's Tax money calls | 8dc02b0 | `coach-phase-3-outcome.md` › Owner calls |
+| 12-19 | **Local models**: every AI task on Ollama or LM Studio, on this Mac | not merged yet (`feature/local-ai-models`) | `2026-12-19-local-ai-models-outcome.md` |
 
 ## What each milestone gave the owner
 
@@ -102,6 +103,13 @@ dated list with **Mark paid**, and the set-aside plan. Every page opens at its t
 on each date's row instead. Past dates with no amount no longer say "Needs you". A paid day outside this year shows
 its year. Reference text stays generic.
 
+**Local models (12-19).** A new provider, "Local model (Ollama or LM Studio)", runs every AI task (reading
+statements, reading receipts, suggesting categories) on a model on this Mac instead of a Claude subscription or a
+cloud key, so files stay on this computer and runs cost $0. Settings › AI providers has an "On this computer" group
+with Ollama and LM Studio presets, the model list read from the server, and a separate model for receipt photos.
+Addresses must be on this computer; PDFs are sent as their text (scans need another provider); the hosted app never
+offers it. No migration. Rulings R1–R18.
+
 ## Test suite growth
 
 | After | core | ui | local | e2e |
@@ -114,6 +122,7 @@ its year. Reference text stays generic.
 | Coach 2 + 2b | 1373 | 1054 | 429 | 126 |
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
+| Local models | core | ui | local | e2e |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 

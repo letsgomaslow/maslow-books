@@ -99,6 +99,10 @@ a file is sent only when you ask (Read with …, Suggest categories, or uploadin
 - **Anthropic API**, **OpenAI API** and **Gemini API** use your API key, stored in the macOS Keychain (never in the
   database, logs or exports; shown as `••••` and the last 4). Files go to that company (Gemini: Google; create the
   key in Google AI Studio).
+- **Local model (Ollama or LM Studio)** runs on this Mac, so files stay on this computer and there is nothing to pay.
+  Choose Ollama or LM Studio (or type an address on this computer), click Check again, then pick a model for text
+  and, for receipt photos, one that reads images (for example `qwen2.5vl` or `gemma3`). Statements and PDF receipts
+  are sent as their text; a scanned PDF needs another provider. Runs can take a few minutes.
 - Status is a guess until **Check again** asks the provider. Choose a default provider and, per task, another one
   (reading statements, reading receipts, suggesting categories).
 - **Usage** lists the last 30 days' runs, failures, tokens and cost per provider.
@@ -272,6 +276,7 @@ working books, not the mirror.
   transactions out as duplicates of it (undo that one first), or while a correcting entry points at it.
 - **Undoing or discarding a Mercury sync batch** takes its transactions back to the sync: the next sync brings them
   in again (and posts them on its own when the account auto-posts).
+- A local model can't read scanned PDFs, and long statements may need a bigger context length in Ollama or LM Studio.
 
 ## Data
 
