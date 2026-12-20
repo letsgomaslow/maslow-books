@@ -222,18 +222,34 @@ describe("the files for QuickBooks", () => {
     await post("2026-03-01", "54021", 100n);
     await post("2026-03-02", "54022", 100n);
     await post("2026-03-03", "18010", -20n);
+    /** Sort code -> `name|IIF type|Online type|Online detail`, from the IIF account list and the Online chart. */
     const chartOf = async (year: string) => {
       const files = byPath(await quickBooksFiles(db, id, { from: `${year}-01-01`, to: `${year}-12-31` }));
-      const rows = dataLines(files.get("online/chart-of-accounts.csv") ?? "").slice(1);
-      return new Map(rows.map((r) => csvFields(r)).map(([name = "", type = "", detail = ""]) => [name, type + detail]));
+      const online = new Map(
+        dataLines(files.get("online/chart-of-accounts.csv") ?? "")
+          .slice(1)
+          .map((r) => csvFields(r))
+          .map(([name = "", type = "", detail = ""]) => [name, `${type}|${detail}`]),
+      );
+      const iif = [...files].find(([p]) => p.endsWith(".iif"))?.[1] ?? "";
+      const accounts = dataLines(iif)
+        .map((l) => l.split("\t"))
+        .filter(([kind]) => kind === "ACCNT");
+      expect(accounts).toHaveLength(online.size);
+      return new Map(
+        accounts.map(([, name = "", type = "", , code = ""]) => [code, `${name}|${type}|${online.get(name)}`]),
+      );
     };
     const [y2025, y2026] = await Promise.all([chartOf("2025"), chartOf("2026")]);
-    expect(y2025.has("Software (2)")).toBe(true);
-    expect(y2025.has("Software")).toBe(false);
-    expect([...y2026.keys()]).toEqual(expect.arrayContaining(["Software", "Software (2)", "Card One"]));
-    expect(y2025.get("Card One")).toBe("Credit CardCredit Card");
-    expect(y2026.has("Card Group:Card One")).toBe(false);
-    for (const [name, type] of y2025) if (y2026.has(name)) expect(y2026.get(name)).toBe(type);
+    expect(y2025.get("54022")).toBe("Software (2)|EXP|Expenses|Other Business Expenses");
+    expect(y2025.has("54021")).toBe(false);
+    expect(y2026.get("54021")).toBe("Software|EXP|Expenses|Other Business Expenses");
+    expect(y2025.get("18010")).toBe("Card One|CCARD|Credit Card|Credit Card");
+    expect(y2025.get("18000")).toBe("Card Group|OCLIAB|Other Current Liabilities|Other Current Liabilities");
+    expect(y2026.has("18000")).toBe(false);
+    const shared = [...y2025.keys()].filter((code) => y2026.has(code));
+    expect(shared).toEqual(expect.arrayContaining(["10000", "54022", "18010"]));
+    for (const code of shared) expect([code, y2026.get(code)]).toEqual([code, y2025.get(code)]);
   }, 120_000);
 
   it("the README notes a 5-digit sequence only when a month needs one", () => {

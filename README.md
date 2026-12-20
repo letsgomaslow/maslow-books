@@ -208,8 +208,9 @@ organizes the books for the tax professional; it doesn't prepare returns or calc
   each), with a chart-of-accounts CSV and a README that gives the import order. Every entry balances and the totals
   match the trial balance for the same dates. Account names are the accounting names; a colon becomes ` - ` and names
   are cut to 31 characters (QuickBooks Desktop's limit) in both files, listed in the README. No tax IDs are written.
-  Balances from before the range are not included. Journal numbers and names can change when the books change after
-  a download, so re-import a year whole.
+  Balances from before the range are not included. Journal numbers can change when the books change after a
+  download, so re-import a year whole; when an account's name or type differs from an earlier import (the chart
+  changed, or an account got its first entry), rename it in QuickBooks or re-import the earlier years too.
 - **Tax money on Home.** The **Estimated tax dates** card shows the year's due dates (Form 1040-ES dates for the
   owners of a sole proprietorship, partnership or S corporation; the corporation's own installments for a C
   corporation). In Settings → **Tax money** you enter the amount for each date and a set-aside rate, both from you

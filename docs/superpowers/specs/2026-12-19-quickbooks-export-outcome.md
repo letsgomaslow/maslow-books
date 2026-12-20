@@ -256,9 +256,13 @@ Rulings added during the build:
   are listed. Why: worked out from one range's accounts only, the same account could get a different name (a ` (2)`
   moving between two same-named siblings) or type (a card parent that is `CCARD` one year and Other Current
   Liability the next) in another year's files, and the second import would post to the wrong account or clash with
-  the type the first one created. Ledgers never posted to keep their names but never change a type. Names can still
-  move when the chart changes, and journal numbers when an entry is added or back-dated, so the README says to
-  re-import a year whole from a fresh download (R4). Pinned by a two-year export test in `quickbooks-files.test.ts`.
+  the type the first one created. Ledgers never posted to keep their names but never change a type. What can still
+  move names or types, for every year at once: a chart change, or a ledger getting its very first line, which
+  changes the parent rule (a card parent's first direct entry flattens its cards; a new non-bank child of `10000`
+  getting its first transaction flattens the banks). Re-importing one year does not fix that, so the README says to
+  rename the account in QuickBooks or re-import the earlier years too. Journal numbers move when an entry is added or
+  back-dated, so the README also says to re-import a year whole from a fresh download (R4). Pinned by a two-year
+  export test in `quickbooks-files.test.ts` that compares every shared account by sort code.
 - **R19: The CPA package survives an entry too long for one file** (whole-branch review). When the year can't be
   written as QuickBooks files (`ENTRY_TOO_LONG`), the package still builds: its `quickbooks/` folder holds only a
   README that gives the reason ("The files for QuickBooks are not in this package. {message} The other files are

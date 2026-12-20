@@ -94,7 +94,8 @@ export function journalNumberLines(entries: QbEntry[]): string[] {
   const lines = [
     "Each entry has a journal number, MB + year and month + a sequence (MB2601-0007). entry-numbers.csv maps each number to its date, description and Maslow Books entry id.",
     'Importing the same file twice makes duplicate entries: turn on "Warn if duplicate journal number is used" in QuickBooks Online (Settings > Account and settings > Advanced), and import each range once.',
-    "Journal numbers and account names can change if the books change after a download (an entry added or back-dated, an account added). So re-import a year whole, from a fresh download, rather than adding to an earlier import.",
+    "Journal numbers can change if the books change after a download (an entry added or back-dated), so re-import a year whole, from a fresh download, rather than adding to an earlier import.",
+    "Account names and types can also change for every year when the chart changes, or when an account gets its first entry (a card's parent account used directly, or a new kind of account under the bank accounts). If an account's name or type differs from an earlier import, rename it in QuickBooks, or download and import the earlier years again.",
   ];
   if (entries.some((e) => e.journalNo.length > 11)) {
     lines.push("A month has more than 9,999 entries, so its journal numbers use a 5-digit sequence.");

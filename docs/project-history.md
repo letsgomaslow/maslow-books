@@ -121,7 +121,7 @@ the trial balance. Tax IDs are never written. Rulings R1–R19.
 | Coach 2 + 2b | 1373 | 1054 | 429 | 126 |
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
-| QuickBooks files | 1454 (+2 skipped) | 1107 | 441 | 128 |
+| QuickBooks files | 1454 (+2 skipped: parity, migrate without a direct URL) | 1107 | 441 | 128 |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 
