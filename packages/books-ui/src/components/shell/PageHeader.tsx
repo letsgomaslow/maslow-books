@@ -5,6 +5,7 @@ import { Term } from "../coach/Term";
 import { AreaNav } from "./AreaNav";
 import { showsPeriod } from "./nav";
 import { PeriodPicker } from "./PeriodPicker";
+import { useBooksStyle } from "./style";
 
 /**
  * Set by the AppShell, null outside it: tells the narrow header which page is open (its title). Inside the shell the
@@ -25,13 +26,17 @@ export interface PageHeaderProps {
   actions?: ReactNode;
 }
 
-/** The area's pills, then the period picker where the page covers a range (spec §5.2, §6.4; ruling R12). */
+/**
+ * The area's pills, then the period picker where the page covers a range (spec §5.2, §6.4; ruling R12). Classic has
+ * no pills (its sidebar lists every page) but keeps the period picker.
+ */
 function AreaParts() {
   const { pathname } = useLocation();
   const company = useOptionalCompany()?.company;
+  const classic = useBooksStyle() === "classic";
   return (
     <>
-      <AreaNav />
+      {classic ? null : <AreaNav />}
       {company && showsPeriod(pathname) ? (
         <div className="mb-page-header__period">
           <PeriodPicker booksStartDate={company.booksStartDate} />

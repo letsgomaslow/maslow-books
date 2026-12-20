@@ -1,0 +1,289 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { RouteObject } from "react-router";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { findRetiredWords } from "../src/help/retired";
+import { PageHeader, STYLE_STORAGE_KEY } from "../src/index";
+import { defaultRoutes, NOT_CONNECTED, renderInShell, stubPhone, WORKING } from "./helpers";
+
+const co = `/api/companies/${WORKING.id}`;
+const CONNECTED = { ...NOT_CONNECTED, connected: true, tokenLast4: "3456", status: "connected" } as const;
+const SYNC_STATUS = {
+  lastRun: null,
+  lastOkAt: null,
+  nextRunAfter: null,
+  accounts: [],
+  pendingReviewBatches: 0,
+  reviewBatches: [],
+  lastInvoiceSync: null,
+  running: null,
+  lastCategorize: null,
+};
+
+/** Every page the tests open, each a plain heading in a PageHeader (so the pills and the period picker can show). */
+const SCREENS: RouteObject[] = [
+  { index: true, element: <PageHeader title="Home page" /> },
+  ...[
+    "transactions",
+    "transactions/mercury-comparison",
+    "reports/profit-and-loss",
+    "reports/general-ledger",
+    "settings",
+    "help",
+    "onboarding",
+    "chart-of-accounts",
+  ].map((path) => ({ path, element: <PageHeader title={`Page ${path}`} /> })),
+];
+
+const classic = () => localStorage.setItem(STYLE_STORAGE_KEY, "classic");
+const books = () => screen.getByRole("navigation", { name: "Books" });
+const banner = () => screen.getByRole("banner");
+const link = (name: string | RegExp) => within(books()).getByRole("link", { name });
+const current = () =>
+  within(books())
+    .getAllByRole("link")
+    .filter((a) => a.getAttribute("aria-current") === "page")
+    .map((a) => a.textContent);
+
+/** Conditions on: a Mercury token (Mercury comparison, Invoices) with nothing waiting. */
+const connectedRoutes = (): Record<string, unknown> => ({
+  ...defaultRoutes(),
+  [`GET ${co}/mercury/connection`]: CONNECTED,
+  [`GET ${co}/mercury/sync/status`]: SYNC_STATUS,
+  [`GET ${co}/needs-you`]: { items: [], count: 0, syncedAt: null },
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Coach (the default)", () => {
+  test("shows the Main tabs and a Classic view button, and no Books sidebar", async () => {
+    renderInShell("/", defaultRoutes(), SCREENS);
+    expect(await screen.findByRole("heading", { level: 1, name: "Home page" })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(within(banner()).getByRole("button", { name: "Classic view" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Books" })).toBeNull();
+    expect(document.querySelector(".mb-app--classic")).toBeNull();
+  });
+
+  test("Classic view switches to the sidebar and stores the choice", async () => {
+    renderInShell("/", defaultRoutes(), SCREENS);
+    await userEvent.click(await within(banner()).findByRole("button", { name: "Classic view" }));
+    expect(await screen.findByRole("navigation", { name: "Books" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBe("classic");
+  });
+
+  test("the new words are plain", () => {
+    expect(findRetiredWords("Classic view Coach view Open menu Menu")).toEqual([]);
+  });
+});
+
+describe("Classic", () => {
+  test("shows the Books sidebar with its groups and links, and no tabs or pills", async () => {
+    classic();
+    renderInShell("/transactions", defaultRoutes(), SCREENS);
+    expect(await screen.findByRole("heading", { level: 1, name: "Page transactions" })).toBeInTheDocument();
+    const nav = books();
+    for (const group of ["Transactions", "Month end", "Reports", "Accountant", "Taxes", "Setup"]) {
+      expect(within(nav).getByText(group)).toBeInTheDocument();
+    }
+    expect(within(nav).queryByRole("link", { name: "Transactions" })).toBeNull();
+    expect(link("General ledger")).toHaveAttribute("href", "/reports/general-ledger");
+    expect(link("Chart of accounts")).toHaveAttribute("href", "/chart-of-accounts");
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "In this section" })).toBeNull();
+    expect(document.querySelector(".mb-app.mb-app--classic")).not.toBeNull();
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main");
+  });
+
+  test("keeps the period picker on Profit & loss, and links keep the period", async () => {
+    classic();
+    renderInShell("/reports/profit-and-loss?from=2026-03-01&to=2026-03-31", defaultRoutes(), SCREENS);
+    expect(await screen.findByRole("button", { name: "This month" })).toBeInTheDocument();
+    expect(link("Balance sheet")).toHaveAttribute("href", "/reports/balance-sheet?from=2026-03-01&to=2026-03-31");
+  });
+
+  test("only the open page's link is current", async () => {
+    classic();
+    renderInShell("/reports/general-ledger", defaultRoutes(), SCREENS);
+    await screen.findByRole("heading", { level: 1, name: "Page reports/general-ledger" });
+    expect(current()).toEqual(["General ledger"]);
+    expect(link("All transactions")).not.toHaveAttribute("aria-current");
+  });
+
+  test("Mercury comparison doesn't light All transactions", async () => {
+    classic();
+    renderInShell("/transactions/mercury-comparison", connectedRoutes(), SCREENS);
+    expect(await within(books()).findByRole("link", { name: "Mercury comparison" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(current()).toEqual(["Mercury comparison"]);
+  });
+
+  test("Invoices and Mercury comparison hide until their conditions hold", async () => {
+    classic();
+    const { calls } = renderInShell("/", defaultRoutes(), SCREENS);
+    await waitFor(() => expect(calls.some((c) => c.path === `${co}/invoices`)).toBe(true));
+    expect(within(books()).queryByRole("link", { name: "Invoices" })).toBeNull();
+    expect(within(books()).queryByRole("link", { name: "Mercury comparison" })).toBeNull();
+  });
+
+  test("Invoices and Mercury comparison show with a Mercury token", async () => {
+    classic();
+    renderInShell("/", connectedRoutes(), SCREENS);
+    expect(await within(books()).findByRole("link", { name: "Invoices" })).toHaveAttribute("href", "/invoices");
+    expect(link("Mercury comparison")).toHaveAttribute("href", "/transactions/mercury-comparison");
+  });
+
+  test("Invoices shows once the business has an invoice", async () => {
+    classic();
+    renderInShell("/", { ...defaultRoutes(), [`GET ${co}/invoices`]: [{ id: "inv-1" }] }, SCREENS);
+    expect(await within(books()).findByRole("link", { name: "Invoices" })).toBeInTheDocument();
+    expect(within(books()).queryByRole("link", { name: "Mercury comparison" })).toBeNull();
+  });
+
+  test("To review carries the waiting count", async () => {
+    classic();
+    renderInShell(
+      "/",
+      { ...defaultRoutes(), [`GET ${co}/needs-you`]: { items: [], count: 3, syncedAt: null } },
+      SCREENS,
+    );
+    const review = await within(books()).findByRole("link", { name: "To review, 3 waiting" });
+    expect(review).toHaveAttribute("href", "/questions");
+    expect(review).toHaveTextContent(/^To review3$/);
+  });
+
+  test("Help sits in the footer, then Coach view, which switches back and stores the choice", async () => {
+    classic();
+    renderInShell("/help", defaultRoutes(), SCREENS);
+    const help = await screen.findByRole("link", { name: "Help", current: "page" });
+    expect(help).toHaveAttribute("href", "/help");
+    await userEvent.click(screen.getByRole("button", { name: "Coach view" }));
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Books" })).toBeNull();
+    expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBe("coach");
+  });
+
+  test("the top bar keeps the business switcher and ?", async () => {
+    classic();
+    renderInShell("/", defaultRoutes(), SCREENS);
+    expect(await within(banner()).findByRole("button", { name: "Businesses" })).toBeInTheDocument();
+    expect(within(banner()).getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
+    expect(within(banner()).queryByRole("button", { name: "Classic view" })).toBeNull();
+    expect(within(banner()).queryByRole("button", { name: "Open menu" })).toBeNull();
+  });
+
+  test("a ?style=classic link opens Classic and leaves the address clean", async () => {
+    renderInShell("/settings?style=classic", defaultRoutes(), SCREENS);
+    expect(await screen.findByRole("navigation", { name: "Books" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/settings$/));
+    expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBe("classic");
+  });
+
+  test("onboarding has no sidebar and no menu", async () => {
+    classic();
+    renderInShell("/onboarding", defaultRoutes(), SCREENS);
+    expect(await screen.findByRole("heading", { level: 1, name: "Page onboarding" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Books" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+  });
+});
+
+describe("Classic below 800px", () => {
+  test("folds the sidebar into a Menu button and a panel that closes on a link", async () => {
+    stubPhone();
+    classic();
+    renderInShell("/", defaultRoutes(), SCREENS);
+    const open = await within(banner()).findByRole("button", { name: "Open menu" });
+    expect(screen.queryByRole("navigation", { name: "Books" })).toBeNull();
+    expect(document.querySelector(".mb-sidebar")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Classic view" })).toBeNull();
+    await userEvent.click(open);
+    expect(open).toHaveAttribute("aria-expanded", "true");
+    expect(within(books()).getByText("Accountant")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Coach view" })).toBeInTheDocument();
+    await userEvent.click(link("Chart of accounts"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Page chart-of-accounts" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Books" })).toBeNull());
+    expect(within(banner()).getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("onboarding has no Menu button", async () => {
+    stubPhone();
+    classic();
+    renderInShell("/onboarding", defaultRoutes(), SCREENS);
+    await screen.findByRole("heading", { level: 1, name: "Page onboarding" });
+    expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+  });
+});
+
+const themeDir = resolve(process.cwd(), "src/theme");
+const css = readFileSync(resolve(themeDir, "classic.css"), "utf8");
+
+/** `source` without its `@media (prefers-reduced-motion: no-preference) { … }` blocks (braces counted). */
+function withoutMotionBlocks(source: string): string {
+  const opener = /@media\s*\(\s*prefers-reduced-motion:\s*no-preference\s*\)\s*\{/g;
+  let out = "";
+  let at = 0;
+  for (let m = opener.exec(source); m; m = opener.exec(source)) {
+    out += source.slice(at, m.index);
+    let depth = 1;
+    let i = m.index + m[0].length;
+    for (; i < source.length && depth > 0; i++) {
+      if (source[i] === "{") depth++;
+      else if (source[i] === "}") depth--;
+    }
+    at = i;
+    opener.lastIndex = i;
+  }
+  return out + source.slice(at);
+}
+
+const hasMotion = (source: string): boolean => /(^|[\s;{])(transition|animation)(-[a-z-]+)?\s*:/m.test(source);
+
+describe("classic.css", () => {
+  test("index.css imports classic.css after app.css and before coach.css", () => {
+    const imports = [...readFileSync(resolve(themeDir, "index.css"), "utf8").matchAll(/@import\s+"([^"]+)"/g)].map(
+      (m) => m[1],
+    );
+    const at = (name: string) => imports.indexOf(name);
+    expect(at("./classic.css")).toBeGreaterThan(at("./app.css"));
+    expect(at("./classic.css")).toBeLessThan(at("./coach.css"));
+    expect(imports.at(-1)).toBe("./coach.css");
+  });
+
+  test("uses tokens, not hex colours or raw rgb", () => {
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(code).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(code).not.toMatch(/\brgba?\(/i);
+    expect(code).toMatch(/var\(--coach-/);
+  });
+
+  test("scopes every rule under .mb-app--classic", () => {
+    const code = withoutMotionBlocks(css.replace(/\/\*[\s\S]*?\*\//g, ""));
+    const selectors = [...code.matchAll(/(^|})\s*([^{}@]+)\{/g)].map((m) => (m[2] ?? "").trim());
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const selector of selectors) {
+      for (const part of selector.split(",")) expect(part.trim(), selector).toMatch(/^\.mb-app--classic\b/);
+    }
+  });
+
+  test("moves only for people who haven't asked for less motion", () => {
+    expect(hasMotion(withoutMotionBlocks("a { color: red; } .x { transition: color 1s; }"))).toBe(true);
+    expect(
+      hasMotion(withoutMotionBlocks("@media (prefers-reduced-motion: no-preference) { .x { transition: color 1s; } }")),
+    ).toBe(false);
+    expect(hasMotion(withoutMotionBlocks(css))).toBe(false);
+  });
+
+  test("marks the current link with a bar and weight as well as aria-current, never colour alone", () => {
+    expect(css).toMatch(/\.mb-nav__link\[aria-current="page"\]\s*\{[^}]*font-weight:\s*700/);
+    expect(css).toMatch(/\.mb-nav__link\[aria-current="page"\]::before\s*\{[^}]*background:\s*var\(--coach-teal\)/);
+  });
+});

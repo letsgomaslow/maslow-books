@@ -4,4 +4,6 @@
 @import "./maslow/tokens/typography.css";
 @import "./maslow/tokens/spacing.css";
 @import "./app.css";
+/* The Classic style, scoped under .mb-app--classic; before coach.css, which stays last. */
+@import "./classic.css";
 @import "./coach.css";
