@@ -138,9 +138,9 @@ offers it. No migration. Rulings R1–R20 (see the outcome doc).
 | Coach 2 + 2b | 1373 | 1054 | 429 | 126 |
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
-| OFX import | (Task 15) | (Task 15) | (Task 15) | (Task 15) |
+| OFX import | 1652 (+2 skipped) | 1110 | 443 | 127 of 128 (workflows #8 also fails at the base) |
 | QuickBooks files | 1454 (+2 skipped: parity, migrate without a direct URL) | 1107 | 441 | 128 |
-| Local models | TBD (Task 11) | TBD (Task 11) | TBD (Task 11) | TBD (Task 11) |
+| Local models | 1514 (2 skipped) | 1116 | 445 | 128 |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 

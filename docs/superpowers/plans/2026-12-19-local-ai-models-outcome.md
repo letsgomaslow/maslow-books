@@ -1,8 +1,9 @@
 # Local models (Ollama, LM Studio): outcome
 
 **Status:** built on `feature/local-ai-models`. **Not merged.** It waits for the owner's OK, after
-`feature/hosted-h2a-identity` and the OFX import (merge order). This is a placeholder: Task 11 (Close) fills in the
-test counts, the walkthrough results and the owner's live check.
+`feature/hosted-h2a-identity` and the OFX import (merge order). Closed 2026-12-19 (Task 11): all checks green (counts
+below). No real Ollama or LM Studio was called by any test or check; the live run on a real model is an optional
+owner check, listed under Owner steps.
 **Spec:** `docs/superpowers/specs/2026-12-19-local-ai-and-quickbooks-files-design.md` §3
 **Plan:** `docs/superpowers/plans/2026-12-19-local-ai-models.md`
 
@@ -24,7 +25,8 @@ on this computer.
 | 8. Settings › AI providers | An "On this computer" group: Use Ollama, Use LM Studio or a typed address; Check again; a model for text and one for receipt photos; "Files stay on this computer"; local selectable for every task. | `6e94998` |
 | 9. e2e | Set up a local model through Settings and read two receipts with it (mock server; e2e ports 5210–5218). | `3aa519a` |
 | 10. Docs | README, project history, the hosted design's "never in books-cloud" line, this file. | `8948993` |
-| Review fixes | Check again counts only a model list as running (R20); an empty list says to download a model; the real provider list and loading the settings at start are tested; every local-model test's fetch refuses Ollama's and LM Studio's own ports; the hosted guard forbids more names. | `d69935c`, `856853f`, `25fb06f`, `01dd8d3`, and the docs commit |
+| Review fixes | Check again counts only a model list as running (R20); an empty list says to download a model; the real provider list and loading the settings at start are tested; every local-model test's fetch refuses Ollama's and LM Studio's own ports; the hosted guard forbids more names. | `d69935c`, `856853f`, `25fb06f`, `01dd8d3`, `b66221f` |
+| 11. Close | Full checks and counts, notes from the build, the demo walkthrough, owner steps and rebase notes in this file. | `docs: outcome of the local-model provider` |
 
 No migration was added (R1).
 
@@ -277,20 +279,128 @@ Added during the build:
     Download one in Ollama or LM Studio (for example llama3.1), then Check again."
   - Cost if wrong: a server that answers `/models` with a 5xx but could run chat shows a problem line it doesn't need.
 
+### Notes from the build (no ruling needed)
+
+Each task's implementer reported these; none changes the plan's intent.
+
+- **Task 3:** the mock records routes by their full path, `/v1` included (`mock.on("GET", "/v1/models", …)`), unlike
+  the Mercury mock, which strips `/api/v1`. Routes and recorded requests last for the mock's life, so tests call
+  `reset()` between cases.
+- **Task 4:**
+  - `loadLocalModelSettings` lives in `CORE/settings/local-model.ts` (the plan allowed it or `registry.ts`). The
+    adapter keeps its own copy of the default settings, so the two files don't import each other at runtime.
+  - Wording chosen: "Running", "Not running. Start Ollama or LM Studio, then Check again", "Ollama or LM Studio didn't
+    accept the key", and "(Local model)" added to error messages.
+  - Three planned tests could not fail as written (the mock only sees requests to its own port). The redirect test
+    now redirects back to the mock, and "contacts nobody" uses a counting fetch that always fails.
+  - Extra tests: the descriptor and capabilities, a new address forgetting the remembered models, an answer with no
+    choices, and the 404 wording.
+- **Task 5:** the receipt test checks "CORNER BISTRO" (the synthetic PDF prints it in capitals). Extra tests: a PDF
+  that can't be opened, a file that is neither PDF nor image, and the adapter's own refusal of a photo with no photo
+  model. The scan test proves no chat request is sent; the status probe's `GET /v1/models` still runs first (R9).
+- **Task 6:** the tie-out test's second PDF is the `card` statement, because staging the same bytes twice returns the
+  first batch.
+- **Task 7:** `PUT /api/ai/local` answers the same body as `GET`; a save drops the last "Check again" result;
+  `BOOKS_AI_LOCAL` is checked in real mode too; `/api/ai/local` is served even with no local provider registered
+  (saving there is harmless). The optional `fetch` goes to the local provider only.
+- **Task 8:** `UI/api/keys.ts` gained `"local"` in `queryKeys.ai` (a file outside the plan's list). The key controls
+  are handed to the local row as a prop, so two files don't import each other. Help lists every glossary entry, so the
+  new one appears there with no other change.
+- **Task 9:** the receipt cards show totals in an input, so the test reads `getByLabel("Total")` and the "Read by
+  Local model (Ollama or LM Studio)" line. The e2e copy also excludes `.git`. The worker count (4) is written into
+  `E2E/fixtures.ts` as `WORKERS` to match `playwright.config.ts`; a worker count raised on the command line is not
+  covered by the 5180 check.
+- **Every task:** `packages/books-core/src/cli.ts` shows a mode-bit change (100644 to 100755) that was in the
+  worktree before the build. It isn't ours (repo CLAUDE.md) and was never committed.
+
 ## Owner steps
 
-To be filled in by Task 11. Expected:
+None is needed to finish this branch. All of the following are optional, or wait for the merge order:
 
-- Install Ollama or LM Studio and pull a text model (`llama3.1` or `qwen2.5`) and, for receipt photos, one that reads
-  images (`qwen2.5vl` or `gemma3`).
-- In Settings › AI providers › On this computer: choose Ollama or LM Studio, click Check again, pick the models, turn
-  it on and choose it for each task.
-- The live check (statements, a receipt photo, Suggest categories, how long the sync's categorize step took) is the
-  owner's, on a copy; tests never call a real model.
+- **Merge OK** (after H2a and the OFX import land, and after the rebase steps below).
+- **Optional live check on a real model** (spec §7; tests never call one). On the demo walkthrough below, or on a copy
+  of the books:
+  1. Install Ollama or LM Studio and pull a text model (`llama3.1` or `qwen2.5`) and, for receipt photos, one that
+     reads images (`qwen2.5vl` or `gemma3`).
+  2. In Settings › AI providers › On this computer: choose Ollama or LM Studio, click **Check again**, pick the
+     models, turn **Use** on and choose it for each task.
+  3. Run "Test a run", read one text-PDF statement with "Read with Local model", one receipt photo, one PDF receipt
+     and one Sync categorize (note how long the categorize step took, R8).
+  4. Per task, note the model, whether it worked, the time taken and any failure code (never the file, the answer or a
+     figure). A photo model that doesn't follow the schema, or a context limit that cut a statement, becomes a ruling
+     or a backlog line.
+  - Already known from the orchestrator's live note (R17): Ollama with `qwen2.5:1.5b` and `:3b` follows the JSON
+    schema on `/v1/chat/completions`, and picks categories well only when the prompt lists them, which the app's
+    prompts do.
 
-## How to walk through it on a copy
+## How to walk through it on the demo business
 
-To be filled in by Task 11: a copied `.data` on port 5191 or up, never 5180.
+No real books are used: the server starts on a new, empty data folder, and the demo business ("Riverbend Studio
+(Demo)") is built offline from synthetic statements. Port **5191** (or the next free one in 5191+), never 5180.
+`BOOKS_AI_PROVIDERS` stays **unset**, so the real local provider is registered; with no Ollama or LM Studio running it
+contacts nothing until **Check again**.
+
+1. Copy the branch (destination outside every worktree; never the reverse):
+
+   ```sh
+   rsync -a --delete --exclude .git --exclude .data --exclude .env --exclude '.env.*' \
+     /Users/kesh/Documents/maslow-books-wt/local-ai/ "$HOME/local-ai-walkthrough-copy/"
+   mkdir -p "$HOME/local-ai-walkthrough-data"
+   ```
+
+2. Start it, in one terminal, with the guard (note the PID to stop it later):
+
+   ```sh
+   cd "$HOME/local-ai-walkthrough-copy"
+   export BOOKS_PORT=5191 \
+     BOOKS_DATA_DIR="$HOME/local-ai-walkthrough-data/books.db" \
+     BOOKS_FILES_DIR="$HOME/local-ai-walkthrough-data/files" \
+     BOOKS_SECRET_STORE=memory BOOKS_MERCURY_SCHEDULER=off \
+     BOOKS_MERCURY_ENV_FILE="$HOME/local-ai-walkthrough-data/no-env-file.env" \
+     BOOKS_MERCURY_BASE_URL=http://127.0.0.1:9/api/v1
+   unset BOOKS_AI_PROVIDERS BOOKS_AI_LOCAL
+   [ "$BOOKS_PORT" = 5191 ] && [ "$BOOKS_DATA_DIR" != "${BOOKS_DATA_DIR#$HOME/local-ai-walkthrough-data/}" ] && [ "$BOOKS_FILES_DIR" != "${BOOKS_FILES_DIR#$HOME/local-ai-walkthrough-data/}" ] || { echo "refusing: point BOOKS_PORT, BOOKS_DATA_DIR and BOOKS_FILES_DIR at the walkthrough folder"; exit 1; }
+   (test -d node_modules || npm ci) && npm start
+   ```
+
+3. Open `http://127.0.0.1:5191`. On **Welcome**, click **Explore the demo business**.
+4. **Settings › AI providers.** Check:
+   - an **On this computer** group with "Local model (Ollama or LM Studio)" and "Files stay on this computer";
+   - **Use Ollama** fills `http://localhost:11434/v1`, **Use LM Studio** fills `http://localhost:1234/v1`;
+   - typing `http://192.168.1.5:11434` is refused with a plain message (addresses on this computer only, R2);
+   - **Check again** with nothing running shows **Not running** and how to start it (R9, R20);
+   - **Use** stays off until a text model is chosen; the help text suggests `llama3.1` or `qwen2.5` for text and
+     `qwen2.5vl` or `gemma3` for receipt photos, and says a local run can take a few minutes;
+   - the local model is offered for each task (statements, receipts, suggesting categories).
+5. With Ollama or LM Studio running (optional, the owner's live check above): Check again lists its models; choose
+   them, turn Use on, and read a receipt or a demo statement with it. Usage shows the runs at $0.00.
+6. Stop the server by its PID, then delete `$HOME/local-ai-walkthrough-copy` and `$HOME/local-ai-walkthrough-data`.
+
+## Rebase notes (merge order: H2a, then the OFX import, then this branch)
+
+Agents never push or merge; each merge needs the owner's OK. Copy this list into the PR body if one is opened.
+
+- **After H2a lands**, expect conflicts in:
+  - `CORE/ai/run.ts`: keep H2a's `assertWritableCompany` in `testProviderRun`; this branch's edits are
+    `STATE_CODES`, `inputRefusal` and `runOnProvider`.
+  - `CORE/settings/app-settings.ts`: H2a locks the `ai` row in `updateAiSettings`. Give `updateLocalModelSettings`
+    the same lock on the `ai.local` row, with a test in H2a's `write-lock.test.ts` style.
+  - `SRV/app.ts`, `SRV/errors.ts`, `SRV/routes/ai.ts`, `SRV/main.ts`: keep H2a's shape and re-add the local
+    registration, the 422 mapping, `SERVER_NOT_RUNNING` in `AI_REFUSALS`, the `/local` routes and the one
+    `loadLocalModelSettings` call. Also `SRV-T/ai.test.ts`, `SRV-T/errors.test.ts`, `SRV-T/helpers.ts`.
+  - `CORE-T/receipts.test.ts`: the two local-receipt tests must pass on H2a's rewritten `receipts.ts`.
+  - `E2E/fixtures.ts` if H2a changed it (this branch made its ports configurable).
+  - `docs/superpowers/specs/2026-12-01-hosted-multi-business-design.md`: keep both sides.
+  - **books-cloud (mandatory, R13):** re-run `CORE-T/ai-local-hosted.test.ts` and confirm it now scans real files
+    under `apps/books-cloud` (at least one). If books-cloud builds an AI registry by then, add a books-cloud test that
+    it holds no provider of kind `"local"`. Record the result here.
+- **After the OFX import lands**, expect conflicts in `CORE/import/review.ts` (next to `aiOfferFor`),
+  `CORE/index.ts` and `UI/api/client.ts` (both append; keep both), `UI/api/types.ts` and the API contract if OFX
+  touched them, and `UI/help/glossary.ts`, `README.md`, `docs/project-history.md` (keep both sides' appended entries,
+  OFX's first). `CORE/import/ai/statement.ts` is not edited here and should apply cleanly. This branch doesn't edit
+  the shared plain-words guard files.
+- **Whichever lands last re-takes the count baselines from `main`** before writing counts into this file, the project
+  history and CLAUDE.md.
 
 ## Backlog
 
@@ -307,8 +417,18 @@ To be filled in by Task 11: a copied `.data` on port 5191 or up, never 5180.
 
 ## Test counts
 
-To be filled in by Task 11.
+Taken 2026-12-19 on `feature/local-ai-models` (head `b66221f` plus this doc), against the plan's baseline on `main`
+(core 1400 +2 skipped, ui 1101, local 431, e2e 127). Re-take both after the rebases.
 
 | After | core | ui | local | e2e |
 |---|---|---|---|---|
-| Local models | | | | |
+| Local models | 1514 (+2 skipped) | 1116 | 445 | 128 |
+
+- `npm test`: core 1514 passed, 2 skipped (106 files, 1 skipped); ui 1116 (69 files); local 445 (32 files). All green.
+- `npm run test:pg -w @maslow/books-core` (node-postgres over in-memory PGlite, no server needed): 1514 passed,
+  2 skipped.
+- `npm run typecheck`: clean. `npx biome check packages apps scripts biome.json package.json`: 762 files, clean.
+- e2e, run from an rsync copy with `BOOKS_E2E_BASE_PORT=5210 BOOKS_E2E_SHARED_BASE_PORT=5215`: 128 passed (2.4 min),
+  127 before plus `local-ai.spec.ts`. The copy was deleted afterwards.
+- `git status --porcelain packages/books-core/drizzle` prints nothing (no migration, R1). `git grep` for `11434` and
+  `:1234` finds them only in `CORE/ai/local-address.ts`, tests, e2e and docs.
