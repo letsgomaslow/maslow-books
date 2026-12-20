@@ -35,6 +35,7 @@ import {
   type PayeeFieldCode,
   PayeeFieldError,
   ProfileFieldError,
+  QuickBooksExportError,
   ReceiptError,
   type ReceiptErrorCode,
   ReconcileError,
@@ -149,6 +150,10 @@ const TAX: Record<TaxErrorCode, number> = {
   TAX_YEAR_UNSUPPORTED: 422,
   UNKNOWN_TAX_LINE: 422,
   NO_TAX_CLASSIFICATION: 409,
+};
+const QUICKBOOKS_EXPORT: Record<QuickBooksExportError["code"], number> = {
+  BAD_RANGE: 400,
+  ENTRY_TOO_LONG: 422,
 };
 const RECEIPT: Record<ReceiptErrorCode, number> = {
   RECEIPT_INVALID: 422,
@@ -321,6 +326,7 @@ function codedCases(): Case[] {
     ...perCode("LedgerEditError", LEDGER_EDIT, (c) => new LedgerEditError(c, RAW)),
     ...perCode("ImportBatchError", IMPORT_BATCH, (c) => new ImportBatchError(c, RAW)),
     ...perCode("TaxError", TAX, (c) => new TaxError(c, RAW)),
+    ...perCode("QuickBooksExportError", QUICKBOOKS_EXPORT, (c) => new QuickBooksExportError(c, RAW)),
     ...perCode("ReceiptError", RECEIPT, (c) => new ReceiptError(c, RAW)),
     ...perCode("ReconcileError", RECONCILE, (c) => new ReconcileError(c, RAW)),
     ...perCode("InvoiceMatchError", INVOICE_MATCH, (c) => new InvoiceMatchError(c, RAW)),

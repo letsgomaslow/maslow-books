@@ -49,6 +49,7 @@ import type {
   MercuryProfileApplyInput,
   MercurySyncStatus,
   PayeeInput,
+  QuickBooksFilesQuery,
   ReceiptFieldsInput,
   ReceiptStatus,
   ReconcileStatementInput,
@@ -1257,6 +1258,16 @@ export function useCpaPackage(): (q: CpaPackageQuery) => Promise<DownloadedFile>
   return (q) => {
     if (!c) return Promise.reject(new ApiError(0, "NO_COMPANY", "No company is selected"));
     return client.cpaPackage(c, q);
+  };
+}
+
+/** Fetches the selected company's files for QuickBooks (a zip) for a date range; not cached, it changes nothing. */
+export function useQuickBooksFiles(): (q: QuickBooksFilesQuery) => Promise<DownloadedFile> {
+  const client = useBooksApi();
+  const c = useCompanyId();
+  return (q) => {
+    if (!c) return Promise.reject(new ApiError(0, "NO_COMPANY", "No company is selected"));
+    return client.quickBooksFiles(c, q);
   };
 }
 

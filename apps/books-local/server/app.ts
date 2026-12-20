@@ -43,6 +43,7 @@ import { lineRoutes } from "./routes/lines.ts";
 import { type MercuryDeps, mercuryRoutes } from "./routes/mercury.ts";
 import { needsYouRoutes } from "./routes/needs-you.ts";
 import { payeeRoutes } from "./routes/payees.ts";
+import { quickBooksFilesRoutes } from "./routes/quickbooks-files.ts";
 import { receiptRoutes } from "./routes/receipts.ts";
 import { reconciliationRoutes } from "./routes/reconciliation.ts";
 import { reportRoutes } from "./routes/reports.ts";
@@ -165,6 +166,7 @@ function scopedRoutes(db: BooksDb, opts: AppOptions, shared: Shared): express.Ro
   router.use(receiptRoutes(db, shared));
   router.use(fileRoutes(shared.store));
   router.use(cpaPackageRoutes(db, shared.store));
+  router.use(quickBooksFilesRoutes(db));
   router.use(mercuryRoutes(db, mercuryDeps(db, opts)));
   return router;
 }

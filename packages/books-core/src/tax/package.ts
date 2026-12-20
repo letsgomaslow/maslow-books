@@ -1,14 +1,12 @@
-import { eq, sql } from "drizzle-orm";
-import { zipSync } from "fflate";
+import { sql } from "drizzle-orm";
 import { formatLongDate, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
-import { companies } from "../db/schema.ts";
+import { quickBooksFiles } from "../export/quickbooks/files.ts";
+import { QuickBooksExportError } from "../export/quickbooks/types.ts";
 import type { FileStore } from "../files/store.ts";
 import { writeAudit } from "../ledger/audit.ts";
-import { loadCompany } from "../ledger/company-state.ts";
 import { type Cents, formatCents } from "../money.ts";
-import { getBusinessProfile } from "../profile/business-profile.ts";
-import { type BusinessProfile, maskEin } from "../profile/fields.ts";
+import { maskEin } from "../profile/fields.ts";
 import { balanceSheet, incomeStatement, trialBalance } from "../reports/index.ts";
 import { TAX_DISCLAIMER } from "./catalog/index.ts";
 import { contractorSummary } from "./contractors.ts";
@@ -16,6 +14,7 @@ import { listPriorPeriodCorrections, priorPeriodCorrectionsCsv } from "./correct
 import { balanceSheetCsv, centsToDecimal, profitAndLossCsv, taxSummaryCsv, trialBalanceCsv } from "./csv.ts";
 import { TaxError } from "./errors.ts";
 import { contractorsCsv, generalLedgerCsv, type PackagedReceipt, receiptsIndexCsv } from "./package-csv.ts";
+import { type Business, loadBusiness, type PackageFile, slugOf, text, zip } from "./package-files.ts";
 import { listPayees } from "./payees.ts";
 import { type TaxSummary, taxSummary } from "./summary.ts";
 import { type OwnerPayFacts, type YearEndChecklist, yearEndChecklist } from "./year-end.ts";
@@ -25,46 +24,11 @@ export interface CpaPackageOptions {
   includeReceipts: boolean;
   /** The day the package says it was made (default `localToday()`); a test seam, so the bytes can be compared. */
   today?: string;
+  /** Data rows per QuickBooks Online file (default 998); a test seam for an entry too long for one file. */
+  quickBooksMaxRows?: number;
 }
 
-/** One file of the package: its path in the zip, what it is (for the README) and its bytes. */
-interface PackageFile {
-  path: string;
-  about: string;
-  bytes: Uint8Array;
-}
-
-const text = (s: string): Uint8Array => new TextEncoder().encode(s);
-
-/** `Riverbend Studio, Inc.` → `riverbend-studio-inc`; never empty. */
-export function slugOf(name: string, fallback = "business"): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48)
-    .replace(/-+$/g, "");
-  return slug === "" ? fallback : slug;
-}
-
-interface Business {
-  name: string;
-  booksStartDate: string;
-  accountingBasis: string;
-  closeDate: string | null;
-  taxesFiledThrough: string | null;
-  profile: BusinessProfile;
-}
-
-async function loadBusiness(db: BooksDb, companyId: string): Promise<Business> {
-  await loadCompany(db, companyId);
-  const [row] = await db.select().from(companies).where(eq(companies.id, companyId));
-  if (!row) throw new Error(`Unknown company ${companyId}`);
-  const profile = await getBusinessProfile(db, companyId);
-  const name = profile.tradeName ?? profile.legalName ?? row.name;
-  const { booksStartDate, accountingBasis, closeDate, taxesFiledThrough } = row;
-  return { name, booksStartDate, accountingBasis, closeDate, taxesFiledThrough, profile };
-}
+export { slugOf };
 
 /**
  * `business-details.txt`: the profile as the tax professional reads it; the EIN is always masked (decision O2).
@@ -328,17 +292,35 @@ function readme(r: ReadmeInput): string {
   return `${sections.map((s) => s.join("\n")).join("\n\n")}\n`;
 }
 
-/** The zip, with every file's time set to noon of `today` (local fields, as zip stores them): same input, same bytes. */
-function zip(files: PackageFile[], today: string): Uint8Array {
-  const [y, m, d] = today.split("-").map(Number);
-  const mtime = new Date(y ?? 1980, (m ?? 1) - 1, d ?? 1, 12);
-  return zipSync(Object.fromEntries(files.map((f) => [f.path, [f.bytes, { mtime }]])));
+/**
+ * The year's files for QuickBooks under `quickbooks/`, dated with the package's own `today` (same bytes, same day).
+ * When the books can't be written as QuickBooks files (an entry too long for one file), the folder holds only a README
+ * that says why, and the rest of the package still builds (R19).
+ */
+async function quickBooksFolder(
+  db: BooksDb,
+  companyId: string,
+  y: number,
+  opts: { today: string; maxRows?: number },
+): Promise<PackageFile[]> {
+  const range = { from: `${y}-01-01`, to: `${y}-12-31` };
+  try {
+    const files = await quickBooksFiles(db, companyId, range, opts);
+    return files.map((f) => ({ ...f, path: `quickbooks/${f.path}` }));
+  } catch (e) {
+    if (!(e instanceof QuickBooksExportError)) throw e;
+    const why = `The files for QuickBooks are not in this package. ${e.message} The other files are complete.\n`;
+    return [
+      { path: "quickbooks/README.txt", about: "Why the files for QuickBooks are not included", bytes: text(why) },
+    ];
+  }
 }
 
 /**
  * The one download for the tax professional: a zip of the README (disclaimer, checklist, what each file is), the
  * business details, the year's P&L, balance sheet and trial balance, the tax summary (when the profile names a form),
- * the general ledger, the 1099 contractors, the prior-period corrections and, on request, the receipts. Tax IDs are
+ * the general ledger, the 1099 contractors, the prior-period corrections, the files for QuickBooks (`quickbooks/`)
+ * and, on request, the receipts. Tax IDs are
  * always masked (owner decision O2). Reads the books only, so it works on the mirror; audited `cpa_package.download`.
  */
 export async function buildCpaPackage(
@@ -357,6 +339,7 @@ export async function buildCpaPackage(
   const contents = [
     ...(await bookFiles(db, companyId, taxYear, summary)),
     ...(await detailFiles(db, companyId, taxYear)),
+    ...(await quickBooksFolder(db, companyId, taxYear, { today, maxRows: opts.quickBooksMaxRows })),
     ...(receipts?.files ?? []),
   ];
   const receiptCounts = receipts === null ? null : { found: receipts.found, missing: receipts.missing };

@@ -38,6 +38,7 @@ and plan files are in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 | 11-30 | **Coach Phase 3**: Tax money in the Coach look, your accountant's name | 22e8b69 | `coach-phase-3-outcome.md` |
 | 11-30 | Owner's Tax money calls | 8dc02b0 | `coach-phase-3-outcome.md` › Owner calls |
 | 12-19 | **Bank-file import**: the bank's QuickBooks or Quicken file (`.qbo`, `.qfx`, `.ofx`) | (pending) | `bank-file-import-ofx-outcome.md` |
+| 12-19 | **Files for QuickBooks**: Desktop IIF and Online journal-entry CSVs, also in the CPA package | (not merged yet) | `quickbooks-export-outcome.md` |
 
 ## What each milestone gave the owner
 
@@ -111,6 +112,12 @@ from adding anything twice. The ending balance comes from the file when its date
 books. The first file for an account asks the owner to check the account and then remembers it; a file already added
 to another account is refused. Hosted H5 points at this reader instead of building its own. Rulings R1–R21.
 
+**Files for QuickBooks (12-19).** Money › For your accountant offers "Files for QuickBooks" for a tax year, and the
+CPA package carries the same files in `quickbooks/`: a QuickBooks Desktop IIF file and QuickBooks Online
+journal-entry CSVs (one per month, under 1,000 lines each) with a chart-of-accounts CSV, an entry-number list and a
+README with the import order. The accountant gets the categories already done, as balanced entries whose totals match
+the trial balance. Tax IDs are never written. Rulings R1–R19.
+
 ## Test suite growth
 
 | After | core | ui | local | e2e |
@@ -124,6 +131,7 @@ to another account is refused. Hosted H5 points at this reader instead of buildi
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
 | OFX import | (Task 15) | (Task 15) | (Task 15) | (Task 15) |
+| QuickBooks files | 1454 (+2 skipped: parity, migrate without a direct URL) | 1107 | 441 | 128 |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 

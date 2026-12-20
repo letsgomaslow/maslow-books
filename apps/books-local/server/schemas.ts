@@ -516,5 +516,22 @@ export const cpaPackageQuery = z.object({
     .transform((v) => v === "true"),
 });
 
+/** Five years on from an ISO date, as a string to compare with (Feb 29 stays Feb 29, which still sorts right). */
+function fiveYearsOn(from: string): string {
+  return `${Number(from.slice(0, 4)) + 5}${from.slice(4)}`;
+}
+
+/**
+ * `GET /quickbooks-files`: the range of the files (R11). Both ends are needed, the end is on or after the start, and
+ * the range is at most 5 years long. The messages reach the owner's screen, so they use plain words.
+ */
+export const quickBooksFilesQuery = z.object({ from: isoDate, to: isoDate }).superRefine(({ from, to }, ctx) => {
+  if (from > to) {
+    ctx.addIssue({ code: "custom", path: ["to"], message: "Choose an end date on or after the start date." });
+  } else if (to > fiveYearsOn(from)) {
+    ctx.addIssue({ code: "custom", path: ["to"], message: "Choose a range of 5 years or less." });
+  }
+});
+
 /** `GET /reports/prior-period-corrections` (and `.csv`): corrections dated in the window, both ends optional. */
 export const correctionsQuery = z.object({ from: isoDate.optional(), to: isoDate.optional() });

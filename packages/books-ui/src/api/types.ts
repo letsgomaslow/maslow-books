@@ -1994,6 +1994,12 @@ export interface CpaPackageQuery {
   includeReceipts: boolean;
 }
 
+/** `GET /quickbooks-files?from&to`: the files' range; there is no tax-ID option (they are always masked). */
+export interface QuickBooksFilesQuery {
+  from: IsoDate;
+  to: IsoDate;
+}
+
 export type Installment = 1 | 2 | 3 | 4;
 
 /** One estimated-tax due date: the income period it covers (or the corporation's installment). */
