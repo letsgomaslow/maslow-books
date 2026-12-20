@@ -90,6 +90,7 @@ export { type ErrorFix, type PlainError, type PlainErrorContext, plainError } fr
 export { GLOSSARY, type GlossaryEntry, type GlossaryMeaning, glossaryEntry } from "./help/glossary";
 export { findRetiredWords } from "./help/retired";
 export { ForYourAccountant } from "./screens/accountant/ForYourAccountant";
+export { QuickBooksFilesScreen } from "./screens/accountant/QuickBooksFilesScreen";
 export { AccountForm, type AccountFormProps, KIND_LABELS } from "./screens/accounts/AccountForm";
 export { AccountsScreen, accountType } from "./screens/accounts/AccountsScreen";
 export {

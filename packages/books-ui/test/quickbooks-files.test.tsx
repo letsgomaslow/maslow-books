@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findRetiredWords } from "../src/help/retired";
 import { QuickBooksFiles } from "../src/screens/accountant/QuickBooksFiles";
+import { QuickBooksFilesScreen } from "../src/screens/accountant/QuickBooksFilesScreen";
 import { apiError, defaultRoutes, MIRROR, mockFetch, requestedUrls, TestProviders, WORKING } from "./helpers";
 
 const co = `/api/companies/${WORKING.id}`;
@@ -112,5 +113,22 @@ describe("Files for QuickBooks", () => {
     expect(text).toContain("Send the whole file to your accountant. The note inside says how to bring it in.");
     expect(findRetiredWords(text)).toEqual([]);
     expect(text).not.toMatch(/IIF|journal/i);
+  });
+});
+
+describe("Files for QuickBooks page (Classic's Reports › Files for QuickBooks)", () => {
+  it("has its own heading and the same download button", async () => {
+    const { fetch } = mockFetch({
+      ...defaultRoutes(),
+      "GET /api/companies": [{ ...WORKING, booksStartDate: "2026-01-01" }, MIRROR],
+      [`GET ${co}/quickbooks-files`]: () => zipReply(),
+    });
+    render(
+      <TestProviders fetch={fetch} initialPath="/reports/quickbooks-files">
+        <QuickBooksFilesScreen />
+      </TestProviders>,
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: /Files for QuickBooks/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Download files for QuickBooks" })).toBeInTheDocument();
   });
 });

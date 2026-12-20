@@ -27,6 +27,7 @@ const GROUPS: [string, [string, string][]][] = [
       ["General ledger", "/reports/general-ledger"],
       ["Trial balance", "/reports/trial-balance"],
       ["Prior-period corrections", "/reports/prior-period-corrections"],
+      ["Files for QuickBooks", "/reports/quickbooks-files"],
     ],
   ],
   [

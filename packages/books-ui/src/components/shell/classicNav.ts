@@ -62,6 +62,7 @@ export const CLASSIC_NAV: ClassicNavEntry[] = [
       { label: "General ledger", to: "/reports/general-ledger" },
       { label: "Trial balance", to: "/reports/trial-balance" },
       { label: "Prior-period corrections", to: "/reports/prior-period-corrections" },
+      { label: "Files for QuickBooks", to: "/reports/quickbooks-files" },
     ],
   },
   {
