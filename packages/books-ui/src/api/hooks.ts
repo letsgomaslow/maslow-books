@@ -44,6 +44,7 @@ import type {
   LedgerCreateInput,
   LedgerUpdateInput,
   LineFilter,
+  LocalModelPatch,
   ManualEntryInput,
   MercuryMappingChoice,
   MercuryProfileApplyInput,
@@ -838,6 +839,19 @@ export const useTestProviderRun = () =>
   useAiWrite((api, v: { providerId: AiProviderId; companyId: string }) =>
     api.testAiProvider(v.providerId, v.companyId),
   );
+
+/** The local model's settings (Ollama or LM Studio): reading them contacts no model. */
+export function useLocalModelSettings() {
+  const client = useBooksApi();
+  return useQuery({
+    queryKey: queryKeys.ai("local"),
+    queryFn: ({ signal }) => client.localModelSettings(signal),
+  });
+}
+
+/** Saves the local model's preset, address or models; the provider list and these settings then refresh together. */
+export const useUpdateLocalModelSettings = () =>
+  useAiWrite((api, v: LocalModelPatch) => api.updateLocalModelSettings(v));
 
 // ---------- Statement import ----------
 

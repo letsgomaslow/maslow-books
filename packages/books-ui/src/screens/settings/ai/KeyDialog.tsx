@@ -7,7 +7,29 @@ import { ErrorAlert } from "../../../components/ErrorAlert";
 import { apiName, maskedKey } from "./ProviderRow";
 
 /**
- * Paste an API key. The field is a password field that never starts filled in; the key goes to the server once (it
+ * The dialog's words. An API key names its vendor's API ("Add OpenAI API key"); the local model's key is optional
+ * (only LM Studio with authentication on asks for one), so it is never called an API key.
+ */
+function keyWords(provider: AiProviderListing): { title: string; field: string; description: string } {
+  if (provider.descriptor.kind === "local") {
+    return {
+      title: provider.hasKey
+        ? "Replace the key for the local model"
+        : "Add a key for the local model (only if LM Studio asks for one)",
+      field: "Key",
+      description: "Only needed when LM Studio's server is set to ask for a key. Ollama never asks for one.",
+    };
+  }
+  const name = apiName(provider);
+  return {
+    title: `${provider.hasKey ? "Replace" : "Add"} ${name} key`,
+    field: `${name} key`,
+    description: provider.descriptor.signInHint,
+  };
+}
+
+/**
+ * Paste an API key (or the local model's optional key). The field is a password field that never starts filled in; the key goes to the server once (it
  * keeps it in the Keychain) and only its last 4 come back.
  */
 export function KeyDialog(props: {
@@ -20,7 +42,7 @@ export function KeyDialog(props: {
   const [failure, setFailure] = useState<string | null>(null);
   const save = useSetProviderKey();
   const id = useId();
-  const name = apiName(provider);
+  const words = keyWords(provider);
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     const value = key.trim();
@@ -49,17 +71,11 @@ export function KeyDialog(props: {
     </>
   );
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={`${provider.hasKey ? "Replace" : "Add"} ${name} key`}
-      description={provider.descriptor.signInHint}
-      footer={footer}
-    >
+    <Dialog open onClose={onClose} title={words.title} description={words.description} footer={footer}>
       <form onSubmit={(e) => void submit(e)}>
         <div className="mb-field">
           <label htmlFor={id} className="mb-field__label">
-            {name} key
+            {words.field}
           </label>
           <input
             id={id}

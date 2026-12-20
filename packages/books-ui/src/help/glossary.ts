@@ -224,6 +224,12 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     retired: ["send to my cpa"],
     seeAlso: ["package-for-your-cpa"],
   },
+  {
+    id: "local-model",
+    term: "Local model",
+    meaning: "An AI that runs on this Mac (Ollama or LM Studio), so your files stay on this computer",
+    cpaWord: "local LLM",
+  },
 ];
 
 /** The glossary entry `id`; throws on an unknown id (a typo in a ? popover). */

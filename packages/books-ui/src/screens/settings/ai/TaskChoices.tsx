@@ -8,17 +8,38 @@ import type {
   AiTask,
 } from "../../../api/types";
 
-/** Each task, and what a provider must be able to do for it. */
-export const TASKS: { task: AiTask; label: string; needs: keyof AiProviderCapabilities; reason: string }[] = [
-  { task: "statement", label: "Reading statements", needs: "pdf", reason: "can't read PDFs" },
-  { task: "receipt", label: "Reading receipts", needs: "image", reason: "can't read images" },
+type Can = (c: AiProviderCapabilities) => boolean;
+
+/**
+ * Each task, what a provider must be able to do for it, and (`partly`) a note when it can do only part of it. A PDF
+ * read as its text on this computer counts for statements and receipts, so the local model can take every task; with
+ * no model for photos it reads PDF receipts only, and says so.
+ */
+export const TASKS: { task: AiTask; label: string; needs: Can; reason: string; partly?: Can; note?: string }[] = [
+  { task: "statement", label: "Reading statements", needs: (c) => c.pdf || c.pdfText, reason: "can't read PDFs" },
+  {
+    task: "receipt",
+    label: "Reading receipts",
+    needs: (c) => c.image || c.pdfText,
+    reason: "can't read images",
+    partly: (c) => !c.image,
+    note: "PDF receipts only until you choose a photo model",
+  },
   {
     task: "categorySuggestion",
     label: "Suggesting categories",
-    needs: "structuredJson",
+    needs: (c) => c.structuredJson,
     reason: "can't answer in the expected format",
   },
 ];
+
+/** A provider's option for one task: its label, with the reason it can't (disabled) or the part it can't do yet. */
+function optionText(p: AiProviderListing, t: (typeof TASKS)[number]): { text: string; disabled: boolean } {
+  const c = p.descriptor.capabilities;
+  const label = p.descriptor.label;
+  if (!t.needs(c)) return { text: `${label} — ${t.reason}`, disabled: true };
+  return { text: t.partly?.(c) && t.note ? `${label} — ${t.note}` : label, disabled: false };
+}
 
 /** The overrides without any that point at `id`. */
 export function overridesWithout(overrides: AiSettings["overrides"], id: AiProviderId): AiSettings["overrides"] {
@@ -94,23 +115,16 @@ export function TaskChoices(props: {
           ...on.map((p) => ({ value: p.descriptor.id, text: p.descriptor.label })),
         ]}
       />
-      {TASKS.map(({ task, label, needs, reason }) => (
+      {TASKS.map((t) => (
         <Choice
-          key={task}
-          label={label}
-          value={settings.overrides[task] ?? ""}
+          key={t.task}
+          label={t.label}
+          value={settings.overrides[t.task] ?? ""}
           disabled={disabled}
-          onChange={(v) => setOverride(task, v)}
+          onChange={(v) => setOverride(t.task, v)}
           options={[
             { value: "", text: "Use default" },
-            ...on.map((p) => {
-              const can = p.descriptor.capabilities[needs];
-              return {
-                value: p.descriptor.id,
-                text: can ? p.descriptor.label : `${p.descriptor.label} — ${reason}`,
-                disabled: !can,
-              };
-            }),
+            ...on.map((p) => ({ value: p.descriptor.id, ...optionText(p, t) })),
           ]}
         />
       ))}
