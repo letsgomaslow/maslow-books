@@ -64,7 +64,8 @@ function Statement({ kind, today }: ReportScreenProps) {
   const report = useReportModel(kind, { start: range.from, end: range.to, period: frequency, asOf: range.asOf });
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const drill = useDrill();
-  // The accounting name: the table's name, exports and error text keep it; the page leads with the plain name.
+  // The accounting name: the table's name, exports and error text keep it; the page leads with the plain name
+  // in Coach and with this name in Classic (R4).
   const { name, term: title } = REPORT_NAMES[kind];
   const model = report.model;
 
