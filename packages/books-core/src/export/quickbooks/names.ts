@@ -148,24 +148,10 @@ interface Node {
 const bySortCode = (a: Node, b: Node): number =>
   a.ledger.sortCode < b.ledger.sortCode ? -1 : a.ledger.sortCode > b.ledger.sortCode ? 1 : 0;
 
-/** The used ledgers plus every ancestor, so `Parent:Child` resolves (R10). */
-function withAncestors(all: LedgerRecord[], usedIds: Set<string>): Map<string, LedgerRecord> {
-  const byId = new Map(all.map((l) => [l.id, l]));
-  const kept = new Map<string, LedgerRecord>();
-  for (const id of usedIds) {
-    let l = byId.get(id);
-    while (l && !kept.has(l.id)) {
-      kept.set(l.id, l);
-      l = l.parentId ? byId.get(l.parentId) : undefined;
-    }
-  }
-  return kept;
-}
-
-/** The kept ledgers as a forest by `parentId`, siblings in sort-code order. */
-function forest(kept: Map<string, LedgerRecord>): Node[] {
+/** Every ledger of the chart as a forest by `parentId`, siblings in sort-code order. */
+function forest(all: LedgerRecord[]): Node[] {
   const nodes = new Map<string, Node>();
-  for (const l of kept.values()) {
+  for (const l of all) {
     nodes.set(l.id, { ledger: l, children: [], qbType: qbTypeOf(l), flat: false, segment: "" });
   }
   const roots: Node[] = [];
@@ -178,32 +164,35 @@ function forest(kept: Map<string, LedgerRecord>): Node[] {
 }
 
 /**
- * R7's parent rule, bottom-up. Children that all share a type give it to a parent with no lines of its own; a parent
- * with lines keeps its type when it matches. Otherwise the children go flat (to the root) and are returned. A parent
- * left with no lines and no children is dropped (R17).
+ * R7's parent rule, bottom-up, over the whole chart. A ledger is live when it has ever had a line, or a live child
+ * stays under it. Live children that all share a type give it to a parent that has never had a line; a parent with
+ * lines keeps its type when it matches. Otherwise the live children go flat (to the root) and are returned. Ledgers
+ * never posted to stay where they are: they never change a type and are never listed, but they keep their names, so
+ * a sibling's name does not move when they are first used (R5, R17).
  */
-function applyParentRule(node: Node, usedIds: Set<string>): { keep: boolean; flattened: Node[] } {
+function applyParentRule(node: Node, posted: Set<string>): { live: boolean; flattened: Node[] } {
   const flattened: Node[] = [];
-  const stay: Node[] = [];
+  const live: Node[] = [];
   for (const child of node.children) {
-    const result = applyParentRule(child, usedIds);
+    const result = applyParentRule(child, posted);
     flattened.push(...result.flattened);
-    if (result.keep) stay.push(child);
+    if (result.live) live.push(child);
   }
-  node.children = stay;
-  const hasLines = usedIds.has(node.ledger.id);
-  if (stay.length > 0) {
-    const types = new Set(stay.map((c) => c.qbType));
+  const hasLines = posted.has(node.ledger.id);
+  let nested = live.length > 0;
+  if (nested) {
+    const types = new Set(live.map((c) => c.qbType));
     const [only] = types;
     if (types.size === 1 && only !== undefined && (!hasLines || only === node.qbType)) {
       node.qbType = only;
     } else {
-      for (const child of stay) child.flat = true;
-      flattened.push(...stay);
-      node.children = [];
+      for (const child of live) child.flat = true;
+      flattened.push(...live);
+      node.children = node.children.filter((c) => !c.flat);
+      nested = false;
     }
   }
-  return { keep: hasLines || node.children.length > 0, flattened };
+  return { live: hasLines || nested, flattened };
 }
 
 /** Each sibling's segment: cleaned, cut, and given ` (2)`, ` (3)`… when it repeats a name (case-insensitive, R5). */
@@ -222,8 +211,14 @@ function nameSiblings(siblings: Node[]): void {
   }
 }
 
-function toAccounts(nodes: Node[], parentSegments: string[], out: QbAccount[]): void {
+/** Whether a node is listed: it has lines in the range, or a child listed under it does (R10, R17). */
+function isListed(node: Node, used: Set<string>): boolean {
+  return used.has(node.ledger.id) || node.children.some((c) => isListed(c, used));
+}
+
+function toAccounts(nodes: Node[], parentSegments: string[], used: Set<string>, out: QbAccount[]): void {
   for (const node of nodes) {
+    if (!isListed(node, used)) continue;
     const segments = [...parentSegments, node.segment];
     const online = onlineTypeOf(node.qbType, node.ledger);
     out.push({
@@ -237,24 +232,29 @@ function toAccounts(nodes: Node[], parentSegments: string[], out: QbAccount[]): 
       shortenedFrom: node.segment === node.ledger.name ? null : node.ledger.name,
       flat: node.flat,
     });
-    toAccounts(node.children, segments, out);
+    toAccounts(node.children, segments, used, out);
   }
 }
 
 /**
- * The accounts both QuickBooks files list: every used ledger and its ancestors (R10), typed by R7 and its parent rule,
- * named by R5. Parents come before children; siblings (and roots) go in sort-code order.
+ * The accounts both QuickBooks files list: every ledger used in the range and its parents (R10), typed by R7 and its
+ * parent rule, named by R5. Names and types are worked out from the whole chart, with `posted` (every ledger that has
+ * ever had a line, at any date) deciding the parent rule, so an account keeps its name and type from one range to the
+ * next (R18). Parents come before children; siblings (and roots) go in sort-code order.
  */
-export function quickBooksAccounts(all: LedgerRecord[], usedIds: Set<string>): QbAccount[] {
+export function quickBooksAccounts(
+  all: LedgerRecord[],
+  usedIds: Set<string>,
+  posted: Set<string> = usedIds,
+): QbAccount[] {
   const roots: Node[] = [];
-  for (const root of forest(withAncestors(all, usedIds))) {
-    const { keep, flattened } = applyParentRule(root, usedIds);
-    if (keep) roots.push(root);
-    roots.push(...flattened);
+  for (const root of forest(all)) {
+    const { flattened } = applyParentRule(root, posted);
+    roots.push(root, ...flattened);
   }
   roots.sort(bySortCode);
   nameSiblings(roots);
   const out: QbAccount[] = [];
-  toAccounts(roots, [], out);
+  toAccounts(roots, [], usedIds, out);
   return out;
 }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { unzipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { findRetiredWords } from "../../books-ui/src/help/retired.ts";
 import { type BooksDb, closeDatabase } from "../src/db/client.ts";
 import { auditLog, entryAttachments, ledgers } from "../src/db/schema.ts";
 import { loadQuickBooksEntries } from "../src/export/quickbooks/entries.ts";
@@ -109,6 +110,12 @@ describe("the CPA package", () => {
     // The folder's README carries the package's own day, so the bytes never depend on the wall clock.
     expect(files.get("quickbooks/README.txt")).toContain("Jan 15, 2027");
     expect(files.get("README.txt")).toContain("quickbooks/README.txt: ");
+    // The package's own audit row covers the folder: no second row is written for it (R13).
+    const qbAudits = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.companyId, demo), eq(auditLog.action, "quickbooks_files.download")));
+    expect(qbAudits).toEqual([]);
     const receipts = paths.filter((p) => /^receipts\/.+\.(png|pdf)$/.test(p));
     expect(receipts).toHaveLength(4);
     for (const r of receipts) expect(r).toMatch(/^receipts\/2026-\d\d-\d\d_[a-z0-9-]+_\d+\.\d\d\.(png|pdf)$/);
@@ -169,6 +176,25 @@ describe("the CPA package", () => {
     expect(Buffer.from(a.bytes).equals(Buffer.from(b.bytes))).toBe(true);
     const later = await buildCpaPackage(db, store, demo, { ...opts, today: "2027-01-16" }, "t");
     expect(Buffer.from(later.bytes).equals(Buffer.from(a.bytes))).toBe(false);
+  }, 120_000);
+
+  it("an entry too long for a QuickBooks file leaves the folder out with a note; the package still builds", async () => {
+    const opts = { taxYear: YEAR, includeReceipts: false, today: TODAY, quickBooksMaxRows: 1 };
+    const files = unzipSync((await buildCpaPackage(db, store, demo, opts, "t")).bytes);
+    const paths = Object.keys(files);
+    expect(paths.filter((p) => p.startsWith("quickbooks/"))).toEqual(["quickbooks/README.txt"]);
+    for (const p of ["reports/profit-and-loss-2026.csv", "ledger/general-ledger-2026.csv", "README.txt"]) {
+      expect(paths).toContain(p);
+    }
+    const note = new TextDecoder().decode(files["quickbooks/README.txt"]);
+    expect(note).toMatch(
+      /^The files for QuickBooks are not in this package\. The transaction on .+ has more than 1 lines/,
+    );
+    expect(note.endsWith(" The other files are complete.\n")).toBe(true);
+    // The entry's own description ("Opening balance…") is the books' data; only our words are checked.
+    expect(findRetiredWords(note.replace(/\(.*\)/, ""))).toEqual([]);
+    const readme = new TextDecoder().decode(files["README.txt"]);
+    expect(readme).toContain("quickbooks/README.txt: Why the files for QuickBooks are not included");
   }, 120_000);
 
   it("tax ids are always masked: in every file, and the audit row holds no value", async () => {

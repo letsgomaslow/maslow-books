@@ -169,6 +169,73 @@ describe("the files for QuickBooks", () => {
     expect(readme).not.toContain("parent in the books: none");
   }, 120_000);
 
+  it("an account keeps its name and type from one year's files to the next", async () => {
+    const co = { name: "Stable Co", booksStartDate: "2025-01-01", chart: "starter" } as const;
+    const { id } = await createCompany(db, co, "t");
+    const expense = { type: "expense", subType: "operatingExpenses", normalSide: "debit" } as const;
+    const ids = await upsertLedgers(
+      db,
+      id,
+      [
+        { sortCode: "54021", name: "Software", ...expense },
+        { sortCode: "54022", name: "Software", ...expense },
+        {
+          sortCode: "18000",
+          name: "Card Group",
+          type: "liability",
+          subType: "currentLiabilities",
+          normalSide: "credit",
+        },
+        {
+          sortCode: "18010",
+          name: "Card One",
+          type: "liability",
+          subType: "currentLiabilities",
+          normalSide: "credit",
+          financialAccountType: "creditCard",
+          parentKey: "18000",
+        },
+      ],
+      "t",
+    );
+    const bank = await ledgerIdOf(id, "10000");
+    const post = (date: string, code: string, cents: bigint) =>
+      postEntry(
+        db,
+        id,
+        {
+          date,
+          description: `${code} on ${date}`,
+          creationSource: "manual",
+          lines: [
+            { ledgerId: ids.get(code) ?? "", amountCents: cents },
+            { ledgerId: bank, amountCents: -cents },
+          ],
+        },
+        "t",
+      );
+    // 2025: only the second "Software" has lines, and the card's parent has a line of its own.
+    await post("2025-03-01", "54022", 100n);
+    await post("2025-03-02", "18000", -50n);
+    await post("2025-03-03", "18010", -20n);
+    // 2026: both "Software" accounts have lines, and only the card itself does.
+    await post("2026-03-01", "54021", 100n);
+    await post("2026-03-02", "54022", 100n);
+    await post("2026-03-03", "18010", -20n);
+    const chartOf = async (year: string) => {
+      const files = byPath(await quickBooksFiles(db, id, { from: `${year}-01-01`, to: `${year}-12-31` }));
+      const rows = dataLines(files.get("online/chart-of-accounts.csv") ?? "").slice(1);
+      return new Map(rows.map((r) => csvFields(r)).map(([name = "", type = "", detail = ""]) => [name, type + detail]));
+    };
+    const [y2025, y2026] = await Promise.all([chartOf("2025"), chartOf("2026")]);
+    expect(y2025.has("Software (2)")).toBe(true);
+    expect(y2025.has("Software")).toBe(false);
+    expect([...y2026.keys()]).toEqual(expect.arrayContaining(["Software", "Software (2)", "Card One"]));
+    expect(y2025.get("Card One")).toBe("Credit CardCredit Card");
+    expect(y2026.has("Card Group:Card One")).toBe(false);
+    for (const [name, type] of y2025) if (y2026.has(name)) expect(y2026.get(name)).toBe(type);
+  }, 120_000);
+
   it("the README notes a 5-digit sequence only when a month needs one", () => {
     const entry = (journalNo: string): QbEntry => ({
       entryId: "e",

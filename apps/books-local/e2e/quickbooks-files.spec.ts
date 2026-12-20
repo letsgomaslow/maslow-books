@@ -6,7 +6,7 @@ import { openPage } from "./setup.ts";
 
 // Files for QuickBooks on the demo business: Money › For your accountant › "Files for QuickBooks" downloads one zip
 // with the Desktop IIF and the Online journal-entry CSVs. Every IIF entry and every Online journal number balances,
-// and no Online file reaches 1,000 data rows (plan 2026-12-19-quickbooks-export, Task 8).
+// and no Online file reaches 1,000 lines, header included (plan 2026-12-19-quickbooks-export, Task 8).
 
 const BANNER = "Demo business — sample data, not real books";
 const IIF_ACCOUNT_HEADER = "!ACCNT\tNAME\tACCNTTYPE\tDESC\tACCNUM";
@@ -106,13 +106,13 @@ function checkIif(text: string): number {
   return blocks;
 }
 
-/** The Online files: the R9 header, under 1,000 data rows each, and debits equal credits per journal number. */
+/** The Online files: the R9 header, under 1,000 lines each (header included), and debits equal credits per number. */
 function checkOnline(files: [string, string][]): number {
   const totals = new Map<string, { debits: bigint; credits: bigint }>();
   for (const [path, text] of files) {
     const lines = linesOf(text);
     expect(lines[0], path).toBe(ONLINE_HEADER);
-    expect(lines.length - 1, `${path} data rows`).toBeLessThan(1000);
+    expect(lines.length, `${path} lines with the header`).toBeLessThan(1000);
     for (const line of lines.slice(1)) {
       const [journalNo = "", , , debit = "", credit = ""] = csvFields(line);
       const t = totals.get(journalNo) ?? { debits: 0n, credits: 0n };

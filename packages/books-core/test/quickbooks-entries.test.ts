@@ -150,6 +150,31 @@ describe("QuickBooks entries", () => {
     expect(a).toEqual(b);
     expect(a.map((e) => e.journalNo)).toEqual(["MB2603-0001", "MB2603-0002", "MB2603-0003"]);
     expect(a.map((e) => e.description)).toEqual(["Client A", "Client A", "Client B"]);
+    // The two "Client A" entries tie on date, time and description: the canonical line text decides (R4 step 4).
+    expect(a.map((e) => e.lines.map((l) => l.ledgerId))).toEqual([
+      ["10000", "41200"],
+      ["13000", "10000"],
+      ["10000", "41200"],
+    ]);
+  });
+
+  it("orders by time before description, and an entry with no time comes last on its day", async () => {
+    const { id } = await createCompany(db, { name: "Time test", booksStartDate: "2026-01-01", chart: "starter" });
+    const [bank, income] = await Promise.all(["10000", "41200"].map((c) => ledgerIdOf(id, c)));
+    const lines = [
+      { ledgerId: bank ?? "", amountCents: 100n },
+      { ledgerId: income ?? "", amountCents: -100n },
+    ];
+    const base = { date: "2026-04-02", creationSource: "manual", lines };
+    await postEntry(db, id, { ...base, description: "A no time" }, "t");
+    await postEntry(db, id, { ...base, description: "B later", at: "2026-04-02T15:00:00Z" }, "t");
+    await postEntry(db, id, { ...base, description: "C earlier", at: "2026-04-02T09:00:00Z" }, "t");
+    const entries = await loadQuickBooksEntries(db, id, YEAR);
+    expect(entries.map((e) => [e.journalNo, e.description])).toEqual([
+      ["MB2604-0001", "C earlier"],
+      ["MB2604-0002", "B later"],
+      ["MB2604-0003", "A no time"],
+    ]);
   });
 
   it("unreviewed and opening entries are included", async () => {

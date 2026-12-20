@@ -107,6 +107,14 @@ export async function loadQuickBooksEntries(
   return numberEntries(grouped.sort(compareEntries));
 }
 
+/** Every ledger of the company that has ever had a journal line, at any date: the parent rule's input (R18). */
+export async function postedLedgerIds(db: BooksDb, companyId: string): Promise<Set<string>> {
+  const res = await db.execute<{ ledger_id: string }>(
+    sql`select distinct ledger_id from journal_lines where company_id = ${companyId}`,
+  );
+  return new Set(res.rows.map((r) => r.ledger_id));
+}
+
 /** Debit-positive sums per ledger over the entries; a ledger whose lines net to zero keeps a `0n` total (R3, R10). */
 export function accountTotals(entries: QbEntry[]): Map<string, Cents> {
   const out = new Map<string, Cents>();

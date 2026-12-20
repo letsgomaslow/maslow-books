@@ -245,10 +245,33 @@ describe("QuickBooks Online files (journal-entry CSVs and the chart of accounts)
     const files = onlineJournalFiles(smallAccounts(), entries);
     expect(files.length).toBeGreaterThan(1);
     for (const f of files) {
-      expect(f.rows).toBeLessThanOrEqual(999);
+      expect(f.rows).toBeLessThanOrEqual(998);
       expect(parseCsv(f.text).length - 1).toBe(f.rows);
+      expect(f.text.split("\r\n").filter((l) => l !== "").length).toBeLessThan(1000);
     }
     expect(files.reduce((n, f) => n + f.rows, 0)).toBe(2400);
+  });
+
+  it("a month of exactly maxRows lines stays in one file", () => {
+    const files = onlineJournalFiles(smallAccounts(), [pair(1, "2026-01-10"), pair(2, "2026-01-11")], { maxRows: 4 });
+    expect(files.map((f) => [f.path, f.rows])).toEqual([["online/journal-entries-2026-01.csv", 4]]);
+    const full = Array.from({ length: 499 }, (_, i) => pair(i + 1, "2026-02-10"));
+    expect(onlineJournalFiles(smallAccounts(), full).map((f) => [f.path, f.rows])).toEqual([
+      ["online/journal-entries-2026-02.csv", 998],
+    ]);
+  });
+
+  it("accepts one entry of exactly maxRows lines", () => {
+    const entry: QbEntry = {
+      entryId: "four",
+      date: "2026-01-05",
+      description: "Split",
+      journalNo: "MB2601-0001",
+      reviewed: true,
+      lines: [line("L55500", 100n), line("L55500", 100n), line("L55500", 100n), line("L1101", -300n)],
+    };
+    const files = onlineJournalFiles(smallAccounts(), [entry], { maxRows: 4 });
+    expect(files.map((f) => [f.path, f.rows])).toEqual([["online/journal-entries-2026-01.csv", 4]]);
   });
 
   it("no cell starts like a formula", () => {

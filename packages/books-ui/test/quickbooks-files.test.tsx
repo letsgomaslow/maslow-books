@@ -85,13 +85,19 @@ describe("Files for QuickBooks", () => {
   it("says it is preparing while the files are made", async () => {
     const user = userEvent.setup();
     let answer: (r: Response) => void = () => undefined;
-    renderFiles("2026-01-01", () => new Promise<Response>((resolve) => (answer = resolve)));
-    await user.click(await screen.findByRole("button", { name: "Download files for QuickBooks" }));
+    const fetch = renderFiles("2026-01-01", () => new Promise<Response>((resolve) => (answer = resolve)));
+    const button = await screen.findByRole("button", { name: "Download files for QuickBooks" });
+    await user.click(button);
     expect(await screen.findByRole("status", { name: STATUS })).toHaveTextContent(
       "Preparing the files for QuickBooks, 2026…",
     );
+    // A second click while preparing sends nothing: one download, one audit row.
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    await user.click(button);
+    expect(qbRequests(fetch)).toHaveLength(1);
     answer(zipReply());
     expect(await screen.findByText(`Downloaded ${FILE}`, { exact: false })).toBeInTheDocument();
+    expect(saved).toEqual([FILE]);
   });
 
   it("speaks plainly", async () => {

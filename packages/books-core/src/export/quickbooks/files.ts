@@ -4,7 +4,7 @@ import { writeAudit } from "../../ledger/audit.ts";
 import { type LedgerRecord, loadLedgers } from "../../reports/activity.ts";
 import { csvLine, formulaSafe } from "../../tax/csv.ts";
 import { loadBusiness, type PackageFile, slugOf, text, zip } from "../../tax/package-files.ts";
-import { loadQuickBooksEntries } from "./entries.ts";
+import { loadQuickBooksEntries, postedLedgerIds } from "./entries.ts";
 import { iifFile } from "./iif.ts";
 import { cleanText, quickBooksAccounts } from "./names.ts";
 import { onlineChartCsv, onlineJournalFiles } from "./qbo-csv.ts";
@@ -21,7 +21,7 @@ export interface QuickBooksRange {
 export interface QuickBooksFilesOptions {
   /** The day the README says the files were made (default `localToday()`); the CPA package passes its own. */
   today?: string;
-  /** Data rows per Online journal-entry file (default 999, R9). */
+  /** Data rows per Online journal-entry file (default 998, so a file with its header is under 1,000 lines; R9). */
   maxRows?: number;
 }
 
@@ -94,6 +94,7 @@ export function journalNumberLines(entries: QbEntry[]): string[] {
   const lines = [
     "Each entry has a journal number, MB + year and month + a sequence (MB2601-0007). entry-numbers.csv maps each number to its date, description and Maslow Books entry id.",
     'Importing the same file twice makes duplicate entries: turn on "Warn if duplicate journal number is used" in QuickBooks Online (Settings > Account and settings > Advanced), and import each range once.',
+    "Journal numbers and account names can change if the books change after a download (an entry added or back-dated, an account added). So re-import a year whole, from a fresh download, rather than adding to an earlier import.",
   ];
   if (entries.some((e) => e.journalNo.length > 11)) {
     lines.push("A month has more than 9,999 entries, so its journal numbers use a 5-digit sequence.");
@@ -192,7 +193,8 @@ async function bundle(
   const entries = await loadQuickBooksEntries(db, companyId, range);
   const business = await loadBusiness(db, companyId);
   const ledgers = await loadLedgers(db, companyId);
-  const accounts = quickBooksAccounts(ledgers, new Set(entries.flatMap((e) => e.lines.map((l) => l.ledgerId))));
+  const used = new Set(entries.flatMap((e) => e.lines.map((l) => l.ledgerId)));
+  const accounts = quickBooksAccounts(ledgers, used, await postedLedgerIds(db, companyId));
   const slug = slugOf(business.name);
   const iifPath = `desktop/${slug}-${range.from}-to-${range.to}.iif`;
   const today = opts.today ?? localToday();

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { formatLongDate, localToday } from "../dates.ts";
 import type { BooksDb } from "../db/client.ts";
 import { quickBooksFiles } from "../export/quickbooks/files.ts";
+import { QuickBooksExportError } from "../export/quickbooks/types.ts";
 import type { FileStore } from "../files/store.ts";
 import { writeAudit } from "../ledger/audit.ts";
 import { type Cents, formatCents } from "../money.ts";
@@ -23,6 +24,8 @@ export interface CpaPackageOptions {
   includeReceipts: boolean;
   /** The day the package says it was made (default `localToday()`); a test seam, so the bytes can be compared. */
   today?: string;
+  /** Data rows per QuickBooks Online file (default 998); a test seam for an entry too long for one file. */
+  quickBooksMaxRows?: number;
 }
 
 export { slugOf };
@@ -289,11 +292,28 @@ function readme(r: ReadmeInput): string {
   return `${sections.map((s) => s.join("\n")).join("\n\n")}\n`;
 }
 
-/** The year's files for QuickBooks under `quickbooks/`, dated with the package's own `today` (same bytes, same day). */
-async function quickBooksFolder(db: BooksDb, companyId: string, y: number, today: string): Promise<PackageFile[]> {
+/**
+ * The year's files for QuickBooks under `quickbooks/`, dated with the package's own `today` (same bytes, same day).
+ * When the books can't be written as QuickBooks files (an entry too long for one file), the folder holds only a README
+ * that says why, and the rest of the package still builds (R19).
+ */
+async function quickBooksFolder(
+  db: BooksDb,
+  companyId: string,
+  y: number,
+  opts: { today: string; maxRows?: number },
+): Promise<PackageFile[]> {
   const range = { from: `${y}-01-01`, to: `${y}-12-31` };
-  const files = await quickBooksFiles(db, companyId, range, { today });
-  return files.map((f) => ({ ...f, path: `quickbooks/${f.path}` }));
+  try {
+    const files = await quickBooksFiles(db, companyId, range, opts);
+    return files.map((f) => ({ ...f, path: `quickbooks/${f.path}` }));
+  } catch (e) {
+    if (!(e instanceof QuickBooksExportError)) throw e;
+    const why = `The files for QuickBooks are not in this package. ${e.message} The other files are complete.\n`;
+    return [
+      { path: "quickbooks/README.txt", about: "Why the files for QuickBooks are not included", bytes: text(why) },
+    ];
+  }
 }
 
 /**
@@ -319,7 +339,7 @@ export async function buildCpaPackage(
   const contents = [
     ...(await bookFiles(db, companyId, taxYear, summary)),
     ...(await detailFiles(db, companyId, taxYear)),
-    ...(await quickBooksFolder(db, companyId, taxYear, today)),
+    ...(await quickBooksFolder(db, companyId, taxYear, { today, maxRows: opts.quickBooksMaxRows })),
     ...(receipts?.files ?? []),
   ];
   const receiptCounts = receipts === null ? null : { found: receipts.found, missing: receipts.missing };

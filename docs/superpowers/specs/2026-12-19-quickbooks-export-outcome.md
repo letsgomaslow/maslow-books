@@ -11,7 +11,8 @@ To be written in Task 10.
 
 ## Rulings
 
-Copied from the plan. Rulings added during the build continue as R17+.
+Copied from the plan, with the whole-branch review's corrections folded in. Rulings added during the build are
+R17–R19, after R16.
 
 - **R1: One reader, two writers, one bundle.**
   - The Online and Desktop files come from the same `QbEntry[]` and the same `QbAccount[]`, so they can't disagree.
@@ -55,6 +56,10 @@ Copied from the plan. Rulings added during the build continue as R17+.
     accountant can trace a line back.
   - Importing the same file twice gives duplicate numbers. The README says to turn on Online's "Warn if duplicate
     journal number is used", or to import a range once.
+  - Numbers are counted within a month from the first entry in the range, so they are stable only for the same books
+    and the same range. An entry added or back-dated after a download renumbers the later entries of its month. The
+    README says so and asks for a year to be re-imported whole, from a fresh download (whole-branch review). Numbers
+    built from a hash of the entry id were rejected: the readable `MBYYMM-nnnn` form is the approved design.
 - **R5: Account names.**
   - The **accounting name** (`ledgers.name`). The full path follows `parent_id`: `Cash and Cash
     Equivalents:Everyday Checking`.
@@ -74,9 +79,8 @@ Copied from the plan. Rulings added during the build continue as R17+.
     strip, no empty fallback; `null` becomes `""`). The writers then apply `formulaSafe` (`CORE/tax/csv.ts:22`) to
     them. So bank text like `Café — “Main”` reaches every file as `Cafe - 'Main'`.
   - **Length:**
-    - IIF segments are cut to 31 characters (QuickBooks Desktop's account-name limit) and trimmed of trailing spaces
-      and punctuation;
-    - Online names are cut the same way at 100 (QuickBooks Online's account-name limit).
+    - segments are cut to 31 characters (QuickBooks Desktop's account-name limit) and trimmed of trailing spaces
+      and punctuation, in both files (see "Same names everywhere" below; Online's own limit, 100, is never reached);
     - **Collisions** are resolved after cutting **and after flattening** (R7), on each account's final parent, and
       compared **case-insensitively**. When two accounts under the same final parent (or two at the root, including
       a flattened child next to a root ledger) would share a name, the later one in sort-code order is cut to leave
@@ -123,7 +127,8 @@ Copied from the plan. Rulings added during the build continue as R17+.
   **The parent rule:** a ledger that has exported children takes their type when they all share one, so `10000` with
   bank children becomes `BANK` and `21000` becomes `CCARD`. When its children's types differ, the children are
   exported **flat**, without the parent prefix, and the README lists them. A parent with its own lines keeps its own
-  type only when that matches; otherwise its children go flat.
+  type only when that matches; otherwise its children go flat. The rule runs over the whole chart, with "lines"
+  meaning lines at any date (R18).
 
   **Online's Type and Detail Type** come from this table:
 
@@ -175,7 +180,8 @@ Copied from the plan. Rulings added during the build continue as R17+.
   - `Name` is always empty, and no A/R or A/P type is ever written (R7), so Online never requires a Name.
   - **Splitting:**
     - one file per month: `quickbooks/online/journal-entries-YYYY-MM.csv`;
-    - a month over `maxRows` (default **999** data rows, plus the header) is split at entry boundaries into
+    - a month over `maxRows` (default **998** data rows, so a file with its header is 999 lines, under 1,000
+      however the header is counted; changed from 999 in the whole-branch review) is split at entry boundaries into
       `journal-entries-YYYY-MM-part-1.csv`, `-part-2.csv`, …;
     - an entry with more lines than `maxRows` is refused with `QuickBooksExportError("ENTRY_TOO_LONG")`. This is not
       expected in real books.
@@ -183,8 +189,10 @@ Copied from the plan. Rulings added during the build continue as R17+.
     (no "journal entry", "ledger", "debit"/"credit"):
     - `ENTRY_TOO_LONG`: "The transaction on {Mon D, YYYY} ({description}) has more than {maxRows} lines, too many for
       one QuickBooks file.";
-    - `BAD_RANGE`: "The start date {from} is after the end date {to}." (and, from the route's schema, "The dates are
-      more than 5 years apart.").
+    - `BAD_RANGE`: "The start date {from} is after the end date {to}." Only direct callers of the core reach it: the
+      route's schema refuses a start after the end first;
+    - the route's schema (`LOCAL/server/schemas.ts`, `quickBooksFilesQuery`): "Choose an end date on or after the
+      start date." and "Choose a range of 5 years or less."
 
     A test runs `findRetiredWords` (`UI/help/retired.ts`) over each message (Task 6).
   - **Chart of accounts:** `quickbooks/online/chart-of-accounts.csv` with `Account Name,Type,Detail Type`, parents
@@ -196,7 +204,8 @@ Copied from the plan. Rulings added during the build continue as R17+.
   has lines, so it **is** listed and its lines are exported (R3).
 - **R11: The range.**
   - The route takes `from` and `to` (ISO dates, `from ≤ to`, at most 5 years apart; otherwise a 400 naming the
-    field).
+    field, with "Choose an end date on or after the start date." or "Choose a range of 5 years or less."). Five years
+    from Feb 29 ends on Feb 28.
   - The fold picks a **tax year** (Jan 1 – Dec 31) with `useTaxYear` (`UI/screens/taxes/TaxYearPicker.tsx:24-42`);
     its default is `defaultTaxYear`.
   - The CPA package uses its own `taxYear`.
@@ -232,6 +241,30 @@ Copied from the plan. Rulings added during the build continue as R17+.
     shared-app base follows it (`:167`).
   - This build runs e2e with `BOOKS_E2E_BASE_PORT=5220`, so workers use 5220–5223 and the shared app 5320+.
   - With the variable unset, nothing changes.
+  - After the whole-branch review the value is checked: it must be a whole number from 5191 to 65000, or the run
+    stops with a clear error. Every port the tests use is at or above the base, so none can land on 5180. The OFX
+    branch shares this fixture; its rebase keeps this version.
+
+Rulings added during the build:
+
+- **R17: An unused parent whose children went flat is not listed.** A parent with no lines in the range, whose
+  children all went flat under the parent rule (R7), is dropped from both lists. Why: nothing resolves through it any
+  more, so it would be an empty, unused account in the accountant's chart (R10 lists only what the entries need).
+- **R18: Names and types come from the whole chart** (whole-branch review). Names (R5) and the parent rule (R7) are
+  worked out once over every ledger of the chart, and the parent rule's "has lines" means "has ever had a line, at
+  any date", not "has a line in this range". Then only the range's used ledgers and the parents they resolve through
+  are listed. Why: worked out from one range's accounts only, the same account could get a different name (a ` (2)`
+  moving between two same-named siblings) or type (a card parent that is `CCARD` one year and Other Current
+  Liability the next) in another year's files, and the second import would post to the wrong account or clash with
+  the type the first one created. Ledgers never posted to keep their names but never change a type. Names can still
+  move when the chart changes, and journal numbers when an entry is added or back-dated, so the README says to
+  re-import a year whole from a fresh download (R4). Pinned by a two-year export test in `quickbooks-files.test.ts`.
+- **R19: The CPA package survives an entry too long for one file** (whole-branch review). When the year can't be
+  written as QuickBooks files (`ENTRY_TOO_LONG`), the package still builds: its `quickbooks/` folder holds only a
+  README that gives the reason ("The files for QuickBooks are not in this package. {message} The other files are
+  complete."). Why: the package worked before this branch even when "not ready", and an extra folder must not block
+  the P&L, balance sheet, general ledger and tax summary. The standalone download still refuses with the message
+  (a 422). `CpaPackageOptions.quickBooksMaxRows` is the test seam.
 
 ## Owner steps
 

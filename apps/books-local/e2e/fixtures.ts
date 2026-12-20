@@ -11,8 +11,21 @@ import { assertUnderTemp, makeTempDir } from "./temp-dir.ts";
 const APP_DIR = fileURLToPath(new URL("..", import.meta.url));
 const SEED_SCRIPT = join(APP_DIR, "e2e", "seed.ts");
 const SERVER_SCRIPT = join(APP_DIR, "server", "main.ts");
-/** Each parallel worker serves its tests on its own port: 5199, 5200, … (`BOOKS_E2E_BASE_PORT` moves the base). */
-const BASE_PORT = Number(process.env.BOOKS_E2E_BASE_PORT ?? 5199);
+/**
+ * The first test port, 5199 unless `BOOKS_E2E_BASE_PORT` moves it. Every port the tests use is at or above it, so a
+ * base of at least 5191 keeps them all off 5180, the owner's running app.
+ */
+function basePort(raw: string | undefined): number {
+  if (raw === undefined) return 5199;
+  const port = Number(raw);
+  if (!/^\d+$/.test(raw) || port < 5191 || port > 65_000) {
+    throw new Error(`BOOKS_E2E_BASE_PORT must be a whole number from 5191 to 65000, not "${raw}"`);
+  }
+  return port;
+}
+
+/** Each parallel worker serves its tests on its own port: 5199, 5200, … */
+const BASE_PORT = basePort(process.env.BOOKS_E2E_BASE_PORT);
 const START_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 10_000;
 

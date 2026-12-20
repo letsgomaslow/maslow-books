@@ -197,18 +197,19 @@ organizes the books for the tax professional; it doesn't prepare returns or calc
 - **CPA package** (Year end; Tax summary links there): one zip with `README.txt` (the disclaimer, the checklist, for an S
   corporation the year's officer salary and distributions as facts and questions with no advice, and what each file
   is), `business-details.txt`, the year's profit & loss, balance sheet and trial balance,
-  `tax/tax-summary-<form>-<year>.csv`, the general ledger, the 1099 contractors, the prior-period corrections, `quickbooks/` (the
-  files for QuickBooks, below) and, if you choose "Include receipts", the receipts with an index (the download asks each time: "Leave receipts out" or "Include receipts"). **Tax IDs are always masked in the files Maslow Books writes**,
+  `tax/tax-summary-<form>-<year>.csv`, the general ledger, the 1099 contractors, the prior-period corrections and,
+  if you choose "Include receipts", the receipts with an index (the download asks each time: "Leave receipts out" or "Include receipts"). **Tax IDs are always masked in the files Maslow Books writes**,
   the EIN and every TIN alike; there is no option to include them, and your tax professional will ask you for the
   full numbers directly. Receipts are copied exactly as you uploaded them: check them for full card, account or tax ID
   numbers before you send the package, or choose "Leave receipts out".
   It downloads whether or not the year is ready ("Download anyway (not ready)").
-- **Files for QuickBooks** (Money › For your accountant, and `quickbooks/` in the CPA package): the year's entries as
-  a QuickBooks Desktop IIF file and QuickBooks Online journal-entry CSVs (one per month, under 1,000 rows each), with
-  a chart-of-accounts CSV and a README that gives the import order. Every entry balances and the totals match the
-  trial balance for the same dates. Account names are the accounting names; a colon becomes ` - ` and Desktop names
-  are cut to 31 characters (listed in the README). No tax IDs are written. Balances from before the range are not
-  included.
+- **Files for QuickBooks** (Money › For your accountant; also inside the CPA package as `quickbooks/`): the year's
+  entries as a QuickBooks Desktop IIF file and QuickBooks Online journal-entry CSVs (one per month, under 1,000 lines
+  each), with a chart-of-accounts CSV and a README that gives the import order. Every entry balances and the totals
+  match the trial balance for the same dates. Account names are the accounting names; a colon becomes ` - ` and names
+  are cut to 31 characters (QuickBooks Desktop's limit) in both files, listed in the README. No tax IDs are written.
+  Balances from before the range are not included. Journal numbers and names can change when the books change after
+  a download, so re-import a year whole.
 - **Tax money on Home.** The **Estimated tax dates** card shows the year's due dates (Form 1040-ES dates for the
   owners of a sole proprietorship, partnership or S corporation; the corporation's own installments for a C
   corporation). In Settings → **Tax money** you enter the amount for each date and a set-aside rate, both from you

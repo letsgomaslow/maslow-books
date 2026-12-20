@@ -105,9 +105,9 @@ its year. Reference text stays generic.
 
 **Files for QuickBooks (12-19).** Money › For your accountant offers "Files for QuickBooks" for a tax year, and the
 CPA package carries the same files in `quickbooks/`: a QuickBooks Desktop IIF file and QuickBooks Online
-journal-entry CSVs (one per month, under 1,000 rows each) with a chart-of-accounts CSV, an entry-number list and a
+journal-entry CSVs (one per month, under 1,000 lines each) with a chart-of-accounts CSV, an entry-number list and a
 README with the import order. The accountant gets the categories already done, as balanced entries whose totals match
-the trial balance. Tax IDs are never written. Rulings R1–R16.
+the trial balance. Tax IDs are never written. Rulings R1–R19.
 
 ## Test suite growth
 
@@ -121,7 +121,7 @@ the trial balance. Tax IDs are never written. Rulings R1–R16.
 | Coach 2 + 2b | 1373 | 1054 | 429 | 126 |
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
-| QuickBooks files | core | ui | local | e2e |
+| QuickBooks files | 1454 (+2 skipped) | 1107 | 441 | 128 |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 

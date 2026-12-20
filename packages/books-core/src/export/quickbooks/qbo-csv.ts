@@ -8,8 +8,9 @@ import { type QbAccount, type QbEntry, type QbLine, QuickBooksExportError, usDat
 const JOURNAL_HEADER = ["Journal No.", "Journal Date", "Account Name", "Debits", "Credits", "Description", "Name"];
 const CHART_HEADER = ["Account Name", "Type", "Detail Type"];
 
-/** Online's import takes up to 1,000 rows a file; 999 data rows plus the header stays under it (R9). */
-export const ONLINE_MAX_ROWS = 999;
+/** Online's import takes under 1,000 rows a file; 998 data rows plus the header is 999 lines, under it however the
+ * header is counted (R9). */
+export const ONLINE_MAX_ROWS = 998;
 
 export interface OnlineFile {
   /** Relative to the `quickbooks/` folder, e.g. `online/journal-entries-2026-01.csv`. */
