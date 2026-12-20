@@ -175,6 +175,15 @@
   min-height: var(--mb-header-height);
 }
 
+/*
+ * The Menu panel lives inside the sticky top bar, whose stacking level (5) would cap it under the page's popovers
+ * (30–45). While it is open the bar rises to the dialogs' level, so the panel covers the page; dialogs (portalled
+ * later in the document) and toasts still sit above it.
+ */
+.mb-app--classic .mb-header--classic:has(.mb-navmenu) {
+  z-index: 50;
+}
+
 .mb-app--classic .mb-menu-button {
   flex: none;
   display: inline-flex;

@@ -297,6 +297,20 @@ describe("classic.css", () => {
     expect(hasMotion(withoutMotionBlocks(css))).toBe(false);
   });
 
+  test("lifts the top bar over the page's popovers while the Menu panel is open", () => {
+    const appCss = readFileSync(resolve(themeDir, "app.css"), "utf8");
+    const popoverLevels = [".mb-popover", ".mb-help-term__popover", ".mb-tx-popover", ".mb-combobox__popup"].map(
+      (selector) => {
+        const block = appCss.match(new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+        return Number(block.match(/z-index:\s*(\d+)/)?.[1] ?? Number.NaN);
+      },
+    );
+    const lifted = Number(
+      css.match(/\.mb-header--classic:has\(\.mb-navmenu\)\s*\{[^}]*z-index:\s*(\d+)/)?.[1] ?? Number.NaN,
+    );
+    for (const level of popoverLevels) expect(lifted).toBeGreaterThan(level);
+  });
+
   test("marks the current link with a bar and weight as well as aria-current, never colour alone", () => {
     expect(css).toMatch(/\.mb-nav__link\[aria-current="page"\]\s*\{[^}]*font-weight:\s*700/);
     expect(css).toMatch(/\.mb-nav__link\[aria-current="page"\]::before\s*\{[^}]*background:\s*var\(--coach-teal\)/);
