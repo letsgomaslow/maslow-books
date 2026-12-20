@@ -38,7 +38,7 @@ import {
 } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
-import { closedLocalPort } from "./support/mock-server.ts";
+import { closedLocalPort, guardedFetch } from "./support/mock-server.ts";
 
 let db: BooksDb;
 let books: Books;
@@ -471,9 +471,8 @@ describe("AI", () => {
 
   it("the sync's categorize step with the local model not running says so and records nothing", async () => {
     const [figma] = await post([["2026-03-04", "FIGMA MONTHLY", -1500n]]);
-    const registry = createAiRegistry([
-      createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: globalThis.fetch }),
-    ]);
+    const net = guardedFetch();
+    const registry = createAiRegistry([createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net })]);
     await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
     await updateLocalModelSettings(db, { address: await closedLocalPort(), textModel: "qwen2.5:7b" }, "test");
     await loadLocalModelSettings(db, registry);
@@ -486,6 +485,7 @@ describe("AI", () => {
     expect(await aiRunCount()).toBe(0);
     expect(await methodOf(figma as string)).toBeNull();
     expect(findRetiredWords(aiErrorMessage("SERVER_NOT_RUNNING"))).toEqual([]);
+    expect(net.strays).toEqual([]);
   });
 });
 

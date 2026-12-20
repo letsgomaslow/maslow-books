@@ -28,7 +28,7 @@ import { fakeAiResponses, statementJson } from "../src/synth/variants.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
 import { canonical } from "./pdf-helpers.ts";
-import { chatAnswer, modelList, startOpenAiStyleMock } from "./support/mock-server.ts";
+import { chatAnswer, guardedFetch, modelList, startOpenAiStyleMock } from "./support/mock-server.ts";
 
 const january = generateActivity({
   seed: 2121,
@@ -272,7 +272,8 @@ describe("Read with AI", () => {
       const batchId = await stagePdf(await renderPdf(checking, LEDGERLINE), async () => unknownLayout);
       expect((await getBatchReview(db, books.companyId, batchId)).parse).toMatchObject({ reason: "unrecognized" });
       await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
-      const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: globalThis.fetch });
+      const net = guardedFetch();
+      const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
       local.configure({ preset: "custom", address: mock.baseUrl, textModel: "qwen2.5:7b", photoModel: null });
       mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b"]) });
       mock.on("POST", "/v1/chat/completions", { body: chatAnswer(JSON.stringify(statementJson(checking))) });
@@ -286,6 +287,7 @@ describe("Read with AI", () => {
       expect(sent).not.toContain("image_url");
       expect(sent).toContain("The file is not attached");
       expect(sent).toContain(checking.rows[0]?.description ?? "never");
+      expect(net.strays).toEqual([]);
     } finally {
       await mock.close();
     }
@@ -300,11 +302,14 @@ describe("local model offer", () => {
     mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b"]) });
     mock.on("POST", "/v1/chat/completions", { body: chatAnswer(JSON.stringify(statementJson(checking))) });
   });
+  /** Nothing here may try Ollama's or LM Studio's own port, or another machine. */
+  const net = guardedFetch();
   afterEach(async () => {
     await mock.close();
+    expect(net.strays).toEqual([]);
   });
   const localProvider = () => {
-    const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: globalThis.fetch });
+    const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
     local.configure({ preset: "custom", address: mock.baseUrl, textModel: "qwen2.5:7b", photoModel: null });
     return local;
   };

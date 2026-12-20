@@ -124,6 +124,43 @@ describe("local model settings", () => {
     expect(withModel).toMatchObject({ preset: "custom", textModel: "qwen2.5", photoModel: null });
   });
 
+  it("preset custom keeps the address and the models", async () => {
+    await updateLocalModelSettings(db, { preset: "lmStudio" }, "test");
+    await updateLocalModelSettings(db, { textModel: "llama3.1", photoModel: "qwen2.5vl" }, "test");
+    const custom = await updateLocalModelSettings(db, { preset: "custom" }, "test");
+    expect(custom).toEqual({
+      preset: "custom",
+      address: "http://localhost:1234/v1",
+      textModel: "llama3.1",
+      photoModel: "qwen2.5vl",
+    });
+    expect(await getLocalModelSettings(db)).toEqual(custom);
+  });
+
+  it("the same address sent with a new model keeps the other model", async () => {
+    await updateLocalModelSettings(db, { textModel: "llama3.1", photoModel: "qwen2.5vl" }, "test");
+    const saved = await updateLocalModelSettings(
+      db,
+      { address: "http://localhost:11434/v1", textModel: "qwen2.5" },
+      "test",
+    );
+    expect(saved).toEqual({ ...DEFAULT_LOCAL_MODEL_SETTINGS, textModel: "qwen2.5", photoModel: "qwen2.5vl" });
+  });
+
+  it("textModel: null and photoModel: null clear that model, with one audit row each", async () => {
+    await updateLocalModelSettings(db, { textModel: "llama3.1", photoModel: "qwen2.5vl" }, "test");
+    const count = (await audits("settings.ai_local")).length;
+    const noPhoto = await updateLocalModelSettings(db, { photoModel: null }, "test");
+    expect(noPhoto).toEqual({ ...DEFAULT_LOCAL_MODEL_SETTINGS, textModel: "llama3.1" });
+    const noText = await updateLocalModelSettings(db, { textModel: null }, "test");
+    expect(noText).toEqual(DEFAULT_LOCAL_MODEL_SETTINGS);
+    expect(await getLocalModelSettings(db)).toEqual(DEFAULT_LOCAL_MODEL_SETTINGS);
+    // One business that isn't the mirror (Acme): one row per change.
+    const rows = await audits("settings.ai_local");
+    expect(rows).toHaveLength(count + 2);
+    expect(rows.slice(-2).map((r) => r.after)).toEqual([noPhoto, noText]);
+  });
+
   it("a patch that changes nothing writes no audit row", async () => {
     await updateLocalModelSettings(db, { textModel: "llama3.1" }, "test");
     const count = (await audits("settings.ai_local")).length;

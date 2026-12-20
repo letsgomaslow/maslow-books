@@ -34,7 +34,13 @@ import { renderReceipt, type SynthReceipt } from "../src/synth/receipts.ts";
 import { fakeAiResponses, receiptJson } from "../src/synth/variants.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
-import { chatAnswer, modelList, type OpenAiStyleMock, startOpenAiStyleMock } from "./support/mock-server.ts";
+import {
+  chatAnswer,
+  guardedFetch,
+  modelList,
+  type OpenAiStyleMock,
+  startOpenAiStyleMock,
+} from "./support/mock-server.ts";
 
 const BISTRO: SynthReceipt = {
   merchant: "Corner Bistro",
@@ -495,14 +501,17 @@ describe("receipts read by a local model (Ollama or LM Studio, the mock only)", 
     mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b", "qwen2.5vl:7b"]) });
     mock.on("POST", "/v1/chat/completions", { body: chatAnswer(JSON.stringify(receiptJson(BISTRO))) });
   });
+  /** Nothing here may try Ollama's or LM Studio's own port, or another machine. */
+  const net = guardedFetch();
   afterEach(async () => {
     await mock.close();
+    expect(net.strays).toEqual([]);
   });
 
   /** The local provider on for receipts, at the mock's address. */
   async function localOn(photoModel: string | null) {
     await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
-    const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: globalThis.fetch });
+    const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
     local.configure({ preset: "custom", address: mock.baseUrl, textModel: "qwen2.5:7b", photoModel });
     return createAiRegistry([local]);
   }
