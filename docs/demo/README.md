@@ -12,9 +12,45 @@ This branch (`demo/investor`) puts five pieces of work together for showing them
 Everything in the demo is made up: the business is "Riverbend Studio (Demo)", and the sample bank files and receipt
 come from a fictional bank and shop. No real books, no Mercury connection and no cloud AI are needed.
 
+## Quick start (three commands)
+
+On a Mac with git, open Terminal and run:
+
+```sh
+git clone -b demo/investor https://github.com/letsgomaslow/maslow-books.git
+cd maslow-books
+./scripts/demo/setup.sh
+```
+
+The repository is private: if git asks you to sign in, use your GitHub account (or run `gh auth login` first).
+
+`setup.sh` does the one-time work and is safe to run again:
+
+1. checks Node.js 24.2 or later, offering to install it with Homebrew if it's missing;
+2. installs the packages and builds the app;
+3. checks Ollama (offering to install it with Homebrew), starts it, and downloads a model sized to the computer's
+   memory: `qwen2.5:3b` under 16 GB, `qwen2.5:7b` from 16 GB, `qwen2.5:14b` from 32 GB. To choose one yourself, run
+   `./scripts/demo/setup.sh qwen2.5:14b`.
+
+Then, every time:
+
+```sh
+./scripts/demo/start.sh
+```
+
+It starts the demo on <http://127.0.0.1:5191> with its own data folder (`~/maslow-demo-data`) and opens the browser.
+Ctrl+C stops it. `./scripts/demo/start.sh 5195` uses another port; it refuses 5180, the real app's port. Then go to
+step 4 below.
+
+To start over with a fresh demo business, stop the demo and delete `~/maslow-demo-data`.
+
+## Doing it by hand
+
+Steps 1 to 3 are what the two scripts do.
+
 ## 1. Get the code
 
-Needs Node.js 22 or later (the app was built on Node 26) and git.
+Needs Node.js 24.2 or later (the app was built on Node 26) and git.
 
 ```sh
 git clone https://github.com/letsgomaslow/maslow-books.git
