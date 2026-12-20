@@ -145,6 +145,7 @@ export function YearEndScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-tax">
       <PageHeader
         title="Send to your accountant"
+        classicTitle="Year end"
         subtitle={`Everything ${who} needs for the year, in one file.`}
         actions={
           data ? (

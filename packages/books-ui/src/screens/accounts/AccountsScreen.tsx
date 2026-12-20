@@ -72,6 +72,7 @@ export function AccountsScreen() {
     <div className="mb-report">
       <PageHeader
         title="Bank & card accounts"
+        classicTitle="Accounts"
         subtitle="The real accounts your money moves through."
         actions={actions}
       />

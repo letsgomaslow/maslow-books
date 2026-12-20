@@ -11,13 +11,13 @@ export interface ClassicNavLink {
   icon?: IconName;
   /** Shown only when this condition holds (see `useNavConditions` in `AreaNav.tsx`). */
   when?: keyof ClassicNavConditions;
-  /** Shows the Questions count (`useQuestionsCount()`). */
-  badge?: "questions";
+  /** A live count: `questions` is the Questions count (`useQuestionsCount()`), `receipts` the receipts to match. */
+  badge?: "questions" | "receipts";
   /** Other paths that also make this link current (same prefix rule as `to`). */
   matches?: string[];
 }
 
-/** A labelled group of links. Groups are labels, not links, and never fold. */
+/** A labelled group of links. Groups are labels, not links, and are always open (they never fold). */
 export interface ClassicNavGroup {
   label: string;
   icon: IconName;
@@ -28,48 +28,40 @@ export type ClassicNavEntry = ClassicNavLink | ClassicNavGroup;
 
 const isGroup = (entry: ClassicNavEntry): entry is ClassicNavGroup => "children" in entry;
 
-/** The Classic sidebar, in order (spec R3). `COACH_AREAS` in `nav.ts` is the source of truth for which routes exist. */
+/**
+ * The Classic sidebar, in order: the 2026-11-27 flat list in Mercury's order and words (owner decision D3; that
+ * version's `BOOKS_NAV`, commit 91804db), plus To review right after Home so the owner's questions stay one click
+ * away. Reports and Taxes are the only groups, always open. Money overview (`/money`) is not listed: Classic Home is
+ * the dashboard. `COACH_AREAS` in `nav.ts` is the source of truth for which routes exist.
+ */
 export const CLASSIC_NAV: ClassicNavEntry[] = [
   { label: "Home", to: "/", icon: "home" },
-  { label: "To review", to: "/questions", icon: "help", badge: "questions" },
+  // Lock a month (/month-end/lock) has no line of its own, as on 2026-11-27; as in Coach, it sits under To review.
+  { label: "To review", to: "/questions", icon: "help", badge: "questions", matches: ["/month-end"] },
+  { label: "Transactions", to: "/transactions", icon: "transactions" },
   {
-    label: "Transactions",
+    label: "Mercury comparison",
+    to: "/transactions/mercury-comparison",
     icon: "transactions",
-    children: [
-      { label: "All transactions", to: "/transactions" },
-      { label: "Add transactions", to: "/import" },
-      { label: "Receipts", to: "/receipts" },
-      { label: "Mercury comparison", to: "/transactions/mercury-comparison", when: "mercuryComparison" },
-    ],
+    when: "mercuryComparison",
   },
-  {
-    label: "Month end",
-    icon: "tasks",
-    children: [
-      { label: "Check against the bank", to: "/reconciliation" },
-      { label: "To fix", to: "/cleanup-tasks" },
-      { label: "Lock a month", to: "/month-end/lock" },
-    ],
-  },
+  { label: "Accounts", to: "/accounts", icon: "bank" },
+  { label: "Reconciliation", to: "/reconciliation", icon: "bank" },
+  { label: "Import", to: "/import", icon: "upload" },
+  { label: "Receipts", to: "/receipts", icon: "receipt", badge: "receipts" },
+  { label: "Cleanup tasks", to: "/cleanup-tasks", icon: "tasks" },
+  { label: "Journal entries", to: "/journal-entries", icon: "journal" },
+  { label: "Invoices", to: "/invoices", icon: "invoice", when: "invoices" },
   {
     label: "Reports",
     icon: "reports",
     children: [
-      { label: "Overview", to: "/money" },
-      { label: "Profit & loss", to: "/reports/profit-and-loss" },
       { label: "Balance sheet", to: "/reports/balance-sheet" },
+      { label: "Profit & loss", to: "/reports/profit-and-loss" },
       { label: "Cash flow", to: "/reports/cash-flow" },
-    ],
-  },
-  {
-    label: "Accountant",
-    icon: "journal",
-    children: [
-      { label: "Journal entries", to: "/journal-entries" },
       { label: "General ledger", to: "/reports/general-ledger" },
       { label: "Trial balance", to: "/reports/trial-balance" },
       { label: "Prior-period corrections", to: "/reports/prior-period-corrections" },
-      { label: "Tax categories", to: "/taxes/mapping" },
     ],
   },
   {
@@ -77,22 +69,15 @@ export const CLASSIC_NAV: ClassicNavEntry[] = [
     icon: "calendar",
     children: [
       { label: "Tax money", to: "/taxes/tax-money" },
-      { label: "Send to your accountant", to: "/taxes/year-end" },
-      { label: "1099 contractors", to: "/taxes/contractors" },
       { label: "Tax summary", to: "/taxes/summary" },
+      { label: "Tax mapping", to: "/taxes/mapping" },
+      { label: "1099 contractors", to: "/taxes/contractors" },
+      { label: "Year end", to: "/taxes/year-end" },
     ],
   },
-  { label: "Invoices", to: "/invoices", icon: "invoice", when: "invoices" },
-  {
-    label: "Setup",
-    icon: "settings",
-    children: [
-      { label: "Bank & card accounts", to: "/accounts" },
-      { label: "Chart of accounts", to: "/chart-of-accounts" },
-      { label: "Rules", to: "/rules" },
-      { label: "Settings", to: "/settings" },
-    ],
-  },
+  { label: "Chart of accounts", to: "/chart-of-accounts", icon: "chart" },
+  { label: "Rules", to: "/rules", icon: "rules" },
+  { label: "Settings", to: "/settings", icon: "settings" },
 ];
 
 /** The sidebar footer's Help link (not a group, and not in `CLASSIC_NAV`). */

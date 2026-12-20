@@ -1,6 +1,8 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  AccountsScreen,
   ChartOfAccountsScreen,
   DataGrid,
   FigureTile,
@@ -13,7 +15,9 @@ import {
   ReconciliationScreen,
   ReportScreen,
   STYLE_STORAGE_KEY,
+  TasksScreen,
   TaxMappingScreen,
+  YearEndScreen,
 } from "../src/index";
 import { defaultRoutes, renderInShell, stubLayout, WORKING } from "./helpers";
 
@@ -81,37 +85,50 @@ describe("PageHeader: a Classic-only accounting name (classicTitle)", () => {
   });
 });
 
-describe("Classic: the sidebar link's name heads the page it opens (R4)", () => {
-  const PAGES = [
+describe("Classic: the sidebar link's name heads the page it opens (R4, D3)", () => {
+  /** `plain`: Coach's h1, shown under the Classic h1; none where Coach's h1 is already the sidebar's word. */
+  const PAGES: { path: string; element: ReactElement; h1: string; plain?: string }[] = [
     { path: "chart-of-accounts", element: <ChartOfAccountsScreen />, h1: "Chart of accounts", plain: "Categories" },
-    { path: "taxes/mapping", element: <TaxMappingScreen />, h1: "Tax categories", plain: "Tax mapping" },
-    { path: "month-end/lock", element: <LockMonthScreen />, h1: "Lock a month", plain: /^Wrap up / },
-    { path: "import", element: <ImportChooser />, h1: "Add transactions", plain: "Import" },
+    { path: "taxes/mapping", element: <TaxMappingScreen />, h1: "Tax mapping" },
+    { path: "import", element: <ImportChooser />, h1: "Import" },
     {
       path: "reconciliation",
       element: <ReconciliationScreen />,
-      h1: "Bank reconciliation",
+      h1: "Reconciliation",
       plain: "Check against the bank",
     },
+    { path: "accounts", element: <AccountsScreen />, h1: "Accounts", plain: "Bank & card accounts" },
+    { path: "cleanup-tasks", element: <TasksScreen />, h1: "Cleanup tasks", plain: "To fix" },
+    { path: "taxes/year-end", element: <YearEndScreen />, h1: "Year end", plain: "Send to your accountant" },
   ];
 
-  test.each(PAGES)("/$path: the h1 or its term is the current sidebar link's name", async (page) => {
+  const currentLink = () =>
+    within(screen.getByRole("navigation", { name: "Books" }))
+      .getAllByRole("link")
+      .find((a) => a.getAttribute("aria-current") === "page");
+
+  test.each(PAGES)("/$path: the h1 is the current sidebar link's name", async (page) => {
     classic();
     renderInShell(`/${page.path}`, defaultRoutes(), [{ path: page.path, element: page.element }]);
     const h1 = await screen.findByRole("heading", { level: 1, name: page.h1 });
-    const term = h1.nextElementSibling;
-    expect(term).toHaveClass("mb-term");
-    expect(term).toHaveTextContent(page.plain);
-    const label = within(screen.getByRole("navigation", { name: "Books" }))
-      .getAllByRole("link")
-      .find((a) => a.getAttribute("aria-current") === "page")?.textContent;
-    expect([h1.textContent, term?.textContent]).toContain(label);
+    const term = h1.closest(".mb-page-header")?.querySelector(".mb-term") ?? null;
+    if (page.plain) expect(term).toHaveTextContent(new RegExp(`^${page.plain}$`));
+    else expect(term).toBeNull();
+    expect(currentLink()?.textContent).toBe(page.h1);
   });
 
   test.each(PAGES)("/$path: Coach keeps its plain h1 with no term", async (page) => {
     renderInShell(`/${page.path}`, defaultRoutes(), [{ path: page.path, element: page.element }]);
-    const h1 = await screen.findByRole("heading", { level: 1, name: page.plain });
+    const h1 = await screen.findByRole("heading", { level: 1, name: page.plain ?? page.h1 });
     expect(h1.closest(".mb-page-header")?.querySelector(".mb-term")).toBeNull();
+  });
+
+  test("/month-end/lock has no line of its own: it heads as Lock a month and lights To review", async () => {
+    classic();
+    renderInShell("/month-end/lock", defaultRoutes(), [{ path: "month-end/lock", element: <LockMonthScreen /> }]);
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Lock a month" });
+    expect(h1.nextElementSibling).toHaveTextContent(/^Wrap up /);
+    expect(currentLink()?.getAttribute("href")).toBe("/questions");
   });
 });
 

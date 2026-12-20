@@ -116,10 +116,12 @@ describe("Classic", () => {
     renderInShell("/transactions", defaultRoutes(), SCREENS);
     expect(await screen.findByRole("heading", { level: 1, name: "Page transactions" })).toBeInTheDocument();
     const nav = books();
-    for (const group of ["Transactions", "Month end", "Reports", "Accountant", "Taxes", "Setup"]) {
+    for (const group of ["Reports", "Taxes"]) {
       expect(within(nav).getByText(group)).toBeInTheDocument();
+      expect(within(nav).queryByRole("link", { name: group })).toBeNull();
     }
-    expect(within(nav).queryByRole("link", { name: "Transactions" })).toBeNull();
+    expect(link("Transactions")).toHaveAttribute("aria-current", "page");
+    expect(link("Reconciliation")).toHaveAttribute("href", "/reconciliation");
     expect(link("General ledger")).toHaveAttribute("href", "/reports/general-ledger");
     expect(link("Chart of accounts")).toHaveAttribute("href", "/chart-of-accounts");
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
@@ -140,7 +142,7 @@ describe("Classic", () => {
     renderInShell("/reports/general-ledger", defaultRoutes(), SCREENS);
     await screen.findByRole("heading", { level: 1, name: "Page reports/general-ledger" });
     expect(current()).toEqual(["General ledger"]);
-    expect(link("All transactions")).not.toHaveAttribute("aria-current");
+    expect(link("Transactions")).not.toHaveAttribute("aria-current");
   });
 
   test("Mercury comparison doesn't light All transactions", async () => {
@@ -185,6 +187,15 @@ describe("Classic", () => {
     const review = await within(books()).findByRole("link", { name: "To review, 3 waiting" });
     expect(review).toHaveAttribute("href", "/questions");
     expect(review).toHaveTextContent(/^To review3$/);
+    expect(link("Receipts")).not.toHaveTextContent(/to match/);
+  });
+
+  test("Receipts carries the receipts to match, as on 2026-11-27", async () => {
+    classic();
+    renderInShell("/", { ...defaultRoutes(), [`GET ${co}/receipts`]: [{ id: "r-1" }, { id: "r-2" }] }, SCREENS);
+    const receipts = await within(books()).findByRole("link", { name: "Receipts, 2 to match" });
+    expect(receipts).toHaveAttribute("href", "/receipts");
+    expect(receipts).toHaveTextContent(/^Receipts2 to match$/);
   });
 
   test("Help sits in the footer, then Coach view, which switches back and stores the choice", async () => {
@@ -235,11 +246,10 @@ describe("Classic", () => {
   test("each group's list is named by its label", async () => {
     classic();
     renderInShell("/", defaultRoutes(), SCREENS);
-    const accountant = await within(books()).findByRole("list", { name: "Accountant" });
-    expect(within(accountant).getByRole("link", { name: "General ledger" })).toBeInTheDocument();
-    for (const group of ["Transactions", "Month end", "Reports", "Taxes", "Setup"]) {
-      expect(within(books()).getByRole("list", { name: group })).toBeInTheDocument();
-    }
+    const reports = await within(books()).findByRole("list", { name: "Reports" });
+    expect(within(reports).getByRole("link", { name: "General ledger" })).toBeInTheDocument();
+    const taxes = within(books()).getByRole("list", { name: "Taxes" });
+    expect(within(taxes).getByRole("link", { name: "Year end" })).toBeInTheDocument();
   });
 
   test("the footer Help link has its icon, like the other top-level links", async () => {
@@ -263,7 +273,7 @@ describe("Classic below 800px", () => {
     expect(screen.queryByRole("button", { name: "Classic view" })).toBeNull();
     await userEvent.click(open);
     expect(open).toHaveAttribute("aria-expanded", "true");
-    expect(within(books()).getByText("Accountant")).toBeInTheDocument();
+    expect(within(books()).getByText("Reports")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Coach view" })).toBeInTheDocument();
     await userEvent.click(link("Chart of accounts"));
     expect(await screen.findByRole("heading", { level: 1, name: "Page chart-of-accounts" })).toBeInTheDocument();

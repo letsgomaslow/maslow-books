@@ -37,7 +37,6 @@ export function TaxMappingScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-tax">
       <PageHeader
         title="Tax mapping"
-        classicTitle="Tax categories"
         subtitle="Which tax category each category goes to. For your accountant."
         meta={formName ? `${formName}, ${year}` : undefined}
       />

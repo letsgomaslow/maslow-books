@@ -75,7 +75,11 @@ export function TasksScreen() {
   };
   return (
     <div className="mb-tasks">
-      <PageHeader title="To fix" subtitle="Things the app found that need a decision from you." />
+      <PageHeader
+        title="To fix"
+        classicTitle="Cleanup tasks"
+        subtitle="Things the app found that need a decision from you."
+      />
       <Tabs
         label="Task status"
         value={tab.status}

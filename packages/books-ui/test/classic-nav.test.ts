@@ -19,73 +19,47 @@ const isGroup = (e: ClassicNavEntry): e is ClassicNavGroup => "children" in e;
 
 const GROUPS: [string, [string, string][]][] = [
   [
-    "Transactions",
-    [
-      ["All transactions", "/transactions"],
-      ["Add transactions", "/import"],
-      ["Receipts", "/receipts"],
-      ["Mercury comparison", "/transactions/mercury-comparison"],
-    ],
-  ],
-  [
-    "Month end",
-    [
-      ["Check against the bank", "/reconciliation"],
-      ["To fix", "/cleanup-tasks"],
-      ["Lock a month", "/month-end/lock"],
-    ],
-  ],
-  [
     "Reports",
     [
-      ["Overview", "/money"],
-      ["Profit & loss", "/reports/profit-and-loss"],
       ["Balance sheet", "/reports/balance-sheet"],
+      ["Profit & loss", "/reports/profit-and-loss"],
       ["Cash flow", "/reports/cash-flow"],
-    ],
-  ],
-  [
-    "Accountant",
-    [
-      ["Journal entries", "/journal-entries"],
       ["General ledger", "/reports/general-ledger"],
       ["Trial balance", "/reports/trial-balance"],
       ["Prior-period corrections", "/reports/prior-period-corrections"],
-      ["Tax categories", "/taxes/mapping"],
     ],
   ],
   [
     "Taxes",
     [
       ["Tax money", "/taxes/tax-money"],
-      ["Send to your accountant", "/taxes/year-end"],
-      ["1099 contractors", "/taxes/contractors"],
       ["Tax summary", "/taxes/summary"],
-    ],
-  ],
-  [
-    "Setup",
-    [
-      ["Bank & card accounts", "/accounts"],
-      ["Chart of accounts", "/chart-of-accounts"],
-      ["Rules", "/rules"],
-      ["Settings", "/settings"],
+      ["Tax mapping", "/taxes/mapping"],
+      ["1099 contractors", "/taxes/contractors"],
+      ["Year end", "/taxes/year-end"],
     ],
   ],
 ];
 
-describe("Classic nav table", () => {
-  test("top-level entries in the spec's order", () => {
+describe("Classic nav table (owner decision D3: the 2026-11-27 flat list)", () => {
+  test("top-level entries in the 2026-11-27 order, with To review right after Home", () => {
     expect(CLASSIC_NAV.map((e) => e.label)).toEqual([
       "Home",
       "To review",
       "Transactions",
-      "Month end",
-      "Reports",
-      "Accountant",
-      "Taxes",
+      "Mercury comparison",
+      "Accounts",
+      "Reconciliation",
+      "Import",
+      "Receipts",
+      "Cleanup tasks",
+      "Journal entries",
       "Invoices",
-      "Setup",
+      "Reports",
+      "Taxes",
+      "Chart of accounts",
+      "Rules",
+      "Settings",
     ]);
   });
 
@@ -94,7 +68,18 @@ describe("Classic nav table", () => {
     expect(links).toEqual([
       ["Home", "/"],
       ["To review", "/questions"],
+      ["Transactions", "/transactions"],
+      ["Mercury comparison", "/transactions/mercury-comparison"],
+      ["Accounts", "/accounts"],
+      ["Reconciliation", "/reconciliation"],
+      ["Import", "/import"],
+      ["Receipts", "/receipts"],
+      ["Cleanup tasks", "/cleanup-tasks"],
+      ["Journal entries", "/journal-entries"],
       ["Invoices", "/invoices"],
+      ["Chart of accounts", "/chart-of-accounts"],
+      ["Rules", "/rules"],
+      ["Settings", "/settings"],
     ]);
   });
 
@@ -105,7 +90,11 @@ describe("Classic nav table", () => {
     expect(group.children.map((c) => [c.label, c.to])).toEqual(children);
   });
 
-  test("groups are labels: no 'to', and no fold field on the type", () => {
+  test("only Reports and Taxes are groups", () => {
+    expect(CLASSIC_NAV.filter(isGroup).map((g) => g.label)).toEqual(["Reports", "Taxes"]);
+  });
+
+  test("groups are labels: no 'to', and no fold field on the type (always open)", () => {
     for (const g of CLASSIC_NAV.filter(isGroup)) {
       expect("to" in g).toBe(false);
       expect("collapsible" in g).toBe(false);
@@ -114,23 +103,42 @@ describe("Classic nav table", () => {
     expectTypeOf<ClassicNavGroup>().not.toHaveProperty("to");
   });
 
-  test("only To review has a badge, and it is the questions count", () => {
+  test("badges: To review has the questions count, Receipts the receipts to match", () => {
     const badged = classicLinks(CLASSIC_NAV).filter((l) => l.badge !== undefined);
-    expect(badged.map((l) => [l.label, l.badge])).toEqual([["To review", "questions"]]);
+    expect(badged.map((l) => [l.label, l.badge])).toEqual([
+      ["To review", "questions"],
+      ["Receipts", "receipts"],
+    ]);
   });
 
-  test("icons: groups and top-level links", () => {
+  test("conditions: Mercury comparison and Invoices, as in Coach", () => {
+    const when = classicLinks(CLASSIC_NAV).filter((l) => l.when !== undefined);
+    expect(when.map((l) => [l.label, l.when])).toEqual([
+      ["Mercury comparison", "mercuryComparison"],
+      ["Invoices", "invoices"],
+    ]);
+  });
+
+  test("icons: every top-level entry has the 2026-11-27 icon; links inside a group have none", () => {
     expect(CLASSIC_NAV.map((e) => e.icon)).toEqual([
       "home",
       "help",
       "transactions",
+      "transactions",
+      "bank",
+      "bank",
+      "upload",
+      "receipt",
       "tasks",
-      "reports",
       "journal",
-      "calendar",
       "invoice",
+      "reports",
+      "calendar",
+      "chart",
+      "rules",
       "settings",
     ]);
+    for (const g of CLASSIC_NAV.filter(isGroup)) expect(g.children.every((c) => c.icon === undefined)).toBe(true);
     expect(CLASSIC_FOOTER_HELP).toEqual({ label: "Help", to: "/help", icon: "help" });
   });
 
@@ -143,12 +151,22 @@ describe("Classic nav table", () => {
     },
   );
 
-  test("every page Coach links to is in the Classic sidebar", () => {
-    // /for-your-accountant is Coach's index of the accountant pages; in Classic the Accountant group is that index.
-    const EXCEPT = ["/for-your-accountant"];
+  // Coach pages with no line in the Classic sidebar, each with its reason. Both addresses still work.
+  const NOT_LISTED: Record<string, string> = {
+    "/money": "Classic Home is the dashboard (D3), so the Money overview needs no line of its own",
+    "/for-your-accountant": "Coach's index of the accountant pages; Classic lists each of those pages itself",
+  };
+
+  test("every page Coach links to is in the Classic sidebar, except the ones with a reason", () => {
     const classic = new Set(classicLinks(CLASSIC_NAV).map((l) => l.to));
-    const coach = COACH_AREAS.flatMap((a) => [a.to, ...a.pages.map((p) => p.to)]).filter((to) => !EXCEPT.includes(to));
-    expect(coach.filter((to) => !classic.has(to))).toEqual([]);
+    const coach = COACH_AREAS.flatMap((a) => [a.to, ...a.pages.map((p) => p.to)]);
+    expect([...new Set(coach.filter((to) => !classic.has(to)))].sort()).toEqual(Object.keys(NOT_LISTED).sort());
+  });
+
+  test.each(Object.entries(NOT_LISTED))("%s is not listed (%s) but is still a route", (to) => {
+    const route = matchRoutes(appRoutes, to)?.at(-1)?.route;
+    expect(route).toBeDefined();
+    expect(route?.path).not.toBe("*");
   });
 });
 
@@ -194,14 +212,17 @@ describe("classicNav conditions", () => {
 describe("activeClassicLink", () => {
   const nav = classicNav(ALL);
   test.each([
-    ["/import/b1", "Add transactions"],
-    ["/import", "Add transactions"],
+    ["/import/b1", "Import"],
+    ["/import", "Import"],
     ["/receipts/upload", "Receipts"],
-    ["/cleanup-tasks/card-payments", "To fix"],
+    ["/cleanup-tasks/card-payments", "Cleanup tasks"],
     ["/transactions/mercury-comparison", "Mercury comparison"],
-    ["/transactions", "All transactions"],
+    ["/transactions", "Transactions"],
     ["/reports/general-ledger", "General ledger"],
-    ["/month-end/lock", "Lock a month"],
+    ["/taxes/year-end", "Year end"],
+    // Lock a month has no line of its own (2026-11-27 had none); as in Coach, it sits under To review.
+    ["/month-end/lock", "To review"],
+    ["/questions", "To review"],
     ["/", "Home"],
   ])("%s lights %s", (path, label) => {
     expect(activeClassicLink(nav, path)?.label).toBe(label);

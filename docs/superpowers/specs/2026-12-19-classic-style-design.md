@@ -1,6 +1,7 @@
 # Classic style: design (2026-12-19)
 
 **Status: approved for building 2026-12-19** (owner decisions D1–D2; rulings R1–R9 delegated by the owner).
+**Changed 2026-12-20 by owner decision D3**, which replaces R3, R8 and §5's "no Classic Home dashboard".
 Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Plan:
 `docs/superpowers/plans/2026-12-19-classic-style.md`. Branch `feature/classic-style`, cut from `main` at 161ddb6.
 
@@ -13,6 +14,13 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
   shell pieces come from the tag (`nav.ts` `BOOKS_NAV`, `NavGroup.tsx`, `MenuPanel.tsx`). Old screens are never
   restored. (In this repo the tag's paths have no `maslow-books/` prefix:
   `git show classic-ui-2026-11-28:packages/books-ui/src/components/shell/NavGroup.tsx`.)
+- **D3 (2026-12-20). Classic looks like the Mercury-style original of 2026-11-27** (commit `91804db`; screenshots in
+  `maslow-books-wt/old-ui-shots/2026-11-27-flat/`, comparison in `maslow-books-wt/old-ui-shots/COMPARISON.md`),
+  because Classic is for CPA firms. This **replaces R3** (the grouped sidebar: Classic now has the 11-27 flat list,
+  below), **R8** (the look: Classic may leave Coach's tokens and radii to match the original, scoped under
+  `.mb-app--classic`) and **§5's "no Classic Home dashboard"** (Classic Home becomes the original's dashboard).
+  Unchanged: Coach does not change at all (its tests and the plain-words guard stay as they are); pink only inside
+  the logo (teal marks the current item); state is never shown by colour alone; reduced motion is respected.
 
 ## 2. Rulings (defaults the owner delegated)
 
@@ -26,32 +34,40 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
   header's tools carry a **Classic view** button (wide layout only; below 800px the header has no room, so phone
   users switch in Settings › Look); the Classic sidebar footer carries a **Coach view** button (also in the narrow
   Menu panel, which shows the same sidebar).
-- **R3. Classic sidebar.** The tag's `BOOKS_NAV` groups, updated to today's routes. `COACH_AREAS` in
-  `components/shell/nav.ts` is the source of truth for which routes exist. In order:
+- **R3. Classic sidebar.** *Replaced by D3 (2026-12-20).* The 2026-12-19 grouped list (Transactions, Month end,
+  Reports, Accountant, Taxes, Setup groups) is gone. The sidebar is now the 2026-11-27 flat list
+  (`git show 91804db:packages/books-ui/src/components/shell/nav.ts`, `BOOKS_NAV`), in Mercury's order and words,
+  with an icon on every top-level item. `COACH_AREAS` in `components/shell/nav.ts` is the source of truth for which
+  routes exist. In order:
   - **Home** `/`
-  - **To review** `/questions`, with the Questions count badge (`useQuestionsCount()`, which already includes
-    receipts waiting, so Receipts gets no badge of its own)
-  - **Transactions:** All transactions `/transactions`; Add transactions `/import`; Receipts `/receipts`; Mercury
-    comparison `/transactions/mercury-comparison` (`when: "mercuryComparison"`)
-  - **Month end:** Check against the bank `/reconciliation`; To fix `/cleanup-tasks`; Lock a month
-    `/month-end/lock` (the ruling said `/month-end`, which is not a route; the Lock a month page is
-    `/month-end/lock`)
-  - **Reports:** Overview `/money`; Profit & loss `/reports/profit-and-loss`; Balance sheet `/reports/balance-sheet`;
-    Cash flow `/reports/cash-flow`
-  - **Accountant** (open, never folded): Journal entries `/journal-entries`; General ledger `/reports/general-ledger`;
-    Trial balance `/reports/trial-balance`; Prior-period corrections `/reports/prior-period-corrections`; Tax
-    categories `/taxes/mapping`
-  - **Taxes:** Tax money `/taxes/tax-money`; Send to your accountant `/taxes/year-end`; 1099 contractors
-    `/taxes/contractors`; Tax summary `/taxes/summary`
+  - **To review** `/questions`, with the Questions count badge (`useQuestionsCount()`). Not on 2026-11-27; kept right
+    after Home so the owner's questions stay one click away. It also lights on `/month-end/lock` (Lock a month has no
+    line of its own, as on 2026-11-27; Coach files it under Questions too; it is linked from To review, Year end and
+    Settings).
+  - **Transactions** `/transactions`
+  - **Mercury comparison** `/transactions/mercury-comparison` (`when: "mercuryComparison"`)
+  - **Accounts** `/accounts`
+  - **Reconciliation** `/reconciliation`
+  - **Import** `/import`
+  - **Receipts** `/receipts`, with the receipts-to-match badge ("2 to match", as on 2026-11-27)
+  - **Cleanup tasks** `/cleanup-tasks`
+  - **Journal entries** `/journal-entries`
   - **Invoices** `/invoices` (`when: "invoices"`)
-  - **Setup:** Bank & card accounts `/accounts`; Chart of accounts `/chart-of-accounts`; Rules `/rules`; Settings
-    `/settings`
+  - **Reports** (a group, always open): Balance sheet, Profit & loss, Cash flow, General ledger, Trial balance,
+    Prior-period corrections (`/reports/...`)
+  - **Taxes** (a group, always open): Tax money `/taxes/tax-money`, Tax summary `/taxes/summary`, Tax mapping
+    `/taxes/mapping`, 1099 contractors `/taxes/contractors`, Year end `/taxes/year-end`
+  - **Chart of accounts** `/chart-of-accounts`
+  - **Rules** `/rules`
+  - **Settings** `/settings`
   - Footer (not a group): Help `/help`, then the **Coach view** button.
 
-  The `when:` conditions are the ones Coach uses today (`useMoneyConditions` in `AreaNav.tsx`). Groups are labels,
-  not links (no `to`). Every Classic link is a route in `apps/books-local/src/routes.tsx` (a test checks it), and
-  every page Coach links to is in the Classic sidebar, except `/for-your-accountant` (Coach's index of the
-  accountant pages; in Classic the Accountant group is that index; the address still works).
+  The `when:` conditions are the ones Coach uses (`useNavConditions` in `AreaNav.tsx`). Groups are labels, not links
+  (no `to`). Every Classic link is a route in `apps/books-local/src/routes.tsx` (a test checks it), and every page
+  Coach links to is in the Classic sidebar except two, each still a working address: `/money` (Classic Home is the
+  dashboard, D3) and `/for-your-accountant` (Coach's index of the accountant pages; Classic lists each of them). In
+  Classic each page's `h1` is its sidebar word (R4's `classicTitle`: Accounts, Reconciliation, Cleanup tasks, Year
+  end, Chart of accounts; Lock a month for `/month-end/lock`).
 - **R4. Accounting name first.** Where a component already carries a plain title plus accounting term
   (`PageHeader` `title`/`term`, `FigureTile` `label`/`term`, `Fold` `title`/`term`, and `ReportScreen` through
   `PageHeader` plus its report switch links), Classic shows the term as the heading and the plain words underneath
@@ -64,7 +80,7 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
 - **R7. The plain-words guard** (`test/plain-words.test.tsx`) keeps checking Coach exactly as today. It is scoped to
   Coach (it sets Coach before each page and asserts it), not loosened. Classic's labels ("Chart of accounts",
   "Journal entries") are retired words in Coach and are allowed only in Classic.
-- **R8. Colours and motion.** Coach tokens only (navy, teal; amber only for "needs you"). New CSS goes in
+- **R8. Colours and motion.** *The "Coach tokens only" part is replaced by D3 (2026-12-20); the rest stands.* Coach tokens only (navy, teal; amber only for "needs you"). New CSS goes in
   `src/theme/classic.css`, imported in `src/theme/index.css` after `app.css` and **before** `coach.css` (a test
   requires `coach.css` to be last; Classic rules win by being scoped under `.mb-app--classic`). Respect reduced
   motion. Below 800px the sidebar folds into the tag's Menu button and `MenuPanel`. State is never shown by colour
@@ -101,7 +117,7 @@ All paths under `packages/books-ui/` unless noted.
 
 - `ClassicNavLink { label; to; icon?; when?: "mercuryComparison" | "invoices"; badge?: "questions"; matches? }`,
   `ClassicNavGroup { label; icon; children: ClassicNavLink[] }`, `ClassicNavEntry = ClassicNavLink | ClassicNavGroup`.
-- `CLASSIC_NAV: ClassicNavEntry[]` per R3; `CLASSIC_FOOTER_HELP = { label: "Help", to: "/help", icon: "help" }`.
+- `CLASSIC_NAV: ClassicNavEntry[]` per R3 as changed by D3; `CLASSIC_FOOTER_HELP = { label: "Help", to: "/help", icon: "help" }`.
 - `classicNav(ctx: { mercuryComparison: boolean; invoices: boolean })`: drops links whose condition fails and groups
   left empty.
 - `classicLinks(entries)`: every link (top-level and children), for tests and matching.
@@ -181,5 +197,5 @@ nav-table route test.
 
 ## 5. Out of scope
 
-Per-business or per-user choice (needs logins), a Classic Home dashboard, a Classic glossary, a second Playwright
+Per-business or per-user choice (needs logins), a Classic glossary, a second Playwright
 project running every spec in both styles, any change to screens beyond R4/R5.
