@@ -7,6 +7,7 @@ import {
   createCompany,
   createSourceAccount,
   dismissHeldRow,
+  type Extract,
   editRow,
   getBatchReview,
   postBatch,
@@ -95,6 +96,127 @@ describe("stage", () => {
 });
 
 const emptyBalances = { periodStart: null, periodEnd: null, beginningCents: null, endingCents: null, source: null };
+
+describe("ofx batches", () => {
+  const ofxRows: Extract = async () => ({
+    kind: "rows",
+    extractor: "ofx",
+    rows: [row("2026-01-05", "Coffee", -450n)],
+    balances: {
+      periodStart: "2026-01-05",
+      periodEnd: "2026-01-05",
+      beginningCents: 0n,
+      endingCents: -450n,
+      source: "file",
+    },
+    warnings: [],
+  });
+
+  async function upload(fileName: string, mediaType: string, extract: Extract = ofxRows, bytes = fileName) {
+    const input = {
+      sourceAccountId: checking.id,
+      statementKind: "bank" as const,
+      fileName,
+      mediaType,
+      bytes: new TextEncoder().encode(bytes),
+    };
+    const { batchId } = await stageStatement(db, books.store, books.companyId, input, extract, "test");
+    const [batch] = await db.select().from(importBatches).where(eq(importBatches.id, batchId));
+    if (!batch) throw new Error("no batch");
+    return batch;
+  }
+
+  it("records an OFX upload as format ofx", async () => {
+    const batch = await upload("jan.qbo", "application/x-ofx");
+    expect(batch.format).toBe("ofx");
+    expect(batch.extractor).toBe("ofx");
+  });
+
+  it("the sniffed type decides the format before the name", async () => {
+    expect((await upload("statement.pdf", "application/x-ofx")).format).toBe("ofx");
+    expect((await upload("jan.qbo", "application/pdf")).format).toBe("pdf");
+    expect((await upload("jan.QBO", "text/csv")).format).toBe("ofx");
+    expect((await upload("jan.qfx", "text/csv")).format).toBe("ofx");
+    expect((await upload("jan.ofx", "application/octet-stream")).format).toBe("ofx");
+    expect((await upload("jan.csv", "text/csv")).format).toBe("csv");
+  });
+
+  it("a failed OFX read keeps extractor ofx", async () => {
+    const unreadable: Extract = async () => ({ kind: "unreadable", reason: "x" });
+    const batch = await upload("jan.qbo", "application/x-ofx", unreadable);
+    expect(batch).toMatchObject({ format: "ofx", extractor: "ofx", parseReason: "unreadable" });
+  });
+});
+
+describe("ofx batches: the same id with another amount (R8)", () => {
+  const ofx = { format: "ofx" as const };
+  const withId = (date: string, description: string, cents: bigint, id: string) =>
+    row(date, description, cents, { bankRef: `ofx:${id}` });
+  const DIFFERS =
+    "Your bank's file has a transaction on Mar 5, 2026 with the same id as one brought in earlier, but a different amount. Check which is right.";
+  const warningsOf = async (batchId: string) => (await getBatchReview(db, books.companyId, batchId)).warnings;
+  const storedWarnings = async (batchId: string) =>
+    (await db.select().from(importBatches).where(eq(importBatches.id, batchId)))[0]?.warnings;
+
+  it("warns once, live: gone when the earlier file is undone, and never stored", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    await postBatch(db, books.companyId, first, "test");
+    const second = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -475n, "A1")], ofx);
+    const stored = await storedWarnings(second);
+    expect((await warningsOf(second)).filter((w) => w === DIFFERS)).toHaveLength(1);
+    await undoBatch(db, books.companyId, first, "test");
+    expect(await warningsOf(second)).not.toContain(DIFFERS);
+    expect(await storedWarnings(second)).toEqual(stored);
+    expect(stored).not.toContain(DIFFERS);
+  });
+
+  it("an earlier file never warns about a later one", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    await postBatch(db, books.companyId, first, "test");
+    const second = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -475n, "A1")], ofx);
+    expect(await warningsOf(second)).toContain(DIFFERS);
+    expect(await warningsOf(first)).not.toContain(DIFFERS);
+  });
+
+  it("shifted ids with other amounts raise no warning", async () => {
+    const first = await books.stage(
+      checking.id,
+      [
+        withId("2026-03-05", "A", -100n, "1"),
+        withId("2026-03-06", "B", -200n, "2"),
+        withId("2026-03-07", "C", -300n, "3"),
+      ],
+      ofx,
+    );
+    await postBatch(db, books.companyId, first, "test");
+    const shifted = [
+      withId("2026-03-05", "D", -150n, "2"),
+      withId("2026-03-06", "E", -250n, "3"),
+      withId("2026-03-07", "F", -350n, "4"),
+    ];
+    const second = await books.stage(checking.id, shifted, ofx);
+    expect((await warningsOf(second)).some((w) => w.includes("same id"))).toBe(false);
+  });
+
+  it("an exact repeat of one earlier file never warns because another earlier file reused the id", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    await postBatch(db, books.companyId, first, "test");
+    const second = await books.stage(checking.id, [withId("2026-03-05", "PAPER GOODS", -475n, "A1")], ofx);
+    await postBatch(db, books.companyId, second, "test");
+    const third = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    const review = await getBatchReview(db, books.companyId, third);
+    expect(review.rows.map((r) => r.status)).toEqual(["duplicate"]);
+    expect(review.warnings).not.toContain(DIFFERS);
+    expect(await warningsOf(second)).toContain(DIFFERS);
+  });
+
+  it("only bank files warn: a CSV with the same reference doesn't", async () => {
+    const first = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -450n, "A1")], ofx);
+    await postBatch(db, books.companyId, first, "test");
+    const csv = await books.stage(checking.id, [withId("2026-03-05", "CORNER BISTRO", -475n, "A1")]);
+    expect(await warningsOf(csv)).not.toContain(DIFFERS);
+  });
+});
 
 describe("post", () => {
   it("rows the owner categorized in import review post reviewed; rule rows post unreviewed", async () => {

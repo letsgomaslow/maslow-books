@@ -3,7 +3,9 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LEDGERLINE } from "../../../../packages/books-core/src/synth/banks.ts";
 import { generateActivity } from "../../../../packages/books-core/src/synth/ledger.ts";
+import { renderOfx } from "../../../../packages/books-core/src/synth/ofx.ts";
 import { renderPdf } from "../../../../packages/books-core/src/synth/pdf.ts";
+import { findRetiredWords } from "../../../../packages/books-ui/src/help/retired.ts";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
 /** A bank export with running balances from $1,000.00 that ties out; `tag` makes the bytes unique (files dedupe). */
@@ -456,5 +458,148 @@ describe("the AI offer and reading with AI", () => {
     } finally {
       await h2.close();
     }
+  });
+});
+
+/** A synthetic one-month statement (fictional bank, fixed seed) for a bank's OFX file. */
+function ofxStatement(seed: number, kind: "checking" | "creditCard" = "checking") {
+  const ledger = generateActivity({
+    seed,
+    start: "2026-05-01",
+    months: 1,
+    accounts: [{ key: "a", kind, openingCents: kind === "checking" ? 500_000n : 0n }],
+  });
+  const statement = ledger.accounts[0]?.statements[0];
+  if (!statement) throw new Error("no synthetic statement");
+  return statement;
+}
+
+const newAccount = async (name: string): Promise<string> =>
+  (await call<{ id: string }>(h, "POST", `${co}/source-accounts`, { name, kind: "checking" })).body.id;
+
+type OfxReview = Review & {
+  batch: { format: string; extractor: string };
+  balances: { periodStart: string | null; periodEnd: string | null };
+};
+
+const BANK_FILE_NAME_WORDS =
+  "This file is named like your bank's QuickBooks file but isn't one. Download it again, or choose the CSV.";
+
+describe("a bank's QuickBooks or Quicken file (OFX)", () => {
+  it("a 1.x .qbo sent as text/csv stages as ofx with string rows and the period; again is sameFile", async () => {
+    const account = await newAccount("OFX checking");
+    const statement = ofxStatement(3101);
+    const bytes = renderOfx(statement, { version: "1" });
+    const r = await upload(uploadTo(account), bytes, { fileName: "may.qbo" });
+    expect(r.status).toBe(201);
+    const review = await call<OfxReview>(h, "GET", `${co}/imports/${r.body.batchId}`);
+    expect(review.body.parse).toEqual({ ok: true });
+    expect(review.body.batch).toMatchObject({ format: "ofx", extractor: "ofx", fileName: "may.qbo" });
+    expect(review.body.rows).toHaveLength(statement.rows.length);
+    expect(typeof review.body.rows[0]?.amountCents).toBe("string");
+    expect(review.body.balances).toMatchObject({ periodStart: statement.periodStart, periodEnd: statement.periodEnd });
+    const again = await upload(uploadTo(account), bytes, { fileName: "may.qbo" });
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ batchId: r.body.batchId, sameFile: expect.any(String) });
+  });
+
+  it("a 2.x .qfx with a byte-order mark stages as ofx", async () => {
+    const bytes = renderOfx(ofxStatement(3102), { version: "2", bom: true, crlf: true });
+    const r = await upload(uploadTo(await newAccount("QFX checking")), bytes, { fileName: "may.qfx" });
+    expect(r.status).toBe(201);
+    const review = await call<OfxReview>(h, "GET", `${co}/imports/${r.body.batchId}`);
+    expect(review.body.parse).toEqual({ ok: true });
+    expect(review.body.batch.format).toBe("ofx");
+  });
+
+  it.each(["application/vnd.intu.qbo", "application/vnd.intu.qfx", "application/x-ofx"])(
+    "a bank file sent under its own type (%s) stages as ofx",
+    async (type) => {
+      const bytes = renderOfx(ofxStatement(3103), { version: "1" });
+      const r = await upload(uploadTo(await newAccount(`Typed ${type}`)), bytes, { fileName: "may.qbo", type });
+      expect(r.status).toBe(201);
+      const review = await call<OfxReview>(h, "GET", `${co}/imports/${r.body.batchId}`);
+      expect(review.body.batch.format).toBe("ofx");
+    },
+  );
+
+  it("refuses a web page named statement.qbo with the web-page words", async () => {
+    const page = "<!DOCTYPE html>\n<html><head><title>Sign in</title></head><body>Please sign in</body></html>\n";
+    const r = await upload(uploadTo(checkingId), page, { fileName: "statement.qbo" });
+    expect(r.status).toBe(415);
+    expect(r.body.error).toMatchObject({
+      code: "UNSUPPORTED_FILE",
+      message: "This is a web page, not your bank's file. Download it again from your bank.",
+    });
+  });
+
+  it("refuses a CSV named jan.qfx, and a UTF-16 bank file named jan.qbo, with the bank-file-name words", async () => {
+    const csv = await upload(uploadTo(checkingId), bankCsv("namedqfx"), { fileName: "jan.qfx" });
+    expect(csv.status).toBe(415);
+    expect(csv.body.error).toMatchObject({ code: "UNSUPPORTED_FILE", message: BANK_FILE_NAME_WORDS });
+    // R19: UTF-16 bank files are not decoded; the name says it should be one, so it never reaches the CSV step.
+    const text = new TextDecoder().decode(renderOfx(ofxStatement(3104), { version: "1" }));
+    const wide = await upload(uploadTo(checkingId), utf16(text, "le"), { fileName: "jan.qbo" });
+    expect(wide.status).toBe(415);
+    expect(wide.body.error).toMatchObject({ code: "UNSUPPORTED_FILE", message: BANK_FILE_NAME_WORDS });
+  });
+
+  it("content decides (R2): OFX bytes named jan.csv or statement.pdf are read as ofx, with no AI offer", async () => {
+    const asCsv = renderOfx(ofxStatement(3105), { version: "1" });
+    const r1 = await upload(uploadTo(await newAccount("Named csv")), asCsv, { fileName: "jan.csv" });
+    expect(r1.status).toBe(201);
+    const review1 = await call<OfxReview>(h, "GET", `${co}/imports/${r1.body.batchId}`);
+    expect(review1.body.batch).toMatchObject({ format: "ofx", extractor: "ofx" });
+    const asPdf = renderOfx(ofxStatement(3106), { version: "2" });
+    const r2 = await upload(uploadTo(await newAccount("Named pdf")), asPdf, { fileName: "statement.pdf" });
+    expect(r2.status).toBe(201);
+    const review2 = await call<OfxReview>(h, "GET", `${co}/imports/${r2.body.batchId}`);
+    expect(review2.body.batch).toMatchObject({ format: "ofx", extractor: "ofx" });
+    expect(review2.body.aiOffer).toBeNull();
+  });
+
+  it("a real PDF named jan.qbo goes through as a PDF", async () => {
+    const pdf = await textPdf();
+    const r = await upload(uploadTo(await newAccount("PDF named qbo")), pdf.bytes, { fileName: "jan.qbo" });
+    expect(r.status).toBe(201);
+    const review = await call<OfxReview>(h, "GET", `${co}/imports/${r.body.batchId}`);
+    expect(review.body.batch).toMatchObject({ format: "pdf", extractor: "pdfLocal" });
+  });
+
+  it("a card file brought into a bank account stages as unrecognized with the credit card words", async () => {
+    const bytes = renderOfx(ofxStatement(3107, "creditCard"), { version: "1" });
+    const r = await upload(uploadTo(await newAccount("Card into bank")), bytes, { fileName: "card.qbo" });
+    expect(r.status).toBe(201);
+    const review = await call<OfxReview>(h, "GET", `${co}/imports/${r.body.batchId}`);
+    expect(review.body.parse).toEqual({
+      ok: false,
+      reason: "unrecognized",
+      message: "This is a credit card file. Choose Credit card statement and the card.",
+    });
+    expect(review.body.batch).toMatchObject({ format: "ofx", extractor: "ofx" });
+    expect(review.body.canPost).toBe(false);
+  });
+
+  it("the generic 415 names the bank's file, a CSV and a PDF", async () => {
+    const png = await upload(uploadTo(checkingId), PNG, { fileName: "photo.png", type: "image/png" });
+    expect(png.status).toBe(415);
+    expect(png.body.error.message).toBe(
+      "Statements are brought in from your bank's QuickBooks or Quicken file (.qbo, .qfx, .ofx), a CSV or a PDF",
+    );
+  });
+
+  it("every 415 the upload gives is in plain words, with no bare OFX outside brackets", async () => {
+    const page = "<!DOCTYPE html>\n<html><body>Please sign in</body></html>\n";
+    const refusals = await Promise.all([
+      upload(uploadTo(checkingId), page, { fileName: "statement.qbo" }),
+      upload(uploadTo(checkingId), PNG, { fileName: "photo.png", type: "image/png" }),
+      upload(uploadTo(checkingId), bankCsv("plainqfx"), { fileName: "jan.qfx" }),
+      upload(uploadTo(checkingId), bankCsv("plainpdf"), { fileName: "jan.pdf" }),
+    ]);
+    expect(refusals.map((r) => r.status)).toEqual([415, 415, 415, 415]);
+    const messages = refusals.map((r) => r.body.error.message);
+    expect(new Set(messages).size).toBe(4);
+    expect(messages.flatMap(findRetiredWords)).toEqual([]);
+    expect(messages.filter((m) => /\bOFX\b/i.test(m.replace(/\([^)]*\)/g, "")))).toEqual([]);
   });
 });

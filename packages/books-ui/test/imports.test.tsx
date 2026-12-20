@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import { findRetiredWords } from "../src/help/retired";
 import {
   AccountsScreen,
   type BatchReview,
@@ -30,6 +31,13 @@ import {
 
 const co = `/api/companies/${WORKING.id}`;
 const B = `${co}/imports/b-1`;
+
+const UPLOAD_LABEL = "Choose statement files (QuickBooks file, CSV or PDF)";
+const UPLOAD_HINT =
+  "Your bank's QuickBooks or Quicken download (.qbo, .qfx, .ofx) works best: it carries the bank's own id for each transaction, so a second download is matched against the first. A CSV works too. PDF statements can be read, but check them more carefully.";
+
+/** A bare "OFX" in owner text: the word may appear only in brackets after the plain words (Task 11 Step 3b). */
+const bareOfx = (text: string): boolean => /\bOFX\b/i.test(text.replace(/\([^)]*\)/g, ""));
 
 const account = (over: Partial<SourceAccount>): SourceAccount => sourceAccount({ ledgerCode: "10100", ...over });
 const ACCOUNTS = [
@@ -145,13 +153,17 @@ describe("Import chooser", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Import" })).toBeInTheDocument();
     expect(screen.getByText("What are you bringing in?")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Bank account statement — checking, savings or cash \(CSV or PDF\)/ }),
+      screen.getByRole("button", {
+        name: "Bank account statement — checking, savings or cash (your bank's QuickBooks file, CSV or PDF)",
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Receipts \(photos or PDFs\)/ })).toHaveAttribute(
       "href",
       "/receipts/upload",
     );
-    await userEvent.click(screen.getByRole("button", { name: /Credit card statement \(CSV or PDF\)/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Credit card statement (your card's QuickBooks file, CSV or PDF)" }),
+    );
     const accounts = await screen.findByRole("radiogroup", { name: "Which card?" });
     expect(
       within(accounts)
@@ -171,19 +183,52 @@ describe("Import chooser", () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: /Bank account statement/ }));
     await userEvent.click(await screen.findByRole("radio", { name: "Savings" }));
-    const input = screen.getByLabelText("Choose statement files (CSV or PDF)");
-    expect(input).toHaveAttribute("accept", ".csv,.pdf");
-    expect(
-      screen.getByText(
-        "A CSV from your bank or card works best. PDF statements can be read too, but check them more carefully.",
-      ),
-    ).toBeInTheDocument();
+    const input = screen.getByLabelText(UPLOAD_LABEL);
+    expect(input).toHaveAttribute("accept", ".qbo,.qfx,.ofx,.csv,.pdf");
+    expect(screen.getByText(UPLOAD_HINT)).toBeInTheDocument();
     await userEvent.upload(input, new File(["Date,Amount\n"], "feb.csv", { type: "text/csv" }));
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/import/b-9"));
     expect(writes(calls)).toHaveLength(1);
     expect(requestedUrls(fetch).find((u) => u.includes("/imports?"))).toContain(
       "/imports?sourceAccountId=sa-sav&kind=bank",
     );
+  });
+
+  test("a bank's QuickBooks file is sent; a file of another kind is refused without being sent", async () => {
+    const { calls } = renderChooser({ [`POST ${co}/imports`]: { batchId: "b-9" } });
+    await userEvent.click(await screen.findByRole("button", { name: /Bank account statement/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Savings" }));
+    const user = userEvent.setup({ applyAccept: false });
+    await user.upload(screen.getByLabelText(UPLOAD_LABEL), [
+      new File(["OFXHEADER:100\n"], "jan.qbo", { type: "" }),
+      new File(["notes"], "notes.txt", { type: "text/plain" }),
+    ]);
+    const uploads = await screen.findByRole("list", { name: "Uploads" });
+    await waitFor(() => expect(within(uploads).getByRole("link", { name: "Review jan.qbo" })).toBeInTheDocument());
+    expect(
+      within(uploads).getByText(
+        "Only your bank's QuickBooks file (.qbo, .qfx, .ofx), CSV or PDF statements can be brought in here",
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(writes(calls)).toHaveLength(1);
+  });
+
+  test("the upload step speaks plainly, and its ? explains the bank's QuickBooks file", async () => {
+    renderChooser();
+    await userEvent.click(await screen.findByRole("button", { name: /Bank account statement/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Savings" }));
+    await screen.findByLabelText(UPLOAD_LABEL);
+    const text = document.body.textContent ?? "";
+    expect(findRetiredWords(text)).toEqual([]);
+    expect(bareOfx(text)).toBe(false);
+    const hint = screen.getByText(UPLOAD_HINT);
+    const spot = within(hint).getByRole("button", { name: "What does Bank's QuickBooks file mean?" });
+    await userEvent.click(spot);
+    expect(spot).toHaveAttribute("aria-expanded", "true");
+    const note = within(hint).getByRole("note", { name: "Bank's QuickBooks file" });
+    expect(note).toHaveTextContent("Bank's QuickBooks file");
+    expect(within(note).getByRole("link", { name: "More in Help" })).toHaveAttribute("href", "/help#words-bank-file");
   });
 
   test('"Continue where you left off" lists the imports waiting on a decision, from Needs you', async () => {
@@ -356,7 +401,7 @@ describe("Statement review", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Bank account statement/ }));
     await userEvent.click(await screen.findByRole("radio", { name: "Savings" }));
     await userEvent.upload(
-      screen.getByLabelText("Choose statement files (CSV or PDF)"),
+      screen.getByLabelText(UPLOAD_LABEL),
       new File(["Date,Amount\n"], "feb.csv", { type: "text/csv" }),
     );
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/import/b-1?reupload=1"));
@@ -653,8 +698,102 @@ describe("Statement review", () => {
     );
     const skipped = await screen.findByRole("region", { name: "Skipped lines" });
     expect(within(skipped).getByText(/End of statement/)).toBeInTheDocument();
+    expect(screen.getByText("Can't add yet: Acknowledge the skipped lines.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Check this file" })).toBeNull();
     await userEvent.click(within(skipped).getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(writes(calls).map((c) => c.path)).toEqual([`${B}/acknowledge`]));
+  });
+
+  describe("a bank's QuickBooks file", () => {
+    const ofxBatch = { ...review().batch, format: "ofx" as const, extractor: "ofx" as const, fileName: "jan.qbo" };
+    const CHECK_LINE = "This file is for the account ending 5678. Check it is Checking before adding.";
+
+    test("its points to check get their own panel, not Skipped lines", async () => {
+      const { calls } = renderReview(
+        review({
+          batch: ofxBatch,
+          acknowledge: { items: [CHECK_LINE], acknowledgedAt: null },
+          canPost: false,
+          blockers: ["UNACKNOWLEDGED_SKIPS"],
+        }),
+        { [`POST ${B}/acknowledge`]: undefined },
+      );
+      const panel = await screen.findByRole("region", { name: "Check this file" });
+      expect(
+        within(panel).getByText("Your bank's file needs a look before it is added. Check each point below."),
+      ).toBeInTheDocument();
+      expect(within(panel).getByText(CHECK_LINE)).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Skipped lines" })).toBeNull();
+      expect(screen.queryByText(/weren't read as transactions/)).toBeNull();
+      expect(
+        screen.getByText("Can't add yet: Check the points about this file, then acknowledge them."),
+      ).toBeInTheDocument();
+      expect(bareOfx(document.body.textContent ?? "")).toBe(false);
+      await userEvent.click(within(panel).getByRole("button", { name: "Acknowledge" }));
+      await waitFor(() => expect(writes(calls).map((c) => c.path)).toEqual([`${B}/acknowledge`]));
+    });
+
+    test("the same point or warning twice (two rows on one day) is listed twice, with no key clash", async () => {
+      const held = "Your bank's file has a transaction on January 12, 2026 in another currency (EUR). Add it by hand.";
+      const warning = "Your bank's file has a transaction on January 11, 2026 with no amount. It was left out.";
+      const errors: unknown[] = [];
+      const original = console.error;
+      console.error = (...args: unknown[]) => errors.push(args);
+      try {
+        renderReview(
+          review({
+            batch: ofxBatch,
+            warnings: [warning, warning],
+            acknowledge: { items: [held, held], acknowledgedAt: null },
+            canPost: false,
+            blockers: ["UNACKNOWLEDGED_SKIPS"],
+          }),
+        );
+        const panel = await screen.findByRole("region", { name: "Check this file" });
+        expect(within(panel).getAllByText(held)).toHaveLength(2);
+        expect(screen.getAllByText(warning)).toHaveLength(2);
+        expect(errors.filter((e) => String(e).includes("same key"))).toEqual([]);
+      } finally {
+        console.error = original;
+      }
+    });
+
+    test("a file it can't use shows the reader's own words, never 'PDF'", async () => {
+      const message = "This is a credit card file. Choose Credit card statement and the card.";
+      renderReview(
+        review({
+          batch: ofxBatch,
+          parse: { ok: false, reason: "unrecognized", message },
+          rows: [],
+          canPost: false,
+          blockers: ["PARSE_FAILED", "NEEDS_BALANCES"],
+        }),
+      );
+      const problem = await screen.findByRole("region", { name: "Can't read it" });
+      expect(within(problem).getByText(message)).toBeInTheDocument();
+      expect(problem).not.toHaveTextContent(/PDF/);
+    });
+
+    test("an unreadable file shows the reader's own words", async () => {
+      const message = "Your bank's file says: Account not found";
+      renderReview(
+        review({
+          batch: ofxBatch,
+          parse: { ok: false, reason: "unreadable", message },
+          rows: [],
+          canPost: false,
+          blockers: ["PARSE_FAILED"],
+        }),
+      );
+      const problem = await screen.findByRole("region", { name: "Can't read it" });
+      expect(within(problem).getByText(message)).toBeInTheDocument();
+    });
+
+    test("offers no Change columns", async () => {
+      renderReview(review({ batch: ofxBatch }));
+      await screen.findByRole("region", { name: "Matches your statement" });
+      expect(screen.queryByRole("button", { name: "Change columns" })).toBeNull();
+    });
   });
 
   test("posting shows the summary with a link to the batch's transactions", async () => {

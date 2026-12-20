@@ -11,6 +11,7 @@ import { groupKey, titleCase } from "../rules/suggest.ts";
 import { getAiSettings } from "../settings/app-settings.ts";
 import { type BatchRecord, loadBatch, loadRows, type RowRecord } from "./batch-data.ts";
 import { bookedCentsSql } from "./booked-cents.ts";
+import { fitidAmountWarnings } from "./dedupe.ts";
 import type { ImportBlocker } from "./errors.ts";
 import { type Continuity, continuity, type TieOut, tieOut, UNKNOWN_CONTINUITY } from "./gate.ts";
 import { lockedThrough, newlyHeldWarnings, rowsAsOfNow } from "./held.ts";
@@ -442,7 +443,11 @@ export async function getBatchReview(
     counts,
     canPost: staged && blockers.length === 0,
     blockers,
-    warnings: [...(batch.warnings ?? []), ...newlyHeldWarnings(now.newlyHeld)],
+    warnings: [
+      ...(batch.warnings ?? []),
+      ...newlyHeldWarnings(now.newlyHeld),
+      ...(await fitidAmountWarnings(db, batch, records)),
+    ],
     acknowledge: { items: batch.mustAcknowledge ?? [], acknowledgedAt: batch.acknowledgedAt },
   };
 }

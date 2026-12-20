@@ -62,12 +62,19 @@ export interface Books {
   store: FileStore;
   /** Ledger id by sort code. */
   ledger(code: string): Promise<string>;
-  account(name: string, kind: SourceAccountKind): Promise<{ id: string; ledgerId: string }>;
+  /** A new account; `last4` is optional (OFX files are matched by it, ruling R5). */
+  account(name: string, kind: SourceAccountKind, opts?: { last4?: string }): Promise<{ id: string; ledgerId: string }>;
   /** Stages `rows` (tied out) for `accountId` through `stageRows` (no file). */
   stage(
     accountId: string,
     rows: NormalizedRow[],
-    opts?: { kind?: StatementKind; format?: "csv" | "pdf" | "mercuryApi"; beginningCents?: bigint },
+    opts?: {
+      kind?: StatementKind;
+      format?: "csv" | "pdf" | "mercuryApi" | "ofx";
+      beginningCents?: bigint;
+      /** Replaces the tied-out balances, so a batch can stage without them. */
+      balances?: StatementBalances;
+    },
   ): Promise<string>;
   /** Stages `rows` as a file of `bytes` through `stageStatement`. */
   upload(accountId: string, bytes: string, rows: NormalizedRow[], kind?: StatementKind): Promise<string>;
@@ -93,13 +100,15 @@ export async function booksFor(db: BooksDb, companyId: string): Promise<Books> {
     companyId,
     store,
     ledger: (code) => ledgerByCode(db, companyId, code),
-    async account(name, kind) {
-      const view = await createSourceAccount(db, companyId, { name, kind }, "test");
+    async account(name, kind, opts = {}) {
+      const view = await createSourceAccount(db, companyId, { name, kind, ...opts }, "test");
       return { id: view.id, ledgerId: view.ledgerId ?? "" };
     },
     async stage(accountId, rows, opts = {}) {
       const kind = opts.kind ?? "bank";
-      const { rows: numbered, balances } = tiedOut(rows, kind, opts.beginningCents ?? 0n);
+      const tied = tiedOut(rows, kind, opts.beginningCents ?? 0n);
+      const numbered = tied.rows;
+      const balances = opts.balances ?? tied.balances;
       const format = opts.format ?? "csv";
       const extractor: Extractor = format === "pdf" ? "pdfLocal" : format;
       const input = { sourceAccountId: accountId, statementKind: kind, format, extractor, rows: numbered, balances };

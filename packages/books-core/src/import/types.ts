@@ -4,8 +4,17 @@ import type { CsvMapping } from "./csv/detect.ts";
 /** What the user said the file is (the import chooser): it sets the sign convention and the account class. */
 export type StatementKind = "bank" | "card";
 
-export type ImportFormat = "csv" | "pdf" | "mercuryApi";
-export type Extractor = "csv" | "pdfLocal" | "ai" | "mercuryApi";
+export type ImportFormat = "csv" | "pdf" | "mercuryApi" | "ofx";
+export type Extractor = "csv" | "pdfLocal" | "ai" | "mercuryApi" | "ofx";
+
+/** The account a bank QuickBooks/Quicken file's chosen block belongs to: an unkeyed sha256 of its kind and number,
+ * with the last 4. The number isn't written out, but the hash is not a secret: with the last 4 beside it, a short
+ * account number can be recovered by guessing (accepted for now; see the outcome doc's backlog). */
+export interface OfxAccount {
+  key: string;
+  last4: string | null;
+  acctType: string | null;
+}
 
 /** One statement row, in the account's terms. */
 export interface NormalizedRow {
@@ -62,7 +71,9 @@ export type ExtractResult =
       warnings: string[];
       /** Skipped content that may be a transaction: posting waits until the user acknowledges it. */
       mustAcknowledge?: string[];
-      extractor: "csv" | "pdfLocal" | "ai";
+      extractor: "csv" | "pdfLocal" | "ai" | "ofx";
+      /** Bank QuickBooks/Quicken files only: the account the file's block belongs to (stored when staged). */
+      ofxAccount?: OfxAccount;
     }
   | { kind: "needsMapping"; csv: CsvPreview }
   | { kind: "imageOnly"; pages: number }

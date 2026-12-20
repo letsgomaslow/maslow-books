@@ -98,7 +98,7 @@ export async function chooseStatement(page: Page, kind: "bank" | "card", account
   const choice = kind === "bank" ? "Bank account statement" : "Credit card statement";
   await page.getByRole("button", { name: new RegExp(`^${choice}`) }).click();
   await page.getByRole("radio", { name: account }).check();
-  await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(file);
+  await page.getByLabel("Choose statement files (QuickBooks file, CSV or PDF)").setInputFiles(file);
 }
 
 /** `chooseStatement`, then resolves on the review, once "Matches your statement" has loaded. */

@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { and, between, eq, ne, sql } from "drizzle-orm";
 import { daysBetween } from "../dates.ts";
 import { importBatches, importRows } from "../db/schema.ts";
-import type { Tx } from "../ledger/audit.ts";
+import type { DbOrTx, Tx } from "../ledger/audit.ts";
 import type { Cents } from "../money.ts";
 import { addDays } from "../reports/periods.ts";
 import { type BatchRecord, handledHeld, loadRows, type RowRecord } from "./batch-data.ts";
 import { bookedCentsSql } from "./booked-cents.ts";
+import { sameIdOtherAmount } from "./ofx/messages.ts";
 
 const NOISE_WORDS = new Set(["POS", "DEBIT", "PURCHASE", "ACH", "CARD"]);
 
@@ -191,6 +192,97 @@ interface BankIdHit {
   importRowId: string | null;
 }
 
+/** A row of an earlier bank-file batch carrying one of this batch's ids, with what R8 compares. */
+interface EarlierFitid extends BankIdHit {
+  ref: string;
+  date: string;
+  amountCents: Cents;
+  posted: boolean;
+}
+
+/**
+ * For an "ofx" batch: rows of the same account's earlier "ofx" batches (created before this one) that carry one of
+ * `rows`' bank refs and are posted, or staged and may still post (as `rowCandidates`). Empty for any other format.
+ * Dates and cents come back as text, so both drivers compare them the same way.
+ */
+async function earlierFitids(db: DbOrTx, batch: BatchRecord, rows: RowRecord[]): Promise<EarlierFitid[]> {
+  const refs = [...new Set(rows.flatMap((r) => r.bankRef ?? []))];
+  if (batch.format !== "ofx" || refs.length === 0) return [];
+  const list = sql.join(
+    refs.map((r) => sql`${r}`),
+    sql`, `,
+  );
+  const res = await db.execute<{ id: string; ref: string; date: string; cents: string; bt: string | null }>(sql`
+    select r.id, r.bank_ref as ref, r.date::text as date, r.amount_cents::text as cents,
+      r.posted_bank_transaction_id as bt
+    from import_rows r join import_batches b on b.id = r.batch_id
+    where b.company_id = ${batch.companyId} and b.source_account_id = ${batch.sourceAccountId}
+      and b.format = 'ofx' and b.id <> ${batch.id}
+      and b.created_at < (select created_at from import_batches where id = ${batch.id})
+      and r.bank_ref in (${list})
+      and ((b.status = 'posted' and r.posted_bank_transaction_id is not null)
+        or (b.status = 'staged' and not r.excluded and r.status not in ('duplicate', 'held')
+          and r.decision is distinct from 'skip'))
+    order by r.id`);
+  return res.rows.map((r) => ({
+    ref: r.ref,
+    date: r.date,
+    amountCents: BigInt(r.cents),
+    posted: r.bt !== null,
+    ...(r.bt !== null
+      ? { key: `bt:${r.bt}`, bankTransactionId: r.bt, importRowId: null }
+      : { key: `row:${r.id}`, bankTransactionId: null, importRowId: r.id }),
+  }));
+}
+
+/**
+ * For an "ofx" batch: this batch's row id → the earlier row of the same account it repeats, only when the bank ref,
+ * the date and the amount are all the same (R8; a same id on another date is left to the fingerprint matcher). A
+ * posted earlier row wins over a staged one. Keyed by row id: one ref can hit rows in several earlier batches.
+ */
+async function fitidMatches(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise<Map<string, BankIdHit>> {
+  const earlier = byRef(await earlierFitids(tx, batch, rows));
+  const out = new Map<string, BankIdHit>();
+  for (const r of rows) {
+    const same = sameDay(earlier, r).filter((e) => e.amountCents === r.amountCents);
+    const hit = same.find((e) => e.posted) ?? same[0];
+    if (hit) out.set(r.id, { key: hit.key, bankTransactionId: hit.bankTransactionId, importRowId: hit.importRowId });
+  }
+  return out;
+}
+
+/** Earlier bank-file rows grouped by bank ref, so each row looks up only its own id's hits (linear, not rows × hits). */
+function byRef(earlier: EarlierFitid[]): Map<string, EarlierFitid[]> {
+  const out = new Map<string, EarlierFitid[]>();
+  for (const e of earlier) {
+    const list = out.get(e.ref);
+    if (list) list.push(e);
+    else out.set(e.ref, [e]);
+  }
+  return out;
+}
+
+/** The earlier rows carrying this row's bank ref on this row's date (R8 then compares the amount). */
+const sameDay = (earlier: Map<string, EarlierFitid[]>, r: RowRecord): EarlierFitid[] =>
+  (r.bankRef === null ? [] : (earlier.get(r.bankRef) ?? [])).filter((e) => e.date === r.date);
+
+/**
+ * For an "ofx" batch: one R8 warning per live row whose bank ref matches an earlier bank-file row of the same account
+ * on the same date with a different amount, unless an earlier row also has the same amount (then the row is that
+ * row's duplicate; another batch reusing the id, as per-file numbering does, is no conflict). Computed live by the
+ * review; writes nothing. Empty for any other format.
+ */
+export async function fitidAmountWarnings(db: DbOrTx, batch: BatchRecord, rows: RowRecord[]): Promise<string[]> {
+  const live = rows.filter((r) => !r.excluded && r.bankRef !== null);
+  const earlier = byRef(await earlierFitids(db, batch, live));
+  return live
+    .filter((r) => {
+      const same = sameDay(earlier, r);
+      return same.length > 0 && same.every((e) => e.amountCents !== r.amountCents);
+    })
+    .map((r) => sameIdOtherAmount(r.date));
+}
+
 export interface DedupeMatch {
   key: string;
   bankTransactionId: string | null;
@@ -253,8 +345,9 @@ async function matchRows(tx: Tx, batch: BatchRecord, rows: RowRecord[]): Promise
   const candidates = [...(await postedCandidates(tx, batch, w)), ...(await rowCandidates(tx, batch, w))];
   const own = occurrences(batch.sourceAccountId, rows);
   const byBankId = await bankIdMatches(tx, batch, live);
+  const byFitid = await fitidMatches(tx, batch, live);
   const pairs = live.flatMap((row) => {
-    const hit = row.bankRef ? byBankId.get(row.bankRef) : undefined;
+    const hit = (row.bankRef ? byBankId.get(row.bankRef) : undefined) ?? byFitid.get(row.id);
     const banked: Pair[] = hit ? [{ row, ...hit, kind: "duplicate", correction: false, score: 3 }] : [];
     return [...banked, ...pairsFor(row, own.get(row.id) as Occurrence, candidates)];
   });

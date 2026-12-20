@@ -125,6 +125,12 @@ describe("receipts routes", () => {
   it("only images and PDFs; the mirror is read-only; bodies are checked", async () => {
     const csv = await upload(new TextEncoder().encode("a,b\n1,2\n"), { type: "text/csv", name: "x.csv" });
     expect(csv).toMatchObject({ status: 415, body: { error: { code: "UNSUPPORTED_FILE" } } });
+    const ofx = new TextEncoder().encode("OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX>\n</OFX>\n");
+    const bankFile = await upload(ofx, { type: "application/x-ofx", name: "jan.qbo" });
+    expect(bankFile).toMatchObject({ status: 415, body: { error: { code: "UNSUPPORTED_FILE" } } });
+    // The empty-body words are shared with statement uploads, so they name no kind of file.
+    const empty = await upload(new Uint8Array(0));
+    expect(empty).toMatchObject({ status: 415, body: { error: { message: "Send the file itself" } } });
     const png = await renderReceipt({ ...receipt, merchant: "Mirror" }, "png");
     const mirror = await upload(png, { company: `/api/companies/${h.mirrorId}` });
     expect(mirror).toMatchObject({ status: 409, body: { error: { code: "READ_ONLY_COMPANY" } } });

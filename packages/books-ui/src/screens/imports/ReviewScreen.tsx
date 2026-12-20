@@ -37,7 +37,28 @@ const BLOCKER_TEXT: Record<ImportBlocker, string> = {
   UNACKNOWLEDGED_SKIPS: "Acknowledge the skipped lines.",
 };
 
+/** A bank's QuickBooks file: its acknowledge lines are points to check (the account, corrections), not skipped lines. */
+const isBankFile = (review: BatchReview): boolean => review.batch.format === "ofx";
+
+const blockerText = (review: BatchReview, b: ImportBlocker): string =>
+  b === "UNACKNOWLEDGED_SKIPS" && isBankFile(review)
+    ? "Check the points about this file, then acknowledge them."
+    : BLOCKER_TEXT[b];
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Messages with a React key each. The same sentence can come twice (two rows on one day held for the same reason), so
+ * the key is the text plus how many times it has come so far.
+ */
+export function keyedTexts(texts: readonly string[]): { key: string; text: string }[] {
+  const seen = new Map<string, number>();
+  return texts.map((text) => {
+    const n = (seen.get(text) ?? 0) + 1;
+    seen.set(text, n);
+    return { key: `${n}:${text}`, text };
+  });
+}
 
 function Panel(props: { title: string; children: ReactNode }) {
   const id = useId();
@@ -55,8 +76,10 @@ function Panel(props: { title: string; children: ReactNode }) {
 function ReadProblem({ review, editable }: { review: BatchReview; editable: boolean }) {
   const { parse } = review;
   if (parse.ok || parse.reason === "needsMapping") return null;
-  const why =
-    parse.reason === "imageOnly"
+  // A bank's QuickBooks file: the reader's own plain message says what is wrong; it is never "this PDF".
+  const why = isBankFile(review)
+    ? parse.message
+    : parse.reason === "imageOnly"
       ? "This PDF looks like a scan: it has no text this computer can read."
       : parse.reason === "unrecognized"
         ? `This computer couldn't find the transactions in this PDF. ${parse.message}`
@@ -69,19 +92,25 @@ function ReadProblem({ review, editable }: { review: BatchReview; editable: bool
   );
 }
 
-/** Skipped lines that may be transactions (ruling D-2): listed, and acknowledged with one click. */
+/**
+ * Skipped lines that may be transactions (ruling D-2): listed, and acknowledged with one click. A bank's QuickBooks
+ * file lists points to check instead (the account it is for, corrections, other currencies) under "Check this file".
+ */
 function SkippedLines({ review, editable }: { review: BatchReview; editable: boolean }) {
   const ack = useAcknowledgeImportSkips();
   const { items, acknowledgedAt } = review.acknowledge;
   if (items.length === 0) return null;
+  const bankFile = isBankFile(review);
   return (
-    <Panel title="Skipped lines">
+    <Panel title={bankFile ? "Check this file" : "Skipped lines"}>
       <p className="mb-muted">
-        These lines weren't read as transactions. Check that none is a missing transaction (add it as a row if one is).
+        {bankFile
+          ? "Your bank's file needs a look before it is added. Check each point below."
+          : "These lines weren't read as transactions. Check that none is a missing transaction (add it as a row if one is)."}
       </p>
       <ul>
-        {items.map((item) => (
-          <li key={item}>{item}</li>
+        {keyedTexts(items).map((item) => (
+          <li key={item.key}>{item.text}</li>
         ))}
       </ul>
       {acknowledgedAt ? (
@@ -114,9 +143,9 @@ function PostedSummary({ result, batchId }: { result: ImportPostResult; batchId:
       <p>
         <strong>{postSummary(result)}</strong>
       </p>
-      {result.warnings.map((w) => (
-        <p key={w} className="mb-report__warning">
-          {w}
+      {keyedTexts(result.warnings).map((w) => (
+        <p key={w.key} className="mb-report__warning">
+          {w.text}
         </p>
       ))}
       <p>
@@ -144,7 +173,7 @@ function Footer({ review, onPosted }: { review: BatchReview; onPosted: (r: Impor
   const [discarding, setDiscarding] = useState(false);
   const reasonId = useId();
   const { counts } = review;
-  const why = review.blockers.map((b) => BLOCKER_TEXT[b]).join(" ");
+  const why = review.blockers.map((b) => blockerText(review, b)).join(" ");
   // The promise, not a per-call `onSuccess`: posting refetches the review, which unmounts this footer first.
   const run = () => post.mutateAsync({ batchId: review.batch.id }).then(onPosted, () => {});
   return (
@@ -218,13 +247,11 @@ function ReviewBody({ review, onPosted }: { review: BatchReview; onPosted: (r: I
       <TieOutPanel review={review} editable={editable} />
       <ReadProblem review={review} editable={editable} />
       {review.aiAttempt ? <p role="status" className="mb-report__note">{`Note: ${review.aiAttempt.message}`}</p> : null}
-      {review.warnings
-        .filter((w) => !review.acknowledge.items.includes(w))
-        .map((w) => (
-          <p key={w} className="mb-report__warning">
-            {w}
-          </p>
-        ))}
+      {keyedTexts(review.warnings.filter((w) => !review.acknowledge.items.includes(w))).map((w) => (
+        <p key={w.key} className="mb-report__warning">
+          {w.text}
+        </p>
+      ))}
       <SkippedLines review={review} editable={editable} />
       <DecisionsPanel review={review} editable={editable} />
       <GroupsPanel review={review} ledgers={nodes} editable={editable} />

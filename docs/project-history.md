@@ -37,6 +37,7 @@ and plan files are in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 | 11-30 | **Coach Phase 2 + 2b**: the Coach look everywhere, then polish (logo, Home charts, motion) | d756115 | `coach-phase-2-outcome.md` |
 | 11-30 | **Coach Phase 3**: Tax money in the Coach look, your accountant's name | 22e8b69 | `coach-phase-3-outcome.md` |
 | 11-30 | Owner's Tax money calls | 8dc02b0 | `coach-phase-3-outcome.md` › Owner calls |
+| 12-19 | **Bank-file import**: the bank's QuickBooks or Quicken file (`.qbo`, `.qfx`, `.ofx`) | (pending) | `bank-file-import-ofx-outcome.md` |
 
 ## What each milestone gave the owner
 
@@ -102,6 +103,14 @@ dated list with **Mark paid**, and the set-aside plan. Every page opens at its t
 on each date's row instead. Past dates with no amount no longer say "Needs you". A paid day outside this year shows
 its year. Reference text stays generic.
 
+**Bank-file import (12-19).** The bank's QuickBooks or Quicken download (`.qbo`, `.qfx`, `.ofx`; the OFX format) comes
+in through the same Import screen, review, tie-out and Add steps as a CSV. A hand-written reader in `books-core`
+(`src/import/ofx/`, no new dependency, no migration) reads both the old tag-style and the XML files, bank and card
+statements, and files holding several accounts. The bank's own transaction ids stop a second or overlapping download
+from adding anything twice. The ending balance comes from the file when its date fits, the beginning balance from the
+books. The first file for an account asks the owner to check the account and then remembers it; a file already added
+to another account is refused. Hosted H5 points at this reader instead of building its own. Rulings R1–R21.
+
 ## Test suite growth
 
 | After | core | ui | local | e2e |
@@ -114,6 +123,7 @@ its year. Reference text stays generic.
 | Coach 2 + 2b | 1373 | 1054 | 429 | 126 |
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
+| OFX import | (Task 15) | (Task 15) | (Task 15) | (Task 15) |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 

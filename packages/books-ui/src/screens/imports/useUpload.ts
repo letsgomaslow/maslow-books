@@ -13,13 +13,16 @@ export interface UploadItem {
   sameFile?: "posted" | "waiting";
 }
 
-/** Only CSV and PDF statements are taken here (receipts have their own upload). */
-export const ACCEPTED = ".csv,.pdf";
-const isStatement = (name: string): boolean => /\.(csv|pdf)$/i.test(name);
+/**
+ * Only statements are taken here (receipts have their own upload): the bank's QuickBooks or Quicken file (.qbo, .qfx,
+ * .ofx), a CSV or a PDF. The server reads the bytes to tell which (content decides, not the name).
+ */
+export const ACCEPTED = ".qbo,.qfx,.ofx,.csv,.pdf";
+const isStatement = (name: string): boolean => /\.(qbo|qfx|ofx|csv|pdf)$/i.test(name);
 
 /**
- * Uploads statement files one at a time, one batch each, and tracks each file's state. Files that aren't CSV or PDF
- * are marked failed without being sent.
+ * Uploads statement files one at a time, one batch each, and tracks each file's state. Files that aren't a bank's
+ * QuickBooks file, a CSV or a PDF are marked failed without being sent.
  */
 export function useUpload() {
   const upload = useUploadStatement();
@@ -33,7 +36,7 @@ export function useUpload() {
         name: file.name,
         state: "failed",
         batchId: null,
-        error: "Only CSV and PDF statements can be imported here",
+        error: "Only your bank's QuickBooks file (.qbo, .qfx, .ofx), CSV or PDF statements can be brought in here",
       };
     }
     started();

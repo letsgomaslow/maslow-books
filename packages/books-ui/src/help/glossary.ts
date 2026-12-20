@@ -195,6 +195,13 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     meaning: "Bring in new transactions and statements from your bank",
   },
   {
+    id: "bank-file",
+    term: "Bank's QuickBooks file",
+    meaning:
+      "The download your bank offers for QuickBooks or Quicken (.qbo, .qfx or .ofx), with the bank's own id for each transaction",
+    cpaWord: "OFX / Web Connect file",
+  },
+  {
     id: "needs-you",
     term: "Needs you",
     meaning: "The list on Questions of things waiting for a decision from you",

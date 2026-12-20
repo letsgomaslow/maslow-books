@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { sourceAccounts } from "../src/db/schema.ts";
-import { continuity, createSourceAccount, type StatementBalances, tieOut } from "../src/index.ts";
+import { continuity, createSourceAccount, getBatchReview, type StatementBalances, tieOut } from "../src/index.ts";
 import { newTestDb } from "./helpers.ts";
-import { starterBooks } from "./import-helpers.ts";
+import { row, starterBooks } from "./import-helpers.ts";
 
 const balances = (beginningCents: bigint | null, endingCents: bigint | null): StatementBalances => ({
   periodStart: "2026-03-01",
@@ -126,6 +126,30 @@ describe("continuity on a first import (A1)", () => {
       status: "unknown",
       ledgerBalanceCents: 0n,
     });
+    await books.close();
+  });
+});
+
+describe("the gate for bank QuickBooks files", () => {
+  it("an OFX batch without balances needs balances, not notVerifiable", async () => {
+    const db = await newTestDb();
+    const books = await starterBooks(db);
+    const { id } = await books.account("Checking", "checking");
+    const noBalances: StatementBalances = {
+      periodStart: null,
+      periodEnd: null,
+      beginningCents: null,
+      endingCents: null,
+      source: "file",
+    };
+    const batchId = await books.stage(id, [row("2026-03-03", "COFFEE", -450n)], {
+      format: "ofx",
+      balances: noBalances,
+    });
+    const review = await getBatchReview(db, books.companyId, batchId);
+    expect(review.batch).toMatchObject({ format: "ofx", extractor: "ofx" });
+    expect(review.tieOut.status).toBe("needsBalances");
+    expect(review.blockers).toContain("NEEDS_BALANCES");
     await books.close();
   });
 });

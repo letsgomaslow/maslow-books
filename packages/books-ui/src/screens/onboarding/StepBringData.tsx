@@ -106,14 +106,14 @@ export function StepBringData() {
       <div className="mb-onboarding__cards">
         <DataCard
           title="Upload bank statements"
-          line="CSV or PDF statements from checking, savings or cash accounts."
+          line="QuickBooks, CSV or PDF statements from checking, savings or cash accounts."
           status={importStatus(posted, "bank")}
         >
           <Link to={importPath(accounts, "bank")}>Upload a bank statement</Link>
         </DataCard>
         <DataCard
           title="Upload card statements"
-          line="CSV or PDF statements from your business credit cards."
+          line="QuickBooks, CSV or PDF statements from your business credit cards."
           status={importStatus(posted, "card")}
         >
           <Link to={importPath(accounts, "card")}>Upload a card statement</Link>

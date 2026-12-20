@@ -52,7 +52,7 @@ const tieOut = (page: Page): Locator => page.getByRole("region", { name: "Matche
 /** The checking CSV: ties out; its card payment waits on Credit Card Payments in Transit for the card's side. */
 async function importChecking(page: Page, files: StatementFiles): Promise<void> {
   await page.getByRole("link", { name: "Upload a bank statement" }).click();
-  await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.checkingCsv);
+  await page.getByLabel("Choose statement files (QuickBooks file, CSV or PDF)").setInputFiles(files.checkingCsv);
   await expect(tieOut(page)).toContainText("✓ Matches your statement");
   // "Payment to Summit Rewards Card" groups past its bank prefix words (A4).
   const category = page.getByRole("combobox", { name: "Category for Summit Rewards" });
@@ -72,7 +72,7 @@ async function importChecking(page: Page, files: StatementFiles): Promise<void> 
 /** The card PDF (layout 3): ties out, and its payment pairs with the checking side already posted. */
 async function importCard(page: Page, files: StatementFiles): Promise<void> {
   await page.getByRole("link", { name: "Upload a card statement" }).click();
-  await page.getByLabel("Choose statement files (CSV or PDF)").setInputFiles(files.cardPdf);
+  await page.getByLabel("Choose statement files (QuickBooks file, CSV or PDF)").setInputFiles(files.cardPdf);
   await expect(tieOut(page)).toContainText("✓ Matches your statement");
   await expect(reviewRows(page).filter({ hasText: "PAYMENT - THANK YOU" })).toContainText(
     `Transfer ↔ ${CHECKING_NAME}`,
@@ -209,4 +209,38 @@ test('4. a first statement into an account with no starting balance: one press o
   await page.goto("/reports/balance-sheet?from=2026-01-01&to=2026-01-31");
   const sheet = page.getByRole("table", { name: "Balance sheet" });
   await expect(sheet.getByRole("row").filter({ hasText: CHECKING_NAME })).toContainText(money(endingCents));
+});
+
+test("5. a bank's QuickBooks file (.qbo) is brought in once", async ({ page }) => {
+  const files = await statementFiles();
+  const { beginningCents, rows } = files.truth.checking;
+  // No starting balance and no January import: the file's rows are all new, and the books start at 0.00.
+  const books = await createBooks(page.request, null);
+  const account = `/api/companies/${books.companyId}/source-accounts/${books.checkingId}`;
+  expect((await page.request.put(account, { data: { last4: "5678" } })).ok()).toBe(true);
+  await page.goto("/");
+  await chooseStatement(page, "bank", CHECKING_NAME, files.checkingQbo);
+  await expect(page.getByRole("heading", { level: 1, name: "Review import" })).toBeVisible();
+
+  const check = page.getByRole("region", { name: "Check this file" });
+  await expect(check).toContainText(`This file is for the account ending 5678. Check it is ${CHECKING_NAME}`);
+  await check.getByRole("button", { name: "Acknowledge" }).click();
+  await expect(check).toContainText("Acknowledged");
+
+  // The beginning comes from the books (0.00), so the bank's ending doesn't match until the real beginning is typed.
+  const region = tieOut(page);
+  await expect(region).toContainText("✗ Off by");
+  await region.getByLabel("Statement beginning balance").fill(money(beginningCents));
+  await region.getByRole("button", { name: "Save balances" }).click();
+  await expect(region).toContainText("✓ Matches your statement");
+  await postImport(page, rows.length);
+
+  await chooseStatement(page, "bank", CHECKING_NAME, files.checkingQbo);
+  await expect(
+    page.getByText(/^Already added on [A-Z][a-z]{2} \d{1,2}, \d{4}\. Nothing new in this file\./),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Add \d+ transactions?$/ })).toHaveCount(0);
+
+  await page.goto("/help");
+  await expect(page.getByRole("main")).toContainText("Bank's QuickBooks file");
 });
