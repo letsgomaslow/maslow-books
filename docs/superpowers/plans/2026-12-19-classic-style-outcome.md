@@ -200,6 +200,48 @@ In Classic, Home (`/`) is the 2026-11-27 Home (`91804db`'s `HomeScreen.tsx`); Co
 - **Note.** Switching from Classic Home to Coach on `/` leaves Classic's `?from=…&to=…` in the address; Coach's letter
   ignores a period (as it did for old Home links), so the page is the same.
 
+## Fidelity pass (2026-12-20)
+
+Owner decision **D3** (2026-12-20, recorded in the spec): Classic follows the Mercury-style original of 2026-11-27
+(`91804db`). This pass built D3 task by task, then put Classic next to the original screen by screen and fixed what
+differed.
+
+| Task | Change | Commits |
+|---|---|---|
+| F1. Sidebar | The 2026-11-27 flat list with Reports and Taxes always open, plus To review and Tax money; Help and **Coach view** in the footer | `a629008`, `f206d28`, `6f6cc5d`, `5e05475` |
+| F2. Look | The original's light, dense style restated on Coach's tokens; overlays scoped; Settings sections as headings over a navy rule; the no-pink test covers every pink token | `53c2344`, `e53e731`, `1f4fa52`, `8653609`, `376cc40` |
+| F3. Header and period bar | h1, meta and actions in the top bar; the period in its own bar under it; "No closed periods" note | `47eea8a` |
+| F4. Classic Home | The 2026-11-27 dashboard (Getting started, Needs you, Cash / Expenses / Revenue, Estimated tax dates) | `54a1fd8`, `7085d0e`, `3160d9f` |
+| Side-by-side fix 1 | Chart of accounts uses the original's words and shows codes | `c1daa69` |
+| Side-by-side fix 2 | Reports show their own row names and leave the report switch to the sidebar | `1f43d66` |
+| Side-by-side fix 3 | Header, sidebar footer and notes closer to the original | `e7a2f9f` |
+
+**Counts at `e7a2f9f`** (2026-12-20): `npm test` core 1,400 passed (+2 skipped), ui 1,290 passed, local 431 passed, no
+failures and no re-runs; `npm run typecheck` clean; `npx biome check packages apps scripts` clean (767 files);
+`npm run e2e` (from an rsync copy in `$HOME`, deleted afterwards) 129 passed. Against the last verification
+(`f1b02a6`): ui +57, the rest unchanged. No fixes were needed in this pass.
+
+**Screenshots** (1440x900 and 390px, demo business): Classic now in
+`/Users/kesh/Documents/maslow-books-wt/old-ui-shots/classic-now/`, the original in
+`/Users/kesh/Documents/maslow-books-wt/old-ui-shots/2026-11-27-flat/` (same file names).
+
+**Remaining differences** (from the Home, Transactions, Profit & loss, Chart of accounts and Settings pairs). Home
+matches closely. The rest are deliberate unless the owner says otherwise:
+
+- **Sidebar.** The Maslow wordmark, not the original's square and "Maslow Books"; extra **To review** (with its amber
+  count) and **Tax money** lines; the Help / Coach view footer. **Invoices** is not listed on the demo (shown only when
+  invoices are used; the original always listed it). Receipts' "2 to match" is an amber pill, not the
+  original's grey monospace chip. The current item's bar is teal, not pink.
+- **Top bar.** A **?** button at the right on every page; Transactions also shows **Add transactions** there.
+- **R4 plain words** stay under the h1 ("What you earned and spent" on Profit & loss, "Categories" on Chart of
+  accounts), which makes the header row about 7–10px taller than the original's on those pages.
+- **Chart of accounts** has a "Show accounting details" checkbox beside **Add account** (the original had none).
+- **Transactions** has no Tags column at 1440px, and a **?** beside the Category filter; categories show in full
+  more often because the columns are spread differently.
+- **Settings** opens with a row of section links (Your business, Look, Connections, Taxes, Your accountant, Tags,
+  Your data); the first section is "Your business" (original: "Business details") and lists Books start, Accounting
+  basis and Books locked through; Look follows it (Tax money came second in the original).
+
 ## Verification (at `f1b02a6`, 2026-12-19)
 
 | Check | Result |
