@@ -494,6 +494,27 @@
   font-weight: 700;
 }
 
+/* Settings: the original's sections, a 16px heading over a navy rule on the white page, not cards. */
+.mb-app--classic .mb-settings--page > .mb-settings__section {
+  gap: 12px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.mb-app--classic .mb-settings--page .mb-settings__title {
+  padding-bottom: 8px;
+  font: 700 16px / 24px var(--font-primary);
+  border-bottom: 1px solid var(--border-structural);
+}
+
+.mb-app--classic .mb-settings--page .mb-settings__section .mb-settings__section .mb-settings__title {
+  padding-top: 8px;
+  font: 700 14px / 20px var(--font-primary);
+  border-top: 0;
+  border-bottom-color: var(--border-hairline);
+}
+
 /* In-page tabs: a navy underline and the label's colour, as in the original. */
 .mb-app--classic .mb-tabs__tab {
   height: 36px;

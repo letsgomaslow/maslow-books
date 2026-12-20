@@ -112,7 +112,8 @@ bold text on white (the original's pink bar is teal). Focus rings are Coach's.
   (`--app-control-height: var(--coach-h-control)` and the like) are resolved on `:root` and inherited as finished
   values, so each alias is restated too. The motion durations are not restated, so coach.css's reduced-motion block
   still zeroes them. A few scoped rules cover what no token reaches: buttons, chips, field labels, grid and table
-  heads, the report switch, in-page tabs, and Transactions' filter row (kept on one line at 1440px).
+  heads, the report switch, in-page tabs, Settings sections (the original's 16px heading over a navy rule, not cards;
+  added in review) and Transactions' filter row (kept on one line at 1440px).
 - **Overlays.** Dialogs, side panels and the category picker are portalled to `<body>`, outside the frame.
   `useStyleScoped` (in `style.ts`) adds `mb-app--classic` to their overlay in Classic only. The white ground is
   painted on the frame (`.mb-app--classic.mb-app`), so a full-screen overlay keeps its scrim. Toasts render inside
@@ -122,8 +123,7 @@ bold text on white (the original's pink bar is teal). Focus rings are Coach's.
 - **Left to other steps (structure, not look).** The original put the page title, its dates and the period band in
   the top bar; Classic keeps `PageHeader` on the page, so its top bar holds only the business, Businesses and `?`.
   Classic Home is still Coach's letter until the Classic Home dashboard lands. Reports keep R4's accounting term with
-  plain words under it. Settings sections are hairline cards, where the original had headings over a navy rule. The
-  sidebar shows the Maslow wordmark, not the original's square and "Maslow Books".
+  plain words under it. The sidebar shows the Maslow wordmark, not the original's square and "Maslow Books".
 
 ## Verification (at `f1b02a6`, 2026-12-19)
 

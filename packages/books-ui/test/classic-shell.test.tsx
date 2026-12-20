@@ -474,6 +474,21 @@ describe("classic.css", () => {
     expect(decl(sidebar, "border-right")).toBe("1px solid var(--border-hairline)");
   });
 
+  test("D3: Settings sections are the original's headings over a navy rule, not cards", () => {
+    const section = rule(".mb-app--classic .mb-settings--page > .mb-settings__section");
+    expect(decl(section, "padding")).toBe("0");
+    expect(decl(section, "border")).toBe("0");
+    expect(decl(section, "background")).toBe("none");
+    const title = rule(".mb-app--classic .mb-settings--page .mb-settings__title");
+    expect(decl(title, "border-bottom")).toBe("1px solid var(--border-structural)");
+    expect(decl(title, "padding-bottom")).toBe("8px");
+    // Coach's nested title (Connections › Mercury, AI) has a top rule; Classic gives it the same bottom rule instead.
+    const nested = rule(
+      ".mb-app--classic .mb-settings--page .mb-settings__section .mb-settings__section .mb-settings__title",
+    );
+    expect(decl(nested, "border-top")).toBe("0");
+  });
+
   test("D3: no pink outside the logo (teal marks the current item)", () => {
     expect(css).not.toMatch(/hot-pink|accent-pink|--action-signal/);
   });
