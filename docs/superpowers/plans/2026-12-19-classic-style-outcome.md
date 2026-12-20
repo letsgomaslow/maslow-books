@@ -1,0 +1,178 @@
+# Classic style: outcome
+
+**Status:** built on `feature/classic-style` (worktree `/Users/kesh/Documents/maslow-books-wt/classic`, cut from
+`main` at 161ddb6). **Not merged.** It waits for the owner's walkthrough and OK.
+**Spec:** `docs/superpowers/specs/2026-12-19-classic-style-design.md` (owner decisions D1–D2, rulings R1–R9)
+**Plan:** `docs/superpowers/plans/2026-12-19-classic-style.md` (tasks C1–C6)
+**Picks up:** `docs/superpowers/specs/2026-11-30-classic-view-parked.md` (Approach A)
+
+The app now has two styles over the same screens, web addresses, API and engine. **Coach** stays the default, for
+owners who don't want to do bookkeeping. **Classic** is for accountants, CPA firms and people coming from QuickBooks:
+a grouped sidebar like the pre-Coach app (tag `classic-ui-2026-11-28`), accounting names first and denser tables.
+The choice is per browser. No screen was restored from the tag, no route changed and no migration was added.
+
+## What is on the branch
+
+| Task | What you get | Commits |
+|---|---|---|
+| Spec and plan | Owner decisions D1–D2, rulings R1–R9, the file design and six tasks | `8c8006f` |
+| C1. Style store | `style.ts`: `useBooksStyle`, `setBooksStyle`, `useAccountingFirst`, saved in `localStorage["maslow.books.style"]`. Any address with `?style=classic` or `?style=coach` saves that choice and drops the param (other params and the hash stay). | `1e019b4` |
+| C2. Sidebar table | `classicNav.ts`: the grouped sidebar as data. Tests check that every link is a real route and that every page Coach links to is in it. Coach's show/hide conditions are shared as `useNavConditions`. New icons. | `3691b3a`, `13e6d85` |
+| C3. Classic shell | `ClassicShell.tsx` (sidebar, top bar), `NavGroup.tsx`, `MenuPanel.tsx` (below 800px), `classic.css`. A **Classic view** button in Coach's header (wide only) and a **Coach view** button in the sidebar footer. | `19c2cd7`, `b241daa`, `95ec63e` |
+| C4. Accounting names first, dense tables | In Classic, `PageHeader`, `FigureTile`, `Fold` and the report switch lead with the accounting name, plain words underneath. `DataGrid` defaults to dense. | `95e041c`, `b7d2725` |
+| C5. Settings › Look | Two radios, Coach and Classic, applied at once, for every business (mirror and demo too). The plain-words guard now sets Coach and checks it before each page. | `6c297c8`, `59d35c7` |
+| C6. e2e | `e2e/classic-style.spec.ts`: switch in Settings, open General ledger, reload, switch back; and a `?style=classic` link. | `91cfac4`, `794e89d` |
+| Final review fixes | Accountant pages take the sidebar's name as their heading in Classic; focus kept on a style switch; Menu panel is a named modal dialog with 44px targets; the page behind it is `inert`; the guard and `Root` param are proven by tests. | `612856e`, `528bff6`, `b60ec8a`, `f1b02a6` |
+
+36 files changed, about 2,600 lines added, 48 removed.
+
+## Classic sidebar (R3)
+
+Home · To review (with the waiting count) · **Transactions** (All transactions, Add transactions, Receipts, Mercury
+comparison when connected) · **Month end** (Check against the bank, To fix, Lock a month) · **Reports** (Overview,
+Profit & loss, Balance sheet, Cash flow) · **Accountant**, always open (Journal entries, General ledger, Trial balance,
+Prior-period corrections, Tax categories) · **Taxes** (Tax money, Send to your accountant, 1099 contractors, Tax
+summary) · Invoices (when used) · **Setup** (Bank & card accounts, Chart of accounts, Rules, Settings). Footer: Help,
+then **Coach view**.
+
+## Rulings
+
+Owner decisions (2026-12-19, final):
+
+- **D1.** Two styles, users choose. Coach is the default; Classic looks like the pre-Coach app.
+- **D2.** Approach A: a second shell over the same screens. Only the shell pieces (`BOOKS_NAV`, `NavGroup`,
+  `MenuPanel`) come from the tag.
+
+Rulings in the spec (delegated by the owner):
+
+- **R1.** The choice lives per browser in `localStorage["maslow.books.style"]`; anything else means Coach. `?style=`
+  saves a valid value and is removed from the address; an unknown value is removed without saving.
+- **R2.** Picked in **Settings › Look** (two radios, applied at once), plus one-click buttons: **Classic view** in
+  Coach's header (wide only; phones switch in Settings), **Coach view** in the Classic sidebar and Menu panel.
+- **R3.** The sidebar above. `COACH_AREAS` is the source of truth for routes. The ruling's `/month-end` is not a
+  route, so Lock a month links to `/month-end/lock`. `/for-your-accountant` is not in the sidebar: in Classic the
+  Accountant group is that index (the address still works).
+- **R4.** Where a component already has a plain title and an accounting term, Classic shows the term first. The
+  browser tab title follows the visible heading. Coach is unchanged.
+- **R5.** `DataGrid` is dense by default in Classic; an explicit `density` always wins.
+- **R6.** Coach-only pages (Home letter, Questions, Money overview, Tax money) stay reachable from the sidebar. No
+  redesign.
+- **R7.** The plain-words guard checks Coach exactly as before; it is scoped to Coach, not loosened. Classic's labels
+  ("Chart of accounts", "Journal entries") are retired words in Coach and are allowed only in Classic. A test shows
+  the Classic sidebar would fail the scan.
+- **R8.** Coach tokens only (navy, teal; amber only for the "To review" count). New CSS in `theme/classic.css`,
+  scoped under `.mb-app--classic`, imported before `coach.css`. Reduced motion respected. The current link has
+  `aria-current="page"`, a bar and bold weight, not colour alone.
+- **R9.** Unit tests for the store, the table, the shell, R4 and R5; one Playwright spec.
+
+Rulings made while building:
+
+- **B1. A Classic-only heading for accountant pages.** Some pages have no `term`, so a sidebar link opened a page
+  headed in Coach's words (Chart of accounts opened "Categories"). `PageHeader` takes an optional `classicTitle`,
+  used only in Classic: Chart of accounts, Bank reconciliation, Lock a month, Add transactions, Tax categories.
+  Coach's headings are unchanged.
+- **B2. One frame for both styles.** The first shell remounted `<main>` on a switch and lost the page's state and
+  focus; one frame with fixed slots keeps the page mounted.
+- **B3. Focus after a switch** moves to the new shell's own switch button (or the page), not to `body`.
+- **B4. Menu panel** sits inside the sticky top bar; while open the bar rises to the dialogs' level so page popovers
+  can't draw over it. The page behind it gets the `inert` attribute.
+- **B5. `classicNav` takes an optional table** (default `CLASSIC_NAV`) so the "drop an empty group" rule is tested
+  directly; on the real table no group can empty.
+- **B6. `activeNavItem` is generic** so Classic links keep their own type; the longest match wins, so All
+  transactions does not light on Mercury comparison.
+- **B7. Mounted twice.** `StyleFromUrl` runs in `Root` (covers `/welcome`) and in `AppShell` (hosted app and tests);
+  the second run finds no param.
+- **B8. e2e ports.** `e2e/fixtures.ts` hard-codes 5199+ (shared 5299+) with no override. The fixture was left alone,
+  so e2e ran on those ports (never 5180); the 5240+ preference could not be met without changing it.
+- **B9. The Look section** shows for every business, including the Mercury mirror and the demo: it is a browser
+  setting, not a change to the books.
+
+## Verification (at `f1b02a6`, 2026-12-19)
+
+| Check | Result |
+|---|---|
+| `npm test` | core 1,400 passed, 2 skipped; ui 1,233 passed; local 431 passed. No failures, no re-runs needed |
+| `npm run typecheck` | clean |
+| `npx biome check packages apps scripts` | clean, 762 files |
+| `npm run e2e` (full suite, from the worktree, ports 5199+ and 5299+) | 129 passed (127 before + 2 new), 2.5 min |
+
+Against `main` at 161ddb6 (core 1,400 +2 skipped, ui 1,101, local 431, e2e 127): ui +132, e2e +2, the rest unchanged.
+The two core skips are the real-Mercury parity test and the two-migrations-at-once test (needs a real Postgres
+server). e2e ran straight from the worktree: its path has no dot-folder, so no rsync copy was needed.
+
+## Known gap: Files for QuickBooks and local-model settings
+
+`main` at 161ddb6 has neither the **Files for QuickBooks** screen nor the **local-model settings**; both are on other
+branches (`feature/ofx-import` and its successors). Classic cannot link to what is not there yet. When those branches
+and Classic meet in `main`, whichever merges second must:
+
+1. Add **Accountant › Files for QuickBooks** to `CLASSIC_NAV` in
+   `packages/books-ui/src/components/shell/classicNav.ts`, and its route to the "every link is a route" test in
+   `packages/books-ui/test/classic-nav.test.ts` (the "every Coach page is in Classic" test will fail until it is
+   added, if Coach links to it).
+2. Nothing for the local-model settings: they live inside Settings, which Classic already links to. Check they read
+   well in Classic (dense tables, accounting names first) on the walkthrough.
+
+## Walk through it on a copy
+
+Never point at `.data/` and never use port 5180. Earlier walkthrough copies may still hold 5191 and 5192, so this one
+uses **5193** (any free port from 5191 up works) and its own folders.
+
+1. **Copy the code** (not `.data` or `.env`):
+
+   ```sh
+   rsync -a --exclude '.data' --exclude '.env' --exclude '.env.*' --exclude node_modules \
+     /Users/kesh/Documents/maslow-books-wt/classic/ "$HOME/classic-style-copy/"
+   mkdir -p "$HOME/classic-style-data"
+   cd "$HOME/classic-style-copy" && npm install
+   ```
+
+2. **Start it on its own empty data folder** (a fake AI, no Mercury, no keychain):
+
+   ```sh
+   cd "$HOME/classic-style-copy"
+   BOOKS_DATA_DIR="$HOME/classic-style-data/books.db" \
+   BOOKS_FILES_DIR="$HOME/classic-style-data/files" \
+   BOOKS_PORT=5193 \
+   BOOKS_SECRET_STORE=memory \
+   BOOKS_MERCURY_SCHEDULER=off \
+   BOOKS_MERCURY_ENV_FILE="$HOME/classic-style-data/no-env-file.env" \
+   BOOKS_MERCURY_BASE_URL=http://127.0.0.1:9/api/v1 \
+   BOOKS_AI_PROVIDERS=fake \
+   BOOKS_AI_FAKE_DIR="$HOME/classic-style-data/ai-answers" \
+   npm start
+   ```
+
+   It builds the client first, then listens at `http://127.0.0.1:5193`. Choose **Explore the demo business**. To try
+   it on your own books, stop the app, copy your data folder into `$HOME/classic-style-data/` yourself (as
+   `books.db` and `files`) and start it again with the same command.
+
+3. **Things to look at,** at full width and in a 390px-wide window:
+   - **Coach is unchanged** at first: the tabs, and a **Classic view** button in the header (wide only).
+   - **Settings › Look:** pick **Classic**; the sidebar appears at once. Reload: it stays.
+   - **The link:** open `http://127.0.0.1:5193/?style=classic` (or `?style=coach`) in a fresh window. The style
+     follows and `style=` leaves the address. Try `/reports/profit-and-loss?from=2026-01-01&style=classic`: the
+     period is kept.
+   - **Sidebar:** every group and link; the current page is marked by a bar and bold text; To review shows the
+     waiting count. Mercury comparison and Invoices appear only when they apply.
+   - **Accounting names first:** Profit & loss, Balance sheet, Cash flow and the report switch; Chart of accounts and
+     Bank reconciliation headings; the figure tiles on Money › Overview. Tables are denser.
+   - **Phone width:** the sidebar folds into **Open menu**; the panel shows the same groups and **Coach view**; a link
+     closes it.
+   - **Coach view** in the sidebar footer takes you back; Coach looks exactly as before.
+
+4. **Stop it** with Ctrl+C in its terminal (not Ctrl+Z), then delete `$HOME/classic-style-copy` and
+   `$HOME/classic-style-data`.
+
+## Owner decisions for the walkthrough
+
+- Are the Classic labels right for an accountant (for example "To review", "Check against the bank", "To fix")?
+- Should Welcome also offer the choice (the parked spec's idea), or is Settings › Look enough?
+- Should phones get a one-click switch too (today: Settings › Look only, by R2)?
+
+## Backlog
+
+- Add **Accountant › Files for QuickBooks** when that branch and Classic meet (see Known gap).
+- A second Playwright project that runs every spec in both styles (out of scope by the spec).
+- Per-business or per-user choice (needs logins); a Classic Home dashboard; a Classic glossary.
+- New screens must work in both shells: give an accountant page a `term` or `classicTitle` when it is added.

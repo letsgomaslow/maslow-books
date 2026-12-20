@@ -37,6 +37,7 @@ and plan files are in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 | 11-30 | **Coach Phase 2 + 2b**: the Coach look everywhere, then polish (logo, Home charts, motion) | d756115 | `coach-phase-2-outcome.md` |
 | 11-30 | **Coach Phase 3**: Tax money in the Coach look, your accountant's name | 22e8b69 | `coach-phase-3-outcome.md` |
 | 11-30 | Owner's Tax money calls | 8dc02b0 | `coach-phase-3-outcome.md` › Owner calls |
+| 12-19 | **Classic style**: a second, user-chosen look (grouped sidebar, accounting names first, dense tables) over the same screens; branch `feature/classic-style`, not merged yet | — | `classic-style-outcome.md` |
 
 ## What each milestone gave the owner
 
@@ -114,6 +115,7 @@ its year. Reference text stays generic.
 | Coach 2 + 2b | 1373 | 1054 | 429 | 126 |
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
+| Classic style (branch) | 1400 | 1233 | 431 | 129 |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 
@@ -134,7 +136,13 @@ The core count always has one skip: the real-export parity test, which needs a f
 4. **The reasoning is kept** in the specs, plans and outcome docs listed above. The tokens spent produced code, tests
    and decisions that stay in the repository.
 
-### A second interface for accountant-style users (idea, not built)
+### A second interface for accountant-style users (built 2026-12-19 as Classic)
+
+**Built on `feature/classic-style`, 2026-12-19** (not merged yet): Approach A below, as the **Classic** style.
+Coach stays the default; Classic is picked per browser in Settings › Look, by the one-click switch in each shell, or
+with `?style=classic` in any address. Record:
+[`superpowers/plans/2026-12-19-classic-style-outcome.md`](superpowers/plans/2026-12-19-classic-style-outcome.md).
+The original idea, as parked:
 
 The owner's idea, 2026-11-30: keep **Coach** for entrepreneurs who don't want to do books, and offer a
 **Classic / accountant view** for users moving over from tools like QuickBooks, Xero or Mercury Books, and for
@@ -183,7 +191,7 @@ imports are in the app; user logins were never part of Maslow Books), the approa
 | Paper test with 5–8 owners before the letter and check-in engines | owner | before building them |
 | Forecasts ("Ahead", "Check a purchase") | build | later |
 | 2026 IRS catalogs | build | when the IRS publishes the forms |
-| Classic / accountant view | brainstorm | when the owner wants it |
+| Classic style: walkthrough and merge (`classic-style-outcome.md`) | owner | any time |
 | Backlogs in each outcome doc | build | as they come up |
 
 `backfillFromMirror` (due before 2026-12-28) appears done: a4f6495 on 2026-11-24 fills the Mercury comparison from

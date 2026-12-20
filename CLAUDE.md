@@ -102,7 +102,7 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
 
 ## The UI today, and the older UI
 
-- **Coach** (since 2026-11-30) is the only interface in the app. It has five areas: Home, Questions, Money, Taxes and
+- **Coach** (since 2026-11-30) is the default interface in the app. It has five areas: Home, Questions, Money, Taxes and
   Settings. Its audience is owners who don't want to do bookkeeping. Plain words come first, with the accounting
   name underneath.
 - **Every screen from before Coach still exists.** Coach restyled and regrouped the same screens and web addresses. It
@@ -110,9 +110,12 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
   balance, fixes in a later month) live under **Money › For your accountant**.
 - **The pre-Coach look** (sidebar navigation with groups, the Wave 2 words) is preserved in git at tag
   **`classic-ui-2026-11-28`** (commit dd4d809 in this repo). To see it: `git fetch --tags`,
-  then `git worktree add $HOME/classic-ui classic-ui-2026-11-28`, install, and run it on a copy of the data on another port. A future "Classic / accountant view" would be a second
-  shell over the same screens. It is parked; its record is
-  `docs/superpowers/specs/2026-11-30-classic-view-parked.md`.
+  then `git worktree add $HOME/classic-ui classic-ui-2026-11-28`, install, and run it on a copy of the data on another port. The parked idea of a "Classic / accountant view"
+  (`docs/superpowers/specs/2026-11-30-classic-view-parked.md`) is now built as Classic (below).
+- **Classic is a second style** (2026-12-19, `feature/classic-style`): a grouped sidebar, accounting names first and
+  dense tables over the same screens and routes. Coach stays the default; the choice is per browser
+  (`localStorage` `maslow.books.style`, Settings › Look, or `?style=classic`). New screens must work in both shells.
+  Record: `docs/superpowers/plans/2026-12-19-classic-style-outcome.md`.
 
 ## Words and design rules
 
