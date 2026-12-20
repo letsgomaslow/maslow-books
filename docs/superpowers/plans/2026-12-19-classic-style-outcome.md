@@ -120,10 +120,36 @@ bold text on white (the original's pink bar is teal). Focus rings are Coach's.
   the frame and need nothing.
 - **Coach unchanged.** Ten Coach pages shot at 1440x900 before and after are byte-identical; Coach's overlay classes
   are exactly as before (tested).
-- **Left to other steps (structure, not look).** The original put the page title, its dates and the period band in
-  the top bar; Classic keeps `PageHeader` on the page, so its top bar holds only the business, Businesses and `?`.
-  Classic Home is still Coach's letter until the Classic Home dashboard lands. Reports keep R4's accounting term with
+- **Left to other steps (structure, not look).** Classic Home is still Coach's letter until the Classic Home dashboard lands. Reports keep R4's accounting term with
   plain words under it. The sidebar shows the Maslow wordmark, not the original's square and "Maslow Books".
+
+## F3: the page header and period bar like the original (2026-12-20)
+
+Beside the sidebar, Classic's top bar is now the 2026-11-27 header row and the period sits in its own bar under it,
+outside the page's scroller, as in `91804db`.
+
+- **Top bar.** Left: the page's h1 with its `meta` (dates, counts; Home's "…, compared with …" once the Classic Home
+  dashboard passes it) inline in small grey text, then the page's `actions`. Right: Sync, the business, its note and
+  **Businesses**, then `?`. Over a hairline.
+- **How.** `AppShell` keeps a title-slot element (ref callback in `ClassicTopBar`) and provides it through
+  `ClassicTitleSlot` (`PageHeader.tsx`) only when the sidebar shows. `PageHeader` then portals its h1, `meta` and
+  `actions` into the slot, as `91804db`'s `PageTitleSlot` did. Coach, narrow Classic, onboarding and anything outside
+  the shell get no slot, so their header renders on the page exactly as before (Coach's markup is unchanged).
+- **R4 kept.** The plain words stay under the h1, in the top bar: `.mb-page-header__name` is `display: contents`
+  there and the `Term` takes its own line, so the dates sit right after the h1. The `subtitle` (the purpose line)
+  stays at the top of the page; a page with only a title leaves nothing there.
+- **Period bar.** `ClassicPeriodBar` (in `ClassicShell.tsx`) renders `PeriodPicker` on the `showsPeriod` pages: the
+  This month / Last month / This year / Custom chips, the month strip with the year above, the dates at the right.
+  The chosen month is navy with white text and bold, the months in range in dark text over a navy underline; no pink.
+  `PeriodPicker`'s logic is unchanged. The Custom popover overlays the page.
+- **The note.** In Classic (wide), `CompanySwitcher` shows the original's words: "No closed periods", or "Closed
+  through Mar 31, 2026". "Closed period(s)" is retired in Coach; the guard checks Coach only (R7). Coach keeps
+  "Locked through …" once there is a lock date, and the compact switcher is unchanged.
+- **Home's period.** Home (`/`) is not a `showsPeriod` page, so it has no period bar yet; the Classic Home dashboard
+  step adds it if the dashboard covers a range.
+- **Tests.** `classic-shell.test.tsx` "Classic page header and period bar…" (8 tests): the h1, meta and buttons in the
+  banner, the comparison meta, nothing left on a title-only page, the note both ways, one period bar outside `main`
+  and the banner, none on Settings, narrow Classic and Coach keep the header and period in `main`.
 
 ## Verification (at `f1b02a6`, 2026-12-19)
 

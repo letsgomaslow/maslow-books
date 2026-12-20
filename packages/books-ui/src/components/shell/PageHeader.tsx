@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useLocation } from "react-router";
 import { useOptionalCompany } from "../../api/provider";
 import { Term } from "../coach/Term";
@@ -12,6 +13,14 @@ import { useAccountingFirst, useBooksStyle } from "./style";
  * page header also carries the area's pills and, on the pages that use it, the period picker.
  */
 export const PageNameContext = createContext<((name: string) => void) | null>(null);
+
+/**
+ * Classic beside its sidebar (F3, D3): the top bar's title slot, as on 2026-11-27. Set, the page's h1 (with the plain
+ * words under it), meta and actions go into the top bar, and the period bar is the shell's; `slot` is null for the
+ * one render before the bar mounts. Null everywhere else (Coach, narrow Classic, onboarding, outside the shell), where
+ * the header renders on the page.
+ */
+export const ClassicTitleSlot = createContext<{ slot: HTMLElement | null } | null>(null);
 
 export interface PageHeaderProps {
   /** The screen's single `h1`; also the document title (with the business name). */
@@ -70,6 +79,19 @@ export function usePageTitle(title: string): boolean {
 }
 
 /**
+ * Classic beside its sidebar (F3): the original's header row (the name, its dates and buttons) goes into the top bar;
+ * the purpose line, if any, stays at the top of the page, and nothing else does.
+ */
+function InTopBar({ slot, head, subtitle }: { slot: HTMLElement | null; head: ReactNode; subtitle: ReactNode }) {
+  return (
+    <>
+      {slot ? createPortal(head, slot) : null}
+      {subtitle ? <div className="mb-page-header">{subtitle}</div> : null}
+    </>
+  );
+}
+
+/**
  * The top of the page: title, meta and actions, the purpose line, then (in the app) the pills and the period. The
  * title also names the page in the narrow header.
  */
@@ -85,19 +107,34 @@ export function PageHeader({ title, term: coachTerm, classicTitle, subtitle, met
       {first}
     </h1>
   );
+  const top = useContext(ClassicTitleSlot);
+  const name = term ? (
+    <div className="mb-page-header__name">
+      {heading}
+      <Term>{accountingFirst ? title : term}</Term>
+    </div>
+  ) : (
+    heading
+  );
+  const metaPart = meta ? <span className="mb-page-header__meta">{meta}</span> : null;
+  const actionsPart = actions ? <div className="mb-page-header__actions">{actions}</div> : null;
+  const subtitlePart = subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null;
+  if (top) {
+    const head = (
+      <div className="mb-page-header">
+        {name}
+        {metaPart}
+        {actionsPart}
+      </div>
+    );
+    return <InTopBar slot={top.slot} head={head} subtitle={subtitlePart} />;
+  }
   return (
     <div className="mb-page-header">
-      {term ? (
-        <div className="mb-page-header__name">
-          {heading}
-          <Term>{accountingFirst ? title : term}</Term>
-        </div>
-      ) : (
-        heading
-      )}
-      {meta ? <span className="mb-page-header__meta">{meta}</span> : null}
-      {actions ? <div className="mb-page-header__actions">{actions}</div> : null}
-      {subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null}
+      {name}
+      {metaPart}
+      {actionsPart}
+      {subtitlePart}
       {inShell ? <AreaParts /> : null}
     </div>
   );

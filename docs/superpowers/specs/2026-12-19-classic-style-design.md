@@ -158,7 +158,9 @@ All paths under `packages/books-ui/` unless noted.
 - `src/components/shell/CoachHeader.tsx`: a **Classic view** button in `mb-header__tools` (wide only) calling
   `setBooksStyle("classic")`.
 - `src/components/shell/PageHeader.tsx`: in Classic, `AreaParts` skips `AreaNav` (the sidebar replaces the pills)
-  and keeps the period picker (`showsPeriod` is path-based).
+  and keeps the period picker (`showsPeriod` is path-based). *Since D3 (F3, 2026-12-20):* beside the sidebar the h1,
+  its meta and actions go into the top bar (`ClassicTitleSlot`) and the period picker into a period bar under it
+  (`ClassicPeriodBar`), as on 2026-11-27; narrow Classic keeps the header and period on the page.
 - `src/theme/classic.css` (new; its look changed by D3, see R8): sidebar (fixed width ~240px, white card on `--coach-page`, `--coach-line`
   border), group labels (`--coach-type-term`, `--coach-muted`), links (`--coach-ink`, current: teal bar marker +
   700 weight + `--coach-soft` background), top bar, Menu button and panel (port the tag's `.mb-sidebar`, `.mb-nav*`,

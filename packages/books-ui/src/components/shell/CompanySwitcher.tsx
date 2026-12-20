@@ -7,6 +7,7 @@ import { CreateBusinessDialog } from "./CreateBusinessDialog";
 import { useSwitchCompany } from "./companySwitch";
 import { useDemoMode } from "./demoMode";
 import { ResetDemoDialog, useDemoOpener } from "./OpenDemoAction";
+import { useBooksStyle } from "./style";
 
 /** How a business reads where it is named: the Mercury Books copy and demos say what they are (once, if the name already does). */
 export function companyLabel(c: Company): string {
@@ -41,6 +42,7 @@ export function CompanySwitcher({ compact = false }: { compact?: boolean }) {
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState(false);
   const opener = useDemoOpener();
+  const classic = useBooksStyle() === "classic";
   if (!company) return null;
   const options = listed(companies, demo.on);
   const menu = {
@@ -67,7 +69,7 @@ export function CompanySwitcher({ compact = false }: { compact?: boolean }) {
       ) : (
         <span className="mb-company__name">{company.name}</span>
       )}
-      {company.closeDate && !compact ? <span className="mb-company__meta">{lockedText(company.closeDate)}</span> : null}
+      {compact ? null : <CloseNote closeDate={company.closeDate} classic={classic} />}
       <BusinessesMenu {...menu} switcher={switcher} />
       {opener.pending ? (
         <span className="mb-company__meta" role="status">
@@ -92,6 +94,18 @@ interface MenuAction {
 }
 
 const lockedText = (closeDate: string): string => `Locked through ${formatDate(closeDate, "long")}`;
+
+/**
+ * The note beside the business. Coach: the lock date, once there is one. Classic: the 2026-11-27 original's
+ * accounting words, always shown (F3); the plain-words guard checks Coach only (R7).
+ */
+function CloseNote({ closeDate, classic }: { closeDate: string | null; classic: boolean }) {
+  if (classic) {
+    const text = closeDate ? `Closed through ${formatDate(closeDate, "long")}` : "No closed periods";
+    return <span className="mb-company__meta">{text}</span>;
+  }
+  return closeDate ? <span className="mb-company__meta">{lockedText(closeDate)}</span> : null;
+}
 
 /** The compact switcher's part of the menu: the open business, and the ones it can switch to. */
 interface MenuSwitcher {

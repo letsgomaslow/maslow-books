@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RouteObject } from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -260,6 +260,117 @@ describe("Classic", () => {
     const footer = document.querySelector(".mb-sidebar__footer") as HTMLElement;
     const help = within(footer).getByRole("link", { name: "Help" });
     expect(help.querySelector(".mb-icon")).not.toBeNull();
+  });
+});
+
+describe("Classic page header and period bar, like the 2026-11-27 original (F3)", () => {
+  /** A report-like page: the accounting name with plain words under it, dates beside it, a button and a purpose line. */
+  const HEADED: RouteObject[] = [
+    {
+      path: "reports/profit-and-loss",
+      element: (
+        <PageHeader
+          title="What you earned and spent"
+          term="Profit & loss"
+          subtitle="Money in, money out."
+          meta="Jan 1, 2026 – Dec 19, 2026"
+          actions={<button type="button">Keyboard shortcuts</button>}
+        />
+      ),
+    },
+    {
+      index: true,
+      element: (
+        <PageHeader title="Home page" meta="Dec 1, 2026 – Dec 19, 2026, compared with Nov 12, 2026 – Nov 30, 2026" />
+      ),
+    },
+    { path: "settings", element: <PageHeader title="Page settings" /> },
+  ];
+  const NO_CLOSE = { ...WORKING, closeDate: null };
+  const companies = (list: unknown[]) => ({ ...defaultRoutes(), "GET /api/companies": list });
+
+  test("the h1, its dates and its buttons sit in the top bar, with the business on the right", async () => {
+    classic();
+    renderInShell("/reports/profit-and-loss?from=2026-01-01&to=2026-12-19", defaultRoutes(), HEADED);
+    const h1 = await within(banner()).findByRole("heading", { level: 1, name: "Profit & loss" });
+    expect(h1.nextElementSibling).toHaveTextContent(/^What you earned and spent$/);
+    const bar = within(banner());
+    expect(bar.getByText("Jan 1, 2026 – Dec 19, 2026")).toHaveClass("mb-page-header__meta");
+    expect(bar.getByRole("button", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+    expect(await bar.findByRole("button", { name: "Businesses" })).toBeInTheDocument();
+    // The purpose line stays on the page, under the bar.
+    expect(within(screen.getByRole("main")).getByText("Money in, money out.")).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByRole("heading", { level: 1 })).toBeNull();
+  });
+
+  test("a comparison shows inline in the h1's small grey meta", async () => {
+    classic();
+    renderInShell("/", defaultRoutes(), HEADED);
+    await within(banner()).findByRole("heading", { level: 1, name: "Home page" });
+    expect(within(banner()).getByText(/, compared with Nov 12, 2026 – Nov 30, 2026$/)).toHaveClass(
+      "mb-page-header__meta",
+    );
+  });
+
+  test("a page with only a title leaves nothing at the top of the page", async () => {
+    classic();
+    renderInShell("/settings", defaultRoutes(), HEADED);
+    await within(banner()).findByRole("heading", { level: 1, name: "Page settings" });
+    expect(screen.getByRole("main").querySelector(".mb-page-header")).toBeNull();
+  });
+
+  test("the business's note says No closed periods, or Closed through the close date", async () => {
+    classic();
+    renderInShell("/settings", companies([NO_CLOSE]), HEADED);
+    expect(await within(banner()).findByText("No closed periods")).toHaveClass("mb-company__meta");
+    expect(within(banner()).getByText("Working books")).toBeInTheDocument();
+    cleanup();
+    classic();
+    renderInShell("/settings", defaultRoutes(), HEADED);
+    expect(await within(banner()).findByText("Closed through Dec 31, 2025")).toBeInTheDocument();
+    expect(within(banner()).queryByText(/Locked through/)).toBeNull();
+  });
+
+  test("the period bar sits under the top bar, outside the page, once", async () => {
+    classic();
+    renderInShell("/reports/profit-and-loss?from=2026-03-01&to=2026-03-31", defaultRoutes(), HEADED);
+    const band = (await screen.findByRole("button", { name: "This month" })).closest(".mb-period-bar");
+    expect(band).not.toBeNull();
+    expect(screen.getAllByRole("button", { name: "This month" })).toHaveLength(1);
+    expect(screen.getByRole("main").contains(band)).toBe(false);
+    expect(banner().contains(band)).toBe(false);
+    const bar = within(band as HTMLElement);
+    for (const name of ["Last month", "This year", "Custom"]) expect(bar.getByRole("button", { name })).toBeVisible();
+    expect(bar.getByRole("button", { name: "Mar 2026", pressed: true })).toBeInTheDocument();
+    expect(bar.getByText("Mar 1, 2026 – Mar 31, 2026")).toHaveClass("mb-period__range");
+  });
+
+  test("pages without a period have no period bar", async () => {
+    classic();
+    renderInShell("/settings", defaultRoutes(), HEADED);
+    await within(banner()).findByRole("heading", { level: 1, name: "Page settings" });
+    expect(document.querySelector(".mb-period-bar")).toBeNull();
+    expect(screen.queryByRole("button", { name: "This month" })).toBeNull();
+  });
+
+  test("below 800px the header stays on the page, with its period, and the compact switcher has no note", async () => {
+    stubPhone();
+    classic();
+    renderInShell("/reports/profit-and-loss?from=2026-03-01&to=2026-03-31", companies([NO_CLOSE]), HEADED);
+    const main = screen.getByRole("main");
+    await within(main).findByRole("heading", { level: 1, name: "Profit & loss" });
+    expect(await within(main).findByRole("button", { name: "This month" })).toBeInTheDocument();
+    expect(document.querySelector(".mb-period-bar")).toBeNull();
+    expect(screen.queryByText("No closed periods")).toBeNull();
+  });
+
+  test("Coach keeps its header on the page and says nothing about closed periods", async () => {
+    renderInShell("/reports/profit-and-loss?from=2026-03-01&to=2026-03-31", companies([NO_CLOSE]), HEADED);
+    const main = screen.getByRole("main");
+    await within(main).findByRole("heading", { level: 1, name: "What you earned and spent" });
+    expect(await within(main).findByRole("button", { name: "This month" })).toBeInTheDocument();
+    expect(document.querySelector(".mb-period-bar")).toBeNull();
+    expect(screen.queryByText(/closed period/i)).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Link, useLocation } from "react-router";
+import { useOptionalCompany } from "../../api/provider";
 import { Icon } from "../icons";
 import { MaslowLogo } from "../MaslowLogo";
 import { useNavConditions } from "./AreaNav";
@@ -7,6 +8,8 @@ import { CompanySwitcher } from "./CompanySwitcher";
 import { activeClassicLink, CLASSIC_FOOTER_HELP, classicNav } from "./classicNav";
 import { MenuPanel } from "./MenuPanel";
 import { NavEntry, NavList } from "./NavGroup";
+import { showsPeriod } from "./nav";
+import { PeriodPicker } from "./PeriodPicker";
 import { SyncButton } from "./SyncButton";
 import { switchStyle } from "./style";
 
@@ -80,10 +83,16 @@ export interface ClassicTopBarProps {
   brand: boolean;
   /** The open page's title, shown beside the mark when narrow. */
   pageName: string;
+  /** Beside the sidebar (F3): receives the title slot the page's header goes into (`ClassicTitleSlot`). */
+  titleSlot?: (slot: HTMLElement | null) => void;
 }
 
-/** Classic's top bar over the page: the Menu (narrow), the logo, then the business switcher, Sync and `?` (Help). */
-export function ClassicTopBar({ narrow, menu, brand, pageName }: ClassicTopBarProps) {
+/**
+ * Classic's top bar over the page. Beside the sidebar it is the 2026-11-27 original's header row: the page's h1, its
+ * dates and buttons on the left (the title slot), then Sync, the business with its closed-periods note and Businesses,
+ * and `?` (Help). Below 800px: the Menu, the mark and the page's name, then the compact switcher, Sync and `?`.
+ */
+export function ClassicTopBar({ narrow, menu, brand, pageName, titleSlot }: ClassicTopBarProps) {
   return (
     <header className={`mb-header mb-header--classic${narrow ? " mb-header--narrow" : ""}`}>
       {narrow && menu ? <MenuButton /> : null}
@@ -93,13 +102,30 @@ export function ClassicTopBar({ narrow, menu, brand, pageName }: ClassicTopBarPr
         </span>
       ) : null}
       {narrow ? <span className="mb-header__page">{pageName}</span> : null}
+      {titleSlot ? <div className="mb-header__title" ref={titleSlot} /> : null}
       <div className="mb-header__tools">
+        {narrow ? null : <SyncButton />}
         <CompanySwitcher compact={narrow} />
-        <SyncButton compact={narrow} />
+        {narrow ? <SyncButton compact /> : null}
         <Link className="mb-header__help" to="/help" aria-label="Help">
           <span aria-hidden="true">?</span>
         </Link>
       </div>
     </header>
+  );
+}
+
+/**
+ * Beside the sidebar (F3): the original's period bar under the top bar, outside the page's scroller, on the pages
+ * that cover a range: the presets, the month strip with its year, and the dates at the right.
+ */
+export function ClassicPeriodBar() {
+  const { pathname } = useLocation();
+  const company = useOptionalCompany()?.company;
+  if (!company || !showsPeriod(pathname)) return null;
+  return (
+    <div className="mb-period-bar">
+      <PeriodPicker booksStartDate={company.booksStartDate} />
+    </div>
   );
 }

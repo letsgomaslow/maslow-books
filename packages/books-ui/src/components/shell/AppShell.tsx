@@ -1,14 +1,14 @@
 import type { ReactNode, RefObject } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router";
 import { useCompany } from "../../api/provider";
 import { Icon } from "../icons";
 import { ToastProvider } from "../Toast";
 import { BottomTabs } from "./BottomTabs";
-import { ClassicSidebar, ClassicTopBar } from "./ClassicShell";
+import { ClassicPeriodBar, ClassicSidebar, ClassicTopBar } from "./ClassicShell";
 import { CoachHeader } from "./CoachHeader";
 import { DemoBanner } from "./DemoBanner";
-import { PageNameContext } from "./PageHeader";
+import { ClassicTitleSlot, PageNameContext } from "./PageHeader";
 import { PageSettle } from "./PageSettle";
 import { StyleFromUrl, takeSwitchFocus, useBooksStyle } from "./style";
 import { UnreachableBanner } from "./UnreachableBanner";
@@ -110,6 +110,9 @@ export function AppShell({ children }: AppShellProps) {
   const narrow = useNarrow();
   const sidebar = classic && !narrow && !bare;
   const main = useRef<HTMLElement>(null);
+  // Beside the sidebar the page's header goes into the top bar, as on 2026-11-27 (F3).
+  const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
+  const top = useMemo(() => (sidebar ? { slot: titleSlot } : null), [sidebar, titleSlot]);
   useTopOnNewPage(main, pathname);
   useFocusAfterSwitch(classic);
   if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
@@ -123,13 +126,22 @@ export function AppShell({ children }: AppShellProps) {
         {sidebar ? <ClassicSidebar /> : null}
         <Banners mirror={company?.kind === "mirror"} demo={company?.isDemo === true} />
         {classic ? (
-          <ClassicTopBar narrow={narrow} menu={!bare} brand={!sidebar} pageName={pageName} />
+          <ClassicTopBar
+            narrow={narrow}
+            menu={!bare}
+            brand={!sidebar}
+            pageName={pageName}
+            titleSlot={sidebar ? setTitleSlot : undefined}
+          />
         ) : (
           <CoachHeader narrow={narrow} tabs={!bare} pageName={pageName} />
         )}
+        {sidebar ? <ClassicPeriodBar /> : null}
         <main ref={main} id="main" className="mb-content" tabIndex={-1}>
           <PageNameContext.Provider value={setPageName}>
-            <PageSettle>{children}</PageSettle>
+            <ClassicTitleSlot.Provider value={top}>
+              <PageSettle>{children}</PageSettle>
+            </ClassicTitleSlot.Provider>
           </PageNameContext.Provider>
         </main>
         {!classic && narrow && !bare ? <BottomTabs /> : null}

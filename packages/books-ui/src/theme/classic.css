@@ -526,6 +526,87 @@
   border-bottom-color: var(--coach-navy);
 }
 
+/*
+ * ---------- The page header and period bar, as on 2026-11-27 (F3) ----------
+ * Beside the sidebar the top bar is the original's header row: the page's h1 with its dates inline in small grey
+ * text (the plain words under the h1, R4) and its buttons on the left; Sync, the business, its closed-periods note,
+ * Businesses and `?` on the right, over a hairline. The title takes the room and the tools wrap under it rather than
+ * squeeze it (N7). The period bar under it does not scroll with the page.
+ */
+.mb-app--classic .mb-header__title {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+/*
+ * The dates sit right after the h1 on its line; the plain words under the h1 (R4) take a line of their own below the
+ * row, so they never push the dates away.
+ */
+.mb-app--classic .mb-header__title .mb-page-header {
+  align-items: baseline;
+  row-gap: 0;
+}
+
+.mb-app--classic .mb-header__title .mb-page-header__name {
+  display: contents;
+}
+
+.mb-app--classic .mb-header__title .mb-page-header__name > .mb-term {
+  flex: 1 1 100%;
+  order: 1;
+  font: var(--coach-type-small);
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-header__title .mb-page-header__meta {
+  font: 400 13px / 20px var(--font-primary);
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-header--classic .mb-company {
+  gap: 10px;
+}
+
+.mb-app--classic .mb-header--classic .mb-company__name {
+  font-weight: 500;
+  color: var(--text-body);
+}
+
+.mb-app--classic .mb-period-bar {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  padding: 8px 24px;
+  background: var(--surface-page);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+/* The presets, then the month strip taking the room, then the dates at the far right. */
+.mb-app--classic .mb-period-bar .mb-period__range {
+  margin-left: auto;
+  text-align: right;
+}
+
+/* The strip: the year above, the months on a hairline; the chosen month navy with white text, the range darker. */
+.mb-app--classic .mb-timeline__month {
+  font: 500 12px / 16px var(--font-primary);
+  color: var(--text-secondary);
+}
+
+.mb-app--classic .mb-timeline__month[data-in-range] {
+  color: var(--text-body);
+  border-bottom-color: var(--coach-navy);
+}
+
+.mb-app--classic .mb-timeline__month[aria-pressed="true"] {
+  color: var(--coach-card);
+  font-weight: 700;
+}
+
+.mb-app--classic .mb-marker--month {
+  background: var(--coach-navy);
+}
+
 /* Hover colours ease in only for people who haven't asked for less motion. */
 @media (prefers-reduced-motion: no-preference) {
   .mb-app--classic .mb-nav__link,
