@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readStoredStyle, STYLE_STORAGE_KEY } from "../src/components/shell/style";
 import { GLOSSARY, glossaryEntry } from "../src/help/glossary";
 import { findRetiredWords } from "../src/help/retired";
 import { OWNER_PAGES } from "./fixtures/owner-pages";
@@ -155,8 +156,27 @@ beforeAll(() => {
 });
 afterAll(() => restoreLayout());
 
+describe("the guard and Classic (R7)", () => {
+  it("checks Coach only: Classic's sidebar shows accounting names, so each page is scanned in Coach", async () => {
+    // Classic puts the accounting name first on purpose: the same page in Classic would fail the scan.
+    localStorage.setItem(STYLE_STORAGE_KEY, "classic");
+    const page = OWNER_PAGES.find((p) => p.path === "/");
+    if (!page) throw new Error("no Home page in OWNER_PAGES");
+    const { queryClient } = renderInShell(page.path, page.routes(), page.screens);
+    await screen.findByRole("navigation", { name: "Books" });
+    await screen.findAllByText(page.ready, { exact: false }, { timeout: 5000 });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 5000 });
+    const found = visibleWords(document.body).flatMap(findRetiredWords);
+    expect(found).toContain("chart of accounts");
+    expect(found).toContain("journal entries");
+  });
+});
+
 describe.each(OWNER_PAGES)("$path speaks plainly", (page) => {
+  // The guard checks Coach (R7): Classic shows accounting names first on purpose.
+  beforeEach(() => localStorage.setItem(STYLE_STORAGE_KEY, "coach"));
   it("shows no retired word beyond its allowlist, and every word on it", async () => {
+    expect(readStoredStyle()).toBe("coach");
     const routes = page.routes();
     const { calls, queryClient } = renderInShell(page.path, routes, page.screens);
     // A whole page mounts with its shell: allow for a busy machine running the suite in parallel.
