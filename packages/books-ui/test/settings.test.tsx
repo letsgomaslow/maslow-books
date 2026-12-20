@@ -255,8 +255,11 @@ describe("Settings: Look", () => {
   test("is there for the mirror too", async () => {
     localStorage.setItem(COMPANY_STORAGE_KEY, MIRROR.id);
     renderSettings();
-    const look = await screen.findByRole("region", { name: "Look" });
+    // Wait for the mirror itself (Your business shows once it loads), then look for Look.
+    await screen.findByRole("region", { name: "Your business" });
+    const look = screen.getByRole("region", { name: "Look" });
     expect(within(look).getByRole("radio", { name: "Coach" })).toBeChecked();
+    expect(within(look).getByRole("radio", { name: "Classic" })).toBeEnabled();
   });
 });
 
