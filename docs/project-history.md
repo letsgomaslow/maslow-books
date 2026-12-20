@@ -108,7 +108,7 @@ statements, reading receipts, suggesting categories) on a model on this Mac inst
 cloud key, so files stay on this computer and runs cost $0. Settings › AI providers has an "On this computer" group
 with Ollama and LM Studio presets, the model list read from the server, and a separate model for receipt photos.
 Addresses must be on this computer; PDFs are sent as their text (scans need another provider); the hosted app never
-offers it. No migration. Rulings R1–R18.
+offers it. No migration. Rulings R1–R20 (see the outcome doc).
 
 ## Test suite growth
 
@@ -122,7 +122,7 @@ offers it. No migration. Rulings R1–R18.
 | Coach 2 + 2b | 1373 | 1054 | 429 | 126 |
 | Coach 3 | 1381 | 1099 | 431 | 127 |
 | Owner calls | 1381 | 1101 | 431 | 127 (98 re-run) |
-| Local models | core | ui | local | e2e |
+| Local models | TBD (Task 11) | TBD (Task 11) | TBD (Task 11) | TBD (Task 11) |
 
 The core count always has one skip: the real-export parity test, which needs a fresh Mercury export to run.
 

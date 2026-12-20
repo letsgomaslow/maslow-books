@@ -23,7 +23,8 @@ on this computer.
 | 7. Server | The provider registered, `GET`/`PUT /api/ai/local`, its optional key, settings loaded at start. | `4199b9c` |
 | 8. Settings › AI providers | An "On this computer" group: Use Ollama, Use LM Studio or a typed address; Check again; a model for text and one for receipt photos; "Files stay on this computer"; local selectable for every task. | `6e94998` |
 | 9. e2e | Set up a local model through Settings and read two receipts with it (mock server; e2e ports 5210–5218). | `3aa519a` |
-| 10. Docs | README, project history, the hosted design's "never in books-cloud" line, this file. | (this commit) |
+| 10. Docs | README, project history, the hosted design's "never in books-cloud" line, this file. | `8948993` |
+| Review fixes | Check again counts only a model list as running (R20); an empty list says to download a model; the real provider list and loading the settings at start are tested; every local-model test's fetch refuses Ollama's and LM Studio's own ports; the hosted guard forbids more names. | `d69935c`, `856853f`, `25fb06f`, `01dd8d3`, and the docs commit |
 
 No migration was added (R1).
 
@@ -191,8 +192,11 @@ No migration was added (R1).
     books-cloud: a server can't reach the owner's computer, and a user-set address on a server is a request-forgery
     hole."
   - Task 4 adds a guard test, `CORE-T/ai-local-hosted.test.ts`: no file under `apps/books-cloud` mentions
-    `createLocalModelProvider`, `isLocalModelProvider`, `loadLocalModelSettings` or `kind: "local"`. It passes
-    trivially today (the folder isn't on this branch) and starts checking the moment H2a lands.
+    `createLocalModelProvider`, `isLocalModelProvider`, `loadLocalModelSettings` or `kind: "local"`; after the
+    whole-branch review, also `aiProvidersFromEnv` (books-local's list, which registers the local model) and
+    `books-local/server/main` (whose start-up loads its settings). H2a's books-cloud uses none of them today. It
+    passes vacuously on this branch (the folder isn't here) and starts checking the moment H2a lands. It reads source
+    text only, so the behavioural test below is still needed.
   - Task 11 Step 6's rebase step is **mandatory**: after H2a lands, re-run the guard over the real `books-cloud`
     folder, and if books-cloud builds a registry by then, add a test there that it holds no provider of kind
     `"local"`.
@@ -260,6 +264,18 @@ Added during the build:
   - The plan put this file in `docs/superpowers/specs/`. Every other outcome doc in the repo, and the OFX plan's, is
     in `docs/superpowers/plans/`, so it is `docs/superpowers/plans/2026-12-19-local-ai-models-outcome.md`.
   - Cost if wrong: none; it is a file location.
+- **R20: Check again counts only a model list as running** (whole-branch review; replaces R15's "any other failure
+  gives `connected`").
+  - Every run first asks `status({ probe: true })`. With R15 as written, a hung server, a wrong address (a 404) or
+    another local service still read as "Running", and a run then waited out its 4-minute limit.
+  - Now: a refused connection is "Not running"; a timeout is "Not running" with "Not answering…"; a 404, a redirect,
+    a dropped connection, or an answer that isn't a model list is "Not running" with "No model server answers at this
+    address…". A run is then refused at once (`SERVER_NOT_RUNNING`).
+  - Still "Running" with "Couldn't list the models right now": a 5xx (the server is there and answers fast, so a run
+    fails fast too) and a list over 2 MB.
+  - An empty list is "Running" with no "Choose a model below."; Settings says "No models on this computer yet.
+    Download one in Ollama or LM Studio (for example llama3.1), then Check again."
+  - Cost if wrong: a server that answers `/models` with a 5xx but could run chat shows a problem line it doesn't need.
 
 ## Owner steps
 
