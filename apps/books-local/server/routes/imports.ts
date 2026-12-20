@@ -6,6 +6,7 @@ import {
   applyMapping,
   type BooksDb,
   categorizeGroup,
+  categorizeWaitingRows,
   csvExtractor,
   csvPreviewForBatch,
   discardBatch,
@@ -16,6 +17,7 @@ import {
   getBatchReview,
   listImportBatches,
   localPdfExtract,
+  localToday,
   ofxExtractor,
   postBatch,
   postHeldRowAsCorrection,
@@ -196,10 +198,15 @@ function aiRoutes(router: Router, db: BooksDb, deps: ImportDeps): void {
   });
 }
 
-function lifecycleRoutes(router: Router, db: BooksDb): void {
+function lifecycleRoutes(router: Router, db: BooksDb, deps: ImportDeps): void {
   router.post("/imports/:batchId/post", async (req, res) => {
     const { c, batchId } = target(req, res);
     sendJson(res, await postBatch(db, c, batchId, ACTOR));
+  });
+  // "Categorize for you" on demand, as Mercury's sync runs it: the review calls it right after adding a file (so adding
+  // never waits on AI), and Questions' "Suggest categories" for rows waiting from earlier files.
+  router.post("/categorize-waiting", async (_req, res) => {
+    sendJson(res, await categorizeWaitingRows(db, deps.registry, companyOf(res).id, { today: localToday() }, ACTOR));
   });
   router.post("/imports/:batchId/discard", async (req, res) => {
     const { c, batchId } = target(req, res);
@@ -219,6 +226,6 @@ export function importRoutes(db: BooksDb, deps: ImportDeps): Router {
   reviewRoutes(router, db, deps);
   rowRoutes(router, db);
   aiRoutes(router, db, deps);
-  lifecycleRoutes(router, db);
+  lifecycleRoutes(router, db, deps);
   return router;
 }

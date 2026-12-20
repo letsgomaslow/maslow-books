@@ -46,6 +46,7 @@ import type {
   catalogFor,
   categorizeEntries,
   categorizeGroup,
+  categorizeWaitingRows,
   closeChecklist,
   confirmMapping,
   constantGapFix,
@@ -157,6 +158,7 @@ import type {
   CategorizationSnapshot,
   CategorizeEntriesInput,
   CategorizeEntriesResult,
+  CategorizeOutcome,
   CategorySuggestions,
   ChecklistItem,
   CloseChecklist,
@@ -544,6 +546,7 @@ export type ApiContract = [
   Expect<Same<Served<typeof addRow>, ImportRowAdded>>,
   Expect<Same<Served<typeof postHeldRowAsCorrection>, HeldCorrectionResult>>,
   Expect<Same<Served<typeof postBatch>, ImportPostResult>>,
+  Expect<Same<Served<typeof categorizeWaitingRows>, CategorizeOutcome>>,
   Expect<Same<Served<typeof undoBatch>, ImportUndoResult>>,
   Expect<Same<Served<typeof aiSuggester>, CategorySuggestions>>,
   // What the UI sends for them (the routes' zod bodies parse into these core inputs).

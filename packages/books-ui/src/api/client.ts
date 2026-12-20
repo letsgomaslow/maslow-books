@@ -19,6 +19,7 @@ import type {
   CategorizationSnapshot,
   CategorizeEntriesInput,
   CategorizeEntriesResult,
+  CategorizeOutcome,
   CategorySuggestions,
   CloseChecklist,
   Company,
@@ -498,6 +499,7 @@ function importCalls(call: Call, upload: Upload, co: (companyId: string, path: s
     suggestImportCategories: (c: string, batchId: string) =>
       call<CategorySuggestions>("POST", b(c, batchId, "/suggest-categories")),
     postImport: (c: string, batchId: string) => call<ImportPostResult>("POST", b(c, batchId, "/post")),
+    categorizeWaiting: (c: string) => call<CategorizeOutcome>("POST", co(c, "/categorize-waiting")),
     discardImport: (c: string, batchId: string) => call<undefined>("POST", b(c, batchId, "/discard")),
     undoImport: (c: string, batchId: string) => call<ImportUndoResult>("POST", b(c, batchId, "/undo")),
   };

@@ -603,3 +603,23 @@ describe("a bank's QuickBooks or Quicken file (OFX)", () => {
     expect(messages.filter((m) => /\bOFX\b/i.test(m.replace(/\([^)]*\)/g, "")))).toEqual([]);
   });
 });
+
+// Last in the file: categorizing works across the whole company, so it runs after the other tests' rows are settled.
+describe("Categorize for you after a file is added", () => {
+  it("adding a file leaves categorizing to /categorize-waiting, which says what it did", async () => {
+    const acct = await call<{ id: string }>(h, "POST", `${co}/source-accounts`, {
+      name: "Second checking",
+      kind: "checking",
+    });
+    const r = await upload(uploadTo(acct.body.id), bankCsv("categorize"), { fileName: "categorize.csv" });
+    expect(r.status).toBe(201);
+    const posted = await call<{ posted: number }>(h, "POST", `${co}/imports/${r.body.batchId}/post`);
+    expect(posted.status).toBe(200);
+    expect(posted.body.posted).toBe(6);
+    expect(posted.body).not.toHaveProperty("categorize");
+    const out = await call<{ status: string; sameAsLast: number; left: number }>(h, "POST", `${co}/categorize-waiting`);
+    expect(out.status).toBe(200);
+    expect(["done", "aiOff", "aiFailed"]).toContain(out.body.status);
+    expect(out.body).toMatchObject({ sameAsLast: expect.any(Number), left: expect.any(Number) });
+  });
+});

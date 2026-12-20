@@ -977,6 +977,10 @@ export const useSuggestImportCategories = () =>
 export const usePostImport = () =>
   useCompanyWrite((api, c, v: { batchId: string }) => api.postImport(c, v.batchId), [...IMPORT_BOOKS_WRITE, "mercury"]);
 
+/** Questions' "Suggest categories": "Categorize for you" on the rows waiting now. */
+export const useCategorizeWaiting = () =>
+  useCompanyWrite((api, c, _v: Record<string, never>) => api.categorizeWaiting(c), IMPORT_BOOKS_WRITE);
+
 export const useDiscardImport = () =>
   useCompanyWrite((api, c, v: { batchId: string }) => api.discardImport(c, v.batchId), [...IMPORT_WRITE, "mercury"]);
 
