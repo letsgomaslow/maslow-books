@@ -215,6 +215,7 @@ import type {
   PayeeCandidate,
   PayeeInput,
   PriorPeriodCorrection,
+  QuickBooksFilesQuery,
   Receipt,
   ReceiptFieldsInput,
   ReceiptUploadResult,
@@ -298,6 +299,7 @@ import type {
   mercuryApplyBody,
   mercuryTokenBody,
   payeeBody,
+  quickBooksFilesQuery,
   receiptAttachBody,
   receiptFieldsBody,
   reconcileEndQuery,
@@ -597,6 +599,8 @@ export type ApiContract = [
   Expect<Same<Served<typeof listPriorPeriodCorrections>, PriorPeriodCorrection[]>>,
   Expect<Same<z.input<typeof correctionsQuery>, CorrectionsQuery>>,
   Expect<Same<keyof z.input<typeof cpaPackageQuery>, keyof CpaPackageQuery>>,
+  // Files for QuickBooks: the query has exactly the range (no tax-ID option, R12).
+  Expect<Same<keyof z.input<typeof quickBooksFilesQuery>, keyof QuickBooksFilesQuery>>,
   // Estimated tax and tax money (Plan 4 Task 8, amended): the due dates (with the year the route chose), Home's tax
   // money, and the owner's settings (reply and body).
   Expect<Same<Jsonify<ReturnType<typeof estimatedTaxDates> & { taxYear: number }>, EstimatedTaxDates>>,

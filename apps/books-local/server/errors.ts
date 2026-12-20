@@ -22,6 +22,7 @@ import {
   NotFoundError,
   PayeeFieldError,
   ProfileFieldError,
+  QuickBooksExportError,
   ReceiptError,
   type ReceiptErrorCode,
   ReconcileError,
@@ -159,6 +160,12 @@ const TAX_STATUS: Record<TaxErrorCode, number> = {
   NO_TAX_CLASSIFICATION: 409,
 };
 
+/** Files for QuickBooks: a start after the end is bad input (400); an entry too long for one file is 422 (R11, R9). */
+const QUICKBOOKS_EXPORT_STATUS: Record<QuickBooksExportError["code"], number> = {
+  BAD_RANGE: 400,
+  ENTRY_TOO_LONG: 422,
+};
+
 /**
  * The card-payment worksheet's refusals, in the owner's words (ruling G21: never the code or an id). A wrong task kind
  * or an account that isn't a card is a bad choice (422); a settled task, a lost bank line or a card row booked where
@@ -285,6 +292,7 @@ const ERROR_RULES: ErrorRule[] = [
   on(ImportBatchError, (e) => plain(409, e)),
   on(RuleError, (e) => plain(422, e)),
   on(TaxError, (e) => plain(TAX_STATUS[e.code], e)),
+  on(QuickBooksExportError, (e) => plain(QUICKBOOKS_EXPORT_STATUS[e.code], e)),
   on(ReceiptError, (e) => plain(RECEIPT_STATUS[e.code], e)),
   on(ReconcileError, (e) => plain(RECONCILE_STATUS[e.code], e)),
   on(InvoiceMatchError, (e) => plain(INVOICE_MATCH_STATUS[e.code], e)),
