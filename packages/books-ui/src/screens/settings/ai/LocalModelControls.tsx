@@ -111,11 +111,15 @@ function LocalModels(props: {
   onSave: Save;
 }) {
   const { models, settings, busy, onSave } = props;
-  if (!models || models.length === 0) {
+  const saved = `Model for text: ${settings.textModel ?? "none yet"} · Model for receipt photos: ${settings.photoModel ?? "none"}.`;
+  if (models === null) {
+    return <p className="mb-settings__text">{saved} Check again to list the models on this computer.</p>;
+  }
+  if (models.length === 0) {
     return (
       <p className="mb-settings__text">
-        Model for text: {settings.textModel ?? "none yet"} · Model for receipt photos: {settings.photoModel ?? "none"}.
-        Check again to list the models on this computer.
+        {saved} No models on this computer yet. Download one in Ollama or LM Studio (for example llama3.1), then Check
+        again.
       </p>
     );
   }

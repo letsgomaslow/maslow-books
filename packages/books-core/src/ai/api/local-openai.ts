@@ -38,8 +38,6 @@ const MODELS_MAX = 500;
 const NO_TEXT_MODEL = "Choose a model for the local model in Settings → AI providers.";
 const CHOOSE_MODEL = "Choose a model below.";
 const NO_LIST = "Couldn't list the models right now. Check again.";
-const NO_MODELS =
-  "No models on this computer yet. Download one in Ollama or LM Studio (for example llama3.1), then Check again.";
 const NOT_RUNNING_DETAIL = "Not running. Start Ollama or LM Studio, then Check again";
 const NOT_ANSWERING_DETAIL = "Not answering. Check that Ollama or LM Studio is running, then Check again";
 const NOT_A_MODEL_SERVER_DETAIL =
@@ -273,7 +271,7 @@ async function probe(
   const body = parseJson(reply.text);
   const ids = body.ok ? saneIds(body.value) : null;
   if (ids === null) return { status: notAModelServer(null) };
-  return { status: state("connected", "Running", ids.length === 0 ? [NO_MODELS] : []), ids };
+  return { status: state("connected", "Running"), ids };
 }
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
@@ -350,9 +348,9 @@ export function createLocalModelProvider(opts: {
   const statusTimeoutMs = opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
   let held: LocalModelSettings = { ...UNCONFIGURED };
   let models: string[] | null = null;
-  // "Choose a model below" only when there is one to choose: an empty list already says to download one.
+  // "Choose a model below" only when there may be one to choose: with an empty list, Settings says to download one.
   const withModelProblem = (s: ProviderStatus): ProviderStatus =>
-    s.state === "connected" && held.textModel === null && !s.problems.includes(NO_MODELS)
+    s.state === "connected" && held.textModel === null && models?.length !== 0
       ? { ...s, problems: [...s.problems, CHOOSE_MODEL] }
       : s;
   return {

@@ -611,6 +611,96 @@ describe("On this computer", () => {
     );
   });
 
+  /** The local listing with `models` as the last Check again found them (null: not checked yet). */
+  const withModels = (models: string[] | null) => {
+    const base = localListing();
+    return { ...base, descriptor: { ...base.descriptor, models } };
+  };
+
+  it("Use LM Studio saves its preset; the pressed button follows the saved settings", async () => {
+    let saved: LocalModelSettingsBody = LOCAL;
+    const { calls } = renderSettings(
+      routes(body([localListing()]), {
+        "GET /api/ai/local": () => saved,
+        "PUT /api/ai/local": () => {
+          saved = { ...LOCAL, preset: "lmStudio", address: PRESETS.lmStudio };
+          return saved;
+        },
+      }),
+    );
+    const local = await localRow();
+    const ollama = await within(local).findByRole("button", { name: "Use Ollama" });
+    const lm = within(local).getByRole("button", { name: "Use LM Studio" });
+    expect(ollama).toHaveAttribute("aria-pressed", "true");
+    expect(lm).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(lm);
+    await waitFor(() => expect(puts(calls, "/api/ai/local")).toHaveLength(1));
+    expect(puts(calls, "/api/ai/local")[0]?.body).toEqual({ preset: "lmStudio" });
+    await waitFor(() =>
+      expect(within(local).getByRole("button", { name: "Use LM Studio" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(within(local).getByRole("button", { name: "Use Ollama" })).toHaveAttribute("aria-pressed", "false");
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  it("before Check again, it shows the saved models and says to check", async () => {
+    renderSettings(routes(body([withModels(null)]), { "GET /api/ai/local": { ...LOCAL, textModel: "llama3.1:8b" } }));
+    const local = await localRow();
+    await waitFor(() =>
+      expect(local).toHaveTextContent(
+        "Model for text: llama3.1:8b · Model for receipt photos: none. Check again to list the models on this computer.",
+      ),
+    );
+    expect(within(local).queryByLabelText("Model for text")).toBeNull();
+  });
+
+  it("when Check again found no models, it says to download one, not to choose one", async () => {
+    renderSettings(routes(body([withModels([])]), { "GET /api/ai/local": LOCAL }));
+    const local = await localRow();
+    await waitFor(() =>
+      expect(local).toHaveTextContent(
+        "No models on this computer yet. Download one in Ollama or LM Studio (for example llama3.1), then Check again.",
+      ),
+    );
+    expect(local).not.toHaveTextContent("Check again to list the models");
+    expect(within(local).queryByLabelText("Model for text")).toBeNull();
+    expect(findRetiredWords(local.textContent ?? "")).toEqual([]);
+  });
+
+  it("a saved model the server no longer lists stays the chosen one", async () => {
+    renderSettings(routes(body([localListing()]), { "GET /api/ai/local": { ...LOCAL, textModel: "mistral:7b" } }));
+    const select = await within(await localRow()).findByLabelText("Model for text");
+    expect(select).toHaveValue("mistral:7b");
+    const options = within(select)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(options).toEqual(["Choose a model", "mistral:7b", "llama3.1:8b", "qwen2.5vl:7b"]);
+  });
+
+  it("Choose a model and None clear the model (null)", async () => {
+    const saved = { ...LOCAL, textModel: "llama3.1:8b", photoModel: "qwen2.5vl:7b" };
+    const { calls } = renderSettings(
+      routes(body([localListing()]), { "GET /api/ai/local": saved, "PUT /api/ai/local": saved }),
+    );
+    const local = await localRow();
+    await userEvent.selectOptions(await within(local).findByLabelText("Model for receipt photos (optional)"), "");
+    await waitFor(() => expect(puts(calls, "/api/ai/local")).toHaveLength(1));
+    await userEvent.selectOptions(within(local).getByLabelText("Model for text"), "");
+    await waitFor(() => expect(puts(calls, "/api/ai/local")).toHaveLength(2));
+    expect(puts(calls, "/api/ai/local").map((c) => c.body)).toEqual([{ photoModel: null }, { textModel: null }]);
+  });
+
+  it("a failed read of the local settings shows the alert", async () => {
+    renderSettings(
+      routes(body([localListing()]), {
+        "GET /api/ai/local": apiError(500, "INTERNAL", "Couldn't read the local model's settings."),
+      }),
+    );
+    const local = await localRow();
+    await waitFor(() => expect(within(local).getByRole("alert")).toHaveTextContent("Couldn't read"));
+    expect(within(local).queryByLabelText("Address")).toBeNull();
+  });
+
   it("the local section speaks plainly", async () => {
     renderSettings(routes(body([localListing({}, { textModel: "llama3.1:8b" })]), { "GET /api/ai/local": LOCAL }));
     const group = await within(await section()).findByRole("group", { name: "On this computer" });

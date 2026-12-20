@@ -306,18 +306,12 @@ describe("status", () => {
     expect(chatBodies()).toEqual([]);
   });
 
-  it("an empty model list: connected, told to download a model, not to choose one below", async () => {
+  it("an empty model list: connected, and not told to choose a model below (Settings says to download one)", async () => {
     mock.on("GET", "/v1/models", { body: modelList([]) });
     const p = localOn({ textModel: null });
-    const status = await p.status({ probe: true });
-    expect(status).toMatchObject({
-      state: "connected",
-      problems: [
-        "No models on this computer yet. Download one in Ollama or LM Studio (for example llama3.1), then Check again.",
-      ],
-    });
+    expect(await p.status({ probe: true })).toMatchObject({ state: "connected", detail: "Running", problems: [] });
     expect(p.descriptor.models).toEqual([]);
-    expect(findRetiredWords(status.problems.join(" "))).toEqual([]);
+    expect(await p.status()).toMatchObject({ state: "connected", problems: [] });
   });
 
   it("the test fetch refuses Ollama's own port and records it", async () => {
