@@ -490,7 +490,10 @@ describe("classic.css", () => {
   });
 
   test("D3: no pink outside the logo (teal marks the current item)", () => {
-    expect(css).not.toMatch(/hot-pink|accent-pink|--action-signal/);
+    // Every pink in theme/maslow/tokens/colors.css: its names (hot-pink, accent-pink, teal-pink), the signal alias
+    // and the hex values; comments removed, since they may say "no pink".
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(code).not.toMatch(/pink|--action-signal|#ee7bb3|#e686b5/i);
   });
 
   test("marks the current link with a bar and weight as well as aria-current, never colour alone", () => {
