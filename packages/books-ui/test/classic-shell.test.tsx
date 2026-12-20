@@ -77,6 +77,21 @@ describe("Coach (the default)", () => {
     expect(localStorage.getItem(STYLE_STORAGE_KEY)).toBe("classic");
   });
 
+  test("switching style keeps the open page mounted, with what was typed", async () => {
+    renderInShell("/", defaultRoutes(), [{ index: true, element: <input aria-label="Draft" /> }]);
+    const draft = await screen.findByRole("textbox", { name: "Draft" });
+    await userEvent.type(draft, "draft");
+    const main = document.getElementById("main");
+    await userEvent.click(within(banner()).getByRole("button", { name: "Classic view" }));
+    await screen.findByRole("navigation", { name: "Books" });
+    expect(document.getElementById("main")).toBe(main);
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft);
+    expect(draft).toHaveValue("draft");
+    await userEvent.click(screen.getByRole("button", { name: "Coach view" }));
+    await screen.findByRole("navigation", { name: "Main" });
+    expect(screen.getByRole("textbox", { name: "Draft" })).toHaveValue("draft");
+  });
+
   test("the new words are plain", () => {
     expect(findRetiredWords("Classic view Coach view Open menu Menu")).toEqual([]);
   });

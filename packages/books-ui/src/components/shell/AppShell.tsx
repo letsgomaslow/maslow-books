@@ -65,77 +65,57 @@ function SkipLink() {
   );
 }
 
-interface FrameProps {
-  narrow: boolean;
-  /** Onboarding: no tabs, sidebar or Menu, so setup has one way forward. */
-  bare: boolean;
-  pageName: string;
-  banners: ReactNode;
-  page: ReactNode;
-}
-
-/** Coach (spec §6.2, §6.3): banners, the header with the five tabs, the page; below 800px the tabs go to a bottom bar. */
-function CoachFrame({ narrow, bare, pageName, banners, page }: FrameProps) {
-  return (
-    <div className={`mb-app${narrow ? " mb-app--narrow" : ""}`}>
-      <SkipLink />
-      {banners}
-      <CoachHeader narrow={narrow} tabs={!bare} pageName={pageName} />
-      {page}
-      {narrow && !bare ? <BottomTabs /> : null}
-    </div>
-  );
-}
-
-/** Classic (spec R3, R8): the sidebar (wide, not onboarding) beside a column of banners, the top bar and the page. */
-function ClassicFrame({ narrow, bare, pageName, banners, page }: FrameProps) {
-  return (
-    <div className={`mb-app mb-app--classic${narrow ? " mb-app--narrow" : ""}`}>
-      <SkipLink />
-      {narrow || bare ? null : <ClassicSidebar />}
-      <div className="mb-main">
-        {banners}
-        <ClassicTopBar narrow={narrow} menu={!bare} pageName={pageName} />
-        {page}
-      </div>
-    </div>
-  );
+/** The frame's classes: Classic adds its scope, and room for the sidebar when it shows. */
+function frameClass(classic: boolean, sidebar: boolean, narrow: boolean): string {
+  const classes = [
+    "mb-app",
+    classic ? "mb-app--classic" : "",
+    sidebar ? "mb-app--sidebar" : "",
+    narrow ? "mb-app--narrow" : "",
+  ];
+  return classes.filter(Boolean).join(" ");
 }
 
 /**
- * App frame, shared by both styles (the skip link, the banners, the page and its toasts), with the chrome chosen by
- * the style: Coach's header and tabs, or Classic's sidebar and top bar. With no business at all (the list loaded, and
- * empty) it sends the user to `/welcome`. Onboarding shows without the tabs or the sidebar.
+ * App frame, shared by both styles: the skip link, the banners, the page (one `<main>` that stays mounted when the
+ * style changes, so the open page keeps its state) and its toasts. Only the chrome follows the style: Coach's header
+ * with the five tabs (below 800px a bottom bar after the page, spec §6.2, §6.3), or Classic's sidebar (wide) and top
+ * bar (spec R3, R8). With no business at all (the list loaded, and empty) it sends the user to `/welcome`.
+ * Onboarding shows without the tabs, the sidebar or the Menu, so setup has one way forward.
  */
 export function AppShell({ children }: AppShellProps) {
   const { company, isLoading, error } = useCompany();
   const { pathname } = useLocation();
   const [pageName, setPageName] = useState("");
-  const style = useBooksStyle();
+  const classic = useBooksStyle() === "classic";
   const noBusiness = !isLoading && !error && company === null;
+  const bare = isOnboarding(pathname);
   const narrow = useNarrow();
+  const sidebar = classic && !narrow && !bare;
   const main = useRef<HTMLElement>(null);
   useTopOnNewPage(main, pathname);
   if (noBusiness && !NO_BUSINESS_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     return <Navigate to="/welcome" replace />;
   }
-  const Frame = style === "classic" ? ClassicFrame : CoachFrame;
   return (
     <ToastProvider resetKey={company?.id ?? null}>
       <StyleFromUrl />
-      <Frame
-        narrow={narrow}
-        bare={isOnboarding(pathname)}
-        pageName={pageName}
-        banners={<Banners mirror={company?.kind === "mirror"} demo={company?.isDemo === true} />}
-        page={
-          <main ref={main} id="main" className="mb-content" tabIndex={-1}>
-            <PageNameContext.Provider value={setPageName}>
-              <PageSettle>{children}</PageSettle>
-            </PageNameContext.Provider>
-          </main>
-        }
-      />
+      <div className={frameClass(classic, sidebar, narrow)}>
+        <SkipLink />
+        {sidebar ? <ClassicSidebar /> : null}
+        <Banners mirror={company?.kind === "mirror"} demo={company?.isDemo === true} />
+        {classic ? (
+          <ClassicTopBar narrow={narrow} menu={!bare} pageName={pageName} />
+        ) : (
+          <CoachHeader narrow={narrow} tabs={!bare} pageName={pageName} />
+        )}
+        <main ref={main} id="main" className="mb-content" tabIndex={-1}>
+          <PageNameContext.Provider value={setPageName}>
+            <PageSettle>{children}</PageSettle>
+          </PageNameContext.Provider>
+        </main>
+        {!classic && narrow && !bare ? <BottomTabs /> : null}
+      </div>
     </ToastProvider>
   );
 }
