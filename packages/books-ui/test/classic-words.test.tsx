@@ -1,14 +1,19 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+  ChartOfAccountsScreen,
   DataGrid,
   FigureTile,
   Fold,
   type GridColumn,
+  ImportChooser,
+  LockMonthScreen,
   PageHeader,
   type ProfitAndLoss,
+  ReconciliationScreen,
   ReportScreen,
   STYLE_STORAGE_KEY,
+  TaxMappingScreen,
 } from "../src/index";
 import { defaultRoutes, renderInShell, stubLayout, WORKING } from "./helpers";
 
@@ -49,6 +54,64 @@ describe("PageHeader: the accounting name first in Classic (R4)", () => {
     });
     expect(html[0]).toBe(html[1]);
     expect(html[0]).not.toContain("mb-term");
+  });
+});
+
+describe("PageHeader: a Classic-only accounting name (classicTitle)", () => {
+  test("Coach ignores it: the same header as without it", () => {
+    const plain = render(<PageHeader title="Categories" />).container.innerHTML;
+    cleanup();
+    const { container } = render(<PageHeader title="Categories" classicTitle="Chart of accounts" />);
+    expect(container.innerHTML).toBe(plain);
+    expect(document.title.startsWith("Categories")).toBe(true);
+  });
+
+  test("Classic leads with it and puts the plain title under it", () => {
+    classic();
+    const { container } = render(<PageHeader title="Categories" classicTitle="Chart of accounts" />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Chart of accounts$/);
+    expect(container.querySelector(".mb-term")).toHaveTextContent(/^Categories$/);
+    expect(document.title.startsWith("Chart of accounts")).toBe(true);
+  });
+
+  test("a Coach term wins over it in both styles", () => {
+    classic();
+    render(<PageHeader title="What you earned and spent" term="Profit & loss" classicTitle="Income statement" />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Profit & loss$/);
+  });
+});
+
+describe("Classic: the sidebar link's name heads the page it opens (R4)", () => {
+  const PAGES = [
+    { path: "chart-of-accounts", element: <ChartOfAccountsScreen />, h1: "Chart of accounts", plain: "Categories" },
+    { path: "taxes/mapping", element: <TaxMappingScreen />, h1: "Tax categories", plain: "Tax mapping" },
+    { path: "month-end/lock", element: <LockMonthScreen />, h1: "Lock a month", plain: /^Wrap up / },
+    { path: "import", element: <ImportChooser />, h1: "Add transactions", plain: "Import" },
+    {
+      path: "reconciliation",
+      element: <ReconciliationScreen />,
+      h1: "Bank reconciliation",
+      plain: "Check against the bank",
+    },
+  ];
+
+  test.each(PAGES)("/$path: the h1 or its term is the current sidebar link's name", async (page) => {
+    classic();
+    renderInShell(`/${page.path}`, defaultRoutes(), [{ path: page.path, element: page.element }]);
+    const h1 = await screen.findByRole("heading", { level: 1, name: page.h1 });
+    const term = h1.nextElementSibling;
+    expect(term).toHaveClass("mb-term");
+    expect(term).toHaveTextContent(page.plain);
+    const label = within(screen.getByRole("navigation", { name: "Books" }))
+      .getAllByRole("link")
+      .find((a) => a.getAttribute("aria-current") === "page")?.textContent;
+    expect([h1.textContent, term?.textContent]).toContain(label);
+  });
+
+  test.each(PAGES)("/$path: Coach keeps its plain h1 with no term", async (page) => {
+    renderInShell(`/${page.path}`, defaultRoutes(), [{ path: page.path, element: page.element }]);
+    const h1 = await screen.findByRole("heading", { level: 1, name: page.plain });
+    expect(h1.closest(".mb-page-header")?.querySelector(".mb-term")).toBeNull();
   });
 });
 

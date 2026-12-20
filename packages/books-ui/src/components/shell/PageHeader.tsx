@@ -18,6 +18,11 @@ export interface PageHeaderProps {
   title: string;
   /** The accounting name, set small under a plain title (spec §9), e.g. "Profit & loss". */
   term?: string;
+  /**
+   * Classic only: the accounting name for a page whose Coach header has no `term` (e.g. "Chart of accounts"). In
+   * Classic it leads, with `title` under it, so the h1 matches the sidebar link that opened the page; Coach ignores it.
+   */
+  classicTitle?: string;
   /** One line under the title saying what the page is for. */
   subtitle?: string;
   /** Small text beside the title, e.g. a period or a count. */
@@ -68,9 +73,10 @@ export function usePageTitle(title: string): boolean {
  * The top of the page: title, meta and actions, the purpose line, then (in the app) the pills and the period. The
  * title also names the page in the narrow header.
  */
-export function PageHeader({ title, term, subtitle, meta, actions }: PageHeaderProps) {
+export function PageHeader({ title, term: coachTerm, classicTitle, subtitle, meta, actions }: PageHeaderProps) {
   // Classic leads with the accounting name and puts the plain title under it (R4).
   const accountingFirst = useAccountingFirst();
+  const term = coachTerm ?? (accountingFirst ? classicTitle : undefined);
   const first = accountingFirst && term ? term : title;
   const inShell = usePageTitle(first);
   // Focusable by script, e.g. when a dialog closes and its opener is gone.

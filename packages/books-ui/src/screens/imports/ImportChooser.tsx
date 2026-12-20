@@ -143,6 +143,7 @@ export function ImportChooser() {
     <div className="mb-report mb-import">
       <PageHeader
         title="Import"
+        classicTitle="Add transactions"
         subtitle={`Bring in a statement file from a bank or card. Accounts connected to ${BANK_CONNECTION_NAME} sync on their own.`}
         actions={<BackToSetup />}
       />

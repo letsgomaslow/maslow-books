@@ -307,6 +307,7 @@ export function ReconciliationScreen({ today }: { today?: IsoDate }) {
     <div className="mb-report mb-recon">
       <PageHeader
         title="Check against the bank"
+        classicTitle="Bank reconciliation"
         meta={<HelpTerm id="matches-the-bank" />}
         subtitle="Each month your books should match your bank statement. That's how your CPA knows the numbers are right."
       />
