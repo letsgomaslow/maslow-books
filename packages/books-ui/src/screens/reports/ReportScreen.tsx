@@ -8,6 +8,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { ErrorAlert } from "../../components/ErrorAlert";
 import { PageHeader } from "../../components/shell/PageHeader";
 import { usePeriodSearch } from "../../components/shell/period";
+import { useAccountingFirst } from "../../components/shell/style";
 import { ExportXlsxButton } from "../../export/ExportXlsxButton";
 import { exportFileName, reportSheet } from "../../export/sheet";
 import { formatDate } from "../../format/date";
@@ -99,9 +100,13 @@ function Statement({ kind, today }: ReportScreenProps) {
   );
 }
 
-/** The three reports by their plain names; each keeps the period, so a switch compares the same dates (R16). */
+/**
+ * The three reports by their plain names (accounting names in Classic, R4); each keeps the period, so a switch
+ * compares the same dates (R16).
+ */
 function ReportSwitch({ current }: { current: StatementKind }) {
   const search = usePeriodSearch();
+  const accountingFirst = useAccountingFirst();
   return (
     <nav aria-label="Reports" className="mb-report-switch">
       {REPORTS.map((r) => (
@@ -111,7 +116,7 @@ function ReportSwitch({ current }: { current: StatementKind }) {
           className="mb-report-switch__link"
           aria-current={r.kind === current ? "page" : undefined}
         >
-          {r.name}
+          {accountingFirst ? r.term : r.name}
         </Link>
       ))}
     </nav>

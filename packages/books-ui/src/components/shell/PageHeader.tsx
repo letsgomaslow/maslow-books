@@ -5,7 +5,7 @@ import { Term } from "../coach/Term";
 import { AreaNav } from "./AreaNav";
 import { showsPeriod } from "./nav";
 import { PeriodPicker } from "./PeriodPicker";
-import { useBooksStyle } from "./style";
+import { useAccountingFirst, useBooksStyle } from "./style";
 
 /**
  * Set by the AppShell, null outside it: tells the narrow header which page is open (its title). Inside the shell the
@@ -69,11 +69,14 @@ export function usePageTitle(title: string): boolean {
  * title also names the page in the narrow header.
  */
 export function PageHeader({ title, term, subtitle, meta, actions }: PageHeaderProps) {
-  const inShell = usePageTitle(title);
+  // Classic leads with the accounting name and puts the plain title under it (R4).
+  const accountingFirst = useAccountingFirst();
+  const first = accountingFirst && term ? term : title;
+  const inShell = usePageTitle(first);
   // Focusable by script, e.g. when a dialog closes and its opener is gone.
   const heading = (
     <h1 className="mb-page-header__title" tabIndex={-1}>
-      {title}
+      {first}
     </h1>
   );
   return (
@@ -81,7 +84,7 @@ export function PageHeader({ title, term, subtitle, meta, actions }: PageHeaderP
       {term ? (
         <div className="mb-page-header__name">
           {heading}
-          <Term>{term}</Term>
+          <Term>{accountingFirst ? title : term}</Term>
         </div>
       ) : (
         heading
