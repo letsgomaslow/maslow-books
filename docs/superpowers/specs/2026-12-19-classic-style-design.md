@@ -82,7 +82,10 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
 - **R7. The plain-words guard** (`test/plain-words.test.tsx`) keeps checking Coach exactly as today. It is scoped to
   Coach (it sets Coach before each page and asserts it), not loosened. Classic's labels ("Chart of accounts",
   "Journal entries") are retired words in Coach and are allowed only in Classic.
-- **R8. Colours and motion.** *The "Coach tokens only" part is replaced by D3 (2026-12-20); the rest stands.* Coach tokens only (navy, teal; amber only for "needs you"). New CSS goes in
+- **R8. Colours and motion.** *The "Coach tokens only" part is replaced by D3 (2026-12-20); the rest stands.* Since
+  D3, Classic restates Coach's tokens with the 2026-11-27 values under `.mb-app--classic` (white page, `#F6F7F9`
+  sidebar, hairlines, 2px corners, square cards, 36px rows, 32px controls, Manrope 14/20), using the `--maslow-*`
+  primitives; navy and teal stay, amber only for "needs you", no pink outside the logo. New CSS goes in
   `src/theme/classic.css`, imported in `src/theme/index.css` after `app.css` and **before** `coach.css` (a test
   requires `coach.css` to be last; Classic rules win by being scoped under `.mb-app--classic`). Respect reduced
   motion. Below 800px the sidebar folds into the tag's Menu button and `MenuPanel`. State is never shown by colour
@@ -156,7 +159,7 @@ All paths under `packages/books-ui/` unless noted.
   `setBooksStyle("classic")`.
 - `src/components/shell/PageHeader.tsx`: in Classic, `AreaParts` skips `AreaNav` (the sidebar replaces the pills)
   and keeps the period picker (`showsPeriod` is path-based).
-- `src/theme/classic.css` (new): sidebar (fixed width ~240px, white card on `--coach-page`, `--coach-line`
+- `src/theme/classic.css` (new; its look changed by D3, see R8): sidebar (fixed width ~240px, white card on `--coach-page`, `--coach-line`
   border), group labels (`--coach-type-term`, `--coach-muted`), links (`--coach-ink`, current: teal bar marker +
   700 weight + `--coach-soft` background), top bar, Menu button and panel (port the tag's `.mb-sidebar`, `.mb-nav*`,
   `.mb-menu-button`, `.mb-navmenu*` rules from `git show classic-ui-2026-11-28:packages/books-ui/src/theme/app.css`,

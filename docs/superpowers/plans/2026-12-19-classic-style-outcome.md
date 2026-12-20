@@ -72,7 +72,7 @@ Rulings in the spec (delegated by the owner):
 - **R7.** The plain-words guard checks Coach exactly as before; it is scoped to Coach, not loosened. Classic's labels
   ("Chart of accounts", "Journal entries") are retired words in Coach and are allowed only in Classic. A test shows
   the Classic sidebar would fail the scan.
-- **R8.** *The "Coach tokens only" part is replaced by D3 (2026-12-20).* Coach tokens only (navy, teal; amber only for the "To review" count). New CSS in `theme/classic.css`,
+- **R8.** *The "Coach tokens only" part is replaced by D3 (2026-12-20); see "The D3 look" below.* Coach tokens only (navy, teal; amber only for the "To review" count). New CSS in `theme/classic.css`,
   scoped under `.mb-app--classic`, imported before `coach.css`. Reduced motion respected. The current link has
   `aria-current="page"`, a bar and bold weight, not colour alone.
 - **R9.** Unit tests for the store, the table, the shell, R4 and R5; one Playwright spec.
@@ -98,6 +98,32 @@ Rulings made while building:
   so e2e ran on those ports (never 5180); the 5240+ preference could not be met without changing it.
 - **B9. The Look section** shows for every business, including the Mercury mirror and the demo: it is a browser
   setting, not a change to the books.
+
+## The D3 look: the original's light, dense style (2026-12-20)
+
+Commits `53c2344`, `e53e731`. Classic now looks like the 2026-11-27 original (`91804db`, shots in
+`maslow-books-wt/old-ui-shots/2026-11-27-flat/`): a pale grey `#F6F7F9` sidebar, 232px, with a hairline right edge
+and the wordmark at the top; a white page; hairline borders; 2px corners; square flat cards with no shadow; 36px rows;
+32px controls; flat grey-bordered secondary buttons; navy primary buttons; Manrope 14/20 with the original's sizes
+(page title 20/28, card title 16/24, labels and table heads 12px). The current sidebar item is a thin teal bar plus
+bold text on white (the original's pink bar is teal). Focus rings are Coach's.
+
+- **How.** `theme/classic.css` restates Coach's tokens on `.mb-app--classic`. Coach's aliases
+  (`--app-control-height: var(--coach-h-control)` and the like) are resolved on `:root` and inherited as finished
+  values, so each alias is restated too. The motion durations are not restated, so coach.css's reduced-motion block
+  still zeroes them. A few scoped rules cover what no token reaches: buttons, chips, field labels, grid and table
+  heads, the report switch, in-page tabs, and Transactions' filter row (kept on one line at 1440px).
+- **Overlays.** Dialogs, side panels and the category picker are portalled to `<body>`, outside the frame.
+  `useStyleScoped` (in `style.ts`) adds `mb-app--classic` to their overlay in Classic only. The white ground is
+  painted on the frame (`.mb-app--classic.mb-app`), so a full-screen overlay keeps its scrim. Toasts render inside
+  the frame and need nothing.
+- **Coach unchanged.** Ten Coach pages shot at 1440x900 before and after are byte-identical; Coach's overlay classes
+  are exactly as before (tested).
+- **Left to other steps (structure, not look).** The original put the page title, its dates and the period band in
+  the top bar; Classic keeps `PageHeader` on the page, so its top bar holds only the business, Businesses and `?`.
+  Classic Home is still Coach's letter until the Classic Home dashboard lands. Reports keep R4's accounting term with
+  plain words under it. Settings sections are hairline cards, where the original had headings over a navy rule. The
+  sidebar shows the Maslow wordmark, not the original's square and "Maslow Books".
 
 ## Verification (at `f1b02a6`, 2026-12-19)
 
