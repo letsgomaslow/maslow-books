@@ -412,6 +412,49 @@ describe("classic.css", () => {
     for (const level of popoverLevels) expect(lifted).toBeGreaterThan(level);
   });
 
+  /** The declarations of the first rule whose selector is exactly `selector` (comments removed). */
+  const rule = (selector: string): string => {
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:^|\\n|})\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(code)?.[1] ?? "";
+  };
+  const decl = (block: string, name: string): string =>
+    new RegExp(`(?:^|[;\\s])${name.replace(/[-]/g, "\\-")}\\s*:\\s*([^;]+);`).exec(block)?.[1]?.trim() ?? "";
+
+  test("D3: the root restates the original's dense, square tokens (and the aliases resolved at :root)", () => {
+    const root = rule(".mb-app--classic");
+    for (const token of ["--coach-radius-control", "--coach-radius-button", "--coach-radius-button-small"]) {
+      expect(decl(root, token), token).toBe("2px");
+    }
+    expect(decl(root, "--app-control-radius")).toBe("2px");
+    expect(decl(root, "--coach-radius-card")).toBe("0");
+    expect(decl(root, "--coach-radius-panel")).toBe("0");
+    expect(decl(root, "--coach-h-control")).toBe("32px");
+    expect(decl(root, "--app-control-height")).toBe("32px");
+    expect(decl(root, "--coach-h-button")).toBe("32px");
+    expect(decl(root, "--coach-row")).toBe("36px");
+    expect(decl(root, "--coach-shadow-1")).toBe("none");
+    expect(decl(root, "--coach-shadow-2")).toBe("none");
+    expect(decl(root, "background")).toBe("var(--maslow-white)");
+    expect(decl(root, "--surface-page")).toBe("var(--maslow-white)");
+    expect(decl(root, "--border-hairline")).toBe("var(--maslow-border-grey)");
+    expect(decl(root, "font")).toBe("400 14px / 20px var(--font-primary)");
+    // Reduced motion zeroes the durations in coach.css; Classic must not restate them.
+    expect(root).not.toMatch(/--coach-dur-|--coach-settle-step|--coach-bars-step/);
+  });
+
+  test("D3: the sidebar is the original's pale grey column with a hairline edge", () => {
+    expect(decl(rule(".mb-app--classic"), "--classic-sidebar-width")).toBe("232px");
+    const sidebar = rule(".mb-app--classic .mb-sidebar");
+    expect(decl(sidebar, "width")).toBe("var(--classic-sidebar-width)");
+    expect(decl(sidebar, "background")).toBe("var(--maslow-off-white)");
+    expect(decl(sidebar, "border-right")).toBe("1px solid var(--border-hairline)");
+  });
+
+  test("D3: no pink outside the logo (teal marks the current item)", () => {
+    expect(css).not.toMatch(/hot-pink|accent-pink|--action-signal/);
+  });
+
   test("marks the current link with a bar and weight as well as aria-current, never colour alone", () => {
     expect(css).toMatch(/\.mb-nav__link\[aria-current="page"\]\s*\{[^}]*font-weight:\s*700/);
     expect(css).toMatch(/\.mb-nav__link\[aria-current="page"\]::before\s*\{[^}]*background:\s*var\(--coach-teal\)/);
