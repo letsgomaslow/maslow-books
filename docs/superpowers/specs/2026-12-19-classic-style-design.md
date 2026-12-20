@@ -9,7 +9,8 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
 
 - **D1. Two styles, users choose.** **Coach** stays the default: for entrepreneurs who don't want to do bookkeeping.
   **Classic** is for CPA firms, accountants and people switching from QuickBooks. It looks like the original
-  pre-Coach version (sidebar navigation with groups), git tag `classic-ui-2026-11-28` (commit e865c97).
+  pre-Coach version (sidebar navigation with groups), git tag `classic-ui-2026-11-28` (commit e865c97). For the
+  sidebar and the look this is superseded by D3: the 2026-11-27 original.
 - **D2. Approach A of the parked spec:** a second shell over the **same** screens, routes, API and engine. Only the
   shell pieces come from the tag (`nav.ts` `BOOKS_NAV`, `NavGroup.tsx`, `MenuPanel.tsx`). Old screens are never
   restored. (In this repo the tag's paths have no `maslow-books/` prefix:
@@ -42,8 +43,7 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
   - **Home** `/`
   - **To review** `/questions`, with the Questions count badge (`useQuestionsCount()`). Not on 2026-11-27; kept right
     after Home so the owner's questions stay one click away. It also lights on `/month-end/lock` (Lock a month has no
-    line of its own, as on 2026-11-27; Coach files it under Questions too; it is linked from To review, Year end and
-    Settings).
+    line of its own, as on 2026-11-27; Coach files it under Questions too; the To review page's Wrap up section always links to it, and Year end does while the year is not locked).
   - **Transactions** `/transactions`
   - **Mercury comparison** `/transactions/mercury-comparison` (`when: "mercuryComparison"`)
   - **Accounts** `/accounts`
@@ -75,8 +75,9 @@ Picks up the parked idea in `2026-11-30-classic-view-parked.md` (Approach A). Pl
   entries, …) are unchanged. Coach is unchanged.
 - **R5. Dense tables in Classic.** `DataGrid`'s `density` defaults to `"dense"` in Classic and `"owner"` in Coach; an
   explicit `density` prop always wins.
-- **R6. Coach-only pages** (Home letter, Questions, Money overview, Tax money) stay reachable in Classic where R3 lists
-  them. No redesign.
+- **R6. Coach-only pages** (Home letter, Questions, Money overview, Tax money) stay reachable in Classic: Questions
+  and Tax money from the sidebar (R3), Money overview by its address `/money` (Classic Home becomes the dashboard,
+  D3). No redesign.
 - **R7. The plain-words guard** (`test/plain-words.test.tsx`) keeps checking Coach exactly as today. It is scoped to
   Coach (it sets Coach before each page and asserts it), not loosened. Classic's labels ("Chart of accounts",
   "Journal entries") are retired words in Coach and are allowed only in Classic.
@@ -122,10 +123,10 @@ All paths under `packages/books-ui/` unless noted.
   left empty.
 - `classicLinks(entries)`: every link (top-level and children), for tests and matching.
 - `activeClassicLink(entries, pathname)`: reuses `activeNavItem` from `nav.ts` over `classicLinks` (longest match of
-  `to` and `matches`), so `/import/b1` lights Add transactions, `/receipts/upload` Receipts,
-  `/cleanup-tasks/card-payments` To fix. `matches`: Add transactions has none needed (`/import/…` is under
-  `/import`); All transactions must not light for `/transactions/mercury-comparison` when that link is shown
-  (longest match handles it).
+  `to` and `matches`), so `/import/b1` lights Import, `/receipts/upload` Receipts,
+  `/cleanup-tasks/card-payments` Cleanup tasks. `matches`: Import has none needed (`/import/…` is under `/import`);
+  To review has `["/month-end"]` (D3: Lock a month has no line); Transactions must not light for
+  `/transactions/mercury-comparison` when that link is shown (longest match handles it).
 - `src/components/icons.tsx`: add `menu`, `transactions`, `tasks`, `journal`, `invoice`, `reports` (paths from the
   tag's `icons.tsx`).
 - `src/components/shell/AreaNav.tsx`: export `useMoneyConditions` (renamed `useNavConditions`) so both shells read

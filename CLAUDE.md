@@ -112,8 +112,9 @@ npm start            # owner only: builds, then serves http://127.0.0.1:5180 on 
   **`classic-ui-2026-11-28`** (commit dd4d809 in this repo). To see it: `git fetch --tags`,
   then `git worktree add $HOME/classic-ui classic-ui-2026-11-28`, install, and run it on a copy of the data on another port. The parked idea of a "Classic / accountant view"
   (`docs/superpowers/specs/2026-11-30-classic-view-parked.md`) is now built as Classic (below).
-- **Classic is a second style** (2026-12-19, `feature/classic-style`): a grouped sidebar, accounting names first and
-  dense tables over the same screens and routes. Coach stays the default; the choice is per browser
+- **Classic is a second style** (2026-12-19, `feature/classic-style`): since owner decision D3 (2026-12-20) it
+  follows the Mercury-style 2026-11-27 original (commit `91804db`): a flat sidebar in Mercury's order and words,
+  accounting names first and dense tables over the same screens and routes. Coach stays the default; the choice is per browser
   (`localStorage` `maslow.books.style`, Settings › Look, or `?style=classic`). New screens must work in both shells.
   Record: `docs/superpowers/plans/2026-12-19-classic-style-outcome.md`.
 
