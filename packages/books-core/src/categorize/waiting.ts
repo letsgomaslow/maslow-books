@@ -54,7 +54,17 @@ interface WaitingRaw extends Record<string, unknown> {
  * at (#16: a reversal negates the original's lines as they are, so moving the original would leave a phantom), with
  * one bank line and every other line (at least one) on an Uncategorized ledger.
  */
-const WAITING_ENTRY_SQL = sql`c.kind = 'working' and not c.is_demo
+/**
+ * Which businesses' rows can wait for the app. The demo business is left out of the automatic sync step, but the
+ * owner's own ask (adding a file, "Suggest categories") includes it, so the demo shows the same as real books.
+ */
+export interface WaitingScope {
+  includeDemo?: boolean;
+}
+
+const waitingEntrySql = (
+  scope: WaitingScope = {},
+) => sql`c.kind = 'working' and ${scope.includeDemo ? sql`true` : sql`not c.is_demo`}
   and e.review_status = 'unreviewed'
   and coalesce(e.categorization_method, '') not in ('user', 'ai')
   and ${NOT_A_CORRECTION_SQL}
@@ -70,13 +80,13 @@ const WAITING_FROM_SQL = sql`journal_entries e
   join companies c on c.id = e.company_id
   join journal_lines bl on bl.journal_entry_id = e.id and bl.bank_transaction_id is not null`;
 
-/** The company's entries that wait for the app (`WAITING_ENTRY_SQL`), with their bank description and amount. */
-async function uncategorizedBankEntries(db: DbOrTx, companyId: string): Promise<WaitingRaw[]> {
+/** The company's entries that wait for the app (`waitingEntrySql`), with their bank description and amount. */
+async function uncategorizedBankEntries(db: DbOrTx, companyId: string, scope: WaitingScope): Promise<WaitingRaw[]> {
   const res = await db.execute<WaitingRaw>(sql`
     select e.id as entry_id, coalesce(bt.description, e.description, '') as description, bl.amount_cents::text as cents
     from ${WAITING_FROM_SQL}
     join bank_transactions bt on bt.id = bl.bank_transaction_id
-    where e.company_id = ${companyId} and ${WAITING_ENTRY_SQL}
+    where e.company_id = ${companyId} and ${waitingEntrySql(scope)}
     order by e.entry_date, e.id`);
   return res.rows;
 }
@@ -85,21 +95,32 @@ async function uncategorizedBankEntries(db: DbOrTx, companyId: string): Promise<
  * Whether the entry still waits for the app with the same bank amount, re-read (and locked) inside the write's
  * transaction: the owner may have picked a category, approved it or locked its month since it was selected.
  */
-export async function stillWaiting(tx: DbOrTx, companyId: string, entryId: string, bankCents: Cents): Promise<boolean> {
+export async function stillWaiting(
+  tx: DbOrTx,
+  companyId: string,
+  entryId: string,
+  bankCents: Cents,
+  scope: WaitingScope = {},
+): Promise<boolean> {
   const res = await tx.execute(sql`
     select e.id from ${WAITING_FROM_SQL}
-    where e.company_id = ${companyId} and e.id = ${entryId} and ${WAITING_ENTRY_SQL}
+    where e.company_id = ${companyId} and e.id = ${entryId} and ${waitingEntrySql(scope)}
       and bl.amount_cents = ${bankCents.toString()}::bigint
     for update of e`);
   return res.rows.length > 0;
 }
 
-/** How many of `entryIds` still wait for the app (`WAITING_ENTRY_SQL`). */
-export async function countStillWaiting(db: DbOrTx, companyId: string, entryIds: readonly string[]): Promise<number> {
+/** How many of `entryIds` still wait for the app (`waitingEntrySql`). */
+export async function countStillWaiting(
+  db: DbOrTx,
+  companyId: string,
+  entryIds: readonly string[],
+  scope: WaitingScope = {},
+): Promise<number> {
   if (entryIds.length === 0) return 0;
   const res = await db.execute<{ n: number }>(sql`
     select count(*)::int as n from ${WAITING_FROM_SQL}
-    where e.company_id = ${companyId} and ${WAITING_ENTRY_SQL}
+    where e.company_id = ${companyId} and ${waitingEntrySql(scope)}
       and e.id in (${sql.join(
         entryIds.map((id) => sql`${id}`),
         sql`, `,
@@ -111,8 +132,8 @@ export async function countStillWaiting(db: DbOrTx, companyId: string, entryIds:
  * The waiting entries, less any deposit with an open invoice-match proposal (it stays in Uncategorized Cash Inflow so
  * the matcher can still find it).
  */
-export async function waitingEntries(db: DbOrTx, companyId: string): Promise<WaitingEntry[]> {
-  const rows = await uncategorizedBankEntries(db, companyId);
+export async function waitingEntries(db: DbOrTx, companyId: string, scope: WaitingScope = {}): Promise<WaitingEntry[]> {
+  const rows = await uncategorizedBankEntries(db, companyId, scope);
   if (rows.length === 0) return [];
   const proposed = new Set(
     (await unmatchedDeposits(db, companyId, {})).filter((d) => d.bestInvoice !== null).map((d) => d.entryId),

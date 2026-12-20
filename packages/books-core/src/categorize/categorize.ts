@@ -22,6 +22,7 @@ import {
   stillWaiting,
   type WaitingEntry,
   type WaitingGroup,
+  type WaitingScope,
   waitingEntries,
 } from "./waiting.ts";
 
@@ -79,11 +80,12 @@ async function writeEntry(
   bankCents: bigint,
   write: Write,
   actor: string,
+  scope: WaitingScope,
 ): Promise<boolean> {
   const splits = [{ ledgerId: write.ledgerId, amountCents: -bankCents }];
   try {
     return await db.transaction(async (tx) => {
-      if (!(await stillWaiting(tx, companyId, entryId, bankCents))) return false;
+      if (!(await stillWaiting(tx, companyId, entryId, bankCents, scope))) return false;
       await recategorizeEntry(tx, companyId, entryId, splits, actor, { method: write.method });
       return true;
     });
@@ -101,10 +103,11 @@ async function writeGroup(
   bankCents: ReadonlyMap<string, bigint>,
   write: Write,
   actor: string,
+  scope: WaitingScope,
 ): Promise<number> {
   let written = 0;
   for (const entryId of group.entryIds) {
-    if (await writeEntry(db, companyId, entryId, bankCents.get(entryId) ?? 0n, write, actor)) written += 1;
+    if (await writeEntry(db, companyId, entryId, bankCents.get(entryId) ?? 0n, write, actor, scope)) written += 1;
   }
   return written;
 }
@@ -155,6 +158,7 @@ async function sameAsLastTime(
   groups: readonly WaitingGroup[],
   bankCents: ReadonlyMap<string, bigint>,
   actor: string,
+  scope: WaitingScope,
 ): Promise<{ written: number; rest: WaitingGroup[] }> {
   const latest = await latestApprovedCategories(db, companyId);
   const rest: WaitingGroup[] = [];
@@ -162,7 +166,16 @@ async function sameAsLastTime(
   for (const g of groups) {
     const ledgerId = latest.get(g.key) ?? null;
     if (ledgerId === null) rest.push(g);
-    else written += await writeGroup(db, companyId, g, bankCents, { ledgerId, method: AUTO_METHODS.sameAsLast }, actor);
+    else
+      written += await writeGroup(
+        db,
+        companyId,
+        g,
+        bankCents,
+        { ledgerId, method: AUTO_METHODS.sameAsLast },
+        actor,
+        scope,
+      );
   }
   return { written, rest };
 }
@@ -199,6 +212,7 @@ async function categorizeByAi(
   groups: readonly WaitingGroup[],
   bankCents: ReadonlyMap<string, bigint>,
   actor: string,
+  scope: WaitingScope,
 ): Promise<{ written: number; failed: AiErrorCode | null }> {
   if (groups.length === 0) return { written: 0, failed: null };
   const offered = await suggestableLedgers(db, companyId);
@@ -218,7 +232,7 @@ async function categorizeByAi(
     );
     if (!result.ok) return { written, failed: result.code };
     for (const { group, write } of matchAnswers(result.value.suggestions, chunk, offered)) {
-      written += await writeGroup(db, companyId, group, bankCents, write, actor);
+      written += await writeGroup(db, companyId, group, bankCents, write, actor, scope);
     }
   }
   return { written, failed: null };
@@ -234,19 +248,20 @@ export async function categorizeWaiting(
   db: BooksDb,
   registry: AiRegistry | null,
   companyId: string,
-  _opts: { today: string },
+  opts: { today: string } & WaitingScope,
   actor: string,
 ): Promise<CategorizeOutcome> {
-  const entries: WaitingEntry[] = await waitingEntries(db, companyId);
+  const scope: WaitingScope = { includeDemo: opts.includeDemo === true };
+  const entries: WaitingEntry[] = await waitingEntries(db, companyId, scope);
   const bankCents = new Map(entries.map((e) => [e.entryId, e.bankCents]));
   const ids = entries.map((e) => e.entryId);
-  const same = await sameAsLastTime(db, companyId, groupWaiting(entries), bankCents, actor);
+  const same = await sameAsLastTime(db, companyId, groupWaiting(entries), bankCents, actor, scope);
   const sameAsLast = same.written;
   if (registry === null || !(await aiAllowed(db, registry))) {
-    return { status: "aiOff", sameAsLast, left: await countStillWaiting(db, companyId, ids) };
+    return { status: "aiOff", sameAsLast, left: await countStillWaiting(db, companyId, ids, scope) };
   }
-  const ai = await categorizeByAi(db, registry, companyId, same.rest, bankCents, actor);
-  const left = await countStillWaiting(db, companyId, ids);
+  const ai = await categorizeByAi(db, registry, companyId, same.rest, bankCents, actor, scope);
+  const left = await countStillWaiting(db, companyId, ids, scope);
   return ai.failed === null
     ? { status: "done", sameAsLast, ai: ai.written, left }
     : { status: "aiFailed", code: ai.failed, sameAsLast, left };
