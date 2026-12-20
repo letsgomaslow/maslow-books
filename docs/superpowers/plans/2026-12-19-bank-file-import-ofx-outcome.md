@@ -1,8 +1,10 @@
 # Bank File Import (OFX, QFX, QBO): outcome
 
-> **Placeholder (Task 14).** Task 15 fills in "What shipped", "Owner steps", "How to walk through it on a copy" and
-> "Test counts" after the full checks, the final review and the owner's walkthrough. The rulings and the backlog
-> below are already the record.
+> **Status (2026-12-19):** built, reviewed and checked on the branch. The owner steps (the walkthrough on a copy,
+> the real Mercury `.qbo` on a copy) and "merge" are **pending**. Nothing is pushed and no PR is open.
+> `CLAUDE.md`'s typical-counts line and `docs/project-history.md`'s counts, PR number and merge commit are **not**
+> updated yet on purpose: H2a merges into `main` first, this branch then rebases onto it, and the counts are re-taken
+> after that rebase (Task 15 Steps 6–7).
 
 **Plan:** `docs/superpowers/plans/2026-12-19-bank-file-import-ofx.md`. **Spec:**
 `docs/superpowers/specs/2026-12-19-local-ai-and-quickbooks-files-design.md` (§4; the plan's rulings R4, R5, R8, R10
@@ -11,9 +13,53 @@ and R17 correct it). **Branch:** `feature/ofx-import`. **Merge order:** H2a firs
 
 ## What shipped
 
-To be filled in by Task 15. In short: the owner's bank's QuickBooks or Quicken file (`.qbo`, `.qfx`, `.ofx`) comes in
-through the Import screen for a bank or card account, through the same review, tie-out and Add steps as a CSV, and a
-second or overlapping download adds nothing twice.
+The owner's bank's QuickBooks or Quicken file (`.qbo`, `.qfx`, `.ofx`) comes in through the Import screen for a bank
+or card account, through the same review, tie-out and Add steps as a CSV, and a second or overlapping download adds
+nothing twice. 24 commits on `feature/ofx-import` from base `161ddb6`: 4 spec and plan commits, 15 task commits (Tasks 1–14,
+Task 7 split into 7a and 7b), 2 per-task review fixes (`99ca403`, `96928b7`) and 3 whole-branch review fixes
+(`8501a97`, `167f9df`, `00cec77`), before this outcome commit. No new dependency and no migration.
+
+**For the owner:**
+- The two existing choices on the Import screen ("Bank account statement", "Credit card statement") now name the
+  bank's QuickBooks or Quicken file, and the upload accepts `.qbo`, `.qfx` and `.ofx` (R17). Help has a glossary
+  entry with "OFX" as the accountant's word.
+- The first file for an account shows a "Check this file" line ("This file is for the account ending {last4}. Check
+  it is {account name} before adding."). Adding it makes the account stick; undoing every import of it forgets it
+  again (R5, R6).
+- A file already added to another account, a card file chosen as bank (or the reverse), a file holding several
+  accounts that can't be told apart, an investment or non-dollar statement, a web page saved under the bank file's
+  name, and a `.qbo` that is really a CSV are all refused with plain words that say what to do (R2, R5, R14, R15,
+  R23).
+- The ending balance comes from the file when its date fits the statement; the beginning balance comes from the
+  books, so a missing row shows "Off by" (R4). Otherwise the owner types both, as for a CSV without balances.
+- Bringing the same file in again, or an overlapping download, is matched by the bank's own transaction id (same
+  date and amount too) and then by the usual date, amount and description match (R8, R21).
+
+**In the code:**
+- `packages/books-core/src/import/ofx/`: `sniff.ts`, `decode.ts`, `tokenize.ts` (one tolerant tokenizer for the
+  tag-style 1.x and the XML 2.x files, capped at depth 32, 200,000 elements and 4,096 characters a leaf), `fields.ts`
+  (dates, amounts, period), `read.ts` and `messages.ts` (blocks, rows, balances, warnings, every sentence in one
+  file), `extract.ts` and `accounts.ts` (`ofxExtractor`: pick the block, the account memory, the books-based
+  beginning).
+- `"ofx"` as an `ImportFormat` and `Extractor` everywhere one is checked (`schema.ts`, `stage.ts`, `review.ts`,
+  `types.ts`); `formatOf` follows the sniffed type first (R2). `createBatch` stores the account memory inside its
+  transaction (R6).
+- `import/dedupe.ts`: the FITID path, scoped to the same account's earlier `ofx` batches, with the fingerprint matcher
+  as the fallback; the "same id, different amount" warning is computed live in the review (R8).
+- `packages/books-core/src/synth/ofx.ts`: a made-up OFX writer for tests and e2e (R12); `test/ofx-fixtures.ts` builds
+  the quirk cases. No bank file is checked in.
+- Server (`apps/books-local/server/upload.ts`, `routes/imports.ts`): sniffs OFX before the CSV fallback, routes it to
+  the reader, and gives the bank-file and web-page 415s.
+- UI (`packages/books-ui/src/screens/imports/`, `help/glossary.ts`, onboarding's "Bring your data"): accepted file
+  types, words, the "Check this file" panel, no "Change columns" for bank files.
+- Guards: the core and UI plain-words tests cover every new sentence and fail on a bare "OFX" on the import pages
+  (Task 11).
+- Tests: core `ofx-sniff`, `ofx-tokenize`, `ofx-fields`, `ofx-read`, `ofx-synth`, `ofx-extract`, `ofx-import` (an
+  ordered add, repeat, overlap and undo scenario), plus additions to `dedupe`, `import-batch`, `import-gate` and
+  `plain-words-core`; server `imports` and `receipts`; UI `imports` and `plain-words`; e2e onboarding test 5 brings a
+  `.qbo` in through the import screen.
+- Docs (Task 14): README "Import statements", `docs/project-history.md` (lines with counts pending), the hosted H1
+  plan's H5 row and the hosted design point at this reader, and a note under the local-AI spec's §4.
 
 ## Rulings
 
@@ -310,15 +356,107 @@ is `packages/books-ui/src`.
   characters, `CODE` and `CORRECTACTION` to 12, `ACCTTYPE` to 12 when read, and a currency code is shown only when it
   is three letters (else "another currency"). The same sentence can come twice (two rows on one day held for the same
   reason); the review keys its lists by text and occurrence, so both lines show.
+- **R25 (Task 7a, build): R5's exact refusal sentences win over the plan's "start with 'Discard this try'".** Task
+  7a's Step 1 said the refusal words start with "Discard this try", but R5's own sentences start with "This file holds…"
+  or "This file is for…" and say "Discard this try" partway through. The sentences follow R5, and the tests check that
+  the refusal contains "Discard this try". Why: R5 is the ruling the owner reads; the Step 1 phrase was shorthand.
+  (The implementer proposed this as "R21"; R21 had already gone to the Task 8 finding, so it is R25 here.)
+- **R26 (Task 13, build): an e2e failure that also fails at the branch base, under the same browser, is not counted
+  against the branch.** This machine has no Playwright Chromium (`~/Library/Caches/ms-playwright` is missing), and
+  installing one is a download nobody approved, so Task 13 ran e2e from its copy with a throwaway config (never
+  committed, deleted with the copy) that set `channel: "chrome"` to use the installed Google Chrome. Under it,
+  workflows #8 ("keyboard only: Tab to the grid") fails, alone and at base `161ddb6` too. Why: the failure comes from
+  the browser, not this branch. It must be re-checked on the real Playwright Chromium (owner: `npx playwright install
+  chromium`) before merge.
+
+### Build notes (no ruling needed)
+
+- **Process:** Task 5 was not built test-first (its Step 2, "run and see it fail", was skipped). The Task 5 reviewer
+  confirmed its tests assert concrete values, and the Task 5 fixes (`96928b7`) were test-first.
+- **Task 2 (decode):** the plan's header regex can't split a one-line header with no separators, so the decoder reads
+  the known 1.x field names and stops a value at whitespace, `<` or the next known name. A 2.x file's `<?xml
+  encoding>` is honoured like a 1.x `CHARSET`. `ISO-8859-1` is decoded with `TextDecoder("iso-8859-1")`, which the
+  Encoding Standard treats as windows-1252; only control bytes differ. Only the first 4 KB is read for the header.
+- **Task 4 (fields):** an unreadable `DTASOF` never "fits" (warning `UNREADABLE_BALANCE_DATE`); an empty window never
+  lets `periodEnd` fall before `periodStart`; with no rows and only one of `DTSTART`/`DTEND`, there is no period.
+  `ofxAmount` also rejects `$`, parentheses, a trailing minus, CR/DR and inner spaces.
+- **Task 6 (writer):** `NAME` carries the full description, beyond OFX's 32 characters, so it reads back exactly;
+  the "repeated" numbering gives pairs of rows the same id.
+- **Task 7a/7b (extractor):** `OfxAccount` is a named, exported interface; `ofxExtractor` takes `DbOrTx` (wider than
+  the plan's `BooksDb`); the bank-side wrong-kind words are "This is a bank account file. Choose Bank account
+  statement and the account."; a block with no `ACCTTYPE` (every card block) is listed as "credit card" or "bank
+  account". The "{day}" in R4's beginning-balance sentence is the day before `periodStart`.
+- **Task 8 (dedupe):** "earlier" uses a strict `created_at <`; two batches with the same timestamp fall back to the
+  fingerprint matcher (safe). The test helper `fit` was renamed `withId` (Biome's focused-test rule).
+- **Task 9 (server):** the bank-file name pattern exists twice (the route's, and a private one in `stage.ts`); they
+  behave the same today.
+- **Task 10 (UI):** the bare-"OFX" check went into `plain-words.test.tsx`, for `/import` pages only, so Help is not
+  checked. Bank-file batches still render `AiOfferAction` when editable, but the server gives them no AI offer.
+- **Task 12 (scenario):** reconciliation is checked before the undo, not last as the plan said, because undo takes
+  January out. The test is one ordered scenario: don't run a single step with `-t`.
+- **Task 13 (e2e):** the optional CSV-then-`.qbo` overlap test was not added.
+- **Task 14 (docs):** the local-AI spec's §4 heading is at `:122`, not the plan's `:119`; the note went under the
+  actual heading. The README's new sentences say "brought into" and "added", not "posted".
+- **Throughout:** the worktree shows a mode-bit change on `packages/books-core/src/cli.ts` (644 to 755) that predates
+  this branch. It was never staged.
 
 ## Owner steps
 
-To be filled in by Task 15 (the walkthrough on a copy, then "merge").
+All **pending** (2026-12-19).
+
+1. **Walkthrough on a copy** (plan Task 15 Step 3): **pending.** Recipe below.
+2. **A real Mercury `.qbo` on a copy** (Task 15 Step 4, spec §7; needs the owner's consent): **pending.** The owner
+   downloads one closed month for one account as a QuickBooks file and brings it in on the walkthrough copy, under a
+   test account that does not sync from Mercury. The owner pastes back only summary lines: the period, the row count,
+   the money in and out, whether the file's ending balance was used, any warning shown, and whether a bank id looks
+   like a Mercury transaction id. Never the file or the account numbers. A bank id equal to the Mercury id goes to
+   the backlog as "match bank-file rows to synced rows by id".
+3. **e2e on the real Playwright Chromium** (R26): **pending.** `npx playwright install chromium` is a download, so it
+   is the owner's call; then re-run e2e from a copy and confirm workflows #8 passes.
+4. **"Merge"** after H2a: **pending.** H2a (`feature/hosted-h2a-identity`) merges into `main` first; this branch then
+   rebases onto `main` and takes the conflicts listed in the plan's Task 15 Step 6 (`stage.ts`'s `createBatch` runs
+   inside H2a's transaction, after its re-check). After the rebase: re-run the full checks, then fill
+   `docs/project-history.md`'s "Test suite growth" row (and add the missing `| Hosted H1 | 1400 | 1101 | 431 | 127
+   (11-30) |` row before it, and say the core count has two skips), `CLAUDE.md`'s typical-counts line, the PR number,
+   and after merge the merge commit and date.
 
 ## How to walk through it on a copy
 
-To be filled in by Task 15. Agents never copy `.data`; the owner makes the copy, and the walkthrough runs on port
-5191 or above, never 5180.
+Agents never copy `.data`. The walkthrough runs on port **5191**, never 5180. Until the cutover the owner's real books
+are in the CodeVault copy (`/Users/kesh/Documents/CodeVault/maslow-books/.data`).
+
+1. **The owner copies the books.** A live data folder holds `books.db/.books.lock` with the running app's PID, and a
+   copy taken while it runs refuses to open. So: stop the app by its PID; `cp -R
+   /Users/kesh/Documents/CodeVault/maslow-books/.data "$HOME/ofx-walkthrough-data"`; restart the app.
+2. **The agent makes a copy of the branch** (never rsync onto a worktree): `rsync -a --delete --exclude .data
+   --exclude .env --exclude '.env.*' <worktree>/ "$HOME/ofx-walkthrough-copy/"`, then `npm install` there.
+3. **The owner starts it on the copy**, as one command in one terminal, noting the server's PID. The guard refuses to
+   start unless the port and both folders point at the copy; never drop it to "fix" a refusal:
+
+   ```sh
+   cd "$HOME/ofx-walkthrough-copy"
+   export BOOKS_PORT=5191 \
+     BOOKS_DATA_DIR="$HOME/ofx-walkthrough-data/books.db" \
+     BOOKS_FILES_DIR="$HOME/ofx-walkthrough-data/files" \
+     BOOKS_SECRET_STORE=memory BOOKS_MERCURY_SCHEDULER=off \
+     BOOKS_MERCURY_ENV_FILE="$HOME/ofx-walkthrough-data/no-env-file.env" \
+     BOOKS_MERCURY_BASE_URL=http://127.0.0.1:9/api/v1 BOOKS_AI_PROVIDERS=fake
+   [ "$BOOKS_PORT" = 5191 ] && [ -n "$BOOKS_DATA_DIR" ] && [ "$BOOKS_DATA_DIR" != "${BOOKS_DATA_DIR#$HOME/ofx-walkthrough-data/}" ] && [ -n "$BOOKS_FILES_DIR" ] && [ "$BOOKS_FILES_DIR" != "${BOOKS_FILES_DIR#$HOME/ofx-walkthrough-data/}" ] || { echo "refusing: set BOOKS_PORT=5191, BOOKS_DATA_DIR and BOOKS_FILES_DIR to the copy"; exit 1; }
+   npm start
+   ```
+
+4. **The agent writes a made-up bank file**, from the branch copy:
+   `mkdir -p "$HOME/ofx-walkthrough-files" && node -e 'import("./apps/books-local/e2e/synth-files.ts").then(async (m) => { const f = await m.statementFiles(); await require("node:fs/promises").writeFile(process.env.HOME + "/ofx-walkthrough-files/" + f.checkingQbo.name, f.checkingQbo.buffer); })'`
+5. **The owner** opens `http://127.0.0.1:5191`, adds a new test bank account, and brings in
+   `$HOME/ofx-walkthrough-files/everyday-checking-2026-01.qbo` under **Bank account statement**. Check:
+   - the words on the chooser and the upload step name the bank's QuickBooks file;
+   - the "Check this file" panel asks to check the account, and posting waits for it;
+   - the tie-out: on this first import the beginning is unknown, so type it, then apply the starting-balance fix the
+     review offers (R4), or a later file for the account comes out "Off by";
+   - **Add**, then bring the same file in again ("You uploaded this file on …", every row a duplicate);
+   - **Undo**, and the Help entry "Bank's QuickBooks file".
+6. **Stop the server by its PID** (the owner, or the agent with the owner's one-time OK). Then delete
+   `$HOME/ofx-walkthrough-copy`, `$HOME/ofx-walkthrough-files` and, when the owner is done, `$HOME/ofx-walkthrough-data`.
 
 ## Backlog
 
@@ -342,7 +480,33 @@ To be filled in by Task 15. Agents never copy `.data`; the owner makes the copy,
   in the Task 3 review; documented in the tokenizer, no real bank file known to do it).
 - **The tokenizer's timing tests** (long whitespace runs, wrapper promotion; Task 3 fix 99ca403) could flake under
   heavy machine load; widen their bounds or move them to a benchmark if they do.
+- **Export core's bank-file name pattern** from `CORE/import/stage.ts` so the server route reuses it instead of its
+  own copy (Task 9).
+- **A CSV-then-`.qbo` overlap e2e test** (optional in Task 13, not added).
+- **Install Playwright's Chromium on this machine** and re-run e2e as written (R26).
+- **Hide the "Read with AI" action for bank-file batches** in `ReadProblem` outright, instead of relying on the server
+  never offering it (Task 10).
 
 ## Test counts
 
-To be filled in by Task 15, against the baseline core 1400 (+2 skipped), ui 1101, local 431, e2e 127.
+Task 15 Step 1, 2026-12-19, on `feature/ofx-import` at `00cec77` (before this outcome commit), against the baseline
+taken on this branch before Task 1. Every run exited 0.
+
+| Suite | Baseline | Now | Change |
+|---|---|---|---|
+| core (`npm test`) | 1400 passed, 2 skipped (101 files + 1 skipped) | 1652 passed, 0 failed, 2 skipped (108 files + 1 skipped) | +252 |
+| core on the hosted driver (`npm run test:pg -w @maslow/books-core`) | 1400 passed, 2 skipped | 1652 passed, 0 failed, 2 skipped (108 files + 1 skipped) | +252 |
+| ui | 1101 (69 files) | 1110 passed, 0 failed (69 files) | +9 |
+| local | 431 (32 files) | 443 passed, 0 failed (32 files) | +12 |
+| e2e | 127 | 128 tests: 127 passed, 1 failed (workflows #8, R26) | +1 |
+| `npm run typecheck` | exit 0 | exit 0 | |
+| `npx biome check packages apps scripts biome.json package.json` | clean | clean (769 files) | |
+
+- The two core skips are the real-export parity test (`parity.real.test.ts`) and the two-migrations-at-once test in
+  `migrate.test.ts`, which needs a real Postgres server. `test:pg` needs no outside server: it runs an in-memory
+  PGlite behind a socket.
+- e2e was not re-run in Step 1. The figure is Task 13's run (`78ad04a`, system Chrome channel, R26); the whole-branch
+  review fixes after it changed core and UI code but no e2e file. Re-run it on Playwright's Chromium before merge.
+- Core ran 847 s under a load average near 68; no timeout failures.
+- **Not yet copied** into `CLAUDE.md` or `docs/project-history.md`: H2a merges first, and the counts are re-taken after
+  this branch rebases onto it (see Owner steps, item 4).
