@@ -5,14 +5,40 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { test as base } from "@playwright/test";
-import { type MercuryMock, startMercuryMock } from "../../../packages/books-core/test/support/mock-server.ts";
+import {
+  type MercuryMock,
+  type OpenAiStyleMock,
+  startMercuryMock,
+  startOpenAiStyleMock,
+} from "../../../packages/books-core/test/support/mock-server.ts";
 import { assertUnderTemp, makeTempDir } from "./temp-dir.ts";
 
 const APP_DIR = fileURLToPath(new URL("..", import.meta.url));
 const SEED_SCRIPT = join(APP_DIR, "e2e", "seed.ts");
 const SERVER_SCRIPT = join(APP_DIR, "server", "main.ts");
-/** Each parallel worker serves its tests on its own port: 5199, 5200, … */
-const BASE_PORT = 5199;
+/** The owner's running app: no e2e server may ever take it. */
+const OWNER_PORT = 5180;
+/** Playwright's worker count (`playwright.config.ts`): each worker serves on base, base + 1, … */
+const WORKERS = 4;
+
+/**
+ * A base port from `name` (or `fallback` when unset): an integer 1024–65000 whose range (base … base + 3) stays clear
+ * of the owner's port 5180, checked before any server starts (local-model plan, ruling R16).
+ */
+function basePort(name: string, fallback: number): number {
+  const raw = process.env[name];
+  const port = raw === undefined || raw.trim() === "" ? fallback : Number(raw);
+  if (!Number.isInteger(port) || port < 1024 || port > 65_000) {
+    throw new Error(`${name} must be an integer from 1024 to 65000, got "${raw ?? port}"`);
+  }
+  if (port <= OWNER_PORT && OWNER_PORT < port + WORKERS) {
+    throw new Error(`${name}: ${port}–${port + WORKERS - 1} includes the owner's port ${OWNER_PORT}`);
+  }
+  return port;
+}
+
+/** Each parallel worker serves its tests on its own port: 5199, 5200, … (`BOOKS_E2E_BASE_PORT` moves them). */
+const BASE_PORT = basePort("BOOKS_E2E_BASE_PORT", 5199);
 const START_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 10_000;
 
@@ -38,7 +64,12 @@ const dirsIn = (dir: string): TestDirs => ({
 });
 
 /** Starts the built app (`npm start`'s command) on `port` over `dirs`; resolves once it is listening. */
-async function startServer(dirs: TestDirs, port: number, mercuryBaseUrl: string): Promise<ChildProcess> {
+async function startServer(
+  dirs: TestDirs,
+  port: number,
+  mercuryBaseUrl: string,
+  localAi: boolean,
+): Promise<ChildProcess> {
   const { dataDir } = dirs;
   await assertUnderTemp(dataDir);
   const child = spawn(process.execPath, [SERVER_SCRIPT], {
@@ -60,6 +91,9 @@ async function startServer(dirs: TestDirs, port: number, mercuryBaseUrl: string)
       // Only the fake AI provider: no real CLI, API or key is ever used.
       BOOKS_AI_PROVIDERS: "fake",
       BOOKS_AI_FAKE_DIR: dirs.aiDir,
+      // The local model beside the fake when the spec asks (`localAi: true`); its address is typed in Settings and
+      // points at the mock, never a real Ollama or LM Studio. Empty otherwise, so a shell's value can't turn it on.
+      BOOKS_AI_LOCAL: localAi ? "on" : "",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -112,6 +146,8 @@ interface AppOptions {
   seedWith: "mini" | "empty";
   /** Start a local mock Mercury (`mercuryMock`) and point the server at it. */
   mercury: boolean;
+  /** Offer the local model (`BOOKS_AI_LOCAL=on`) and start a mock Ollama / LM Studio (`localAiMock`) for it. */
+  localAi: boolean;
 }
 
 const CLOSED_PORT_URL = "http://127.0.0.1:9/api/v1";
@@ -121,7 +157,7 @@ const CLOSED_PORT_URL = "http://127.0.0.1:9/api/v1";
  * Torn down (server stopped, dir removed) whether `use` passes or fails.
  */
 async function serve(
-  opts: { seeded: boolean; port: number; mercuryBaseUrl: string },
+  opts: { seeded: boolean; port: number; mercuryBaseUrl: string; localAi?: boolean },
   use: (server: AppServer) => Promise<void>,
 ): Promise<void> {
   const dir = await makeTempDir();
@@ -129,7 +165,7 @@ async function serve(
   try {
     const dirs = dirsIn(dir);
     if (opts.seeded) await seed(dirs.dataDir);
-    server = await startServer(dirs, opts.port, opts.mercuryBaseUrl);
+    server = await startServer(dirs, opts.port, opts.mercuryBaseUrl, opts.localAi ?? false);
     await use({ url: `http://127.0.0.1:${opts.port}`, ...dirs });
   } finally {
     if (server) await stopServer(server);
@@ -141,10 +177,22 @@ async function serve(
  * `app`: per test, a temp data dir (seeded, or empty) and the production server over it on its own port. Torn down
  * (server stopped, dir removed) whether the test passes or fails. `baseURL` points the page at it. `mercuryMock`: the
  * local Mercury stand-in when `mercury` is on (null otherwise); specs give it routes before the app calls it.
+ * `localAiMock`: the local Ollama / LM Studio stand-in when `localAi` is on (null otherwise), closed after the test.
  */
-export const test = base.extend<{ app: AppServer; mercuryMock: MercuryMock | null } & AppOptions>({
+export const test = base.extend<
+  { app: AppServer; mercuryMock: MercuryMock | null; localAiMock: OpenAiStyleMock | null } & AppOptions
+>({
   seedWith: ["mini", { option: true }],
   mercury: [false, { option: true }],
+  localAi: [false, { option: true }],
+  localAiMock: async ({ localAi }, use) => {
+    const mock = localAi ? await startOpenAiStyleMock() : null;
+    try {
+      await use(mock);
+    } finally {
+      await mock?.close();
+    }
+  },
   mercuryMock: async ({ mercury }, use) => {
     const mock = mercury ? await startMercuryMock() : null;
     try {
@@ -153,18 +201,20 @@ export const test = base.extend<{ app: AppServer; mercuryMock: MercuryMock | nul
       await mock?.close();
     }
   },
-  app: async ({ seedWith, mercuryMock }, use, testInfo) => {
+  app: async ({ seedWith, mercuryMock, localAiMock }, use, testInfo) => {
     const port = BASE_PORT + testInfo.parallelIndex;
-    await serve({ seeded: seedWith === "mini", port, mercuryBaseUrl: mercuryMock?.baseUrl ?? CLOSED_PORT_URL }, use);
+    const mercuryBaseUrl = mercuryMock?.baseUrl ?? CLOSED_PORT_URL;
+    // Depending on `localAiMock` starts the mock before the server and closes it after the server stops.
+    await serve({ seeded: seedWith === "mini", port, mercuryBaseUrl, localAi: localAiMock !== null }, use);
   },
   baseURL: async ({ app }, use) => use(app.url),
 });
 
 /**
- * Shared servers live on their own ports (5299, 5300, …), clear of `test`'s, because a worker keeps its shared server
- * while it runs other files' tests.
+ * Shared servers live on their own ports (5299, 5300, …, or `BOOKS_E2E_SHARED_BASE_PORT`), clear of `test`'s, because
+ * a worker keeps its shared server while it runs other files' tests.
  */
-const SHARED_BASE_PORT = BASE_PORT + 100;
+const SHARED_BASE_PORT = basePort("BOOKS_E2E_SHARED_BASE_PORT", BASE_PORT + 100);
 
 /**
  * `tourTest`: one seeded (`mini`) server per worker, shared by every test of the worker, for specs that only visit
