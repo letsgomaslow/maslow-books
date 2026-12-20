@@ -1,7 +1,8 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   useAcknowledgeImportSkips,
+  useCategorizeWaiting,
   useImportCsvPreview,
   useImportReview,
   useLedgers,
@@ -19,6 +20,7 @@ import { PageHeader } from "../../components/shell/PageHeader";
 import { useToast } from "../../components/Toast";
 import { BANK_CONNECTION_NAME } from "../../format/bankName";
 import { formatDate, todayIso } from "../../format/date";
+import { categorizeOutcomeText } from "../home/needsYouText";
 import { AiOfferAction } from "./AiOfferAction";
 import { DecisionsPanel } from "./DecisionsPanel";
 import { DiscardFileDialog } from "./DiscardFileDialog";
@@ -108,12 +110,36 @@ export function postSummary(r: ImportPostResult): string {
   return parts.join(" · ");
 }
 
+/**
+ * "Categorize for you" right after adding a file, as Mercury's sync does: it runs once the rows are in, so adding never
+ * waits on AI, and the line says it is working. Every row it fills still waits for the owner's OK in Questions.
+ */
+function CategorizeAfterAdd() {
+  const categorize = useCategorizeWaiting();
+  const started = useRef(false);
+  const { mutate } = categorize;
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    mutate({});
+  }, [mutate]);
+  if (categorize.isPending || categorize.isIdle) return <p>Suggesting categories…</p>;
+  if (categorize.isError) return <p className="mb-report__warning">Could not suggest categories this time.</p>;
+  const text = categorize.data ? categorizeOutcomeText(categorize.data) : null;
+  return text ? (
+    <p>
+      {text} <Link to="/questions">Open Questions</Link>
+    </p>
+  ) : null;
+}
+
 function PostedSummary({ result, batchId }: { result: ImportPostResult; batchId: string }) {
   return (
     <div className="mb-import__panel" role="status">
       <p>
         <strong>{postSummary(result)}</strong>
       </p>
+      {result.posted > 0 ? <CategorizeAfterAdd /> : null}
       {result.warnings.map((w) => (
         <p key={w} className="mb-report__warning">
           {w}

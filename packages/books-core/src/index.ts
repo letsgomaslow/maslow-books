@@ -52,6 +52,7 @@ export { createDemoBusiness, DEMO_NAME, type DemoOptions } from "./demo/seed.ts"
 export { createFileStore, defaultFilesDir, type FileStore, type StoredFile } from "./files/store.ts";
 export * from "./import/ai/statement.ts";
 export * from "./import/ai/suggest.ts";
+export * from "./import/categorize-after.ts";
 export { hasExplicitSign, parseAmount } from "./import/csv/amounts.ts";
 export { DATE_FORMATS, type DateFormat, inferDateFormat, parseDateAs } from "./import/csv/dates.ts";
 export { decodeText, type TextEncodingName } from "./import/csv/decode.ts";

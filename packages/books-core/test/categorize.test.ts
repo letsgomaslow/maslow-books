@@ -19,6 +19,7 @@ import {
   aiFailure,
   autoCategorizePrompt,
   categorizeWaiting,
+  categorizeWaitingRows,
   createAiRegistry,
   createFakeAiProvider,
   getAiSettings,
@@ -563,5 +564,46 @@ describe("settings and prompt", () => {
     expect(prompt).toContain("- DELTA AIR (out): 3, -1,234.56");
     expect(prompt).toContain("- Travel");
     expect(prompt).not.toContain("entry-");
+  });
+});
+
+describe("after a file is added (categorizeWaitingRows)", () => {
+  it("categorizes what a file import left waiting, the same way the sync does", async () => {
+    const [figmaId] = await post([["2026-03-02", "FIGMA MONTHLY", -1500n]]);
+    const registry = await aiWith(() => [
+      { group: "FIGMA MONTHLY (out)", ledgerName: "Software and Subscriptions", sure: true, why: "Design tool" },
+    ]);
+    expect(await categorizeWaitingRows(db, registry, companyId, { today }, "import")).toEqual({
+      status: "done",
+      sameAsLast: 0,
+      ai: 1,
+      left: 0,
+    });
+    expect(await lineOf(figmaId as string)).toMatchObject({ ledgerId: software, reviewStatus: "unreviewed" });
+  });
+
+  it("reads aiOff with no provider and still fills 'Same as last time'", async () => {
+    const [history, waiting] = await post([
+      ["2026-02-03", "GOOGLE *WORKSPACE 2222 CA", -4500n],
+      ["2026-03-03", "GOOGLE *WORKSPACE 1234 CA", -4500n],
+    ]);
+    await ownerPicks(history as string, software, -4500n);
+    expect(await categorizeWaitingRows(db, null, companyId, { today }, "import")).toEqual({
+      status: "aiOff",
+      sameAsLast: 1,
+      left: 0,
+    });
+    expect(await methodOf(waiting as string)).toBe("payee");
+  });
+
+  it("never throws: an unexpected failure reads as aiFailed", async () => {
+    await post([["2026-03-02", "FIGMA MONTHLY", -1500n]]);
+    const broken = { ...db, execute: () => Promise.reject(new Error("boom")) } as unknown as BooksDb;
+    expect(await categorizeWaitingRows(broken, null, companyId, { today }, "import")).toEqual({
+      status: "aiFailed",
+      code: "PROVIDER_ERROR",
+      sameAsLast: 0,
+      left: 0,
+    });
   });
 });

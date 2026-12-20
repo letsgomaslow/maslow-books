@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import {
   isSyncAlreadyRunning,
   useAccountantWords,
+  useCategorizeWaiting,
   useCloseBooks,
   useMercuryAccounts,
   useNeedsYou,
@@ -38,6 +39,7 @@ import {
   aiNoteText,
   approveHeading,
   booksNotBankText,
+  categorizeOutcomeText,
   caughtUpText,
   continueText,
   cpaText,
@@ -464,9 +466,27 @@ const groupKey = (g: RowGroup | ApproveGroup): string =>
     : `${g.key}:${g.direction}:${g.locked}`;
 
 function NeedsCategory({ item, afterWrite }: { item: Item<"needsCategory">; afterWrite: AfterWrite }) {
+  const categorize = useCategorizeWaiting();
+  const toast = useToast();
+  const busy = categorize.isPending;
+  // "Categorize for you" on demand: same as last time, then AI. Rows it fills move to "waiting for your OK".
+  const suggest = () =>
+    void categorize.mutateAsync({}).then(
+      (o) => {
+        const tone = o.status === "done" ? "success" : o.status === "aiFailed" ? "error" : "info";
+        toast.show(categorizeOutcomeText(o) ?? "Nothing new to suggest", { tone });
+        afterWrite();
+      },
+      (e: Error) => toast.show(`Could not suggest categories: ${e.message}`, { tone: "error" }),
+    );
   return (
     <li className="mb-needs__item mb-needs__item--groups">
       <span className="mb-needs__text">{needsCategoryHeading(item.total)}</span>
+      <span className="mb-needs__actions">
+        <Button size="sm" aria-disabled={busy || undefined} onClick={busy ? undefined : suggest}>
+          {busy ? "Suggesting…" : "Suggest categories"}
+        </Button>
+      </span>
       <ul className="mb-needs-groups">
         {item.groups.map((g) => (
           <CategoryGroupRow key={groupKey(g)} group={g} afterWrite={afterWrite} />
