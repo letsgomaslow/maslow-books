@@ -361,8 +361,8 @@ is `packages/books-ui/src`.
   or "This file is for…" and say "Discard this try" partway through. The sentences follow R5, and the tests check that
   the refusal contains "Discard this try". Why: R5 is the ruling the owner reads; the Step 1 phrase was shorthand.
   (The implementer proposed this as "R21"; R21 had already gone to the Task 8 finding, so it is R25 here.)
-- **R26 (Task 13, build): an e2e failure that also fails at the branch base, under the same browser, is not counted
-  against the branch.** This machine has no Playwright Chromium (`~/Library/Caches/ms-playwright` is missing), and
+- **R26 (Task 13, build; proposed, owner to confirm): an e2e failure that also fails at the branch base, under the
+  same browser, is not counted against the branch.** This machine has no Playwright Chromium (`~/Library/Caches/ms-playwright` is missing), and
   installing one is a download nobody approved, so Task 13 ran e2e from its copy with a throwaway config (never
   committed, deleted with the copy) that set `channel: "chrome"` to use the installed Google Chrome. Under it,
   workflows #8 ("keyboard only: Tab to the grid") fails, alone and at base `161ddb6` too. Why: the failure comes from
@@ -418,7 +418,8 @@ All **pending** (2026-12-19).
    inside H2a's transaction, after its re-check). After the rebase: re-run the full checks, then fill
    `docs/project-history.md`'s "Test suite growth" row (and add the missing `| Hosted H1 | 1400 | 1101 | 431 | 127
    (11-30) |` row before it, and say the core count has two skips), `CLAUDE.md`'s typical-counts line, the PR number,
-   and after merge the merge commit and date.
+   the ruling range in project-history's milestone paragraph (R1–R21 there; R1–R26 here), and after merge the merge
+   commit and date.
 
 ## How to walk through it on a copy
 
