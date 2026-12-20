@@ -11,8 +11,8 @@ import { assertUnderTemp, makeTempDir } from "./temp-dir.ts";
 const APP_DIR = fileURLToPath(new URL("..", import.meta.url));
 const SEED_SCRIPT = join(APP_DIR, "e2e", "seed.ts");
 const SERVER_SCRIPT = join(APP_DIR, "server", "main.ts");
-/** Each parallel worker serves its tests on its own port: 5199, 5200, … */
-const BASE_PORT = 5199;
+/** Each parallel worker serves its tests on its own port: 5199, 5200, … (`BOOKS_E2E_BASE_PORT` moves the base). */
+const BASE_PORT = Number(process.env.BOOKS_E2E_BASE_PORT ?? 5199);
 const START_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 10_000;
 
