@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import {
+  type AiRegistry,
   approveEarlierOwnerPicks,
   type BooksDb,
   closeDatabase,
@@ -11,6 +12,7 @@ import {
   DatabaseLockedError,
   detectCleanupTasks,
   listCompanies,
+  loadLocalModelSettings,
   localToday,
   mercuryBaseUrlFromEnv,
   openDatabase,
@@ -132,6 +134,17 @@ export async function refreshOpenTaskTitles(db: BooksDb): Promise<void> {
   }
 }
 
+/** Gives the local model its saved address and models before the server listens; a failure is logged, never fatal. */
+export async function loadLocalModel(db: BooksDb, registry: AiRegistry | undefined): Promise<void> {
+  if (!registry) return;
+  try {
+    await loadLocalModelSettings(db, registry);
+  } catch (e) {
+    const code = e instanceof Error && "code" in e ? String(e.code) : "UNKNOWN";
+    console.error(`local-model settings: ${code}`);
+  }
+}
+
 /** Open the database (taking its lock), serve the API on 127.0.0.1, close cleanly on SIGINT/SIGTERM. */
 export async function main(): Promise<void> {
   const opts = appOptions();
@@ -150,6 +163,7 @@ export async function main(): Promise<void> {
     await recoverReceipts(db);
     await backfillOwnerPicks(db);
     await refreshOpenTaskTitles(db);
+    await loadLocalModel(db, opts.ai?.registry);
     const syncDeps = mercurySyncDeps(db, opts);
     const runner = createMercurySync(syncDeps);
     const served = { ...opts, dataDir, reveal: revealInFinder, mercury: { ...opts.mercury, sync: runner } };

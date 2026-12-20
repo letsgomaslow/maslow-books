@@ -1,15 +1,25 @@
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findRetiredWords } from "../../books-ui/src/help/retired.ts";
+import {
+  createLocalModelProvider,
+  NO_PHOTO_MODEL,
+  SCAN_REFUSAL,
+  TOO_MUCH_TEXT,
+  UNREADABLE_PDF,
+} from "../src/ai/api/local-openai.ts";
 import { createFakeAiProvider, type FakeAnswers } from "../src/ai/fake.ts";
 import { createAiRegistry } from "../src/ai/registry.ts";
-import { type AiProvider, type AiRequest, aiFailure } from "../src/ai/types.ts";
+import { type AiProvider, type AiRequest, aiErrorMessage, aiFailure } from "../src/ai/types.ts";
 import type { BooksDb } from "../src/db/client.ts";
 import { auditLog, importBatches, journalEntries } from "../src/db/schema.ts";
 import { parseStatementJson, reextractWithAi } from "../src/import/ai/statement.ts";
 import { aiSuggester } from "../src/import/ai/suggest.ts";
 import { localPdfExtract } from "../src/import/pdf/registry.ts";
+import { LOCAL_SCAN_HINT } from "../src/import/review.ts";
 import type { ExtractResult } from "../src/import/types.ts";
 import { categorizeGroup, getBatchReview, postBatch, stageStatement } from "../src/index.ts";
+import { createMemorySecretStore } from "../src/secret-store/memory.ts";
 import { updateAiSettings } from "../src/settings/app-settings.ts";
 import { LEDGERLINE, SCANNED } from "../src/synth/banks.ts";
 import { generateActivity, type SynthStatement } from "../src/synth/ledger.ts";
@@ -18,6 +28,7 @@ import { fakeAiResponses, statementJson } from "../src/synth/variants.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
 import { canonical } from "./pdf-helpers.ts";
+import { chatAnswer, guardedFetch, modelList, startOpenAiStyleMock } from "./support/mock-server.ts";
 
 const january = generateActivity({
   seed: 2121,
@@ -252,6 +263,131 @@ describe("Read with AI", () => {
     const registry = await fakeOn(() => statementJson(checking));
     await expect(reextract(registry, batchId)).rejects.toMatchObject({ code: "REMAP_WOULD_DROP_WORK" });
     expect(await aiRunCount()).toBe(0);
+  });
+
+  it("Read with the local model reads a text PDF statement and it ties out", async () => {
+    const mock = await startOpenAiStyleMock();
+    try {
+      const unknownLayout: ExtractResult = { kind: "unrecognized", reason: "no table found" };
+      const batchId = await stagePdf(await renderPdf(checking, LEDGERLINE), async () => unknownLayout);
+      expect((await getBatchReview(db, books.companyId, batchId)).parse).toMatchObject({ reason: "unrecognized" });
+      await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
+      const net = guardedFetch();
+      const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
+      local.configure({ preset: "custom", address: mock.baseUrl, textModel: "qwen2.5:7b", photoModel: null });
+      mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b"]) });
+      mock.on("POST", "/v1/chat/completions", { body: chatAnswer(JSON.stringify(statementJson(checking))) });
+      const review = await reextract(createAiRegistry([local]), batchId);
+      expect(review.parse).toEqual({ ok: true });
+      expect(review.batch.extractor).toBe("ai");
+      expect((await batchRow(batchId))?.aiProviderId).toBe("local");
+      expect(canonical(review.rows)).toEqual(canonical(checking.rows));
+      expect(review.tieOut.status).toBe("tiesOut");
+      const sent = mock.requests.find((r) => r.path === "/v1/chat/completions")?.body ?? "";
+      expect(sent).not.toContain("image_url");
+      expect(sent).toContain("The file is not attached");
+      expect(sent).toContain(checking.rows[0]?.description ?? "never");
+      expect(net.strays).toEqual([]);
+    } finally {
+      await mock.close();
+    }
+  });
+});
+
+describe("local model offer", () => {
+  const LOCAL_OFFER = { providerId: "local", label: "Local model (Ollama or LM Studio)" };
+  let mock: Awaited<ReturnType<typeof startOpenAiStyleMock>>;
+  beforeEach(async () => {
+    mock = await startOpenAiStyleMock();
+    mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b"]) });
+    mock.on("POST", "/v1/chat/completions", { body: chatAnswer(JSON.stringify(statementJson(checking))) });
+  });
+  /** Nothing here may try Ollama's or LM Studio's own port, or another machine. */
+  const net = guardedFetch();
+  afterEach(async () => {
+    await mock.close();
+    expect(net.strays).toEqual([]);
+  });
+  const localProvider = () => {
+    const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: net });
+    local.configure({ preset: "custom", address: mock.baseUrl, textModel: "qwen2.5:7b", photoModel: null });
+    return local;
+  };
+  async function localOn() {
+    await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
+    return createAiRegistry([localProvider()]);
+  }
+  const completions = () => mock.requests.filter((r) => r.path === "/v1/chat/completions").length;
+
+  it("offers Read with Local model for a PDF the local reader couldn't read", async () => {
+    const unknownLayout: ExtractResult = { kind: "unrecognized", reason: "no table found" };
+    const unread = await stagePdf(await renderPdf(checking, LEDGERLINE), async () => unknownLayout);
+    const registry = await localOn();
+    expect((await reviewWith(registry, unread)).aiOffer).toEqual(LOCAL_OFFER);
+    const shortRows: ExtractResult = {
+      kind: "rows",
+      rows: [row("2026-01-05", "COFFEE", -450n)],
+      balances: { periodStart: null, periodEnd: null, beginningCents: 0n, endingCents: -999n, source: "file" },
+      warnings: [],
+      extractor: "pdfLocal",
+    };
+    // Another file (the same bytes would find the first batch); its reading is stubbed.
+    const off = await stagePdf(await renderPdf(card, LEDGERLINE), async () => shortRows);
+    const review = await reviewWith(registry, off);
+    expect(review.tieOut.status).toBe("difference");
+    expect(review.aiOffer).toEqual(LOCAL_OFFER);
+  });
+
+  it("for a scan, says a local model can't read it", async () => {
+    const batchId = await stagePdf(await renderPdf(checking, SCANNED));
+    const registry = await localOn();
+    const review = await reviewWith(registry, batchId);
+    expect(review.parse).toMatchObject({ ok: false, reason: "imageOnly" });
+    expect(review.aiOffer).toEqual({ reason: LOCAL_SCAN_HINT });
+  });
+
+  it("a cloud provider is still offered for a scan", async () => {
+    const batchId = await stagePdf(await renderPdf(checking, SCANNED));
+    const registry = await fakeOn(() => statementJson(checking));
+    expect((await reviewWith(registry, batchId)).aiOffer).toEqual(OFFER);
+  });
+
+  it("after a failed AI reading of a scan, local is offered and refused cleanly", async () => {
+    const batchId = await stagePdf(await renderPdf(checking, SCANNED));
+    await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake" }, "test");
+    const registry = createAiRegistry([
+      createFakeAiProvider({ answers: () => ({ transactions: "x" }) }),
+      localProvider(),
+    ]);
+    const failed = await reextract(registry, batchId);
+    expect(failed.parse).toMatchObject({ ok: false, reason: "aiFailed" });
+    await updateAiSettings(db, { enabled: ["fake", "local"], overrides: { statement: "local" } }, "test");
+    const before = await reviewWith(registry, batchId);
+    expect(before.aiOffer).toEqual(LOCAL_OFFER);
+    const auditsBefore = await db.select().from(auditLog).where(eq(auditLog.action, "import.reextract"));
+    await expect(reextract(registry, batchId)).rejects.toMatchObject({
+      name: "AiTaskError",
+      code: "UNSUPPORTED_INPUT",
+      message: SCAN_REFUSAL,
+    });
+    const after = await reviewWith(registry, batchId);
+    expect(after.parse).toEqual(before.parse);
+    expect(after.rows).toEqual(before.rows);
+    const auditsAfter = await db.select().from(auditLog).where(eq(auditLog.action, "import.reextract"));
+    expect(auditsAfter).toHaveLength(auditsBefore.length);
+    expect(completions()).toBe(0);
+  });
+
+  it("the new words speak plainly", () => {
+    const texts = [
+      LOCAL_SCAN_HINT,
+      aiErrorMessage("SERVER_NOT_RUNNING"),
+      SCAN_REFUSAL,
+      UNREADABLE_PDF,
+      TOO_MUCH_TEXT,
+      NO_PHOTO_MODEL,
+    ];
+    for (const text of texts) expect(findRetiredWords(text), text).toEqual([]);
   });
 });
 

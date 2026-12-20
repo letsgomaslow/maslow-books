@@ -95,7 +95,7 @@ export const queryKeys = {
   ],
   /** App-wide, not per company: the AI providers and their usage. `ai()` is the prefix that invalidates both. */
   dataLocation: () => ["books", "dataLocation"] as const,
-  ai: (part?: "providers" | "usage" | "settings", params?: object): readonly unknown[] =>
+  ai: (part?: "providers" | "usage" | "settings" | "local", params?: object): readonly unknown[] =>
     part === undefined ? ["books", "ai"] : params === undefined ? ["books", "ai", part] : ["books", "ai", part, params],
 };
 

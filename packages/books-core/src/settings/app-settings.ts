@@ -32,9 +32,15 @@ export const aiSettingsSchema = z.strictObject({ ...aiSettingsFields, autoCatego
 
 /**
  * `PUT /api/ai/settings`: any of the fields; provider ids must be known. Built without the read default, so a patch
- * that leaves out `autoCategorize` never turns it back on.
+ * that leaves out `autoCategorize` never turns it back on. `models.local` is refused: the local model's models live
+ * in `ai.local` (settings/local-model.ts), and a stray one would override them (ruling R5).
  */
-export const aiSettingsPatchSchema = z.strictObject(aiSettingsFields).partial();
+export const aiSettingsPatchSchema = z
+  .strictObject({
+    ...aiSettingsFields,
+    models: z.partialRecord(providerId.exclude(["local"]), z.string().trim().min(1).max(200)),
+  })
+  .partial();
 export type AiSettingsPatch = z.infer<typeof aiSettingsPatchSchema>;
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -60,7 +66,7 @@ export class AiSettingsError extends Error {
 }
 
 /** The businesses an app-wide change is audited in (every one but the mirror); `NO_BUSINESS` when there are none. */
-async function auditCompanies(tx: DbOrTx): Promise<string[]> {
+export async function auditCompanies(tx: DbOrTx): Promise<string[]> {
   const rows = await tx.select({ id: companies.id }).from(companies).where(ne(companies.kind, "mirror"));
   if (rows.length === 0) {
     throw new AiSettingsError("NO_BUSINESS", "Set up a business first: AI settings are recorded in its history.");
@@ -68,11 +74,18 @@ async function auditCompanies(tx: DbOrTx): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-type Change = { actor: string; before?: unknown; after?: unknown };
+export type SettingsChange = { actor: string; before?: unknown; after?: unknown };
 
-async function auditEach(tx: Tx, ids: string[], action: string, change: Change): Promise<void> {
+/** One audit row per business for an app setting; `entityId` is its `app_settings` key. */
+export async function auditEach(
+  tx: Tx,
+  ids: string[],
+  action: string,
+  entityId: string,
+  change: SettingsChange,
+): Promise<void> {
   for (const id of ids) {
-    await writeAudit(tx, id, { action, entityType: "app_settings", entityId: AI_KEY, ...change });
+    await writeAudit(tx, id, { action, entityType: "app_settings", entityId, ...change });
   }
 }
 
@@ -99,7 +112,7 @@ export async function updateAiSettings(db: DbOrTx, patch: AiSettingsPatch, actor
       .insert(appSettings)
       .values({ key: AI_KEY, value: after })
       .onConflictDoUpdate({ target: appSettings.key, set: { value: after, updatedAt: sql`now()` } });
-    await auditEach(tx, ids, "settings.ai", { actor, before, after });
+    await auditEach(tx, ids, "settings.ai", AI_KEY, { actor, before, after });
     return after;
   });
 }
@@ -125,7 +138,7 @@ export async function setProviderKey(
       .insert(aiProviderKeys)
       .values({ providerId, ...values })
       .onConflictDoUpdate({ target: aiProviderKeys.providerId, set: values });
-    await auditEach(tx, ids, "settings.ai_key_set", { actor, after: { providerId, last4 } });
+    await auditEach(tx, ids, "settings.ai_key_set", AI_KEY, { actor, after: { providerId, last4 } });
     await secrets.set(aiKeyAccount(providerId), value);
   });
   return { last4 };
@@ -142,7 +155,7 @@ export async function removeProviderKey(
     const ids = await auditCompanies(tx);
     const [existing] = await tx.select().from(aiProviderKeys).where(eq(aiProviderKeys.providerId, providerId));
     await tx.delete(aiProviderKeys).where(eq(aiProviderKeys.providerId, providerId));
-    await auditEach(tx, ids, "settings.ai_key_removed", {
+    await auditEach(tx, ids, "settings.ai_key_removed", AI_KEY, {
       actor,
       before: { providerId, last4: existing?.last4 ?? null },
     });

@@ -10,7 +10,15 @@ import { estimateCostMicroUsd } from "../src/ai/prices.ts";
 import { createAiRegistry } from "../src/ai/registry.ts";
 import { runAiTask, testProviderRun } from "../src/ai/run.ts";
 import { toStrictJsonSchema } from "../src/ai/schema.ts";
-import type { AiProvider, AiRequest, AiTask, ProviderStatus } from "../src/ai/types.ts";
+import {
+  type AiProvider,
+  type AiRequest,
+  type AiTask,
+  aiErrorMessage,
+  aiFailure,
+  type ProviderStatus,
+  refusedBeforeSending,
+} from "../src/ai/types.ts";
 import { aiUsageSummary } from "../src/ai/usage.ts";
 import type { BooksDb } from "../src/db/client.ts";
 import { statementJsonSchema } from "../src/import/ai/statement.ts";
@@ -439,5 +447,73 @@ describe("Last run and Test a run (P5-16)", () => {
     const r = await testProviderRun({ db, registry, companyId, fileId: null }, "codex");
     expect(r).toMatchObject({ ok: false, code: "INVALID_OUTPUT" });
     expect((await registry.listProviders(db))[0]?.lastRun).toMatchObject({ ok: false, errorCode: "INVALID_OUTPUT" });
+  });
+});
+
+describe("local-model groundwork", () => {
+  const ctxFor = (p: AiProvider) => ({ db, registry: createAiRegistry([p]), companyId, fileId: null });
+  const aiRunCount = async () => (await db.execute(sql`select * from ai_runs`)).rows.length;
+
+  it("a provider with pdfText takes a PDF", async () => {
+    const seen: AiRequest<unknown>[] = [];
+    const fake = createFakeAiProvider({
+      capabilities: { pdf: false, pdfText: true, image: false },
+      answers: (req) => {
+        seen.push(req);
+        return ANSWER;
+      },
+    });
+    await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake", overrides: {} }, "test");
+    const file = { path: pdf, mediaType: "application/pdf" };
+    const r = await runAiTask(ctxFor(fake), request({ task: "statement", file }));
+    expect(r).toMatchObject({ ok: true, value: ANSWER });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.file).toEqual(file);
+  });
+
+  it("a provider with neither pdf nor pdfText is still refused a PDF", async () => {
+    const fake = createFakeAiProvider({ capabilities: { pdf: false, pdfText: false }, answers: () => ANSWER });
+    const run = vi.spyOn(fake, "run");
+    await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake", overrides: {} }, "test");
+    const file = { path: pdf, mediaType: "application/pdf" };
+    const r = await runAiTask(ctxFor(fake), request({ task: "statement", file }));
+    expect(r).toMatchObject({ ok: false, code: "UNSUPPORTED_INPUT" });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("serverNotRunning refuses with SERVER_NOT_RUNNING before sending", async () => {
+    await db.execute(sql`delete from ai_runs`);
+    const fake = createFakeAiProvider({ status: { state: "serverNotRunning" }, answers: () => ANSWER });
+    const run = vi.spyOn(fake, "run");
+    await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake", overrides: {} }, "test");
+    const r = await runAiTask(ctxFor(fake), request());
+    expect(r).toMatchObject({ ok: false, code: "SERVER_NOT_RUNNING" });
+    expect(refusedBeforeSending("SERVER_NOT_RUNNING")).toBe(true);
+    expect(aiErrorMessage("SERVER_NOT_RUNNING")).toBe(
+      "The local model isn't running. Start Ollama or LM Studio, then try again.",
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(await aiRunCount()).toBe(0);
+  });
+
+  it("a run() that refuses before sending is not recorded", async () => {
+    await db.execute(sql`delete from ai_runs`);
+    const fake = createFakeAiProvider({ answers: () => ANSWER });
+    vi.spyOn(fake, "run").mockResolvedValue(aiFailure("UNSUPPORTED_INPUT", { message: "a scan" }));
+    await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake", overrides: {} }, "test");
+    const r = await runAiTask(ctxFor(fake), request());
+    expect(r).toMatchObject({ ok: false, code: "UNSUPPORTED_INPUT", message: "a scan" });
+    expect(await aiRunCount()).toBe(0);
+  });
+
+  it("a run() that fails after sending is still recorded", async () => {
+    await db.execute(sql`delete from ai_runs`);
+    const fake = createFakeAiProvider({ answers: () => ({ merchant: 7 }) });
+    await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake", overrides: {} }, "test");
+    const r = await runAiTask(ctxFor(fake), request());
+    expect(r).toMatchObject({ ok: false, code: "INVALID_OUTPUT" });
+    const rows = await db.execute<Record<string, unknown>>(sql`select * from ai_runs`);
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0]).toMatchObject({ ok: false, error_code: "INVALID_OUTPUT" });
   });
 });

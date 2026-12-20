@@ -27,6 +27,8 @@ import {
   InvoiceMatchError,
   type LedgerEditCode,
   LedgerEditError,
+  LocalModelSettingsError,
+  type LocalModelSettingsErrorCode,
   MercuryApiError,
   type MercuryApiErrorCode,
   MercuryError,
@@ -195,6 +197,7 @@ const MERCURY: Record<MercuryErrorCode, number> = {
   MERCURY_LEDGER_MISSING: 409,
 };
 const AI_SETTINGS: Record<AiSettingsErrorCode, number> = { NO_BUSINESS: 409 };
+const LOCAL_MODEL_SETTINGS: Record<LocalModelSettingsErrorCode, number> = { NOT_LOCAL: 422 };
 const SECRET_STORE: Record<SecretStoreCode, number> = {
   INVALID_SECRET: 422,
   INVALID_ACCOUNT: 422,
@@ -235,6 +238,7 @@ const AI_TASK: Record<AiErrorCode, "refused" | "failed"> = {
   NOT_INSTALLED: "refused",
   NOT_SIGNED_IN: "refused",
   KEY_MISSING: "refused",
+  SERVER_NOT_RUNNING: "refused",
   AUTH_FAILED: "failed",
   RATE_LIMITED: "failed",
   TIMEOUT: "failed",
@@ -332,6 +336,7 @@ function codedCases(): Case[] {
     ...perCode("InvoiceMatchError", INVOICE_MATCH, (c) => new InvoiceMatchError(c, RAW)),
     ...perCode("MercuryError", MERCURY, (c) => new MercuryError(c, RAW)),
     ...perCode("AiSettingsError", AI_SETTINGS, (c) => new AiSettingsError(c, RAW)),
+    ...perCode("LocalModelSettingsError", LOCAL_MODEL_SETTINGS, (c) => new LocalModelSettingsError(c, RAW)),
     ...perCode("SecretStoreError", SECRET_STORE, (c) => new SecretStoreError(c, RAW)),
   ];
 }

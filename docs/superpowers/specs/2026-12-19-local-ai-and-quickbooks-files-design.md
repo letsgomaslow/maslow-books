@@ -65,6 +65,8 @@ import (section 4) is planned first, in `docs/superpowers/plans/2026-12-19-bank-
 
 ## 3. Gap 1: local models (Ollama, LM Studio)
 
+Corrected by the plan `2026-12-19-local-ai-models.md`, rulings R4, R7, R8 and R10; the plan wins where they differ.
+
 ### Facts this rests on
 
 - Both serve an **OpenAI-style chat API** on this computer:

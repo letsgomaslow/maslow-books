@@ -86,7 +86,8 @@ function useProviderRows(onAddKey: (p: AiProviderListing) => void) {
 }
 
 /**
- * Settings → AI providers (app-wide): the subscription CLIs on this Mac and the API-key providers, each with its
+ * Settings → AI providers (app-wide): the subscription CLIs on this Mac, the API-key providers and a local model
+ * (Ollama or LM Studio, "On this computer"), each with its
  * status as text (and a failed last run beside it) and an on/off switch; which provider does which task; and the last
  * 30 days' usage, behind "Usage details". Listing checks nothing with a vendor; "Check again" is the owner's explicit
  * request (ruling P17, P5-16). The Gemini CLI isn't supported, so it isn't listed.
@@ -119,6 +120,11 @@ export function AiProvidersSection({ today }: { today: IsoDate }) {
           <ProviderGroup
             title="API keys"
             providers={data.providers.filter((p) => p.descriptor.kind === "api")}
+            row={row}
+          />
+          <ProviderGroup
+            title="On this computer"
+            providers={data.providers.filter((p) => p.descriptor.kind === "local")}
             row={row}
           />
           <TaskChoices

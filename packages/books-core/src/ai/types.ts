@@ -5,13 +5,24 @@ import type { z } from "zod";
 export const AI_TASKS = ["statement", "receipt", "categorySuggestion"] as const;
 export type AiTask = (typeof AI_TASKS)[number];
 
-export const PROVIDER_IDS = ["claude-code", "codex", "gemini-cli", "anthropic", "openai", "gemini", "fake"] as const;
+export const PROVIDER_IDS = [
+  "claude-code",
+  "codex",
+  "gemini-cli",
+  "anthropic",
+  "openai",
+  "gemini",
+  "local",
+  "fake",
+] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export const isProviderId = (s: string): s is ProviderId => (PROVIDER_IDS as readonly string[]).includes(s);
 
 export type ProviderCapabilities = {
   pdf: boolean;
+  /** Takes a PDF by reading its text on this computer and sending the text (the local model; ruling R6). */
+  pdfText: boolean;
   image: boolean;
   structuredJson: boolean;
   reportsUsage: boolean;
@@ -20,9 +31,9 @@ export type ProviderCapabilities = {
 
 export type ProviderDescriptor = {
   id: ProviderId;
-  kind: "cli" | "api";
+  kind: "cli" | "api" | "local";
   label: string;
-  vendor: "Anthropic" | "OpenAI" | "Google" | "Test";
+  vendor: "Anthropic" | "OpenAI" | "Google" | "Local" | "Test";
   /** e.g. "Files are sent to Anthropic". */
   dataNote: string;
   signInHint: string;
@@ -39,6 +50,7 @@ export type ProviderState =
   | "notInstalled"
   | "keyMissing"
   | "keyInvalid"
+  | "serverNotRunning"
   | "unsupported";
 
 export type ProviderStatus = { state: ProviderState; version: string | null; detail: string; problems: string[] };
@@ -76,6 +88,7 @@ export const AI_ERROR_CODES = [
   "NOT_INSTALLED",
   "NOT_SIGNED_IN",
   "KEY_MISSING",
+  "SERVER_NOT_RUNNING",
   "AUTH_FAILED",
   "RATE_LIMITED",
   "TIMEOUT",
@@ -106,6 +119,7 @@ const MESSAGES: Record<AiErrorCode, string> = {
   NOT_INSTALLED: "This AI provider isn't installed on this computer.",
   NOT_SIGNED_IN: "This AI provider isn't signed in.",
   KEY_MISSING: "This AI provider needs an API key. Add one in Settings → AI providers.",
+  SERVER_NOT_RUNNING: "The local model isn't running. Start Ollama or LM Studio, then try again.",
   AUTH_FAILED: "The AI provider didn't accept the sign-in or key.",
   RATE_LIMITED: "The AI provider is busy or over its limit. Try again in a few minutes.",
   TIMEOUT: "The AI provider took too long to answer.",
@@ -142,6 +156,7 @@ const REFUSED_BEFORE_SENDING = new Set<AiErrorCode>([
   "NOT_INSTALLED",
   "NOT_SIGNED_IN",
   "KEY_MISSING",
+  "SERVER_NOT_RUNNING",
 ]);
 
 /** Whether a failure with `code` happened before anything was sent to the provider (nothing ran, nothing to record). */

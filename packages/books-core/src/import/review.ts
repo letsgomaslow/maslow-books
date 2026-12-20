@@ -456,6 +456,9 @@ export async function getBatchReview(
 export type AiOffer = { providerId: ProviderId; label: string } | { reason: string };
 
 export const TURN_ON_AI_HINT = "Turn on an AI provider in Settings → AI providers to read this file.";
+/** A scan, with a statement provider that reads only a PDF's text (a local model, R6). */
+export const LOCAL_SCAN_HINT =
+  "A local model can't read a scan. Choose another provider for statements in Settings → AI providers, or type the rows yourself.";
 
 /** Readings the local PDF reader (or an earlier AI reading) couldn't make: an AI reading may do better. */
 const AI_MAY_READ = new Set<ParseFailureReason>(["imageOnly", "unrecognized", "aiFailed"]);
@@ -463,7 +466,8 @@ const AI_MAY_READ = new Set<ParseFailureReason>(["imageOnly", "unrecognized", "a
 /**
  * The review's "Read with <provider label>": offered only for a staged PDF whose reading failed (a scan, a layout the
  * local reader doesn't know, or a failed AI reading, which may be tried again) or doesn't tie out; null otherwise.
- * It names the statement provider when that is on and reads PDFs; else it says how to turn one on.
+ * It names the statement provider when that is on and reads PDFs (or, for a local model, a PDF's text and the file
+ * isn't a scan); for a scan with a local model it says why not; else it says how to turn one on.
  */
 async function aiOfferFor(
   db: DbOrTx,
@@ -476,8 +480,11 @@ async function aiOfferFor(
   const unread = !parse.ok && AI_MAY_READ.has(parse.reason);
   if (!unread && tie.status !== "difference") return null;
   const chosen = registry ? chosenProvider(await getAiSettings(db), registry, "statement") : null;
-  if (chosen?.enabled && chosen.provider.descriptor.capabilities.pdf) {
-    return { providerId: chosen.id, label: chosen.provider.descriptor.label };
-  }
-  return { reason: TURN_ON_AI_HINT };
+  if (!chosen?.enabled) return { reason: TURN_ON_AI_HINT };
+  const { capabilities, label } = chosen.provider.descriptor;
+  if (capabilities.pdf) return { providerId: chosen.id, label };
+  if (!capabilities.pdfText) return { reason: TURN_ON_AI_HINT };
+  // A text-only reader can't read a scan; a scan already marked aiFailed is still offered and refused cleanly (R18).
+  if (!parse.ok && parse.reason === "imageOnly") return { reason: LOCAL_SCAN_HINT };
+  return { providerId: chosen.id, label };
 }

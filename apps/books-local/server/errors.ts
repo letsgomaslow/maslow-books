@@ -16,6 +16,7 @@ import {
   type InvoiceMatchCode,
   InvoiceMatchError,
   LedgerEditError,
+  LocalModelSettingsError,
   MercuryApiError,
   MercuryError,
   type MercuryErrorCode,
@@ -112,6 +113,7 @@ const AI_REFUSALS = new Set<AiErrorCode>([
   "NOT_INSTALLED",
   "NOT_SIGNED_IN",
   "KEY_MISSING",
+  "SERVER_NOT_RUNNING",
 ]);
 
 /** An AI run's failure: a refusal is 409; anything the provider did (or failed to do) is 502 `AI_FAILED`. */
@@ -301,6 +303,7 @@ const ERROR_RULES: ErrorRule[] = [
   on(MercuryApiError, (e) => ({ status: 502, error: { code: `MERCURY_${e.code}`, message: mercuryApiMessage(e) } })),
   on(MercuryError, (e) => plain(MERCURY_STATUS[e.code], e)),
   on(AiSettingsError, (e) => plain(409, e)),
+  on(LocalModelSettingsError, (e) => plain(422, e)),
   on(AiTaskError, aiTaskBody),
   on(SecretStoreError, (e) => plain(e.code === "SECRET_STORE_FAILED" ? 503 : 422, e)),
   on(EntryValidationError, entryValidationBody),

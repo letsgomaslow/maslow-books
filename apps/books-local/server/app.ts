@@ -4,6 +4,7 @@ import {
   type AiProvider,
   type AiRegistry,
   type BooksDb,
+  type CommandRunner,
   createAiRegistry,
   createAnthropicProvider,
   createClaudeCodeProvider,
@@ -12,6 +13,7 @@ import {
   createFileStore,
   createGeminiCliProvider,
   createGeminiProvider,
+  createLocalModelProvider,
   createMemorySecretStore,
   createOpenAiProvider,
   defaultFilesDir,
@@ -78,21 +80,44 @@ export interface AppOptions {
   reveal?: (path: string) => Promise<void>;
 }
 
+/** `BOOKS_AI_LOCAL=on` adds the local model to the fake (e2e, ruling R14); unset or empty leaves it out. */
+function localModelWanted(env: NodeJS.ProcessEnv): boolean {
+  const raw = env.BOOKS_AI_LOCAL;
+  if (raw === undefined || raw === "") return false;
+  if (raw === "on") return true;
+  throw new Error(`BOOKS_AI_LOCAL must be "on" or unset, got "${raw}"`);
+}
+
 /**
  * The AI providers from env: `BOOKS_AI_PROVIDERS=fake` registers only the fake, answering from
- * `BOOKS_AI_FAKE_DIR/<sha256>.json` (e2e, and any run that must never reach a real provider). Unset: the real
- * adapters, which contact nobody until the owner turns one on or clicks "Check again". API keys come from `secrets`.
+ * `BOOKS_AI_FAKE_DIR/<sha256>.json` (e2e, and any run that must never reach a real provider), plus the local model
+ * with `BOOKS_AI_LOCAL=on`. Unset: the real adapters, the local model last, which contact nobody until the owner turns
+ * one on or clicks "Check again". API keys come from `secrets`; `fetch` (the API providers' and the local model's) and
+ * `run` (the CLIs') are for tests.
  */
-export function aiProvidersFromEnv(env: NodeJS.ProcessEnv, secrets: SecretStore): AiProvider[] {
+export function aiProvidersFromEnv(
+  env: NodeJS.ProcessEnv,
+  secrets: SecretStore,
+  fetch?: typeof globalThis.fetch,
+  run?: CommandRunner,
+): AiProvider[] {
   const choice = env.BOOKS_AI_PROVIDERS;
+  const withLocal = localModelWanted(env);
   if (choice === "fake") {
     const dir = env.BOOKS_AI_FAKE_DIR;
-    return [createFakeAiProvider({ answers: dir ? fakeAnswersFromDir(dir) : new Map() })];
+    const fake = createFakeAiProvider({ answers: dir ? fakeAnswersFromDir(dir) : new Map() });
+    return withLocal ? [fake, createLocalModelProvider({ secrets, fetch })] : [fake];
   }
   if (choice !== undefined && choice !== "") {
     throw new Error(`BOOKS_AI_PROVIDERS must be "fake" or unset, got "${choice}"`);
   }
-  return [createClaudeCodeProvider(), createCodexProvider(), createGeminiCliProvider(), ...apiKeyProviders(secrets)];
+  return [
+    createClaudeCodeProvider({ run }),
+    createCodexProvider({ run }),
+    createGeminiCliProvider({ run }),
+    ...apiKeyProviders(secrets, fetch),
+    createLocalModelProvider({ secrets, fetch }),
+  ];
 }
 
 /** The API-key providers, in the order Settings lists them; `fetch` is for tests (the real one otherwise). */

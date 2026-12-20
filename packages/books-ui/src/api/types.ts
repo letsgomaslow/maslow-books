@@ -1544,10 +1544,20 @@ export interface ReceiptFieldsInput {
 
 export type AiTask = "statement" | "receipt" | "categorySuggestion";
 
-export type AiProviderId = "claude-code" | "codex" | "gemini-cli" | "anthropic" | "openai" | "gemini" | "fake";
+export type AiProviderId =
+  | "claude-code"
+  | "codex"
+  | "gemini-cli"
+  | "anthropic"
+  | "openai"
+  | "gemini"
+  | "local"
+  | "fake";
 
 export interface AiProviderCapabilities {
   pdf: boolean;
+  /** Takes a PDF by reading its text on this computer (the local model). */
+  pdfText: boolean;
   image: boolean;
   structuredJson: boolean;
   reportsUsage: boolean;
@@ -1556,9 +1566,9 @@ export interface AiProviderCapabilities {
 
 export interface AiProviderDescriptor {
   id: AiProviderId;
-  kind: "cli" | "api";
+  kind: "cli" | "api" | "local";
   label: string;
-  vendor: "Anthropic" | "OpenAI" | "Google" | "Test";
+  vendor: "Anthropic" | "OpenAI" | "Google" | "Local" | "Test";
   /** e.g. "Files are sent to Anthropic". */
   dataNote: string;
   signInHint: string;
@@ -1575,6 +1585,7 @@ export type AiProviderState =
   | "notInstalled"
   | "keyMissing"
   | "keyInvalid"
+  | "serverNotRunning"
   | "unsupported";
 
 /** A provider's status; `POST /ai/providers/:id/check` answers with a fresh one. */
@@ -1603,7 +1614,7 @@ export interface AiUsageSummary {
 export type AiErrorCode =
   | "DISABLED" | "NO_PROVIDER" | "UNSUPPORTED_INPUT" | "NOT_INSTALLED" | "NOT_SIGNED_IN" | "KEY_MISSING"
   | "AUTH_FAILED" | "RATE_LIMITED" | "TIMEOUT" | "REFUSED" | "NO_STRUCTURED_OUTPUT" | "INVALID_OUTPUT"
-  | "PROVIDER_ERROR";
+  | "PROVIDER_ERROR" | "SERVER_NOT_RUNNING";
 
 /** A provider's latest run (any business, any task); `at` is an ISO timestamp. */
 export interface AiLastRun {
@@ -1646,6 +1657,28 @@ export type AiSettingsPatch = Partial<AiSettings>;
 export interface AiProviders {
   providers: AiProviderListing[];
   settings: AiSettings;
+}
+
+/** The two address presets for a model on this computer. */
+export type LocalModelPreset = "ollama" | "lmStudio";
+
+/** The local model (Ollama or LM Studio): where it runs and which models it uses. */
+export interface LocalModelSettings {
+  preset: LocalModelPreset | "custom";
+  /** Always on this computer: localhost, 127.0.0.1 or [::1]. */
+  address: string;
+  /** Statements, receipts as text, and category suggestions run on this. */
+  textModel: string | null;
+  /** Receipt photos run on this; with none, the local model doesn't read photos. */
+  photoModel: string | null;
+}
+
+/** `PUT /ai/local`: any of the fields; a preset sets its own address, a typed address wins. */
+export type LocalModelPatch = Partial<LocalModelSettings>;
+
+/** `GET` and `PUT /ai/local`: the settings with the presets' addresses. */
+export interface LocalModelSettingsBody extends LocalModelSettings {
+  presets: Record<LocalModelPreset, string>;
 }
 
 /** `GET /data-location`: where the books and the receipts really live (absolute paths). */

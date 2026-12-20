@@ -7,14 +7,20 @@ import {
   aiUsageSummary,
   type BooksDb,
   getAiSettings,
+  getLocalModelSettings,
   isProviderId,
+  LOCAL_PRESETS,
+  type LocalModelSettings,
   listCompanies,
+  loadLocalModelSettings,
+  localModelPatchSchema,
   removeProviderKey,
   type SecretStore,
   SecretStoreError,
   setProviderKey,
   testProviderRun,
   updateAiSettings,
+  updateLocalModelSettings,
 } from "@maslow/books-core";
 import { type Request, Router } from "express";
 import { ApiError } from "../errors.ts";
@@ -40,11 +46,15 @@ export interface AiProvidersBody {
  */
 export type AiTestRunBody = { ok: true } | { ok: false; code: AiErrorCode; message: string };
 
-/** The provider named by `:id`, if this server has it (and, for keys, if it takes one). */
+/** `GET` and `PUT /api/ai/local`: the local model's settings, with the two address presets Settings offers. */
+export type LocalModelSettingsBody = LocalModelSettings & { presets: typeof LOCAL_PRESETS };
+
+/** The provider named by `:id`, if this server has it (and, for keys, if it takes one: an API or the local model). */
 function providerOf(deps: AiDeps, req: Request, opts: { takesKey?: boolean } = {}): AiProvider {
   const raw = String(req.params.id);
   const provider = isProviderId(raw) ? deps.registry.get(raw) : undefined;
-  if (!provider || (opts.takesKey && provider.descriptor.kind !== "api")) {
+  const kind = provider?.descriptor.kind;
+  if (!provider || (opts.takesKey && kind !== "api" && kind !== "local")) {
     throw new ApiError(404, "NOT_FOUND", "No such AI provider");
   }
   return provider;
@@ -94,6 +104,25 @@ function keyRoutes(router: Router, db: BooksDb, deps: AiDeps): void {
   });
 }
 
+/**
+ * The local model's address, preset and models (ruling R5). A save hands the new settings to the registry's local
+ * provider at once and drops its "Check again" result, which was about the old address or model. An address off this
+ * computer is `NOT_LOCAL` (422); no business yet is `NO_BUSINESS` (409).
+ */
+function localModelRoutes(router: Router, db: BooksDb, deps: AiDeps): void {
+  router.get("/local", async (_req, res) => {
+    const body: LocalModelSettingsBody = { ...(await getLocalModelSettings(db)), presets: LOCAL_PRESETS };
+    sendJson(res, body);
+  });
+  router.put("/local", async (req, res) => {
+    const saved = await updateLocalModelSettings(db, parse(localModelPatchSchema, req.body), ACTOR);
+    await loadLocalModelSettings(db, deps.registry);
+    deps.registry.forgetCheck("local");
+    const body: LocalModelSettingsBody = { ...saved, presets: LOCAL_PRESETS };
+    sendJson(res, body);
+  });
+}
+
 /** AI providers (app-wide, not per business): their status, the owner's choices, API keys and usage. */
 export function aiRoutes(db: BooksDb, deps: AiDeps): Router {
   const router = Router();
@@ -113,6 +142,7 @@ export function aiRoutes(db: BooksDb, deps: AiDeps): Router {
     sendJson(res, await updateAiSettings(db, parse(aiSettingsPatchSchema, req.body), ACTOR));
   });
   keyRoutes(router, db, deps);
+  localModelRoutes(router, db, deps);
   testRunRoute(router, db, deps);
   router.post("/providers/:id/check", async (req, res) => {
     sendJson(res, await deps.registry.check(providerOf(deps, req).descriptor.id));

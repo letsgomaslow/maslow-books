@@ -68,6 +68,8 @@ import type {
   LineFilter,
   LineResult,
   ListResult,
+  LocalModelPatch,
+  LocalModelSettingsBody,
   ManualEntryInput,
   MappingApplied,
   MercuryAccount,
@@ -442,6 +444,10 @@ export function createBooksClient(opts: ClientOptions) {
     /** "Test a run": one tiny request through the real path, recorded against business `companyId`. */
     testAiProvider: (providerId: AiProviderId, companyId: string) =>
       call<AiTestRun>("POST", `/ai/providers/${id(providerId)}/test`, { companyId }),
+    /** The local model's address, preset and models, with the presets' addresses. Contacts no model. */
+    localModelSettings: (signal?: AbortSignal) => get<LocalModelSettingsBody>("/ai/local", signal),
+    /** Saves a preset, a typed address (on this computer only, or a 422) or the models. Probes nothing. */
+    updateLocalModelSettings: (patch: LocalModelPatch) => call<LocalModelSettingsBody>("PUT", "/ai/local", patch),
     aiUsage: (params: { since?: IsoDate } = {}, signal?: AbortSignal) =>
       get<AiUsageSummary[]>(`/ai/usage${toQuery(params)}`, signal),
   };
