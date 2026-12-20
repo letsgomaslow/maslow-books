@@ -17,9 +17,9 @@ export const PageNameContext = createContext<((name: string) => void) | null>(nu
 
 /**
  * Classic beside its sidebar (F3, D3): the top bar's title slot, as on 2026-11-27. Set, the page's h1 (with the plain
- * words under it), meta and actions go into the top bar, and the period bar is the shell's; `slot` is null for the
- * one render before the bar mounts. Null everywhere else (Coach, narrow Classic, onboarding, outside the shell), where
- * the header renders on the page.
+ * words under it), meta and actions go into the top bar, the purpose line is left out, and the period bar is the
+ * shell's; `slot` is null for the one render before the bar mounts. Null everywhere else (Coach, narrow Classic,
+ * onboarding, outside the shell), where the header renders on the page.
  */
 export const ClassicTitleSlot = createContext<{ slot: HTMLElement | null } | null>(null);
 
@@ -80,16 +80,12 @@ export function usePageTitle(title: string): boolean {
 }
 
 /**
- * Classic beside its sidebar (F3): the original's header row (the name, its dates and buttons) goes into the top bar;
- * the purpose line, if any, stays at the top of the page, and nothing else does.
+ * Classic beside its sidebar (F3): the original's header row (the name, its dates and buttons) goes into the top bar,
+ * and nothing stays at the top of the page. The purpose line is left out there, as on 2026-11-27, whose pages had
+ * none (D3 side-by-side check); Coach and narrow Classic keep it.
  */
-function InTopBar({ slot, head, subtitle }: { slot: HTMLElement | null; head: ReactNode; subtitle: ReactNode }) {
-  return (
-    <>
-      {slot ? createPortal(head, slot) : null}
-      {subtitle ? <div className="mb-page-header">{subtitle}</div> : null}
-    </>
-  );
+function InTopBar({ slot, head }: { slot: HTMLElement | null; head: ReactNode }) {
+  return slot ? createPortal(head, slot) : null;
 }
 
 /**
@@ -119,7 +115,6 @@ export function PageHeader({ title, term: coachTerm, classicTitle, subtitle, met
   );
   const metaPart = meta ? <span className="mb-page-header__meta">{meta}</span> : null;
   const actionsPart = actions ? <div className="mb-page-header__actions">{actions}</div> : null;
-  const subtitlePart = subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null;
   if (top) {
     const head = (
       <div className="mb-page-header">
@@ -128,8 +123,9 @@ export function PageHeader({ title, term: coachTerm, classicTitle, subtitle, met
         {actionsPart}
       </div>
     );
-    return <InTopBar slot={top.slot} head={head} subtitle={subtitlePart} />;
+    return <InTopBar slot={top.slot} head={head} />;
   }
+  const subtitlePart = subtitle ? <p className="mb-page-header__subtitle">{subtitle}</p> : null;
   return (
     <div className="mb-page-header">
       {name}

@@ -298,8 +298,9 @@ describe("Classic page header and period bar, like the 2026-11-27 original (F3)"
     expect(bar.getByText("Jan 1, 2026 – Dec 19, 2026")).toHaveClass("mb-page-header__meta");
     expect(bar.getByRole("button", { name: "Keyboard shortcuts" })).toBeInTheDocument();
     expect(await bar.findByRole("button", { name: "Businesses" })).toBeInTheDocument();
-    // The purpose line stays on the page, under the bar.
-    expect(within(screen.getByRole("main")).getByText("Money in, money out.")).toBeInTheDocument();
+    // The purpose line is left out, as on 2026-11-27: nothing of the header stays at the top of the page.
+    expect(screen.queryByText("Money in, money out.")).toBeNull();
+    expect(screen.getByRole("main").querySelector(".mb-page-header")).toBeNull();
     expect(within(screen.getByRole("main")).queryByRole("heading", { level: 1 })).toBeNull();
   });
 

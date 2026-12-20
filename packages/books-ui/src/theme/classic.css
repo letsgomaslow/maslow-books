@@ -187,15 +187,13 @@
   margin-top: 4px;
 }
 
-/* A group's label reads like the original's: a grey line with its icon, not a small-caps heading. */
+/*
+ * A group's label reads like the original's: a grey line with its icon, not a small-caps heading, and it stays grey
+ * while one of its pages is open (the link inside carries the bar and the bold weight).
+ */
 .mb-app--classic .mb-nav__group-label {
   color: var(--text-secondary);
   cursor: default;
-}
-
-/* A group whose page is open: its label reads as current (the link inside carries the bar). */
-.mb-app--classic .mb-nav__group[data-current="true"] > .mb-nav__group-label {
-  color: var(--coach-navy);
 }
 
 .mb-app--classic .mb-nav__link--nested {
@@ -219,21 +217,28 @@
   white-space: nowrap;
 }
 
-/* ---------- Footer: Help, then the switch back to Coach ---------- */
+/*
+ * ---------- Footer: Help, then the switch back to Coach, on one line ----------
+ * One line keeps the whole sidebar inside a 1440x900 window, as the original's was (it had no footer).
+ */
 
 .mb-app--classic .mb-sidebar__footer {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
   flex: none;
-  padding: 12px 0 16px;
+  padding: 8px 0;
   border-top: 1px solid var(--border-hairline);
 }
 
+.mb-app--classic .mb-sidebar__footer > .mb-nav__link {
+  flex: 1;
+}
+
 .mb-app--classic .mb-sidebar__style {
-  align-self: flex-start;
+  flex: none;
   min-height: var(--coach-h-button-small);
-  margin: 0 20px;
+  margin: 0 16px 0 0;
   padding: 0 14px;
   font: inherit;
   font-weight: 600;
@@ -540,10 +545,11 @@
 
 /*
  * The dates sit right after the h1 on its line; the plain words under the h1 (R4) take a line of their own below the
- * row, so they never push the dates away.
+ * row, so they never push the dates away. The row centres its items, as the original's did, so a page's buttons do
+ * not lift the h1 off the line it has on a page without them.
  */
 .mb-app--classic .mb-header__title .mb-page-header {
-  align-items: baseline;
+  align-items: center;
   row-gap: 0;
 }
 
@@ -796,6 +802,36 @@
 
 .mb-app--classic .mb-home-progress p {
   margin: 0;
+}
+
+/* Home's Needs you groups: the original's dense hairline rows (6px 8px), the payee semibold in the body colour. */
+.mb-app--classic .mb-classic-home .mb-needs-group {
+  padding: 6px 8px;
+  background: none;
+  border-color: var(--border-hairline);
+  border-radius: var(--app-control-radius);
+}
+
+.mb-app--classic .mb-classic-home .mb-needs-group__payee {
+  font-weight: 600;
+  color: var(--text-body);
+}
+
+/* Section titles in a page (Reconciliation's "Period ending …", captions): the original's 13px bold. */
+.mb-app--classic .mb-section-title,
+.mb-app--classic .mb-mini-table__caption {
+  font: 700 13px / 20px var(--font-primary);
+  color: var(--text-body);
+}
+
+/* Notes (Reconciliation's, the tax pages'): white with a hairline and a navy rule on the left, 13px, as on 2026-11-27. */
+.mb-app--classic .mb-tax-note {
+  padding: 8px 12px;
+  font-size: 13px;
+  background: none;
+  border: 1px solid var(--border-hairline);
+  border-radius: 0;
+  box-shadow: inset 3px 0 0 var(--coach-navy);
 }
 
 /* Hover colours ease in only for people who haven't asked for less motion. */
