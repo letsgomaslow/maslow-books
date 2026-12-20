@@ -1659,6 +1659,28 @@ export interface AiProviders {
   settings: AiSettings;
 }
 
+/** The two address presets for a model on this computer. */
+export type LocalModelPreset = "ollama" | "lmStudio";
+
+/** The local model (Ollama or LM Studio): where it runs and which models it uses. */
+export interface LocalModelSettings {
+  preset: LocalModelPreset | "custom";
+  /** Always on this computer: localhost, 127.0.0.1 or [::1]. */
+  address: string;
+  /** Statements, receipts as text, and category suggestions run on this. */
+  textModel: string | null;
+  /** Receipt photos run on this; with none, the local model doesn't read photos. */
+  photoModel: string | null;
+}
+
+/** `PUT /ai/local`: any of the fields; a preset sets its own address, a typed address wins. */
+export type LocalModelPatch = Partial<LocalModelSettings>;
+
+/** `GET` and `PUT /ai/local`: the settings with the presets' addresses. */
+export interface LocalModelSettingsBody extends LocalModelSettings {
+  presets: Record<LocalModelPreset, string>;
+}
+
 /** `GET /data-location`: where the books and the receipts really live (absolute paths). */
 export interface DataLocation {
   booksFile: string;

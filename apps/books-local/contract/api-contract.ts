@@ -64,6 +64,7 @@ import type {
   getBatchReview,
   getBusinessProfile,
   getEntryDetail,
+  getLocalModelSettings,
   getMercuryConnection,
   getReceipt,
   getSyncStatus,
@@ -88,6 +89,7 @@ import type {
   listTaxMapping,
   listTransactions,
   loadMercuryStatementHistory,
+  localModelPatchSchema,
   matchInvoicePayment,
   mercuryAttachments,
   needsYou,
@@ -124,6 +126,7 @@ import type {
   unmatchedDeposits,
   updateAiSettings,
   updateBusinessProfile,
+  updateLocalModelSettings,
   updateReceipt,
   updateSourceAccount,
   updateTaxMoneySettings,
@@ -197,6 +200,9 @@ import type {
   LegalStructure,
   LineResult,
   ListResult,
+  LocalModelPatch,
+  LocalModelSettings,
+  LocalModelSettingsBody,
   MappingApplied,
   MercuryAccount,
   MercuryAttachmentsResult,
@@ -266,7 +272,11 @@ import type {
   YearEndChecklist,
 } from "@maslow/books-ui";
 import type { z } from "zod";
-import type { AiProvidersBody, AiTestRunBody } from "../server/routes/ai.ts";
+import type {
+  AiProvidersBody,
+  AiTestRunBody,
+  LocalModelSettingsBody as ServedLocalModelSettings,
+} from "../server/routes/ai.ts";
 import type { CardPaymentsBody } from "../server/routes/card-payments.ts";
 import type { BalancedNode } from "../server/routes/ledgers.ts";
 import type {
@@ -516,6 +526,12 @@ export type ApiContract = [
   // Plan 5 Task 3: the last run beside "Connected" (inside AiProvidersBody), its error code, and "Test a run".
   Expect<Same<CoreAiErrorCode, AiErrorCode>>,
   Expect<Same<Jsonify<AiTestRunBody>, AiTestRun>>,
+  // The local model (local-model plan Task 7): GET and PUT /ai/local, and the patch the UI sends.
+  Expect<Same<Served<typeof getLocalModelSettings>, LocalModelSettings>>,
+  Expect<Same<Served<typeof updateLocalModelSettings>, LocalModelSettings>>,
+  Expect<Assignable<Jsonify<ServedLocalModelSettings>, LocalModelSettingsBody>>,
+  Expect<Same<keyof Jsonify<ServedLocalModelSettings>["presets"], keyof LocalModelSettingsBody["presets"]>>,
+  Expect<Same<z.input<typeof localModelPatchSchema>, LocalModelPatch>>,
   // Statement import (Tasks 22–23): upload, history, the review (with its AI offer and attempt note) and its writes.
   Expect<Same<Served<typeof stageStatement>, ImportUploadResult>>,
   Expect<Same<Served<typeof listImportBatches>, ImportHistoryRow[]>>,

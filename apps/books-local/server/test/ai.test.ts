@@ -5,6 +5,7 @@ import {
   closeDatabase,
   createAiRegistry,
   createFakeAiProvider,
+  createLocalModelProvider,
   createMemorySecretStore,
   openDatabase,
   runAiTask,
@@ -13,6 +14,12 @@ import {
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import {
+  chatAnswer,
+  modelList,
+  type OpenAiStyleMock,
+  startOpenAiStyleMock,
+} from "../../../../packages/books-core/test/support/mock-server.ts";
 import { aiProvidersFromEnv, apiKeyProviders, createApp } from "../app.ts";
 import { call, type ErrorBody, type Harness, startHarness } from "./helpers.ts";
 
@@ -199,6 +206,9 @@ describe("AI routes", () => {
       const key = await call<ErrorBody>(empty, "PUT", "/api/ai/providers/fake/key", { key: KEY });
       expect(key.status).toBe(409);
       expect(key.body.error.code).toBe("NO_BUSINESS");
+      const local = await call<ErrorBody>(empty, "PUT", "/api/ai/local", { preset: "lmStudio" });
+      expect(local.status).toBe(409);
+      expect(local.body.error.code).toBe("NO_BUSINESS");
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -210,6 +220,15 @@ describe("AI routes", () => {
     expect(aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "fake" }, secrets).map((p) => p.descriptor.id)).toEqual(["fake"]);
     expect(() => aiProvidersFromEnv({}, secrets)).toThrow(/inject/);
     expect(() => aiProvidersFromEnv({ BOOKS_AI_PROVIDERS: "real" }, secrets)).toThrow(/BOOKS_AI_PROVIDERS/);
+  });
+
+  it("BOOKS_AI_LOCAL=on adds the local provider to the fake; any other value throws", () => {
+    const never: typeof fetch = () => Promise.reject(new Error("no network in tests"));
+    const ids = (env: NodeJS.ProcessEnv) => aiProvidersFromEnv(env, secrets, never).map((p) => p.descriptor.id);
+    expect(ids({ BOOKS_AI_PROVIDERS: "fake", BOOKS_AI_LOCAL: "on" })).toEqual(["fake", "local"]);
+    expect(ids({ BOOKS_AI_PROVIDERS: "fake", BOOKS_AI_LOCAL: "" })).toEqual(["fake"]);
+    expect(() => ids({ BOOKS_AI_PROVIDERS: "fake", BOOKS_AI_LOCAL: "yes" })).toThrow(/BOOKS_AI_LOCAL/);
+    expect(() => ids({ BOOKS_AI_LOCAL: "off" })).toThrow(/BOOKS_AI_LOCAL/);
   });
 
   it("the API-key providers (with a fetch that never answers) are Anthropic, OpenAI and Gemini, in that order", () => {
@@ -303,5 +322,125 @@ describe("Test a run (P5-16)", () => {
     expect(provider.status).toBe(404);
     const missing = await call<ErrorBody>(t, "POST", "/api/ai/providers/claude-code/test", {});
     expect(missing.status).toBe(400);
+  });
+});
+
+describe("The local model (Ollama, LM Studio), against the mock only", () => {
+  let l: Harness;
+  let mock: OpenAiStyleMock;
+  const localSecrets = createMemorySecretStore();
+  /** Stands in for a CLI provider, which takes no key. */
+  const cliFake = createFakeAiProvider({ id: "claude-code", answers: () => ({ ok: true }) });
+  const cli = { ...cliFake, descriptor: { ...cliFake.descriptor, kind: "cli" as const } };
+  const PRESETS = { ollama: "http://localhost:11434/v1", lmStudio: "http://localhost:1234/v1" };
+  type LocalBody = {
+    preset: string;
+    address: string;
+    textModel: string | null;
+    photoModel: string | null;
+    presets: Record<string, string>;
+  };
+  type LocalListing = {
+    providers: {
+      descriptor: { id: string; kind: string; models: string[] | null; defaultModel: string | null };
+      checked: boolean;
+    }[];
+  };
+  const localOf = async () =>
+    (await call<LocalListing>(l, "GET", "/api/ai/providers")).body.providers.find((p) => p.descriptor.id === "local");
+
+  beforeAll(async () => {
+    mock = await startOpenAiStyleMock();
+    const local = createLocalModelProvider({ secrets: localSecrets, fetch: globalThis.fetch });
+    l = await startHarness({ secrets: localSecrets, ai: { providers: [cli, local] } });
+  });
+  afterAll(async () => {
+    await l.close();
+    await mock.close();
+  });
+  afterEach(() => {
+    mock.reset();
+  });
+
+  it("GET /api/ai/local answers the Ollama preset, no models and both presets, contacting nobody", async () => {
+    const r = await call<LocalBody>(l, "GET", "/api/ai/local");
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      preset: "ollama",
+      address: PRESETS.ollama,
+      textModel: null,
+      photoModel: null,
+      presets: PRESETS,
+    });
+    expect(mock.requests).toEqual([]);
+  });
+
+  it("PUT /api/ai/local saves a preset, and the provider uses it at once", async () => {
+    const lm = await call<LocalBody>(l, "PUT", "/api/ai/local", { preset: "lmStudio" });
+    expect(lm.status).toBe(200);
+    expect(lm.body).toMatchObject({ preset: "lmStudio", address: PRESETS.lmStudio, presets: PRESETS });
+    const r = await call<LocalBody>(l, "PUT", "/api/ai/local", { address: mock.baseUrl, textModel: "qwen2.5:7b" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ preset: "custom", address: mock.baseUrl, textModel: "qwen2.5:7b" });
+    expect((await localOf())?.descriptor).toMatchObject({ kind: "local", defaultModel: "qwen2.5:7b" });
+    expect((await call<LocalBody>(l, "GET", "/api/ai/local")).body).toMatchObject({ textModel: "qwen2.5:7b" });
+    expect(mock.requests).toEqual([]);
+  });
+
+  it("PUT /api/ai/local refuses an address off this computer; nothing is saved", async () => {
+    const before = (await call<LocalBody>(l, "GET", "/api/ai/local")).body;
+    const r = await call<ErrorBody>(l, "PUT", "/api/ai/local", { address: "http://10.0.0.2:11434/v1" });
+    expect(r.status).toBe(422);
+    expect(r.body.error.message).toContain("localhost");
+    expect((await call<LocalBody>(l, "GET", "/api/ai/local")).body).toEqual(before);
+    const bad = await call<ErrorBody>(l, "PUT", "/api/ai/local", { preset: "cloud" });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("POST /api/ai/providers/local/check probes the address and lists the models", async () => {
+    await call(l, "PUT", "/api/ai/local", { address: mock.baseUrl, textModel: "qwen2.5:7b" });
+    mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b", "gemma3:4b"]) });
+    const r = await call<{ state: string }>(l, "POST", "/api/ai/providers/local/check");
+    expect(r.status).toBe(200);
+    expect(r.body.state).toBe("connected");
+    expect(mock.requests.map((q) => `${q.method} ${q.path}`)).toEqual(["GET /v1/models"]);
+    expect((await localOf())?.descriptor.models).toEqual(["gemma3:4b", "qwen2.5:7b"]);
+  });
+
+  it("saving the local settings forgets the local Check again result", async () => {
+    await call(l, "PUT", "/api/ai/local", { address: mock.baseUrl, textModel: "qwen2.5:7b" });
+    mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b"]) });
+    await call(l, "POST", "/api/ai/providers/local/check");
+    expect((await localOf())?.checked).toBe(true);
+    await call(l, "PUT", "/api/ai/local", { textModel: "llama3.1:8b" });
+    expect((await localOf())?.checked).toBe(false);
+  });
+
+  it("PUT and DELETE /api/ai/providers/local/key work; a CLI's is still 404", async () => {
+    const put = await call(l, "PUT", "/api/ai/providers/local/key", { key: KEY });
+    expect(put.status).toBe(204);
+    expect(await localSecrets.get(aiKeyAccount("local"))).toBe(KEY);
+    const removed = await call(l, "DELETE", "/api/ai/providers/local/key");
+    expect(removed.status).toBe(204);
+    expect(await localSecrets.get(aiKeyAccount("local"))).toBeNull();
+    const cliKey = await call<ErrorBody>(l, "PUT", "/api/ai/providers/claude-code/key", { key: KEY });
+    expect(cliKey.status).toBe(404);
+  });
+
+  it("Test a run works on the local provider", async () => {
+    await call(l, "PUT", "/api/ai/local", { address: mock.baseUrl, textModel: "qwen2.5:7b" });
+    await call(l, "PUT", "/api/ai/settings", { enabled: ["local"] });
+    mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b"]) });
+    mock.on("POST", "/v1/chat/completions", { body: chatAnswer('{"ok":true}') });
+    try {
+      const r = await call(l, "POST", "/api/ai/providers/local/test", { companyId: l.workingId });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ ok: true });
+      const sent = mock.requests.find((q) => q.path === "/v1/chat/completions");
+      expect(JSON.parse(sent?.body ?? "{}")).toMatchObject({ model: "qwen2.5:7b" });
+    } finally {
+      await call(l, "PUT", "/api/ai/settings", { enabled: [] });
+    }
   });
 });
