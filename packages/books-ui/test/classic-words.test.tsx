@@ -20,6 +20,8 @@ import {
   TaxMappingScreen,
   YearEndScreen,
 } from "../src/index";
+import type { ReportModel } from "../src/screens/reports/model";
+import { ReportTable } from "../src/screens/reports/ReportTable";
 import { defaultRoutes, renderInShell, stubLayout, WORKING } from "./helpers";
 
 const classic = () => localStorage.setItem(STYLE_STORAGE_KEY, "classic");
@@ -207,12 +209,13 @@ describe("ReportScreen in Classic (R4)", () => {
       .getAllByRole("link")
       .map((a) => a.textContent);
 
-  test("Classic: the heading and the report switch use the accounting names", async () => {
+  test("Classic: the heading uses the accounting name, and there is no report switch (the sidebar lists them, D3)", async () => {
     classic();
     renderInShell("/reports/profit-and-loss?from=2026-01-01&to=2026-01-31", routes(), screens);
     const h1 = await screen.findByRole("heading", { level: 1, name: "Profit & loss" });
     expect(h1.nextElementSibling).toHaveTextContent(/^What you earned and spent$/);
-    expect(switchLinks()).toEqual(["Profit & loss", "Balance sheet", "Cash flow"]);
+    expect(document.querySelector(".mb-report-switch")).toBeNull();
+    expect(await screen.findByRole("columnheader", { name: "Account" })).toBeInTheDocument();
   });
 
   test("Coach: the heading and the report switch keep the plain names", async () => {
@@ -223,6 +226,64 @@ describe("ReportScreen in Classic (R4)", () => {
       "What you own and owe",
       "Where cash came from and went",
     ]);
+    expect(await screen.findByRole("columnheader", { name: "Category" })).toBeInTheDocument();
+  });
+});
+
+describe("ReportTable: the report's own row names in Classic (D3)", () => {
+  const MODEL: ReportModel = {
+    columns: [{ key: "c1", label: "Jan 2026", startDate: "2026-01-01", endDate: "2026-01-31" }],
+    rows: [
+      {
+        key: "/a",
+        name: "Asset",
+        heading: "What you own (assets)",
+        kind: "summary",
+        values: ["0"],
+        drill: null,
+        children: [],
+      },
+      {
+        key: "/l",
+        name: "Liability",
+        heading: "Money you owe (liabilities)",
+        help: "money-you-owe",
+        kind: "summary",
+        values: ["0"],
+        drill: null,
+        children: [],
+      },
+      {
+        key: "/k",
+        name: "Net Income",
+        heading: "Kept",
+        term: "Net Income",
+        kept: true,
+        kind: "computed",
+        values: ["0"],
+        drill: null,
+        children: [],
+      },
+    ],
+  };
+  const names = () => screen.getAllByRole("rowheader").map((th) => th.textContent);
+  const table = () => (
+    <ReportTable label="Balance sheet" model={MODEL} collapsed={new Set()} onToggle={() => {}} onDrill={() => {}} />
+  );
+
+  test("Classic: Account over the names, with no plain heading, term or ?", () => {
+    classic();
+    render(table());
+    expect(screen.getByRole("columnheader", { name: "Account" })).toBeInTheDocument();
+    expect(names()).toEqual(["Asset", "Liability", "Net Income"]);
+  });
+
+  test("Coach: Category over the plain headings, the term and the ?", () => {
+    render(table());
+    expect(screen.getByRole("columnheader", { name: "Category" })).toBeInTheDocument();
+    expect(names()[0]).toBe("What you own (assets)");
+    expect(names()[1]).toMatch(/^Money you owe \(liabilities\)/);
+    expect(names()[2]).toBe("KeptNet Income");
   });
 });
 
