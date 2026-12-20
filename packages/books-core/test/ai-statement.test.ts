@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createLocalModelProvider } from "../src/ai/api/local-openai.ts";
 import { createFakeAiProvider, type FakeAnswers } from "../src/ai/fake.ts";
 import { createAiRegistry } from "../src/ai/registry.ts";
 import { type AiProvider, type AiRequest, aiFailure } from "../src/ai/types.ts";
@@ -10,6 +11,7 @@ import { aiSuggester } from "../src/import/ai/suggest.ts";
 import { localPdfExtract } from "../src/import/pdf/registry.ts";
 import type { ExtractResult } from "../src/import/types.ts";
 import { categorizeGroup, getBatchReview, postBatch, stageStatement } from "../src/index.ts";
+import { createMemorySecretStore } from "../src/secret-store/memory.ts";
 import { updateAiSettings } from "../src/settings/app-settings.ts";
 import { LEDGERLINE, SCANNED } from "../src/synth/banks.ts";
 import { generateActivity, type SynthStatement } from "../src/synth/ledger.ts";
@@ -18,6 +20,7 @@ import { fakeAiResponses, statementJson } from "../src/synth/variants.ts";
 import { newTestDb } from "./helpers.ts";
 import { type Books, row, starterBooks } from "./import-helpers.ts";
 import { canonical } from "./pdf-helpers.ts";
+import { chatAnswer, modelList, startOpenAiStyleMock } from "./support/mock-server.ts";
 
 const january = generateActivity({
   seed: 2121,
@@ -252,6 +255,32 @@ describe("Read with AI", () => {
     const registry = await fakeOn(() => statementJson(checking));
     await expect(reextract(registry, batchId)).rejects.toMatchObject({ code: "REMAP_WOULD_DROP_WORK" });
     expect(await aiRunCount()).toBe(0);
+  });
+
+  it("Read with the local model reads a text PDF statement and it ties out", async () => {
+    const mock = await startOpenAiStyleMock();
+    try {
+      const unknownLayout: ExtractResult = { kind: "unrecognized", reason: "no table found" };
+      const batchId = await stagePdf(await renderPdf(checking, LEDGERLINE), async () => unknownLayout);
+      expect((await getBatchReview(db, books.companyId, batchId)).parse).toMatchObject({ reason: "unrecognized" });
+      await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
+      const local = createLocalModelProvider({ secrets: createMemorySecretStore(), fetch: globalThis.fetch });
+      local.configure({ preset: "custom", address: mock.baseUrl, textModel: "qwen2.5:7b", photoModel: null });
+      mock.on("GET", "/v1/models", { body: modelList(["qwen2.5:7b"]) });
+      mock.on("POST", "/v1/chat/completions", { body: chatAnswer(JSON.stringify(statementJson(checking))) });
+      const review = await reextract(createAiRegistry([local]), batchId);
+      expect(review.parse).toEqual({ ok: true });
+      expect(review.batch.extractor).toBe("ai");
+      expect((await batchRow(batchId))?.aiProviderId).toBe("local");
+      expect(canonical(review.rows)).toEqual(canonical(checking.rows));
+      expect(review.tieOut.status).toBe("tiesOut");
+      const sent = mock.requests.find((r) => r.path === "/v1/chat/completions")?.body ?? "";
+      expect(sent).not.toContain("image_url");
+      expect(sent).toContain("The file is not attached");
+      expect(sent).toContain(checking.rows[0]?.description ?? "never");
+    } finally {
+      await mock.close();
+    }
   });
 });
 

@@ -46,6 +46,10 @@ function inputRefusal(provider: AiProvider, req: AiRequest<unknown>): string | n
   const kind = type === "application/pdf" ? "pdf" : IMAGE_TYPES.has(type) ? "image" : null;
   if (kind === null) return `${label} can't read this kind of file.`;
   if (kind === "pdf" ? capabilities.pdf || capabilities.pdfText : capabilities.image) return null;
+  // A local model reads photos only once the owner picks a model for them (R7): point there, not to "can't read".
+  if (kind === "image" && capabilities.pdfText) {
+    return "Choose a model for receipt photos in Settings → AI providers, or another provider for receipts.";
+  }
   const what = kind === "pdf" ? "PDFs" : "images";
   return `${label} can't read ${what}. Choose another provider for ${TASK_NOUNS[req.task]} in Settings → AI providers.`;
 }

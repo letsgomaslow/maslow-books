@@ -1,8 +1,21 @@
 // The local model adapter (Ollama, LM Studio) against the OpenAI-style mock only: never a real model server.
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createLocalModelProvider, type LocalModelProvider } from "../src/ai/api/local-openai.ts";
+import { findRetiredWords } from "../../books-ui/src/help/retired.ts";
+import {
+  createLocalModelProvider,
+  type LocalModelProvider,
+  MAX_PDF_TEXT_CHARS,
+  NO_PHOTO_MODEL,
+  pagesAsText,
+  SCAN_REFUSAL,
+  TOO_MUCH_TEXT,
+  UNREADABLE_PDF,
+} from "../src/ai/api/local-openai.ts";
 import { createFakeAiProvider } from "../src/ai/fake.ts";
 import { createAiRegistry } from "../src/ai/registry.ts";
 import { runAiTask } from "../src/ai/run.ts";
@@ -11,6 +24,7 @@ import { autoCategorizePrompt, autoCategorySchema } from "../src/categorize/cate
 import type { WaitingGroup } from "../src/categorize/waiting.ts";
 import type { BooksDb } from "../src/db/client.ts";
 import { aiRuns, appSettings } from "../src/db/schema.ts";
+import type { PdfPage } from "../src/import/pdf/extract.ts";
 import { createCompany } from "../src/ledger/company.ts";
 import { createMemorySecretStore } from "../src/secret-store/memory.ts";
 import { aiKeyAccount, type SecretStore } from "../src/secret-store/store.ts";
@@ -21,6 +35,10 @@ import {
   loadLocalModelSettings,
   updateLocalModelSettings,
 } from "../src/settings/local-model.ts";
+import { LEDGERLINE, SCANNED } from "../src/synth/banks.ts";
+import { generateActivity } from "../src/synth/ledger.ts";
+import { renderPdf } from "../src/synth/pdf.ts";
+import { renderReceipt, type SynthReceipt } from "../src/synth/receipts.ts";
 import { newTestDb } from "./helpers.ts";
 import {
   chatAnswer,
@@ -365,5 +383,152 @@ describe("loading the settings and running a task", () => {
     for (const name of names) expect(text).toContain(name);
     const format = JSON.stringify(body?.response_format);
     for (const name of names) expect(format).not.toContain(name);
+  });
+});
+
+describe("files", () => {
+  let dir: string;
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "books-local-ai-"));
+  });
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const statement = generateActivity({
+    seed: 4141,
+    start: "2026-01-01",
+    months: 1,
+    accounts: [{ key: "checking", kind: "checking", openingCents: 250_000n }],
+  }).accounts[0]?.statements[0];
+  if (!statement) throw new Error("the generator made no statement");
+  const RECEIPT: SynthReceipt = {
+    merchant: "Corner Bistro",
+    date: "2026-03-03",
+    lineItems: [{ label: "Lunch special", amountCents: 3850n }],
+    taxCents: 368n,
+    totalCents: 4218n,
+  };
+
+  /** The bytes written to a file of their own in the test's folder. */
+  async function fileOf(name: string, bytes: Uint8Array, mediaType: string) {
+    const path = join(dir, name);
+    await writeFile(path, bytes);
+    return { path, mediaType };
+  }
+  const fileRequest = (file: { path: string; mediaType: string }, task: "statement" | "receipt" = "statement") => ({
+    task,
+    file,
+    prompt: "Read the attached file.",
+    schema: okSchema,
+    schemaName: "ok_answer",
+  });
+  type Part = { type: string; text?: string; image_url?: { url: string } };
+  /** Every part of the first message, text and otherwise. */
+  const partsOf = (body: Record<string, unknown> | undefined): Part[] =>
+    (body?.messages as { content: Part[] }[] | undefined)?.[0]?.content ?? [];
+
+  it("a text PDF is sent as its text, never as a file", async () => {
+    mock.on("POST", "/v1/chat/completions", { body: chatAnswer('{"ok":true}') });
+    const file = await fileOf("text.pdf", await renderPdf(statement, LEDGERLINE), "application/pdf");
+    const r = await localOn().run(fileRequest(file));
+    expect(r).toMatchObject({ ok: true, value: { ok: true }, model: TEXT_MODEL });
+    const [body] = chatBodies();
+    expect(body?.model).toBe(TEXT_MODEL);
+    const raw = JSON.stringify(body);
+    expect(raw).not.toContain("image_url");
+    expect(raw).not.toContain("input_file");
+    expect(partsOf(body).every((p) => p.type === "text")).toBe(true);
+    const text = partsOf(body)
+      .map((p) => p.text ?? "")
+      .join("\n");
+    expect(text.startsWith("Read the attached file.")).toBe(true);
+    expect(text).toContain("The file is not attached");
+    expect(text).toContain("Page 1");
+    expect(text).toContain(statement.rows[0]?.description ?? "never");
+  });
+
+  it("a scan is refused before anything is sent, and not recorded", async () => {
+    const p = localOn();
+    await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
+    mock.on("GET", "/v1/models", { body: modelList([TEXT_MODEL]) });
+    const file = await fileOf("scan.pdf", await renderPdf(statement, SCANNED), "application/pdf");
+    const r = await runAiTask({ db, registry: createAiRegistry([p]), companyId, fileId: null }, fileRequest(file));
+    expect(r).toMatchObject({ ok: false, code: "UNSUPPORTED_INPUT", message: SCAN_REFUSAL });
+    expect(chatBodies()).toEqual([]);
+    expect(await db.select().from(aiRuns)).toEqual([]);
+    expect(findRetiredWords(SCAN_REFUSAL)).toEqual([]);
+  });
+
+  it("a PDF that can't be opened is refused before sending", async () => {
+    const file = await fileOf("broken.pdf", new TextEncoder().encode("%PDF-1.4 not really"), "application/pdf");
+    expect(await localOn().run(fileRequest(file))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_INPUT",
+      message: UNREADABLE_PDF,
+    });
+    expect(mock.requests).toEqual([]);
+  });
+
+  it("too much text is refused", () => {
+    const page = (text: string): PdfPage => ({
+      number: 1,
+      width: 612,
+      height: 792,
+      items: [{ str: text, x: 10, y: 700, w: 100, h: 10 }],
+    });
+    expect(pagesAsText([page("x".repeat(MAX_PDF_TEXT_CHARS + 1))])).toEqual({ ok: false, message: TOO_MUCH_TEXT });
+    expect(pagesAsText([page("A line of a statement with text")])).toEqual({
+      ok: true,
+      text: "Page 1\nA line of a statement with text",
+    });
+    expect(pagesAsText([page("x")])).toEqual({ ok: false, message: SCAN_REFUSAL });
+    for (const m of [TOO_MUCH_TEXT, UNREADABLE_PDF, NO_PHOTO_MODEL]) expect(findRetiredWords(m)).toEqual([]);
+  });
+
+  it("a photo goes to the photo model as a data URL", async () => {
+    mock.on("POST", "/v1/chat/completions", { body: chatAnswer('{"ok":true}') });
+    const file = await fileOf("receipt.png", await renderReceipt(RECEIPT, "png"), "image/png");
+    const r = await localOn({ photoModel: "qwen2.5vl:7b" }).run(fileRequest(file, "receipt"));
+    expect(r).toMatchObject({ ok: true, model: "qwen2.5vl:7b" });
+    const [body] = chatBodies();
+    expect(body?.model).toBe("qwen2.5vl:7b");
+    const images = partsOf(body).filter((p) => p.type === "image_url");
+    expect(images).toHaveLength(1);
+    expect(images[0]?.image_url?.url.startsWith("data:image/png;base64,")).toBe(true);
+    expect(partsOf(body).at(-1)).toEqual({ type: "text", text: "Read the attached file." });
+  });
+
+  it("with no photo model, the adapter refuses a photo; another kind of file is refused too", async () => {
+    const png = await fileOf("photo.png", await renderReceipt(RECEIPT, "png"), "image/png");
+    expect(await localOn().run(fileRequest(png, "receipt"))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_INPUT",
+      message: NO_PHOTO_MODEL,
+    });
+    const csv = await fileOf("rows.csv", new TextEncoder().encode("a,b\n"), "text/csv");
+    expect(await localOn().run(fileRequest(csv))).toMatchObject({ ok: false, code: "UNSUPPORTED_INPUT" });
+    expect(mock.requests).toEqual([]);
+  });
+
+  it("with no photo model, a photo receipt is refused before sending", async () => {
+    await updateAiSettings(db, { enabled: ["local"], defaultProvider: "local" }, "test");
+    const file = await fileOf("photo2.png", await renderReceipt(RECEIPT, "png"), "image/png");
+    const ctx = { db, registry: createAiRegistry([localOn()]), companyId, fileId: null };
+    const message = "Choose a model for receipt photos in Settings → AI providers, or another provider for receipts.";
+    expect(await runAiTask(ctx, fileRequest(file, "receipt"))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_INPUT",
+      message,
+    });
+    expect(mock.requests).toEqual([]);
+    expect(await db.select().from(aiRuns)).toEqual([]);
+    expect(findRetiredWords(message)).toEqual([]);
+    // A provider that reads neither images nor PDF text still gets today's words.
+    await updateAiSettings(db, { enabled: ["fake"], defaultProvider: "fake" }, "test");
+    const blind = createFakeAiProvider({ answers: () => undefined, capabilities: { image: false } });
+    const refused = await runAiTask({ ...ctx, registry: createAiRegistry([blind]) }, fileRequest(file, "receipt"));
+    expect(refused).toMatchObject({ ok: false, code: "UNSUPPORTED_INPUT" });
+    expect(refused.ok ? "" : refused.message).toContain("can't read images");
   });
 });
