@@ -176,9 +176,18 @@ describe("classicNav conditions", () => {
     expect(labels(classicNav({ mercuryComparison: false, invoices: true }))).not.toContain("Mercury comparison");
   });
 
-  test("a group left empty is dropped", () => {
+  test("no group in the real table is left empty", () => {
     const nav = classicNav(NONE);
     expect(nav.filter(isGroup).every((g) => g.children.length > 0)).toBe(true);
+  });
+
+  test("a group whose links all fail their condition is dropped", () => {
+    const entries: ClassicNavEntry[] = [
+      { label: "Home", to: "/" },
+      { label: "Only Mercury", icon: "bank", children: [{ label: "Compare", to: "/c", when: "mercuryComparison" }] },
+    ];
+    expect(classicNav(NONE, entries).map((e) => e.label)).toEqual(["Home"]);
+    expect(classicNav(ALL, entries).map((e) => e.label)).toEqual(["Home", "Only Mercury"]);
   });
 });
 

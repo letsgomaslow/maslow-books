@@ -100,9 +100,9 @@ export const CLASSIC_FOOTER_HELP: ClassicNavLink = { label: "Help", to: "/help" 
 
 const shows = (link: ClassicNavLink, ctx: ClassicNavConditions): boolean => link.when === undefined || ctx[link.when];
 
-/** The sidebar with links whose condition fails dropped, and groups left empty dropped too. */
-export function classicNav(ctx: ClassicNavConditions): ClassicNavEntry[] {
-  return CLASSIC_NAV.flatMap((entry): ClassicNavEntry[] => {
+/** The sidebar (`entries`, by default `CLASSIC_NAV`) with links whose condition fails dropped, and groups left empty. */
+export function classicNav(ctx: ClassicNavConditions, entries: ClassicNavEntry[] = CLASSIC_NAV): ClassicNavEntry[] {
+  return entries.flatMap((entry): ClassicNavEntry[] => {
     if (!isGroup(entry)) return shows(entry, ctx) ? [entry] : [];
     const children = entry.children.filter((c) => shows(c, ctx));
     return children.length > 0 ? [{ ...entry, children }] : [];
