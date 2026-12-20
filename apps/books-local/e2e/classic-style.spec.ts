@@ -24,7 +24,7 @@ test("Settings › Look switches to Classic, it sticks, and Coach view switches 
   const ledger = booksNav(page).getByRole("link", { name: "General ledger" });
   await ledger.click();
   await expect(page).toHaveURL(/\/reports\/general-ledger/);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "General ledger" })).toBeVisible();
   await expect(ledger).toHaveAttribute("aria-current", "page");
 
   await page.reload();
@@ -46,4 +46,9 @@ test("a ?style=classic link opens Classic and drops the param from the address",
   await expect(booksNav(page)).toBeVisible();
   await expect(mainNav(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/style=/);
+
+  // The param was stored, not just read: a reload of the clean address is still Classic.
+  await page.reload();
+  await expect(booksNav(page)).toBeVisible();
+  await expect(mainNav(page)).toHaveCount(0);
 });
