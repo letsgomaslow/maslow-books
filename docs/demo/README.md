@@ -1,11 +1,13 @@
 # Running the investor demo on another computer
 
-This branch (`demo/investor`) puts four pieces of work together for showing them. They are **not merged into `main`**:
+This branch (`demo/investor`) puts five pieces of work together for showing them. They are **not merged into `main`**:
 
 - bank files (`.qbo`, `.qfx`, `.ofx`);
 - a local AI model through Ollama instead of a cloud AI subscription;
 - files for QuickBooks (Desktop `.iif` and Online CSVs);
-- AI categorizing after a file is added.
+- AI categorizing after a file is added;
+- a second look, **Classic**, for accounting firms: the original Mercury-style layout, with a flat sidebar, light
+  dense tables and a Cash / Expenses / Revenue dashboard on Home. **Coach** stays the default for owners.
 
 Everything in the demo is made up: the business is "Riverbend Studio (Demo)", and the sample bank files and receipt
 come from a fictional bank and shop. No real books, no Mercury connection and no cloud AI are needed.
@@ -74,6 +76,12 @@ Open <http://127.0.0.1:5191>.
    - Online journal-entry CSVs, one per month;
    - the chart of accounts;
    - a README for the accountant.
+7. **Switch to Classic.** Settings › Look › Classic, or add `?style=classic` to any address (`?style=coach` switches
+   back). The choice is kept in this browser. Things to check:
+   - the sidebar lists every page in one flat list, with Reports and Taxes always open;
+   - Home shows the dashboard (Cash, Expenses, Revenue) for the period chosen in the bar at the top;
+   - Reports › **Files for QuickBooks** is the same download as in step 6;
+   - the **Coach view** button at the bottom of the sidebar switches back.
 
 ## Rebuilding the samples
 
@@ -85,6 +93,8 @@ node scripts/demo/make-receipt.ts docs/demo/samples/sample-receipt-bluebird.pdf
 ```
 
 ## Known limits
+
+- **Classic** is only a different look over the same screens and data. Switching never changes the books.
 
 - **Desktop account names** are cut at 31 characters, a QuickBooks Desktop limit; for example "Opening Balance
   Retained Earnin".
