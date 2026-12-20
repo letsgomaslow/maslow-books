@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { classicShowsPeriod } from "../src/components/shell/classicNav";
 import { showsPeriod } from "../src/components/shell/nav";
 import {
@@ -18,6 +18,7 @@ import {
   NOT_CONNECTED,
   renderInShell,
   requestedUrls,
+  stubPhone,
   WORKING,
 } from "./helpers";
 
@@ -93,6 +94,10 @@ const READY: NeedsYou = {
   count: 1,
   syncedAt: null,
 };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const HOME = [{ index: true, element: <HomeScreen today={TODAY} /> }];
 
@@ -219,6 +224,16 @@ describe("Classic Home: the 2026-11-27 dashboard (D3, F4)", () => {
     expect(bar).not.toBeNull();
     expect(screen.getByRole("main").contains(bar)).toBe(false);
     await waitFor(() => expect(dashboardReads(calls).length).toBeGreaterThan(0));
+  });
+
+  test("below 800px the header and the period picker stay on the page", async () => {
+    stubPhone();
+    classic();
+    renderHome();
+    const main = screen.getByRole("main");
+    expect(await within(main).findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
+    expect(await within(main).findByRole("button", { name: "Last month" })).toBeInTheDocument();
+    expect(document.querySelector(".mb-period-bar")).toBeNull();
   });
 
   test("a period in the address is the one read, and an equal-length range is compared plainly", async () => {

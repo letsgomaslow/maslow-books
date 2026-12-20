@@ -190,10 +190,15 @@ In Classic, Home (`/`) is the 2026-11-27 Home (`91804db`'s `HomeScreen.tsx`); Co
   are navy; a hovered category turns deep teal (the original's was pink). Its hover colour eases in only under
   `prefers-reduced-motion: no-preference`.
 - **Tests.** `classic-home-text.test.ts` (9: coverage, margin, meta, each tax date line, progress, rate) and
-  `classic-home.test.tsx` (18: order of the cards, each card's figures and links, the default period and the period
-  bar, the reads' `compare`, a failed dashboard, the mirror, every tax-dates case, Coach Home still the letter with no
+  `classic-home.test.tsx` (19: order of the cards, each card's figures and links, the default period and the period
+  bar (and on the page below 800px), the reads' `compare`, a failed dashboard, the mirror, every tax-dates case, Coach Home still the letter with no
   period, and `classicShowsPeriod`). `plain-words.test.tsx`'s one Classic test (R7) waited for the letter's text on
   Classic Home; it now waits for the Cash card. The guard's Coach scan is unchanged.
+- **Checked.** ui 1,283 tests pass; typecheck and biome clean; `e2e/classic-style.spec.ts` (2) passes. In a browser
+  on the demo business (1440px), Classic Home matches `old-ui-shots/2026-11-27-flat/01-home.png` card for card, and
+  Coach Home is still the letter with no period bar.
+- **Note.** Switching from Classic Home to Coach on `/` leaves Classic's `?from=…&to=…` in the address; Coach's letter
+  ignores a period (as it did for old Home links), so the page is the same.
 
 ## Verification (at `f1b02a6`, 2026-12-19)
 
